@@ -26,12 +26,23 @@ const LOG_VARIABLE: &str = "FAKE_LOG";
 const FOLDER_VARIABLE: &str = "WCONTAINERS_FAKE_FOLDER";
 /// The bytes every pixel transfer and optional byte range is given: more than any call here reaches.
 const ROOM: usize = 8192;
-/// The bytes a 2 by 2 (by 1) transfer of RGBA bytes reaches at the stand-in's unpack alignment of 4.
-const PIXELS: usize = 16;
 /// The bytes a compressed transfer is given.
 const COMPRESSED: usize = 8;
 /// A fence in a line the stand-in must log: the handle the last glFenceSync made.
 const FENCE: &str = "FENCE";
+/// The stand-in's ways, each on while the file named the log's and the way's exists: each EGL command answering
+/// EGL_TRUE or EGL_FALSE refuses; the library names no extension; it names MANY; eglGetDisplay gives another display;
+/// eglChooseConfig writes its second null; it says it found one fewer than it wrote.
+const REFUSE: &str = "refuse";
+const NO_EXTENSIONS: &str = "no-extensions";
+const MANY_EXTENSIONS: &str = "many-extensions";
+const SECOND_DISPLAY: &str = "second-display";
+const NULL_CONFIG: &str = "null-config";
+const FEWER_FOUND: &str = "fewer-found";
+/// The extensions the stand-in names while MANY_EXTENSIONS is on (fake_egl.c's MANY_EXTENSIONS).
+const MANY: usize = 5000;
+/// The most extensions the glue reads of a library (implementation.rs's MOST_EXTENSIONS).
+const MOST_EXTENSIONS: usize = 4096;
 /// What the stand-in logs as the first word of a line telling what a call gave back.
 const GIVEN_BACK: &str = "  ";
 
@@ -219,8 +230,14 @@ impl Calls {
 
     /// The file whose presence makes the stand-in refuse each EGL command answering EGL_TRUE or EGL_FALSE.
     fn refusing(&self, refuse: bool) {
-        let file = PathBuf::from(format!("{}.refuse", self.log.display()));
-        if refuse {
+        self.flag(REFUSE, refuse);
+    }
+
+    /// The file beside the log whose presence turns on one of the stand-in's ways (`REFUSE`, `NO_EXTENSIONS`,
+    /// `MANY_EXTENSIONS`, `SECOND_DISPLAY`, `NULL_CONFIG`, `FEWER_FOUND`).
+    fn flag(&self, way: &str, on: bool) {
+        let file = PathBuf::from(format!("{}.{way}", self.log.display()));
+        if on {
             std::fs::write(&file, b"").expect("the refusal file made");
         } else {
             let _ = std::fs::remove_file(&file);
@@ -233,7 +250,9 @@ fn every_argument_reaches_the_library() {
     let Some(log) = std::env::var_os(LOG_VARIABLE).map(PathBuf::from) else {
         let folder = built();
         let log = folder.join("calls.log");
-        let _ = std::fs::remove_file(folder.join("calls.log.refuse"));
+        for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND] {
+            let _ = std::fs::remove_file(folder.join(format!("calls.log.{way}")));
+        }
         let binary = std::env::current_exe().expect("the test binary");
         let output = Command::new(binary)
             .args(["--exact", "every_argument_reaches_the_library", "--nocapture", "--test-threads=1"])
@@ -250,16 +269,7 @@ fn every_argument_reaches_the_library() {
     let library = Library::load(Some(&folder)).expect("the stand-in loads");
     let mut calls = Calls { log, read: 0, checked: 0, given_back: 0, after: Vec::new(), failures: Vec::new() };
     every_egl_method(&library, &mut calls);
-    let display = library.get_display().expect("the default display");
-    library.initialize(&display).expect("the display initializes");
-    assert!(library.bind_api(egl::OPENGL_ES_API.cast_unsigned()));
-    let mut configs = vec![None; 1];
-    let wanted = [egl::SURFACE_TYPE, egl::PBUFFER_BIT, egl::RENDERABLE_TYPE, egl::OPENGL_ES3_BIT, egl::NONE];
-    library.choose_config(&display, &wanted, &mut configs).expect("eglChooseConfig succeeds");
-    let config = configs[0].clone().expect("a configuration");
-    let context = library.create_context(&display, &config, None, &[egl::CONTEXT_MAJOR_VERSION, 3, egl::NONE]).expect("a context");
-    let surface = library.create_pbuffer_surface(&display, &config, &[egl::WIDTH, 1, egl::HEIGHT, 1, egl::NONE]).expect("a surface");
-    let gl = OpenGlEsContext::owning(library, display, context, Some(surface.clone()), Some(surface)).expect("the context binds");
+    let gl = bound(library);
     // A buffer bound at each target a method takes an offset into (an offset with none bound is refused).
     let mut names = [0_u32; 2];
     gl.gen_buffers(&mut names);
@@ -267,6 +277,26 @@ fn every_argument_reaches_the_library() {
     gl.bind_buffer(constants::ELEMENT_ARRAY_BUFFER, names[1]);
     calls.read = calls.lines().len();
     every_method(&gl, &mut calls);
+    byte_range_edges(&gl, &mut calls);
+    drop(gl);
+    // A context of a library naming no extension: each extension's command refused.
+    calls.flag(NO_EXTENSIONS, true);
+    let gl = bound(Library::load(Some(&folder)).expect("the stand-in loads again"));
+    calls.read = calls.lines().len();
+    every_extension_refused(&gl, &mut calls);
+    drop(gl);
+    calls.flag(NO_EXTENSIONS, false);
+    // A library naming more extensions than the glue reads: it asks for the first MOST_EXTENSIONS only.
+    calls.flag(MANY_EXTENSIONS, true);
+    let gl = bound(Library::load(Some(&folder)).expect("the stand-in loads again"));
+    calls.read = calls.lines().len();
+    let _ = gl.clip_control_ext(constants::LOWER_LEFT_EXT, constants::ZERO_TO_ONE_EXT);
+    let asked = calls.lines().get(calls.read..).unwrap_or_default().iter().filter(|line| line.starts_with("glGetStringi ")).count();
+    if asked != MOST_EXTENSIONS {
+        calls.failed(&format!("a library naming {MANY} extensions was asked for {asked}, not the first {MOST_EXTENSIONS}"));
+    }
+    drop(gl);
+    calls.flag(MANY_EXTENSIONS, false);
     println!("ARGUMENTS {} methods checked, {} received otherwise; GIVEN BACK {} checked", calls.checked, calls.failures.len(), calls.given_back);
     assert!(calls.failures.is_empty(), "{}", calls.failures.join("\n"));
 }
@@ -313,6 +343,11 @@ fn every_egl_method(library: &Library, calls: &mut Calls) {
     calls.expect("eglCreateContext", &format!("eglCreateContext {shown} {config_shown} {first_shown} [{robust},{}]", egl::NONE));
     let shared_shown = calls.returned_handle("eglCreateContext", shared.is_some());
     let shared = shared.expect("a context sharing the first's objects");
+    // A forced key the caller gave (robust access off, between two other pairs) is taken out: the library receives the
+    // other pairs and the forced pair, never the caller's.
+    let unforced = library.create_context(&display, &config, None, &[egl::CONTEXT_MAJOR_VERSION, 3, egl::CONTEXT_OPENGL_ROBUST_ACCESS, egl::FALSE, egl::CONTEXT_MINOR_VERSION, 1, egl::NONE]);
+    calls.expect("eglCreateContext", &format!("eglCreateContext {shown} {config_shown} null [{},3,{},1,{robust},{}]", egl::CONTEXT_MAJOR_VERSION, egl::CONTEXT_MINOR_VERSION, egl::NONE));
+    calls.returned_handle("eglCreateContext", unforced.is_some());
     let mut surfaces = Vec::new();
     for (width, height) in [(2, 3), (4, 5)] {
         let surface = library.create_pbuffer_surface(&display, &config, &[egl::WIDTH, width, egl::HEIGHT, height, egl::NONE]);
@@ -348,6 +383,36 @@ fn every_egl_method(library: &Library, calls: &mut Calls) {
     let error = library.get_error();
     calls.expect("eglGetError", "eglGetError");
     calls.returned("eglGetError", &error);
+
+    // A second display of the library (a library may give another): the first's configuration and handles are refused
+    // with it before the library.
+    calls.flag(SECOND_DISPLAY, true);
+    let second = library.get_display();
+    calls.expect("eglGetDisplay", "eglGetDisplay null");
+    let second_shown = calls.returned_handle("eglGetDisplay", second.is_some());
+    calls.flag(SECOND_DISPLAY, false);
+    let second = second.expect("the second display");
+    if second_shown == shown {
+        calls.failed("the stand-in's second display is its first");
+    }
+    let _ = library.get_config_attrib(&second, &config, egl::RED_SIZE);
+    calls.not_reached("eglGetConfigAttrib");
+    let _ = library.query_surface(&second, &read, egl::WIDTH);
+    calls.not_reached("eglQuerySurface");
+
+    // Configurations the library wrote but did not count, or wrote null, are none.
+    for (way, given) in [(NULL_CONFIG, [true, false, true]), (FEWER_FOUND, [true, true, false])] {
+        calls.flag(way, true);
+        let mut written = vec![None; 3];
+        let found = library.choose_config(&display, &[egl::NONE], &mut written);
+        calls.flag(way, false);
+        calls.expect("eglChooseConfig", &format!("eglChooseConfig {shown} [{}] p 3 p", egl::NONE));
+        calls.answered("eglChooseConfig", found.is_some());
+        let made: Vec<bool> = written.iter().map(Option::is_some).collect();
+        if made != given {
+            calls.failed(&format!("eglChooseConfig with {way}: configurations given back {made:?}, expected {given:?}"));
+        }
+    }
 
     // Each refused by the library.
     calls.refusing(true);
@@ -421,13 +486,40 @@ fn every_egl_method(library: &Library, calls: &mut Calls) {
     }
 }
 
+/// glBufferData's check that the bytes given hold `size`, at its edge: bytes exactly as many as the size and more than
+/// it reach the library (the size's bytes read); one byte too few is refused before it.
+fn byte_range_edges(gl: &OpenGlEsContext, calls: &mut Calls) {
+    let data = patterned(5, 3);
+    for size in [5_usize, 4] {
+        gl.buffer_data(constants::ARRAY_BUFFER, i64::try_from(size).expect("a small size"), Some(&data), constants::STATIC_DRAW);
+        calls.expect("glBufferData", &format!("glBufferData {} {size} {} {}", constants::ARRAY_BUFFER, bytes(&data[..size]), constants::STATIC_DRAW));
+    }
+    gl.buffer_data(constants::ARRAY_BUFFER, 6, Some(&data), constants::STATIC_DRAW);
+    calls.not_reached("glBufferData");
+}
+
+/// A context of OpenGL ES 3 over a 1 by 1 surface of the library's first configuration, current.
+fn bound(library: Library) -> OpenGlEsContext {
+    let display = library.get_display().expect("the default display");
+    library.initialize(&display).expect("the display initializes");
+    assert!(library.bind_api(egl::OPENGL_ES_API.cast_unsigned()));
+    let mut configs = vec![None; 1];
+    let wanted = [egl::SURFACE_TYPE, egl::PBUFFER_BIT, egl::RENDERABLE_TYPE, egl::OPENGL_ES3_BIT, egl::NONE];
+    library.choose_config(&display, &wanted, &mut configs).expect("eglChooseConfig succeeds");
+    let config = configs[0].clone().expect("a configuration");
+    let context = library.create_context(&display, &config, None, &[egl::CONTEXT_MAJOR_VERSION, 3, egl::NONE]).expect("a context");
+    let surface = library.create_pbuffer_surface(&display, &config, &[egl::WIDTH, 1, egl::HEIGHT, 1, egl::NONE]).expect("a surface");
+    OpenGlEsContext::owning(library, display, context, Some(surface.clone()), Some(surface)).expect("the context binds")
+}
+
 /// A fence this context made, for a method that takes one.
 fn fence(gl: &OpenGlEsContext) -> <OpenGlEsContext as OpenGlEs>::Fence {
     gl.fence_sync(constants::SYNC_GPU_COMMANDS_COMPLETE, 0).expect("a fence")
 }
 
-/// Each method called once with arguments of its own: the line the library logged for it checked, and what it gave
-/// back.
+/// Each method called with arguments of its own, no two of a call equal (a method with flags once per pattern of them,
+/// so that any two flags differ in some call and each is false in one): the line the library logged for it checked,
+/// and what it gave back.
 fn every_method(gl: &OpenGlEsContext, calls: &mut Calls) {
     {
         gl.active_texture(1001);
@@ -536,8 +628,20 @@ fn every_method(gl: &OpenGlEsContext, calls: &mut Calls) {
         calls.returned("glClientWaitSync", &returned);
     }
     {
-        gl.color_mask(true, true, true, true);
-        calls.expect("glColorMask", "glColorMask 1 1 1 1");
+        gl.color_mask(true, false, true, false);
+        calls.expect("glColorMask", "glColorMask 1 0 1 0");
+    }
+    {
+        gl.color_mask(false, true, false, true);
+        calls.expect("glColorMask", "glColorMask 0 1 0 1");
+    }
+    {
+        gl.color_mask(true, true, false, false);
+        calls.expect("glColorMask", "glColorMask 1 1 0 0");
+    }
+    {
+        gl.color_mask(false, false, true, true);
+        calls.expect("glColorMask", "glColorMask 0 0 1 1");
     }
     {
         gl.compile_shader(3501);
@@ -638,6 +742,10 @@ fn every_method(gl: &OpenGlEsContext, calls: &mut Calls) {
     {
         gl.depth_mask(true);
         calls.expect("glDepthMask", "glDepthMask 1");
+    }
+    {
+        gl.depth_mask(false);
+        calls.expect("glDepthMask", "glDepthMask 0");
     }
     {
         gl.depth_rangef(5601.5, 5602.5);
@@ -893,8 +1001,8 @@ fn every_method(gl: &OpenGlEsContext, calls: &mut Calls) {
     }
     {
         let mut pixels = vec![0_u8; ROOM];
-        gl.read_pixels(4401, 4402, 2, 2, constants::RGBA, constants::UNSIGNED_BYTE, PixelPack::Bytes(&mut pixels));
-        calls.expect("glReadPixels", "glReadPixels 4401 4402 2 2 6408 5121 p");
+        gl.read_pixels(4401, 4402, 2, 3, constants::RGBA, constants::UNSIGNED_BYTE, PixelPack::Bytes(&mut pixels));
+        calls.expect("glReadPixels", "glReadPixels 4401 4402 2 3 6408 5121 p");
         calls.wrote_bytes("glReadPixels", 6, &pixels);
     }
     {
@@ -955,13 +1063,13 @@ fn every_method(gl: &OpenGlEsContext, calls: &mut Calls) {
     }
     {
         let pixels = patterned(ROOM, 1752);
-        gl.tex_sub_image_2d(5901, 5902, 5903, 5904, 2, 2, constants::RGBA, constants::UNSIGNED_BYTE, PixelUnpack::Bytes(&pixels));
-        calls.expect("glTexSubImage2D", &format!("glTexSubImage2D 5901 5902 5903 5904 2 2 6408 5121 {}", bytes(&pixels[..PIXELS])));
+        gl.tex_sub_image_2d(5901, 5902, 5903, 5904, 2, 3, constants::RGBA, constants::UNSIGNED_BYTE, PixelUnpack::Bytes(&pixels));
+        calls.expect("glTexSubImage2D", &format!("glTexSubImage2D 5901 5902 5903 5904 2 3 6408 5121 {}", bytes(&pixels[..24])));
     }
     {
         let pixels = patterned(ROOM, 1770);
-        gl.tex_sub_image_3d(6001, 6002, 6003, 6004, 6005, 2, 2, 1, constants::RGBA, constants::UNSIGNED_BYTE, PixelUnpack::Bytes(&pixels));
-        calls.expect("glTexSubImage3D", &format!("glTexSubImage3D 6001 6002 6003 6004 6005 2 2 1 6408 5121 {}", bytes(&pixels[..PIXELS])));
+        gl.tex_sub_image_3d(6001, 6002, 6003, 6004, 6005, 2, 3, 4, constants::RGBA, constants::UNSIGNED_BYTE, PixelUnpack::Bytes(&pixels));
+        calls.expect("glTexSubImage3D", &format!("glTexSubImage3D 6001 6002 6003 6004 6005 2 3 4 6408 5121 {}", bytes(&pixels[..96])));
     }
     {
         gl.transform_feedback_varyings(6101, &[c"first text of 111", c"the second text of 111"], 6104);
@@ -1057,9 +1165,19 @@ fn every_method(gl: &OpenGlEsContext, calls: &mut Calls) {
         calls.expect("glUniformMatrix2fv", "glUniformMatrix2fv 2001 2 1 [0x45970400,0x45970c00,0x45971400,0x45971c00,0x45972400,0x45972c00,0x45973400,0x45973c00]");
     }
     {
+        let value = vec![4832.5_f32, 4833.5_f32, 4834.5_f32, 4835.5_f32, 4836.5_f32, 4837.5_f32, 4838.5_f32, 4839.5_f32];
+        gl.uniform_matrix2fv(2001, false, &value);
+        calls.expect("glUniformMatrix2fv", "glUniformMatrix2fv 2001 2 0 [0x45970400,0x45970c00,0x45971400,0x45971c00,0x45972400,0x45972c00,0x45973400,0x45973c00]");
+    }
+    {
         let value = vec![4869.5_f32, 4870.5_f32, 4871.5_f32, 4872.5_f32, 4873.5_f32, 4874.5_f32, 4875.5_f32, 4876.5_f32, 4877.5_f32, 4878.5_f32, 4879.5_f32, 4880.5_f32];
         gl.uniform_matrix2x3fv(2101, true, &value);
         calls.expect("glUniformMatrix2x3fv", "glUniformMatrix2x3fv 2101 2 1 [0x45982c00,0x45983400,0x45983c00,0x45984400,0x45984c00,0x45985400,0x45985c00,0x45986400,0x45986c00,0x45987400,0x45987c00,0x45988400]");
+    }
+    {
+        let value = vec![4869.5_f32, 4870.5_f32, 4871.5_f32, 4872.5_f32, 4873.5_f32, 4874.5_f32, 4875.5_f32, 4876.5_f32, 4877.5_f32, 4878.5_f32, 4879.5_f32, 4880.5_f32];
+        gl.uniform_matrix2x3fv(2101, false, &value);
+        calls.expect("glUniformMatrix2x3fv", "glUniformMatrix2x3fv 2101 2 0 [0x45982c00,0x45983400,0x45983c00,0x45984400,0x45984c00,0x45985400,0x45985c00,0x45986400,0x45986c00,0x45987400,0x45987c00,0x45988400]");
     }
     {
         let value = vec![4906.5_f32, 4907.5_f32, 4908.5_f32, 4909.5_f32, 4910.5_f32, 4911.5_f32, 4912.5_f32, 4913.5_f32, 4914.5_f32, 4915.5_f32, 4916.5_f32, 4917.5_f32, 4918.5_f32, 4919.5_f32, 4920.5_f32, 4921.5_f32];
@@ -1067,9 +1185,19 @@ fn every_method(gl: &OpenGlEsContext, calls: &mut Calls) {
         calls.expect("glUniformMatrix2x4fv", "glUniformMatrix2x4fv 2201 2 1 [0x45995400,0x45995c00,0x45996400,0x45996c00,0x45997400,0x45997c00,0x45998400,0x45998c00,0x45999400,0x45999c00,0x4599a400,0x4599ac00,0x4599b400,0x4599bc00,0x4599c400,0x4599cc00]");
     }
     {
+        let value = vec![4906.5_f32, 4907.5_f32, 4908.5_f32, 4909.5_f32, 4910.5_f32, 4911.5_f32, 4912.5_f32, 4913.5_f32, 4914.5_f32, 4915.5_f32, 4916.5_f32, 4917.5_f32, 4918.5_f32, 4919.5_f32, 4920.5_f32, 4921.5_f32];
+        gl.uniform_matrix2x4fv(2201, false, &value);
+        calls.expect("glUniformMatrix2x4fv", "glUniformMatrix2x4fv 2201 2 0 [0x45995400,0x45995c00,0x45996400,0x45996c00,0x45997400,0x45997c00,0x45998400,0x45998c00,0x45999400,0x45999c00,0x4599a400,0x4599ac00,0x4599b400,0x4599bc00,0x4599c400,0x4599cc00]");
+    }
+    {
         let value = vec![4943.5_f32, 4944.5_f32, 4945.5_f32, 4946.5_f32, 4947.5_f32, 4948.5_f32, 4949.5_f32, 4950.5_f32, 4951.5_f32, 4952.5_f32, 4953.5_f32, 4954.5_f32, 4955.5_f32, 4956.5_f32, 4957.5_f32, 4958.5_f32, 4959.5_f32, 4960.5_f32];
         gl.uniform_matrix3fv(2301, true, &value);
         calls.expect("glUniformMatrix3fv", "glUniformMatrix3fv 2301 2 1 [0x459a7c00,0x459a8400,0x459a8c00,0x459a9400,0x459a9c00,0x459aa400,0x459aac00,0x459ab400,0x459abc00,0x459ac400,0x459acc00,0x459ad400,0x459adc00,0x459ae400,0x459aec00,0x459af400,0x459afc00,0x459b0400]");
+    }
+    {
+        let value = vec![4943.5_f32, 4944.5_f32, 4945.5_f32, 4946.5_f32, 4947.5_f32, 4948.5_f32, 4949.5_f32, 4950.5_f32, 4951.5_f32, 4952.5_f32, 4953.5_f32, 4954.5_f32, 4955.5_f32, 4956.5_f32, 4957.5_f32, 4958.5_f32, 4959.5_f32, 4960.5_f32];
+        gl.uniform_matrix3fv(2301, false, &value);
+        calls.expect("glUniformMatrix3fv", "glUniformMatrix3fv 2301 2 0 [0x459a7c00,0x459a8400,0x459a8c00,0x459a9400,0x459a9c00,0x459aa400,0x459aac00,0x459ab400,0x459abc00,0x459ac400,0x459acc00,0x459ad400,0x459adc00,0x459ae400,0x459aec00,0x459af400,0x459afc00,0x459b0400]");
     }
     {
         let value = vec![4980.5_f32, 4981.5_f32, 4982.5_f32, 4983.5_f32, 4984.5_f32, 4985.5_f32, 4986.5_f32, 4987.5_f32, 4988.5_f32, 4989.5_f32, 4990.5_f32, 4991.5_f32];
@@ -1077,9 +1205,19 @@ fn every_method(gl: &OpenGlEsContext, calls: &mut Calls) {
         calls.expect("glUniformMatrix3x2fv", "glUniformMatrix3x2fv 2401 2 1 [0x459ba400,0x459bac00,0x459bb400,0x459bbc00,0x459bc400,0x459bcc00,0x459bd400,0x459bdc00,0x459be400,0x459bec00,0x459bf400,0x459bfc00]");
     }
     {
+        let value = vec![4980.5_f32, 4981.5_f32, 4982.5_f32, 4983.5_f32, 4984.5_f32, 4985.5_f32, 4986.5_f32, 4987.5_f32, 4988.5_f32, 4989.5_f32, 4990.5_f32, 4991.5_f32];
+        gl.uniform_matrix3x2fv(2401, false, &value);
+        calls.expect("glUniformMatrix3x2fv", "glUniformMatrix3x2fv 2401 2 0 [0x459ba400,0x459bac00,0x459bb400,0x459bbc00,0x459bc400,0x459bcc00,0x459bd400,0x459bdc00,0x459be400,0x459bec00,0x459bf400,0x459bfc00]");
+    }
+    {
         let value = vec![5017.5_f32, 5018.5_f32, 5019.5_f32, 5020.5_f32, 5021.5_f32, 5022.5_f32, 5023.5_f32, 5024.5_f32, 5025.5_f32, 5026.5_f32, 5027.5_f32, 5028.5_f32, 5029.5_f32, 5030.5_f32, 5031.5_f32, 5032.5_f32, 5033.5_f32, 5034.5_f32, 5035.5_f32, 5036.5_f32, 5037.5_f32, 5038.5_f32, 5039.5_f32, 5040.5_f32];
         gl.uniform_matrix3x4fv(2501, true, &value);
         calls.expect("glUniformMatrix3x4fv", "glUniformMatrix3x4fv 2501 2 1 [0x459ccc00,0x459cd400,0x459cdc00,0x459ce400,0x459cec00,0x459cf400,0x459cfc00,0x459d0400,0x459d0c00,0x459d1400,0x459d1c00,0x459d2400,0x459d2c00,0x459d3400,0x459d3c00,0x459d4400,0x459d4c00,0x459d5400,0x459d5c00,0x459d6400,0x459d6c00,0x459d7400,0x459d7c00,0x459d8400]");
+    }
+    {
+        let value = vec![5017.5_f32, 5018.5_f32, 5019.5_f32, 5020.5_f32, 5021.5_f32, 5022.5_f32, 5023.5_f32, 5024.5_f32, 5025.5_f32, 5026.5_f32, 5027.5_f32, 5028.5_f32, 5029.5_f32, 5030.5_f32, 5031.5_f32, 5032.5_f32, 5033.5_f32, 5034.5_f32, 5035.5_f32, 5036.5_f32, 5037.5_f32, 5038.5_f32, 5039.5_f32, 5040.5_f32];
+        gl.uniform_matrix3x4fv(2501, false, &value);
+        calls.expect("glUniformMatrix3x4fv", "glUniformMatrix3x4fv 2501 2 0 [0x459ccc00,0x459cd400,0x459cdc00,0x459ce400,0x459cec00,0x459cf400,0x459cfc00,0x459d0400,0x459d0c00,0x459d1400,0x459d1c00,0x459d2400,0x459d2c00,0x459d3400,0x459d3c00,0x459d4400,0x459d4c00,0x459d5400,0x459d5c00,0x459d6400,0x459d6c00,0x459d7400,0x459d7c00,0x459d8400]");
     }
     {
         let value = vec![5054.5_f32, 5055.5_f32, 5056.5_f32, 5057.5_f32, 5058.5_f32, 5059.5_f32, 5060.5_f32, 5061.5_f32, 5062.5_f32, 5063.5_f32, 5064.5_f32, 5065.5_f32, 5066.5_f32, 5067.5_f32, 5068.5_f32, 5069.5_f32, 5070.5_f32, 5071.5_f32, 5072.5_f32, 5073.5_f32, 5074.5_f32, 5075.5_f32, 5076.5_f32, 5077.5_f32, 5078.5_f32, 5079.5_f32, 5080.5_f32, 5081.5_f32, 5082.5_f32, 5083.5_f32, 5084.5_f32, 5085.5_f32];
@@ -1087,14 +1225,29 @@ fn every_method(gl: &OpenGlEsContext, calls: &mut Calls) {
         calls.expect("glUniformMatrix4fv", "glUniformMatrix4fv 2601 2 1 [0x459df400,0x459dfc00,0x459e0400,0x459e0c00,0x459e1400,0x459e1c00,0x459e2400,0x459e2c00,0x459e3400,0x459e3c00,0x459e4400,0x459e4c00,0x459e5400,0x459e5c00,0x459e6400,0x459e6c00,0x459e7400,0x459e7c00,0x459e8400,0x459e8c00,0x459e9400,0x459e9c00,0x459ea400,0x459eac00,0x459eb400,0x459ebc00,0x459ec400,0x459ecc00,0x459ed400,0x459edc00,0x459ee400,0x459eec00]");
     }
     {
+        let value = vec![5054.5_f32, 5055.5_f32, 5056.5_f32, 5057.5_f32, 5058.5_f32, 5059.5_f32, 5060.5_f32, 5061.5_f32, 5062.5_f32, 5063.5_f32, 5064.5_f32, 5065.5_f32, 5066.5_f32, 5067.5_f32, 5068.5_f32, 5069.5_f32, 5070.5_f32, 5071.5_f32, 5072.5_f32, 5073.5_f32, 5074.5_f32, 5075.5_f32, 5076.5_f32, 5077.5_f32, 5078.5_f32, 5079.5_f32, 5080.5_f32, 5081.5_f32, 5082.5_f32, 5083.5_f32, 5084.5_f32, 5085.5_f32];
+        gl.uniform_matrix4fv(2601, false, &value);
+        calls.expect("glUniformMatrix4fv", "glUniformMatrix4fv 2601 2 0 [0x459df400,0x459dfc00,0x459e0400,0x459e0c00,0x459e1400,0x459e1c00,0x459e2400,0x459e2c00,0x459e3400,0x459e3c00,0x459e4400,0x459e4c00,0x459e5400,0x459e5c00,0x459e6400,0x459e6c00,0x459e7400,0x459e7c00,0x459e8400,0x459e8c00,0x459e9400,0x459e9c00,0x459ea400,0x459eac00,0x459eb400,0x459ebc00,0x459ec400,0x459ecc00,0x459ed400,0x459edc00,0x459ee400,0x459eec00]");
+    }
+    {
         let value = vec![5091.5_f32, 5092.5_f32, 5093.5_f32, 5094.5_f32, 5095.5_f32, 5096.5_f32, 5097.5_f32, 5098.5_f32, 5099.5_f32, 5100.5_f32, 5101.5_f32, 5102.5_f32, 5103.5_f32, 5104.5_f32, 5105.5_f32, 5106.5_f32];
         gl.uniform_matrix4x2fv(2701, true, &value);
         calls.expect("glUniformMatrix4x2fv", "glUniformMatrix4x2fv 2701 2 1 [0x459f1c00,0x459f2400,0x459f2c00,0x459f3400,0x459f3c00,0x459f4400,0x459f4c00,0x459f5400,0x459f5c00,0x459f6400,0x459f6c00,0x459f7400,0x459f7c00,0x459f8400,0x459f8c00,0x459f9400]");
     }
     {
+        let value = vec![5091.5_f32, 5092.5_f32, 5093.5_f32, 5094.5_f32, 5095.5_f32, 5096.5_f32, 5097.5_f32, 5098.5_f32, 5099.5_f32, 5100.5_f32, 5101.5_f32, 5102.5_f32, 5103.5_f32, 5104.5_f32, 5105.5_f32, 5106.5_f32];
+        gl.uniform_matrix4x2fv(2701, false, &value);
+        calls.expect("glUniformMatrix4x2fv", "glUniformMatrix4x2fv 2701 2 0 [0x459f1c00,0x459f2400,0x459f2c00,0x459f3400,0x459f3c00,0x459f4400,0x459f4c00,0x459f5400,0x459f5c00,0x459f6400,0x459f6c00,0x459f7400,0x459f7c00,0x459f8400,0x459f8c00,0x459f9400]");
+    }
+    {
         let value = vec![5128.5_f32, 5129.5_f32, 5130.5_f32, 5131.5_f32, 5132.5_f32, 5133.5_f32, 5134.5_f32, 5135.5_f32, 5136.5_f32, 5137.5_f32, 5138.5_f32, 5139.5_f32, 5140.5_f32, 5141.5_f32, 5142.5_f32, 5143.5_f32, 5144.5_f32, 5145.5_f32, 5146.5_f32, 5147.5_f32, 5148.5_f32, 5149.5_f32, 5150.5_f32, 5151.5_f32];
         gl.uniform_matrix4x3fv(2801, true, &value);
         calls.expect("glUniformMatrix4x3fv", "glUniformMatrix4x3fv 2801 2 1 [0x45a04400,0x45a04c00,0x45a05400,0x45a05c00,0x45a06400,0x45a06c00,0x45a07400,0x45a07c00,0x45a08400,0x45a08c00,0x45a09400,0x45a09c00,0x45a0a400,0x45a0ac00,0x45a0b400,0x45a0bc00,0x45a0c400,0x45a0cc00,0x45a0d400,0x45a0dc00,0x45a0e400,0x45a0ec00,0x45a0f400,0x45a0fc00]");
+    }
+    {
+        let value = vec![5128.5_f32, 5129.5_f32, 5130.5_f32, 5131.5_f32, 5132.5_f32, 5133.5_f32, 5134.5_f32, 5135.5_f32, 5136.5_f32, 5137.5_f32, 5138.5_f32, 5139.5_f32, 5140.5_f32, 5141.5_f32, 5142.5_f32, 5143.5_f32, 5144.5_f32, 5145.5_f32, 5146.5_f32, 5147.5_f32, 5148.5_f32, 5149.5_f32, 5150.5_f32, 5151.5_f32];
+        gl.uniform_matrix4x3fv(2801, false, &value);
+        calls.expect("glUniformMatrix4x3fv", "glUniformMatrix4x3fv 2801 2 0 [0x45a04400,0x45a04c00,0x45a05400,0x45a05c00,0x45a06400,0x45a06c00,0x45a07400,0x45a07c00,0x45a08400,0x45a08c00,0x45a09400,0x45a09c00,0x45a0a400,0x45a0ac00,0x45a0b400,0x45a0bc00,0x45a0c400,0x45a0cc00,0x45a0d400,0x45a0dc00,0x45a0e400,0x45a0ec00,0x45a0f400,0x45a0fc00]");
     }
     {
         gl.use_program(2901);
@@ -1111,6 +1264,10 @@ fn every_method(gl: &OpenGlEsContext, calls: &mut Calls) {
     {
         gl.vertex_attrib_pointer(3201, 3202, 3203, true, 3205, 16);
         calls.expect("glVertexAttribPointer", "glVertexAttribPointer 3201 3202 3203 1 3205 16");
+    }
+    {
+        gl.vertex_attrib_pointer(3201, 3202, 3203, false, 3205, 16);
+        calls.expect("glVertexAttribPointer", "glVertexAttribPointer 3201 3202 3203 0 3205 16");
     }
     {
         gl.viewport(3301, 3302, 3303, 3304);
@@ -1135,8 +1292,26 @@ fn every_method(gl: &OpenGlEsContext, calls: &mut Calls) {
         
     }
     {
-        let answer = gl.color_maski_oes(3701, true, true, true, true);
-        calls.expect("glColorMaskiOES", "glColorMaskiOES 3701 1 1 1 1");
+        let answer = gl.color_maski_oes(3701, true, false, true, false);
+        calls.expect("glColorMaskiOES", "glColorMaskiOES 3701 1 0 1 0");
+        if answer.is_none() { calls.failed("glColorMaskiOES answered None with its extensions named"); }
+        
+    }
+    {
+        let answer = gl.color_maski_oes(3701, false, true, false, true);
+        calls.expect("glColorMaskiOES", "glColorMaskiOES 3701 0 1 0 1");
+        if answer.is_none() { calls.failed("glColorMaskiOES answered None with its extensions named"); }
+        
+    }
+    {
+        let answer = gl.color_maski_oes(3701, true, true, false, false);
+        calls.expect("glColorMaskiOES", "glColorMaskiOES 3701 1 1 0 0");
+        if answer.is_none() { calls.failed("glColorMaskiOES answered None with its extensions named"); }
+        
+    }
+    {
+        let answer = gl.color_maski_oes(3701, false, false, true, true);
+        calls.expect("glColorMaskiOES", "glColorMaskiOES 3701 0 0 1 1");
         if answer.is_none() { calls.failed("glColorMaskiOES answered None with its extensions named"); }
         
     }
@@ -1189,5 +1364,72 @@ fn every_method(gl: &OpenGlEsContext, calls: &mut Calls) {
         calls.expect("glQueryCounterEXT", "glQueryCounterEXT 4501 4502");
         if answer.is_none() { calls.failed("glQueryCounterEXT answered None with its extensions named"); }
         
+    }
+}
+
+/// Each extension's command called while the context names no extension: refused before the library, its answer
+/// None.
+fn every_extension_refused(gl: &OpenGlEsContext, calls: &mut Calls) {
+    {
+        let answer = gl.blend_equation_separatei_oes(3401, 3402, 3403);
+        calls.not_reached("glBlendEquationSeparateiOES");
+        if answer.is_some() { calls.failed("glBlendEquationSeparateiOES answered with none of its extensions named"); }
+    }
+    {
+        let answer = gl.blend_func_separatei_oes(3501, 3502, 3503, 3504, 3505);
+        calls.not_reached("glBlendFuncSeparateiOES");
+        if answer.is_some() { calls.failed("glBlendFuncSeparateiOES answered with none of its extensions named"); }
+    }
+    {
+        let answer = gl.clip_control_ext(3601, 3602);
+        calls.not_reached("glClipControlEXT");
+        if answer.is_some() { calls.failed("glClipControlEXT answered with none of its extensions named"); }
+    }
+    {
+        let answer = gl.color_maski_oes(3701, true, false, true, false);
+        calls.not_reached("glColorMaskiOES");
+        if answer.is_some() { calls.failed("glColorMaskiOES answered with none of its extensions named"); }
+    }
+    {
+        let answer = gl.disablei_oes(3801, 3802);
+        calls.not_reached("glDisableiOES");
+        if answer.is_some() { calls.failed("glDisableiOES answered with none of its extensions named"); }
+    }
+    {
+        let answer = gl.enablei_oes(3901, 3902);
+        calls.not_reached("glEnableiOES");
+        if answer.is_some() { calls.failed("glEnableiOES answered with none of its extensions named"); }
+    }
+    {
+        let mut params = vec![0_u64; 4];
+        let answer = gl.get_query_objectui64v_ext(4001, 4002, &mut params);
+        calls.not_reached("glGetQueryObjectui64vEXT");
+        if answer.is_some() { calls.failed("glGetQueryObjectui64vEXT answered with none of its extensions named"); }
+    }
+    {
+        let mut params = vec![0_i32; 4];
+        let answer = gl.get_queryiv_ext(4101, 4102, &mut params);
+        calls.not_reached("glGetQueryivEXT");
+        if answer.is_some() { calls.failed("glGetQueryivEXT answered with none of its extensions named"); }
+    }
+    {
+        let answer = gl.polygon_mode_angle(4201, 4202);
+        calls.not_reached("glPolygonModeANGLE");
+        if answer.is_some() { calls.failed("glPolygonModeANGLE answered with none of its extensions named"); }
+    }
+    {
+        let answer = gl.polygon_offset_clamp_ext(4301.5, 4302.5, 4303.5);
+        calls.not_reached("glPolygonOffsetClampEXT");
+        if answer.is_some() { calls.failed("glPolygonOffsetClampEXT answered with none of its extensions named"); }
+    }
+    {
+        let answer = gl.provoking_vertex_angle(4401);
+        calls.not_reached("glProvokingVertexANGLE");
+        if answer.is_some() { calls.failed("glProvokingVertexANGLE answered with none of its extensions named"); }
+    }
+    {
+        let answer = gl.query_counter_ext(4501, 4502);
+        calls.not_reached("glQueryCounterEXT");
+        if answer.is_some() { calls.failed("glQueryCounterEXT answered with none of its extensions named"); }
     }
 }

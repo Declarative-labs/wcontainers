@@ -25,12 +25,23 @@ const LOG_VARIABLE: &str = "FAKE_LOG";
 const FOLDER_VARIABLE: &str = "WCONTAINERS_FAKE_FOLDER";
 /// The bytes every pixel transfer and optional byte range is given: more than any call here reaches.
 const ROOM: usize = 8192;
-/// The bytes a 2 by 2 (by 1) transfer of RGBA bytes reaches at the stand-in's unpack alignment of 4.
-const PIXELS: usize = 16;
 /// The bytes a compressed transfer is given.
 const COMPRESSED: usize = 8;
 /// A fence in a line the stand-in must log: the handle the last glFenceSync made.
 const FENCE: &str = "FENCE";
+/// The stand-in's ways, each on while the file named the log's and the way's exists: each EGL command answering
+/// EGL_TRUE or EGL_FALSE refuses; the library names no extension; it names MANY; eglGetDisplay gives another display;
+/// eglChooseConfig writes its second null; it says it found one fewer than it wrote.
+const REFUSE: &str = "refuse";
+const NO_EXTENSIONS: &str = "no-extensions";
+const MANY_EXTENSIONS: &str = "many-extensions";
+const SECOND_DISPLAY: &str = "second-display";
+const NULL_CONFIG: &str = "null-config";
+const FEWER_FOUND: &str = "fewer-found";
+/// The extensions the stand-in names while MANY_EXTENSIONS is on (fake_egl.c's MANY_EXTENSIONS).
+const MANY: usize = 5000;
+/// The most extensions the glue reads of a library (implementation.rs's MOST_EXTENSIONS).
+const MOST_EXTENSIONS: usize = 4096;
 /// What the stand-in logs as the first word of a line telling what a call gave back.
 const GIVEN_BACK: &str = "  ";
 
@@ -218,8 +229,14 @@ impl Calls {
 
     /// The file whose presence makes the stand-in refuse each EGL command answering EGL_TRUE or EGL_FALSE.
     fn refusing(&self, refuse: bool) {
-        let file = PathBuf::from(format!("{}.refuse", self.log.display()));
-        if refuse {
+        self.flag(REFUSE, refuse);
+    }
+
+    /// The file beside the log whose presence turns on one of the stand-in's ways (`REFUSE`, `NO_EXTENSIONS`,
+    /// `MANY_EXTENSIONS`, `SECOND_DISPLAY`, `NULL_CONFIG`, `FEWER_FOUND`).
+    fn flag(&self, way: &str, on: bool) {
+        let file = PathBuf::from(format!("{}.{way}", self.log.display()));
+        if on {
             std::fs::write(&file, b"").expect("the refusal file made");
         } else {
             let _ = std::fs::remove_file(&file);
@@ -232,7 +249,9 @@ fn every_argument_reaches_the_library() {
     let Some(log) = std::env::var_os(LOG_VARIABLE).map(PathBuf::from) else {
         let folder = built();
         let log = folder.join("calls.log");
-        let _ = std::fs::remove_file(folder.join("calls.log.refuse"));
+        for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND] {
+            let _ = std::fs::remove_file(folder.join(format!("calls.log.{way}")));
+        }
         let binary = std::env::current_exe().expect("the test binary");
         let output = Command::new(binary)
             .args(["--exact", "every_argument_reaches_the_library", "--nocapture", "--test-threads=1"])
@@ -249,16 +268,7 @@ fn every_argument_reaches_the_library() {
     let library = Library::load(Some(&folder)).expect("the stand-in loads");
     let mut calls = Calls { log, read: 0, checked: 0, given_back: 0, after: Vec::new(), failures: Vec::new() };
     every_egl_method(&library, &mut calls);
-    let display = library.get_display().expect("the default display");
-    library.initialize(&display).expect("the display initializes");
-    assert!(library.bind_api(egl::OPENGL_ES_API.cast_unsigned()));
-    let mut configs = vec![None; 1];
-    let wanted = [egl::SURFACE_TYPE, egl::PBUFFER_BIT, egl::RENDERABLE_TYPE, egl::OPENGL_ES3_BIT, egl::NONE];
-    library.choose_config(&display, &wanted, &mut configs).expect("eglChooseConfig succeeds");
-    let config = configs[0].clone().expect("a configuration");
-    let context = library.create_context(&display, &config, None, &[egl::CONTEXT_MAJOR_VERSION, 3, egl::NONE]).expect("a context");
-    let surface = library.create_pbuffer_surface(&display, &config, &[egl::WIDTH, 1, egl::HEIGHT, 1, egl::NONE]).expect("a surface");
-    let gl = OpenGlEsContext::owning(library, display, context, Some(surface.clone()), Some(surface)).expect("the context binds");
+    let gl = bound(library);
     // A buffer bound at each target a method takes an offset into (an offset with none bound is refused).
     let mut names = [0_u32; 2];
     gl.gen_buffers(&mut names);
@@ -266,6 +276,26 @@ fn every_argument_reaches_the_library() {
     gl.bind_buffer(constants::ELEMENT_ARRAY_BUFFER, names[1]);
     calls.read = calls.lines().len();
     every_method(&gl, &mut calls);
+    byte_range_edges(&gl, &mut calls);
+    drop(gl);
+    // A context of a library naming no extension: each extension's command refused.
+    calls.flag(NO_EXTENSIONS, true);
+    let gl = bound(Library::load(Some(&folder)).expect("the stand-in loads again"));
+    calls.read = calls.lines().len();
+    every_extension_refused(&gl, &mut calls);
+    drop(gl);
+    calls.flag(NO_EXTENSIONS, false);
+    // A library naming more extensions than the glue reads: it asks for the first MOST_EXTENSIONS only.
+    calls.flag(MANY_EXTENSIONS, true);
+    let gl = bound(Library::load(Some(&folder)).expect("the stand-in loads again"));
+    calls.read = calls.lines().len();
+    let _ = gl.clip_control_ext(constants::LOWER_LEFT_EXT, constants::ZERO_TO_ONE_EXT);
+    let asked = calls.lines().get(calls.read..).unwrap_or_default().iter().filter(|line| line.starts_with("glGetStringi ")).count();
+    if asked != MOST_EXTENSIONS {
+        calls.failed(&format!("a library naming {MANY} extensions was asked for {asked}, not the first {MOST_EXTENSIONS}"));
+    }
+    drop(gl);
+    calls.flag(MANY_EXTENSIONS, false);
     println!("ARGUMENTS {} methods checked, {} received otherwise; GIVEN BACK {} checked", calls.checked, calls.failures.len(), calls.given_back);
     assert!(calls.failures.is_empty(), "{}", calls.failures.join("\n"));
 }
@@ -312,6 +342,11 @@ fn every_egl_method(library: &Library, calls: &mut Calls) {
     calls.expect("eglCreateContext", &format!("eglCreateContext {shown} {config_shown} {first_shown} [{robust},{}]", egl::NONE));
     let shared_shown = calls.returned_handle("eglCreateContext", shared.is_some());
     let shared = shared.expect("a context sharing the first's objects");
+    // A forced key the caller gave (robust access off, between two other pairs) is taken out: the library receives the
+    // other pairs and the forced pair, never the caller's.
+    let unforced = library.create_context(&display, &config, None, &[egl::CONTEXT_MAJOR_VERSION, 3, egl::CONTEXT_OPENGL_ROBUST_ACCESS, egl::FALSE, egl::CONTEXT_MINOR_VERSION, 1, egl::NONE]);
+    calls.expect("eglCreateContext", &format!("eglCreateContext {shown} {config_shown} null [{},3,{},1,{robust},{}]", egl::CONTEXT_MAJOR_VERSION, egl::CONTEXT_MINOR_VERSION, egl::NONE));
+    calls.returned_handle("eglCreateContext", unforced.is_some());
     let mut surfaces = Vec::new();
     for (width, height) in [(2, 3), (4, 5)] {
         let surface = library.create_pbuffer_surface(&display, &config, &[egl::WIDTH, width, egl::HEIGHT, height, egl::NONE]);
@@ -347,6 +382,36 @@ fn every_egl_method(library: &Library, calls: &mut Calls) {
     let error = library.get_error();
     calls.expect("eglGetError", "eglGetError");
     calls.returned("eglGetError", &error);
+
+    // A second display of the library (a library may give another): the first's configuration and handles are refused
+    // with it before the library.
+    calls.flag(SECOND_DISPLAY, true);
+    let second = library.get_display();
+    calls.expect("eglGetDisplay", "eglGetDisplay null");
+    let second_shown = calls.returned_handle("eglGetDisplay", second.is_some());
+    calls.flag(SECOND_DISPLAY, false);
+    let second = second.expect("the second display");
+    if second_shown == shown {
+        calls.failed("the stand-in's second display is its first");
+    }
+    let _ = library.get_config_attrib(&second, &config, egl::RED_SIZE);
+    calls.not_reached("eglGetConfigAttrib");
+    let _ = library.query_surface(&second, &read, egl::WIDTH);
+    calls.not_reached("eglQuerySurface");
+
+    // Configurations the library wrote but did not count, or wrote null, are none.
+    for (way, given) in [(NULL_CONFIG, [true, false, true]), (FEWER_FOUND, [true, true, false])] {
+        calls.flag(way, true);
+        let mut written = vec![None; 3];
+        let found = library.choose_config(&display, &[egl::NONE], &mut written);
+        calls.flag(way, false);
+        calls.expect("eglChooseConfig", &format!("eglChooseConfig {shown} [{}] p 3 p", egl::NONE));
+        calls.answered("eglChooseConfig", found.is_some());
+        let made: Vec<bool> = written.iter().map(Option::is_some).collect();
+        if made != given {
+            calls.failed(&format!("eglChooseConfig with {way}: configurations given back {made:?}, expected {given:?}"));
+        }
+    }
 
     // Each refused by the library.
     calls.refusing(true);
@@ -418,6 +483,32 @@ fn every_egl_method(library: &Library, calls: &mut Calls) {
         let _ = library.make_current(&display, None, None, Some(context));
         calls.not_reached("eglMakeCurrent");
     }
+}
+
+/// glBufferData's check that the bytes given hold `size`, at its edge: bytes exactly as many as the size and more than
+/// it reach the library (the size's bytes read); one byte too few is refused before it.
+fn byte_range_edges(gl: &OpenGlEsContext, calls: &mut Calls) {
+    let data = patterned(5, 3);
+    for size in [5_usize, 4] {
+        gl.buffer_data(constants::ARRAY_BUFFER, i64::try_from(size).expect("a small size"), Some(&data), constants::STATIC_DRAW);
+        calls.expect("glBufferData", &format!("glBufferData {} {size} {} {}", constants::ARRAY_BUFFER, bytes(&data[..size]), constants::STATIC_DRAW));
+    }
+    gl.buffer_data(constants::ARRAY_BUFFER, 6, Some(&data), constants::STATIC_DRAW);
+    calls.not_reached("glBufferData");
+}
+
+/// A context of OpenGL ES 3 over a 1 by 1 surface of the library's first configuration, current.
+fn bound(library: Library) -> OpenGlEsContext {
+    let display = library.get_display().expect("the default display");
+    library.initialize(&display).expect("the display initializes");
+    assert!(library.bind_api(egl::OPENGL_ES_API.cast_unsigned()));
+    let mut configs = vec![None; 1];
+    let wanted = [egl::SURFACE_TYPE, egl::PBUFFER_BIT, egl::RENDERABLE_TYPE, egl::OPENGL_ES3_BIT, egl::NONE];
+    library.choose_config(&display, &wanted, &mut configs).expect("eglChooseConfig succeeds");
+    let config = configs[0].clone().expect("a configuration");
+    let context = library.create_context(&display, &config, None, &[egl::CONTEXT_MAJOR_VERSION, 3, egl::NONE]).expect("a context");
+    let surface = library.create_pbuffer_surface(&display, &config, &[egl::WIDTH, 1, egl::HEIGHT, 1, egl::NONE]).expect("a surface");
+    OpenGlEsContext::owning(library, display, context, Some(surface.clone()), Some(surface)).expect("the context binds")
 }
 
 /// A fence this context made, for a method that takes one.

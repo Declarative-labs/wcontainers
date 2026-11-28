@@ -15,7 +15,11 @@
  * `'text'`, an out pointer as `p`, null as `null`). Each line is followed by what the call gave back, each on a line of
  * its own: `  wrote <parameter> <values>` for every value it wrote (written as a pattern of its own, some bytes zero)
  * and `  returned <value>` (a value of its own: a number with its top bit set, a handle, the text). While the file
- * FAKE_LOG names with `.refuse` after it exists, each EGL command answering EGL_TRUE or EGL_FALSE refuses.
+ * FAKE_LOG names with `.refuse` after it exists, each EGL command answering EGL_TRUE or EGL_FALSE refuses; while the one
+ * with `.no-extensions` exists it names no extension, and while the one with `.many-extensions` exists MANY_EXTENSIONS
+ * (each one it names again); while the one with `.second-display` exists eglGetDisplay gives its other display; with
+ * `.null-config` the second configuration eglChooseConfig writes is null, and with `.fewer-found` it says it found one
+ * fewer than it wrote.
  *
  * Built as libEGL.so.1; the OpenGL ES commands are reached through eglGetProcAddress (the part written after this
  * template holds the commands no state is kept for and the table of every name). */
@@ -188,13 +192,19 @@ uint64_t fake_returned(void) {
     return 0xFFFFFFFF80000000ull | ((fake.returned * 0x9E3779B1ull) & 0x7FFFFFF0ull) | (fake.returned & 0xF);
 }
 
-/* Whether an EGL command refuses: while FAKE_LOG's file with `.refuse` after it exists. */
-static int fake_refusing(void) {
+/* Whether a way of a logged run is on: while FAKE_LOG's file with `.` and the way after it exists. */
+static int fake_way(const char *way) {
     if (!fake.logging) return 0;
     char path[4096];
-    snprintf(path, sizeof path, "%s.refuse", getenv("FAKE_LOG"));
+    snprintf(path, sizeof path, "%s.%s", getenv("FAKE_LOG"), way);
     return access(path, F_OK) == 0;
 }
+
+/* Whether an EGL command refuses. */
+static int fake_refusing(void) {
+    return fake_way("refuse");
+}
+
 
 /* What the stand-in reached, said at the end when FAKE_SAY is set: a run that reached nothing proves nothing. */
 __attribute__((destructor)) static void fake_end(void) {
@@ -297,6 +307,15 @@ int fake_pack_bound(void) { return fake.pack_buffer != 0; }
 /* Every extension the set names. */
 #define EXTENSION_COUNT 25
 static const char *const extensions[EXTENSION_COUNT] = {"GL_ANGLE_polygon_mode", "GL_ANGLE_provoking_vertex", "GL_EXT_blend_func_extended", "GL_EXT_clip_control", "GL_EXT_clip_cull_distance", "GL_EXT_color_buffer_float", "GL_EXT_depth_clamp", "GL_EXT_disjoint_timer_query", "GL_EXT_float_blend", "GL_EXT_occlusion_query_boolean", "GL_EXT_polygon_offset_clamp", "GL_EXT_robustness", "GL_EXT_texture_compression_bptc", "GL_EXT_texture_compression_rgtc", "GL_EXT_texture_compression_s3tc", "GL_EXT_texture_filter_anisotropic", "GL_EXT_texture_format_BGRA8888", "GL_EXT_texture_mirror_clamp_to_edge", "GL_EXT_texture_norm16", "GL_KHR_parallel_shader_compile", "GL_KHR_texture_compression_astc_ldr", "GL_OES_draw_buffers_indexed", "GL_OES_texture_float_linear", "GL_OES_texture_half_float", "GL_OES_viewport_array"};
+/* The extensions named while `many-extensions` is on: more than the glue reads. */
+#define MANY_EXTENSIONS 5000
+
+/* The extensions the library names. */
+static int32_t fake_extension_count(void) {
+    if (fake_way("no-extensions")) return 0;
+    if (fake_way("many-extensions")) return MANY_EXTENSIONS;
+    return EXTENSION_COUNT;
+}
 
 void fake_glBindBuffer(uint32_t target, uint32_t buffer) {
     fake_log("glBindBuffer %lld %lld", (long long)target, (long long)buffer);
@@ -357,7 +376,7 @@ void fake_glGetIntegerv(uint32_t name, int32_t *values) {
     case 0x88EF: answer = (int32_t)fake.unpack_buffer; break;
     case 0x88ED: answer = (int32_t)fake.pack_buffer; break;
     case 0x8869: answer = fake.lies ? (int32_t)(fake_next() & 0x7FFFFFFF) : ATTRIBUTES; break; /* MAX_VERTEX_ATTRIBS */
-    case 0x821D: answer = fake.lies ? (int32_t)(fake_next() & 0x7FFFFFFF) : EXTENSION_COUNT; break; /* NUM_EXTENSIONS */
+    case 0x821D: answer = fake.lies ? (int32_t)(fake_next() & 0x7FFFFFFF) : fake_extension_count(); break; /* NUM_EXTENSIONS */
     case 0x0CF5: answer = fake.store[0][0]; break;
     case 0x0CF2: answer = fake.store[0][1]; break;
     case 0x0CF3: answer = fake.store[0][2]; break;
@@ -527,7 +546,8 @@ void *fake_gl_lookup(const char *name);
 void *eglGetDisplay(void *native) {
     fake_start();
     fake_log("eglGetDisplay %s", fake_handle_name(native));
-    void *display = fake_refusing() ? NULL : &tokens[1];
+    /* The other display while `second-display` is on: a library may give another. */
+    void *display = fake_refusing() ? NULL : fake_way("second-display") ? &tokens[0] : &tokens[1];
     fake_log("  returned %s", fake_handle_name(display));
     return display;
 }
@@ -556,10 +576,12 @@ uint32_t eglChooseConfig(void *display, const int32_t *list, void **configs, int
     if (configs) {
         fake_write("eglChooseConfig", configs, (size_t)written * sizeof *configs);
         for (int32_t at = 0; at < written; at++) configs[at] = fake_handle();
+        /* While `null-config` is on, the second written is null. */
+        if (written > 1 && fake_way("null-config")) configs[1] = NULL;
         fake_log("  wrote 2 %s", fake_handles(configs, (size_t)written));
     }
-    /* A lie: more found than written. */
-    *found = fake.lies ? (int32_t)(fake_next() & 0x7FFFFFFF) : written;
+    /* A lie: more found than written; while `fewer-found` is on, one fewer found than written. */
+    *found = fake.lies ? (int32_t)(fake_next() & 0x7FFFFFFF) : written > 0 && fake_way("fewer-found") ? written - 1 : written;
     fake_log("  wrote 4 %s", fake_values(found, 1, 'i'));
     return answered(1);
 }

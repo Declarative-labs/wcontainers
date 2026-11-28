@@ -931,16 +931,50 @@ fn write_suite(set: &Set, classified: &Classified, egl: Option<(&Set, &Classifie
 
 // ----- The arguments test (tests/arguments.rs) and the calling glues' plant lists. -----
 
-/// A value of its own for argument `at` of method `index` (each of a method's distinct, none zero, all below the room
-/// every byte range is given), in Rust and as the stand-in logs it.
-fn own_value(scalar: &Scalar, index: usize, at: usize) -> (String, String) {
+/// A value of its own for argument `at` of method `index` (each of a method's distinct, none zero or one, all below the
+/// room every byte range is given), in Rust and as the stand-in logs it. A flag is the one of `variant` (`flag_value`).
+fn own_value(method: &Method, scalar: &Scalar, index: usize, at: usize, variant: usize) -> (String, String) {
     let number = 1001 + 100 * (index % 60) + at;
     match scalar.rust {
-        "bool" => ("true".to_string(), "1".to_string()),
+        "bool" => {
+            let flag = flag_value(flag_rank(method, at), variant);
+            (flag.to_string(), u8::from(flag).to_string())
+        }
         "f32" | "f64" => (format!("{number}.5"), format!("{number}.5")),
         // The set's plain values are 32 and 64 bits wide (no byte or short is a value parameter of its commands).
         _ => (number.to_string(), number.to_string()),
     }
+}
+
+/// Whether the parameter at `at` is a flag passed as a value.
+fn is_flag(part: &Part) -> bool {
+    matches!(part, Part::Value(scalar) if scalar.rust == "bool")
+}
+
+/// The flags before the parameter at `at`: its place among the method's flags.
+fn flag_rank(method: &Method, at: usize) -> usize {
+    method.parts.iter().take(at).filter(|part| is_flag(part)).count()
+}
+
+/// The bits that number each of `flags` flags apart: at least one.
+fn flag_bits(flags: usize) -> usize {
+    let mut bits = 1;
+    while (1_usize << bits) < flags {
+        bits += 1;
+    }
+    bits
+}
+
+/// The calls a method is made with: one, or two per bit numbering its flags apart, so that any two of its flags differ
+/// in some call and each flag is false in one and true in another (two flags can never all differ in one call).
+fn variants(method: &Method) -> usize {
+    let flags = method.parts.iter().filter(|part| is_flag(part)).count();
+    if flags == 0 { 1 } else { 2 * flag_bits(flags) }
+}
+
+/// The flag of rank `rank` in call `variant`: bit `variant / 2` of its rank, flipped in every second call.
+fn flag_value(rank: usize, variant: usize) -> bool {
+    ((rank >> (variant / 2)) & 1 == 1) != variant.is_multiple_of(2)
 }
 
 /// Element `element` of the values argument `at` of method `index` is given: one of its own (a flag both ways, no
@@ -987,8 +1021,23 @@ fn zero_logged(elem: &Scalar) -> &'static str {
     if elem.rust == "f32" { "0x0" } else { "0" }
 }
 
-/// The values a pixel transfer's parameters take so that the transfer is one the glue sizes: 2 by 2 (by 1) of RGBA
-/// bytes, within the room given.
+/// A pixel transfer's width, height and depth here: each its own, none zero or one, so that two exchanged or one made a
+/// constant is seen.
+const PIXEL_WIDTH: usize = 2;
+const PIXEL_HEIGHT: usize = 3;
+const PIXEL_DEPTH: usize = 4;
+/// The bytes of one RGBA byte pixel.
+const RGBA_BYTES: usize = 4;
+
+/// The bytes a transfer of PIXEL_WIDTH by PIXEL_HEIGHT (by PIXEL_DEPTH) RGBA bytes reaches with the stand-in's pixel
+/// store state (rows of 8 bytes, which every alignment keeps): every row but the last whole, then the last's pixels.
+fn pixel_bytes(three: bool) -> usize {
+    let rows = PIXEL_HEIGHT * if three { PIXEL_DEPTH } else { 1 };
+    rows * PIXEL_WIDTH * RGBA_BYTES
+}
+
+/// The values a pixel transfer's parameters take so that the transfer is one the glue sizes: PIXEL_WIDTH by
+/// PIXEL_HEIGHT (by PIXEL_DEPTH) of RGBA bytes, within the room given.
 fn pixel_value(method: &Method, at: usize) -> Option<(String, String)> {
     let value = |text: &str, logged: &str| Some((text.to_string(), logged.to_string()));
     for part in &method.parts {
@@ -997,11 +1046,14 @@ fn pixel_value(method: &Method, at: usize) -> Option<(String, String)> {
             Part::PixelPack { width, height, format, type_ } => (*width, *height, None, *format, *type_),
             _ => continue,
         };
-        if at == width || at == height {
-            return value("2", "2");
+        if at == width {
+            return value(&PIXEL_WIDTH.to_string(), &PIXEL_WIDTH.to_string());
+        }
+        if at == height {
+            return value(&PIXEL_HEIGHT.to_string(), &PIXEL_HEIGHT.to_string());
         }
         if Some(at) == depth {
-            return value("1", "1");
+            return value(&PIXEL_DEPTH.to_string(), &PIXEL_DEPTH.to_string());
         }
         if at == format {
             return value("constants::RGBA", "6408");
@@ -1013,15 +1065,18 @@ fn pixel_value(method: &Method, at: usize) -> Option<(String, String)> {
     None
 }
 
-/// The length of the slice at `at`: twice its count's multiplier, so that its count is 2.
+/// The length of the slice at `at`: its count's multiplier times 2 for the method's first counted slice, 3 for its
+/// second and so on, so that no two counts of a call are equal (and none is zero or one).
 fn slice_length(method: &Method, at: usize) -> usize {
     method
         .parts
         .iter()
-        .find_map(|part| match part {
-            Part::CountOf { slice, multiplier } if *slice == at => Some(2 * *multiplier),
+        .filter_map(|part| match part {
+            Part::CountOf { slice, multiplier } => Some((*slice, *multiplier)),
             _ => None,
         })
+        .enumerate()
+        .find_map(|(rank, (slice, multiplier))| (slice == at).then_some((2 + rank) * multiplier))
         .unwrap_or(2)
 }
 
@@ -1096,7 +1151,7 @@ fn given_back_checks(method: &Method, outs_checked: &[String]) -> String {
 
 /// One method's call with arguments of its own, the line the stand-in must log for it checked, then everything it
 /// gives back checked against what the stand-in wrote and returned.
-fn argument_call(set: &Set, method: &Method, index: usize) -> Result<String, String> {
+fn argument_call(set: &Set, method: &Method, index: usize, variant: usize, refused: bool) -> Result<String, String> {
     let command = &method.command.name;
     let mut prepared = Vec::new();
     let mut arguments = Vec::new();
@@ -1108,7 +1163,7 @@ fn argument_call(set: &Set, method: &Method, index: usize) -> Result<String, Str
         let values = |elem: &Scalar, given: usize, logged_count: usize| given_values(elem, index, at, given, logged_count);
         let argument = match part {
             Part::Value(scalar) => {
-                let (text, log) = pixel_value(method, at).unwrap_or_else(|| own_value(scalar, index, at));
+                let (text, log) = pixel_value(method, at).unwrap_or_else(|| own_value(method, scalar, index, at, variant));
                 logged.word(&log);
                 Some(text)
             }
@@ -1147,8 +1202,10 @@ fn argument_call(set: &Set, method: &Method, index: usize) -> Result<String, Str
                 Some(format!("&mut {name}"))
             }
             Part::TextIn => {
-                logged.word(&format!("'{}'", texts[0]));
-                Some(format!("c{:?}", texts[0]))
+                // (Each text of a call its own.)
+                let text = &texts[method.parts.iter().take(at).filter(|part| matches!(part, Part::TextIn)).count() % texts.len()];
+                logged.word(&format!("'{text}'"));
+                Some(format!("c{text:?}"))
             }
             Part::TextsIn { lengths: Some(_) } => {
                 logged.word(&format!("['{}','{}']", texts[0], texts[1]));
@@ -1170,7 +1227,8 @@ fn argument_call(set: &Set, method: &Method, index: usize) -> Result<String, Str
             }
             Part::PixelUnpack { .. } => {
                 prepared.push(format!("let {name} = patterned(ROOM, {});", index * 16 + at));
-                logged.at_runtime(format!("bytes(&{name}[..PIXELS])"));
+                let three = matches!(part, Part::PixelUnpack { depth: Some(_), .. });
+                logged.at_runtime(format!("bytes(&{name}[..{}])", pixel_bytes(three)));
                 Some(format!("PixelUnpack::Bytes(&{name})"))
             }
             Part::PixelPack { .. } => {
@@ -1195,7 +1253,7 @@ fn argument_call(set: &Set, method: &Method, index: usize) -> Result<String, Str
             Part::OptionalBytes { size } => {
                 let size_param = &method.command.params[*size];
                 let scalar = super::classify_scalar(&size_param.ptype).ok_or_else(|| format!("{command}: the size is no number"))?;
-                let (size_value, _) = own_value(&scalar, index, *size);
+                let (size_value, _) = own_value(method, &scalar, index, *size, variant);
                 prepared.push(format!("let {name} = patterned(ROOM, {});", index * 16 + at));
                 logged.at_runtime(format!("bytes(&{name}[..{size_value}])"));
                 Some(format!("Some({name}.as_slice())"))
@@ -1219,6 +1277,11 @@ fn argument_call(set: &Set, method: &Method, index: usize) -> Result<String, Str
     }
     let has_answer = return_type(method).is_some();
     let _ = writeln!(text, "        {}{call};", if has_answer { "let answer = " } else { "" });
+    if refused {
+        // (Only an extension's command is called so: its answer an Option.)
+        let _ = writeln!(text, "        calls.not_reached({command:?});\n        if answer.is_some() {{ calls.failed(\"{command} answered with none of its extensions named\"); }}\n    }}");
+        return Ok(text);
+    }
     let _ = writeln!(text, "        calls.expect({command:?}, {});", logged.expression());
     if command == "glDeleteSync" {
         // The fence is no longer the glue's: a second delete is refused before the library.
@@ -1239,14 +1302,21 @@ const COMPRESSED: usize = 8;
 /// A fence argument in a line the stand-in must log: replaced by the test with the handle the last glFenceSync made.
 const FENCE_MADE: &str = "FENCE";
 
-/// tests/arguments.rs's `every_method`: each method called once with arguments of its own, its line and what it gives
-/// back checked.
+/// tests/arguments.rs's `every_method`: each method called with arguments of its own (once, or once per `variants` of
+/// its flags), its line and what it gives back checked.
 fn write_arguments(set: &Set, classified: &Classified) -> Result<String, String> {
     let mut text = String::from(
-        "\n/// Each method called once with arguments of its own: the line the library logged for it checked, and what it gave\n/// back.\nfn every_method(gl: &OpenGlEsContext, calls: &mut Calls) {\n",
+        "\n/// Each method called with arguments of its own, no two of a call equal (a method with flags once per pattern of them,\n/// so that any two flags differ in some call and each is false in one): the line the library logged for it checked,\n/// and what it gave back.\nfn every_method(gl: &OpenGlEsContext, calls: &mut Calls) {\n",
     );
     for (index, method) in classified.methods.iter().enumerate() {
-        text.push_str(&argument_call(set, method, index)?);
+        for variant in 0..variants(method) {
+            text.push_str(&argument_call(set, method, index, variant, false)?);
+        }
+    }
+    text.push_str("}\n");
+    text.push_str("\n/// Each extension's command called while the context names no extension: refused before the library, its answer\n/// None.\nfn every_extension_refused(gl: &OpenGlEsContext, calls: &mut Calls) {\n");
+    for (index, method) in classified.methods.iter().enumerate().filter(|(_, method)| !method.extensions.is_empty()) {
+        text.push_str(&argument_call(set, method, index, 0, true)?);
     }
     text.push_str("}\n");
     Ok(text)
@@ -1255,7 +1325,7 @@ fn write_arguments(set: &Set, classified: &Classified) -> Result<String, String>
 /// The head of a calling glue's plant list.
 fn plants_head(api: &str, file: &str) -> String {
     format!(
-        "# {api}'s calling glue, its plant list (written by tools/api-crate-generator, src/khronos/write.rs `write_plants`):\n# for each method's call of its entry point ({file}), one plant per argument replaced by zero or a null address, one\n# per pointer argument pointing at other memory of the same type (what it points at changed), one per statement after\n# the call (each copy back dropped, a copy of several values made a copy of one) and one per value given back (the\n# whole answer its default, each of a tuple's parts its default, a library's refusal read as success, a negative\n# number made zero). Every plant must make the opengl-es direct crate's tests/arguments.rs fail: every argument\n# reaches the stand-in library as the method was given it, and everything the library wrote and returned reaches\n# the caller. Run from the repository's root, inside its `nix develop`, with the plant runner kept with the evidence\n# (outside the repository): run-plants.py <this list>\ntest: cargo test -q --release -p wcontainers-opengl-es-direct --test arguments\n"
+        "# {api}'s calling glue, its plant list (written by tools/api-crate-generator, src/khronos/write.rs `write_plants`):\n# for each method's call of its entry point ({file}), one plant per argument replaced by zero or a null address, one\n# per plain argument replaced by a constant other than zero (one), one per two arguments of one C type exchanged, one\n# per pointer argument pointing at other memory of the same type (what it points at changed), one per statement after\n# the call (each copy back dropped, a copy of several values made a copy of one) and one per value given back (the\n# whole answer its default, each of a tuple's parts its default, a library's refusal read as success, a negative\n# number made zero). Every plant must make the opengl-es direct crate's tests/arguments.rs fail: every argument\n# reaches the stand-in library as the method was given it, and everything the library wrote and returned reaches\n# the caller. Run from the repository's root, inside its `nix develop`, with the plant runner kept with the evidence\n# (outside the repository): run-plants.py <this list>\ntest: cargo test -q --release -p wcontainers-opengl-es-direct --test arguments\n"
     )
 }
 
@@ -1279,6 +1349,16 @@ fn other_memory(part: &Part, c_type: &str, argument: &str) -> Option<String> {
             _ => return None,
         },
     })
+}
+
+/// The constant, other than zero, a plain argument of C type `c_type` is planted as (a flag stuck at true, a number
+/// stuck at one): none for a pointer.
+fn constant_of(c_type: &str) -> Option<&'static str> {
+    match c_type {
+        "f32" | "f64" => Some("1.0"),
+        "u8" | "i8" | "u16" | "i16" | "u32" | "i32" | "u64" | "i64" | "usize" | "isize" => Some("1"),
+        _ => None,
+    }
 }
 
 /// The changes of a statement after the call: dropped, and a copy of several values made a copy of one.
@@ -1374,11 +1454,27 @@ fn write_plants(set: &Set, classified: &Classified, calls: &str) -> Result<Strin
             if let Some(other) = other_memory(part, &ty, argument) {
                 changes.push(("pointing at other memory".to_string(), other));
             }
+            if let Some(constant) = constant_of(&ty).filter(|constant| argument != constant) {
+                changes.push((format!("as the constant {constant}"), constant.to_string()));
+            }
             for (what, replacement) in changes {
                 let mut changed = arguments.clone();
                 changed[place] = replacement;
                 let new_line = format!("{}{}{}", &line[..open], changed.join(", "), &line[close..]);
                 plant(&mut out, &file, &format!("calls.rs {command} argument {place} ({argument}) {what}"), &lines, start, at, &new_line);
+            }
+        }
+        // Each two arguments of one C type exchanged.
+        let types: Vec<String> = method.parts.iter().zip(&method.command.params).map(|(part, param)| c_param_type(part, param)).collect();
+        for first in 0..arguments.len() {
+            for second in first + 1..arguments.len() {
+                if types[first] != types[second] || arguments[first] == arguments[second] {
+                    continue;
+                }
+                let mut changed = arguments.clone();
+                changed.swap(first, second);
+                let new_line = format!("{}{}{}", &line[..open], changed.join(", "), &line[close..]);
+                plant(&mut out, &file, &format!("calls.rs {command} arguments {first} and {second} ({}, {}) exchanged", arguments[first], arguments[second]), &lines, start, at, &new_line);
             }
         }
         let signed = matches!(&method.ret, Return::Value(scalar) if scalar.rust.starts_with('i'));
@@ -1727,7 +1823,7 @@ mod tests {
         let counted = method(vec![Part::CountOf { slice: 2, multiplier: 1 }, Part::CountOf { slice: 3, multiplier: 4 }, Part::SliceIn { elem }, Part::SliceIn { elem }]);
         assert_eq!(count_of(&counted, 2), Some((0, 1)));
         assert_eq!(count_of(&counted, 3), Some((1, 4)));
-        assert_eq!((slice_length(&counted, 2), slice_length(&counted, 3)), (2, 8));
+        assert_eq!((slice_length(&counted, 2), slice_length(&counted, 3)), (2, 12));
         let sized = method(vec![Part::SizeOf { data: 1 }, Part::CompressedUnpack, Part::SizeOf { data: 3 }, Part::CompressedUnpack]);
         assert_eq!(count_of(&sized, 1), Some((0, 1)));
         assert_eq!(count_of(&sized, 3), Some((2, 1)));
