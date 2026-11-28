@@ -16,6 +16,9 @@ const AARCH64: &str = "aarch64";
 const RERUN_IF_CHANGED: &str = "cargo::rerun-if-changed=";
 const RUSTC_ENV: &str = "cargo::rustc-env=";
 
+/// The compiler's flags that build a shared library to the path that follows them.
+const SHARED_LIBRARY_FLAGS: [&str; 3] = ["-shared", "-fPIC", "-o"];
+
 /// The C source of the handler, the library it is built into, and the variable that names the library.
 const HANDLER_SOURCE: &str = "one_argument_handler.c";
 const HANDLER_LIBRARY: &str = "libone_argument_handler.so";
@@ -32,7 +35,7 @@ fn main() {
     let built = cc::Build::new()
         .get_compiler()
         .to_command()
-        .args(["-shared", "-fPIC", "-o"])
+        .args(SHARED_LIBRARY_FLAGS)
         .arg(&library)
         .arg(HANDLER_SOURCE)
         .status()

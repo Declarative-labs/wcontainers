@@ -707,8 +707,9 @@ fn an_interrupt_asked_before_the_execution_is_taken_first_by_a_guest_that_keeps_
     assert_eq!(ended.exception, None);
 }
 
-/// `ldadd x0, x3, [x1]`, `swp x0, x3, [x1]`, `cas x0, x3, [x1]`, `str x3, [x1]`, `dc zva, x1` and `ic ivau, x1`
-/// ([Arm ARM, C6.2](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions)).
+/// `ldadd x0, x3, [x1]`, `swp x0, x3, [x1]`, `cas x0, x3, [x1]`, `str x3, [x1]`, `dc zva, x1` and `ic ivau, x1`.
+///
+/// [Arm ARM, C6.2](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions)
 const ATOMIC_ADD: u32 = 0xf820_0023;
 const SWAP: u32 = 0xf820_8023;
 const COMPARE_SWAP: u32 = 0xc8a0_7c23;
@@ -731,10 +732,12 @@ fn fault_of(
     (handler.faults, ended)
 }
 
-/// Linux reports the abort's WnR bit (arch/arm64/mm/fault.c `is_write_abort`), and Graviton4 sets it, measured through
-/// `run_instructions` on an unmapped, an inaccessible and a read-only page: for a store and `dc zva` everywhere; for an
-/// atomic only where the page can be read, since it reads first; never for a cache maintenance by address (its CM bit).
-/// A page inside the window the guest may not touch is the inaccessible one and an address outside it the unmapped one.
+/// A fault is a write where the abort's WnR bit is set, as Linux reports it, and Graviton4 sets it as measured.
+///
+/// Linux passes the bit on (arch/arm64/mm/fault.c `is_write_abort`); measured through `run_instructions` on an
+/// unmapped, an inaccessible and a read-only page, it is set for a store and `dc zva` everywhere, for an atomic only
+/// where the page can be read, since an atomic reads first, and never for a cache maintenance by address (its CM bit).
+/// A page inside the window the guest may not touch is the inaccessible page, and an address outside it the unmapped.
 #[test]
 fn a_fault_is_a_write_or_a_read_as_linux_reports_it() {
     let mut executor = executor();
@@ -1001,15 +1004,15 @@ fn the_flags_vectors_and_float_status_the_guest_leaves_are_the_execution_s() {
     assert_eq!(ended.general_purpose_registers, wanted);
 }
 
-/// `fadd d0, d1, d2` ([Arm ARM, C7.2](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FADD--scalar---Floating-point-add--scalar--)),
-/// the operands it adds, one and 2^-60, whose sum one cannot hold, and FPSR's IXC, which an inexact result sets.
+/// `fadd d0, d1, d2`, the operands it adds, whose sum one cannot hold, and FPSR's IXC, which an inexact result sets.
+///
+/// [Arm ARM, C7.2](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FADD--scalar---Floating-point-add--scalar--)
 const FLOAT_ADD: u32 = 0x1e62_2820;
 const ONE: f64 = 1.0;
 const TINY: f64 = 1.0 / (1_u64 << 60) as f64;
-const INEXACT: u64 = 0x10;
+const INEXACT_FLAG: u64 = 0x10;
 
-/// A float status the guest never wrote is read as the chip keeps it: an inexact add before `mrs fpsr` sets IXC, in
-/// the default mode, and the sum is one.
+/// A float status the guest never wrote is read as the chip keeps it: an inexact add sets IXC in the default mode.
 #[test]
 fn an_inexact_add_sets_the_float_status_the_guest_reads_back() {
     let mut executor = executor();
@@ -1025,8 +1028,8 @@ fn an_inexact_add_sets_the_float_status_the_guest_reads_back() {
         Some(Exception::SupervisorCall { immediate: 0 })
     );
     assert_eq!(ended.vector_registers[0], u128::from(ONE.to_bits()));
-    assert_eq!(ended.general_purpose_registers[STATUS_INTO], INEXACT);
-    assert_eq!(ended.floating_point_status, INEXACT);
+    assert_eq!(ended.general_purpose_registers[STATUS_INTO], INEXACT_FLAG);
+    assert_eq!(ended.floating_point_status, INEXACT_FLAG);
 }
 
 /// A load through a stack pointer into a page the guest may not touch is an abort at that address, not an alignment

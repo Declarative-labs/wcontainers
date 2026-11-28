@@ -1,6 +1,7 @@
-//! The actions this process had before a run's that are not handlers of three arguments: a default action is given
-//! back, so that the signal then does what it did before, and a handler of one argument is called. Each in a child
-//! process of this test, which a variable tells which it is.
+//! The actions this process had before a run's that are not handlers of three arguments.
+//!
+//! A default action is given back, so that the signal then does what it did before, and a handler of one argument is
+//! called; each in a child process of this test, which a variable tells which it is.
 #![cfg(all(target_os = "linux", target_arch = "aarch64"))]
 
 use std::os::unix::process::ExitStatusExt;
@@ -35,8 +36,9 @@ fn child(part: &str, preloaded: Option<&str>) -> ExitStatus {
     command.status().expect("the child runs")
 }
 
-/// In a child only: a run's handlers are installed (a thread is prepared, and its handle dropped), then this thread,
-/// never prepared, sends itself the signal of its part, twice.
+/// In a child only: a run's handlers are installed, then this thread, never prepared, signals itself twice.
+///
+/// A thread is prepared and its handle dropped, which leaves the handlers installed.
 #[test]
 fn a_child_s_signals() {
     let Ok(part) = std::env::var(CHILD) else {
@@ -67,8 +69,9 @@ fn a_child_s_signals() {
     }
 }
 
-/// A process whose undefined-instruction signal did the default before a run's handler ends at it, as that default
-/// does ([signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html): SIGILL, Core).
+/// A process whose undefined-instruction signal did the default before a run's handler ends at it, as the default does.
+///
+/// [signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html): SIGILL, Core.
 #[test]
 fn an_earlier_default_action_is_given_back() {
     assert_eq!(

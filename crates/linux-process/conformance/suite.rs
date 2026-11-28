@@ -1222,15 +1222,18 @@ pub fn finds_the_predicates_a_system_call_leaves(linux: impl LinuxProcess) {
     }
 }
 
-/// Values of the thread's own, which this thread keeps in the registers a call keeps (d8 to d15), and how many runs
-/// they are kept through.
+/// How many runs the floats are kept through, and the step each changes by after a run, a power of two so that every
+/// value made is exact.
 #[cfg(target_arch = "aarch64")]
-const KEPT_FLOATS: [f64; 8] = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5];
+const KEPT_FLOAT_RUNS: u32 = 16;
 #[cfg(target_arch = "aarch64")]
-const KEPT_FLOAT_RUNS: usize = 16;
+const FLOAT_STEP: f64 = 0.25;
 
-/// The floats a thread keeps across a call (d8 to d15, [AAPCS64, 6.1.2](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst))
-/// are its own after each run, whatever the instructions' vector registers held.
+/// The floats a thread keeps across a call (d8 to d15) are its own after each run, whatever the instructions held.
+///
+/// Eight values carried around a loop that makes a run each time, each changed by its own kind of operation, so
+/// that an optimized build keeps them in the eight registers a call keeps
+/// ([AAPCS64, 6.1.2](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst)) rather than in memory.
 #[cfg(target_arch = "aarch64")]
 pub fn keeps_the_floats_a_call_keeps(linux: impl LinuxProcess) {
     use std::hint::black_box;
@@ -1241,7 +1244,9 @@ pub fn keeps_the_floats_a_call_keeps(linux: impl LinuxProcess) {
         &[CODE_TO_EXIT[0], CODE_TO_EXIT[CODE_TO_EXIT.len() - 1]],
     );
     let mut thread = linux.prepare_run_thread().expect("the thread is prepared");
-    let [a, b, c, d, e, f, g, h] = KEPT_FLOATS.map(black_box);
+    let step = black_box(FLOAT_STEP);
+    let (mut added, mut taken, mut doubled, mut halved) = (step, step, step, step);
+    let (mut negated, mut fused, mut largest, mut least) = (step, step, step, step);
     for _ in 0..KEPT_FLOAT_RUNS {
         let mut frame = RunFrame::default();
         frame.registers.pc = address;
@@ -1250,11 +1255,33 @@ pub fn keeps_the_floats_a_call_keeps(linux: impl LinuxProcess) {
             linux.run_instructions(&mut thread, &mapping, &mut frame),
             RunEnd::Exit(address + EXIT_AT as u64)
         );
-        assert_eq!(
-            [a, b, c, d, e, f, g, h].map(f64::to_bits),
-            KEPT_FLOATS.map(f64::to_bits)
-        );
+        added += step;
+        taken -= step;
+        doubled *= 2.0;
+        halved /= 2.0;
+        negated = -negated;
+        fused = fused.mul_add(1.0, step);
+        largest = largest.max(added);
+        least = least.min(taken);
     }
+    let runs = f64::from(KEPT_FLOAT_RUNS);
+    let wanted = [
+        FLOAT_STEP * (runs + 1.0),
+        FLOAT_STEP * (1.0 - runs),
+        FLOAT_STEP * 2_f64.powf(runs),
+        FLOAT_STEP / 2_f64.powf(runs),
+        FLOAT_STEP,
+        FLOAT_STEP * (runs + 1.0),
+        FLOAT_STEP * (runs + 1.0),
+        FLOAT_STEP * (1.0 - runs),
+    ];
+    assert_eq!(
+        [
+            added, taken, doubled, halved, negated, fused, largest, least
+        ]
+        .map(f64::to_bits),
+        wanted.map(f64::to_bits)
+    );
 }
 
 /// How many stops are sent to a thread blocked in a read, and how long apart.
@@ -1266,10 +1293,10 @@ const BETWEEN_STOPS_TO_A_READ: std::time::Duration = std::time::Duration::from_m
 #[cfg(target_arch = "aarch64")]
 const READ_BYTE: u8 = 0x5a;
 
-/// A stop that comes between runs leaves a system call the prepared thread is blocked in to go on, as one a handler
-/// installed with `SA_RESTART` interrupts does ([signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html),
-/// "Interruption of system calls and library functions by signal handlers": a read of a pipe): the read returns the
-/// byte written after the stops, never `EINTR`.
+/// A stop that comes between runs lets a read the prepared thread is blocked in go on, as `SA_RESTART` does.
+///
+/// [signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html), "Interruption of system calls and library
+/// functions by signal handlers", lists a read of a pipe: it returns the byte written after the stops, never `EINTR`.
 #[cfg(target_arch = "aarch64")]
 pub fn a_stop_between_runs_lets_a_blocked_call_go_on<L: LinuxProcess + Sync>(linux: L) {
     let (reader, writer) = rustix::pipe::pipe().expect("a pipe");

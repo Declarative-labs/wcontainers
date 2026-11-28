@@ -269,11 +269,12 @@ mod tests {
 
     /// The address of a `blr` into the floor, the exit it calls, and that exit's code.
     const BRANCH: u64 = 0x4_0010;
-    const CODE: u16 = 3;
-    const EXIT: u64 = IN_PROCESS_ENTRIES + CODE as u64 * PROCESS_ENTRY_BYTES;
+    const EXIT_CODE: u16 = 3;
+    const EXIT: u64 = IN_PROCESS_ENTRIES + EXIT_CODE as u64 * PROCESS_ENTRY_BYTES;
 
-    /// The registers a call into the floor leaves at `pc`: x30 the address after its `blr`
-    /// ([Arm ARM, C6.2 BLR](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/BLR--Branch-with-link-to-register-)).
+    /// The registers a call into the floor leaves at `pc`, x30 the address after its `blr`.
+    ///
+    /// [Arm ARM, C6.2 BLR](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/BLR--Branch-with-link-to-register-)).
     fn called(pc: u64) -> Arm64Registers {
         let mut registers = Arm64Registers {
             pc,
@@ -287,13 +288,16 @@ mod tests {
     #[test]
     fn a_call_s_pc_is_its_branch_whether_it_ended_at_the_exit_or_was_stopped_in_it() {
         let mut registers = called(BRANCH + INSTRUCTION_BYTES);
-        assert_eq!(ended(&mut registers, RunEnd::Exit(EXIT)), Exit::Call(CODE));
+        assert_eq!(
+            ended(&mut registers, RunEnd::Exit(EXIT)),
+            Exit::Call(EXIT_CODE)
+        );
         assert_eq!(registers.pc, BRANCH);
         for at in (EXIT..EXIT + PROCESS_ENTRY_BYTES).step_by(INSTRUCTION_BYTES as usize) {
             let mut registers = called(at);
             assert_eq!(
                 ended(&mut registers, RunEnd::Stopped),
-                Exit::Call(CODE),
+                Exit::Call(EXIT_CODE),
                 "{at:#x}"
             );
             assert_eq!(registers.pc, BRANCH, "{at:#x}");
