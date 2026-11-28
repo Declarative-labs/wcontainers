@@ -15,13 +15,15 @@ use wcontainers_linux_process_direct::DirectLinuxProcess;
 const CHILD: &str = "WCONTAINERS_EARLIER_ACTION";
 const DEFAULT_ACTION: &str = "default";
 const NO_STOP_HANDLER: &str = "no-stop-handler";
+const FAULT_IN_A_HANDLER: &str = "fault-in-a-handler";
 const ONE_ARGUMENT: &str = "one-argument";
 /// The variable that loads a library before the child.
 const PRELOAD: &str = "LD_PRELOAD";
 /// The test a child runs.
 const CHILD_TEST: &str = "a_child_s_signals";
-/// The status the handler of one_argument_handler.c ends its process with.
+/// The statuses the handlers of one_argument_handler.c end their process with.
 const ONE_ARGUMENT_EXIT: i32 = 71;
+const FAULTED_TWICE_EXIT: i32 = 72;
 /// How many times a child signals itself: the first reaches a run's handler, the second whatever that gave back.
 const SIGNALS: usize = 2;
 
@@ -48,6 +50,7 @@ fn a_child_s_signals() {
     let signal = match part.as_str() {
         DEFAULT_ACTION => Signal::ILL,
         NO_STOP_HANDLER => RUN_STOP_SIGNAL,
+        FAULT_IN_A_HANDLER => Signal::SEGV,
         _ => Signal::TRAP,
     };
     let no_core = Rlimit {
@@ -93,4 +96,12 @@ fn an_earlier_handler_of_one_argument_is_called() {
 #[test]
 fn a_stop_with_no_handler_before_does_nothing() {
     assert!(child(NO_STOP_HANDLER, None).success());
+}
+
+/// A fault inside an earlier handler of a fault is delivered to it again, never fatal for being blocked: a run's
+/// handler of a fault defers nothing (`SA_NODEFER`, [sigaction(2)](https://man7.org/linux/man-pages/man2/sigaction.2.html)).
+#[test]
+fn a_fault_in_an_earlier_handler_of_a_fault_reaches_it_again() {
+    let status = child(FAULT_IN_A_HANDLER, Some(env!("ONE_ARGUMENT_HANDLER")));
+    assert_eq!(status.code(), Some(FAULTED_TWICE_EXIT));
 }
