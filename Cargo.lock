@@ -1004,7 +1004,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
- "synstructure",
+ "synstructure 0.14.0",
 ]
 
 [[package]]
@@ -5006,7 +5006,6 @@ name = "wcontainers-kernel"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
- "vstd",
  "wcontainers-abi",
  "wcontainers-executor",
 ]
@@ -5227,7 +5226,9 @@ dependencies = [
  "prettyplease",
  "syn 2.0.119",
  "wcontainers-behavior-source",
+ "wcontainers-behavior-source-kvm-single-step",
  "wcontainers-distinguishing-state-generator",
+ "wcontainers-distinguishing-state-generator-arm64",
  "wcontainers-distinguishing-state-generator-input-domain",
  "wcontainers-instruction-input-domain-accumulator-machine",
  "wcontainers-observation-collector",
@@ -5235,6 +5236,9 @@ dependencies = [
  "wcontainers-precise-instruction-set-conformance",
  "wcontainers-processor-architecture",
  "wcontainers-processor-architecture-accumulator-machine",
+ "wcontainers-processor-architecture-arm64",
+ "wcontainers-processor-cores",
+ "wcontainers-processor-cores-linux",
 ]
 
 [[package]]
