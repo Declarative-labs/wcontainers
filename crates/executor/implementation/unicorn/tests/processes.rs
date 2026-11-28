@@ -3,7 +3,8 @@
 
 use std::path::Path;
 
-use wcontainers_executor_unicorn::assert_same_output;
+use wcontainers_executor_unicorn::reference::docker;
+use wcontainers_executor_unicorn::{assert_same_output, assert_same_output_with};
 
 #[test]
 fn processes_match_reference() {
@@ -19,6 +20,27 @@ fn processes_match_reference() {
 fn a_signal_the_first_process_blocks_in_one_thread_matches_reference() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
     assert_same_output(&out, "firstblocked", &[]);
+}
+
+/// A SIGTERM the first process blocked is dropped when it unblocks it; its own fault ends it.
+#[test]
+fn the_first_process_drops_a_signal_it_unblocks_and_dies_of_a_fault_as_on_linux() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "firstunblocked", &[]);
+}
+
+/// clone's refusals of flag combinations and what a child process gets, as on Linux.
+///
+/// Both sides run without the seccomp filter, which refuses the namespace flags before Linux does.
+#[test]
+fn clone_refusals_and_what_a_child_gets_match_reference() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    let options = wcontainers_kernel_linux::StartOptions {
+        seccomp: wcontainers_kernel_linux::Seccomp::Unconfined,
+        ..Default::default()
+    };
+    let docker_options = [docker::SECURITY_OPTION, docker::SECCOMP_UNCONFINED];
+    assert_same_output_with(&out, "cloneedges", options, &docker_options, &[]);
 }
 
 /// A SIGKILL to the sender's own group reaches every member before the sender ends.

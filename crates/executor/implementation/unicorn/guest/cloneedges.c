@@ -1,0 +1,139 @@
+// clone's refusals and what a child process gets: the flag combinations Linux refuses with EINVAL
+// (each asked with a stack of its own, so that a child a wrong kernel makes ends at once), a
+// child's own copy of the signal handlers, a fork that returns while its child still runs, a
+// process on the caller's memory given a child-tid address without CLONE_CHILD_CLEARTID, and that
+// process's alternate signal stack. Run without the seccomp filter, which would refuse the
+// namespace flags first.
+#define _GNU_SOURCE
+#include <errno.h>
+#include <poll.h>
+#include <sched.h>
+#include <signal.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#ifndef CLONE_PIDFD
+#define CLONE_PIDFD 0x1000
+#endif
+
+static char stack[1 << 16] __attribute__((aligned(16)));
+static char alternate[1 << 16] __attribute__((aligned(16)));
+static volatile int child_tid, disabled;
+
+// clone as the system call makes it: the child runs `fn` on `top`, then ends with its result.
+static long raw_clone(long flags, void *top, void *ptid, volatile int *ctid, int (*fn)(void)) {
+    register long x0 __asm__("x0") = flags;
+    register long x1 __asm__("x1") = (long)top;
+    register long x2 __asm__("x2") = (long)ptid;
+    register long x3 __asm__("x3") = 0;
+    register long x4 __asm__("x4") = (long)ctid;
+    register long x8 __asm__("x8") = SYS_clone;
+    register long x9 __asm__("x9") = (long)fn;
+    __asm__ volatile("svc #0\n"
+                     "cbnz x0, 1f\n"
+                     "blr x9\n"
+                     "mov x8, #93\n"
+                     "svc #0\n"
+                     "1:\n"
+                     : "+r"(x0)
+                     : "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x8), "r"(x9)
+                     : "memory", "x30");
+    return x0;
+}
+
+static int end_at_once(void) { return 0; }
+
+static const char *name(long error) {
+    switch (error) {
+    case EINVAL: return "EINVAL";
+    case EPERM: return "EPERM";
+    default: return "other";
+    }
+}
+
+// Prints what clone answered for `flags`; a child it should not have made ends at once.
+static void refused(const char *label, long flags) {
+    int pidfd = -1;
+    long answer = raw_clone(flags, stack + sizeof stack, &pidfd, 0, end_at_once);
+    if (answer < 0) {
+        printf("%s: %s\n", label, name(-answer));
+    } else {
+        printf("%s: made a child\n", label);
+        usleep(100000);
+        waitpid(answer, 0, __WALL | WNOHANG);
+    }
+}
+
+static void handler(int signal) { (void)signal; }
+
+// Records whether its alternate signal stack is disabled, as Linux leaves a process on the
+// caller's memory that is not a vfork child.
+static int alternate_stack(void) {
+    stack_t old;
+    sigaltstack(0, &old);
+    disabled = (old.ss_flags & SS_DISABLE) != 0;
+    return 0;
+}
+
+int main(void) {
+    setvbuf(stdout, 0, _IOLBF, 0);
+    printf("first: %d\n", getpid() == 1);
+    refused("CLONE_NEWNS with CLONE_FS", CLONE_NEWNS | CLONE_FS | SIGCHLD);
+    refused("CLONE_NEWUSER with CLONE_FS", CLONE_NEWUSER | CLONE_FS | SIGCHLD);
+    refused("CLONE_THREAD without CLONE_SIGHAND", CLONE_THREAD | CLONE_VM);
+    refused("CLONE_SIGHAND without CLONE_VM", CLONE_SIGHAND | SIGCHLD);
+    refused("CLONE_PARENT from the first process", CLONE_PARENT | SIGCHLD);
+    refused("CLONE_PIDFD with CLONE_DETACHED", CLONE_PIDFD | CLONE_DETACHED | SIGCHLD);
+    refused("CLONE_THREAD with CLONE_NEWUSER",
+            CLONE_THREAD | CLONE_SIGHAND | CLONE_VM | CLONE_NEWUSER);
+    refused("CLONE_THREAD with CLONE_NEWPID",
+            CLONE_THREAD | CLONE_SIGHAND | CLONE_VM | CLONE_NEWPID);
+
+    // A forked child changes its own handler; this process's stays.
+    signal(SIGUSR1, SIG_IGN);
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+        signal(SIGUSR1, handler);
+        _exit(0);
+    }
+    waitpid(child, 0, 0);
+    struct sigaction now;
+    sigaction(SIGUSR1, 0, &now);
+    printf("handler after the child set its own: ignored %d\n", now.sa_handler == SIG_IGN);
+    signal(SIGUSR1, SIG_DFL);
+
+    // fork returns while its child runs: the child waits for a byte this process writes after.
+    int go[2];
+    pipe(go);
+    fflush(stdout);
+    child = fork();
+    if (child == 0) {
+        struct pollfd ready = {.fd = go[0], .events = POLLIN};
+        poll(&ready, 1, 3000);
+        _exit(0);
+    }
+    printf("the child runs when fork returns: %d\n", waitpid(child, 0, WNOHANG) == 0);
+    write(go[1], "", 1);
+    waitpid(child, 0, 0);
+    close(go[0]);
+    close(go[1]);
+
+    // A process on this memory, given a child-tid address but not CLONE_CHILD_CLEARTID: the
+    // address keeps its value when it ends. It also has no alternate signal stack.
+    stack_t given = {.ss_sp = alternate, .ss_size = sizeof alternate, .ss_flags = 0};
+    sigaltstack(&given, 0);
+    child_tid = 7;
+    disabled = -1;
+    long sharer = raw_clone(CLONE_VM | SIGCHLD, stack + sizeof stack, 0, &child_tid,
+                            alternate_stack);
+    waitpid(sharer, 0, 0);
+    printf("child tid word after it ended: %d\n", child_tid);
+    printf("its alternate stack disabled: %d\n", disabled);
+    stack_t off = {.ss_flags = SS_DISABLE};
+    sigaltstack(&off, 0);
+    return 0;
+}
