@@ -1860,3 +1860,116 @@ fn the_architecture_addresses_the_lower_48_bits_and_has_one_value() {
     assert!(architecture == Arm64::<User>::default());
     assert!(architecture.clone() == architecture);
 }
+
+/// No case left open.
+const CLOSED: load_store::OpenCases = load_store::OpenCases {
+    misaligned_stack_pointer: false,
+    across_fault: false,
+    load_into_base: false,
+    store_of_base: false,
+    load_pair_into_one_register: false,
+    failed_store_exclusive: false,
+    store_exclusive_overlap: false,
+    misaligned_exclusive: false,
+    misaligned_ordered_or_atomic: false,
+    fault_address_tag: false,
+    reservation_granule: false,
+};
+
+#[test]
+fn each_load_and_store_has_the_cases_the_manual_leaves_open() {
+    use Instruction as I;
+    // Every access through a base register checks the stack pointer's alignment and may fault on a tagged address;
+    // a prefetch does neither, and a literal's address is the instruction's own.
+    let based = load_store::OpenCases {
+        misaligned_stack_pointer: true,
+        fault_address_tag: true,
+        ..CLOSED
+    };
+    // A store exclusive may fail, may overlap its status register, and marks a reservation granule.
+    let exclusive_store = load_store::OpenCases {
+        failed_store_exclusive: true,
+        store_exclusive_overlap: true,
+        reservation_granule: true,
+        ..based
+    };
+    let cases = [
+        // A store of more than one byte with no alignment check may cross a page and fault part way.
+        (I::StrbImmediateUnsignedOffset32, based),
+        (I::StrhImmediateUnsignedOffset32, load_store::OpenCases { across_fault: true, ..based }),
+        (I::StpSignedOffset32, load_store::OpenCases { across_fault: true, ..based }),
+        (I::StrSimdFpImmediateUnsignedOffset8, based),
+        (I::StrSimdFpImmediateUnsignedOffset128, load_store::OpenCases { across_fault: true, ..based }),
+        // An ordered access lies inside 16 aligned bytes, so it never crosses a page, but one of more than a byte may be
+        // misaligned.
+        (I::Stlr32, load_store::OpenCases { misaligned_ordered_or_atomic: true, ..based }),
+        (I::LdrImmediateUnsignedOffset64, based),
+        (I::LdrLiteral64, CLOSED),
+        (I::PrfmImmediateUnsignedOffset64, CLOSED),
+        // A load or store with writeback whose register may be the base.
+        (I::LdrImmediatePreIndex64, load_store::OpenCases { load_into_base: true, ..based }),
+        (I::LdrSimdFpImmediatePreIndex64, based),
+        (
+            I::LdpPostIndex64,
+            load_store::OpenCases { load_into_base: true, load_pair_into_one_register: true, ..based },
+        ),
+        (I::LdpSignedOffset64, load_store::OpenCases { load_pair_into_one_register: true, ..based }),
+        (
+            I::StrImmediatePreIndex64,
+            load_store::OpenCases { across_fault: true, store_of_base: true, ..based },
+        ),
+        (I::StrSimdFpImmediatePreIndex64, load_store::OpenCases { across_fault: true, ..based }),
+        // An exclusive access of 2 to 8 bytes may be misaligned; a byte never is, and a pair of doublewords fills its
+        // 16 bytes.
+        (I::Stxr32, load_store::OpenCases { misaligned_exclusive: true, ..exclusive_store }),
+        (I::Stxrb, exclusive_store),
+        (I::Stxp64, exclusive_store),
+        (I::Stxp32, load_store::OpenCases { misaligned_exclusive: true, ..exclusive_store }),
+        (I::Ldxr64, load_store::OpenCases { misaligned_exclusive: true, ..based }),
+        (I::Ldxrb, based),
+        (I::Ldxrh, load_store::OpenCases { misaligned_exclusive: true, ..based }),
+        (I::Ldxp64, load_store::OpenCases { load_pair_into_one_register: true, ..based }),
+        (
+            I::Ldxp32,
+            load_store::OpenCases { load_pair_into_one_register: true, misaligned_exclusive: true, ..based },
+        ),
+        // An ordered or atomic access of 2 to 8 bytes may be misaligned; a compare and swap pair of doublewords fills
+        // its 16 bytes.
+        (I::Casp64, based),
+        (I::Casp32, load_store::OpenCases { misaligned_ordered_or_atomic: true, ..based }),
+        (I::Ldarb, based),
+        (I::Ldarh, load_store::OpenCases { misaligned_ordered_or_atomic: true, ..based }),
+        (I::Ldar64, load_store::OpenCases { misaligned_ordered_or_atomic: true, ..based }),
+        (I::Ldaddb, based),
+        (I::Swp64, load_store::OpenCases { misaligned_ordered_or_atomic: true, ..based }),
+    ];
+    for (instruction, open) in cases {
+        let modeled = LoadStoreInstruction::new(instruction).expect("a modeled load or store");
+        assert_eq!(modeled.to_open_cases(), open, "{instruction:?}");
+    }
+}
+
+#[test]
+fn every_level_has_the_listed_instructions_and_the_mrs_of_ctr_el0_but_no_level_s_own() {
+    assert_eq!(
+        Instruction::<u8>::MrsCtrEl0.to_every_level(),
+        Some(Instruction::MrsCtrEl0)
+    );
+    assert_eq!(
+        Instruction::<u8>::Adr64.to_every_level(),
+        Some(Instruction::Adr64)
+    );
+    assert_eq!(Instruction::<u8>::LevelSpecific(0).to_every_level(), None);
+}
+
+#[test]
+fn only_hints_and_rprfm_run_as_nop_on_a_chip_without_their_feature() {
+    use Instruction as I;
+    // BTI, PACIASP, CHKFEAT and NOP are in the hint space; RPRFM is a PRFM of an operation PRFM leaves unallocated.
+    for instruction in [I::Bti, I::Paciasp, I::Chkfeat, I::Nop, I::Rprfm] {
+        assert!(instruction.is_executed_as_hint_without_feature(), "{instruction:?}");
+    }
+    for instruction in [I::Ldaddb, I::Casp64, I::Adr64, I::MrsCtrEl0] {
+        assert!(!instruction.is_executed_as_hint_without_feature(), "{instruction:?}");
+    }
+}
