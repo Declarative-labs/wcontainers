@@ -830,13 +830,13 @@ fn to_permissions(permission: PagePermission) -> Permissions {
             let data = match data_access {
                 DataAccess::Forbidden => Permissions::empty(),
                 DataAccess::ReadOnly => Permissions::READ,
-                DataAccess::ReadWrite => Permissions::READ | Permissions::WRITE,
+                DataAccess::ReadWrite => Permissions::READ.union(Permissions::WRITE),
             };
             let fetch = match instruction_fetch {
                 InstructionFetch::Forbidden => Permissions::empty(),
                 InstructionFetch::Allowed => Permissions::EXECUTE,
             };
-            data | fetch
+            data.union(fetch)
         }
     }
 }
@@ -1078,7 +1078,7 @@ fn aborts_emulator(word: u32) -> bool {
     let opcode = word >> 11 & 0b111;
     let a = word >> 23 & 1;
     let u = word >> 29 & 1;
-    THREE_SAME_HALF_UNALLOCATED.contains(&(u << 4 | a << 3 | opcode))
+    THREE_SAME_HALF_UNALLOCATED.contains(&((u << 4) + (a << 3) + opcode))
 }
 
 /// Returns the exception of an alignment fault of the instruction `word`, which takes its address from its base register.
@@ -2237,6 +2237,74 @@ mod tests {
                 &[NOP],
                 PagePermission::Unmapped,
                 vec![past_end]
+            )
+            .err(),
+            Some(super::Unsupported::BeyondSpace {
+                end: SPACE_32_BIT + 4
+            })
+        );
+    }
+
+    /// A load from a page the snapshot leaves unmapped is a translation fault, a fetch from a page that may not run is an
+    /// instruction abort at the program counter, and a program counter past the space cannot run.
+    #[test]
+    fn faults_in_place_follow_the_pages() {
+        use wcontainers_processor_architecture_arm64::{
+            AccessDirection, Exception, FaultStatus, PagePermission, ZERO_PROCESSOR,
+        };
+        /// LDR X1, [X0].
+        const LOAD_X1_FROM_X0: u32 = 0xF940_0001;
+        let mut processor = Processor {
+            program_counter: PAGE_SIZE,
+            ..ZERO_PROCESSOR
+        };
+        processor.general_purpose_registers[0] = 2 * PAGE_SIZE + 8;
+        run_in_place(
+            &mut processor,
+            &[LOAD_X1_FROM_X0],
+            PagePermission::Unmapped,
+            Vec::new(),
+        )
+        .expect("the load ran");
+        assert_eq!(
+            processor.exception,
+            Some(Exception::DataAbort {
+                status: FaultStatus::TranslationFaultLevel3,
+                access: AccessDirection::Read,
+                address: 2 * PAGE_SIZE + 8,
+            })
+        );
+        let mut processor = Processor {
+            program_counter: 2 * PAGE_SIZE,
+            ..ZERO_PROCESSOR
+        };
+        run_in_place(
+            &mut processor,
+            &[LOAD_X1_FROM_X0],
+            PagePermission::Unmapped,
+            Vec::new(),
+        )
+        .expect("the fetch ran");
+        assert_eq!(
+            (processor.program_counter, processor.exception),
+            (
+                2 * PAGE_SIZE,
+                Some(Exception::InstructionAbort {
+                    status: FaultStatus::TranslationFaultLevel3,
+                    address: 2 * PAGE_SIZE,
+                })
+            )
+        );
+        let mut processor = Processor {
+            program_counter: SPACE_32_BIT,
+            ..ZERO_PROCESSOR
+        };
+        assert_eq!(
+            run_in_place(
+                &mut processor,
+                &[LOAD_X1_FROM_X0],
+                PagePermission::Unmapped,
+                Vec::new()
             )
             .err(),
             Some(super::Unsupported::BeyondSpace {
