@@ -2080,7 +2080,8 @@ fn only_hints_and_rprfm_run_as_nop_on_a_chip_without_their_feature() {
             "{instruction:?}"
         );
     }
-    for instruction in [I::Ldaddb, I::Casp64, I::Adr64, I::MrsCtrEl0] {
+    // CFINV fixes every bit of its encoding, the hint space's among them, but is no hint.
+    for instruction in [I::Ldaddb, I::Casp64, I::Adr64, I::MrsCtrEl0, I::Cfinv] {
         assert!(
             !instruction.is_executed_as_hint_without_feature(),
             "{instruction:?}"
@@ -2125,4 +2126,31 @@ fn mrs_of_ctr_el0_has_the_encoding_the_manual_gives() {
     // DCZID_EL0 is op2 7, and op1 2 names no register of EL0.
     assert!(!fixed.is_matching(0xD53B_00E0));
     assert!(!fixed.is_matching(0xD53A_0020));
+}
+
+#[test]
+fn an_exclusive_atomic_or_pair_access_moves_the_bytes_of_its_data_registers_alone() {
+    use Instruction as I;
+    // Rs<20:16>: the status register of a store exclusive, the value an atomic stores, the first pair of a CASP.
+    let rs = Field::new(16, 5);
+    // STXR stores Wt or Xt alone, not its status Ws; STXP its two registers; LDXP loads two; SWP moves one register's
+    // bytes each way; CASP compares and swaps a pair of doublewords, 16 bytes.
+    let cases = [
+        (I::Stxr32, 4),
+        (I::Stxr64, 8),
+        (I::Stxp32, 8),
+        (I::Stxp64, 16),
+        (I::Ldxp64, 16),
+        (I::Swp64, 8),
+        (I::Casp64, 16),
+    ];
+    for (instruction, bytes) in cases {
+        let word = encode(instruction, &[(rs, 4), (RT, 6), (RT2, 3), (RN, 2)]);
+        let modeled = LoadStoreInstruction::new(instruction).expect("a modeled load or store");
+        let layout = modeled
+            .to_access_layout(word, &ZERO_PROCESSOR)
+            .expect("the access has a base");
+        assert_eq!(layout.bytes, bytes, "{instruction:?}");
+        assert_eq!(layout.offset, 0, "{instruction:?}");
+    }
 }

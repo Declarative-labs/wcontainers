@@ -871,11 +871,11 @@ impl LoadStoreInstruction {
             Operand::AddressBase { indexing, .. } => Some(indexing),
             _ => None,
         });
+        // The single registers: CASP's pairs, the only ones, decide none of its cases, which come from its transfer.
         let registers = operands
             .iter()
             .map(|operand| match operand {
                 Operand::GeneralPurposeRegister { .. } | Operand::VectorRegister { .. } => 1,
-                Operand::GeneralPurposeRegisterPair { .. } => 2,
                 _ => 0,
             })
             .sum::<u32>();
@@ -893,9 +893,10 @@ impl LoadStoreInstruction {
         OpenCases {
             // Prefetches leave out CheckSPAlignment.
             misaligned_stack_pointer: base.is_some() && operation.transfer != Transfer::Prefetch,
-            // An access inside 16 aligned bytes never crosses a page.
+            // An access inside 16 aligned bytes never crosses a page, nor one of a single byte; no pair is of bytes, so
+            // a store of registers of more than a byte is one of more than a byte.
             across_fault: stores
-                && operation.bytes * registers > 1
+                && operation.bytes > BYTE
                 && operation.alignment == Alignment::Unchecked,
             load_into_base: loads && writeback && general_purpose,
             store_of_base: stores && writeback && general_purpose,
