@@ -8,8 +8,9 @@
 //! an access gets a physical page nothing maps, so the access faults at the address the guest used. Every change of the
 //! page table or of the shared ranges flushes the TLB before the guest next runs, and our side reaches every byte only
 //! through views of the host memories, so the guest and our side see the same bytes and nothing is copied between turns.
-//! The helper code that passes the predicate registers in and out of a turn is one more host memory, mapped below the
-//! first block, which the TLB hook translates only while that code runs, with the TLB flushed before and after it.
+//! The helper code that passes the predicate registers in and out of a turn is one more host memory, mapped where the
+//! space's own pages end, which the TLB hook translates only while that code runs, with the TLB flushed before and
+//! after it.
 //! A read of RNDR or RNDRRS is undefined on an aarch64 host, as on a chip without FEAT_RNG; on another host unicorn's
 //! binding cannot run the hook that traps it (unicorn/interface.rs), and QEMU's generator answers it.
 
@@ -43,8 +44,6 @@ pub(crate) type Emulator = DirectUnicorn<Guest>;
 const EXCEPTION_UNDEFINED: u32 = 1;
 /// [EXCP_SWI](https://github.com/unicorn-engine/unicorn/blob/master/qemu/target/arm/cpu.h).
 const EXCEPTION_SYSCALL: u32 = 2;
-/// [EXCP_PREFETCH_ABORT](https://github.com/unicorn-engine/unicorn/blob/master/qemu/target/arm/cpu.h).
-const EXCEPTION_PREFETCH_ABORT: u32 = 3;
 /// [EXCP_DATA_ABORT](https://github.com/unicorn-engine/unicorn/blob/master/qemu/target/arm/cpu.h).
 const EXCEPTION_DATA_ABORT: u32 = 4;
 /// [EXCP_BKPT](https://github.com/unicorn-engine/unicorn/blob/master/qemu/target/arm/cpu.h).
@@ -63,7 +62,7 @@ const USER_CONTROLS_SET: u64 = (1 << 26) + (1 << 15) + (1 << 14);
 const USER_CONTROLS_CLEAR: u64 = 1 << 16;
 /// [CPACR_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/CPACR-EL1--Architectural-Feature-Access-Control-Register)
 /// with FPEN (bits 21:20) and ZEN (bits 17:16) at 0b11: neither floating point nor SVE traps at EL0.
-const USER_FEATURE_ACCESS: u64 = 0b11 << 20 | 0b11 << 16;
+const USER_FEATURE_ACCESS: u64 = (0b11 << 20) + (0b11 << 16);
 /// [CPTR_EL3](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/CPTR-EL3--Architectural-Feature-Trap-Register--EL3-)
 /// as op0, op1, CRn, CRm and op2: unicorn's model has EL3, which traps SVE until EZ is set.
 const MONITOR_FEATURE_TRAPS: RegisterARM64CP =
@@ -90,15 +89,6 @@ const RANDOM_NUMBER_REGISTERS: [RegisterARM64CP; 2] = [
     RegisterARM64CP::new().op0(3).op1(3).crn(2).crm(4).op2(1),
 ];
 
-/// [SCR_EL3](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/SCR-EL3--Secure-Configuration-Register)
-/// as op0, op1, CRn, CRm and op2.
-const MONITOR_CONTROL: RegisterARM64CP = RegisterARM64CP::new().op0(3).op1(6).crn(1).crm(1).op2(0);
-/// SCR_EL3's RW (bit 10): the levels below EL3 are AArch64, as under Linux. Unicorn starts with it clear, and QEMU then
-/// translates EL0's addresses as an AArch32 regime's, which leaves TBI0 out (MEASURED: a load from a tagged address
-/// faulted at that address until it was set).
-const LOWER_LEVELS_AARCH64: u64 = 1 << 10;
-/// Bit 55 of an address, which picks the upper half of the address space, where TBI1 is clear on Linux.
-const UPPER_HALF: u64 = 1 << 55;
 /// The bits of a lower-half address below its tag, the top byte TBI0 leaves out of translation.
 pub(crate) const UNTAGGED: u64 = (1 << 56) - 1;
 
@@ -123,10 +113,9 @@ const SHARED_BASE: u64 = 1 << 52;
 const FAULT_PAGES: u64 = 1 << 60;
 /// The pages of the helper code that loads and stores the predicates, then the page they pass through.
 const HELPER_PAGES: u64 = 2;
-/// Where unicorn maps the helper's pages, past the space's own pages and before its first block.
-const HELPER_PHYSICAL: u64 = SHARED_BASE - HELPER_PAGES * PAGE_SIZE;
-/// Where the helper's pages are while its code runs, an upper-half address the TLB hook translates at no other time.
-const HELPER_ADDRESS: u64 = UPPER_HALF;
+/// Where the helper's pages are while its code runs, the first upper-half address (bit 55 set), which the TLB hook
+/// translates at no other time; unicorn maps them at the physical address where the space's own pages end.
+const HELPER_ADDRESS: u64 = 0x0080_0000_0000_0000;
 /// Where the predicates pass through, the helper's second page.
 const HELPER_DATA: u64 = HELPER_ADDRESS + PAGE_SIZE;
 
@@ -198,11 +187,9 @@ impl Guest {
         if self.random_number_read {
             return self.refuse(page, needed);
         }
-        if self.helper
-            && (HELPER_ADDRESS..HELPER_ADDRESS + HELPER_PAGES * PAGE_SIZE).contains(&page)
-        {
+        if self.helper && (page == HELPER_ADDRESS || page == HELPER_DATA) {
             return TlbEntry {
-                paddr: HELPER_PHYSICAL + (page - HELPER_ADDRESS),
+                paddr: self.pages.len() as u64 * PAGE_SIZE + (page - HELPER_ADDRESS),
                 perms: Prot::ALL,
             };
         }
@@ -254,14 +241,10 @@ impl Guest {
     }
 }
 
-/// Returns a lower-half address without its tag, as TBI0 has it, and any other as it is, so an address outside the
-/// space reaches no page and faults whole.
+/// Returns an address without its tag, as TBI0 has it for a lower-half address; an upper-half one keeps bit 55, so it
+/// lies past every space and reaches no page.
 fn untag(address: u64) -> u64 {
-    if address & UPPER_HALF == 0 {
-        address & UNTAGGED
-    } else {
-        address
-    }
+    address & UNTAGGED
 }
 
 /// Returns the permission an access needs.
@@ -484,7 +467,7 @@ pub(crate) struct Memory<U: Unicorn<Guest> = Emulator> {
     fresh: U::Context,
     /// The bytes of the space's own pages, all of its addresses, which unicorn maps at the same physical addresses.
     own: U::HostMemory,
-    /// The helper's code and the page the predicates pass through, which unicorn maps at [`HELPER_PHYSICAL`].
+    /// The helper's code and the page the predicates pass through, which unicorn maps where the space's own pages end.
     helper: U::HostMemory,
     /// Ranges that show shared pages, by their start.
     shared: BTreeMap<u64, Shown<U>>,
@@ -631,13 +614,7 @@ impl<U: Unicorn<Guest>> Memory<U> {
                 .write(&code);
         }
         unicorn
-            .mem_map_host_memory(
-                HELPER_PHYSICAL,
-                HELPER_PAGES * PAGE_SIZE,
-                Prot::ALL,
-                &helper,
-                u64::MIN,
-            )
+            .mem_map_host_memory(end, HELPER_PAGES * PAGE_SIZE, Prot::ALL, &helper, u64::MIN)
             .expect("mapping the helper's pages in unicorn");
         Ok(Self {
             unicorn,
@@ -771,8 +748,7 @@ impl<U: Unicorn<Guest>> Memory<U> {
         self.range(addresses.start, addresses.end - addresses.start)?;
         self.unshare(addresses.clone());
         let zeros = [u8::MIN; PAGE_BYTES];
-        let mut page = addresses.start / PAGE_SIZE;
-        while page * PAGE_SIZE < addresses.end {
+        for page in addresses.start / PAGE_SIZE..addresses.end.div_ceil(PAGE_SIZE) {
             let bytes = page_bytes(page, self.end);
             let cut = bytes.start.max(addresses.start)..bytes.end.min(addresses.end);
             if cut == bytes {
@@ -780,7 +756,6 @@ impl<U: Unicorn<Guest>> Memory<U> {
             } else {
                 self.write(cut.start, &zeros[..to_index(cut.end - cut.start)])?;
             }
-            page += 1;
         }
         Ok(())
     }
@@ -1109,14 +1084,6 @@ impl<U: Unicorn<Guest>> Memory<U> {
     /// records that the guest may write the pages there that allow it.
     pub(crate) fn remap(&mut self, addresses: Range<u64>) {
         self.stale = true;
-        let pages =
-            to_index(addresses.start / PAGE_SIZE)..to_index(addresses.end.div_ceil(PAGE_SIZE));
-        if !self.pages()[pages.clone()]
-            .iter()
-            .any(|allowed| allowed.contains(Permissions::WRITE))
-        {
-            return;
-        }
         for (range, part) in self.list_parts(addresses) {
             for page in range.start / PAGE_SIZE..range.end.div_ceil(PAGE_SIZE) {
                 if !self.pages()[to_index(page)].contains(Permissions::WRITE) {
@@ -1153,7 +1120,7 @@ impl<U: Unicorn<Guest>> Memory<U> {
             self.unicorn
                 .mem_map_host_memory(address, length, Prot::ALL, &pages.memory, u64::MIN)
                 .expect("mapping a block of shared pages in unicorn");
-            self.next_base = address + length + PAGE_SIZE;
+            self.next_base = address + length;
             self.bases.push(Base {
                 pages: Rc::clone(pages),
                 address,
@@ -1351,7 +1318,7 @@ impl<U: Unicorn<Guest>> Memory<U> {
             usize::try_from(nanoseconds.max(ONE_INSTRUCTION_NANOSECONDS)).unwrap_or(usize::MAX)
         });
         let result = self.start(registers.pc, count);
-        let mut stopped = self.unicorn.get_data_mut().take_stopped();
+        let stopped = self.unicorn.get_data_mut().take_stopped();
         if stopped.random_number_read {
             let at_read = self
                 .unicorn
@@ -1362,17 +1329,6 @@ impl<U: Unicorn<Guest>> Memory<U> {
                 .expect("restoring the state at the read");
             // The TLB holds the refusals of the rest of the block.
             self.stale = true;
-        }
-        let pc = self
-            .unicorn
-            .reg_read(RegisterARM64::PC as i32)
-            .expect("reading the program counter");
-        // A branch to a misaligned upper-half address faults on the program counter's alignment before translation,
-        // where QEMU raised the address's size.
-        if stopped.exception == Some(EXCEPTION_PREFETCH_ABORT)
-            && !pc.is_multiple_of(INSTRUCTION_SIZE)
-        {
-            stopped.exception = Some(EXCEPTION_UNDEFINED);
         }
         self.save_registers(registers)
             .expect("reading registers from unicorn");
@@ -1392,13 +1348,14 @@ impl<U: Unicorn<Guest>> Memory<U> {
     /// page table.
     fn start(&mut self, address: u64, count: usize) -> Result<(), uc_error> {
         self.sync();
-        if count > UNICORN_NO_LIMIT && !self.counting {
+        let counting = count > UNICORN_NO_LIMIT;
+        if counting && !self.counting {
             self.unicorn
                 .ctl_flush_tb()
                 .expect("flushing unicorn's translated blocks");
         }
         // Unicorn drops its blocks itself when counting stops.
-        self.counting = count > UNICORN_NO_LIMIT;
+        self.counting = counting;
         self.translated = true;
         self.unicorn
             .emu_start(address, u64::MAX, UNICORN_NO_TIMEOUT, count)
@@ -1536,13 +1493,6 @@ fn to_index(number: u64) -> usize {
 /// A write of a system register through `CP_REG` is what makes unicorn rebuild the flags its translations read, so the
 /// level is changed before it.
 fn enter_user_level<U: Unicorn<Guest>>(unicorn: &mut U) {
-    let mut monitor = MONITOR_CONTROL;
-    unicorn
-        .reg_read_arm64_coproc(&mut monitor)
-        .expect("reading SCR_EL3");
-    unicorn
-        .reg_write_arm64_coproc(&MONITOR_CONTROL.val(monitor.val | LOWER_LEVELS_AARCH64))
-        .expect("writing SCR_EL3");
     unicorn
         .reg_write(RegisterARM64::CPACR_EL1 as i32, USER_FEATURE_ACCESS)
         .expect("writing CPACR_EL1");
@@ -1673,8 +1623,8 @@ mod tests {
     use wcontainers_unicorn_recording::{Call, RecordingUnicorn};
 
     use super::{
-        FAULT_PAGES, Guest, HELPER_ADDRESS, HELPER_PAGES, HELPER_PHYSICAL, Memory, Part,
-        SHARED_BASE, SharedPages, TouchedPages, prot, q_register, to_runs, x_register,
+        FAULT_PAGES, Guest, HELPER_ADDRESS, HELPER_PAGES, Memory, Part, SHARED_BASE, SharedPages,
+        TouchedPages, prot, q_register, to_runs, x_register,
     };
 
     /// Where the tests' spaces end: 16 pages.
@@ -1801,7 +1751,7 @@ mod tests {
             END - 4,
             SHARED_BASE,
             FAULT_PAGES,
-            HELPER_PHYSICAL,
+            HELPER_ADDRESS,
             HELPER_ADDRESS + PAGE_SIZE,
             u64::MAX - 7,
         ];
@@ -1828,7 +1778,7 @@ mod tests {
         assert_eq!(read_page(&memory, page(4)), kept);
         assert_eq!(read_page(&memory, page(6)), vec![0; PAGE_SIZE as usize]);
         // The stores the page table allows, a tagged one among them, reach the page and every view of the block.
-        for address in [page(2), page(2) + 8 | TAG, page(5) + 16] {
+        for address in [page(2), (page(2) + 8) | TAG, page(5) + 16] {
             assert_eq!(
                 run(&mut memory, CODE, address, WORD, 1).0,
                 Exit::Stop,
@@ -1906,7 +1856,7 @@ mod tests {
                     offset: 0,
                 },
                 Call::MemMapHostMemory {
-                    address: HELPER_PHYSICAL,
+                    address: END,
                     size: HELPER_PAGES * PAGE_SIZE,
                     perms: all,
                     offset: 0,
@@ -2248,6 +2198,10 @@ mod tests {
         assert_eq!(read_word(&memory, END - 8), WORD);
         assert_eq!(memory.write(END - 7, &[0; 8]), Err(CpuError::BadAddress));
         assert_eq!(memory.read(END, &mut [0]), Err(CpuError::BadAddress));
+        memory.write(0, &[1, 2]).expect("the first bytes written");
+        let mut first = [0; 2];
+        memory.read(0, &mut first).expect("the first bytes read");
+        assert_eq!(first, [1, 2]);
         assert_eq!(
             memory.zero(END - PAGE_SIZE..END + PAGE_SIZE),
             Err(CpuError::BadAddress)
@@ -2453,6 +2407,7 @@ mod tests {
         assert_eq!(shared.len(), 2);
         let (range, block, offset) = &shared[0];
         assert_eq!((range.clone(), *offset), (page(3)..page(6), 0));
+        assert_eq!(block.len(), 3 * PAGE_SIZE);
         assert_eq!(read_block(block, 0..PAGE_SIZE), vec![1; PAGE_SIZE as usize]);
         assert_eq!(
             read_block(block, PAGE_SIZE..2 * PAGE_SIZE),
@@ -2484,17 +2439,17 @@ mod tests {
     fn a_copy_of_a_space_keeps_its_own_bytes_and_shows_its_blocks() {
         let mut memory = Memory::<Direct>::new(END).expect("a space");
         let bytes: Vec<u8> = (0..PAGE_SIZE).map(|index| (index % 249) as u8).collect();
-        memory.write(page(2), &bytes).expect("an own page written");
         memory
-            .write(page(3), &[u8::MAX; PAGE_SIZE as usize])
+            .write(page(2), &[u8::MAX; PAGE_SIZE as usize])
             .expect("an own page written");
+        memory.write(page(3), &bytes).expect("an own page written");
         let block = numbered_block(1);
-        memory.show(page(3)..page(4), Rc::clone(&block), 0, true);
+        memory.show(page(2)..page(3), Rc::clone(&block), 0, true);
         let mut copy = memory.duplicate().expect("a copy");
-        assert_eq!(read_page(&copy, page(2)), bytes);
-        assert_eq!(read_page(&copy, page(3)), read_block(&block, 0..PAGE_SIZE));
-        copy.unshare(page(3)..page(4));
-        assert_eq!(read_page(&copy, page(3)), vec![0; PAGE_SIZE as usize]);
+        assert_eq!(read_page(&copy, page(3)), bytes);
+        assert_eq!(read_page(&copy, page(2)), read_block(&block, 0..PAGE_SIZE));
+        copy.unshare(page(2)..page(3));
+        assert_eq!(read_page(&copy, page(2)), vec![0; PAGE_SIZE as usize]);
     }
 
     /// A guest's store through a range that shows a block from an offset reaches the block's page at that offset, and a
@@ -2585,6 +2540,192 @@ mod tests {
         let (exit, registers) = run(&mut memory, CODE, CODE + 6, 0, SLICE);
         assert_eq!(exit, Exit::AlignmentFault { address: CODE + 6 });
         assert_eq!(registers.pc, CODE + 6);
+    }
+
+    /// Whether a page of a range that shows a block from an offset holds bytes is whether its own page of the block does.
+    #[test]
+    fn a_shown_page_holds_bytes_where_its_block_page_does() {
+        let mut memory = Memory::<Direct>::new(END).expect("a space");
+        let block: Rc<SharedPages<Direct>> =
+            Rc::new(SharedPages::new(3 * PAGE_SIZE).expect("a block"));
+        block.write(2 * PAGE_SIZE, &[1]);
+        memory.show(page(3)..page(5), Rc::clone(&block), PAGE_SIZE, true);
+        assert_eq!([3, 4].map(|index| memory.is_touched(index)), [false, true]);
+        let copy = block
+            .copy()
+            .expect("a copy")
+            .copy()
+            .expect("a copy of the copy");
+        assert_eq!(read_block(&copy, 2 * PAGE_SIZE..2 * PAGE_SIZE + 1), vec![1]);
+        assert_eq!(copy.len(), 3 * PAGE_SIZE);
+    }
+
+    /// What the page at an address allows is read from its page, whatever the address's offset in it, and nothing past
+    /// the space's end.
+    #[test]
+    fn the_permissions_at_an_address_are_its_pages() {
+        let mut memory = Memory::<Direct>::new(END).expect("a space");
+        memory.set_permissions(page(2)..page(3), read_write());
+        assert_eq!(memory.read_permissions(page(2) + 8), read_write());
+        assert_eq!(memory.read_permissions(page(3)), Permissions::empty());
+        assert_eq!(memory.read_permissions(END), Permissions::empty());
+    }
+
+    /// Copying permissions that no longer allow running over code that ran drops its translations over exactly those
+    /// pages, and copying ones that all allow running drops nothing.
+    #[test]
+    fn copied_permissions_that_end_running_drop_code() {
+        let mut memory = Memory::<Recording>::new(END).expect("a space");
+        memory
+            .write(CODE, &SYSTEM_CALL.to_le_bytes())
+            .expect("the code written");
+        memory.set_permissions(CODE..page(3), read_execute());
+        assert!(matches!(
+            run(&mut memory, CODE, 0, 0, SLICE).0,
+            Exit::Syscall(_)
+        ));
+        memory.unicorn.take_calls();
+        memory.copy_permissions(page(2), &[read_execute()]);
+        assert_eq!(memory.unicorn.take_calls(), Vec::new());
+        memory.copy_permissions(CODE, &[read_write(), read_execute()]);
+        assert_eq!(
+            memory.unicorn.take_calls(),
+            vec![Call::CtlRemoveCache {
+                address: CODE,
+                end: page(3),
+            }]
+        );
+    }
+
+    /// Ending the sharing over addresses takes nothing from a range that ends where they start.
+    #[test]
+    fn ending_sharing_takes_nothing_from_a_range_before() {
+        let mut memory = Memory::<Direct>::new(END).expect("a space");
+        memory.show(page(4)..page(5), numbered_block(1), 0, true);
+        assert!(memory.unshare(page(5)..page(6)).is_empty());
+        assert_eq!(
+            parts(&memory, page(4)..page(5)),
+            vec![(page(4)..page(5), Some(0))]
+        );
+    }
+
+    /// A block unicorn stopped mapping once no range showed it is mapped again when a range shows it again, and the
+    /// guest reaches it there.
+    #[test]
+    fn a_block_shown_again_is_mapped_again() {
+        let mut memory = Memory::<Recording>::new(END).expect("a space");
+        memory
+            .write(CODE, &STORE_X1_AT_X0.to_le_bytes())
+            .expect("the code written");
+        memory.set_permissions(CODE..page(2), read_execute());
+        let block: Rc<SharedPages<Recording>> =
+            Rc::new(SharedPages::new(PAGE_SIZE).expect("a block"));
+        memory.show(page(5)..page(6), Rc::clone(&block), 0, true);
+        memory.set_permissions(page(5)..page(6), read_write());
+        assert_eq!(run(&mut memory, CODE, page(5), WORD, 1).0, Exit::Stop);
+        memory.drop_mappings(page(5)..page(6));
+        assert_eq!(
+            run(&mut memory, CODE, page(6), WORD, 1).0,
+            Exit::MemoryFault {
+                address: page(6),
+                access: Access::Write
+            }
+        );
+        memory.show(page(5)..page(6), Rc::clone(&block), 0, true);
+        memory.set_permissions(page(5)..page(6), read_write());
+        memory.unicorn.take_calls();
+        assert_eq!(run(&mut memory, CODE, page(5) + 8, !WORD, 1).0, Exit::Stop);
+        let mapped = memory
+            .unicorn
+            .take_calls()
+            .into_iter()
+            .filter(|call| matches!(call, Call::MemMapHostMemory { .. }))
+            .count();
+        assert_eq!(mapped, 1);
+        let mut word = [0; 8];
+        block.read(8, &mut word);
+        assert_eq!(u64::from_le_bytes(word), !WORD);
+    }
+
+    /// A block the guest may not write keeps its translated code between turns, and a change of one block drops the code
+    /// of that block alone.
+    #[test]
+    fn only_a_changed_block_drops_its_code() {
+        let mut memory = Memory::<Recording>::new(END).expect("a space");
+        let first: Rc<SharedPages<Recording>> =
+            Rc::new(SharedPages::new(PAGE_SIZE).expect("a block"));
+        let second: Rc<SharedPages<Recording>> =
+            Rc::new(SharedPages::new(PAGE_SIZE).expect("a block"));
+        for block in [&first, &second] {
+            block.write(0, &SYSTEM_CALL.to_le_bytes());
+        }
+        memory.show(page(5)..page(6), Rc::clone(&first), 0, true);
+        memory.show(page(6)..page(7), Rc::clone(&second), 0, true);
+        memory.set_permissions(page(5)..page(7), read_execute());
+        let removed = |memory: &mut Memory<Recording>| -> Vec<Call> {
+            for at in [page(5), page(6)] {
+                assert!(matches!(run(memory, at, 0, 0, SLICE).0, Exit::Syscall(_)));
+            }
+            memory
+                .unicorn
+                .take_calls()
+                .into_iter()
+                .filter(|call| matches!(call, Call::CtlRemoveCache { .. }))
+                .collect()
+        };
+        removed(&mut memory);
+        assert_eq!(removed(&mut memory), Vec::new());
+        second.write(0, &SYSTEM_CALL.to_le_bytes());
+        assert_eq!(
+            removed(&mut memory),
+            vec![Call::CtlRemoveCache {
+                address: page(6),
+                end: page(7),
+            }]
+        );
+    }
+
+    /// The controls Linux gives its programs hold at EL0: floating point runs, CTR_EL0 reads (UCT), DC ZVA zeroes its
+    /// block (DZE), cache maintenance by address runs (UCI), and WFI traps (nTWI clear).
+    #[test]
+    fn the_user_controls_are_linuxs() {
+        /// FMOV D0, X1, then FMOV X2, D0.
+        const FLOATING_POINT_MOVES: [u32; 2] = [0x9E67_0020, 0x9E66_0002];
+        /// MRS X3, CTR_EL0.
+        const READ_CACHE_TYPE: u32 = 0xD53B_0023;
+        /// DC ZVA, X0.
+        const ZERO_BLOCK_AT_X0: u32 = 0xD50B_7420;
+        /// IC IVAU, X0, then DC CVAU, X0.
+        const CACHE_MAINTENANCE: [u32; 2] = [0xD50B_7520, 0xD50B_7B20];
+        /// WFI.
+        const WAIT_FOR_INTERRUPT: u32 = 0xD503_207F;
+        let data = page(2);
+        let code = [
+            FLOATING_POINT_MOVES[0],
+            FLOATING_POINT_MOVES[1],
+            READ_CACHE_TYPE,
+            ZERO_BLOCK_AT_X0,
+            CACHE_MAINTENANCE[0],
+            CACHE_MAINTENANCE[1],
+            SYSTEM_CALL,
+            WAIT_FOR_INTERRUPT,
+        ];
+        let mut memory = with_code::<Direct>(&code);
+        memory.set_permissions(data..data + PAGE_SIZE, read_write());
+        memory
+            .write(data, &[u8::MAX; PAGE_SIZE as usize])
+            .expect("the data written");
+        let (exit, registers) = run(&mut memory, CODE, data, WORD, SLICE);
+        assert!(matches!(exit, Exit::Syscall(_)), "{exit:?}");
+        assert_eq!(registers.x[2], WORD);
+        let mut zeroed = [u8::MAX; 64];
+        memory.read(data, &mut zeroed).expect("the zeroed block");
+        assert_eq!(zeroed, [0; 64]);
+        let (exit, registers) = run(&mut memory, CODE + 7 * 4, 0, 0, SLICE);
+        assert_eq!(
+            (exit, registers.pc),
+            (Exit::IllegalInstruction, CODE + 7 * 4)
+        );
     }
 
     /// Unicorn's permissions of a page are the page's own: reading, writing and running each its bit.

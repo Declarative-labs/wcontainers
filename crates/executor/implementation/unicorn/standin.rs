@@ -1545,8 +1545,8 @@ mod tests {
         );
     }
 
-    /// An execution's guest starts with the predicate registers it was given and keeps what it puts in them across a
-    /// system call, which ends a turn of unicorn's, and the execution ends with what the guest left in them.
+    /// An execution's guest starts with the predicate registers and FFR it was given and keeps what it puts in them across
+    /// a system call, which ends a turn of unicorn's, and the execution ends with what the guest left in them.
     #[test]
     fn an_execution_starts_with_its_predicates_and_keeps_them_across_turns() {
         use wcontainers_abi::{Access, SystemCallRequest};
@@ -1588,6 +1588,11 @@ mod tests {
         const GIVEN: u16 = 0x1234;
         /// The value the guest loads into P4 from memory.
         const LOADED: u16 = 0xA55A;
+        /// What P0 holds, which the guest leaves alone.
+        const P0: u16 = 0x5555;
+        /// What FFR holds, its first eight elements true (FFR holds a run of true elements from the first), which the guest
+        /// leaves alone.
+        const FIRST_FAULT: u16 = 0x00FF;
         let mut stand_in = StandIn::with_space(SPACE_32_BIT);
         let (memory, mut table) = stand_in.create_guest_memory().expect("a memory");
         let code = PAGE_SIZE..PAGE_SIZE * 2;
@@ -1622,7 +1627,9 @@ mod tests {
             ..ZERO_PROCESSOR
         };
         start.general_purpose_registers[..3].copy_from_slice(&[data, data + 16, data + 32]);
+        start.predicate_registers[0] = P0;
         start.predicate_registers[3] = GIVEN;
+        start.first_fault_register = FIRST_FAULT;
         let (execution, _interrupter) = stand_in.prepare_execution(start, &memory);
         let ExecutionStop::Terminated(stopped) = execution.run(&mut Answering) else {
             panic!("the stand-in never waits");
@@ -1632,9 +1639,11 @@ mod tests {
             Some(Exception::Breakpoint { comment: 0 })
         );
         let mut expected = ZERO_PROCESSOR.predicate_registers;
+        expected[0] = P0;
         expected[3] = GIVEN;
         expected[4] = LOADED;
         assert_eq!(stopped.predicate_registers, expected);
+        assert_eq!(stopped.first_fault_register, FIRST_FAULT);
         let read = |at: u64| {
             let mut bytes = [0; 2];
             memory
@@ -1683,23 +1692,34 @@ mod tests {
         stand_in
             .write(second, PAGE_SIZE, &[2])
             .expect("a byte written");
+        let copy = stand_in.memory_duplicate(second).expect("a copy");
+        let third = stand_in.memory_new().expect("a memory");
         let mut read = [0];
-        stand_in
-            .read(first, PAGE_SIZE, &mut read)
-            .expect("a byte read");
-        assert_eq!(read, [1]);
+        for (memory, byte) in [(first, 1), (second, 2), (copy, 2), (third, 0)] {
+            stand_in
+                .read(memory, PAGE_SIZE, &mut read)
+                .expect("a byte read");
+            assert_eq!(read, [byte], "{memory:?}");
+        }
         assert_eq!(
             stand_in.thread_new(MemoryId(u32::MAX)),
             Err(CpuError::BadAddress)
         );
-        let thread = stand_in.thread_new(first).expect("a thread");
-        let mut given = RegisterBlock::ZERO;
-        given.x[3] = 0x1234;
-        given.pc = PAGE_SIZE;
-        stand_in.set_registers(thread, &given);
-        let mut held = RegisterBlock::ZERO;
-        stand_in.registers(thread, &mut held);
-        assert_eq!(held, given);
+        let threads = [first, second].map(|memory| stand_in.thread_new(memory).expect("a thread"));
+        let given = [0x1234, 0x5678].map(|value| {
+            let mut registers = RegisterBlock::ZERO;
+            registers.x[3] = value;
+            registers.pc = PAGE_SIZE;
+            registers
+        });
+        for (thread, registers) in threads.iter().zip(&given) {
+            stand_in.set_registers(*thread, registers);
+        }
+        for (thread, registers) in threads.iter().zip(&given) {
+            let mut held = RegisterBlock::ZERO;
+            stand_in.registers(*thread, &mut held);
+            assert_eq!(held, *registers);
+        }
         let gone = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut stand_in = StandIn::with_space(SPACE_32_BIT);
             let memory = stand_in.memory_new().expect("a memory");
@@ -1770,6 +1790,33 @@ mod tests {
             .expect("the kept byte read");
         assert_eq!(read, [5], "the memory keeps what the block held");
         stand_in.shared_drop(block);
+    }
+
+    /// A restored stand-in holds copies of the blocks its memories show: a write to a block after the restore reaches the
+    /// first stand-in's memory and not the copy's.
+    #[test]
+    fn a_restored_stand_in_holds_copies_of_its_blocks() {
+        let mut stand_in = StandIn::with_space(SPACE_32_BIT);
+        let memory = stand_in.memory_new().expect("a memory");
+        let block = stand_in.shared_new(PAGE_SIZE).expect("a block");
+        stand_in
+            .shared_map(block, 0, memory, PAGE_SIZE, PAGE_SIZE)
+            .expect("the block shown");
+        stand_in
+            .shared_write(block, 0, &[1])
+            .expect("a byte written");
+        let mut copy = stand_in.restored();
+        stand_in
+            .shared_write(block, 0, &[2])
+            .expect("a byte written after");
+        let mut read = [0];
+        stand_in
+            .read(memory, PAGE_SIZE, &mut read)
+            .expect("the byte read");
+        assert_eq!(read, [2]);
+        copy.read(memory, PAGE_SIZE, &mut read)
+            .expect("the copy's byte read");
+        assert_eq!(read, [1]);
     }
 
     /// The executor interface's watch of one thread is not the stand-in's: the kernel watches its threads itself.
