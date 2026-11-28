@@ -18,7 +18,7 @@ use wcontainers_executor::{
     MemoryFaultResponse, SystemCallResponse, TrapHandler,
 };
 use wcontainers_executor_wasmtime::{WasmtimeExecutor, WasmtimeTranslatorConfig};
-use wcontainers_processor_architecture_arm64::{Processor, ZERO_PROCESSOR};
+use wcontainers_processor_architecture_arm64::{Exception, Processor, ZERO_PROCESSOR};
 use wcontainers_translator::{BOUND, LookAhead};
 use wcontainers_volatile_bytes::VolatileBytes;
 
@@ -42,6 +42,14 @@ const BRANCH_OFFSET_MASK: u32 = (1 << 26) - 1;
 const LINK: usize = 30;
 /// The register each function of a chain keeps its return address in: X10 for the first.
 const FIRST_KEPT: u32 = 10;
+/// SUB X0, X0, #1 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SUB--immediate---Subtract-immediate-value->).
+const SUBTRACT_ONE: u32 = 0xD100_0400;
+/// CBNZ X0 back one instruction (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/CBNZ--Compare-and-branch-on-nonzero->).
+const BRANCH_BACK_UNLESS_ZERO: u32 = 0xB5FF_FFE0;
+/// BRK #0 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/BRK--Breakpoint-instruction->).
+const BREAKPOINT: u32 = 0xD420_0000;
+/// How many times the count-down loop turns.
+const TURNS: u64 = 1 << 20;
 /// The register the code counts its additions in.
 const COUNTED: usize = 0;
 /// The bytes of one instruction.
@@ -272,4 +280,40 @@ fn callers_returned_to_after_the_slice_run_none_of_their_instructions() {
             "{look_ahead:?}: the pc, the additions and the interrupts"
         );
     }
+}
+
+/// An interrupter belongs to its own run: used once that run has ended, it does not stop the next run on the space.
+#[test]
+fn an_interrupter_used_after_its_run_ended_stops_no_later_run() {
+    let code = [SUBTRACT_ONE, BRANCH_BACK_UNLESS_ZERO, BREAKPOINT];
+    let mut executor = WasmtimeExecutor::new(WasmtimeTranslatorConfig {
+        look_ahead: LookAhead::Bounded(BOUND),
+        slice: None,
+    });
+    let memory = space_with(&mut executor, &code);
+    let mut start = Processor {
+        program_counter: LOWEST_ADDRESS,
+        ..ZERO_PROCESSOR
+    };
+    start.general_purpose_registers[COUNTED] = TURNS;
+    let mut first = TerminateAtInterrupt::default();
+    let (execution, earlier) = executor.prepare_execution(start.clone(), &memory);
+    let ExecutionStop::Terminated(_) = execution.run(&mut first) else {
+        panic!("the executor waited");
+    };
+    let mut second = TerminateAtInterrupt::default();
+    let (execution, _later) = executor.prepare_execution(start, &memory);
+    earlier.interrupt();
+    let ExecutionStop::Terminated(stopped) = execution.run(&mut second) else {
+        panic!("the executor waited");
+    };
+    assert_eq!(
+        (
+            stopped.general_purpose_registers[COUNTED],
+            stopped.exception,
+            second.interrupts
+        ),
+        (0, Some(Exception::Breakpoint { comment: 0 }), 0),
+        "the later run counts down to its breakpoint uninterrupted"
+    );
 }
