@@ -105,6 +105,16 @@ const NEW_STACK: u64 = 0x20_0000;
 const TENTH_ROUNDED_TO_NEAREST: u64 = 0x3fb9_9999_9999_999a;
 #[cfg(target_arch = "aarch64")]
 const TEN: f64 = 10.0;
+/// What this thread's float control gives, as IEEE 754's defaults have it with FPCR zero
+/// ([binary64](https://en.wikipedia.org/wiki/Double-precision_floating-point_format)): a tenth rounded to nearest, half
+/// the least normal number kept as a subnormal (no flush to zero), and a NaN's payload carried through an add (no
+/// default NaN).
+#[cfg(target_arch = "aarch64")]
+const DEFAULT_FLOAT_BEHAVIOR: [u64; 3] =
+    [TENTH_ROUNDED_TO_NEAREST, 0x0008_0000_0000_0000, PAYLOAD_NAN];
+/// A quiet NaN with a payload of one.
+#[cfg(target_arch = "aarch64")]
+const PAYLOAD_NAN: u64 = 0x7ff8_0000_0000_0001;
 /// Where the fault, stop and early-stop tests search: apart from the others.
 #[cfg(target_arch = "aarch64")]
 const FAULT_SEARCH_START: usize = SEARCH_START * 9;
@@ -573,19 +583,18 @@ where
     frame.words = [WORD; wcontainers_linux_process::RUN_FRAME_WORDS];
     THREAD_OWN.set(WORD);
     let mut thread = linux.prepare_run_thread().expect("the thread is prepared");
-    let control = linux.read_fpcr();
-    assert_eq!(tenth().to_bits(), TENTH_ROUNDED_TO_NEAREST);
+    // A process starts with its float control zero, and a thread with its creator's
+    // ([fpsimd.c](https://github.com/torvalds/linux/blob/v7.0/arch/arm64/kernel/fpsimd.c), `fpsimd_flush_thread`).
+    assert_eq!(
+        (linux.read_fpcr(), float_behavior()),
+        (0, DEFAULT_FLOAT_BEHAVIOR)
+    );
     let exit = linux.run_instructions(&mut thread, &mapping, &mut frame);
     assert_eq!(THREAD_OWN.get(), WORD, "the thread's own thread-local");
     assert_eq!(
-        linux.read_fpcr(),
-        control,
+        (linux.read_fpcr(), float_behavior()),
+        (0, DEFAULT_FLOAT_BEHAVIOR),
         "the thread's floating-point control"
-    );
-    assert_eq!(
-        tenth().to_bits(),
-        TENTH_ROUNDED_TO_NEAREST,
-        "the thread's rounding"
     );
     let exit_at = address as u64 + EXIT_AT as u64;
     assert_eq!(exit, RunEnd::Exit(exit_at));
@@ -635,10 +644,16 @@ where
     });
 }
 
-/// A tenth, computed with this thread's rounding mode.
+/// A tenth, half the least normal number and a NaN plus one, computed under this thread's float control.
 #[cfg(target_arch = "aarch64")]
-fn tenth() -> f64 {
-    std::hint::black_box(1.0_f64) / std::hint::black_box(TEN)
+fn float_behavior() -> [u64; 3] {
+    use std::hint::black_box;
+    [
+        black_box(1.0_f64) / black_box(TEN),
+        black_box(f64::MIN_POSITIVE) / black_box(2.0),
+        black_box(f64::from_bits(PAYLOAD_NAN)) + black_box(1.0),
+    ]
+    .map(f64::to_bits)
 }
 
 /// The encodings of `add xd, xn, #1`, `add xd, xn, xm` and `not vd.16b, vn.16b`, their registers clear

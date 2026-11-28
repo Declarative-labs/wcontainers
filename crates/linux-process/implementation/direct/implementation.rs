@@ -112,11 +112,20 @@ const NZCV: u64 = 0xf000_0000;
 /// What a run keeps of the thread on its stack: x19 to x30, d8 to d15 (the registers a call keeps, AAPCS64 6.1.1
 /// and 6.1.2), FPCR and TPIDR_EL0.
 #[cfg(target_arch = "aarch64")]
-const KEPT_BYTES: usize = (12 + 8 + 2) * size_of::<u64>();
+const KEPT_BYTES: usize = size_of::<Kept>();
 #[cfg(target_arch = "aarch64")]
-const KEPT_D_AT: usize = 12 * size_of::<u64>();
+const KEPT_D_AT: usize = core::mem::offset_of!(Kept, d);
 #[cfg(target_arch = "aarch64")]
-const KEPT_SYSTEM_AT: usize = 20 * size_of::<u64>();
+const KEPT_SYSTEM_AT: usize = core::mem::offset_of!(Kept, system);
+
+/// The layout of what a run keeps of the thread on its stack.
+#[cfg(target_arch = "aarch64")]
+#[repr(C)]
+struct Kept {
+    x: [u64; 12],
+    d: [u64; 8],
+    system: [u64; 2],
+}
 
 /// Where the record at a signal stack's bottom keeps each word.
 #[cfg(target_arch = "aarch64")]
@@ -129,10 +138,9 @@ const TOP_ENTRY_AT: usize = core::mem::offset_of!(SignalStackRecord, entry_first
 const TOP_EXIT_AT: usize = core::mem::offset_of!(SignalStackRecord, exit_first);
 #[cfg(target_arch = "aarch64")]
 const TOP_LABELS_AT: usize = core::mem::offset_of!(SignalStackRecord, abort);
-/// The signal stack's least size, before it grows with what Linux says a signal frame may take
-/// ([AT_MINSIGSTKSZ](https://docs.kernel.org/arch/arm64/elf_hwcaps.html), a few times over for nested signals).
-#[cfg(target_arch = "aarch64")]
-const SIGNAL_STACK_BYTES: usize = 1 << 18;
+/// How many signal frames of the size Linux says one may take
+/// ([AT_MINSIGSTKSZ](https://docs.kernel.org/arch/arm64/elf_hwcaps.html)) a signal stack holds: a few, for nested
+/// signals.
 #[cfg(target_arch = "aarch64")]
 const SIGNAL_FRAMES: usize = 8;
 /// The signals of a run, each a fault an instruction raises but the last, [`RUN_STOP_SIGNAL`].
@@ -329,7 +337,9 @@ impl LinuxProcess for DirectLinuxProcess {
         address: usize,
         length: usize,
     ) -> Result<DirectFixedMapping, Errno> {
-        let flags = MapFlags::PRIVATE | MapFlags::FIXED_NOREPLACE | MapFlags::NORESERVE;
+        let flags = MapFlags::PRIVATE
+            .union(MapFlags::FIXED_NOREPLACE)
+            .union(MapFlags::NORESERVE);
         #[expect(
             unsafe_code,
             reason = "mmap of an inaccessible page at a fixed address: sound because FIXED_NOREPLACE replaces no mapping any reference points into, and only the returned handle holds the page"
@@ -373,7 +383,7 @@ impl LinuxProcess for DirectLinuxProcess {
                 address as *mut c_void,
                 length,
                 protection,
-                MapFlags::SHARED | MapFlags::FIXED,
+                MapFlags::SHARED.union(MapFlags::FIXED),
                 file,
                 file_offset,
             )
@@ -421,7 +431,7 @@ impl LinuxProcess for DirectLinuxProcess {
         }
         let file = rustix::fs::memfd_create(
             "wcontainers instructions",
-            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+            MemfdFlags::CLOEXEC.union(MemfdFlags::ALLOW_SEALING),
         )?;
         rustix::fs::ftruncate(&file, instructions.len() as u64)?;
         let mut written = 0;
@@ -431,10 +441,13 @@ impl LinuxProcess for DirectLinuxProcess {
         // No one, this process included, writes the bytes again: only then may they run.
         rustix::fs::fcntl_add_seals(
             &file,
-            SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE | SealFlags::SEAL,
+            SealFlags::SHRINK
+                .union(SealFlags::GROW)
+                .union(SealFlags::WRITE)
+                .union(SealFlags::SEAL),
         )?;
-        let flags = MapFlags::SHARED | MapFlags::FIXED_NOREPLACE;
-        let protection = ProtFlags::READ | ProtFlags::EXEC;
+        let flags = MapFlags::SHARED.union(MapFlags::FIXED_NOREPLACE);
+        let protection = ProtFlags::READ.union(ProtFlags::EXEC);
         #[expect(
             unsafe_code,
             reason = "mmap of sealed instructions at a fixed address: sound because FIXED_NOREPLACE replaces no mapping any reference points into, only the returned handle holds the pages, and their file is sealed against writes, so no reference sees them change"
@@ -479,14 +492,17 @@ impl LinuxProcess for DirectLinuxProcess {
     fn exit_instructions(&self) -> [u8; EXIT_BYTES] {
         let frame = u32::from(FRAME_REGISTER) << BASE_SHIFT;
         let scratch = u32::from(EXIT_SCRATCH_REGISTER);
+        // Each word's fields hold bits apart, so their sum is the encoding.
         let words = [
             STORE_PAIR
-                | ((EXIT_AT / size_of::<u64>()) as u32) << PAIR_OFFSET_SHIFT
-                | LINK << SECOND_REGISTER_SHIFT
-                | frame
-                | scratch,
-            LOAD | ((EXITS_GO_AT / size_of::<u64>()) as u32) << LOAD_OFFSET_SHIFT | frame | scratch,
-            BRANCH_WITH_LINK | scratch << BASE_SHIFT,
+                + (((EXIT_AT / size_of::<u64>()) as u32) << PAIR_OFFSET_SHIFT)
+                + (LINK << SECOND_REGISTER_SHIFT)
+                + frame
+                + scratch,
+            LOAD + (((EXITS_GO_AT / size_of::<u64>()) as u32) << LOAD_OFFSET_SHIFT)
+                + frame
+                + scratch,
+            BRANCH_WITH_LINK + (scratch << BASE_SHIFT),
             UNDEFINED,
         ];
         let mut bytes = [0; EXIT_BYTES];
@@ -508,10 +524,11 @@ impl LinuxProcess for DirectLinuxProcess {
         }
         install_run_handlers()?;
         let page = rustix::param::page_size();
-        let stack = SIGNAL_STACK_BYTES
-            .max(rustix::param::linux_minsigstksz() * SIGNAL_FRAMES)
+        let stack = rustix::param::linux_minsigstksz()
+            .checked_mul(SIGNAL_FRAMES)
+            .ok_or(Errno::NOMEM)?
             .next_multiple_of(page);
-        let length = page + stack;
+        let length = stack.checked_add(page).ok_or(Errno::NOMEM)?;
         #[expect(
             unsafe_code,
             reason = "mmap at an address the kernel picks: sound because a new private mapping replaces nothing, and only the returned handle holds it"
@@ -521,8 +538,8 @@ impl LinuxProcess for DirectLinuxProcess {
             rustix::mm::mmap_anonymous(
                 core::ptr::null_mut(),
                 length,
-                ProtFlags::READ | ProtFlags::WRITE,
-                MapFlags::PRIVATE | MapFlags::NORESERVE,
+                ProtFlags::READ.union(ProtFlags::WRITE),
+                MapFlags::PRIVATE.union(MapFlags::NORESERVE),
             )
         }?;
         let mapping = DirectFixedMapping {
@@ -569,7 +586,8 @@ impl LinuxProcess for DirectLinuxProcess {
         };
         let blocked = !UNBLOCKED
             .iter()
-            .fold(0_u64, |kept, signal| kept | signal_bit(*signal));
+            .map(|signal| signal_bit(*signal))
+            .sum::<u64>();
         let mut earlier_mask = 0_u64;
         #[expect(
             unsafe_code,
@@ -665,10 +683,11 @@ impl LinuxProcess for DirectLinuxProcess {
         if length == 0 {
             return Err(Errno::INVAL);
         }
-        let file = rustix::fs::memfd_create(name, MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING)?;
+        let file =
+            rustix::fs::memfd_create(name, MemfdFlags::CLOEXEC.union(MemfdFlags::ALLOW_SEALING))?;
         rustix::fs::ftruncate(&file, length as u64)?;
         // A file that cannot shrink: no other holder makes a word of the mapping fault.
-        rustix::fs::fcntl_add_seals(&file, SealFlags::SHRINK | SealFlags::SEAL)?;
+        rustix::fs::fcntl_add_seals(&file, SealFlags::SHRINK.union(SealFlags::SEAL))?;
         let mapping = memmap2::MmapOptions::new()
             .len(length)
             .map_raw(&file)
@@ -874,11 +893,12 @@ fn install_run_handlers() -> Result<(), Errno> {
         let mut earlier = [KernelAction::default(); RUN_SIGNALS.len()];
         for (signal, into) in RUN_SIGNALS.into_iter().zip(&mut earlier) {
             let stop = signal == RUN_STOP_SIGNAL.as_raw();
-            // A fault in a handler is delivered, never fatal for being blocked; the stop waits while one runs.
+            // A fault in a handler is delivered, never fatal for being blocked; the stop waits while one runs. The
+            // flags are bits apart, so their sum is the set.
             let flags = if stop {
-                libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_RESTART
+                libc::SA_SIGINFO + libc::SA_ONSTACK + libc::SA_RESTART
             } else {
-                libc::SA_SIGINFO | libc::SA_ONSTACK | libc::SA_NODEFER
+                libc::SA_SIGINFO + libc::SA_ONSTACK + libc::SA_NODEFER
             };
             let action = KernelAction {
                 handler: handler as usize,

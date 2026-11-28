@@ -78,6 +78,14 @@ const ROUND_TOWARD_ZERO: u64 = 0b11 << 22;
 /// ([binary64](https://en.wikipedia.org/wiki/Double-precision_floating-point_format)).
 const TENTH_ROUNDED_TO_NEAREST: u64 = 0x3fb9_9999_9999_999a;
 const TEN: f64 = 10.0;
+/// What this thread's float control gives, as IEEE 754's defaults have it with FPCR zero
+/// ([binary64](https://en.wikipedia.org/wiki/Double-precision_floating-point_format)): a tenth rounded to nearest, half
+/// the least normal number kept as a subnormal (no flush to zero), and a NaN's payload carried through an add (no
+/// default NaN).
+const DEFAULT_FLOAT_BEHAVIOR: [u64; 3] =
+    [TENTH_ROUNDED_TO_NEAREST, 0x0008_0000_0000_0000, PAYLOAD_NAN];
+/// A quiet NaN with a payload of one.
+const PAYLOAD_NAN: u64 = 0x7ff8_0000_0000_0001;
 /// A word of the other memory's data, which no access of the first may reach.
 const OTHERS: u64 = 0x5a5a_5a5a_a5a5_a5a5;
 /// Guest addresses past the window the outside test also reaches for: this window's guard, and this process's own
@@ -401,9 +409,15 @@ thread_local! {
     static OWN: Cell<u64> = const { Cell::new(0) };
 }
 
-/// A tenth, computed with this thread's rounding mode.
-fn tenth() -> f64 {
-    std::hint::black_box(1.0_f64) / std::hint::black_box(TEN)
+/// A tenth, half the least normal number and a NaN plus one, computed under this thread's float control.
+fn float_behavior() -> [u64; 3] {
+    use std::hint::black_box;
+    [
+        black_box(1.0_f64) / black_box(TEN),
+        black_box(f64::MIN_POSITIVE) / black_box(2.0),
+        black_box(f64::from_bits(PAYLOAD_NAN)) + black_box(1.0),
+    ]
+    .map(f64::to_bits)
 }
 
 #[test]
@@ -413,8 +427,10 @@ fn a_thousand_executions_leave_the_thread_its_own() {
     let own = 0x0bad_cafe;
     let guest_s = 0x0dec_afe0;
     OWN.set(own);
-    let control = DirectLinuxProcess.read_fpcr();
-    assert_eq!(tenth().to_bits(), TENTH_ROUNDED_TO_NEAREST);
+    assert_eq!(
+        (DirectLinuxProcess.read_fpcr(), float_behavior()),
+        (0, DEFAULT_FLOAT_BEHAVIOR)
+    );
     for run_number in 0..RUNS {
         write_word(&memory, DATA, run_number);
         let start = Processor {
@@ -440,14 +456,9 @@ fn a_thousand_executions_leave_the_thread_its_own() {
     }
     assert_eq!(OWN.get(), own, "the thread's own thread-local");
     assert_eq!(
-        DirectLinuxProcess.read_fpcr(),
-        control,
-        "the thread's control"
-    );
-    assert_eq!(
-        tenth().to_bits(),
-        TENTH_ROUNDED_TO_NEAREST,
-        "the thread's rounding"
+        (DirectLinuxProcess.read_fpcr(), float_behavior()),
+        (0, DEFAULT_FLOAT_BEHAVIOR),
+        "the thread's float control"
     );
 }
 

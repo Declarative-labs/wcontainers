@@ -578,8 +578,8 @@ impl<'run> Run<'run> {
             match resolution {
                 None => return Some(Trap::Ended(host_refused())),
                 Some(Resolution::Outside { address, state }) => {
-                    let readable = self.memory.allowed(address).intersects(READABLE);
-                    let access = access_of(word_at(self.memory, state.pc), readable);
+                    // Nothing outside the window can be read.
+                    let access = access_of(word_at(self.memory, state.pc), false);
                     self.state = state;
                     self.page = page;
                     return Some(Trap::MemoryFault { address, access });
@@ -655,7 +655,8 @@ impl<'run> Run<'run> {
             // alignment stop is the stack pointer's.
             Stop::Alignment(_) => Trap::Ended(Exception::StackPointerAlignmentFault),
             Stop::MemoryFault { address, .. } => Trap::MemoryFault {
-                address: address | tag,
+                // The tag's bits are clear in the address, so their sum is the tagged address.
+                address: address + tag,
                 access: access_of(
                     word_at(self.memory, pc),
                     self.memory.allowed(address).intersects(READABLE),
@@ -884,6 +885,49 @@ mod tests {
     const HOSTILE: u64 = 0x1234;
     /// `brk #0` ([Arm ARM, C6.2](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/BRK--Breakpoint-instruction-)).
     const BREAK: u32 = 0xd420_0000;
+
+    /// `nop` and `b .-4` ([Arm ARM, C6.2](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions)):
+    /// a loop through two pieces, landing at each; and how long after the run starts its interrupt is asked.
+    const LOOP: [u32; 2] = [0xd503_201f, 0x17ff_ffff];
+    const LATER: Duration = Duration::from_millis(20);
+
+    /// A run not alone goes on from every landing to the next piece, so that only the interrupt ends a loop of two;
+    /// a run alone ends at its first landing.
+    #[test]
+    fn a_landing_ends_only_a_run_alone() {
+        let mut executor =
+            InProcess::new(InProcessPool::new().expect("a host with the guest's pages"));
+        let (memory, mut table) = executor.create_guest_memory().expect("a free slot");
+        let code: Vec<u8> = LOOP.iter().flat_map(|word| word.to_le_bytes()).collect();
+        memory
+            .borrow(GUEST_CODE..GUEST_CODE + code.len() as u64)
+            .expect("inside the window")
+            .write(&code);
+        table
+            .set_permissions(
+                GUEST_CODE..GUEST_CODE + GUEST_PAGE,
+                Permissions::READ | Permissions::EXECUTE,
+            )
+            .expect("inside the window");
+        let processor = Processor {
+            program_counter: GUEST_CODE,
+            stack_pointer: STACK,
+            ..ZERO_PROCESSOR
+        };
+        let mut thread = InProcessThread::new().expect("a thread of its own");
+        let interruption = Interruption::default();
+        *interruption.target() = Some(rustix::thread::gettid());
+        let mut run = Run::new(&mut executor, &memory, &processor, &mut thread);
+        assert_eq!(run.until_trap(&interruption, true), Trap::Landed);
+        let trap = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(LATER);
+                interruption.interrupt();
+            });
+            run.until_trap(&interruption, false)
+        });
+        assert_eq!(trap, Trap::Interrupt);
+    }
 
     /// The bytes of a place, and the area of four of them the placing tests use.
     const PLACE: u64 = 0x1000;
