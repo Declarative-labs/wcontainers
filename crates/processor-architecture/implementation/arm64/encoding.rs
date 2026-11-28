@@ -287,6 +287,9 @@ impl FixedBits {
     }
 }
 
+/// The register an instruction writes, Rd<4:0>.
+pub const RD: Field = Field { lowest_bit: 0, width: 5 };
+
 /// MRS with op0 3, op1 3, CRn 0, CRm 0, op2 1: https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/CTR-EL0--Cache-Type-Register#:~:text=Accessing%20CTR_EL0
 pub const CACHE_TYPE_READ: FixedBits = FixedBits { mask: 0xFFFF_FFE0, value: 0xD53B_0020 };
 
@@ -314,10 +317,6 @@ impl FixedBits {
     }
 }
 
-pub const RD: Field = Field {
-    lowest_bit: 0,
-    width: 5,
-};
 pub const RT: Field = Field {
     lowest_bit: 0,
     width: 5,
