@@ -956,13 +956,9 @@ fn flag_rank(method: &Method, at: usize) -> usize {
     method.parts.iter().take(at).filter(|part| is_flag(part)).count()
 }
 
-/// The bits that number each of `flags` flags apart: at least one.
+/// The bits that number each of `flags` flags apart (the bits of the largest number, `flags - 1`): at least one.
 fn flag_bits(flags: usize) -> usize {
-    let mut bits = 1;
-    while (1_usize << bits) < flags {
-        bits += 1;
-    }
-    bits
+    usize::try_from(usize::BITS - flags.saturating_sub(1).leading_zeros()).unwrap_or(1).max(1)
 }
 
 /// The calls a method is made with: one, or two per bit numbering its flags apart, so that any two of its flags differ
@@ -1202,10 +1198,9 @@ fn argument_call(set: &Set, method: &Method, index: usize, variant: usize, refus
                 Some(format!("&mut {name}"))
             }
             Part::TextIn => {
-                // (Each text of a call its own.)
-                let text = &texts[method.parts.iter().take(at).filter(|part| matches!(part, Part::TextIn)).count() % texts.len()];
-                logged.word(&format!("'{text}'"));
-                Some(format!("c{text:?}"))
+                // (No method takes two texts: a second would be given the same text, which write_plants refuses.)
+                logged.word(&format!("'{}'", texts[0]));
+                Some(format!("c{:?}", texts[0]))
             }
             Part::TextsIn { lengths: Some(_) } => {
                 logged.word(&format!("['{}','{}']", texts[0], texts[1]));
@@ -1468,8 +1463,12 @@ fn write_plants(set: &Set, classified: &Classified, calls: &str) -> Result<Strin
         let types: Vec<String> = method.parts.iter().zip(&method.command.params).map(|(part, param)| c_param_type(part, param)).collect();
         for first in 0..arguments.len() {
             for second in first + 1..arguments.len() {
-                if types[first] != types[second] || arguments[first] == arguments[second] {
+                if types[first] != types[second] {
                     continue;
+                }
+                // (Two arguments the same text would pass one value twice, and exchanging them would change nothing.)
+                if arguments[first] == arguments[second] {
+                    return Err(format!("calls.rs: {field} passes {} as arguments {first} and {second}", arguments[first]));
                 }
                 let mut changed = arguments.clone();
                 changed.swap(first, second);
