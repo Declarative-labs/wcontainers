@@ -48,6 +48,24 @@ const SUBTRACT_ONE: u32 = 0xD100_0400;
 const BRANCH_BACK_UNLESS_ZERO: u32 = 0xB5FF_FFE0;
 /// BRK #0 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/BRK--Breakpoint-instruction->).
 const BREAKPOINT: u32 = 0xD420_0000;
+/// ADD X1, X1, #1, which counts how often the code before a loop runs.
+const ADD_ONE_TO_X1: u32 = 0x9100_0421;
+/// STP X29, X30, [SP, #-16]! (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/STP--Store-pair-of-registers->).
+const PUSH_PAIR: u32 = 0xA9BF_7BFD;
+/// LDP X29, X30, [SP], #16 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDP--Load-pair-of-registers->).
+const POP_PAIR: u32 = 0xA8C1_7BFD;
+/// CBZ X0 two instructions on (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/CBZ--Compare-and-branch-on-zero->).
+const SKIP_ONE_IF_ZERO: u32 = 0xB400_0040;
+/// How deep the recursion goes: far more frames than the engine's stack holds without leaving to the bottom loop.
+const RECURSION_DEPTH: u64 = 1 << 16;
+/// The bytes of one frame of the recursion: the pair it pushes.
+const FRAME_BYTES: u64 = 16;
+/// Where the recursion's stack starts below: sixteen pages past the code.
+const STACK_BASE: u64 = LOWEST_ADDRESS + 16 * PAGE_SIZE;
+/// The events of a slice in the loop test: a small part of its turns.
+const SMALL_SLICE: u64 = 1 << 8;
+/// The register that counts how often the code before the loop ran.
+const BEFORE_LOOP: usize = 1;
 /// How many times the count-down loop turns.
 const TURNS: u64 = 1 << 20;
 /// The register the code counts its additions in.
@@ -74,6 +92,27 @@ const LOOK_AHEADS: [LookAhead; 3] = [LookAhead::None, LookAhead::Bounded(BOUND),
 #[derive(Default)]
 struct TerminateAtInterrupt {
     interrupts: u64,
+}
+
+/// Counts interrupts and answers continue to each; any other trap fails the test.
+#[derive(Default)]
+struct ContinueAtInterrupt {
+    interrupts: u64,
+}
+
+impl TrapHandler for ContinueAtInterrupt {
+    fn handle_system_call(&mut self, request: SystemCallRequest) -> SystemCallResponse {
+        panic!("a system call: {request:?}")
+    }
+
+    fn handle_memory_fault(&mut self, address: u64, access: Access) -> MemoryFaultResponse {
+        panic!("a memory fault at {address:#x} on {access:?}")
+    }
+
+    fn handle_interrupt(&mut self) -> InterruptResponse {
+        self.interrupts += 1;
+        InterruptResponse::Continue
+    }
 }
 
 impl TrapHandler for TerminateAtInterrupt {
@@ -315,5 +354,116 @@ fn an_interrupter_used_after_its_run_ended_stops_no_later_run() {
         ),
         (0, Some(Exception::Breakpoint { comment: 0 }), 0),
         "the later run counts down to its breakpoint uninterrupted"
+    );
+}
+
+/// A loop that does not start where its piece does, stopped at the end of every slice and carried on each time, goes on
+/// at its own jump back: the code before it runs once.
+#[test]
+fn a_loop_carried_on_after_each_slice_goes_on_where_it_stopped() {
+    let code = [
+        ADD_ONE_TO_X1,
+        SUBTRACT_ONE,
+        BRANCH_BACK_UNLESS_ZERO,
+        BREAKPOINT,
+    ];
+    for look_ahead in LOOK_AHEADS {
+        let mut executor = WasmtimeExecutor::new(WasmtimeTranslatorConfig {
+            look_ahead,
+            slice: Some(NonZeroU64::new(SMALL_SLICE).expect("a slice")),
+        });
+        let memory = space_with(&mut executor, &code);
+        let mut start = Processor {
+            program_counter: LOWEST_ADDRESS,
+            ..ZERO_PROCESSOR
+        };
+        start.general_purpose_registers[COUNTED] = TURNS;
+        let mut handler = ContinueAtInterrupt::default();
+        let (execution, _interrupter) = executor.prepare_execution(start, &memory);
+        let ExecutionStop::Terminated(stopped) = execution.run(&mut handler) else {
+            panic!("the executor waited");
+        };
+        assert_eq!(
+            (
+                stopped.general_purpose_registers[COUNTED],
+                stopped.general_purpose_registers[BEFORE_LOOP],
+                stopped.exception
+            ),
+            (0, 1, Some(Exception::Breakpoint { comment: 0 })),
+            "{look_ahead:?}: the count, the runs of the code before the loop, and the end"
+        );
+        assert!(
+            handler.interrupts >= TURNS / SMALL_SLICE - 1,
+            "{look_ahead:?}: {} slices asked about",
+            handler.interrupts
+        );
+    }
+}
+
+/// A function that calls itself RECURSION_DEPTH deep returns through every frame and ends where its first caller
+/// waits, with the stack pointer back where it started.
+#[test]
+fn a_recursion_deeper_than_the_engine_stack_returns_through_every_frame() {
+    // The first caller, then the function: push the pair, count down, call itself unless the count is zero, pop, return.
+    let function = at(2);
+    let call_again = at(5);
+    let code = [
+        branch_with_link(at(0), function),
+        BREAKPOINT,
+        PUSH_PAIR,
+        SUBTRACT_ONE,
+        SKIP_ONE_IF_ZERO,
+        branch_with_link(call_again, function),
+        POP_PAIR,
+        RETURN,
+    ];
+    let mut executor = WasmtimeExecutor::new(WasmtimeTranslatorConfig {
+        look_ahead: LookAhead::Bounded(BOUND),
+        slice: None,
+    });
+    let (memory, mut table) = executor.create_guest_memory().expect("a space");
+    let bytes: Vec<u8> = code.iter().flat_map(|word| word.to_le_bytes()).collect();
+    let view = memory
+        .borrow(LOWEST_ADDRESS..LOWEST_ADDRESS + bytes.len() as u64)
+        .expect("addresses inside the space");
+    assert_eq!(view.write(&bytes), bytes.len(), "the code written");
+    table
+        .set_permissions(
+            LOWEST_ADDRESS..LOWEST_ADDRESS + PAGE_SIZE,
+            Permissions::READ | Permissions::EXECUTE,
+        )
+        .expect("the code's page");
+    let stack_top = STACK_BASE + RECURSION_DEPTH * FRAME_BYTES + PAGE_SIZE;
+    table
+        .set_permissions(
+            STACK_BASE..stack_top,
+            Permissions::READ | Permissions::WRITE,
+        )
+        .expect("the stack's pages");
+    let mut start = Processor {
+        program_counter: LOWEST_ADDRESS,
+        stack_pointer: stack_top,
+        ..ZERO_PROCESSOR
+    };
+    start.general_purpose_registers[COUNTED] = RECURSION_DEPTH;
+    let mut handler = TerminateAtInterrupt::default();
+    let (execution, _interrupter) = executor.prepare_execution(start, &memory);
+    let ExecutionStop::Terminated(stopped) = execution.run(&mut handler) else {
+        panic!("the executor waited");
+    };
+    assert_eq!(
+        (
+            stopped.program_counter,
+            stopped.stack_pointer,
+            stopped.general_purpose_registers[COUNTED],
+            stopped.exception
+        ),
+        (
+            at(1),
+            stack_top,
+            0,
+            Some(Exception::Breakpoint { comment: 0 })
+        ),
+        "the pc, the stack pointer, the count and the end"
     );
 }
