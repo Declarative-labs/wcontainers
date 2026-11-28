@@ -101,7 +101,7 @@ use std::ffi::{CStr, CString};
 mod reference;
 mod right;
 
-pub use right::{bindings_right, declarations_right, program_facts_right, samplers_right, squares_right, transforms_right};
+pub use right::{bindings_right, declarations_right, declared_kinds_right, program_facts_right, samplers_right, squares_right, transforms_right};
 
 use wcontainers_mesa_compiler::{MesaCompiler, NearestSampler, PositionTransform, PreparedForm, SlotRange, Squares, TextureSwizzle, VariantForm, VariantSettings, constants};
 
@@ -1271,6 +1271,11 @@ macro_rules! tests {
         #[test]
         fn program_facts_right() {
             $crate::program_facts_right($value);
+        }
+
+        #[test]
+        fn declared_kinds_right() {
+            $crate::declared_kinds_right($value);
         }
 
         #[test]

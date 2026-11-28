@@ -293,11 +293,11 @@ format_of(enum pipe_format format)
 static enum wc_var_mode
 mode_of(nir_variable_mode mode)
 {
+   /* No stage input or output reaches here: wc_nir_flatten adds those as slots (add_slots, of their own modes), and
+    * a cast's modes are a memory's, the stage's values being loaded by intrinsics before the flattening. Nor does a
+    * program's global variable: the program has one function by then, whose variables the globals have become
+    * (declared_kinds_right's global array is the function's). */
    switch (mode) {
-   case nir_var_shader_in:
-      return WC_VAR_INPUT;
-   case nir_var_shader_out:
-      return WC_VAR_OUTPUT;
    case nir_var_uniform:
    case nir_var_image:
       return WC_VAR_HANDLE;
@@ -309,8 +309,6 @@ mode_of(nir_variable_mode mode)
       return WC_VAR_IMMEDIATE;
    case nir_var_mem_shared:
       return WC_VAR_WORKGROUP;
-   case nir_var_shader_temp:
-      return WC_VAR_PRIVATE;
    case nir_var_function_temp:
       return WC_VAR_FUNCTION;
    default:

@@ -5,8 +5,9 @@
 //! evaluator that shares no code with Mesa or the bridge. No test here only says two results differ.
 
 use std::ffi::{CStr, CString};
+use std::fmt::Write as _;
 
-use wcontainers_mesa_compiler::{Binding, Flat, MesaCompiler, NearestSampler, PositionTransform, SlotRange, TextureSwizzle, VariantForm, VariantSettings, constants};
+use wcontainers_mesa_compiler::{Binding, Flat, FlatType, FlatVar, MesaCompiler, NearestSampler, PositionTransform, SlotRange, TextureSwizzle, VariantForm, VariantSettings, constants};
 
 use crate::reference::{self, Given, Outputs, Texture, Words};
 
@@ -719,4 +720,299 @@ pub fn program_facts_right<M: MesaCompiler>(compiler: M) {
     assert_eq!(reads, [1, 1, 0], "the control program's reads of control point {READ_POINT} over 3, 4 and 2 points");
     checked += 1;
     println!("PROGRAM FACTS {checked} checked");
+}
+
+/// A compute program declaring a workgroup array of each scalar kind (signed, unsigned, float, flag; 16 four-byte values
+/// in all), a storage block and a uniform block, each read and written.
+const KINDS_COMPUTE_SOURCE: &str = "#version 450
+layout(local_size_x = 4) in;
+layout(std430, binding = 0) buffer Results { int signed_out[4]; uint unsigned_out[4]; float float_out[4]; uint flag_out[4]; };
+layout(std140, binding = 0) uniform Given { int offset; bool upward; };
+shared int workgroup_signed[4];
+shared uint workgroup_unsigned[4];
+shared float workgroup_float[4];
+shared bool workgroup_flag[4];
+void main() {
+    uint at = gl_LocalInvocationIndex;
+    workgroup_signed[at] = offset - int(at);
+    workgroup_unsigned[at] = at * 3u + uint(offset);
+    workgroup_float[at] = float(offset) * 0.5 + float(at);
+    workgroup_flag[at] = upward == (int(at) > offset);
+    barrier();
+    uint other = 3u - at;
+    signed_out[at] = workgroup_signed[other];
+    unsigned_out[at] = workgroup_unsigned[other];
+    float_out[at] = workgroup_float[other];
+    flag_out[at] = workgroup_flag[other] ? 1u : 0u;
+}
+";
+
+/// A compute program keeping a global array and a local array of flags, each read at a run-time index (so that neither
+/// becomes plain values).
+const LOCALS_COMPUTE_SOURCE: &str = "#version 450
+layout(local_size_x = 4) in;
+layout(std430, binding = 0) buffer Results { uint picked[4]; };
+layout(std140, binding = 0) uniform Given { uint shift; };
+float kept[4];
+void main() {
+    uint at = gl_LocalInvocationIndex;
+    bool flags[4];
+    for (uint i = 0u; i < 4u; i++) {
+        flags[i] = ((i + shift) & 1u) == 1u;
+        kept[i] = float(i + shift);
+    }
+    uint other = (at + shift) % 4u;
+    picked[at] = flags[other] ? uint(kept[(other + 1u) % 4u]) : 7u;
+}
+";
+
+/// Every storage format GLSL names, with its image type's prefix and the flat form's format (bridge/flat.c's
+/// `format_of`), then an image of none (written only, so it may name none).
+const IMAGE_FORMATS: [(&str, &str, u32); 40] = [
+    ("rgba32f", "", constants::FORMAT_RGBA32_FLOAT),
+    ("rgba16f", "", constants::FORMAT_RGBA16_FLOAT),
+    ("rg32f", "", constants::FORMAT_RG32_FLOAT),
+    ("rg16f", "", constants::FORMAT_RG16_FLOAT),
+    ("r11f_g11f_b10f", "", constants::FORMAT_RG11B10_UFLOAT),
+    ("r32f", "", constants::FORMAT_R32_FLOAT),
+    ("r16f", "", constants::FORMAT_R16_FLOAT),
+    ("rgba16", "", constants::FORMAT_RGBA16_UNORM),
+    ("rgb10_a2", "", constants::FORMAT_RGB10A2_UNORM),
+    ("rgba8", "", constants::FORMAT_RGBA8_UNORM),
+    ("rg16", "", constants::FORMAT_RG16_UNORM),
+    ("rg8", "", constants::FORMAT_RG8_UNORM),
+    ("r16", "", constants::FORMAT_R16_UNORM),
+    ("r8", "", constants::FORMAT_R8_UNORM),
+    ("rgba16_snorm", "", constants::FORMAT_RGBA16_SNORM),
+    ("rgba8_snorm", "", constants::FORMAT_RGBA8_SNORM),
+    ("rg16_snorm", "", constants::FORMAT_RG16_SNORM),
+    ("rg8_snorm", "", constants::FORMAT_RG8_SNORM),
+    ("r16_snorm", "", constants::FORMAT_R16_SNORM),
+    ("r8_snorm", "", constants::FORMAT_R8_SNORM),
+    ("rgba32i", "i", constants::FORMAT_RGBA32_SINT),
+    ("rgba16i", "i", constants::FORMAT_RGBA16_SINT),
+    ("rgba8i", "i", constants::FORMAT_RGBA8_SINT),
+    ("rg32i", "i", constants::FORMAT_RG32_SINT),
+    ("rg16i", "i", constants::FORMAT_RG16_SINT),
+    ("rg8i", "i", constants::FORMAT_RG8_SINT),
+    ("r32i", "i", constants::FORMAT_R32_SINT),
+    ("r16i", "i", constants::FORMAT_R16_SINT),
+    ("r8i", "i", constants::FORMAT_R8_SINT),
+    ("rgba32ui", "u", constants::FORMAT_RGBA32_UINT),
+    ("rgba16ui", "u", constants::FORMAT_RGBA16_UINT),
+    ("rgb10_a2ui", "u", constants::FORMAT_RGB10A2_UINT),
+    ("rgba8ui", "u", constants::FORMAT_RGBA8_UINT),
+    ("rg32ui", "u", constants::FORMAT_RG32_UINT),
+    ("rg16ui", "u", constants::FORMAT_RG16_UINT),
+    ("rg8ui", "u", constants::FORMAT_RG8_UINT),
+    ("r32ui", "u", constants::FORMAT_R32_UINT),
+    ("r16ui", "u", constants::FORMAT_R16_UINT),
+    ("r8ui", "u", constants::FORMAT_R8_UINT),
+    ("", "", constants::FORMAT_NONE),
+];
+
+/// The images one compute program declares: the bridge's GLSL limit of image units in a stage (glsl.cpp's
+/// WC_GL_IMAGE_UNITS).
+const IMAGES_A_PROGRAM: usize = 8;
+
+/// A compute program declaring `formats`' images, each read and written (one of none only written).
+fn images_source(formats: &[(&str, &str, u32)]) -> String {
+    let mut declared = String::new();
+    let mut body = String::new();
+    for (at, (format, prefix, _)) in formats.iter().enumerate() {
+        if format.is_empty() {
+            let _ = writeln!(declared, "layout(binding = {at}) writeonly uniform image2D image_{at};");
+            let _ = writeln!(body, "    imageStore(image_{at}, ivec2({at}, 1), vec4(0.5));");
+        } else {
+            let _ = writeln!(declared, "layout(binding = {at}, {format}) uniform {prefix}image2D image_{at};");
+            let _ = writeln!(body, "    imageStore(image_{at}, ivec2({at}, 1), imageLoad(image_{at}, ivec2(1, {at})));");
+        }
+    }
+    format!("#version 450\nlayout(local_size_x = 1) in;\n{declared}void main() {{\n{body}}}\n")
+}
+
+/// A compute program sampling a texture of each dimension the GLSL front end takes (a rectangle is two-dimensional, a
+/// multisampled one too, marked), and an integer and an unsigned one.
+const DIMENSIONS_COMPUTE_SOURCE: &str = "#version 450
+layout(local_size_x = 1) in;
+layout(binding = 0) uniform sampler1D line;
+layout(binding = 1) uniform sampler2D plane;
+layout(binding = 2) uniform sampler2DRect rectangle;
+layout(binding = 3) uniform sampler3D volume;
+layout(binding = 4) uniform samplerCube cube;
+layout(binding = 5) uniform samplerBuffer texels;
+layout(binding = 6) uniform sampler2DMS samples;
+layout(binding = 7) uniform isampler2D signed_plane;
+layout(binding = 8) uniform usampler2D unsigned_plane;
+layout(std430, binding = 0) buffer Results { vec4 sum; };
+void main() {
+    sum = texelFetch(line, 1, 0) + textureLod(plane, vec2(0.5), 0.0) + texelFetch(rectangle, ivec2(1, 2))
+        + textureLod(volume, vec3(0.5), 0.0) + textureLod(cube, vec3(1.0, 0.0, 0.0), 0.0) + texelFetch(texels, 3)
+        + texelFetch(samples, ivec2(1, 1), 2) + vec4(texelFetch(signed_plane, ivec2(0), 0))
+        + vec4(texelFetch(unsigned_plane, ivec2(0), 0));
+}
+";
+
+/// spirv/kinds.comp and spirv/subpass.frag, compiled.
+const KINDS_SPIRV: &[u8] = include_bytes!("spirv/kinds.spv");
+const SUBPASS_SPIRV: &[u8] = include_bytes!("spirv/subpass.spv");
+
+/// The flat form of a SPIR-V program of `stage`, read and made the common form at set 0.
+fn spirv_flat<M: MesaCompiler>(compiler: &M, bytes: &[u8], stage: u32, name: &str) -> Flat {
+    let words: Vec<u32> = bytes.as_chunks::<4>().0.iter().map(|word| u32::from_le_bytes(*word)).collect();
+    let read = compiler.spirv_read(&words, stage, c"main", false).unwrap_or_else(|| panic!("{name} read"));
+    let common = compiler.spirv_to_common_form(read, 0, &settings().ranges);
+    let result = common.result;
+    common.shader.and_then(|shader| compiler.spirv_common_flatten(shader)).unwrap_or_else(|| panic!("{name}: a flat form (result {result})"))
+}
+
+/// The flat form of a compute program.
+fn compute_flat<M: MesaCompiler>(compiler: &M, source: &str) -> Flat {
+    let program = compiled(compiler, [None, None, Some(source), None, None, None]);
+    let prepared = compiler.received_compute_prepare(program.compute.expect("a compute stage")).shader.expect("prepared");
+    let variant = made(compiler, compiler.prepared_compute_variant(&prepared, settings(), &[], &[]));
+    variant.flat.unwrap_or_else(|| panic!("a flat form (result {}) of {source}", variant.result))
+}
+
+/// The words of `KINDS_COMPUTE_SOURCE`'s workgroup memory: 4 arrays of 4 four-byte values.
+const WORKGROUP_WORDS: u32 = 16;
+
+/// The scalars of a struct's fields, in order.
+fn field_scalars(flat: &Flat, ty: &FlatType) -> Vec<u32> {
+    if ty.kind != constants::TYPE_STRUCT {
+        return Vec::new();
+    }
+    let first = usize::try_from(ty.element).unwrap_or(usize::MAX);
+    let fields = flat.fields.get(first..first.saturating_add(usize::try_from(ty.length).unwrap_or(0))).unwrap_or_default();
+    fields.iter().map(|field| flat.types.get(usize::try_from(field.type_).unwrap_or(usize::MAX)).map_or(u32::MAX, |field_type| field_type.scalar)).collect()
+}
+
+/// The type of a variable.
+fn type_of<'a>(flat: &'a Flat, var: &FlatVar) -> &'a FlatType {
+    flat.types.get(usize::try_from(var.type_).unwrap_or(usize::MAX)).unwrap_or_else(|| panic!("the type of {var:?}"))
+}
+
+/// Every variable of a program, for a failing test's message: its mode, format and type's kind, scalar, dimension,
+/// sampled scalar and whether multisampled.
+fn declared(flat: &Flat) -> String {
+    let vars: Vec<String> = flat
+        .vars
+        .iter()
+        .map(|var| {
+            let ty = type_of(flat, var);
+            format!("mode {} binding {} format {} kind {} length {} scalar {} fields {:?} dim {} sampled {} multisampled {}", var.mode, var.binding, var.format, ty.kind, ty.length, ty.scalar, field_scalars(flat, ty), ty.dim, ty.sampled, ty.multisampled)
+        })
+        .collect();
+    format!("{vars:#?}")
+}
+
+/// What the flat form says of each variable's kind (bridge/flat.c's `mode_of`, `scalar_of`, `format_of`, `dim_of`):
+/// a compute program's workgroup arrays are one workgroup variable of unsigned words, beside its uniform and storage
+/// blocks (each its words); an image of each GLSL storage format is a handle of that format (and of
+/// its kind's sampled scalar), an image naming none of none; a texture of each dimension is a handle of it (a rectangle
+/// and a multisampled one two-dimensional, the second marked), its sampled scalar its prefix's.
+pub fn declared_kinds_right<M: MesaCompiler>(compiler: M) {
+    let compiler = &compiler;
+    let flat = compute_flat(compiler, KINDS_COMPUTE_SOURCE);
+    // The workgroup's arrays become one workgroup array of words (bridge.c's shared_words: shared memory as one array of
+    // 32-bit words, as many as its bytes over 4: 16 here).
+    let workgroup: Vec<(u32, u32, u32)> = flat.vars.iter().filter(|var| var.mode == constants::VAR_WORKGROUP).map(|var| type_of(&flat, var)).map(|ty| (ty.kind, ty.length, ty.scalar)).collect();
+    assert_eq!(workgroup, [(constants::TYPE_ARRAY, WORKGROUP_WORDS, constants::SCALAR_UINT)], "the workgroup's words: {}", declared(&flat));
+    // Each block a struct of no scalar kind with one field, its words, unsigned (bridge.c's block variables: a block is
+    // read as its words): the default uniform block at 0 and the program's at 1 (`BLOCK_BUFFER`), and the storage
+    // block.
+    let mut blocks: Vec<(u32, u32, Vec<u32>)> = flat.vars.iter().filter(|var| type_of(&flat, var).kind == constants::TYPE_STRUCT).map(|var| (var.mode, type_of(&flat, var).scalar, field_scalars(&flat, type_of(&flat, var)))).collect();
+    blocks.sort_unstable();
+    let (signed, unsigned, float, other) = (constants::SCALAR_SINT, constants::SCALAR_UINT, constants::SCALAR_FLOAT, constants::SCALAR_OTHER);
+    assert_eq!(blocks, [(constants::VAR_UNIFORM_BUFFER, other, vec![unsigned]), (constants::VAR_UNIFORM_BUFFER, other, vec![unsigned]), (constants::VAR_STORAGE_BUFFER, other, vec![unsigned])], "the blocks: {}", declared(&flat));
+    let mut bindings: Vec<(u32, u32)> = flat.vars.iter().filter(|var| type_of(&flat, var).kind == constants::TYPE_STRUCT).map(|var| (var.mode, var.binding)).collect();
+    bindings.sort_unstable();
+    assert_eq!(bindings, [(constants::VAR_UNIFORM_BUFFER, 0), (constants::VAR_UNIFORM_BUFFER, BLOCK_BUFFER), (constants::VAR_STORAGE_BUFFER, 0)], "the blocks' bindings: {}", declared(&flat));
+    let mut checked = 2;
+    // The arrays a program keeps of its own: a function's variables, of their scalars (the global array made the
+    // function's, the program having one function).
+    let flat = compute_flat(compiler, LOCALS_COMPUTE_SOURCE);
+    let mut locals: Vec<(u32, u32, u32, u32)> = flat
+        .vars
+        .iter()
+        .filter(|var| var.mode != constants::VAR_UNIFORM_BUFFER && var.mode != constants::VAR_STORAGE_BUFFER)
+        .map(|var| (var.mode, type_of(&flat, var)))
+        .map(|(mode, ty)| (mode, ty.kind, ty.length, ty.scalar))
+        .collect();
+    locals.sort_unstable();
+    let own = |scalar: u32| (constants::VAR_FUNCTION, constants::TYPE_ARRAY, 4, scalar);
+    assert_eq!(locals, [own(constants::SCALAR_FLOAT), own(constants::SCALAR_BOOL)], "the program's own arrays: {}", declared(&flat));
+    checked += 1;
+    let mut formats = Vec::new();
+    let mut sampled = Vec::new();
+    for chunk in IMAGE_FORMATS.chunks(IMAGES_A_PROGRAM) {
+        let flat = compute_flat(compiler, &images_source(chunk));
+        let images: Vec<&FlatVar> = flat.vars.iter().filter(|var| type_of(&flat, var).kind == constants::TYPE_IMAGE).collect();
+        assert!(images.iter().all(|var| var.mode == constants::VAR_HANDLE), "every image a handle: {}", declared(&flat));
+        formats.extend(images.iter().map(|var| var.format));
+        sampled.extend(images.iter().map(|var| type_of(&flat, var).sampled));
+        checked += 1;
+    }
+    let mut expected: Vec<u32> = IMAGE_FORMATS.iter().map(|(_, _, format)| *format).collect();
+    expected.sort_unstable();
+    formats.sort_unstable();
+    assert_eq!(formats, expected, "the images' formats");
+    let scalar_of_prefix = |prefix: &str| match prefix {
+        "i" => constants::SCALAR_SINT,
+        "u" => constants::SCALAR_UINT,
+        _ => constants::SCALAR_FLOAT,
+    };
+    let mut expected_sampled: Vec<u32> = IMAGE_FORMATS.iter().map(|(_, prefix, _)| scalar_of_prefix(prefix)).collect();
+    expected_sampled.sort_unstable();
+    sampled.sort_unstable();
+    assert_eq!(sampled, expected_sampled, "the images' sampled scalars");
+    let flat = compute_flat(compiler, DIMENSIONS_COMPUTE_SOURCE);
+    let mut textures: Vec<(u32, u32, u32)> = flat
+        .vars
+        .iter()
+        .map(|var| (var, type_of(&flat, var)))
+        .filter(|(_, ty)| ty.kind == constants::TYPE_TEXTURE)
+        .map(|(var, ty)| {
+            assert_eq!(var.mode, constants::VAR_HANDLE, "a texture is a handle: {}", declared(&flat));
+            (ty.dim, ty.multisampled, ty.sampled)
+        })
+        .collect();
+    textures.sort_unstable();
+    // (A one-dimensional texture is sampled as a two-dimensional one of one row: steps.h's wc_nir_textures_1d_as_2d.)
+    let mut expected_textures = vec![
+        (constants::DIM_2D, 0, float),
+        (constants::DIM_2D, 0, float),
+        (constants::DIM_2D, 0, float),
+        (constants::DIM_3D, 0, float),
+        (constants::DIM_CUBE, 0, float),
+        (constants::DIM_BUFFER, 0, float),
+        (constants::DIM_2D, 1, float),
+        (constants::DIM_2D, 0, signed),
+        (constants::DIM_2D, 0, unsigned),
+    ];
+    expected_textures.sort_unstable();
+    assert_eq!(textures, expected_textures, "the textures' (dimension, multisampled, sampled scalar): {}", declared(&flat));
+    checked += 1;
+    // What only SPIR-V brings: a one-dimensional texture and image kept so, push constants, input attachments.
+    let resources = |flat: &Flat| {
+        let mut found: Vec<(u32, u32, u32, u32, u32, u32)> = flat
+            .vars
+            .iter()
+            .map(|var| (var, type_of(flat, var)))
+            .filter(|(_, ty)| ty.kind == constants::TYPE_TEXTURE || ty.kind == constants::TYPE_IMAGE)
+            .map(|(var, ty)| (var.mode, ty.kind, ty.dim, ty.multisampled, ty.sampled, var.format))
+            .collect();
+        found.sort_unstable();
+        found
+    };
+    let flat = spirv_flat(compiler, KINDS_SPIRV, constants::STAGE_COMPUTE, "spirv/kinds.spv");
+    let (handle, texture, image) = (constants::VAR_HANDLE, constants::TYPE_TEXTURE, constants::TYPE_IMAGE);
+    assert_eq!(resources(&flat), [(handle, texture, constants::DIM_1D, 0, float, constants::FORMAT_NONE), (handle, image, constants::DIM_1D, 0, float, constants::FORMAT_R32_FLOAT)], "spirv/kinds.spv's texture and image: {}", declared(&flat));
+    let immediate = flat.vars.iter().filter(|var| var.mode == constants::VAR_IMMEDIATE).count();
+    assert_eq!(immediate, 1, "spirv/kinds.spv's push constants: {}", declared(&flat));
+    checked += 1;
+    let flat = spirv_flat(compiler, SUBPASS_SPIRV, constants::STAGE_FRAGMENT, "spirv/subpass.spv");
+    assert_eq!(resources(&flat), [(handle, image, constants::DIM_SUBPASS, 0, float, constants::FORMAT_NONE); 2], "spirv/subpass.spv's input attachments: {}", declared(&flat));
+    checked += 1;
+    println!("DECLARED KINDS {checked} checked");
 }
