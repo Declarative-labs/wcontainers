@@ -182,6 +182,69 @@ HRESULT exact_create_device_with_module(uintptr_t create, uintptr_t module, void
     return ((CreateDeviceFunction)create)(NULL, 4, (void *)module, 0, &level, 1, 7, device, &made, context);
 }
 
+/* D3D11CreateDevice (d3d11.h) with the first `count` levels of a list of 17 (11_0 each; none: null): the level it
+   answers is written to `level`. */
+HRESULT exact_create_device_levels(uintptr_t create, uint32_t count, int32_t *level, void **device, void **context) {
+    int32_t levels[17];
+    for (uint32_t at = 0; at < 17; at++) levels[at] = 0xb000;
+    return ((CreateDeviceFunction)create)(NULL, 1, NULL, 0, count ? levels : NULL, count, 7, device, level, context);
+}
+
+/* IUnknown::AddRef (slot 1) of `object`: the count it answers. */
+uint32_t exact_add_ref(void *object) { return SLOT(object, 1, CountFunction)(object); }
+
+/* The serving glue's calls the calling glue never makes of the system, each made here as a program would:
+   ID3D11DeviceContext ClearRenderTargetView 50 (d3d11.h) and ID3D11DeviceContext1 DiscardView 118 (d3d11_1.h) of a view,
+   ID3D11SwitchToRef SetUseRef 3 (d3d11sdklayers.h), ID3D11VideoContext ReleaseDecoderBuffer 8 (d3d11.h), IDXGISurface1
+   GetDC 11 and ReleaseDC 12 (dxgi.h; a RECT is four LONGs). */
+typedef void (*ClearViewFunction)(void *, void *, const float *);
+typedef void (*DiscardViewFunction)(void *, void *);
+typedef int32_t (*SetUseRefFunction)(void *, int32_t);
+typedef HRESULT (*ReleaseDecoderBufferFunction)(void *, void *, int32_t);
+typedef HRESULT (*GetDcFunction)(void *, int32_t, uintptr_t *);
+typedef HRESULT (*ReleaseDcFunction)(void *, const int32_t *);
+void exact_clear_render_target_view(void *context, void *view) {
+    static const float color[4] = {0.25f, 0.5f, 0.75f, 1.0f};
+    SLOT(context, 50, ClearViewFunction)(context, view, color);
+}
+void exact_discard_view(void *context, void *view) { SLOT(context, 118, DiscardViewFunction)(context, view); }
+int32_t exact_set_use_ref(void *switch_to_ref, int32_t use_ref) {
+    return SLOT(switch_to_ref, 3, SetUseRefFunction)(switch_to_ref, use_ref);
+}
+HRESULT exact_release_decoder_buffer(void *video, void *decoder, int32_t type) {
+    return SLOT(video, 8, ReleaseDecoderBufferFunction)(video, decoder, type);
+}
+/* More of them: ID3D11DeviceContext CopyResource 47 (to name a resource), ID3D11DeviceContext1 CopySubresourceRegion1
+   115, DiscardResource 117 and DiscardView1 133 (d3d11_1.h), ID3D11Multithread SetMultithreadProtected 5 (d3d11_4.h),
+   ID3D11Device1 CreateDeviceContextState 47 (d3d11_1.h; one level, 11_0). */
+typedef void (*CopyResourceFunction)(void *, void *, void *);
+typedef void (*CopyRegion1Function)(void *, void *, uint32_t, uint32_t, uint32_t, uint32_t, void *, uint32_t, const void *,
+                                    uint32_t);
+typedef void (*DiscardResourceFunction)(void *, void *);
+typedef void (*DiscardView1Function)(void *, void *, const int32_t *, uint32_t);
+typedef int32_t (*SetProtectedFunction)(void *, int32_t);
+typedef HRESULT (*ContextStateFunction)(void *, uint32_t, const int32_t *, uint32_t, uint32_t, const void *, int32_t *,
+                                        void **);
+void exact_copy_resource(void *context, void *destination, void *source) {
+    SLOT(context, 47, CopyResourceFunction)(context, destination, source);
+}
+void exact_copy_region1(void *context, void *destination, void *source, uint32_t flags) {
+    SLOT(context, 115, CopyRegion1Function)(context, destination, 0, 0, 0, 0, source, 0, NULL, flags);
+}
+void exact_discard_resource(void *context, void *resource) { SLOT(context, 117, DiscardResourceFunction)(context, resource); }
+void exact_discard_view1(void *context, void *view, const int32_t *rects, uint32_t count) {
+    SLOT(context, 133, DiscardView1Function)(context, view, rects, count);
+}
+int32_t exact_set_protected(void *multithread, int32_t protect) {
+    return SLOT(multithread, 5, SetProtectedFunction)(multithread, protect);
+}
+HRESULT exact_context_state(void *device, uint32_t flags, const void *iid, void **state) {
+    int32_t level = 0xb000, chosen = 0;
+    return SLOT(device, 47, ContextStateFunction)(device, flags, &level, 1, 7, iid, &chosen, state);
+}
+HRESULT exact_get_dc(void *surface, int32_t discard, uintptr_t *dc) { return SLOT(surface, 11, GetDcFunction)(surface, discard, dc); }
+HRESULT exact_release_dc(void *surface, const int32_t *dirty) { return SLOT(surface, 12, ReleaseDcFunction)(surface, dirty); }
+
 /* ---- The stand-in system. ---- */
 
 enum {
@@ -261,6 +324,10 @@ void exact_system_map_with(uint32_t row_pitch, uint32_t depth_pitch, uint64_t le
     map_depth_pitch = depth_pitch;
     map_length = length;
 }
+
+/* While `null` is set, Map answers S_OK and lends nothing: a null pData. */
+static int map_null;
+void exact_system_map_null(int null) { map_null = null; }
 
 void exact_system_seen(uint64_t *out) {
     for (int at = 0; at < 7; at++) out[at] = atomic_load(&seen[at]);
@@ -373,7 +440,7 @@ static HRESULT map(void *this, void *resource, uint32_t subresource, int32_t typ
                    MAPPED_SUBRESOURCE *out) {
     (void)this, (void)type, (void)flags;
     if (!out || mapped_block) return E_INVALIDARG;
-    mapped_block = exact_block(map_length, 3);
+    mapped_block = map_null ? NULL : exact_block(map_length, 3);
     mapped_resource = resource;
     mapped_subresource = subresource;
     out->pData = mapped_block;

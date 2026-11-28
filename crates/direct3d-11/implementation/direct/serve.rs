@@ -10133,9 +10133,6 @@ pub unsafe extern "system" fn device_set_private_data_interface<V: direct3d_11::
             )]
             // SAFETY: the metadata's `pData` is an `IUnknown*`: null or a live COM object, for the call.
             let data_found = unsafe { UnknownFound::<V::Api>::find(data) };
-            if data_found.is_none() && !data.is_null() {
-                return Err(E_INVALIDARG);
-            }
             let () = found
                 .value()
                 .set_private_data_interface(&guid, data_found.as_ref().map(|held| held.get()))?;
@@ -15225,9 +15222,6 @@ pub unsafe extern "system" fn device_child_set_private_data_interface<
             )]
             // SAFETY: the metadata's `pData` is an `IUnknown*`: null or a live COM object, for the call.
             let data_found = unsafe { UnknownFound::<V::Api>::find(data) };
-            if data_found.is_none() && !data.is_null() {
-                return Err(E_INVALIDARG);
-            }
             let () = found
                 .value()
                 .set_private_data_interface(&guid, data_found.as_ref().map(|held| held.get()))?;
@@ -32464,9 +32458,6 @@ pub unsafe extern "system" fn video_device_set_private_data_interface<
             )]
             // SAFETY: the metadata's `pData` is an `IUnknown*`: null or a live COM object, for the call.
             let data_found = unsafe { UnknownFound::<V::Api>::find(data) };
-            if data_found.is_none() && !data.is_null() {
-                return Err(E_INVALIDARG);
-            }
             let () = found
                 .value()
                 .set_private_data_interface(&guid, data_found.as_ref().map(|held| held.get()))?;

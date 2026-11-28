@@ -22,6 +22,9 @@ pub(super) const MAPPED: (u32, u32, u32) = (1 << 16, 1 << 12, 1 << 16);
 /// The value the hostile implementation answers where an exception line says the answer is one of a list (src/api.rs
 /// `Exception::OneOf`) and two or more are asked: no D3D_FEATURE_LEVEL is 1.
 const NOT_ASKED: i32 = 1;
+/// How far past the defaults' largest value the hostile implementation's answer to an empty list is: one minor feature
+/// level (11_0 0xb000 to 11_1 0xb100), so that it names a value the defaults leave out.
+const PAST_DEFAULTS: i32 = 0x100;
 /// What a known answer's salt moves by from one part of an answer to the next.
 const KNOWN_STEP: usize = 7;
 /// Stands in the recorder's answer list for a known value of the answer's type, until the types are split (followed
@@ -463,8 +466,15 @@ impl Writer<'_, '_> {
                         let first = format!("{list}.first().copied().unwrap_or({rust}({}))", default.first().copied().unwrap_or(0));
                         // The hostile implementation answers a value none of a list of two or more names (1 is no
                         // feature level), so that the serving glue's check of it is reached; one value asked, it answers
-                        // that one, as the recorder does.
-                        answers.push(if self.hostile.get() { format!("if {list}.len() > 1 {{ {rust}({NOT_ASKED}) }} else {{ {first} }}") } else { first });
+                        // that one, as the recorder does. Asked none, it answers in turn the first default and the value one
+                        // step past the defaults' largest (for feature levels 11_1, which the defaults leave out), so that
+                        // the check against the defaults is reached and an honest caller still gets every other object.
+                        let past_defaults = default.iter().copied().max().unwrap_or(0) + PAST_DEFAULTS;
+                        answers.push(if self.hostile.get() {
+                            format!("if {list}.is_empty() {{ static EMPTY_LIST_TURN: AtomicU64 = AtomicU64::new(0); if EMPTY_LIST_TURN.fetch_add(1, Ordering::SeqCst).is_multiple_of(2) {{ {first} }} else {{ {rust}({past_defaults:#x}) }} }} else if {list}.len() > 1 {{ {rust}({NOT_ASKED}) }} else {{ {first} }}")
+                        } else {
+                            first
+                        });
                     }
                     _ => answers.push(if known { KNOWN_MARK.to_string() } else { "Default::default()".to_string() }),
                 },

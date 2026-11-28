@@ -13,6 +13,7 @@ const FILES: &[(&str, &str)] = &[
     ("lent.rs", include_str!("../templates/component-object-model-direct/lent.rs")),
     ("lent_tests.rs", include_str!("../templates/component-object-model-direct/lent_tests.rs")),
     ("objects.rs", include_str!("../templates/component-object-model-direct/objects.rs")),
+    ("objects_tests.rs", include_str!("../templates/component-object-model-direct/objects_tests.rs")),
     ("pointers.rs", include_str!("../templates/component-object-model-direct/pointers.rs")),
     ("unknown.rs", include_str!("../templates/component-object-model-direct/unknown.rs")),
 ];

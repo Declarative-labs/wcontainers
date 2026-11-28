@@ -41,12 +41,14 @@ fn direct3d_11_from_outside_its_direct_crate() {
 }
 
 /// DXGI: the debug flag (0x1) is refused with E_INVALIDARG; DXGIDisableVBlankVirtualization, which MinGW's dxgi.a does
-/// not carry, answers E_NOTIMPL; CreateDXGIFactory1 gives a factory.
+/// not carry, is looked up in the loaded dxgi.dll: S_OK where the system has it (dxgi1_6.h, Windows 11), E_NOTIMPL where
+/// it has none; CreateDXGIFactory1 gives a factory.
 #[test]
 fn dxgi_from_outside_its_direct_crate() {
     let system = SystemDirectXGraphicsInfrastructure::system();
     assert_eq!(system.create_dxgi_factory2(CreateFactoryFlags(0x1), &IID_IDXGI_FACTORY1).err(), Some(E_INVALIDARG));
-    assert_eq!(system.dxgi_disable_v_blank_virtualization(), Err(E_NOTIMPL));
+    let disabled = system.dxgi_disable_v_blank_virtualization();
+    assert!(matches!(disabled, Ok(()) | Err(E_NOTIMPL)), "{disabled:?}");
     assert!(matches!(system.create_dxgi_factory1(&IID_IDXGI_FACTORY1), Ok(wcontainers_directx_graphics_infrastructure::UnknownObject::Factory(_))));
 }
 

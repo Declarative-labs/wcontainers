@@ -1870,17 +1870,73 @@ unsafe extern "system" {
     fn system_dxgi_get_debug_interface1(flags: u32, riid: *const u8, debug: *mut Raw) -> i32;
 }
 
-/// `DXGIDisableVBlankVirtualization`, which MinGW's import library of dxgi.dll does not carry: E_NOTIMPL, as a system without the export
-/// answers.
+#[cfg(windows)]
+#[link(name = "kernel32")]
+#[expect(
+    unsafe_code,
+    reason = "kernel32.dll's GetModuleHandleW and GetProcAddress (libloaderapi.h), by which an export is looked up by name in the loaded library"
+)]
+unsafe extern "system" {
+    fn GetModuleHandleW(module: *const u16) -> Raw;
+    fn GetProcAddress(
+        module: Raw,
+        name: *const core::ffi::c_char,
+    ) -> Option<unsafe extern "system" fn() -> isize>;
+}
+
+/// dxgi.dll's name, NUL-terminated UTF-16, for GetModuleHandleW.
+#[cfg(windows)]
+const SYSTEM_MODULE: [u16; 9] = [100, 120, 103, 105, 46, 100, 108, 108, 0];
+
+/// `DXGIDisableVBlankVirtualization`, which MinGW's import library of dxgi.dll does not carry: looked up by name in the loaded dxgi.dll when
+/// called, and called with what our caller passed; E_NOTIMPL, as a system without the export answers, when it has none.
 #[cfg(windows)]
 extern "system" fn system_dxgi_disable_v_blank_virtualization() -> i32 {
-    E_NOTIMPL.0
+    #[expect(
+        unsafe_code,
+        reason = "dxgi.dll's handle, by which an export is looked up by name in the loaded library"
+    )]
+    // SAFETY: `SYSTEM_MODULE` is a NUL-terminated UTF-16 name of ours; the handle answered takes no reference.
+    let module = unsafe { GetModuleHandleW(SYSTEM_MODULE.as_ptr()) };
+    if module.is_null() {
+        return E_NOTIMPL.0;
+    }
+    #[expect(
+        unsafe_code,
+        reason = "DXGIDisableVBlankVirtualization, looked up by name in the loaded library"
+    )]
+    // SAFETY: `module` is the handle GetModuleHandleW answered for a library this process keeps loaded (system() links
+    // its other exports); the name is a NUL-terminated C string of ours.
+    let Some(found) =
+        (unsafe { GetProcAddress(module, c"DXGIDisableVBlankVirtualization".as_ptr()) })
+    else {
+        return E_NOTIMPL.0;
+    };
+    #[expect(
+        unsafe_code,
+        reason = "DXGIDisableVBlankVirtualization, looked up by name in the loaded library, of the parameters the metadata gives"
+    )]
+    // SAFETY: dxgi.dll's export of this name takes the metadata's parameters and returns an HRESULT.
+    let export = unsafe {
+        core::mem::transmute::<
+            unsafe extern "system" fn() -> isize,
+            unsafe extern "system" fn() -> i32,
+        >(found)
+    };
+    #[expect(
+        unsafe_code,
+        reason = "DXGIDisableVBlankVirtualization, looked up by name in the loaded library, called with our caller's arguments"
+    )]
+    // SAFETY: the export takes the metadata's parameters, each passed on as our caller gave it.
+    unsafe {
+        export()
+    }
 }
 
 #[cfg(windows)]
 impl crate::SystemDirectXGraphicsInfrastructure {
     /// Returns the API over the system's dxgi.dll, linked by name: each entry is that library's own export of its
-    /// name, declared here with the parameters the metadata gives (an export newer than MinGW's import library answers E_NOTIMPL).
+    /// name, declared here with the parameters the metadata gives (an export newer than MinGW's import library is looked up by name when called).
     pub fn system() -> crate::SystemDirectXGraphicsInfrastructure {
         let library = Library {
             create_dxgi_factory: system_create_dxgi_factory,
@@ -6327,9 +6383,6 @@ pub unsafe extern "system" fn object_set_private_data_interface<
             )]
             // SAFETY: the metadata's `pUnknown` is an `IUnknown*`: null or a live COM object, for the call.
             let unknown_found = unsafe { UnknownFound::<V::Api>::find(unknown) };
-            if unknown_found.is_none() && !unknown.is_null() {
-                return Err(E_INVALIDARG);
-            }
             let () = found
                 .value()
                 .set_private_data_interface(&name, unknown_found.as_ref().map(|held| held.get()))?;
@@ -6639,9 +6692,6 @@ pub unsafe extern "system" fn output_find_closest_matching_mode<
             )]
             // SAFETY: the metadata's `pConcernedDevice` is an `IUnknown*`: null or a live COM object, for the call.
             let concerned_device_found = unsafe { UnknownFound::<V::Api>::find(concerned_device) };
-            if concerned_device_found.is_none() && !concerned_device.is_null() {
-                return Err(E_INVALIDARG);
-            }
             let closest_match_value = found.value().find_closest_matching_mode(
                 &mode_to_match,
                 concerned_device_found.as_ref().map(|held| held.get()),
@@ -7130,9 +7180,6 @@ pub unsafe extern "system" fn output1_find_closest_matching_mode1<
             )]
             // SAFETY: the metadata's `pConcernedDevice` is an `IUnknown*`: null or a live COM object, for the call.
             let concerned_device_found = unsafe { UnknownFound::<V::Api>::find(concerned_device) };
-            if concerned_device_found.is_none() && !concerned_device.is_null() {
-                return Err(E_INVALIDARG);
-            }
             let closest_match_value = found.value().find_closest_matching_mode1(
                 &mode_to_match,
                 concerned_device_found.as_ref().map(|held| held.get()),

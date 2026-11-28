@@ -7230,6 +7230,1173 @@ fn make_all<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
             o.s73 = Some(p0);
         }
     }
+    // IDXGIAdapter::EnumOutputs, a second time
+    if o.s70.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k61.as_ref()?;
+                let answer = directx_graphics_infrastructure::Adapter::enum_outputs(this, 22_u32);
+                answer.ok()
+            })
+        };
+        if let Some(p0) = answer {
+            o.s70 = Some(p0);
+        }
+    }
+    // IDXGIFactory1::EnumAdapters1, a second time
+    if o.s61.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory1::enum_adapters1(this, 9_u32);
+                answer.ok()
+            })
+        };
+        if let Some(p0) = answer {
+            o.s61 = Some(p0);
+        }
+    }
+    // IDXGIFactory::EnumAdapters, a second time
+    if o.s61.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory::enum_adapters(this, 9_u32);
+                answer.ok()
+            })
+        };
+        if let Some(p0) = answer {
+            o.s61 = Some(p0);
+        }
+    }
+    // IDXGIFactory6::EnumAdapterByGpuPreference for Adapter, a second time
+    if o.s61.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+            o.s61 = Some(p0);
+        }
+    }
+    // IDXGIFactory6::EnumAdapterByGpuPreference for Debug, a second time
+    if o.s62.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+            o.s62 = Some(p0);
+        }
+    }
+    // IDXGIFactory6::EnumAdapterByGpuPreference for DecodeSwapChain, a second time
+    if o.s63.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) = answer {
+            o.s63 = Some(p0);
+        }
+    }
+    // IDXGIFactory6::EnumAdapterByGpuPreference for Device, a second time
+    if o.s64.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+            o.s64 = Some(p0);
+        }
+    }
+    // IDXGIFactory6::EnumAdapterByGpuPreference for DisplayControl, a second time
+    if o.s65.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) = answer {
+            o.s65 = Some(p0);
+        }
+    }
+    // IDXGIFactory6::EnumAdapterByGpuPreference for Factory, a second time
+    if o.s66.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+            o.s66 = Some(p0);
+        }
+    }
+    // IDXGIFactory6::EnumAdapterByGpuPreference for FactoryMedia, a second time
+    if o.s67.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) = answer {
+            o.s67 = Some(p0);
+        }
+    }
+    // IDXGIFactory6::EnumAdapterByGpuPreference for InfoQueue, a second time
+    if o.s68.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer {
+            o.s68 = Some(p0);
+        }
+    }
+    // IDXGIFactory6::EnumAdapterByGpuPreference for KeyedMutex, a second time
+    if o.s69.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer {
+            o.s69 = Some(p0);
+        }
+    }
+    // IDXGIFactory6::EnumAdapterByGpuPreference for Output, a second time
+    if o.s70.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+            o.s70 = Some(p0);
+        }
+    }
+    // IDXGIFactory6::EnumAdapterByGpuPreference for OutputDuplication, a second time
+    if o.s71.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) = answer
+        {
+            o.s71 = Some(p0);
+        }
+    }
+    // IDXGIFactory6::EnumAdapterByGpuPreference for Resource, a second time
+    if o.s72.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+            o.s72 = Some(p0);
+        }
+    }
+    // IDXGIFactory6::EnumAdapterByGpuPreference for Surface, a second time
+    if o.s73.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+            o.s73 = Some(p0);
+        }
+    }
+    // IDXGIFactory6::EnumAdapterByGpuPreference for SwapChain, a second time
+    if o.s74.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer {
+            o.s74 = Some(p0);
+        }
+    }
+    // IDXGIFactory6::EnumAdapterByGpuPreference for SwapChainMedia, a second time
+    if o.s75.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) = answer {
+            o.s75 = Some(p0);
+        }
+    }
+    // IDXGIFactory6::EnumAdapterByGpuPreference for GraphicsAnalysis, a second time
+    if o.s76.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory6::enum_adapter_by_gpu_preference(this, 9_u32, directx_graphics_infrastructure::enumerations::DXGI_GPU_PREFERENCE_MINIMUM_POWER, &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) = answer {
+            o.s76 = Some(p0);
+        }
+    }
+    // IDXGIFactory4::EnumWarpAdapter for Adapter, a second time
+    if o.s61.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
+                    this,
+                    &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+            o.s61 = Some(p0);
+        }
+    }
+    // IDXGIFactory4::EnumWarpAdapter for Debug, a second time
+    if o.s62.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
+                    this,
+                    &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+            o.s62 = Some(p0);
+        }
+    }
+    // IDXGIFactory4::EnumWarpAdapter for DecodeSwapChain, a second time
+    if o.s63.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
+                    this,
+                    &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) = answer {
+            o.s63 = Some(p0);
+        }
+    }
+    // IDXGIFactory4::EnumWarpAdapter for Device, a second time
+    if o.s64.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
+                    this,
+                    &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+            o.s64 = Some(p0);
+        }
+    }
+    // IDXGIFactory4::EnumWarpAdapter for DisplayControl, a second time
+    if o.s65.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
+                    this,
+                    &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) = answer {
+            o.s65 = Some(p0);
+        }
+    }
+    // IDXGIFactory4::EnumWarpAdapter for Factory, a second time
+    if o.s66.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
+                    this,
+                    &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+            o.s66 = Some(p0);
+        }
+    }
+    // IDXGIFactory4::EnumWarpAdapter for FactoryMedia, a second time
+    if o.s67.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
+                    this,
+                    &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) = answer {
+            o.s67 = Some(p0);
+        }
+    }
+    // IDXGIFactory4::EnumWarpAdapter for InfoQueue, a second time
+    if o.s68.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
+                    this,
+                    &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer {
+            o.s68 = Some(p0);
+        }
+    }
+    // IDXGIFactory4::EnumWarpAdapter for KeyedMutex, a second time
+    if o.s69.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
+                    this,
+                    &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer {
+            o.s69 = Some(p0);
+        }
+    }
+    // IDXGIFactory4::EnumWarpAdapter for Output, a second time
+    if o.s70.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
+                    this,
+                    &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+            o.s70 = Some(p0);
+        }
+    }
+    // IDXGIFactory4::EnumWarpAdapter for OutputDuplication, a second time
+    if o.s71.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
+                    this,
+                    &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) = answer
+        {
+            o.s71 = Some(p0);
+        }
+    }
+    // IDXGIFactory4::EnumWarpAdapter for Resource, a second time
+    if o.s72.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
+                    this,
+                    &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+            o.s72 = Some(p0);
+        }
+    }
+    // IDXGIFactory4::EnumWarpAdapter for Surface, a second time
+    if o.s73.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
+                    this,
+                    &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+            o.s73 = Some(p0);
+        }
+    }
+    // IDXGIFactory4::EnumWarpAdapter for SwapChain, a second time
+    if o.s74.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
+                    this,
+                    &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer {
+            o.s74 = Some(p0);
+        }
+    }
+    // IDXGIFactory4::EnumWarpAdapter for SwapChainMedia, a second time
+    if o.s75.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
+                    this,
+                    &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) = answer {
+            o.s75 = Some(p0);
+        }
+    }
+    // IDXGIFactory4::EnumWarpAdapter for GraphicsAnalysis, a second time
+    if o.s76.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k66.as_ref()?;
+                let answer = directx_graphics_infrastructure::Factory4::enum_warp_adapter(
+                    this,
+                    &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) = answer {
+            o.s76 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory for Adapter, a second time
+    if o.s61.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+            o.s61 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory for Debug, a second time
+    if o.s62.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+            o.s62 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory for DecodeSwapChain, a second time
+    if o.s63.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) = answer {
+            o.s63 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory for Device, a second time
+    if o.s64.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+            o.s64 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory for DisplayControl, a second time
+    if o.s65.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) = answer {
+            o.s65 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory for Factory, a second time
+    if o.s66.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+            o.s66 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory for FactoryMedia, a second time
+    if o.s67.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) = answer {
+            o.s67 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory for InfoQueue, a second time
+    if o.s68.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer {
+            o.s68 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory for KeyedMutex, a second time
+    if o.s69.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer {
+            o.s69 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory for Output, a second time
+    if o.s70.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+            o.s70 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory for OutputDuplication, a second time
+    if o.s71.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) = answer
+        {
+            o.s71 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory for Resource, a second time
+    if o.s72.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+            o.s72 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory for Surface, a second time
+    if o.s73.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+            o.s73 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory for SwapChain, a second time
+    if o.s74.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer {
+            o.s74 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory for SwapChainMedia, a second time
+    if o.s75.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) = answer {
+            o.s75 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory for GraphicsAnalysis, a second time
+    if o.s76.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory(&o.api, &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) = answer {
+            o.s76 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory1 for Adapter, a second time
+    if o.s61.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+            o.s61 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory1 for Debug, a second time
+    if o.s62.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+            o.s62 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory1 for DecodeSwapChain, a second time
+    if o.s63.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) = answer {
+            o.s63 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory1 for Device, a second time
+    if o.s64.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+            o.s64 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory1 for DisplayControl, a second time
+    if o.s65.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) = answer {
+            o.s65 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory1 for Factory, a second time
+    if o.s66.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+            o.s66 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory1 for FactoryMedia, a second time
+    if o.s67.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) = answer {
+            o.s67 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory1 for InfoQueue, a second time
+    if o.s68.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer {
+            o.s68 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory1 for KeyedMutex, a second time
+    if o.s69.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer {
+            o.s69 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory1 for Output, a second time
+    if o.s70.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+            o.s70 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory1 for OutputDuplication, a second time
+    if o.s71.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) = answer
+        {
+            o.s71 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory1 for Resource, a second time
+    if o.s72.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+            o.s72 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory1 for Surface, a second time
+    if o.s73.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+            o.s73 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory1 for SwapChain, a second time
+    if o.s74.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer {
+            o.s74 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory1 for SwapChainMedia, a second time
+    if o.s75.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) = answer {
+            o.s75 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory1 for GraphicsAnalysis, a second time
+    if o.s76.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory1(&o.api, &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) = answer {
+            o.s76 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory2 for Adapter, a second time
+    if o.s61.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_ADAPTER4);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Adapter(p0)) = answer {
+            o.s61 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory2 for Debug, a second time
+    if o.s62.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_DEBUG1);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Debug(p0)) = answer {
+            o.s62 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory2 for DecodeSwapChain, a second time
+    if o.s63.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_DECODE_SWAP_CHAIN);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::DecodeSwapChain(p0)) = answer {
+            o.s63 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory2 for Device, a second time
+    if o.s64.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_DEVICE4);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Device(p0)) = answer {
+            o.s64 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory2 for DisplayControl, a second time
+    if o.s65.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_DISPLAY_CONTROL);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::DisplayControl(p0)) = answer {
+            o.s65 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory2 for Factory, a second time
+    if o.s66.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY7);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Factory(p0)) = answer {
+            o.s66 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory2 for FactoryMedia, a second time
+    if o.s67.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_FACTORY_MEDIA);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::FactoryMedia(p0)) = answer {
+            o.s67 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory2 for InfoQueue, a second time
+    if o.s68.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::InfoQueue(p0)) = answer {
+            o.s68 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory2 for KeyedMutex, a second time
+    if o.s69.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_KEYED_MUTEX);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::KeyedMutex(p0)) = answer {
+            o.s69 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory2 for Output, a second time
+    if o.s70.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT6);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Output(p0)) = answer {
+            o.s70 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory2 for OutputDuplication, a second time
+    if o.s71.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_OUTPUT_DUPLICATION);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::OutputDuplication(p0)) = answer
+        {
+            o.s71 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory2 for Resource, a second time
+    if o.s72.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_RESOURCE1);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Resource(p0)) = answer {
+            o.s72 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory2 for Surface, a second time
+    if o.s73.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_SURFACE2);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::Surface(p0)) = answer {
+            o.s73 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory2 for SwapChain, a second time
+    if o.s74.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN4);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::SwapChain(p0)) = answer {
+            o.s74 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory2 for SwapChainMedia, a second time
+    if o.s75.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDXGI_SWAP_CHAIN_MEDIA);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::SwapChainMedia(p0)) = answer {
+            o.s75 = Some(p0);
+        }
+    }
+    // CreateDXGIFactory2 for GraphicsAnalysis, a second time
+    if o.s76.is_none() {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let answer = directx_graphics_infrastructure::DirectXGraphicsInfrastructure::create_dxgi_factory2(&o.api, directx_graphics_infrastructure::enumerations::CreateFactoryFlags(0), &directx_graphics_infrastructure::constants::IID_IDX_GRAPHICS_ANALYSIS);
+                answer.ok()
+            })
+        };
+        if let Some(directx_graphics_infrastructure::UnknownObject::GraphicsAnalysis(p0)) = answer {
+            o.s76 = Some(p0);
+        }
+    }
     o.kinds_held()
 }
 

@@ -5018,9 +5018,6 @@ pub(crate) unsafe extern "system" fn export_d_3d12_create_device<M: direct3d_12:
             )]
             // SAFETY: the metadata's `pAdapter` is an `IUnknown*`: null or a live COM object, for the call.
             let adapter_found = unsafe { UnknownFound::<M>::find(adapter) };
-            if adapter_found.is_none() && !adapter.is_null() {
-                return Err(E_INVALIDARG);
-            }
             let minimum_feature_level =
                 direct3d_common::enumerations::FeatureLevel(minimum_feature_level);
             let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];

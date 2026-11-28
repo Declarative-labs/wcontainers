@@ -15754,7 +15754,20 @@ impl direct3d_11::Direct3D11 for HostileLibrary {
         ));
         Ok((
             HostileDevice::new(),
-            if feature_levels.len() > 1 {
+            if feature_levels.is_empty() {
+                static EMPTY_LIST_TURN: AtomicU64 = AtomicU64::new(0);
+                if EMPTY_LIST_TURN
+                    .fetch_add(1, Ordering::SeqCst)
+                    .is_multiple_of(2)
+                {
+                    feature_levels
+                        .first()
+                        .copied()
+                        .unwrap_or(direct3d_common::enumerations::FeatureLevel(45056))
+                } else {
+                    direct3d_common::enumerations::FeatureLevel(0xb100)
+                }
+            } else if feature_levels.len() > 1 {
                 direct3d_common::enumerations::FeatureLevel(1)
             } else {
                 feature_levels
@@ -15799,7 +15812,20 @@ impl direct3d_11::Direct3D11 for HostileLibrary {
         Ok((
             directx_graphics_infrastructure_hostile::HostileSwapChain::new(),
             HostileDevice::new(),
-            if feature_levels.len() > 1 {
+            if feature_levels.is_empty() {
+                static EMPTY_LIST_TURN: AtomicU64 = AtomicU64::new(0);
+                if EMPTY_LIST_TURN
+                    .fetch_add(1, Ordering::SeqCst)
+                    .is_multiple_of(2)
+                {
+                    feature_levels
+                        .first()
+                        .copied()
+                        .unwrap_or(direct3d_common::enumerations::FeatureLevel(45056))
+                } else {
+                    direct3d_common::enumerations::FeatureLevel(0xb100)
+                }
+            } else if feature_levels.len() > 1 {
                 direct3d_common::enumerations::FeatureLevel(1)
             } else {
                 feature_levels

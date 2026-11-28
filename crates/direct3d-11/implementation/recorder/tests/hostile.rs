@@ -1796,3 +1796,59 @@ fn a_subresource_surface_answers_the_implementations_description() {
     assert!(direct.is_ok());
     assert_eq!(dxgi::Surface::get_desc(&surface), direct);
 }
+
+/// IASetVertexBuffers's slots end at 32 (d3d11.h: D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT): the calling glue passes one
+/// buffer at slot 31, and refuses one at slot 32 before the system sees it.
+#[test]
+fn a_vertex_buffer_past_the_last_slot_never_reaches_the_system() {
+    let (device, context) = device();
+    let buffer = device
+        .create_buffer(&buffer_desc(16), None)
+        .expect("a buffer");
+    let place = "ID3D11DeviceContext::IASetVertexBuffers";
+    let before = reached(place);
+    context.ia_set_vertex_buffers(31, &[Some(&buffer)], &[16], &[0]);
+    assert_eq!(reached(place), before + 1, "slot 31, the last, passes");
+    context.ia_set_vertex_buffers(32, &[Some(&buffer)], &[16], &[0]);
+    assert_eq!(reached(place), before + 1, "slot 32 is past the last");
+}
+
+/// The calling glue passes ID3D11VideoDevice2's feature and key exchange flags as given: a feature and flags other than
+/// the only ones d3d11_4.h declares (D3D11_FEATURE_VIDEO_DECODER_HISTOGRAM and D3D11_CRYPTO_SESSION_KEY_EXCHANGE_FLAG_NONE,
+/// both 0) reach the recorder as 1, for the system to judge.
+#[test]
+fn a_video_devices_feature_and_key_exchange_flags_reach_the_system_as_given() {
+    use wcontainers_direct3d_11::VideoDevice2 as _;
+    use wcontainers_direct3d_11::constants::{IID_ID3D11_CRYPTO_SESSION, IID_ID3D11_VIDEO_DEVICE2};
+    use wcontainers_direct3d_11::enumerations::{CryptoSessionKeyExchangeFlags, FeatureVideo};
+    let (device, _) = device();
+    let UnknownObject::VideoDevice(video) = object(&device, &IID_ID3D11_VIDEO_DEVICE2) else {
+        panic!("a video device")
+    };
+    let UnknownObject::CryptoSession(session) = object(&device, &IID_ID3D11_CRYPTO_SESSION) else {
+        panic!("a crypto session")
+    };
+    let data = Bytes(std::sync::Mutex::new(vec![0; 16]));
+    assert!(video.check_feature_support(FeatureVideo(1), &data).is_ok());
+    assert_eq!(
+        recorder::calls("ID3D11VideoDevice2::CheckFeatureSupport")
+            .pop()
+            .unwrap_or_default(),
+        "ID3D11VideoDevice2::CheckFeatureSupport(feature=FeatureVideo(1))"
+    );
+    assert!(
+        video
+            .negotiate_crypto_session_key_exchange_mt(
+                &session,
+                CryptoSessionKeyExchangeFlags(1),
+                &data
+            )
+            .is_ok()
+    );
+    assert_eq!(
+        recorder::calls("ID3D11VideoDevice2::NegotiateCryptoSessionKeyExchangeMT")
+            .pop()
+            .unwrap_or_default(),
+        "ID3D11VideoDevice2::NegotiateCryptoSessionKeyExchangeMT(flags=CryptoSessionKeyExchangeFlags(1))"
+    );
+}

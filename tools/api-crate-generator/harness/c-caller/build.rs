@@ -25,7 +25,12 @@ fn c_tests() {
     let out = std::env::var("OUT_DIR").unwrap_or_default();
     println!("cargo:rustc-link-arg-tests={out}/libdirect_c_tests.a");
     println!("cargo:rustc-link-arg-tests=-lpthread");
+    // The archive comes after the libraries rustc names, so the C library and the compiler's runtime library are named
+    // again after it: on aarch64 Linux the C needs `__stack_chk_guard` (glibc) and the outlined atomics (libgcc).
+    println!("cargo:rustc-link-arg-tests=-lgcc");
+    println!("cargo:rustc-link-arg-tests=-lc");
     println!("cargo:rerun-if-changed=tests/c_caller/caller.c");
     println!("cargo:rerun-if-env-changed=STAND_INS_ASAN");
     println!("cargo:rerun-if-env-changed=CC");
+    println!("cargo:rerun-if-env-changed=CFLAGS");
 }

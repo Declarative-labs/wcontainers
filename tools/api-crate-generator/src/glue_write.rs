@@ -456,7 +456,8 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "            // SAFETY: the metadata's `{metadata}` is an `IUnknown*`: null or a live COM object, for the call.");
                     let _ = writeln!(inner, "            let {name}_found = unsafe {{ {found}::find({name}) }};");
                     if *optional {
-                        let _ = writeln!(inner, "            if {name}_found.is_none() && !{name}.is_null() {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { "None" });
+                        // `find` answers none only for null (any other pointer is ours or the C side's), so none is the
+                        // caller's null, passed as none.
                         args.push(format!("{name}_found.as_ref().map(|held| held.get())"));
                     } else {
                         let _ = writeln!(inner, "            let {name}_found = {};", fail(&format!("{name}_found"), "E_INVALIDARG"));
@@ -1500,8 +1501,9 @@ fn refusal_entry(fn_name: &str, place: &str, refusal: &super::Refusal) -> String
 /// calling glue over it: each entry (C name, field name, C parameters and result) is declared with the parameters the
 /// metadata gives and taken as that field of `Library`, so the promise `new` asks for is kept here, not by its caller.
 /// Exports a library's import library on the MinGW toolchain does not carry (each newer than it): `system()` cannot
-/// link them by name, so each answers E_NOTIMPL from a function of ours, as a system without the export would. MEASURED
-/// 2026-11-27 (the check of 63badaa79): MinGW's libdxgi.a holds dxgi.dll's other five exports and not this one.
+/// link them by name, so a function of ours looks each up by name in the loaded library when called and calls it, and
+/// answers E_NOTIMPL, as a system without the export would, when the library has none. MEASURED 2026-11-27 (the check of
+/// 63badaa79): MinGW's libdxgi.a holds dxgi.dll's other five exports and not this one.
 const NOT_LINKED: &[(&str, &str)] = &[("dxgi.dll", "DXGIDisableVBlankVirtualization")];
 
 fn system_library(top_name: &str, dll: &str, entries: &[(String, String, (Vec<(String, String)>, String))]) -> String {
@@ -1520,18 +1522,31 @@ fn system_library(top_name: &str, dll: &str, entries: &[(String, String, (Vec<(S
         let _ = writeln!(text, "    #[link_name = \"{c_name}\"]\n    fn system_{field}({}){returns};", list.join(", "));
     }
     let _ = writeln!(text, "}}\n");
+    if entries.iter().any(|(c_name, _, _)| unlinked(c_name).is_some()) {
+        let _ = writeln!(text, "#[cfg(windows)]\n#[link(name = \"kernel32\")]");
+        let _ = writeln!(text, "#[expect(unsafe_code, reason = \"kernel32.dll's GetModuleHandleW and GetProcAddress (libloaderapi.h), by which an export is looked up by name in the loaded library\")]");
+        let _ = writeln!(text, "unsafe extern \"system\" {{\n    fn GetModuleHandleW(module: *const u16) -> Raw;\n    fn GetProcAddress(module: Raw, name: *const core::ffi::c_char) -> Option<unsafe extern \"system\" fn() -> isize>;\n}}\n");
+        let module: Vec<String> = dll.encode_utf16().chain([0]).map(|unit| unit.to_string()).collect();
+        let _ = writeln!(text, "/// {dll}'s name, NUL-terminated UTF-16, for GetModuleHandleW.\n#[cfg(windows)]\nconst SYSTEM_MODULE: [u16; {}] = [{}];\n", module.len(), module.join(", "));
+    }
     for (c_name, field, (parameters, returned)) in entries {
         if unlinked(c_name).is_none() {
             continue;
         }
         assert!(returned == "i32", "{c_name}: an export left unlinked answers an HRESULT");
-        let list: Vec<String> = parameters.iter().map(|(name, c)| format!("_{name}: {c}")).collect();
-        let _ = writeln!(text, "/// `{c_name}`, which MinGW's import library of {dll} does not carry: E_NOTIMPL, as a system without the export\n/// answers.\n#[cfg(windows)]\nextern \"system\" fn system_{field}({}) -> i32 {{\n    E_NOTIMPL.0\n}}\n", list.join(", "));
+        let list: Vec<String> = parameters.iter().map(|(name, c)| format!("{name}: {c}")).collect();
+        let types: Vec<&str> = parameters.iter().map(|(_, c)| c.as_str()).collect();
+        let names: Vec<&str> = parameters.iter().map(|(name, _)| name.as_str()).collect();
+        let _ = writeln!(text, "/// `{c_name}`, which MinGW's import library of {dll} does not carry: looked up by name in the loaded {dll} when\n/// called, and called with what our caller passed; E_NOTIMPL, as a system without the export answers, when it has none.\n#[cfg(windows)]\nextern \"system\" fn system_{field}({}) -> i32 {{", list.join(", "));
+        let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{dll}'s handle, by which an export is looked up by name in the loaded library\")]\n    // SAFETY: `SYSTEM_MODULE` is a NUL-terminated UTF-16 name of ours; the handle answered takes no reference.\n    let module = unsafe {{ GetModuleHandleW(SYSTEM_MODULE.as_ptr()) }};\n    if module.is_null() {{\n        return E_NOTIMPL.0;\n    }}");
+        let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{c_name}, looked up by name in the loaded library\")]\n    // SAFETY: `module` is the handle GetModuleHandleW answered for a library this process keeps loaded (system() links\n    // its other exports); the name is a NUL-terminated C string of ours.\n    let Some(found) = (unsafe {{ GetProcAddress(module, c\"{c_name}\".as_ptr()) }}) else {{\n        return E_NOTIMPL.0;\n    }};");
+        let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{c_name}, looked up by name in the loaded library, of the parameters the metadata gives\")]\n    // SAFETY: {dll}'s export of this name takes the metadata's parameters and returns an HRESULT.\n    let export = unsafe {{ core::mem::transmute::<unsafe extern \"system\" fn() -> isize, unsafe extern \"system\" fn({}) -> i32>(found) }};", types.join(", "));
+        let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{c_name}, looked up by name in the loaded library, called with our caller's arguments\")]\n    // SAFETY: the export takes the metadata's parameters, each passed on as our caller gave it.\n    unsafe {{ export({}) }}\n}}\n", names.join(", "));
     }
     let fields: Vec<String> = entries.iter().map(|(_, field, _)| format!("{field}: system_{field}")).collect();
     let _ = writeln!(text, "#[cfg(windows)]\nimpl crate::System{top_name} {{");
     let _ = writeln!(text, "    /// Returns the API over the system's {dll}, linked by name: each entry is that library's own export of its");
-    let _ = writeln!(text, "    /// name, declared here with the parameters the metadata gives{}.", if entries.iter().any(|(c_name, _, _)| unlinked(c_name).is_some()) { " (an export newer than MinGW's import library answers E_NOTIMPL)" } else { "" });
+    let _ = writeln!(text, "    /// name, declared here with the parameters the metadata gives{}.", if entries.iter().any(|(c_name, _, _)| unlinked(c_name).is_some()) { " (an export newer than MinGW's import library is looked up by name when called)" } else { "" });
     let _ = writeln!(text, "    pub fn system() -> crate::System{top_name} {{");
     let _ = writeln!(text, "        let library = Library {{ {} }};", fields.join(", "));
     let _ = writeln!(text, "        #[expect(unsafe_code, reason = \"{dll}'s own exports, linked by name above\")]");

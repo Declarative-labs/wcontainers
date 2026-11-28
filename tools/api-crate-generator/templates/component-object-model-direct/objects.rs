@@ -494,3 +494,7 @@ pub fn release<V: Send + Sync + 'static>(_key: GlueKey, address: usize) -> u32 {
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
+
+#[cfg(test)]
+#[path = "objects_tests.rs"]
+mod tests;
