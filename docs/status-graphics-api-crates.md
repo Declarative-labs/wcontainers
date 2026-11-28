@@ -1772,6 +1772,60 @@ Next, AC8 step 2 continued under the same bar, as before: the other 82 pointers,
 Received of its stage, the hostile C caller over every pointer each alone in its process, fuzzing 12 x 100,000 under
 AddressSanitizer, the conformance suite, then G4 and G9. Waits on nothing.
 
+## The check of 328dde13d fixed: exchanged and constant arguments, the flattening's kinds, the setters (2026-11-28; logs wcontainers-scratch/graphics-api-crates/evidence/r20-logs/)
+
+All on the ARM64 machine (the x86-64 one was down all run), each job waiting while the one-minute load was over 120.
+
+**Every test call's arguments differ, and the generated plants exchange and fix them.** tests/arguments.rs's calls give
+no two arguments of one call the same value: a pixel transfer is 2 by 3 (by 4), each counted slice its own length
+(2, 3, ... times its multiplier), and a method with flags is called once per pattern of them (two calls per bit
+numbering the flags apart: any two flags differ in some call, each is false in one; color_mask is called four times).
+write_plants adds, for every call of an entry point, each two arguments of one C type exchanged and each plain argument
+made the constant 1 (a flag stuck at true). Lists: opengl-es-calls 590 -> 1,337, egl-calls 109 -> 131; MEASURED each
+plant alone, 1,337 of 1,337 and 131 of 131 caught by a named test; the check's K1 to K8 8 of 8.
+
+**The glue's checks at their edges.** byte_range_edges: glBufferData given exactly its size and more reaches the
+stand-in (the size's bytes read), one byte too few is refused (K3). A forced key the caller gives is taken out: the
+library receives the other pairs and the forced pair only (K8). The stand-in gained ways, each a file beside its log:
+no extensions (every extension's command refused before the library and answering None), 5,000 extensions (the glue
+asks for the first 4,096 only), a second display (the first's configuration and handles refused with it), a null
+configuration and one fewer found than written (given back as None). plant-khronos.py (kept in evidence/runner/):
+MEASURED 166 CAUGHT, 0 MISSED, 0 BROKEN, 201 LISTED (the 15 missed at 4ae8cb6e2 are all caught now).
+
+**The flattening's kinds (K9, K10).** declared_kinds_right states each variable's mode, scalar, format and dimension:
+workgroup memory as one array of 16 unsigned words, the blocks as structs of unsigned words (the default uniform block
+at 0, the program's at 1, the storage block), a function's own arrays (the global one made the function's) of float
+and flag, an image of each of the 39 GLSL storage formats and one of none (with its sampled scalar), a texture of each
+dimension (a 1D one as 2D, steps.h's rule; a rectangle 2D; a multisampled one 2D and marked), and from SPIR-V (new
+spirv/kinds.comp and subpass.frag) a 1D texture and image, push constants and two input attachments. mode_of's cases
+for stage inputs and outputs and for global variables are removed: no variable reaching it has those modes (add_slots
+makes the stage's values; the program's globals are its one function's). bridge/flat.c's rule plants (one per case
+label and default, evidence/tools/flat-rule-plants.py): MEASURED 60 of 63 caught; the check's K9 and K10 caught. The 3
+left are the defaults of dim_of, format_of and mode_of: no program either front end gives reaches them (INFERRED), and
+C needs a result for them; not reached.
+
+**Not reached: the operations' numbers.** One plant per ALU operation of WC_ALU_OPS and per intrinsic case
+(evidence/lists/flat-operations.txt, 158): MEASURED 0 caught. The reference evaluates an operation by its name, so no
+test reads the number the flattening gives it; a test that holds each instruction's number to its name over every
+program, and programs reaching each operation, are next.
+
+**AC8 step 2, the setters.** The serving glue serves set_blend_color, set_stencil_ref, set_clip_state,
+set_polygon_stipple, set_scissor_states and set_viewport_states (24 pointers of 100 planned): C flattens and calls Rust
+by value; a list at slots is refused past PIPE_MAX_VIEWPORTS (count, and start_slot + count). The hostile caller's first
+case sets each with every field of its own, and the test holds the whole log to it; no_template gives each a null and
+past_the_bound each list past its bound (the last slot alone taken). The context's C half is made before the
+implementation's, so no context of the implementation is made that C cannot hold. Plants (evidence/lists/
+gallium-setters.txt and gallium-serve-calls.txt, written from the glue by evidence/tools/): MEASURED at the tip,
+setters 57 of 57 (every field of the six copy functions dropped and copied from its first element, every argument and
+check of the twelve functions), serve.c's calls 55 of 55 (each two keys exchanged, each number made 1), serve.rs's calls
+7 of 7, the kept serving list 270 of 270, the caps list 799 of 799, the check's K11 and K12 2 of 2, each caught by a
+named test. Every set written again: no file differs, each report as held. cargo-mutants over the generator's lines
+changed since 328dde13d: 100 mutants, 99 caught, 0 missed, 1 unviable.
+
+Next: the operations' numbers (above); the defaults of the three mapping rules; then the rest of AC8 step 2 (the other
+76 pointers, the `nir_shader` entry, the hostile caller over every pointer, fuzzing under AddressSanitizer, the
+conformance suite, G4, G9).
+
 ## The merge of graphics-layout (asked for AC4): stopped
 
 2026-11-26: the nine interface files are written for the orchestrator, one diff each with three lines of context, in
