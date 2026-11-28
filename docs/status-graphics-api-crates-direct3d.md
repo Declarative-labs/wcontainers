@@ -11,6 +11,88 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## T. Run of 2026-11-28 morning: every plant run, two objects of a kind, the constructors from outside (logs d3d/run-1128/)
+
+His main b9cab24fe merged with a normal merge (b979c7660; only Cargo.lock conflicted, both sides kept). Its change of
+`VolatileBytes` (offsets: `read_at`, `write_at`; `read`, `write` provided; the pointer form's `part` gone) is followed
+by every implementation of ours and by COM's lent memory, which now reaches the pointer bytes by offset (no new
+`unsafe`). By the owner's rule of 2026-11-28 the plant lists and their runner left the repository (8a4e6060f); they,
+the runner's scripts and this run's lists and verdicts live in wcontainers-scratch/graphics-api-crates/d3d/evidence/
+and d3d/run-1128/.
+
+### T.1 What the check found, fixed
+- **Answers from the glue's record** (GetDesc of textures, queries, a surface and a swap chain, GetType, GetDataSize,
+  GetBuffer's index): harness/whole/hostile.rs `every_recorded_answer_is_its_own_creations` and
+  `a_swap_chain_answers_its_own_description_and_buffers` state each right value (the description passed, mip levels the
+  full chain for 0, the dimension, the query kind's data size, an index past the count refused before the
+  implementation), for two objects of each kind. It found a defect: a texture's IDXGISurface::GetDesc asked the
+  implementation instead of the record, because a face (IDXGISurface2) did not count as its earlier versions; fixed
+  (src/glue_write.rs).
+- **Zero-only arguments**: the suite maps, unmaps and uploads into the 2D texture's second subresource (src/api.rs
+  `SUITE_ARGUMENTS`); DecoderBeginFrame1 is compared (out of `SUITE_DIFFERENT`). The count-then-fill calls pass null
+  in the first call and the room in the second, with no branch that could not be taken (src/glue_call.rs).
+- **The serving glue's answered feature level** (the check's plant a): the hostile implementation answers a level none of
+  two asked names; harness/hostile/effects.rs refuses it (E_FAIL, and what was made is given back).
+- **The calling glue's 17-level bound** (plant b) and **its Unmap after a refused mapping**: tests/exact over exact.c's
+  stand-in, which now counts devices made and every Unmap of another resource or subresource than the one mapped.
+- **DXGI's calls the calling glue never makes** (Offer/ReclaimResources(1), CreateSoftwareAdapter's module): C calls
+  them on our implementation through the serving glue and the recorder receives each value
+  (`the_serving_glue_passes_dxgis_calls_the_calling_glue_never_makes`). Found: a Direct3D 11 resource's IDXGIResource
+  face cannot be passed to OfferResources through the serving glue (E_INVALIDARG, MEASURED): DXGI's `Resource` is a
+  kind of its own, which no Direct3D 11 object is; the test passes null elements instead. Open (T.5).
+- **DXGIDisableVBlankVirtualization**, which MinGW's dxgi.a lacks: `system()` no longer links it; a function of ours
+  answers E_NOTIMPL (src/glue_write.rs `NOT_LINKED`).
+- **Plant tool defects** (in the scratch copy): a decode plant called its own decoder (recursion: a crash or a hang,
+  never the tests' verdict; the two Direct3D 12 hangs were this); it now reads zero bytes by the field's own expression.
+  A bytes argument's plant is empty bytes that compile (the two invalid plants).
+- **Decoders reached only with zero bytes** (refused methods' answers): a value that holds nothing is now written as
+  zero literals, so those decoders go (Direct3D 11's PackedMipDesc and TileShape, Direct3D 12's descriptor handles).
+
+### T.2 Two objects of a kind
+The suite holds a second object of each kind a creation both glues carry makes (`s<n>` beside `k<n>`); a call that
+names a kind again takes the second; a second reference of several kinds whose kinds have no second object takes
+another kind's object. The recorder logs every object argument by kind and identity, and the suite numbers identities
+per kind in the order the drive meets them, so a glue passing one object for another of its kind is seen. The plant
+lister plants a swap of every two arguments of one object type in both glues (13 plants).
+
+### T.3 The safe system constructors from outside the direct crates
+crates/direct3d-11/implementation/recorder/tests/system.rs (harness/whole/system.rs), in a crate under the workspace's
+`forbid(unsafe_code)` and forbidding it again, gets d3d11.dll, dxgi.dll and d3d12.dll by `System*::system()` and checks
+hostile arguments refused and honest calls answered. MEASURED (job gacdw): the three direct crates' tests/system.rs and
+this one link for x86_64-pc-windows-gnu with MinGW (status 0 each). They run only on Windows (AC9).
+
+### T.4 The bar (logs d3d/run-1128/)
+| Group | At | Result (MEASURED) |
+|---|---|---|
+| plants/direct3d-12 (249) | dbdf7e527 | 249 caught |
+| plants/lengths (39), reference tests | dbdf7e527 | 39 caught |
+| lengths.rs mutants | e962bc8ac (file unchanged since) | 0 missed of 289 |
+| Generator mutants, this part's 12 files since f710cf5b2 | eb40b811b | 326: 306 caught, 3 missed, 15 unviable, 2 timeouts (all four functions since rewritten) |
+| Generator mutants, lines changed since | 86a8da430 / af1a8fde6 | 60: 59 caught, 1 missed (fixed); then 3 of 3 caught |
+| Direct3D 11 list (3,201) | 2,100 rows carried caught from dbdf7e527 / af1a8fde6 (same row, tests only added since); 665 run at 97e290623 | 663 caught, 2 survived (2359, 2363), 436 not run (the machine was lost and overloaded) |
+| DXGI list (866) | 633 carried; 210 run at 97e290623 | 204 caught, 3 survived (787, 790, 793: tested since, b18d6d894), 3 hung (killed at 1,500 s on a machine at load 300), 23 not run |
+| Hostile runs under AddressSanitizer, ARM64 | 86a8da430 | every test 0 reports; hostile fuzz 3 x 10M 0 reports; C caller fuzz 3 x 10M 0 reports (753 of 755 cases); exact 0 reports |
+| windows-gnu link of the four tests/system.rs | e04a4e28d | status 0 each |
+| Linter (reviewable-rust da55b9d7) | eb40b811b | 31,382 findings in the five API crates (magic_literal 18,360, public_outside_interface 4,256, ...) |
+
+Found by the plant tool itself: 402 Direct3D 11 and 62 DXGI plants of one method in several kinds' impls had all
+landed on the first impl; each now names its holder (`name#k`) and they are among the rows run above.
+
+### T.5 Next: Direct3D 12's descriptor line (D3), as designed this run
+The trait takes a descriptor as `Descriptor { heap: &DescriptorHeap, index: u32 }` (interface.rs, a new mapping row for
+`D3D12_CPU_DESCRIPTOR_HANDLE` passed by value, in an array or optional), because only a heap object the call holds keeps
+the heap's memory alive while the system writes into it. The calling glue keeps, per heap it made (keyed by the heap's
+address, which a held heap keeps unique), the heap's start (GetCPUDescriptorHandleForHeapStart), its count and type
+(the creation's description) and the device's increment for that type, all asked by the safe calling-glue methods at
+CreateDescriptorHeap; a descriptor becomes start + index x increment only when index < count (for a range, the range's
+last) and the heap's type is the one the method writes (RTV for CreateRenderTargetView and ClearRenderTargetView, CBV,
+SRV, UAV for CreateShaderResourceView, DSV for OMSetRenderTargets' depth stencil): a smaller heap or another type would
+let the system write past the heap. The serving glue answers its own start per served heap (disjoint ranges it hands
+out), decodes an address back to (heap, index) or refuses, and asks the implementation for the increment. Then the
+heap-start getters are glued, the zero-only decoders gone this run come back fed by real answers, and the suite passes
+(heap, 1) with a heap of each type (two creations of different descriptions). GPU descriptors follow with the
+(resource, offset) line.
+
 ## S. Run of 2026-11-27 night: the safe system constructors, valid suite arguments, every API's plant list (logs d3d/run-1127d/)
 
 His main 1f24bddad merged with a normal merge (bfba07972, clean). Commits, all pushed: f485f13b1, 75d363f22, 78e995e15,
