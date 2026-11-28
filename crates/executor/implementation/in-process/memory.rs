@@ -765,7 +765,7 @@ fn copy_data(
     to_offset: u64,
 ) -> Result<(), Errno> {
     let mut at = range.start;
-    while at < range.end {
+    while range.contains(&at) {
         let start = match rustix::fs::seek(from, SeekFrom::Data(at)) {
             Ok(start) => start,
             // No data at or after `at`.
@@ -779,7 +779,7 @@ fn copy_data(
         let mut from_at = start;
         let mut to_at = to_offset + (start - range.start);
         while from_at < end {
-            let count = (end - from_at).min(COPY_BYTES) as usize;
+            let count = length(&(from_at..end)).min(COPY_BYTES as usize);
             let copied =
                 rustix::fs::copy_file_range(from, Some(&mut from_at), to, Some(&mut to_at), count)?;
             if copied == 0 {

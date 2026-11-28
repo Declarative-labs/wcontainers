@@ -8,12 +8,13 @@ use std::os::unix::process::ExitStatusExt;
 use std::process::{Command, ExitStatus};
 
 use rustix::process::{Resource, Rlimit, setrlimit};
-use wcontainers_linux_process::{LinuxProcess, Signal};
+use wcontainers_linux_process::{LinuxProcess, RUN_STOP_SIGNAL, Signal};
 use wcontainers_linux_process_direct::DirectLinuxProcess;
 
 /// The variable that makes this test's binary a child, and its values.
 const CHILD: &str = "WCONTAINERS_EARLIER_ACTION";
 const DEFAULT_ACTION: &str = "default";
+const NO_STOP_HANDLER: &str = "no-stop-handler";
 const ONE_ARGUMENT: &str = "one-argument";
 /// The variable that loads a library before the child.
 const PRELOAD: &str = "LD_PRELOAD";
@@ -44,10 +45,10 @@ fn a_child_s_signals() {
     let Ok(part) = std::env::var(CHILD) else {
         return;
     };
-    let signal = if part == DEFAULT_ACTION {
-        Signal::ILL
-    } else {
-        Signal::TRAP
+    let signal = match part.as_str() {
+        DEFAULT_ACTION => Signal::ILL,
+        NO_STOP_HANDLER => RUN_STOP_SIGNAL,
+        _ => Signal::TRAP,
     };
     let no_core = Rlimit {
         current: Some(0),
@@ -85,4 +86,11 @@ fn an_earlier_default_action_is_given_back() {
 fn an_earlier_handler_of_one_argument_is_called() {
     let status = child(ONE_ARGUMENT, Some(env!("ONE_ARGUMENT_HANDLER")));
     assert_eq!(status.code(), Some(ONE_ARGUMENT_EXIT));
+}
+
+/// A stop that comes to a thread never prepared, in a process with no handler of its own for it before a run's, does
+/// nothing, each time: the stop is this crate's, never given back to the default, which would end the process.
+#[test]
+fn a_stop_with_no_handler_before_does_nothing() {
+    assert!(child(NO_STOP_HANDLER, None).success());
 }

@@ -399,6 +399,18 @@ pub fn maps_a_file_within_a_fixed_mapping(linux: impl LinuxProcess) {
         .protect_within(&mut mapping, page, page, ProtFlags::empty())
         .expect("the protection changes");
     assert_eq!(protection_of(address + page).as_deref(), Some("---s"));
+    // The mapping's last page, which ends where the mapping does.
+    linux
+        .map_file_within(
+            &mut mapping,
+            (MAPPING_PAGES - 1) * page,
+            page,
+            std::os::fd::AsFd::as_fd(&file),
+            0,
+            ProtFlags::READ,
+        )
+        .expect("the last page is mapped within");
+    assert_eq!(protection_of(last).as_deref(), Some("r--s"));
     drop(mapping);
     assert!(!is_mapped(address + page));
     assert!(!is_mapped(last));
@@ -1079,6 +1091,11 @@ where
     use wcontainers_linux_process::{RUN_STOP_SIGNAL, RunEnd};
     let (pc, code) = code_of(&linux, STOP_STORM_SEARCH_START, &TO_EXIT);
     let exit_at = pc + EXIT_AT as u64;
+    let fresh = || {
+        let mut frame = frame_at(pc, 0, CODE_STACK);
+        frame.registers.nzcv = FLAGS;
+        frame
+    };
     let done = AtomicBool::new(false);
     let (tid_sender, tid) = std::sync::mpsc::channel();
     let (stops, refused) = std::thread::scope(|scope| {
@@ -1095,7 +1112,7 @@ where
             while run < STOPPED_RUNS || (stops < STOPS_WANTED && started.elapsed() < STORM_LONGEST)
             {
                 run += 1;
-                let mut frame = frame_at(pc, 0, CODE_STACK);
+                let mut frame = fresh();
                 let start = frame.registers;
                 let end = loop {
                     match linux.run_instructions(&mut thread, code, &mut frame) {
@@ -1108,10 +1125,10 @@ where
                             let kept = (0..wcontainers_linux_process::GENERAL_REGISTERS)
                                 .filter(|&r| ![EXIT_SCRATCH, WINDOW_BASE, FRAME, LINK].contains(&r))
                                 .all(|r| at.x[r] == start.x[r]);
-                            if !inside || !kept || at.sp != start.sp {
+                            if !inside || !kept || at.sp != start.sp || at.nzcv != start.nzcv {
                                 wrong.push((run, RunEnd::Stopped, at.pc));
                             }
-                            frame = frame_at(pc, 0, CODE_STACK);
+                            frame = fresh();
                         }
                         end => break end,
                     }

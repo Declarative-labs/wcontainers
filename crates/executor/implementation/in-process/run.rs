@@ -34,8 +34,8 @@ const INSTRUCTION_BYTES: u64 = wcontainers_processor_architecture_arm64::INSTRUC
 const FRAME_SET_BY_THE_RUN: u64 = 0;
 /// The floor's window: none, since no run starts in it; its exits are reached only by a branch from a piece.
 const NO_WINDOW: core::ops::Range<u64> = 0..0;
-/// The words of the register page, then where the words after it start, in the frame's own words.
-const PAGE_WORDS: usize = size_of::<RegisterPage>() / size_of::<u64>();
+/// Where the words after the register page start, in the frame's own words: right after the page's, as the way has
+/// them (`IN_PROCESS_WITHHELD_AT` is the page's size).
 const AFTER_PAGE_AT: usize = IN_PROCESS_WITHHELD_AT / size_of::<u64>();
 
 // The way's instructions find their page in x28 and the window's base in x24, and call the floor through x30,
@@ -47,7 +47,6 @@ const _: () = assert!(
         && EXIT_BYTES as u64 == PROCESS_ENTRY_BYTES
         && GENERAL_REGISTERS == GENERAL
         && AFTER_PAGE_AT + AFTER_PAGE_WORDS <= RUN_FRAME_WORDS
-        && PAGE_WORDS <= AFTER_PAGE_AT
 );
 
 /// The floor of this process: a page of exits where the in-process way's instructions call its entries.

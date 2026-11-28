@@ -988,7 +988,8 @@ fn syndrome(records: &[u8; RECORDS_BYTES]) -> u64 {
     };
     let mut at = 0;
     while let (Some(magic), Some(size)) = (word(at), word(at + size_of::<u32>())) {
-        if magic == 0 || size == 0 {
+        // The records end at one of size zero, the terminator's (magic zero too).
+        if size == 0 {
             break;
         }
         if magic == ESR_MAGIC {
@@ -1039,7 +1040,9 @@ extern "C" fn on_run_signal(signal: c_int, info: *mut libc::siginfo_t, context: 
     let records = unsafe { &*(records_at as *const [u8; RECORDS_BYTES]) };
     let stack = &context.uc_stack;
     let bottom = stack.ss_sp as usize;
-    let record = if stack.ss_flags & libc::SS_DISABLE == 0 && bottom != 0 {
+    // A disabled signal stack's address reads as zero: Linux keeps none for it
+    // ([signal.c](https://github.com/torvalds/linux/blob/v7.0/kernel/signal.c), `do_sigaltstack`).
+    let record = if bottom != 0 {
         #[expect(
             unsafe_code,
             reason = "dereferences the record at the signal stack's bottom mutably: sound because a signal stack's bottom is mapped readable and writable, and on one of this crate's the record lies there, used by this thread's run and handler alone, never at once; on another, its first word is not its own address and nothing is written"
@@ -1081,9 +1084,6 @@ extern "C" fn on_run_signal(signal: c_int, info: *mut libc::siginfo_t, context: 
             frame.exit[END] = signal as u64;
             frame.exit[END_ADDRESS] = address;
             frame.exit[END_DETAIL] = detail;
-            if signal == RUN_STOP_SIGNAL.as_raw() {
-                record.pending = 0;
-            }
             registers.regs[usize::from(FRAME_REGISTER)] = record.running;
             registers.pc = record.saved;
         }
