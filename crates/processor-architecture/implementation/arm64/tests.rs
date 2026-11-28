@@ -1973,3 +1973,15 @@ fn only_hints_and_rprfm_run_as_nop_on_a_chip_without_their_feature() {
         assert!(!instruction.is_executed_as_hint_without_feature(), "{instruction:?}");
     }
 }
+
+#[test]
+fn only_retaa_retab_and_xpaclri_read_x30_without_naming_it() {
+    use Instruction as I;
+    // RETAA and RETAB return to X30 and XPACLRI strips it; RET names its register, and BR, BLR and XPACI theirs.
+    for instruction in [I::Retaa, I::Retab, I::Xpaclri] {
+        assert!(pointer_authentication::reads_link_register(instruction), "{instruction:?}");
+    }
+    for instruction in [I::Ret, I::Br, I::Blr, I::Braa, I::Xpaci, I::Paciasp, I::Adr64] {
+        assert!(!pointer_authentication::reads_link_register(instruction), "{instruction:?}");
+    }
+}
