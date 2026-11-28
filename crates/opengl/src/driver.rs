@@ -23,6 +23,7 @@ use wcontainers_gpu::{
 use wcontainers_mesa_compiler::MesaCompiler;
 use wcontainers_mesa_compiler_direct::Bridge;
 
+use crate::bound::Bound;
 use crate::device::HostWindows;
 use crate::framebuffer::{self, Framebuffer};
 use crate::guest::{self, guest_call, refuse};
@@ -33,6 +34,7 @@ use crate::screen::{DRIVER_NAME, whole};
 use crate::shaders::{self, Shader};
 use crate::state::Stage;
 use crate::states::{self, Blend, DepthStencil, Elements, Raster, Retired, Sampler, retire};
+use crate::streams::{self, StreamTarget, Streams};
 use crate::views::{self, SamplerView};
 use wcontainers_nir::mesa::Staged;
 
@@ -129,6 +131,10 @@ struct Set<B: Gpu> {
     framebuffer: Framebuffer<B>,
     /// The queries running, the render condition and the occlusion sets.
     queries: Queries<B>,
+    /// The stream output targets bound and their block of filled sizes.
+    streams: Streams<B>,
+    /// Each stage's uniform and storage buffers and images, and the vertex buffers.
+    bound: Bound<B>,
 }
 
 impl<B: Gpu> Default for Set<B> {
@@ -150,6 +156,8 @@ impl<B: Gpu> Default for Set<B> {
             tracker: PassTracker::default(),
             framebuffer: Framebuffer::default(),
             queries: Queries::default(),
+            streams: Streams::default(),
+            bound: Bound::default(),
         }
     }
 }
@@ -295,7 +303,7 @@ impl<B: HostWindows> Gallium for Driver<B> {
     type TessEvaluationShader = Arc<Shader>;
     type ComputeShader = Arc<Shader>;
     type SamplerView = SamplerView<B>;
-    type StreamOutputTarget = Unmoved;
+    type StreamOutputTarget = StreamTarget<B>;
     type Query = Query<B>;
     type ActiveQuery = ActiveQuery<B>;
     type EndOnlyQuery = EndOnlyQuery<B>;
@@ -773,8 +781,21 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         })
     }
 
-    fn create_stream_output_target(&self, _: &Arc<Resource<B>>, _: u32, _: u32) -> Option<Unmoved> {
-        self.call(None, || not_moved("create_stream_output_target"))
+    /// A refused target is none, as Gallium's call answers one it cannot make.
+    fn create_stream_output_target(
+        &self,
+        buffer: &Arc<Resource<B>>,
+        offset: u32,
+        size: u32,
+    ) -> Option<StreamTarget<B>> {
+        self.call(None, || {
+            let mut backend = self.shared.backend();
+            streams::create(&mut *backend, &self.shared.retired, buffer, offset, size)
+                .map_err(|reason| {
+                    eprintln!("{}: {reason}", DRIVER_NAME.to_string_lossy());
+                })
+                .ok()
+        })
     }
 
     fn create_tcs_state(
@@ -871,6 +892,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         old.framebuffer
             .release(|object| retire(&self.shared.retired, object));
         old.queries.release(&self.shared.retired);
+        old.streams.release(&self.shared.retired);
         guest::forget_reset(self.key);
     }
 
@@ -901,7 +923,7 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         &self,
         _: &DrawInfo<'_, Resource<B>>,
         _: u32,
-        _: Option<&DrawIndirectInfo<'_, Resource<B>, Unmoved>>,
+        _: Option<&DrawIndirectInfo<'_, Resource<B>, StreamTarget<B>>>,
         _: &[DrawStartCountBias],
     ) {
         self.call((), || not_moved("draw_vbo"));
@@ -1060,11 +1082,18 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
 
     fn set_constant_buffer(
         &self,
-        _: values::MesaShaderStage,
-        _: u32,
-        _: Option<&ConstantBuffer<'_, Resource<B>>>,
+        shader: values::MesaShaderStage,
+        index: u32,
+        buf: Option<&ConstantBuffer<'_, Resource<B>>>,
     ) {
-        self.call((), || not_moved("set_constant_buffer"));
+        self.call((), || {
+            let Some(stage) = stage(shader) else {
+                return;
+            };
+            if let Err(reason) = self.set.borrow_mut().bound.set_constants(stage, index, buf) {
+                refuse(format_args!("{reason}"));
+            }
+        });
     }
 
     /// The framebuffer's surfaces held and their targets set; the old ones' views and twins go
@@ -1149,44 +1178,75 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
 
     fn set_shader_buffers(
         &self,
-        _: values::MesaShaderStage,
-        _: u32,
-        _: u32,
-        _: Option<&[ShaderBuffer<'_, Resource<B>>]>,
-        _: u32,
+        shader: values::MesaShaderStage,
+        start_slot: u32,
+        count: u32,
+        buffers: Option<&[ShaderBuffer<'_, Resource<B>>]>,
+        writable_bitmask: u32,
     ) {
-        self.call((), || not_moved("set_shader_buffers"));
+        self.call((), || {
+            let Some(stage) = stage(shader) else {
+                return;
+            };
+            let mut set = self.set.borrow_mut();
+            let bound = &mut set.bound;
+            if let Err(reason) =
+                bound.set_buffers(stage, start_slot, count, buffers, writable_bitmask)
+            {
+                refuse(format_args!("{reason}"));
+            }
+        });
     }
 
     fn set_shader_images(
         &self,
-        _: values::MesaShaderStage,
-        _: u32,
-        _: u32,
-        _: u32,
-        _: Option<&[ImageView<'_, Resource<B>>]>,
+        shader: values::MesaShaderStage,
+        start_slot: u32,
+        count: u32,
+        unbind_num_trailing_slots: u32,
+        images: Option<&[ImageView<'_, Resource<B>>]>,
     ) {
-        self.call((), || not_moved("set_shader_images"));
+        self.call((), || {
+            let Some(stage) = stage(shader) else {
+                return;
+            };
+            let mut set = self.set.borrow_mut();
+            let bound = &mut set.bound;
+            if let Err(reason) =
+                bound.set_images(stage, start_slot, count, unbind_num_trailing_slots, images)
+            {
+                refuse(format_args!("{reason}"));
+            }
+        });
     }
 
     fn set_stencil_ref(&self, value: StencilRef) {
         self.set.borrow_mut().stencil_ref = value.ref_value;
     }
 
+    /// Closes the open pass first: what it drew comes before the outputs the next draws stream.
     fn set_stream_output_targets(
         &self,
-        targets: &[Option<&Arc<Unmoved>>],
-        _: &[u32],
+        targets: &[Option<&Arc<StreamTarget<B>>>],
+        offsets: &[u32],
         _: values::MesaPrim,
     ) {
-        if let Some(target) = targets.iter().flatten().next() {
-            match ***target {}
-        }
-        self.call((), || not_moved("set_stream_output_targets"));
+        self.call((), || {
+            let mut backend = self.shared.backend();
+            self.close_pass(&mut backend);
+            let mut set = self.set.borrow_mut();
+            if let Err(reason) = set.streams.set(&mut *backend, targets, offsets) {
+                refuse(format_args!("stream output targets: {reason}"));
+            }
+        });
     }
 
-    fn set_vertex_buffers(&self, _: &[VertexBuffer<'_, Resource<B>>]) {
-        self.call((), || not_moved("set_vertex_buffers"));
+    fn set_vertex_buffers(&self, buffers: &[VertexBuffer<'_, Resource<B>>]) {
+        self.call((), || {
+            if let Err(reason) = self.set.borrow_mut().bound.set_vertex(buffers) {
+                refuse(format_args!("{reason}"));
+            }
+        });
     }
 
     /// The first viewport: the host has one.

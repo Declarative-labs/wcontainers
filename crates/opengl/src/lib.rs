@@ -6,6 +6,8 @@
 #[cfg(mesa)]
 mod blit;
 #[cfg(mesa)]
+mod bound;
+#[cfg(mesa)]
 mod caps;
 #[cfg(mesa)]
 mod compute;
@@ -55,6 +57,8 @@ mod state;
 mod states;
 #[cfg(mesa)]
 mod stream;
+#[cfg(mesa)]
+mod streams;
 #[cfg(mesa)]
 mod view;
 #[cfg(mesa)]
