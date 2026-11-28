@@ -1814,8 +1814,8 @@ impl<'a, G: Guest> FullEmitter<'a, G> {
             e.sink().i32_const(FLAGS_IN_BLOCK as i32).local_set(state);
         }
         if e.entry_check {
-            // One branch for both entry checks: the stop flag, and the stack budget of a piece that calls or leaves.
-            let depth = ((plan.calls_out || loop_piece) && !omit.depth).then_some(function.entry);
+            // One branch for both entry checks: the stop flag, and the stack budget.
+            let depth = (!omit.depth).then_some(function.entry);
             e.stop_check_or_deep(Pc::Offset(function.entry), AfterStop::Continue, depth);
         }
         for bit in plan.live_in[0].bits() {
