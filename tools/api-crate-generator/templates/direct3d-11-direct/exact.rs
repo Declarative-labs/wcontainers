@@ -43,6 +43,7 @@ unsafe extern "C" {
     fn exact_create_device_with_module(create: usize, module: usize, device: *mut usize, context: *mut usize) -> i32;
     fn exact_query(object: usize, iid: *const u8, out: *mut usize) -> i32;
     fn exact_deferred(device: usize, slot: u32, flags: u32, out: *mut usize) -> i32;
+    fn exact_dxgi_break(queue: usize, slot: u32, value: i32, enable: i32) -> i32;
     fn exact_offer(device: usize, resource: usize, priority: i32) -> i32;
     fn exact_reclaim(device: usize, resource: usize, discarded: *mut i32) -> i32;
     fn exact_offer1(device: usize, resource: usize, priority: i32, flags: u32) -> i32;
@@ -682,5 +683,31 @@ fn the_serving_glue_passes_a_deferred_contexts_flags() {
         // SAFETY: `device` is the serving glue's device, whose table holds every device version's slots; the out is ours.
         let _ = unsafe { exact_deferred(device, slot, 1, &mut deferred) };
         assert_eq!(last_call(place), format!("{place}(context_flags=1)"));
+    }
+}
+
+/// DXGI's info queue breaks, which the calling glue never turns on (a break raises an exception through our frames),
+/// turned on by C on our implementation through the serving glue: each reaches the recorder turned on, with the
+/// category, severity or message it names.
+#[test]
+fn the_serving_glue_passes_dxgis_breaks_turned_on() {
+    let exported = wcontainers_directx_graphics_infrastructure_direct::exports(Recorder);
+    let iid = id_bytes(&[wcontainers_directx_graphics_infrastructure::constants::IID_IDXGI_INFO_QUEUE]);
+    let mut queue: Raw = core::ptr::null_mut();
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: the serving glue's export, which takes what dxgi1_3.h declares: flags, 16 bytes of an id and an out of ours.
+    let status = unsafe { (exported.dxgi_get_debug_interface1)(0, iid.as_ptr(), &mut queue) };
+    assert!(status >= 0 && !queue.is_null(), "DXGI's info queue: {status:#x}");
+    for (slot, place, shown) in [
+        (32, "IDXGIInfoQueue::SetBreakOnCategory", "category=InfoQueueMessageCategory(3), b_enable=true"),
+        (33, "IDXGIInfoQueue::SetBreakOnSeverity", "severity=InfoQueueMessageSeverity(3), b_enable=true"),
+        (34, "IDXGIInfoQueue::SetBreakOnID", "id=3, b_enable=true"),
+    ] {
+        #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+        // SAFETY: `queue` is the serving glue's info queue; the slot is that method's in dxgidebug.h's table.
+        let status = unsafe { exact_dxgi_break(queue.addr(), slot, 3, 1) };
+        assert!(status >= 0, "{place}: {status:#x}");
+        let calls = wcontainers_directx_graphics_infrastructure_recorder::calls(place);
+        assert!(calls.last().is_some_and(|call| call.ends_with(&format!("{shown})"))), "{place}: {calls:?}");
     }
 }

@@ -163,6 +163,19 @@ HRESULT exact_deferred(void *device, uint32_t slot, uint32_t flags, void **out) 
     return SLOT(device, slot, DeferredFunction)(device, flags, out);
 }
 
+/* IDXGIInfoQueue's breaks (dxgidebug.h: SetBreakOnCategory 32, SetBreakOnSeverity 33, SetBreakOnID 34), each taking the
+   producer's DXGI_DEBUG_ID (a GUID) by value, turned on for `value`. */
+typedef struct {
+    uint32_t data1;
+    uint16_t data2, data3;
+    uint8_t data4[8];
+} ExactGuid;
+typedef HRESULT (*DxgiBreakFunction)(void *, ExactGuid, int32_t, int32_t);
+HRESULT exact_dxgi_break(void *queue, uint32_t slot, int32_t value, int32_t enable) {
+    ExactGuid producer = {0x25cddaa4, 0xb1c6, 0x47e1, {0xac, 0x3e, 0x98, 0x87, 0x5b, 0x5a, 0x2e, 0x2a}};
+    return SLOT(queue, slot, DxgiBreakFunction)(queue, producer, value, enable);
+}
+
 /* D3D11CreateDevice with the software rasterizer module `module` (D3D_DRIVER_TYPE_SOFTWARE, 4). */
 HRESULT exact_create_device_with_module(uintptr_t create, uintptr_t module, void **device, void **context) {
     int32_t level = 0xb000, made = 0;
