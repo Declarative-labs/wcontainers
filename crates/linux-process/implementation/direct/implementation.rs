@@ -658,7 +658,7 @@ impl LinuxProcess for DirectLinuxProcess {
         }
         registers.x[usize::from(WINDOW_BASE_REGISTER)] = instructions.window.start;
         frame.exit[SIGNAL_STACK] = thread.record as u64;
-        entering::run(core::ptr::from_mut(frame));
+        entering::run(core::ptr::from_mut(frame), u64::MAX);
         let [.., end, address, detail] = frame.exit;
         match i32::try_from(end).unwrap_or_default() {
             0 => RunEnd::Exit(address),
@@ -1189,8 +1189,11 @@ mod entering {
 
     /// Runs the frame's instructions until they branch with link to an exit, fault or are stopped, as
     /// [`LinuxProcess::run_instructions`] says; the frame's run words say how it ended.
+    ///
+    /// `every_bit` is all ones: the register FPCR is read into holds it until then, so that a read left out would
+    /// put back a control no thread runs with.
     #[unsafe(naked)]
-    pub(super) extern "C" fn run(frame: *mut RunFrame) {
+    pub(super) extern "C" fn run(frame: *mut RunFrame, every_bit: u64) {
         core::arch::naked_asm!(
             // The thread's own: the registers a call keeps, FPCR and TPIDR_EL0, on its stack, whose top the frame keeps.
             "0:",
@@ -1208,10 +1211,10 @@ mod entering {
             "adr x9, 2f",
             "mov x10, sp",
             "stp x9, x10, [x0, #{exits_go}]",
-            // Read once x9 and x10 hold addresses of the run, never a value of the thread's own.
-            "mrs x9, fpcr",
+            // Read into x1, every bit set, and x10, an address of the run: never a value of the thread's own.
+            "mrs x1, fpcr",
             "mrs x10, tpidr_el0",
-            "stp x9, x10, [sp, #{kept_system}]",
+            "stp x1, x10, [sp, #{kept_system}]",
             // Where a signal finds each part of the run, then the frame: from here a stop ends the run, and one that
             // came before ends it now.
             "ldr x11, [x0, #{signal_stack}]",

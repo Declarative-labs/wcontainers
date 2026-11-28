@@ -1260,12 +1260,19 @@ pub fn finds_the_predicates_a_system_call_leaves(linux: impl LinuxProcess) {
 const KEPT_FLOAT_RUNS: u32 = 16;
 #[cfg(target_arch = "aarch64")]
 const FLOAT_STEP: f64 = 0.25;
+/// `cmp x0, x0` ([Arm ARM, C6.2](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/CMP--shifted-register---Compare--shifted-register---an-alias-of-SUBS--shifted-register--)),
+/// which sets Z and C.
+#[cfg(target_arch = "aarch64")]
+const COMPARE_ITSELF: u32 = 0xeb00_001f;
+#[cfg(target_arch = "aarch64")]
+const ZERO_AND_CARRY: u64 = 0x6000_0000;
 
 /// The floats a thread keeps across a call (d8 to d15) are its own after each run, whatever the instructions held.
 ///
-/// Eight values carried around a loop that makes a run each time, each changed by its own kind of operation, so
-/// that an optimized build keeps them in the eight registers a call keeps
-/// ([AAPCS64, 6.1.2](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst)) rather than in memory.
+/// Twelve values carried around a loop that makes a run each time, more than the eight registers a call keeps
+/// ([AAPCS64, 6.1.2](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst)), so that an optimized
+/// build keeps eight of them there rather than in memory. The instructions' `cmp` leaves NZCV, which the run gives
+/// back.
 #[cfg(target_arch = "aarch64")]
 pub fn keeps_the_floats_a_call_keeps(linux: impl LinuxProcess) {
     use std::hint::black_box;
@@ -1273,12 +1280,16 @@ pub fn keeps_the_floats_a_call_keeps(linux: impl LinuxProcess) {
     let (address, mapping) = code_of(
         &linux,
         KEPT_FLOATS_SEARCH_START,
-        &[CODE_TO_EXIT[0], CODE_TO_EXIT[CODE_TO_EXIT.len() - 1]],
+        &[
+            COMPARE_ITSELF,
+            CODE_TO_EXIT[0],
+            CODE_TO_EXIT[CODE_TO_EXIT.len() - 1],
+        ],
     );
     let mut thread = linux.prepare_run_thread().expect("the thread is prepared");
     let step = black_box(FLOAT_STEP);
-    let (mut added, mut taken, mut doubled, mut halved) = (step, step, step, step);
-    let (mut negated, mut fused, mut largest, mut least) = (step, step, step, step);
+    let mut kept: [f64; 12] =
+        core::array::from_fn(|index| black_box(FLOAT_STEP * (index + 1) as f64));
     for _ in 0..KEPT_FLOAT_RUNS {
         let mut frame = RunFrame::default();
         frame.registers.pc = address;
@@ -1287,33 +1298,43 @@ pub fn keeps_the_floats_a_call_keeps(linux: impl LinuxProcess) {
             linux.run_instructions(&mut thread, &mapping, &mut frame),
             RunEnd::Exit(address + EXIT_AT as u64)
         );
-        added += step;
-        taken -= step;
-        doubled *= 2.0;
-        halved /= 2.0;
-        negated = -negated;
-        fused = fused.mul_add(1.0, step);
-        largest = largest.max(added);
-        least = least.min(taken);
+        assert_eq!(
+            frame.registers.nzcv, ZERO_AND_CARRY,
+            "the instructions' flags"
+        );
+        let [a, b, c, d, e, f, g, h, i, j, k, l] = kept;
+        kept = [
+            a + step,
+            b - step,
+            c * 2.0,
+            d / 2.0,
+            e.mul_add(1.0, step),
+            f.max(f + step),
+            g.min(g - step),
+            step - h,
+            i + step * 2.0,
+            j - step * 2.0,
+            k.mul_add(2.0, -k),
+            l.abs() + step,
+        ];
     }
     let runs = f64::from(KEPT_FLOAT_RUNS);
+    let start = |index: usize| FLOAT_STEP * (index + 1) as f64;
     let wanted = [
-        FLOAT_STEP * (runs + 1.0),
-        FLOAT_STEP * (1.0 - runs),
-        FLOAT_STEP * 2_f64.powf(runs),
-        FLOAT_STEP / 2_f64.powf(runs),
-        FLOAT_STEP,
-        FLOAT_STEP * (runs + 1.0),
-        FLOAT_STEP * (runs + 1.0),
-        FLOAT_STEP * (1.0 - runs),
+        start(0) + FLOAT_STEP * runs,
+        start(1) - FLOAT_STEP * runs,
+        start(2) * 2_f64.powf(runs),
+        start(3) / 2_f64.powf(runs),
+        start(4) + FLOAT_STEP * runs,
+        start(5) + FLOAT_STEP * runs,
+        start(6) - FLOAT_STEP * runs,
+        start(7),
+        start(8) + 2.0 * FLOAT_STEP * runs,
+        start(9) - 2.0 * FLOAT_STEP * runs,
+        start(10),
+        start(11) + FLOAT_STEP * runs,
     ];
-    assert_eq!(
-        [
-            added, taken, doubled, halved, negated, fused, largest, least
-        ]
-        .map(f64::to_bits),
-        wanted.map(f64::to_bits)
-    );
+    assert_eq!(kept.map(f64::to_bits), wanted.map(f64::to_bits));
 }
 
 /// How many stops are sent to a thread blocked in a read, and how long apart.
