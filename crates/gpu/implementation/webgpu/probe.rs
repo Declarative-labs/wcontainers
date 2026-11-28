@@ -14,7 +14,8 @@ const PROBE_DEPTH: f32 = 0.1;
 /// own rounding.
 const STEP_TOLERANCE: f64 = 1.001;
 
-/// The triangle at `PROBE_DEPTH`, and the depth loaded as a colour.
+/// The triangle at `PROBE_DEPTH`, and the depth loaded as the one channel of an `r32float` target.
+/// Both targets are 1 by 1, so the load names their only texel.
 fn probe_wgsl() -> String {
     format!(
         "
@@ -23,8 +24,8 @@ fn probe_wgsl() -> String {
     return vec4f(p * 2.0 - 1.0, {PROBE_DEPTH:?}, 1.0);
 }}
 @group(0) @binding(0) var depth: texture_2d<f32>;
-@fragment fn load(@builtin(position) p: vec4f) -> @location(0) vec4f {{
-    return vec4f(textureLoad(depth, vec2i(p.xy), 0).x, 0.0, 0.0, 1.0);
+@fragment fn load() -> @location(0) f32 {{
+    return textureLoad(depth, vec2i(), 0).x;
 }}
 "
     )

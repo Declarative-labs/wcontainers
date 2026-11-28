@@ -279,11 +279,11 @@ fn texel_copy<'a>(
 
 /// The top bit of a pair's spare slot: the pair replaces the result instead of adding to it (a
 /// query not begun in its own slot).
-const REPLACE: u32 = 1 << (u32::BITS - 1);
+pub(crate) const REPLACE: u32 = 1 << (u32::BITS - 1);
 
 /// Adds 64-bit counts of spare query slots into resolved results, pair by pair, or replaces a
 /// result where the slot has `REPLACE`.
-fn query_sum_wgsl() -> String {
+pub(crate) fn query_sum_wgsl() -> String {
     format!(
         "
 @group(0) @binding(0) var<storage, read_write> sums: array<vec2<u32>>;
