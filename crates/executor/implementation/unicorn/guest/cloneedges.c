@@ -97,6 +97,14 @@ int main(void) {
             CLONE_THREAD | CLONE_SIGHAND | CLONE_VM | CLONE_NEWUSER);
     refused("CLONE_THREAD with CLONE_NEWPID",
             CLONE_THREAD | CLONE_SIGHAND | CLONE_VM | CLONE_NEWPID);
+    // Alone, each namespace flag is no reason for EINVAL; a new namespace needs a power the
+    // container's root does not have.
+    refused("CLONE_NEWNS", CLONE_NEWNS | SIGCHLD);
+    refused("CLONE_NEWUTS", CLONE_NEWUTS | SIGCHLD);
+    refused("CLONE_NEWIPC", CLONE_NEWIPC | SIGCHLD);
+    refused("CLONE_NEWPID without CLONE_THREAD", CLONE_NEWPID | SIGCHLD);
+    refused("CLONE_NEWNET", CLONE_NEWNET | SIGCHLD);
+    refused("CLONE_NEWCGROUP", CLONE_NEWCGROUP | SIGCHLD);
 
     // A forked child changes its own handler; this process's stays.
     signal(SIGUSR1, SIG_IGN);

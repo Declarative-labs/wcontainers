@@ -110,6 +110,16 @@ fn vfork_wait(kernel: &mut Kernel, tid: Tid, child: Tid) -> Outcome {
     Outcome::Return(child as u64)
 }
 
+/// The namespaces clone makes new for a flag, but for the user namespace (`copy_namespaces`).
+const NAMESPACES: [u32; 6] = [
+    CLONE_NEWNS,
+    CLONE_NEWUTS,
+    CLONE_NEWIPC,
+    CLONE_NEWPID,
+    CLONE_NEWNET,
+    CLONE_NEWCGROUP,
+];
+
 /// Linux's `copy_process` for a child process: its checks in order, then a copy of the caller's
 /// process and thread, which starts in line to run.
 #[allow(clippy::too_many_arguments, reason = "the call's own arguments")]
@@ -153,6 +163,14 @@ fn make_child<S: crate::System, C: Executor + 'static>(
     // No more threads than `kernel.threads-max`, whoever asks.
     if kernel.threads.len() as u64 >= kernel.machine.threads_max() {
         return Err(Errno::EAGAIN);
+    }
+    // A new namespace needs CAP_SYS_ADMIN unless a new user namespace comes with it
+    // (`copy_namespaces`). None is built: one the caller may make is not made (a written gap).
+    if NAMESPACES.iter().any(|namespace| flags & namespace != 0)
+        && flags & CLONE_NEWUSER == 0
+        && !kernel.task_credentials(pid).has(CAP_SYS_ADMIN)
+    {
+        return Err(Errno::EPERM);
     }
     // The parent's descriptor for the child: its number is written before the child exists, and
     // nothing is made if that faults.
