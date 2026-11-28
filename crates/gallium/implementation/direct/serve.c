@@ -22,6 +22,16 @@ struct wc_vertex_elements {
     struct wc_flat_pipe_vertex_element elements[PIPE_MAX_ATTRIBS];
 };
 
+struct wc_scissor_list {
+    uint32_t count;
+    struct wc_flat_pipe_scissor_state elements[PIPE_MAX_VIEWPORTS];
+};
+
+struct wc_viewport_list {
+    uint32_t count;
+    struct wc_flat_pipe_viewport_state elements[PIPE_MAX_VIEWPORTS];
+};
+
 /* Rust's table (serve.rs `Table`, the same order). */
 struct wc_table {
     uintptr_t (*context_create)(uintptr_t screen, uintptr_t context, uintptr_t priv, uint32_t flags);
@@ -42,6 +52,12 @@ struct wc_table {
     uintptr_t (*create_vertex_elements_state)(uintptr_t screen, uintptr_t context, struct wc_vertex_elements list);
     uint8_t (*bind_vertex_elements_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
     uint8_t (*delete_vertex_elements_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
+    uint8_t (*set_blend_color)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_blend_color state);
+    uint8_t (*set_stencil_ref)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_stencil_ref state);
+    uint8_t (*set_clip_state)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_clip_state state);
+    uint8_t (*set_polygon_stipple)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_poly_stipple state);
+    uint8_t (*set_scissor_states)(uintptr_t screen, uintptr_t context, uint32_t start_slot, struct wc_scissor_list list);
+    uint8_t (*set_viewport_states)(uintptr_t screen, uintptr_t context, uint32_t start_slot, struct wc_viewport_list list);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
     struct wc_flat_pipe_compute_caps (*compute_caps)(uintptr_t screen, uintptr_t context);
@@ -66,12 +82,13 @@ size_t wc_table_size(void);
 static struct pipe_context *wc_context_create(struct pipe_screen *screen, void *priv, unsigned flags)
 {
     struct wc_screen *s = (struct wc_screen *)screen;
-    const uintptr_t key = s->table->context_create(s->key, 0, (uintptr_t)priv, flags);
-    if (!key)
-        return NULL;
+    /* C's context first: once the implementation has made one, nothing can fail before C holds it. */
     struct wc_context *c = calloc(1, sizeof *c);
-    if (!c) {
-        s->table->context_destroy(s->key, key);
+    if (!c)
+        return NULL;
+    const uintptr_t key = s->table->context_create(s->key, 0, (uintptr_t)priv, flags);
+    if (!key) {
+        free(c);
         return NULL;
     }
     c->key = key;
@@ -217,6 +234,70 @@ static void wc_delete_vertex_elements_state(struct pipe_context *pipe, void *sta
     c->screen->table->delete_vertex_elements_state(c->screen->key, c->key, (uintptr_t)state);
 }
 
+static void wc_set_blend_color(struct pipe_context *pipe, const struct pipe_blend_color *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!state)
+        return;
+    struct wc_flat_pipe_blend_color flat;
+    wc_flat_pipe_blend_color_from(state, &flat);
+    c->screen->table->set_blend_color(c->screen->key, c->key, flat);
+}
+
+static void wc_set_stencil_ref(struct pipe_context *pipe, const struct pipe_stencil_ref state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    struct wc_flat_pipe_stencil_ref flat;
+    wc_flat_pipe_stencil_ref_from(&state, &flat);
+    c->screen->table->set_stencil_ref(c->screen->key, c->key, flat);
+}
+
+static void wc_set_clip_state(struct pipe_context *pipe, const struct pipe_clip_state *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!state)
+        return;
+    struct wc_flat_pipe_clip_state flat;
+    wc_flat_pipe_clip_state_from(state, &flat);
+    c->screen->table->set_clip_state(c->screen->key, c->key, flat);
+}
+
+static void wc_set_polygon_stipple(struct pipe_context *pipe, const struct pipe_poly_stipple *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!state)
+        return;
+    struct wc_flat_pipe_poly_stipple flat;
+    wc_flat_pipe_poly_stipple_from(state, &flat);
+    c->screen->table->set_polygon_stipple(c->screen->key, c->key, flat);
+}
+
+static void wc_set_scissor_states(struct pipe_context *pipe, unsigned start_slot, unsigned count, const struct pipe_scissor_state *states)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (count > PIPE_MAX_VIEWPORTS || start_slot > PIPE_MAX_VIEWPORTS - count || (count && !states))
+        return;
+    struct wc_scissor_list list;
+    memset(&list, 0, sizeof list);
+    list.count = count;
+    for (unsigned i = 0; i < count; i++)
+        wc_flat_pipe_scissor_state_from(&states[i], &list.elements[i]);
+    c->screen->table->set_scissor_states(c->screen->key, c->key, start_slot, list);
+}
+
+static void wc_set_viewport_states(struct pipe_context *pipe, unsigned start_slot, unsigned count, const struct pipe_viewport_state *states)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (count > PIPE_MAX_VIEWPORTS || start_slot > PIPE_MAX_VIEWPORTS - count || (count && !states))
+        return;
+    struct wc_viewport_list list;
+    memset(&list, 0, sizeof list);
+    list.count = count;
+    for (unsigned i = 0; i < count; i++)
+        wc_flat_pipe_viewport_state_from(&states[i], &list.elements[i]);
+    c->screen->table->set_viewport_states(c->screen->key, c->key, start_slot, list);
+}
+
 static void wc_context_pointers(struct pipe_context *pipe)
 {
     pipe->destroy = wc_context_destroy;
@@ -235,6 +316,12 @@ static void wc_context_pointers(struct pipe_context *pipe)
     pipe->create_vertex_elements_state = wc_create_vertex_elements_state;
     pipe->bind_vertex_elements_state = wc_bind_vertex_elements_state;
     pipe->delete_vertex_elements_state = wc_delete_vertex_elements_state;
+    pipe->set_blend_color = wc_set_blend_color;
+    pipe->set_stencil_ref = wc_set_stencil_ref;
+    pipe->set_clip_state = wc_set_clip_state;
+    pipe->set_polygon_stipple = wc_set_polygon_stipple;
+    pipe->set_scissor_states = wc_set_scissor_states;
+    pipe->set_viewport_states = wc_set_viewport_states;
 }
 
 uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)

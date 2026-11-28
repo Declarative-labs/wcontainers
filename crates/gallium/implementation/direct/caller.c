@@ -260,6 +260,134 @@ static void filled_vertex_elements(struct pipe_vertex_element elements[2])
     elements[1].instance_divisor = 1208;
 }
 
+static void filled_blend_color(struct pipe_blend_color *color)
+{
+    memset(color, 0, sizeof *color);
+    color->color[0] = 1209.25f;
+    color->color[1] = 1210.25f;
+    color->color[2] = 1211.25f;
+    color->color[3] = 1212.25f;
+}
+
+static void filled_stencil_ref(struct pipe_stencil_ref *stencil)
+{
+    memset(stencil, 0, sizeof *stencil);
+    stencil->ref_value[0] = 14;
+    stencil->ref_value[1] = 15;
+}
+
+static void filled_clip_state(struct pipe_clip_state *clip)
+{
+    memset(clip, 0, sizeof *clip);
+    clip->ucp[0][0] = 1215.25f;
+    clip->ucp[0][1] = 1216.25f;
+    clip->ucp[0][2] = 1217.25f;
+    clip->ucp[0][3] = 1218.25f;
+    clip->ucp[1][0] = 1219.25f;
+    clip->ucp[1][1] = 1220.25f;
+    clip->ucp[1][2] = 1221.25f;
+    clip->ucp[1][3] = 1222.25f;
+    clip->ucp[2][0] = 1223.25f;
+    clip->ucp[2][1] = 1224.25f;
+    clip->ucp[2][2] = 1225.25f;
+    clip->ucp[2][3] = 1226.25f;
+    clip->ucp[3][0] = 1227.25f;
+    clip->ucp[3][1] = 1228.25f;
+    clip->ucp[3][2] = 1229.25f;
+    clip->ucp[3][3] = 1230.25f;
+    clip->ucp[4][0] = 1231.25f;
+    clip->ucp[4][1] = 1232.25f;
+    clip->ucp[4][2] = 1233.25f;
+    clip->ucp[4][3] = 1234.25f;
+    clip->ucp[5][0] = 1235.25f;
+    clip->ucp[5][1] = 1236.25f;
+    clip->ucp[5][2] = 1237.25f;
+    clip->ucp[5][3] = 1238.25f;
+    clip->ucp[6][0] = 1239.25f;
+    clip->ucp[6][1] = 1240.25f;
+    clip->ucp[6][2] = 1241.25f;
+    clip->ucp[6][3] = 1242.25f;
+    clip->ucp[7][0] = 1243.25f;
+    clip->ucp[7][1] = 1244.25f;
+    clip->ucp[7][2] = 1245.25f;
+    clip->ucp[7][3] = 1246.25f;
+}
+
+static void filled_poly_stipple(struct pipe_poly_stipple *stipple)
+{
+    memset(stipple, 0, sizeof *stipple);
+    stipple->stipple[0] = 1247;
+    stipple->stipple[1] = 1248;
+    stipple->stipple[2] = 1249;
+    stipple->stipple[3] = 1250;
+    stipple->stipple[4] = 1251;
+    stipple->stipple[5] = 1252;
+    stipple->stipple[6] = 1253;
+    stipple->stipple[7] = 1254;
+    stipple->stipple[8] = 1255;
+    stipple->stipple[9] = 1256;
+    stipple->stipple[10] = 1257;
+    stipple->stipple[11] = 1258;
+    stipple->stipple[12] = 1259;
+    stipple->stipple[13] = 1260;
+    stipple->stipple[14] = 1261;
+    stipple->stipple[15] = 1262;
+    stipple->stipple[16] = 1263;
+    stipple->stipple[17] = 1264;
+    stipple->stipple[18] = 1265;
+    stipple->stipple[19] = 1266;
+    stipple->stipple[20] = 1267;
+    stipple->stipple[21] = 1268;
+    stipple->stipple[22] = 1269;
+    stipple->stipple[23] = 1270;
+    stipple->stipple[24] = 1271;
+    stipple->stipple[25] = 1272;
+    stipple->stipple[26] = 1273;
+    stipple->stipple[27] = 1274;
+    stipple->stipple[28] = 1275;
+    stipple->stipple[29] = 1276;
+    stipple->stipple[30] = 1277;
+    stipple->stipple[31] = 1278;
+}
+
+static void filled_scissors(struct pipe_scissor_state scissors[2])
+{
+    memset(scissors, 0, 2 * sizeof scissors[0]);
+    scissors[0].minx = 1279;
+    scissors[0].miny = 1280;
+    scissors[0].maxx = 1281;
+    scissors[0].maxy = 1282;
+    scissors[1].minx = 1283;
+    scissors[1].miny = 1284;
+    scissors[1].maxx = 1285;
+    scissors[1].maxy = 1286;
+}
+
+static void filled_viewports(struct pipe_viewport_state viewports[2])
+{
+    memset(viewports, 0, 2 * sizeof viewports[0]);
+    viewports[0].scale[0] = 1287.25f;
+    viewports[0].scale[1] = 1288.25f;
+    viewports[0].scale[2] = 1289.25f;
+    viewports[0].translate[0] = 1290.25f;
+    viewports[0].translate[1] = 1291.25f;
+    viewports[0].translate[2] = 1292.25f;
+    viewports[0].swizzle_x = 39;
+    viewports[0].swizzle_y = 40;
+    viewports[0].swizzle_z = 41;
+    viewports[0].swizzle_w = 42;
+    viewports[1].scale[0] = 1297.25f;
+    viewports[1].scale[1] = 1298.25f;
+    viewports[1].scale[2] = 1299.25f;
+    viewports[1].translate[0] = 1300.25f;
+    viewports[1].translate[1] = 1301.25f;
+    viewports[1].translate[2] = 1302.25f;
+    viewports[1].swizzle_x = 49;
+    viewports[1].swizzle_y = 50;
+    viewports[1].swizzle_z = 51;
+    viewports[1].swizzle_w = 52;
+}
+
 /* A key no call ever handed out. */
 #define WC_NEVER_HANDED_OUT ((void *)(uintptr_t)0x7f00ff)
 
@@ -340,6 +468,26 @@ static int states(struct pipe_context *ctx)
         return 14;
     ctx->bind_vertex_elements_state(ctx, vertex);
     ctx->delete_vertex_elements_state(ctx, vertex);
+
+    /* Every value set with every field set; the scissors from slot 5 and the viewports from slot 6. */
+    struct pipe_blend_color color;
+    filled_blend_color(&color);
+    ctx->set_blend_color(ctx, &color);
+    struct pipe_stencil_ref stencil;
+    filled_stencil_ref(&stencil);
+    ctx->set_stencil_ref(ctx, stencil);
+    struct pipe_clip_state clip;
+    filled_clip_state(&clip);
+    ctx->set_clip_state(ctx, &clip);
+    struct pipe_poly_stipple stipple;
+    filled_poly_stipple(&stipple);
+    ctx->set_polygon_stipple(ctx, &stipple);
+    struct pipe_scissor_state scissors[2];
+    filled_scissors(scissors);
+    ctx->set_scissor_states(ctx, 5, 2, scissors);
+    struct pipe_viewport_state viewports[2];
+    filled_viewports(viewports);
+    ctx->set_viewport_states(ctx, 6, 2, viewports);
     return 0;
 }
 
@@ -381,10 +529,15 @@ static int no_template(struct pipe_context *ctx)
     if (ctx->create_blend_state(ctx, NULL) || ctx->create_rasterizer_state(ctx, NULL) || ctx->create_sampler_state(ctx, NULL) ||
         ctx->create_depth_stencil_alpha_state(ctx, NULL) || ctx->create_vertex_elements_state(ctx, 1, NULL))
         return 40;
+    ctx->set_blend_color(ctx, NULL);
+    ctx->set_clip_state(ctx, NULL);
+    ctx->set_polygon_stipple(ctx, NULL);
+    ctx->set_scissor_states(ctx, 0, 1, NULL);
+    ctx->set_viewport_states(ctx, 0, 1, NULL);
     return 0;
 }
 
-/* Lists past their bound: refused in C. */
+/* Lists past their bound: refused in C (the last slot alone taken). */
 static int past_the_bound(struct pipe_context *ctx)
 {
     void *samplers[PIPE_MAX_SAMPLERS + 1];
@@ -394,6 +547,17 @@ static int past_the_bound(struct pipe_context *ctx)
     memset(elements, 0, sizeof elements);
     if (ctx->create_vertex_elements_state(ctx, PIPE_MAX_ATTRIBS + 1, elements))
         return 50;
+    /* Slots past the bound: as many as it plus one, and one from the bound; one from the last slot is taken. */
+    struct pipe_scissor_state scissors[PIPE_MAX_VIEWPORTS + 1];
+    memset(scissors, 0, sizeof scissors);
+    ctx->set_scissor_states(ctx, 0, PIPE_MAX_VIEWPORTS + 1, scissors);
+    ctx->set_scissor_states(ctx, PIPE_MAX_VIEWPORTS, 1, scissors);
+    ctx->set_scissor_states(ctx, PIPE_MAX_VIEWPORTS - 1, 1, scissors);
+    struct pipe_viewport_state viewports[PIPE_MAX_VIEWPORTS + 1];
+    memset(viewports, 0, sizeof viewports);
+    ctx->set_viewport_states(ctx, 0, PIPE_MAX_VIEWPORTS + 1, viewports);
+    ctx->set_viewport_states(ctx, PIPE_MAX_VIEWPORTS, 1, viewports);
+    ctx->set_viewport_states(ctx, PIPE_MAX_VIEWPORTS - 1, 1, viewports);
     return 0;
 }
 

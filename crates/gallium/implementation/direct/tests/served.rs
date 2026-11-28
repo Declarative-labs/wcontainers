@@ -47,6 +47,12 @@ const EXPECTED: &[&[&str]] = &[
         "create_vertex_elements_state",
         "bind_vertex_elements_state",
         "delete_vertex_elements_state",
+        "set_blend_color",
+        "set_stencil_ref",
+        "set_clip_state",
+        "set_polygon_stipple",
+        "set_scissor_states",
+        "set_viewport_states",
         "destroy",
         "destroy",
     ],
@@ -54,7 +60,7 @@ const EXPECTED: &[&[&str]] = &[
     &["context_create", "create_blend_state", "delete_blend_state", "destroy", "destroy"],
     &["context_create", "create_rasterizer_state", "delete_rasterizer_state", "destroy", "destroy"],
     &["context_create", "destroy", "destroy"],
-    &["context_create", "destroy", "destroy"],
+    &["context_create", "set_scissor_states", "set_viewport_states", "destroy", "destroy"],
 ];
 
 /// The calls the first case's states must reach the implementation as, in full: every field caller.c's `filled_*`
@@ -66,13 +72,19 @@ const FILLED: &[&str] = &[
     "create_sampler_state arg1 SamplerState { wrap_s: TexWrap(7), wrap_t: TexWrap(1), wrap_r: TexWrap(2), min_img_filter: TexFilter(1), min_mip_filter: TexMipfilter(2), mag_img_filter: TexFilter(1), compare_mode: TexCompare(1), compare_func: CompareFunc(7), unnormalized_coords: 1, max_anisotropy: 8, seamless_cube_map: 1, border_color_is_integer: 1, reduction_mode: TexReductionMode(1), pad: 12, lod_bias: 1167.25, min_lod: 1168.25, max_lod: 1169.25, border_color: [1170, 1171, 1172, 1173], border_color_format: Format(1174) }",
     "create_sampler_state arg1 SamplerState { wrap_s: TexWrap(1), wrap_t: TexWrap(2), wrap_r: TexWrap(3), min_img_filter: TexFilter(1), min_mip_filter: TexMipfilter(3), mag_img_filter: TexFilter(1), compare_mode: TexCompare(1), compare_func: CompareFunc(1), unnormalized_coords: 1, max_anisotropy: 30, seamless_cube_map: 1, border_color_is_integer: 1, reduction_mode: TexReductionMode(2), pad: 3, lod_bias: 1189.25, min_lod: 1190.25, max_lod: 1191.25, border_color: [1192, 1193, 1194, 1195], border_color_format: Format(1196) }",
     "create_vertex_elements_state arg2 [VertexElement { src_offset: 1197, vertex_buffer_index: 72, dual_slot: true, src_format: 1, src_stride: 1201, instance_divisor: 1202 }, VertexElement { src_offset: 1203, vertex_buffer_index: 78, dual_slot: false, src_format: 7, src_stride: 1207, instance_divisor: 1208 }]",
+    "set_blend_color arg1 BlendColor { color: [1209.25, 1210.25, 1211.25, 1212.25] }",
+    "set_stencil_ref ref_ StencilRef { ref_value: [14, 15] }",
+    "set_clip_state arg1 ClipState { ucp: [[1215.25, 1216.25, 1217.25, 1218.25], [1219.25, 1220.25, 1221.25, 1222.25], [1223.25, 1224.25, 1225.25, 1226.25], [1227.25, 1228.25, 1229.25, 1230.25], [1231.25, 1232.25, 1233.25, 1234.25], [1235.25, 1236.25, 1237.25, 1238.25], [1239.25, 1240.25, 1241.25, 1242.25], [1243.25, 1244.25, 1245.25, 1246.25]] }",
+    "set_polygon_stipple arg1 PolyStipple { stipple: [1247, 1248, 1249, 1250, 1251, 1252, 1253, 1254, 1255, 1256, 1257, 1258, 1259, 1260, 1261, 1262, 1263, 1264, 1265, 1266, 1267, 1268, 1269, 1270, 1271, 1272, 1273, 1274, 1275, 1276, 1277, 1278] }",
+    "set_scissor_states start_slot 5 arg3 [ScissorState { minx: 1279, miny: 1280, maxx: 1281, maxy: 1282 }, ScissorState { minx: 1283, miny: 1284, maxx: 1285, maxy: 1286 }]",
+    "set_viewport_states start_slot 6 arg3 [ViewportState { scale: [1287.25, 1288.25, 1289.25], translate: [1290.25, 1291.25, 1292.25], swizzle_x: ViewportSwizzle(39), swizzle_y: ViewportSwizzle(40), swizzle_z: ViewportSwizzle(41), swizzle_w: ViewportSwizzle(42) }, ViewportState { scale: [1297.25, 1298.25, 1299.25], translate: [1300.25, 1301.25, 1302.25], swizzle_x: ViewportSwizzle(49), swizzle_y: ViewportSwizzle(50), swizzle_z: ViewportSwizzle(51), swizzle_w: ViewportSwizzle(52) }]",
 ];
 /// How every case makes its context: caller.c's private pointer (0x5a5a) and PIPE_CONTEXT_ROBUST_BUFFER_ACCESS (1 << 2).
 const CONTEXT_CREATED: &str = "context_create priv_ 23130 flags 4";
 
 /// The first case's whole log, as the implementation must receive it: each state as caller.c filled it (`FILLED`),
 /// each object the recording made (numbered in the order made) bound, unbound and given back, the samplers bound at the
-/// geometry stage (MESA_SHADER_GEOMETRY, 3) from slot 3.
+/// geometry stage (MESA_SHADER_GEOMETRY, 3) from slot 3, then each value set as caller.c filled it.
 fn first_case() -> Vec<String> {
     let object = |kind: &str, number: u32| format!("Object {{ kind: {kind:?}, number: {number} }}");
     // The screen made: each stage's capabilities, then the screen's and the compute ones, each as Mesa's defaults (the
@@ -97,6 +109,7 @@ fn first_case() -> Vec<String> {
     log.push(FILLED[5].to_string());
     log.push(format!("bind_vertex_elements_state arg1 Some({})", object("VertexElements", 5)));
     log.push(format!("delete_vertex_elements_state arg1 {}", object("VertexElements", 5)));
+    log.extend(FILLED[6..].iter().map(|line| (*line).to_string()));
     log.push("destroy".to_string());
     log.push("destroy".to_string());
     log

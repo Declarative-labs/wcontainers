@@ -100,6 +100,26 @@ static int states(struct pipe_context *ctx)
         return 14;
     ctx->bind_vertex_elements_state(ctx, vertex);
     ctx->delete_vertex_elements_state(ctx, vertex);
+
+    /* Every value set with every field set; the scissors from slot 5 and the viewports from slot 6. */
+    struct pipe_blend_color color;
+    filled_blend_color(&color);
+    ctx->set_blend_color(ctx, &color);
+    struct pipe_stencil_ref stencil;
+    filled_stencil_ref(&stencil);
+    ctx->set_stencil_ref(ctx, stencil);
+    struct pipe_clip_state clip;
+    filled_clip_state(&clip);
+    ctx->set_clip_state(ctx, &clip);
+    struct pipe_poly_stipple stipple;
+    filled_poly_stipple(&stipple);
+    ctx->set_polygon_stipple(ctx, &stipple);
+    struct pipe_scissor_state scissors[2];
+    filled_scissors(scissors);
+    ctx->set_scissor_states(ctx, 5, 2, scissors);
+    struct pipe_viewport_state viewports[2];
+    filled_viewports(viewports);
+    ctx->set_viewport_states(ctx, 6, 2, viewports);
     return 0;
 }
 
@@ -141,10 +161,15 @@ static int no_template(struct pipe_context *ctx)
     if (ctx->create_blend_state(ctx, NULL) || ctx->create_rasterizer_state(ctx, NULL) || ctx->create_sampler_state(ctx, NULL) ||
         ctx->create_depth_stencil_alpha_state(ctx, NULL) || ctx->create_vertex_elements_state(ctx, 1, NULL))
         return 40;
+    ctx->set_blend_color(ctx, NULL);
+    ctx->set_clip_state(ctx, NULL);
+    ctx->set_polygon_stipple(ctx, NULL);
+    ctx->set_scissor_states(ctx, 0, 1, NULL);
+    ctx->set_viewport_states(ctx, 0, 1, NULL);
     return 0;
 }
 
-/* Lists past their bound: refused in C. */
+/* Lists past their bound: refused in C (the last slot alone taken). */
 static int past_the_bound(struct pipe_context *ctx)
 {
     void *samplers[PIPE_MAX_SAMPLERS + 1];
@@ -154,6 +179,17 @@ static int past_the_bound(struct pipe_context *ctx)
     memset(elements, 0, sizeof elements);
     if (ctx->create_vertex_elements_state(ctx, PIPE_MAX_ATTRIBS + 1, elements))
         return 50;
+    /* Slots past the bound: as many as it plus one, and one from the bound; one from the last slot is taken. */
+    struct pipe_scissor_state scissors[PIPE_MAX_VIEWPORTS + 1];
+    memset(scissors, 0, sizeof scissors);
+    ctx->set_scissor_states(ctx, 0, PIPE_MAX_VIEWPORTS + 1, scissors);
+    ctx->set_scissor_states(ctx, PIPE_MAX_VIEWPORTS, 1, scissors);
+    ctx->set_scissor_states(ctx, PIPE_MAX_VIEWPORTS - 1, 1, scissors);
+    struct pipe_viewport_state viewports[PIPE_MAX_VIEWPORTS + 1];
+    memset(viewports, 0, sizeof viewports);
+    ctx->set_viewport_states(ctx, 0, PIPE_MAX_VIEWPORTS + 1, viewports);
+    ctx->set_viewport_states(ctx, PIPE_MAX_VIEWPORTS, 1, viewports);
+    ctx->set_viewport_states(ctx, PIPE_MAX_VIEWPORTS - 1, 1, viewports);
     return 0;
 }
 

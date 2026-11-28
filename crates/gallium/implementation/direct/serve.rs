@@ -1,6 +1,6 @@
 // Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.
-//! The serving glue's first slice: the screen's and the context's life and the five states. Each entry of `Table` is
-//! called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,
+//! The serving glue's first slice: the screen's and the context's life, the five states and the setters of plain values. Each entry of
+//! `Table` is called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,
 //! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.
 
 use wcontainers_gallium::{Gallium, GalliumContext, values};
@@ -32,6 +32,28 @@ pub struct VertexElementsList {
     pub count: u32,
     /// The elements.
     pub elements: [FlatVertexElement; 32],
+}
+
+/// A bounded list of `pipe_scissor_state` for `set_scissor_states`, as serve.c's `struct wc_scissor_list`: `count` of them, at most
+/// 16 (PIPE_MAX_VIEWPORTS).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ScissorList {
+    /// How many are given.
+    pub count: u32,
+    /// The structures.
+    pub elements: [FlatScissorState; 16],
+}
+
+/// A bounded list of `pipe_viewport_state` for `set_viewport_states`, as serve.c's `struct wc_viewport_list`: `count` of them, at most
+/// 16 (PIPE_MAX_VIEWPORTS).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ViewportList {
+    /// How many are given.
+    pub count: u32,
+    /// The structures.
+    pub elements: [FlatViewportState; 16],
 }
 
 /// The Rust functions serve.c's trampolines call, as serve.c's `struct wc_table` (the same order).
@@ -73,6 +95,18 @@ pub struct Table {
     bind_vertex_elements_state: extern "C" fn(usize, usize, usize) -> u8,
     /// `pipe_context.delete_vertex_elements_state`.
     delete_vertex_elements_state: extern "C" fn(usize, usize, usize) -> u8,
+    /// `pipe_context.set_blend_color`.
+    set_blend_color: extern "C" fn(usize, usize, FlatBlendColor) -> u8,
+    /// `pipe_context.set_stencil_ref`.
+    set_stencil_ref: extern "C" fn(usize, usize, FlatStencilRef) -> u8,
+    /// `pipe_context.set_clip_state`.
+    set_clip_state: extern "C" fn(usize, usize, FlatClipState) -> u8,
+    /// `pipe_context.set_polygon_stipple`.
+    set_polygon_stipple: extern "C" fn(usize, usize, FlatPolyStipple) -> u8,
+    /// `pipe_context.set_scissor_states`.
+    set_scissor_states: extern "C" fn(usize, usize, u32, ScissorList) -> u8,
+    /// `pipe_context.set_viewport_states`.
+    set_viewport_states: extern "C" fn(usize, usize, u32, ViewportList) -> u8,
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -131,6 +165,12 @@ impl<G: Servable> Served<G> {
             create_vertex_elements_state: create_vertex_elements_state::<G>,
             bind_vertex_elements_state: bind_vertex_elements_state::<G>,
             delete_vertex_elements_state: delete_vertex_elements_state::<G>,
+            set_blend_color: set_blend_color::<G>,
+            set_stencil_ref: set_stencil_ref::<G>,
+            set_clip_state: set_clip_state::<G>,
+            set_polygon_stipple: set_polygon_stipple::<G>,
+            set_scissor_states: set_scissor_states::<G>,
+            set_viewport_states: set_viewport_states::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
@@ -338,6 +378,68 @@ extern "C" fn delete_vertex_elements_state<G: Servable>(screen: usize, context: 
     let Some(context) = served.contexts.get(context) else { return 0 };
     let Some(object) = served.vertex_elements.take(state) else { return 0 };
     context.delete_vertex_elements_state(object);
+    1
+}
+
+/// Mesa's `pipe_context.set_blend_color`, from its trampoline in serve.c.
+extern "C" fn set_blend_color<G: Servable>(screen: usize, context: usize, state: FlatBlendColor) -> u8 {
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+    let Some(context) = served.contexts.get(context) else { return 0 };
+    let held = Held::<G>::new();
+    let Some(owned) = state.owned(&held) else { return 0 };
+    context.set_blend_color(&owned);
+    1
+}
+
+/// Mesa's `pipe_context.set_stencil_ref`, from its trampoline in serve.c.
+extern "C" fn set_stencil_ref<G: Servable>(screen: usize, context: usize, state: FlatStencilRef) -> u8 {
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+    let Some(context) = served.contexts.get(context) else { return 0 };
+    let held = Held::<G>::new();
+    let Some(owned) = state.owned(&held) else { return 0 };
+    context.set_stencil_ref(owned);
+    1
+}
+
+/// Mesa's `pipe_context.set_clip_state`, from its trampoline in serve.c.
+extern "C" fn set_clip_state<G: Servable>(screen: usize, context: usize, state: FlatClipState) -> u8 {
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+    let Some(context) = served.contexts.get(context) else { return 0 };
+    let held = Held::<G>::new();
+    let Some(owned) = state.owned(&held) else { return 0 };
+    context.set_clip_state(&owned);
+    1
+}
+
+/// Mesa's `pipe_context.set_polygon_stipple`, from its trampoline in serve.c.
+extern "C" fn set_polygon_stipple<G: Servable>(screen: usize, context: usize, state: FlatPolyStipple) -> u8 {
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+    let Some(context) = served.contexts.get(context) else { return 0 };
+    let held = Held::<G>::new();
+    let Some(owned) = state.owned(&held) else { return 0 };
+    context.set_polygon_stipple(&owned);
+    1
+}
+
+/// Mesa's `pipe_context.set_scissor_states`, from its trampoline in serve.c.
+extern "C" fn set_scissor_states<G: Servable>(screen: usize, context: usize, start_slot: u32, list: ScissorList) -> u8 {
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+    let Some(context) = served.contexts.get(context) else { return 0 };
+    let held = Held::<G>::new();
+    let Some(elements) = list.elements.get(..usize::try_from(list.count).unwrap_or(usize::MAX)) else { return 0 };
+    let Some(owned) = elements.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else { return 0 };
+    context.set_scissor_states(start_slot, &owned);
+    1
+}
+
+/// Mesa's `pipe_context.set_viewport_states`, from its trampoline in serve.c.
+extern "C" fn set_viewport_states<G: Servable>(screen: usize, context: usize, start_slot: u32, list: ViewportList) -> u8 {
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+    let Some(context) = served.contexts.get(context) else { return 0 };
+    let held = Held::<G>::new();
+    let Some(elements) = list.elements.get(..usize::try_from(list.count).unwrap_or(usize::MAX)) else { return 0 };
+    let Some(owned) = elements.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else { return 0 };
+    context.set_viewport_states(start_slot, &owned);
     1
 }
 

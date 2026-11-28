@@ -499,6 +499,13 @@ const FILLED_STATES: &[(&str, &str, &str, usize, &str)] = &[
     ("filled_sampler_first", "sampler", "pipe_sampler_state", 1, "create_sampler_state arg1"),
     ("filled_sampler_second", "sampler", "pipe_sampler_state", 1, "create_sampler_state arg1"),
     ("filled_vertex_elements", "elements", "pipe_vertex_element", 2, "create_vertex_elements_state arg2"),
+    ("filled_blend_color", "color", "pipe_blend_color", 1, "set_blend_color arg1"),
+    ("filled_stencil_ref", "stencil", "pipe_stencil_ref", 1, "set_stencil_ref ref_"),
+    ("filled_clip_state", "clip", "pipe_clip_state", 1, "set_clip_state arg1"),
+    ("filled_poly_stipple", "stipple", "pipe_poly_stipple", 1, "set_polygon_stipple arg1"),
+    // (caller.c sets the scissors from slot 5 and the viewports from slot 6, each first slot a value of its own.)
+    ("filled_scissors", "scissors", "pipe_scissor_state", 2, "set_scissor_states start_slot 5 arg3"),
+    ("filled_viewports", "viewports", "pipe_viewport_state", 2, "set_viewport_states start_slot 6 arg3"),
 ];
 
 /// The hostile caller's filling functions (caller.c) and the calls the implementation must receive for them
