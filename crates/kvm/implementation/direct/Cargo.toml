@@ -15,6 +15,10 @@ path = "implementation.rs"
 name = "conformance"
 path = "conformance_run.rs"
 
+[[test]]
+name = "kept_mapped"
+path = "kept_mapped.rs"
+
 [dependencies]
 wcontainers-kvm = { path = "../.." }
 wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }

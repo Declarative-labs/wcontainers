@@ -1896,52 +1896,160 @@ fn each_load_and_store_has_the_cases_the_manual_leaves_open() {
     let cases = [
         // A store of more than one byte with no alignment check may cross a page and fault part way.
         (I::StrbImmediateUnsignedOffset32, based),
-        (I::StrhImmediateUnsignedOffset32, load_store::OpenCases { across_fault: true, ..based }),
-        (I::StpSignedOffset32, load_store::OpenCases { across_fault: true, ..based }),
+        (
+            I::StrhImmediateUnsignedOffset32,
+            load_store::OpenCases {
+                across_fault: true,
+                ..based
+            },
+        ),
+        (
+            I::StpSignedOffset32,
+            load_store::OpenCases {
+                across_fault: true,
+                ..based
+            },
+        ),
         (I::StrSimdFpImmediateUnsignedOffset8, based),
-        (I::StrSimdFpImmediateUnsignedOffset128, load_store::OpenCases { across_fault: true, ..based }),
+        (
+            I::StrSimdFpImmediateUnsignedOffset128,
+            load_store::OpenCases {
+                across_fault: true,
+                ..based
+            },
+        ),
         // An ordered access lies inside 16 aligned bytes, so it never crosses a page, but one of more than a byte may be
         // misaligned.
-        (I::Stlr32, load_store::OpenCases { misaligned_ordered_or_atomic: true, ..based }),
+        (
+            I::Stlr32,
+            load_store::OpenCases {
+                misaligned_ordered_or_atomic: true,
+                ..based
+            },
+        ),
         (I::LdrImmediateUnsignedOffset64, based),
         (I::LdrLiteral64, CLOSED),
         (I::PrfmImmediateUnsignedOffset64, CLOSED),
         // A load or store with writeback whose register may be the base.
-        (I::LdrImmediatePreIndex64, load_store::OpenCases { load_into_base: true, ..based }),
+        (
+            I::LdrImmediatePreIndex64,
+            load_store::OpenCases {
+                load_into_base: true,
+                ..based
+            },
+        ),
         (I::LdrSimdFpImmediatePreIndex64, based),
         (
             I::LdpPostIndex64,
-            load_store::OpenCases { load_into_base: true, load_pair_into_one_register: true, ..based },
+            load_store::OpenCases {
+                load_into_base: true,
+                load_pair_into_one_register: true,
+                ..based
+            },
         ),
-        (I::LdpSignedOffset64, load_store::OpenCases { load_pair_into_one_register: true, ..based }),
+        (
+            I::LdpSignedOffset64,
+            load_store::OpenCases {
+                load_pair_into_one_register: true,
+                ..based
+            },
+        ),
         (
             I::StrImmediatePreIndex64,
-            load_store::OpenCases { across_fault: true, store_of_base: true, ..based },
+            load_store::OpenCases {
+                across_fault: true,
+                store_of_base: true,
+                ..based
+            },
         ),
-        (I::StrSimdFpImmediatePreIndex64, load_store::OpenCases { across_fault: true, ..based }),
+        (
+            I::StrSimdFpImmediatePreIndex64,
+            load_store::OpenCases {
+                across_fault: true,
+                ..based
+            },
+        ),
         // An exclusive access of 2 to 8 bytes may be misaligned; a byte never is, and a pair of doublewords fills its
         // 16 bytes.
-        (I::Stxr32, load_store::OpenCases { misaligned_exclusive: true, ..exclusive_store }),
+        (
+            I::Stxr32,
+            load_store::OpenCases {
+                misaligned_exclusive: true,
+                ..exclusive_store
+            },
+        ),
         (I::Stxrb, exclusive_store),
         (I::Stxp64, exclusive_store),
-        (I::Stxp32, load_store::OpenCases { misaligned_exclusive: true, ..exclusive_store }),
-        (I::Ldxr64, load_store::OpenCases { misaligned_exclusive: true, ..based }),
+        (
+            I::Stxp32,
+            load_store::OpenCases {
+                misaligned_exclusive: true,
+                ..exclusive_store
+            },
+        ),
+        (
+            I::Ldxr64,
+            load_store::OpenCases {
+                misaligned_exclusive: true,
+                ..based
+            },
+        ),
         (I::Ldxrb, based),
-        (I::Ldxrh, load_store::OpenCases { misaligned_exclusive: true, ..based }),
-        (I::Ldxp64, load_store::OpenCases { load_pair_into_one_register: true, ..based }),
+        (
+            I::Ldxrh,
+            load_store::OpenCases {
+                misaligned_exclusive: true,
+                ..based
+            },
+        ),
+        (
+            I::Ldxp64,
+            load_store::OpenCases {
+                load_pair_into_one_register: true,
+                ..based
+            },
+        ),
         (
             I::Ldxp32,
-            load_store::OpenCases { load_pair_into_one_register: true, misaligned_exclusive: true, ..based },
+            load_store::OpenCases {
+                load_pair_into_one_register: true,
+                misaligned_exclusive: true,
+                ..based
+            },
         ),
         // An ordered or atomic access of 2 to 8 bytes may be misaligned; a compare and swap pair of doublewords fills
         // its 16 bytes.
         (I::Casp64, based),
-        (I::Casp32, load_store::OpenCases { misaligned_ordered_or_atomic: true, ..based }),
+        (
+            I::Casp32,
+            load_store::OpenCases {
+                misaligned_ordered_or_atomic: true,
+                ..based
+            },
+        ),
         (I::Ldarb, based),
-        (I::Ldarh, load_store::OpenCases { misaligned_ordered_or_atomic: true, ..based }),
-        (I::Ldar64, load_store::OpenCases { misaligned_ordered_or_atomic: true, ..based }),
+        (
+            I::Ldarh,
+            load_store::OpenCases {
+                misaligned_ordered_or_atomic: true,
+                ..based
+            },
+        ),
+        (
+            I::Ldar64,
+            load_store::OpenCases {
+                misaligned_ordered_or_atomic: true,
+                ..based
+            },
+        ),
         (I::Ldaddb, based),
-        (I::Swp64, load_store::OpenCases { misaligned_ordered_or_atomic: true, ..based }),
+        (
+            I::Swp64,
+            load_store::OpenCases {
+                misaligned_ordered_or_atomic: true,
+                ..based
+            },
+        ),
     ];
     for (instruction, open) in cases {
         let modeled = LoadStoreInstruction::new(instruction).expect("a modeled load or store");
@@ -1967,10 +2075,16 @@ fn only_hints_and_rprfm_run_as_nop_on_a_chip_without_their_feature() {
     use Instruction as I;
     // BTI, PACIASP, CHKFEAT and NOP are in the hint space; RPRFM is a PRFM of an operation PRFM leaves unallocated.
     for instruction in [I::Bti, I::Paciasp, I::Chkfeat, I::Nop, I::Rprfm] {
-        assert!(instruction.is_executed_as_hint_without_feature(), "{instruction:?}");
+        assert!(
+            instruction.is_executed_as_hint_without_feature(),
+            "{instruction:?}"
+        );
     }
     for instruction in [I::Ldaddb, I::Casp64, I::Adr64, I::MrsCtrEl0] {
-        assert!(!instruction.is_executed_as_hint_without_feature(), "{instruction:?}");
+        assert!(
+            !instruction.is_executed_as_hint_without_feature(),
+            "{instruction:?}"
+        );
     }
 }
 
@@ -1979,9 +2093,23 @@ fn only_retaa_retab_and_xpaclri_read_x30_without_naming_it() {
     use Instruction as I;
     // RETAA and RETAB return to X30 and XPACLRI strips it; RET names its register, and BR, BLR and XPACI theirs.
     for instruction in [I::Retaa, I::Retab, I::Xpaclri] {
-        assert!(pointer_authentication::reads_link_register(instruction), "{instruction:?}");
+        assert!(
+            pointer_authentication::reads_link_register(instruction),
+            "{instruction:?}"
+        );
     }
-    for instruction in [I::Ret, I::Br, I::Blr, I::Braa, I::Xpaci, I::Paciasp, I::Adr64] {
-        assert!(!pointer_authentication::reads_link_register(instruction), "{instruction:?}");
+    for instruction in [
+        I::Ret,
+        I::Br,
+        I::Blr,
+        I::Braa,
+        I::Xpaci,
+        I::Paciasp,
+        I::Adr64,
+    ] {
+        assert!(
+            !pointer_authentication::reads_link_register(instruction),
+            "{instruction:?}"
+        );
     }
 }
