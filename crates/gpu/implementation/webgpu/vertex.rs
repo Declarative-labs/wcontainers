@@ -15,7 +15,13 @@ use crate::{BufferObj, GROUP, Stream, WebGpu, convert, with_group};
 use wcontainers_gpu::error::GpuError;
 
 /// Makes the shadow elements: each operation reads one attribute of a source element and writes
-/// it, widened where its format is lacking, at its place in the shadow element.
+/// it, widened where its format is lacking, at its place in the shadow element. `Bytes` copies an
+/// attribute as it is, the last word padded with zeros (only formats of 1 and 2 bytes have a part
+/// word, and they have no other); `ThreeBytes` and `ThreeHalves` add the fourth component's one;
+/// `Uint10_10_10_2` makes four 16-bit values; the rest are 11, 11 and 10-bit floats made 16-bit
+/// floats exactly (the program's `half`, of an unsigned float of `m` mantissa bits over a 5-bit
+/// exponent), and one.
+/// Invocations past the last element repeat it, writing what it writes.
 const CONVERT_WGSL: &str = r#"
 struct P {
     src_offset: u32, src_stride: u32, dst_stride: u32, count: u32,
@@ -34,46 +40,37 @@ fn word(a: u32) -> u32 {
     return byte(a) | (byte(a + 1u) << 8u) | (byte(a + 2u) << 16u) | (byte(a + 3u) << 24u);
 }
 
-/// An unsigned float of `m` mantissa bits over a 5-bit exponent as a 16-bit float, exactly.
 fn half(v: u32, m: u32) -> u32 {
-    return (((v >> m) & 0x1fu) << 10u) | ((v & ((1u << m) - 1u)) << (10u - m));
+    return (extractBits(v, m, 5u) << 10u) | (extractBits(v, 0u, m) << (10u - m));
 }
 
 @compute @workgroup_size(GROUP)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-    let e = id.x + id.y * p.row;
-    if e >= p.count {
-        return;
-    }
+    let e = min(id.x + id.y * p.row, p.count - 1u);
     let s = p.src_offset + e * p.src_stride;
     let d = e * p.dst_stride / 4u;
-    for (var i = 0u; i < p.ops; i++) {
+    for (var i = 0u; i != p.ops; i++) {
         let o = p.op[i];
         let a = s + o.x;
         let w = d + o.y / 4u;
         if o.z == Bytes {
-            // Bytes as they are, the last word padded with zeros.
             for (var k = 0u; k < o.w; k += 4u) {
                 var v = 0u;
-                for (var j = 0u; j < min(4u, o.w - k); j++) {
+                for (var j = 0u; j < min(4u, o.w); j++) {
                     v |= byte(a + k + j) << (j * 8u);
                 }
                 dst[w + k / 4u] = v;
             }
         } else if o.z == ThreeBytes {
-            // Three bytes and the fourth component's one.
             dst[w] = byte(a) | (byte(a + 1u) << 8u) | (byte(a + 2u) << 16u) | (o.w << 24u);
         } else if o.z == ThreeHalves {
-            // Three 16-bit values and the fourth component's one.
             dst[w] = word(a);
             dst[w + 1u] = byte(a + 4u) | (byte(a + 5u) << 8u) | (o.w << 16u);
         } else if o.z == Uint10_10_10_2 {
-            // 10, 10, 10 and 2 unsigned bits as four 16-bit values.
             let v = word(a);
             dst[w] = (v & 0x3ffu) | (((v >> 10u) & 0x3ffu) << 16u);
             dst[w + 1u] = ((v >> 20u) & 0x3ffu) | ((v >> 30u) << 16u);
         } else {
-            // 11, 11 and 10-bit floats as 16-bit floats, and one.
             let v = word(a);
             dst[w] = half(v, 6u) | (half(v >> 11u, 6u) << 16u);
             dst[w + 1u] = half(v >> 22u, 5u) | (0x3c00u << 16u);

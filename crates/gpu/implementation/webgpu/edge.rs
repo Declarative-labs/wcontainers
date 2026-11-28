@@ -8,6 +8,7 @@ use wcontainers_gpu::{Gpu, STORAGE_WORD};
 use crate::{GROUP, Stream, WebGpu, with_group};
 
 /// Copies bytes of `src` over bytes of `dst` in the words it touches, keeping the rest of each word.
+/// Invocations past the last word repeat it, writing what it writes.
 const EDGE_WGSL: &str = r#"
 struct P { src_byte: u32, dst_byte: u32, size: u32, first_word: u32, words: u32, p0: u32, p1: u32, p2: u32 }
 @group(0) @binding(0) var<storage, read_write> dst: array<u32>;
@@ -20,10 +21,7 @@ fn src_byte(a: u32) -> u32 {
 
 @compute @workgroup_size(GROUP)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-    if id.x >= p.words {
-        return;
-    }
-    let w = p.first_word + id.x;
+    let w = p.first_word + min(id.x, p.words - 1u);
     var v = dst[w];
     for (var j = 0u; j < 4u; j++) {
         let a = w * 4u + j;

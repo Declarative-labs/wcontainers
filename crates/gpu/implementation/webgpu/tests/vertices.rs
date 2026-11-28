@@ -56,3 +56,13 @@ fn bgra_vertices_read_as_they_mean() {
         vertices::bgra_vertices(&mut device(), seed, n).unwrap()
     );
 }
+
+/// A stream converted by two rows of workgroups reads right at its last elements.
+#[test]
+fn a_stream_past_one_row_of_workgroups_is_converted_to_its_end() {
+    let seed = env("WEBGPU_SEED", 188);
+    println!(
+        "{}",
+        vertices::a_stream_past_one_row_of_workgroups(&mut device(), seed).unwrap()
+    );
+}
