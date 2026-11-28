@@ -554,7 +554,8 @@ pub fn the_tlb_hook_translates_addresses<U: Unicorn<Seen>>() {
 }
 
 /// A system instruction hook sees each MRS with the register it writes and the system register it reads, and the MRS
-/// it asks to skip leaves its register as it was while the other reads the system register.
+/// it asks to skip leaves its register as it was while the other reads the system register; on a host other than
+/// aarch64 the hook is refused.
 pub fn a_system_instruction_hook_sees_each_read_and_may_skip_it<U: Unicorn<Seen>>() {
     let memory = new_memory::<U>(1);
     write_code::<U>(
@@ -564,18 +565,21 @@ pub fn a_system_instruction_hook_sees_each_read_and_may_skip_it<U: Unicorn<Seen>
     let mut engine = engine::<U>();
     map_code(&mut engine, &memory);
     stop_at_exceptions(&mut engine);
-    engine
-        .add_insn_sys_hook_arm64(
-            Arm64Insn::UC_ARM64_INS_MRS,
-            1,
-            0,
-            |seen: &mut Seen, _: &mut Requests, register, system| {
-                let encoding = [system.op0, system.op1, system.crn, system.crm, system.op2];
-                seen.system.push((register, encoding));
-                register == RegisterARM64::X1
-            },
-        )
-        .expect("the system instruction hook");
+    let added = engine.add_insn_sys_hook_arm64(
+        Arm64Insn::UC_ARM64_INS_MRS,
+        1,
+        0,
+        |seen: &mut Seen, _: &mut Requests, register, system| {
+            let encoding = [system.op0, system.op1, system.crn, system.crm, system.op2];
+            seen.system.push((register, encoding));
+            register == RegisterARM64::X1
+        },
+    );
+    if !cfg!(target_arch = "aarch64") {
+        assert_eq!(added.err(), Some(uc_error::ARCH));
+        return;
+    }
+    added.expect("the system instruction hook");
     set(&mut engine, RegisterARM64::TPIDR_EL0, WORD);
     engine
         .emu_start(CODE, u64::MAX, NO_TIMEOUT, NO_LIMIT)
@@ -650,18 +654,22 @@ pub fn a_hook_saves_the_state_it_found_and_flushes_the_tlb<U: Unicorn<Seen>>() {
             })
         })
         .expect("the TLB hook");
-    engine
-        .add_insn_sys_hook_arm64(
-            Arm64Insn::UC_ARM64_INS_MRS,
-            1,
-            0,
-            |_: &mut Seen, requests: &mut Requests, _, _| {
-                requests.save_context = true;
-                requests.flush_tlb = true;
-                false
-            },
-        )
-        .expect("the system instruction hook");
+    let added = engine.add_insn_sys_hook_arm64(
+        Arm64Insn::UC_ARM64_INS_MRS,
+        1,
+        0,
+        |_: &mut Seen, requests: &mut Requests, _, _| {
+            requests.save_context = true;
+            requests.flush_tlb = true;
+            false
+        },
+    );
+    // The hook that asks is a system instruction hook, which only an aarch64 host runs.
+    if !cfg!(target_arch = "aarch64") {
+        assert_eq!(added.err(), Some(uc_error::ARCH));
+        return;
+    }
+    added.expect("the system instruction hook");
     stop_at_exceptions(&mut engine);
     set(&mut engine, RegisterARM64::X0, DATA);
     set(&mut engine, RegisterARM64::TPIDR_EL0, WORD);

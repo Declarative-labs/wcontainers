@@ -307,6 +307,12 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
     where
         Hook: FnMut(&mut Data, &mut Requests, RegisterARM64, &RegisterARM64CP) -> bool + 'static,
     {
+        // unicorn-engine 2.1.5 gives the hook's answer back as a `bool` where unicorn reads a `uint32_t`
+        // (`uc_cb_insn_sys_t`, include/unicorn/arm64.h:373), whose upper bits only an aarch64 host clears: on x86-64 an
+        // answer of false skipped the instruction (MEASURED).
+        if !cfg!(target_arch = "aarch64") {
+            return Err(uc_error::ARCH);
+        }
         let saved = Rc::clone(&self.hook_context);
         self.engine.add_insn_sys_hook_arm64(
             insn_type,

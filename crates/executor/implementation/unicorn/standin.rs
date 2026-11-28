@@ -1205,13 +1205,9 @@ impl Cpu for StandIn {
         })
     }
 
-    fn code_changed(&mut self, memory: MemoryId, address: u64, length: u64, _starts: &[u64]) {
-        self.with_machine(move |machine| {
-            machine
-                .memory_mut(memory)
-                .forget_code(address..address.saturating_add(length));
-        });
-    }
+    /// Nothing to do: the stand-in drops a stale translation itself, at our side's writes and at the guest's stores
+    /// (memory.rs's rule).
+    fn code_changed(&mut self, _memory: MemoryId, _address: u64, _length: u64, _starts: &[u64]) {}
 
     fn shared_new(&mut self, length: u64) -> Result<SharedId, CpuError> {
         self.with_machine(move |machine| machine.shared_new(length))
@@ -1648,6 +1644,238 @@ mod tests {
             u16::from_le_bytes(bytes)
         };
         assert_eq!((read(data), read(data + 32)), (GIVEN, LOADED));
+    }
+
+    /// Zeroing through the CPU interface zeroes exactly the addresses, and a length that runs past the last address is
+    /// refused.
+    #[test]
+    fn zeroing_through_the_cpu_zeroes_only_its_addresses() {
+        let mut stand_in = StandIn::with_space(SPACE_32_BIT);
+        let memory = stand_in.memory_new().expect("a memory");
+        stand_in
+            .write(memory, PAGE_SIZE, &[1, 2, 3])
+            .expect("bytes written");
+        stand_in
+            .zero(memory, PAGE_SIZE + 1, 1)
+            .expect("a byte zeroed");
+        let mut read = [u8::MAX; 3];
+        stand_in
+            .read(memory, PAGE_SIZE, &mut read)
+            .expect("bytes read");
+        assert_eq!(read, [1, 0, 3]);
+        assert_eq!(
+            stand_in.zero(memory, PAGE_SIZE, u64::MAX),
+            Err(CpuError::BadAddress)
+        );
+    }
+
+    /// Memories are told apart by their handles, a dropped one is gone, and a thread is made only on a memory that
+    /// exists and keeps the registers it is given until it is dropped.
+    #[test]
+    fn memories_and_threads_live_by_their_handles() {
+        use wcontainers_abi::{MemoryId, RegisterBlock};
+        let mut stand_in = StandIn::with_space(SPACE_32_BIT);
+        let first = stand_in.memory_new().expect("a memory");
+        let second = stand_in.memory_new().expect("a memory");
+        stand_in
+            .write(first, PAGE_SIZE, &[1])
+            .expect("a byte written");
+        stand_in
+            .write(second, PAGE_SIZE, &[2])
+            .expect("a byte written");
+        let mut read = [0];
+        stand_in
+            .read(first, PAGE_SIZE, &mut read)
+            .expect("a byte read");
+        assert_eq!(read, [1]);
+        assert_eq!(
+            stand_in.thread_new(MemoryId(u32::MAX)),
+            Err(CpuError::BadAddress)
+        );
+        let thread = stand_in.thread_new(first).expect("a thread");
+        let mut given = RegisterBlock::ZERO;
+        given.x[3] = 0x1234;
+        given.pc = PAGE_SIZE;
+        stand_in.set_registers(thread, &given);
+        let mut held = RegisterBlock::ZERO;
+        stand_in.registers(thread, &mut held);
+        assert_eq!(held, given);
+        let gone = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut stand_in = StandIn::with_space(SPACE_32_BIT);
+            let memory = stand_in.memory_new().expect("a memory");
+            let thread = stand_in.thread_new(memory).expect("a thread");
+            stand_in.thread_drop(thread);
+            let mut held = RegisterBlock::ZERO;
+            stand_in.registers(thread, &mut held);
+        }));
+        assert!(gone.is_err(), "a dropped thread has no registers");
+        let gone = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut stand_in = StandIn::with_space(SPACE_32_BIT);
+            let memory = stand_in.memory_new().expect("a memory");
+            stand_in.memory_drop(memory);
+            let _ = stand_in.write(memory, PAGE_SIZE, &[1]);
+        }));
+        assert!(gone.is_err(), "a dropped memory takes no writes");
+    }
+
+    /// A block is shown only within its length, over exactly the addresses given, and reads and writes reach it up to its
+    /// last byte and no further; ending the sharing keeps its bytes in the memory.
+    #[test]
+    fn a_block_is_shown_and_reached_within_its_length() {
+        let mut stand_in = StandIn::with_space(SPACE_32_BIT);
+        let memory = stand_in.memory_new().expect("a memory");
+        let block = stand_in.shared_new(2 * PAGE_SIZE).expect("a block");
+        assert_eq!(
+            stand_in.shared_map(block, PAGE_SIZE, memory, PAGE_SIZE, 2 * PAGE_SIZE),
+            Err(CpuError::BadAddress)
+        );
+        stand_in
+            .shared_map(block, 0, memory, PAGE_SIZE, 2 * PAGE_SIZE)
+            .expect("the block shown");
+        stand_in
+            .shared_write(block, 2 * PAGE_SIZE - 1, &[7])
+            .expect("the block's last byte written");
+        assert_eq!(
+            stand_in.shared_write(block, 2 * PAGE_SIZE, &[7]),
+            Err(CpuError::BadAddress)
+        );
+        stand_in
+            .shared_write(block, PAGE_SIZE, &[5])
+            .expect("a byte of the block's second page");
+        let mut read = [0];
+        stand_in
+            .shared_read(block, 2 * PAGE_SIZE - 1, &mut read)
+            .expect("the block's last byte read");
+        assert_eq!(read, [7]);
+        assert_eq!(
+            stand_in.shared_read(block, 2 * PAGE_SIZE, &mut read),
+            Err(CpuError::BadAddress)
+        );
+        stand_in
+            .read(memory, 3 * PAGE_SIZE - 1, &mut read)
+            .expect("the shown last byte read");
+        assert_eq!(read, [7]);
+        stand_in
+            .read(memory, 3 * PAGE_SIZE, &mut read)
+            .expect("the page after the block read");
+        assert_eq!(read, [0]);
+        stand_in
+            .shared_unmap(memory, PAGE_SIZE, 2 * PAGE_SIZE)
+            .expect("the sharing ended");
+        stand_in
+            .shared_write(block, PAGE_SIZE, &[6])
+            .expect("the block written after");
+        stand_in
+            .read(memory, 2 * PAGE_SIZE, &mut read)
+            .expect("the kept byte read");
+        assert_eq!(read, [5], "the memory keeps what the block held");
+        stand_in.shared_drop(block);
+    }
+
+    /// The executor interface's watch of one thread is not the stand-in's: the kernel watches its threads itself.
+    #[test]
+    fn the_stand_in_has_no_watch_of_its_own() {
+        use wcontainers_executor::PerThreadWatch;
+        let mut stand_in = StandIn::with_space(SPACE_32_BIT);
+        assert_eq!(
+            stand_in.set_thread_permissions(
+                wcontainers_abi::ThreadId(1),
+                0..PAGE_SIZE,
+                Permissions::READ
+            ),
+            Err(CpuError::NotSupported)
+        );
+    }
+
+    /// On the machine's clock a turn of a slice ends once that many nanoseconds passed, long before the guest ran that
+    /// many instructions, which ends a turn otherwise.
+    #[test]
+    fn a_turn_on_the_machine_clock_ends_with_its_time() {
+        use wcontainers_abi::{RegisterBlock, Resume};
+        /// B . (a branch to itself).
+        const BRANCH_TO_SELF: u32 = 0x1400_0000;
+        /// The slice, 10 ms.
+        const SLICE: u64 = 10_000_000;
+        let turn = |wall_clock: bool| {
+            let mut stand_in = StandIn::with_space(SPACE_32_BIT);
+            if wall_clock {
+                stand_in = stand_in.on_wall_clock();
+            }
+            let memory = stand_in.memory_new().expect("a memory");
+            stand_in
+                .write(memory, PAGE_SIZE, &BRANCH_TO_SELF.to_le_bytes())
+                .expect("the code written");
+            stand_in
+                .set_permissions(
+                    memory,
+                    PAGE_SIZE,
+                    PAGE_SIZE,
+                    Permissions::READ | Permissions::EXECUTE,
+                )
+                .expect("the code allowed");
+            let thread = stand_in.thread_new(memory).expect("a thread");
+            let mut start = RegisterBlock::ZERO;
+            start.pc = PAGE_SIZE;
+            stand_in.set_registers(thread, &start);
+            stand_in
+                .run(thread, Resume::FromRegisters, Some(SLICE))
+                .expect("a turn the stand-in supports");
+            stand_in.last_instructions
+        };
+        assert!(turn(true) < SLICE / 2);
+        assert!(turn(false) >= SLICE);
+    }
+
+    /// A supervisor call the handler ends stops the execution with the call's own immediate.
+    #[test]
+    fn an_ended_supervisor_call_carries_its_immediate() {
+        use wcontainers_abi::{Access, SystemCallRequest};
+        use wcontainers_executor::memory_space::{MemorySpace, PageTable};
+        use wcontainers_executor::{
+            Execution, ExecutionStop, Executor, InterruptResponse, MemoryFaultResponse,
+            SystemCallResponse, TrapHandler,
+        };
+        use wcontainers_processor_architecture_arm64::{Exception, ZERO_PROCESSOR};
+        use wcontainers_volatile_bytes::VolatileBytes;
+
+        /// Ends the execution at any trap a handler is given.
+        struct Ending;
+        impl TrapHandler for Ending {
+            fn handle_system_call(&mut self, _: SystemCallRequest) -> SystemCallResponse {
+                SystemCallResponse::Terminate
+            }
+            fn handle_memory_fault(&mut self, _: u64, _: Access) -> MemoryFaultResponse {
+                MemoryFaultResponse::Terminate
+            }
+            fn handle_interrupt(&mut self) -> InterruptResponse {
+                InterruptResponse::Terminate
+            }
+        }
+
+        /// [SVC](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SVC--Supervisor-call-) #0x1234.
+        const SYSTEM_CALL_1234: u32 = 0xD400_0001 + (0x1234 << 5);
+        let mut stand_in = StandIn::with_space(SPACE_32_BIT);
+        let (memory, mut table) = stand_in.create_guest_memory().expect("a memory");
+        let code = PAGE_SIZE..PAGE_SIZE * 2;
+        table
+            .set_permissions(code.clone(), Permissions::READ | Permissions::EXECUTE)
+            .expect("the code's page allowed");
+        memory
+            .borrow(code.start..code.start + super::INSTRUCTION_SIZE)
+            .expect("the code's word")
+            .write(&SYSTEM_CALL_1234.to_le_bytes());
+        let start = Processor {
+            program_counter: code.start,
+            ..ZERO_PROCESSOR
+        };
+        let (execution, _interrupter) = stand_in.prepare_execution(start, &memory);
+        let ExecutionStop::Terminated(stopped) = execution.run(&mut Ending) else {
+            panic!("the stand-in never waits");
+        };
+        assert_eq!(
+            stopped.exception,
+            Some(Exception::SupervisorCall { immediate: 0x1234 })
+        );
     }
 
     /// Two memories that show one block see each other's writes, the guest's among them.
