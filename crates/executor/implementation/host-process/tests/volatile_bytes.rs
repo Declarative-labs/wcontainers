@@ -17,9 +17,9 @@ const PAGE: u64 = 0x10_0000;
 static HOST: OnceLock<Arc<HostProcessHost>> = OnceLock::new();
 
 wcontainers_volatile_bytes_conformance::tests!(
-    HostProcess::new(Arc::clone(
-        HOST.get_or_init(|| Arc::new(HostProcessHost::new().expect("the host is refused")))
-    ))
+    HostProcess::new(Arc::clone(HOST.get_or_init(|| Arc::new(
+        HostProcessHost::new().expect("the host is refused")
+    ))))
     .create_guest_memory()
     .expect("a memory")
     .0
