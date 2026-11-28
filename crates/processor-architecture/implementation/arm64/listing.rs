@@ -2,6 +2,10 @@
 
 use core::convert::Infallible;
 
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+use crate::encoding::fixed_bits;
 use crate::encoding::{Field, FixedBits};
 use crate::floating_point::Precision;
 use crate::operand::{
@@ -101,3 +105,25 @@ impl Instruction<Infallible> {
             })
     }
 }
+
+verus! {
+
+/// A property of every listed variant with its fixed bits, and of MRS of CTR_EL0 with its own, holds of every
+/// instruction every level has with its fixed bits.
+pub proof fn lemma_every_instruction(
+    property: spec_fn(Instruction<Infallible>, FixedBits) -> bool,
+    instruction: Instruction<Infallible>,
+)
+    requires
+        holds_of_every_listed(property),
+        property(Instruction::MrsCtrEl0, fixed_bits(Instruction::<Infallible>::MrsCtrEl0)),
+        !(instruction is LevelSpecific),
+    ensures
+        property(instruction, fixed_bits(instruction)),
+{
+    if !(instruction is MrsCtrEl0) {
+        lemma_every_listed(property, instruction);
+    }
+}
+
+} // verus!

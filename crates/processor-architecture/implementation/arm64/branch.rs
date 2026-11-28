@@ -8,9 +8,17 @@ use vstd::arithmetic::power2::pow2;
 use vstd::prelude::*;
 
 use crate::condition_flags::{CONDITIONS, Nzcv};
+#[cfg(verus_keep_ghost)]
+use crate::encoding::{CACHE_TYPE_READ, FixedBits, fixed_bits};
 use crate::integer::{MAXIMUM_SOURCES, low_ones, read_operands};
 #[cfg(verus_keep_ghost)]
 use crate::integer::{effect_applied, operands_read};
+#[cfg(verus_keep_ghost)]
+use crate::listing::{
+    holds_of_listed_part_0, holds_of_listed_part_1, holds_of_listed_part_2, holds_of_listed_part_3,
+    holds_of_listed_part_4, holds_of_listed_part_5, holds_of_listed_part_6, holds_of_listed_part_7,
+    lemma_every_instruction,
+};
 use crate::operand::{Operand, RegisterThirtyOne};
 #[cfg(verus_keep_ghost)]
 use crate::pseudocode::{condition_holds, ones, uint};
@@ -61,27 +69,198 @@ impl BranchOperation {
     }
 }
 
-/// The family of each branch and address form, none for every other instruction.
-pub const fn to_branch_operation(instruction: Instruction<Infallible>) -> Option<BranchOperation> {
-    use BranchOperation as O;
-    use Instruction as I;
-    Some(match instruction {
-        I::Adr64 => O::FormAddress,
-        I::Adrp => O::FormPageAddress,
-        I::B => O::Branch,
-        I::Bl => O::BranchWithLink,
-        I::BCond => O::BranchConditionally,
-        I::Cbz32 | I::Cbz64 => O::CompareAndBranch(BranchWhen::Zero),
-        I::Cbnz32 | I::Cbnz64 => O::CompareAndBranch(BranchWhen::NonZero),
-        I::Tbz => O::TestBitAndBranch(BranchWhen::Zero),
-        I::Tbnz => O::TestBitAndBranch(BranchWhen::NonZero),
-        // With the instruction keys off, AuthIA and AuthIB leave the target as it is, whatever the modifier.
-        I::Br | I::Braaz | I::Brabz | I::Braa | I::Brab => O::BranchToRegister,
-        I::Blr | I::Blraaz | I::Blrabz | I::Blraa | I::Blrab => O::BranchWithLinkToRegister,
-        I::Ret | I::Retaa | I::Retab => O::Return,
-        _ => return None,
-    })
+/// The family of each branch and address form, none for every other instruction: written once, for `branch_family` to
+/// state and `to_branch_operation` to run.
+macro_rules! branch_table {
+    ($instruction:expr) => {
+        match $instruction {
+            Instruction::Adr64 => Some(BranchOperation::FormAddress),
+            Instruction::Adrp => Some(BranchOperation::FormPageAddress),
+            Instruction::B => Some(BranchOperation::Branch),
+            Instruction::Bl => Some(BranchOperation::BranchWithLink),
+            Instruction::BCond => Some(BranchOperation::BranchConditionally),
+            Instruction::Cbz32 | Instruction::Cbz64 => {
+                Some(BranchOperation::CompareAndBranch(BranchWhen::Zero))
+            }
+            Instruction::Cbnz32 | Instruction::Cbnz64 => {
+                Some(BranchOperation::CompareAndBranch(BranchWhen::NonZero))
+            }
+            Instruction::Tbz => Some(BranchOperation::TestBitAndBranch(BranchWhen::Zero)),
+            Instruction::Tbnz => Some(BranchOperation::TestBitAndBranch(BranchWhen::NonZero)),
+            // With the instruction keys off, AuthIA and AuthIB leave the target as it is, whatever the modifier.
+            Instruction::Br
+            | Instruction::Braaz
+            | Instruction::Brabz
+            | Instruction::Braa
+            | Instruction::Brab => Some(BranchOperation::BranchToRegister),
+            Instruction::Blr
+            | Instruction::Blraaz
+            | Instruction::Blrabz
+            | Instruction::Blraa
+            | Instruction::Blrab => Some(BranchOperation::BranchWithLinkToRegister),
+            Instruction::Ret | Instruction::Retaa | Instruction::Retab => {
+                Some(BranchOperation::Return)
+            }
+            _ => None,
+        }
+    };
 }
+
+verus! {
+
+/// Unconditional branch (register): 1101011<31:25>, opc<24:21>, op2<20:16> = 11111, op3<15:10>, Rn<9:5>, op4<4:0>.
+pub open spec fn is_register_branch(fixed: FixedBits, opc: nat, op3: nat) -> bool {
+    fixed.holds(31, 25, 0b110_1011) && fixed.holds(24, 21, opc) && fixed.holds(20, 16, 0b1_1111) && fixed.holds(15, 10, op3)
+}
+
+/// The register branch of opc with no key: op3 000000, op4 00000.
+pub open spec fn is_unkeyed_register_branch(fixed: FixedBits, opc: nat) -> bool {
+    is_register_branch(fixed, opc, 0) && fixed.holds(4, 0, 0)
+}
+
+/// The register branch of opc with the A key (op3 000010) or the B key (op3 000011).
+pub open spec fn is_keyed_register_branch(fixed: FixedBits, opc: nat) -> bool {
+    is_register_branch(fixed, opc, 0b00_0010) || is_register_branch(fixed, opc, 0b00_0011)
+}
+
+/// The register branch of opc with the A or B key and no modifier: op4 11111.
+pub open spec fn is_unmodified_register_branch(fixed: FixedBits, opc: nat) -> bool {
+    is_keyed_register_branch(fixed, opc) && fixed.holds(4, 0, 0b1_1111)
+}
+
+/// The family Arm's decode gives every encoding with these fixed bits, from the
+/// [A64 encoding index](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding)'s fields of Branches,
+/// Exception Generating and System instructions and of Data Processing -- Immediate; none for an encoding of no family
+/// this file models.
+// VERUS: opaque, so that a proof about the table never unfolds the decode of a symbolic instruction's bits; Verus's
+// interpreter evaluates it all the same.
+#[verifier::opaque]
+pub open spec fn decoded_branch(fixed: FixedBits) -> Option<BranchOperation> {
+    // The encoding index's op0<28:25>: 101x is Branches, Exception Generating and System; PC-rel. addressing is the 1000
+    // of Data Processing -- Immediate with op<28:24> = 10000. No other encoding is a branch or address form.
+    if !(fixed.holds(28, 26, 0b101) || fixed.holds(28, 24, 0b1_0000)) {
+        None
+    } else {
+        decoded_branch_or_address(fixed)
+    }
+}
+
+/// The family Arm's decode gives every encoding with these fixed bits whose op0<28:25> is 101x, or 1000 with
+/// op<28:24> = 10000.
+pub open spec fn decoded_branch_or_address(fixed: FixedBits) -> Option<BranchOperation> {
+    // PC-rel. addressing: op<31>, 10000<28:24>.
+    let address = fixed.holds(28, 24, 0b1_0000);
+    // Unconditional branch (immediate): op<31>, 00101<30:26>.
+    let immediate = fixed.holds(30, 26, 0b0_0101);
+    // Compare and branch (immediate): 011010<30:25>, op<24>; test and branch (immediate): 011011<30:25>, op<24>.
+    let compare = fixed.holds(30, 25, 0b01_1010);
+    let test = fixed.holds(30, 25, 0b01_1011);
+    if address && fixed.holds(31, 31, 0) {
+        Some(BranchOperation::FormAddress)
+    } else if address && fixed.holds(31, 31, 1) {
+        Some(BranchOperation::FormPageAddress)
+    } else if immediate && fixed.holds(31, 31, 0) {
+        Some(BranchOperation::Branch)
+    } else if immediate && fixed.holds(31, 31, 1) {
+        Some(BranchOperation::BranchWithLink)
+    // Conditional branch (immediate): 0101010<31:25>, o1<24> = 0, o0<4> = 0 (o0 = 1 is BC.cond).
+    } else if fixed.holds(31, 24, 0b0101_0100) && fixed.holds(4, 4, 0) {
+        Some(BranchOperation::BranchConditionally)
+    } else if compare && fixed.holds(24, 24, 0) {
+        Some(BranchOperation::CompareAndBranch(BranchWhen::Zero))
+    } else if compare && fixed.holds(24, 24, 1) {
+        Some(BranchOperation::CompareAndBranch(BranchWhen::NonZero))
+    } else if test && fixed.holds(24, 24, 0) {
+        Some(BranchOperation::TestBitAndBranch(BranchWhen::Zero))
+    } else if test && fixed.holds(24, 24, 1) {
+        Some(BranchOperation::TestBitAndBranch(BranchWhen::NonZero))
+    // BR (opc 0000), BRAAZ and BRABZ, and BRAA and BRAB (opc 1000, op4 the modifier register).
+    } else if is_unkeyed_register_branch(fixed, 0b0000) || is_unmodified_register_branch(fixed, 0b0000)
+        || is_keyed_register_branch(fixed, 0b1000) {
+        Some(BranchOperation::BranchToRegister)
+    // BLR (opc 0001), BLRAAZ and BLRABZ, and BLRAA and BLRAB (opc 1001).
+    } else if is_unkeyed_register_branch(fixed, 0b0001) || is_unmodified_register_branch(fixed, 0b0001)
+        || is_keyed_register_branch(fixed, 0b1001) {
+        Some(BranchOperation::BranchWithLinkToRegister)
+    // RET (opc 0010), and RETAA and RETAB, whose Rn is 11111.
+    } else if is_unkeyed_register_branch(fixed, 0b0010) || (is_unmodified_register_branch(fixed, 0b0010)
+        && fixed.holds(9, 5, 0b1_1111)) {
+        Some(BranchOperation::Return)
+    } else {
+        None
+    }
+}
+
+/// The family the branch table gives the instruction.
+spec fn branch_family(instruction: Instruction<Infallible>) -> Option<BranchOperation> {
+    branch_table!(instruction)
+}
+
+/// Whether the branch table gives the instruction the family Arm's decode gives its fixed bits.
+spec fn is_branch_decoded() -> spec_fn(Instruction<Infallible>, FixedBits) -> bool {
+    |instruction: Instruction<Infallible>, fixed: FixedBits| branch_family(instruction) == decoded_branch(fixed)
+}
+
+/// The branch table gives every instruction the family Arm's decode gives its fixed bits: Verus's interpreter evaluates
+/// both for every listed variant with its fixed bits.
+proof fn lemma_branch_table(instruction: Instruction<Infallible>)
+    ensures
+        branch_family(instruction) == decoded_branch(fixed_bits(instruction)),
+{
+    // VERUS: Verus's interpreter gives each evaluation the same time, too little for every listed variant at once, so
+    // each of the list's parts is evaluated alone, revealed only there.
+    assert(holds_of_listed_part_0(is_branch_decoded())) by {
+        reveal(holds_of_listed_part_0);
+        assert(holds_of_listed_part_0(is_branch_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_1(is_branch_decoded())) by {
+        reveal(holds_of_listed_part_1);
+        assert(holds_of_listed_part_1(is_branch_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_2(is_branch_decoded())) by {
+        reveal(holds_of_listed_part_2);
+        assert(holds_of_listed_part_2(is_branch_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_3(is_branch_decoded())) by {
+        reveal(holds_of_listed_part_3);
+        assert(holds_of_listed_part_3(is_branch_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_4(is_branch_decoded())) by {
+        reveal(holds_of_listed_part_4);
+        assert(holds_of_listed_part_4(is_branch_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_5(is_branch_decoded())) by {
+        reveal(holds_of_listed_part_5);
+        assert(holds_of_listed_part_5(is_branch_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_6(is_branch_decoded())) by {
+        reveal(holds_of_listed_part_6);
+        assert(holds_of_listed_part_6(is_branch_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_7(is_branch_decoded())) by {
+        reveal(holds_of_listed_part_7);
+        assert(holds_of_listed_part_7(is_branch_decoded())) by (compute_only);
+    }
+    assert(is_branch_decoded()(Instruction::MrsCtrEl0, CACHE_TYPE_READ)) by (compute_only);
+    if instruction is LevelSpecific {
+        assert(decoded_branch(FixedBits { mask: 0, value: 0 }) is None) by (compute_only);
+    } else {
+        lemma_every_instruction(is_branch_decoded(), instruction);
+    }
+}
+
+/// The family of each branch and address form, none for every other instruction.
+pub const fn to_branch_operation(instruction: Instruction<Infallible>) -> (operation: Option<BranchOperation>)
+    ensures
+        operation == decoded_branch(fixed_bits(instruction)),
+{
+    proof {
+        lemma_branch_table(instruction);
+    }
+    branch_table!(instruction)
+}
+
+} // verus!
 
 verus! {
 

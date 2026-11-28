@@ -27,12 +27,18 @@ use crate::behavior::{
 #[cfg(verus_keep_ghost)]
 use crate::branch::{branch_address, is_outside_lower};
 use crate::branch::{is_outside_lower_addresses, to_untagged_address};
-use crate::encoding::{Field, concatenate};
 #[cfg(verus_keep_ghost)]
-use crate::encoding::{concatenation, fields_width};
+use crate::encoding::{CACHE_TYPE_READ, FixedBits, concatenation, fields_width, fixed_bits};
+use crate::encoding::{Field, concatenate};
 #[cfg(verus_keep_ghost)]
 use crate::integer::source_value;
 use crate::integer::{low_ones, read_source};
+#[cfg(verus_keep_ghost)]
+use crate::listing::{
+    holds_of_listed_part_0, holds_of_listed_part_1, holds_of_listed_part_2, holds_of_listed_part_3,
+    holds_of_listed_part_4, holds_of_listed_part_5, holds_of_listed_part_6, holds_of_listed_part_7,
+    lemma_every_instruction,
+};
 use crate::memory::{read_byte_sequence, read_permission};
 use crate::operand::{Indexing, Operand, RegisterThirtyOne, RegisterWidth, Signedness};
 #[cfg(verus_keep_ghost)]
@@ -59,14 +65,14 @@ const SINGLE_COPY_ATOMIC_BYTES: u64 = 16;
 
 } // verus!
 
-/// The bytes of each access size.
-const BYTE: u32 = size_of::<u8>() as u32;
-const HALFWORD: u32 = size_of::<u16>() as u32;
-const WORD: u32 = size_of::<u32>() as u32;
-const DOUBLEWORD: u32 = size_of::<u64>() as u32;
-const QUADWORD: u32 = size_of::<u128>() as u32;
-
 verus! {
+
+/// The bytes of each access size: a byte is the unit, and each larger size holds the bits of its integer type.
+pub(crate) const BYTE: u32 = 1;
+pub(crate) const HALFWORD: u32 = u16::BITS / u8::BITS;
+pub(crate) const WORD: u32 = u32::BITS / u8::BITS;
+pub(crate) const DOUBLEWORD: u32 = u64::BITS / u8::BITS;
+pub(crate) const QUADWORD: u32 = u128::BITS / u8::BITS;
 
 /// What a load or store does with the bytes at its address.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -124,482 +130,613 @@ pub struct LoadStoreOperation {
 
 } // verus!
 
-/// The operation of each modeled load or store of general-purpose registers, none for every other instruction.
-pub const fn to_load_store_operation(
-    instruction: Instruction<Infallible>,
-) -> Option<LoadStoreOperation> {
-    use AtomicOperation::{
-        Add, Clear, CompareAndSwap, ExclusiveOr, Set, SignedMaximum, SignedMinimum, Swap,
-        UnsignedMaximum, UnsignedMinimum,
-    };
-    use Instruction as I;
-    use Signedness::{Signed, Unsigned};
-    let (transfer, bytes, alignment) = match instruction {
-        I::Casp32 | I::Caspa32 | I::Caspal32 | I::Caspl32 => (
-            Transfer::CompareAndSwapPair,
-            WORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Casp64 | I::Caspa64 | I::Caspal64 | I::Caspl64 => (
-            Transfer::CompareAndSwapPair,
-            DOUBLEWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Cas32 | I::Casa32 | I::Casal32 | I::Casl32 => (
-            Transfer::Atomic(CompareAndSwap),
-            WORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Cas64 | I::Casa64 | I::Casal64 | I::Casl64 => (
-            Transfer::Atomic(CompareAndSwap),
-            DOUBLEWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Casab | I::Casalb | I::Casb | I::Caslb => (
-            Transfer::Atomic(CompareAndSwap),
-            BYTE,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Casah | I::Casalh | I::Cash | I::Caslh => (
-            Transfer::Atomic(CompareAndSwap),
-            HALFWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldadd32 | I::Ldadda32 | I::Ldaddal32 | I::Ldaddl32 => {
-            (Transfer::Atomic(Add), WORD, Alignment::WithinSixteenBytes)
-        }
-        I::Ldadd64 | I::Ldadda64 | I::Ldaddal64 | I::Ldaddl64 => (
-            Transfer::Atomic(Add),
-            DOUBLEWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldaddab | I::Ldaddalb | I::Ldaddb | I::Ldaddlb => {
-            (Transfer::Atomic(Add), BYTE, Alignment::WithinSixteenBytes)
-        }
-        I::Ldaddah | I::Ldaddalh | I::Ldaddh | I::Ldaddlh => (
-            Transfer::Atomic(Add),
-            HALFWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldapr32 | I::Ldapur32 | I::Ldar32 | I::Ldlar32 => (
-            Transfer::Load(Unsigned),
-            WORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldapr64 | I::Ldapur64 | I::Ldar64 | I::Ldlar64 => (
-            Transfer::Load(Unsigned),
-            DOUBLEWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldaprb | I::Ldapurb | I::Ldarb | I::Ldlarb => (
-            Transfer::Load(Unsigned),
-            BYTE,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldaprh | I::Ldapurh | I::Ldarh | I::Ldlarh => (
-            Transfer::Load(Unsigned),
-            HALFWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldapursb64 | I::Ldapursb32 => {
-            (Transfer::Load(Signed), BYTE, Alignment::WithinSixteenBytes)
-        }
-        I::Ldapursh64 | I::Ldapursh32 => (
-            Transfer::Load(Signed),
-            HALFWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldapursw => (Transfer::Load(Signed), WORD, Alignment::WithinSixteenBytes),
-        I::Ldaxp32 | I::Ldaxr32 | I::Ldxp32 | I::Ldxr32 => {
-            (Transfer::Load(Unsigned), WORD, Alignment::Exclusive)
-        }
-        I::Ldaxp64 | I::Ldaxr64 | I::Ldxp64 | I::Ldxr64 => {
-            (Transfer::Load(Unsigned), DOUBLEWORD, Alignment::Exclusive)
-        }
-        I::Ldaxrb | I::Ldxrb => (Transfer::Load(Unsigned), BYTE, Alignment::Exclusive),
-        I::Ldaxrh | I::Ldxrh => (Transfer::Load(Unsigned), HALFWORD, Alignment::Exclusive),
-        I::Ldclr32 | I::Ldclra32 | I::Ldclral32 | I::Ldclrl32 => {
-            (Transfer::Atomic(Clear), WORD, Alignment::WithinSixteenBytes)
-        }
-        I::Ldclr64 | I::Ldclra64 | I::Ldclral64 | I::Ldclrl64 => (
-            Transfer::Atomic(Clear),
-            DOUBLEWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldclrab | I::Ldclralb | I::Ldclrb | I::Ldclrlb => {
-            (Transfer::Atomic(Clear), BYTE, Alignment::WithinSixteenBytes)
-        }
-        I::Ldclrah | I::Ldclralh | I::Ldclrh | I::Ldclrlh => (
-            Transfer::Atomic(Clear),
-            HALFWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldeor32 | I::Ldeora32 | I::Ldeoral32 | I::Ldeorl32 => (
-            Transfer::Atomic(ExclusiveOr),
-            WORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldeor64 | I::Ldeora64 | I::Ldeoral64 | I::Ldeorl64 => (
-            Transfer::Atomic(ExclusiveOr),
-            DOUBLEWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldeorab | I::Ldeoralb | I::Ldeorb | I::Ldeorlb => (
-            Transfer::Atomic(ExclusiveOr),
-            BYTE,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldeorah | I::Ldeoralh | I::Ldeorh | I::Ldeorlh => (
-            Transfer::Atomic(ExclusiveOr),
-            HALFWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldset32 | I::Ldseta32 | I::Ldsetal32 | I::Ldsetl32 => {
-            (Transfer::Atomic(Set), WORD, Alignment::WithinSixteenBytes)
-        }
-        I::Ldset64 | I::Ldseta64 | I::Ldsetal64 | I::Ldsetl64 => (
-            Transfer::Atomic(Set),
-            DOUBLEWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldsetab | I::Ldsetalb | I::Ldsetb | I::Ldsetlb => {
-            (Transfer::Atomic(Set), BYTE, Alignment::WithinSixteenBytes)
-        }
-        I::Ldsetah | I::Ldsetalh | I::Ldseth | I::Ldsetlh => (
-            Transfer::Atomic(Set),
-            HALFWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldsmax32 | I::Ldsmaxa32 | I::Ldsmaxal32 | I::Ldsmaxl32 => (
-            Transfer::Atomic(SignedMaximum),
-            WORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldsmax64 | I::Ldsmaxa64 | I::Ldsmaxal64 | I::Ldsmaxl64 => (
-            Transfer::Atomic(SignedMaximum),
-            DOUBLEWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldsmaxab | I::Ldsmaxalb | I::Ldsmaxb | I::Ldsmaxlb => (
-            Transfer::Atomic(SignedMaximum),
-            BYTE,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldsmaxah | I::Ldsmaxalh | I::Ldsmaxh | I::Ldsmaxlh => (
-            Transfer::Atomic(SignedMaximum),
-            HALFWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldsmin32 | I::Ldsmina32 | I::Ldsminal32 | I::Ldsminl32 => (
-            Transfer::Atomic(SignedMinimum),
-            WORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldsmin64 | I::Ldsmina64 | I::Ldsminal64 | I::Ldsminl64 => (
-            Transfer::Atomic(SignedMinimum),
-            DOUBLEWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldsminab | I::Ldsminalb | I::Ldsminb | I::Ldsminlb => (
-            Transfer::Atomic(SignedMinimum),
-            BYTE,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldsminah | I::Ldsminalh | I::Ldsminh | I::Ldsminlh => (
-            Transfer::Atomic(SignedMinimum),
-            HALFWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldumax32 | I::Ldumaxa32 | I::Ldumaxal32 | I::Ldumaxl32 => (
-            Transfer::Atomic(UnsignedMaximum),
-            WORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldumax64 | I::Ldumaxa64 | I::Ldumaxal64 | I::Ldumaxl64 => (
-            Transfer::Atomic(UnsignedMaximum),
-            DOUBLEWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldumaxab | I::Ldumaxalb | I::Ldumaxb | I::Ldumaxlb => (
-            Transfer::Atomic(UnsignedMaximum),
-            BYTE,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldumaxah | I::Ldumaxalh | I::Ldumaxh | I::Ldumaxlh => (
-            Transfer::Atomic(UnsignedMaximum),
-            HALFWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldumin32 | I::Ldumina32 | I::Lduminal32 | I::Lduminl32 => (
-            Transfer::Atomic(UnsignedMinimum),
-            WORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Ldumin64 | I::Ldumina64 | I::Lduminal64 | I::Lduminl64 => (
-            Transfer::Atomic(UnsignedMinimum),
-            DOUBLEWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Lduminab | I::Lduminalb | I::Lduminb | I::Lduminlb => (
-            Transfer::Atomic(UnsignedMinimum),
-            BYTE,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Lduminah | I::Lduminalh | I::Lduminh | I::Lduminlh => (
-            Transfer::Atomic(UnsignedMinimum),
-            HALFWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Stllr32 | I::Stlr32 | I::Stlur32 => {
-            (Transfer::Store, WORD, Alignment::WithinSixteenBytes)
-        }
-        I::Stllr64 | I::Stlr64 | I::Stlur64 => {
-            (Transfer::Store, DOUBLEWORD, Alignment::WithinSixteenBytes)
-        }
-        I::Stllrb | I::Stlrb | I::Stlurb => (Transfer::Store, BYTE, Alignment::WithinSixteenBytes),
-        I::Stllrh | I::Stlrh | I::Stlurh => {
-            (Transfer::Store, HALFWORD, Alignment::WithinSixteenBytes)
-        }
-        I::Stlxp32 | I::Stlxr32 | I::Stxp32 | I::Stxr32 => {
-            (Transfer::StoreExclusive, WORD, Alignment::Exclusive)
-        }
-        I::Stlxp64 | I::Stlxr64 | I::Stxp64 | I::Stxr64 => {
-            (Transfer::StoreExclusive, DOUBLEWORD, Alignment::Exclusive)
-        }
-        I::Stlxrb | I::Stxrb => (Transfer::StoreExclusive, BYTE, Alignment::Exclusive),
-        I::Stlxrh | I::Stxrh => (Transfer::StoreExclusive, HALFWORD, Alignment::Exclusive),
-        I::Swp32 | I::Swpa32 | I::Swpal32 | I::Swpl32 => {
-            (Transfer::Atomic(Swap), WORD, Alignment::WithinSixteenBytes)
-        }
-        I::Swp64 | I::Swpa64 | I::Swpal64 | I::Swpl64 => (
-            Transfer::Atomic(Swap),
-            DOUBLEWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        I::Swpab | I::Swpalb | I::Swpb | I::Swplb => {
-            (Transfer::Atomic(Swap), BYTE, Alignment::WithinSixteenBytes)
-        }
-        I::Swpah | I::Swpalh | I::Swph | I::Swplh => (
-            Transfer::Atomic(Swap),
-            HALFWORD,
-            Alignment::WithinSixteenBytes,
-        ),
-        _ => {
-            let Some((transfer, bytes)) = to_plain_operation(instruction) else {
-                return None;
-            };
-            (transfer, bytes, Alignment::Unchecked)
+/// The transfer, the bytes of each register and the alignment of each modeled load or store, none for every other
+/// instruction: written once, for `load_store_family` to state and `to_load_store_operation` to run.
+macro_rules! load_store_table {
+    ($instruction:expr) => {
+        match match $instruction {
+            Instruction::Casp32 | Instruction::Caspa32 | Instruction::Caspal32 | Instruction::Caspl32 => Some((Transfer::CompareAndSwapPair, WORD, Alignment::WithinSixteenBytes)),
+            Instruction::Casp64 | Instruction::Caspa64 | Instruction::Caspal64 | Instruction::Caspl64 => Some((Transfer::CompareAndSwapPair, DOUBLEWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Cas32 | Instruction::Casa32 | Instruction::Casal32 | Instruction::Casl32 => Some((Transfer::Atomic(AtomicOperation::CompareAndSwap), WORD, Alignment::WithinSixteenBytes)),
+            Instruction::Cas64 | Instruction::Casa64 | Instruction::Casal64 | Instruction::Casl64 => Some((Transfer::Atomic(AtomicOperation::CompareAndSwap), DOUBLEWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Casab | Instruction::Casalb | Instruction::Casb | Instruction::Caslb => Some((Transfer::Atomic(AtomicOperation::CompareAndSwap), BYTE, Alignment::WithinSixteenBytes)),
+            Instruction::Casah | Instruction::Casalh | Instruction::Cash | Instruction::Caslh => Some((Transfer::Atomic(AtomicOperation::CompareAndSwap), HALFWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldadd32 | Instruction::Ldadda32 | Instruction::Ldaddal32 | Instruction::Ldaddl32 => Some((Transfer::Atomic(AtomicOperation::Add), WORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldadd64 | Instruction::Ldadda64 | Instruction::Ldaddal64 | Instruction::Ldaddl64 => Some((Transfer::Atomic(AtomicOperation::Add), DOUBLEWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldaddab | Instruction::Ldaddalb | Instruction::Ldaddb | Instruction::Ldaddlb => Some((Transfer::Atomic(AtomicOperation::Add), BYTE, Alignment::WithinSixteenBytes)),
+            Instruction::Ldaddah | Instruction::Ldaddalh | Instruction::Ldaddh | Instruction::Ldaddlh => Some((Transfer::Atomic(AtomicOperation::Add), HALFWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldapr32 | Instruction::Ldapur32 | Instruction::Ldar32 | Instruction::Ldlar32 => Some((Transfer::Load(Signedness::Unsigned), WORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldapr64 | Instruction::Ldapur64 | Instruction::Ldar64 | Instruction::Ldlar64 => Some((Transfer::Load(Signedness::Unsigned), DOUBLEWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldaprb | Instruction::Ldapurb | Instruction::Ldarb | Instruction::Ldlarb => Some((Transfer::Load(Signedness::Unsigned), BYTE, Alignment::WithinSixteenBytes)),
+            Instruction::Ldaprh | Instruction::Ldapurh | Instruction::Ldarh | Instruction::Ldlarh => Some((Transfer::Load(Signedness::Unsigned), HALFWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldapursb64 | Instruction::Ldapursb32 => Some((Transfer::Load(Signedness::Signed), BYTE, Alignment::WithinSixteenBytes)),
+            Instruction::Ldapursh64 | Instruction::Ldapursh32 => Some((Transfer::Load(Signedness::Signed), HALFWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldapursw => Some((Transfer::Load(Signedness::Signed), WORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldaxp32 | Instruction::Ldaxr32 | Instruction::Ldxp32 | Instruction::Ldxr32 => Some((Transfer::Load(Signedness::Unsigned), WORD, Alignment::Exclusive)),
+            Instruction::Ldaxp64 | Instruction::Ldaxr64 | Instruction::Ldxp64 | Instruction::Ldxr64 => Some((Transfer::Load(Signedness::Unsigned), DOUBLEWORD, Alignment::Exclusive)),
+            Instruction::Ldaxrb | Instruction::Ldxrb => Some((Transfer::Load(Signedness::Unsigned), BYTE, Alignment::Exclusive)),
+            Instruction::Ldaxrh | Instruction::Ldxrh => Some((Transfer::Load(Signedness::Unsigned), HALFWORD, Alignment::Exclusive)),
+            Instruction::Ldclr32 | Instruction::Ldclra32 | Instruction::Ldclral32 | Instruction::Ldclrl32 => Some((Transfer::Atomic(AtomicOperation::Clear), WORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldclr64 | Instruction::Ldclra64 | Instruction::Ldclral64 | Instruction::Ldclrl64 => Some((Transfer::Atomic(AtomicOperation::Clear), DOUBLEWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldclrab | Instruction::Ldclralb | Instruction::Ldclrb | Instruction::Ldclrlb => Some((Transfer::Atomic(AtomicOperation::Clear), BYTE, Alignment::WithinSixteenBytes)),
+            Instruction::Ldclrah | Instruction::Ldclralh | Instruction::Ldclrh | Instruction::Ldclrlh => Some((Transfer::Atomic(AtomicOperation::Clear), HALFWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldeor32 | Instruction::Ldeora32 | Instruction::Ldeoral32 | Instruction::Ldeorl32 => Some((Transfer::Atomic(AtomicOperation::ExclusiveOr), WORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldeor64 | Instruction::Ldeora64 | Instruction::Ldeoral64 | Instruction::Ldeorl64 => Some((Transfer::Atomic(AtomicOperation::ExclusiveOr), DOUBLEWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldeorab | Instruction::Ldeoralb | Instruction::Ldeorb | Instruction::Ldeorlb => Some((Transfer::Atomic(AtomicOperation::ExclusiveOr), BYTE, Alignment::WithinSixteenBytes)),
+            Instruction::Ldeorah | Instruction::Ldeoralh | Instruction::Ldeorh | Instruction::Ldeorlh => Some((Transfer::Atomic(AtomicOperation::ExclusiveOr), HALFWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldset32 | Instruction::Ldseta32 | Instruction::Ldsetal32 | Instruction::Ldsetl32 => Some((Transfer::Atomic(AtomicOperation::Set), WORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldset64 | Instruction::Ldseta64 | Instruction::Ldsetal64 | Instruction::Ldsetl64 => Some((Transfer::Atomic(AtomicOperation::Set), DOUBLEWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldsetab | Instruction::Ldsetalb | Instruction::Ldsetb | Instruction::Ldsetlb => Some((Transfer::Atomic(AtomicOperation::Set), BYTE, Alignment::WithinSixteenBytes)),
+            Instruction::Ldsetah | Instruction::Ldsetalh | Instruction::Ldseth | Instruction::Ldsetlh => Some((Transfer::Atomic(AtomicOperation::Set), HALFWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldsmax32 | Instruction::Ldsmaxa32 | Instruction::Ldsmaxal32 | Instruction::Ldsmaxl32 => Some((Transfer::Atomic(AtomicOperation::SignedMaximum), WORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldsmax64 | Instruction::Ldsmaxa64 | Instruction::Ldsmaxal64 | Instruction::Ldsmaxl64 => Some((Transfer::Atomic(AtomicOperation::SignedMaximum), DOUBLEWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldsmaxab | Instruction::Ldsmaxalb | Instruction::Ldsmaxb | Instruction::Ldsmaxlb => Some((Transfer::Atomic(AtomicOperation::SignedMaximum), BYTE, Alignment::WithinSixteenBytes)),
+            Instruction::Ldsmaxah | Instruction::Ldsmaxalh | Instruction::Ldsmaxh | Instruction::Ldsmaxlh => Some((Transfer::Atomic(AtomicOperation::SignedMaximum), HALFWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldsmin32 | Instruction::Ldsmina32 | Instruction::Ldsminal32 | Instruction::Ldsminl32 => Some((Transfer::Atomic(AtomicOperation::SignedMinimum), WORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldsmin64 | Instruction::Ldsmina64 | Instruction::Ldsminal64 | Instruction::Ldsminl64 => Some((Transfer::Atomic(AtomicOperation::SignedMinimum), DOUBLEWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldsminab | Instruction::Ldsminalb | Instruction::Ldsminb | Instruction::Ldsminlb => Some((Transfer::Atomic(AtomicOperation::SignedMinimum), BYTE, Alignment::WithinSixteenBytes)),
+            Instruction::Ldsminah | Instruction::Ldsminalh | Instruction::Ldsminh | Instruction::Ldsminlh => Some((Transfer::Atomic(AtomicOperation::SignedMinimum), HALFWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldumax32 | Instruction::Ldumaxa32 | Instruction::Ldumaxal32 | Instruction::Ldumaxl32 => Some((Transfer::Atomic(AtomicOperation::UnsignedMaximum), WORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldumax64 | Instruction::Ldumaxa64 | Instruction::Ldumaxal64 | Instruction::Ldumaxl64 => Some((Transfer::Atomic(AtomicOperation::UnsignedMaximum), DOUBLEWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldumaxab | Instruction::Ldumaxalb | Instruction::Ldumaxb | Instruction::Ldumaxlb => Some((Transfer::Atomic(AtomicOperation::UnsignedMaximum), BYTE, Alignment::WithinSixteenBytes)),
+            Instruction::Ldumaxah | Instruction::Ldumaxalh | Instruction::Ldumaxh | Instruction::Ldumaxlh => Some((Transfer::Atomic(AtomicOperation::UnsignedMaximum), HALFWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldumin32 | Instruction::Ldumina32 | Instruction::Lduminal32 | Instruction::Lduminl32 => Some((Transfer::Atomic(AtomicOperation::UnsignedMinimum), WORD, Alignment::WithinSixteenBytes)),
+            Instruction::Ldumin64 | Instruction::Ldumina64 | Instruction::Lduminal64 | Instruction::Lduminl64 => Some((Transfer::Atomic(AtomicOperation::UnsignedMinimum), DOUBLEWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Lduminab | Instruction::Lduminalb | Instruction::Lduminb | Instruction::Lduminlb => Some((Transfer::Atomic(AtomicOperation::UnsignedMinimum), BYTE, Alignment::WithinSixteenBytes)),
+            Instruction::Lduminah | Instruction::Lduminalh | Instruction::Lduminh | Instruction::Lduminlh => Some((Transfer::Atomic(AtomicOperation::UnsignedMinimum), HALFWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Stllr32 | Instruction::Stlr32 | Instruction::Stlur32 => Some((Transfer::Store, WORD, Alignment::WithinSixteenBytes)),
+            Instruction::Stllr64 | Instruction::Stlr64 | Instruction::Stlur64 => Some((Transfer::Store, DOUBLEWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Stllrb | Instruction::Stlrb | Instruction::Stlurb => Some((Transfer::Store, BYTE, Alignment::WithinSixteenBytes)),
+            Instruction::Stllrh | Instruction::Stlrh | Instruction::Stlurh => Some((Transfer::Store, HALFWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Stlxp32 | Instruction::Stlxr32 | Instruction::Stxp32 | Instruction::Stxr32 => Some((Transfer::StoreExclusive, WORD, Alignment::Exclusive)),
+            Instruction::Stlxp64 | Instruction::Stlxr64 | Instruction::Stxp64 | Instruction::Stxr64 => Some((Transfer::StoreExclusive, DOUBLEWORD, Alignment::Exclusive)),
+            Instruction::Stlxrb | Instruction::Stxrb => Some((Transfer::StoreExclusive, BYTE, Alignment::Exclusive)),
+            Instruction::Stlxrh | Instruction::Stxrh => Some((Transfer::StoreExclusive, HALFWORD, Alignment::Exclusive)),
+            Instruction::Swp32 | Instruction::Swpa32 | Instruction::Swpal32 | Instruction::Swpl32 => Some((Transfer::Atomic(AtomicOperation::Swap), WORD, Alignment::WithinSixteenBytes)),
+            Instruction::Swp64 | Instruction::Swpa64 | Instruction::Swpal64 | Instruction::Swpl64 => Some((Transfer::Atomic(AtomicOperation::Swap), DOUBLEWORD, Alignment::WithinSixteenBytes)),
+            Instruction::Swpab | Instruction::Swpalb | Instruction::Swpb | Instruction::Swplb => Some((Transfer::Atomic(AtomicOperation::Swap), BYTE, Alignment::WithinSixteenBytes)),
+            Instruction::Swpah | Instruction::Swpalh | Instruction::Swph | Instruction::Swplh => Some((Transfer::Atomic(AtomicOperation::Swap), HALFWORD, Alignment::WithinSixteenBytes)),
+            Instruction::LdrbImmediateUnsignedOffset32
+              | Instruction::LdrbImmediatePreIndex32
+              | Instruction::LdrbImmediatePostIndex32
+              | Instruction::LdrbExtendedRegister32
+              | Instruction::LdrbShiftedRegister32
+              | Instruction::Ldurb
+              | Instruction::Ldtrb => Some((Transfer::Load(Signedness::Unsigned), BYTE, Alignment::Unchecked)),
+            Instruction::LdrhImmediateUnsignedOffset32
+              | Instruction::LdrhImmediatePreIndex32
+              | Instruction::LdrhImmediatePostIndex32
+              | Instruction::LdrhRegister32
+              | Instruction::Ldurh
+              | Instruction::Ldtrh => Some((Transfer::Load(Signedness::Unsigned), HALFWORD, Alignment::Unchecked)),
+            Instruction::LdrImmediateUnsignedOffset32
+              | Instruction::LdrImmediatePreIndex32
+              | Instruction::LdrImmediatePostIndex32
+              | Instruction::LdrRegister32
+              | Instruction::LdrLiteral32
+              | Instruction::Ldur32
+              | Instruction::Ldtr32
+              | Instruction::LdpSignedOffset32
+              | Instruction::LdpPreIndex32
+              | Instruction::LdpPostIndex32
+              | Instruction::LdnpSignedOffset32 => Some((Transfer::Load(Signedness::Unsigned), WORD, Alignment::Unchecked)),
+            Instruction::LdrImmediateUnsignedOffset64
+              | Instruction::LdrImmediatePreIndex64
+              | Instruction::LdrImmediatePostIndex64
+              | Instruction::LdrRegister64
+              | Instruction::LdrLiteral64
+              | Instruction::Ldur64
+              | Instruction::Ldtr64
+              | Instruction::LdpSignedOffset64
+              | Instruction::LdpPreIndex64
+              | Instruction::LdpPostIndex64
+              | Instruction::LdnpSignedOffset64 => Some((Transfer::Load(Signedness::Unsigned), DOUBLEWORD, Alignment::Unchecked)),
+            Instruction::LdrsbImmediateUnsignedOffset32
+              | Instruction::LdrsbImmediateUnsignedOffset64
+              | Instruction::LdrsbImmediatePreIndex32
+              | Instruction::LdrsbImmediatePreIndex64
+              | Instruction::LdrsbImmediatePostIndex32
+              | Instruction::LdrsbImmediatePostIndex64
+              | Instruction::LdrsbExtendedRegister32
+              | Instruction::LdrsbExtendedRegister64
+              | Instruction::LdrsbShiftedRegister32
+              | Instruction::LdrsbShiftedRegister64
+              | Instruction::Ldursb32
+              | Instruction::Ldursb64
+              | Instruction::Ldtrsb32
+              | Instruction::Ldtrsb64 => Some((Transfer::Load(Signedness::Signed), BYTE, Alignment::Unchecked)),
+            Instruction::LdrshImmediateUnsignedOffset32
+              | Instruction::LdrshImmediateUnsignedOffset64
+              | Instruction::LdrshImmediatePreIndex32
+              | Instruction::LdrshImmediatePreIndex64
+              | Instruction::LdrshImmediatePostIndex32
+              | Instruction::LdrshImmediatePostIndex64
+              | Instruction::LdrshRegister32
+              | Instruction::LdrshRegister64
+              | Instruction::Ldursh32
+              | Instruction::Ldursh64
+              | Instruction::Ldtrsh32
+              | Instruction::Ldtrsh64 => Some((Transfer::Load(Signedness::Signed), HALFWORD, Alignment::Unchecked)),
+            Instruction::LdrswImmediateUnsignedOffset64
+              | Instruction::LdrswImmediatePreIndex64
+              | Instruction::LdrswImmediatePostIndex64
+              | Instruction::LdrswRegister64
+              | Instruction::LdrswLiteral64
+              | Instruction::Ldursw
+              | Instruction::Ldtrsw
+              | Instruction::LdpswSignedOffset64
+              | Instruction::LdpswPreIndex64
+              | Instruction::LdpswPostIndex64 => Some((Transfer::Load(Signedness::Signed), WORD, Alignment::Unchecked)),
+            Instruction::StrbImmediateUnsignedOffset32
+              | Instruction::StrbImmediatePreIndex32
+              | Instruction::StrbImmediatePostIndex32
+              | Instruction::StrbExtendedRegister32
+              | Instruction::StrbShiftedRegister32
+              | Instruction::Sturb
+              | Instruction::Sttrb => Some((Transfer::Store, BYTE, Alignment::Unchecked)),
+            Instruction::StrhImmediateUnsignedOffset32
+              | Instruction::StrhImmediatePreIndex32
+              | Instruction::StrhImmediatePostIndex32
+              | Instruction::StrhRegister32
+              | Instruction::Sturh
+              | Instruction::Sttrh => Some((Transfer::Store, HALFWORD, Alignment::Unchecked)),
+            Instruction::StrImmediateUnsignedOffset32
+              | Instruction::StrImmediatePreIndex32
+              | Instruction::StrImmediatePostIndex32
+              | Instruction::StrRegister32
+              | Instruction::Stur32
+              | Instruction::Sttr32
+              | Instruction::StpSignedOffset32
+              | Instruction::StpPreIndex32
+              | Instruction::StpPostIndex32
+              | Instruction::StnpSignedOffset32 => Some((Transfer::Store, WORD, Alignment::Unchecked)),
+            Instruction::StrImmediateUnsignedOffset64
+              | Instruction::StrImmediatePreIndex64
+              | Instruction::StrImmediatePostIndex64
+              | Instruction::StrRegister64
+              | Instruction::Stur64
+              | Instruction::Sttr64
+              | Instruction::StpSignedOffset64
+              | Instruction::StpPreIndex64
+              | Instruction::StpPostIndex64
+              | Instruction::StnpSignedOffset64 => Some((Transfer::Store, DOUBLEWORD, Alignment::Unchecked)),
+            // [LDRAA](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDRAA--LDRAB--Load-register--with-pointer-authentication-)
+            // with the data keys off, so that AuthDA and AuthDB leave the base as it is.
+            Instruction::LdraaIndexed64 | Instruction::LdraaWriteback64 | Instruction::LdrabIndexed64 | Instruction::LdrabWriteback64 => Some((Transfer::Load(Signedness::Unsigned), DOUBLEWORD, Alignment::Unchecked)),
+            Instruction::PrfmImmediateUnsignedOffset64 | Instruction::PrfmRegister | Instruction::PrfmLiteral | Instruction::Prfum => Some((Transfer::Prefetch, DOUBLEWORD, Alignment::Unchecked)),
+            // [LDR (immediate, SIMD&FP)](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/LDR--immediate--SIMD-FP---Load-SIMD-FP-register--immediate-offset--)
+            // and the other loads and stores of SIMD and floating-point registers, which access no register's upper bits
+            // and zero them on a load.
+            Instruction::LdrSimdFpImmediateUnsignedOffset8
+              | Instruction::LdrSimdFpImmediatePreIndex8
+              | Instruction::LdrSimdFpImmediatePostIndex8
+              | Instruction::LdurSimdFp8
+              | Instruction::LdrBroWExtendedRegister8
+              | Instruction::LdrBroXShiftedRegister8 => Some((Transfer::Load(Signedness::Unsigned), BYTE, Alignment::Unchecked)),
+            Instruction::LdrSimdFpImmediateUnsignedOffset16
+              | Instruction::LdrSimdFpImmediatePreIndex16
+              | Instruction::LdrSimdFpImmediatePostIndex16
+              | Instruction::LdurSimdFp16
+              | Instruction::LdrHroW16 => Some((Transfer::Load(Signedness::Unsigned), HALFWORD, Alignment::Unchecked)),
+            Instruction::LdrSimdFpImmediateUnsignedOffset32
+              | Instruction::LdrSimdFpImmediatePreIndex32
+              | Instruction::LdrSimdFpImmediatePostIndex32
+              | Instruction::LdurSimdFp32
+              | Instruction::LdrSroW32
+              | Instruction::LdrSimdFpLiteral32
+              | Instruction::LdpSimdFpSignedOffset32
+              | Instruction::LdpSimdFpPreIndex32
+              | Instruction::LdpSimdFpPostIndex32
+              | Instruction::LdnpSimdFpSignedOffset32 => Some((Transfer::Load(Signedness::Unsigned), WORD, Alignment::Unchecked)),
+            Instruction::LdrSimdFpImmediateUnsignedOffset64
+              | Instruction::LdrSimdFpImmediatePreIndex64
+              | Instruction::LdrSimdFpImmediatePostIndex64
+              | Instruction::LdurSimdFp64
+              | Instruction::LdrDroW64
+              | Instruction::LdrSimdFpLiteral64
+              | Instruction::LdpSimdFpSignedOffset64
+              | Instruction::LdpSimdFpPreIndex64
+              | Instruction::LdpSimdFpPostIndex64
+              | Instruction::LdnpSimdFpSignedOffset64 => Some((Transfer::Load(Signedness::Unsigned), DOUBLEWORD, Alignment::Unchecked)),
+            Instruction::LdrSimdFpImmediateUnsignedOffset128
+              | Instruction::LdrSimdFpImmediatePreIndex128
+              | Instruction::LdrSimdFpImmediatePostIndex128
+              | Instruction::LdurSimdFp128
+              | Instruction::LdrSimdFpLiteral128
+              | Instruction::LdpSimdFpSignedOffset128
+              | Instruction::LdpSimdFpPreIndex128
+              | Instruction::LdpSimdFpPostIndex128
+              | Instruction::LdnpSimdFpSignedOffset128
+              | Instruction::LdrQLdstRegoff => Some((Transfer::Load(Signedness::Unsigned), QUADWORD, Alignment::Unchecked)),
+            Instruction::StrSimdFpImmediateUnsignedOffset8
+              | Instruction::StrSimdFpImmediatePreIndex8
+              | Instruction::StrSimdFpImmediatePostIndex8
+              | Instruction::SturSimdFp8
+              | Instruction::StrBroWExtendedRegister8
+              | Instruction::StrBroXShiftedRegister8 => Some((Transfer::Store, BYTE, Alignment::Unchecked)),
+            Instruction::StrSimdFpImmediateUnsignedOffset16
+              | Instruction::StrSimdFpImmediatePreIndex16
+              | Instruction::StrSimdFpImmediatePostIndex16
+              | Instruction::SturSimdFp16
+              | Instruction::StrHroW16 => Some((Transfer::Store, HALFWORD, Alignment::Unchecked)),
+            Instruction::StrSimdFpImmediateUnsignedOffset32
+              | Instruction::StrSimdFpImmediatePreIndex32
+              | Instruction::StrSimdFpImmediatePostIndex32
+              | Instruction::SturSimdFp32
+              | Instruction::StrSroW32
+              | Instruction::StpSimdFpSignedOffset32
+              | Instruction::StpSimdFpPreIndex32
+              | Instruction::StpSimdFpPostIndex32
+              | Instruction::StnpSimdFpSignedOffset32 => Some((Transfer::Store, WORD, Alignment::Unchecked)),
+            Instruction::StrSimdFpImmediateUnsignedOffset64
+              | Instruction::StrSimdFpImmediatePreIndex64
+              | Instruction::StrSimdFpImmediatePostIndex64
+              | Instruction::SturSimdFp64
+              | Instruction::StrDroW64
+              | Instruction::StpSimdFpSignedOffset64
+              | Instruction::StpSimdFpPreIndex64
+              | Instruction::StpSimdFpPostIndex64
+              | Instruction::StnpSimdFpSignedOffset64 => Some((Transfer::Store, DOUBLEWORD, Alignment::Unchecked)),
+            Instruction::StrSimdFpImmediateUnsignedOffset128
+              | Instruction::StrSimdFpImmediatePreIndex128
+              | Instruction::StrSimdFpImmediatePostIndex128
+              | Instruction::SturSimdFp128
+              | Instruction::StpSimdFpSignedOffset128
+              | Instruction::StpSimdFpPreIndex128
+              | Instruction::StpSimdFpPostIndex128
+              | Instruction::StnpSimdFpSignedOffset128
+              | Instruction::StrQLdstRegoff => Some((Transfer::Store, QUADWORD, Alignment::Unchecked)),
+            _ => None,
+        } {
+            Some((transfer, bytes, alignment)) => Some(LoadStoreOperation { transfer, bytes, alignment }),
+            None => None,
         }
     };
-    Some(LoadStoreOperation {
-        transfer,
-        bytes,
-        alignment,
-    })
 }
 
-/// The transfer and access size of each load or store whose alignment is unchecked.
-const fn to_plain_operation(instruction: Instruction<Infallible>) -> Option<(Transfer, u32)> {
-    use Instruction as I;
-    use Signedness::{Signed, Unsigned};
-    Some(match instruction {
-        I::LdrbImmediateUnsignedOffset32
-        | I::LdrbImmediatePreIndex32
-        | I::LdrbImmediatePostIndex32
-        | I::LdrbExtendedRegister32
-        | I::LdrbShiftedRegister32
-        | I::Ldurb
-        | I::Ldtrb => (Transfer::Load(Unsigned), BYTE),
-        I::LdrhImmediateUnsignedOffset32
-        | I::LdrhImmediatePreIndex32
-        | I::LdrhImmediatePostIndex32
-        | I::LdrhRegister32
-        | I::Ldurh
-        | I::Ldtrh => (Transfer::Load(Unsigned), HALFWORD),
-        I::LdrImmediateUnsignedOffset32
-        | I::LdrImmediatePreIndex32
-        | I::LdrImmediatePostIndex32
-        | I::LdrRegister32
-        | I::LdrLiteral32
-        | I::Ldur32
-        | I::Ldtr32
-        | I::LdpSignedOffset32
-        | I::LdpPreIndex32
-        | I::LdpPostIndex32
-        | I::LdnpSignedOffset32 => (Transfer::Load(Unsigned), WORD),
-        I::LdrImmediateUnsignedOffset64
-        | I::LdrImmediatePreIndex64
-        | I::LdrImmediatePostIndex64
-        | I::LdrRegister64
-        | I::LdrLiteral64
-        | I::Ldur64
-        | I::Ldtr64
-        | I::LdpSignedOffset64
-        | I::LdpPreIndex64
-        | I::LdpPostIndex64
-        | I::LdnpSignedOffset64 => (Transfer::Load(Unsigned), DOUBLEWORD),
-        I::LdrsbImmediateUnsignedOffset32
-        | I::LdrsbImmediateUnsignedOffset64
-        | I::LdrsbImmediatePreIndex32
-        | I::LdrsbImmediatePreIndex64
-        | I::LdrsbImmediatePostIndex32
-        | I::LdrsbImmediatePostIndex64
-        | I::LdrsbExtendedRegister32
-        | I::LdrsbExtendedRegister64
-        | I::LdrsbShiftedRegister32
-        | I::LdrsbShiftedRegister64
-        | I::Ldursb32
-        | I::Ldursb64
-        | I::Ldtrsb32
-        | I::Ldtrsb64 => (Transfer::Load(Signed), BYTE),
-        I::LdrshImmediateUnsignedOffset32
-        | I::LdrshImmediateUnsignedOffset64
-        | I::LdrshImmediatePreIndex32
-        | I::LdrshImmediatePreIndex64
-        | I::LdrshImmediatePostIndex32
-        | I::LdrshImmediatePostIndex64
-        | I::LdrshRegister32
-        | I::LdrshRegister64
-        | I::Ldursh32
-        | I::Ldursh64
-        | I::Ldtrsh32
-        | I::Ldtrsh64 => (Transfer::Load(Signed), HALFWORD),
-        I::LdrswImmediateUnsignedOffset64
-        | I::LdrswImmediatePreIndex64
-        | I::LdrswImmediatePostIndex64
-        | I::LdrswRegister64
-        | I::LdrswLiteral64
-        | I::Ldursw
-        | I::Ldtrsw
-        | I::LdpswSignedOffset64
-        | I::LdpswPreIndex64
-        | I::LdpswPostIndex64 => (Transfer::Load(Signed), WORD),
-        I::StrbImmediateUnsignedOffset32
-        | I::StrbImmediatePreIndex32
-        | I::StrbImmediatePostIndex32
-        | I::StrbExtendedRegister32
-        | I::StrbShiftedRegister32
-        | I::Sturb
-        | I::Sttrb => (Transfer::Store, BYTE),
-        I::StrhImmediateUnsignedOffset32
-        | I::StrhImmediatePreIndex32
-        | I::StrhImmediatePostIndex32
-        | I::StrhRegister32
-        | I::Sturh
-        | I::Sttrh => (Transfer::Store, HALFWORD),
-        I::StrImmediateUnsignedOffset32
-        | I::StrImmediatePreIndex32
-        | I::StrImmediatePostIndex32
-        | I::StrRegister32
-        | I::Stur32
-        | I::Sttr32
-        | I::StpSignedOffset32
-        | I::StpPreIndex32
-        | I::StpPostIndex32
-        | I::StnpSignedOffset32 => (Transfer::Store, WORD),
-        I::StrImmediateUnsignedOffset64
-        | I::StrImmediatePreIndex64
-        | I::StrImmediatePostIndex64
-        | I::StrRegister64
-        | I::Stur64
-        | I::Sttr64
-        | I::StpSignedOffset64
-        | I::StpPreIndex64
-        | I::StpPostIndex64
-        | I::StnpSignedOffset64 => (Transfer::Store, DOUBLEWORD),
-        // [LDRAA](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDRAA--LDRAB--Load-register--with-pointer-authentication-)
-        // with the data keys off, so that AuthDA and AuthDB leave the base as it is.
-        I::LdraaIndexed64 | I::LdraaWriteback64 | I::LdrabIndexed64 | I::LdrabWriteback64 => {
-            (Transfer::Load(Unsigned), DOUBLEWORD)
-        }
-        I::PrfmImmediateUnsignedOffset64 | I::PrfmRegister | I::PrfmLiteral | I::Prfum => {
-            (Transfer::Prefetch, DOUBLEWORD)
-        }
-        // [LDR (immediate, SIMD&FP)](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/LDR--immediate--SIMD-FP---Load-SIMD-FP-register--immediate-offset--)
-        // and the other loads and stores of SIMD and floating-point registers, which access no register's upper bits
-        // and zero them on a load.
-        I::LdrSimdFpImmediateUnsignedOffset8
-        | I::LdrSimdFpImmediatePreIndex8
-        | I::LdrSimdFpImmediatePostIndex8
-        | I::LdurSimdFp8
-        | I::LdrBroWExtendedRegister8
-        | I::LdrBroXShiftedRegister8 => (Transfer::Load(Unsigned), BYTE),
-        I::LdrSimdFpImmediateUnsignedOffset16
-        | I::LdrSimdFpImmediatePreIndex16
-        | I::LdrSimdFpImmediatePostIndex16
-        | I::LdurSimdFp16
-        | I::LdrHroW16 => (Transfer::Load(Unsigned), HALFWORD),
-        I::LdrSimdFpImmediateUnsignedOffset32
-        | I::LdrSimdFpImmediatePreIndex32
-        | I::LdrSimdFpImmediatePostIndex32
-        | I::LdurSimdFp32
-        | I::LdrSroW32
-        | I::LdrSimdFpLiteral32
-        | I::LdpSimdFpSignedOffset32
-        | I::LdpSimdFpPreIndex32
-        | I::LdpSimdFpPostIndex32
-        | I::LdnpSimdFpSignedOffset32 => (Transfer::Load(Unsigned), WORD),
-        I::LdrSimdFpImmediateUnsignedOffset64
-        | I::LdrSimdFpImmediatePreIndex64
-        | I::LdrSimdFpImmediatePostIndex64
-        | I::LdurSimdFp64
-        | I::LdrDroW64
-        | I::LdrSimdFpLiteral64
-        | I::LdpSimdFpSignedOffset64
-        | I::LdpSimdFpPreIndex64
-        | I::LdpSimdFpPostIndex64
-        | I::LdnpSimdFpSignedOffset64 => (Transfer::Load(Unsigned), DOUBLEWORD),
-        I::LdrSimdFpImmediateUnsignedOffset128
-        | I::LdrSimdFpImmediatePreIndex128
-        | I::LdrSimdFpImmediatePostIndex128
-        | I::LdurSimdFp128
-        | I::LdrSimdFpLiteral128
-        | I::LdpSimdFpSignedOffset128
-        | I::LdpSimdFpPreIndex128
-        | I::LdpSimdFpPostIndex128
-        | I::LdnpSimdFpSignedOffset128
-        | I::LdrQLdstRegoff => (Transfer::Load(Unsigned), QUADWORD),
-        I::StrSimdFpImmediateUnsignedOffset8
-        | I::StrSimdFpImmediatePreIndex8
-        | I::StrSimdFpImmediatePostIndex8
-        | I::SturSimdFp8
-        | I::StrBroWExtendedRegister8
-        | I::StrBroXShiftedRegister8 => (Transfer::Store, BYTE),
-        I::StrSimdFpImmediateUnsignedOffset16
-        | I::StrSimdFpImmediatePreIndex16
-        | I::StrSimdFpImmediatePostIndex16
-        | I::SturSimdFp16
-        | I::StrHroW16 => (Transfer::Store, HALFWORD),
-        I::StrSimdFpImmediateUnsignedOffset32
-        | I::StrSimdFpImmediatePreIndex32
-        | I::StrSimdFpImmediatePostIndex32
-        | I::SturSimdFp32
-        | I::StrSroW32
-        | I::StpSimdFpSignedOffset32
-        | I::StpSimdFpPreIndex32
-        | I::StpSimdFpPostIndex32
-        | I::StnpSimdFpSignedOffset32 => (Transfer::Store, WORD),
-        I::StrSimdFpImmediateUnsignedOffset64
-        | I::StrSimdFpImmediatePreIndex64
-        | I::StrSimdFpImmediatePostIndex64
-        | I::SturSimdFp64
-        | I::StrDroW64
-        | I::StpSimdFpSignedOffset64
-        | I::StpSimdFpPreIndex64
-        | I::StpSimdFpPostIndex64
-        | I::StnpSimdFpSignedOffset64 => (Transfer::Store, DOUBLEWORD),
-        I::StrSimdFpImmediateUnsignedOffset128
-        | I::StrSimdFpImmediatePreIndex128
-        | I::StrSimdFpImmediatePostIndex128
-        | I::SturSimdFp128
-        | I::StpSimdFpSignedOffset128
-        | I::StpSimdFpPreIndex128
-        | I::StpSimdFpPostIndex128
-        | I::StnpSimdFpSignedOffset128
-        | I::StrQLdstRegoff => (Transfer::Store, QUADWORD),
-        _ => return None,
-    })
+verus! {
+
+/// 2^exponent for an exponent below 32, in a shift that Verus's interpreter evaluates, where it leaves `pow2` as it is.
+pub open spec fn power_of_two(exponent: nat) -> nat {
+    (1u32 << (exponent as u32)) as nat
 }
+
+/// What a load or store moves, its bytes of each register and where it must lie.
+pub open spec fn access(transfer: Transfer, bytes: nat, alignment: Alignment) -> Option<LoadStoreOperation> {
+    Some(LoadStoreOperation { transfer, bytes: bytes as u32, alignment })
+}
+
+/// Whether `<high:low>` is ones where the list fixes it: a field the manual writes as (1)(1)(1)(1)(1), whose should-be
+/// ones the list leaves free.
+pub open spec fn is_ones_where_fixed(fixed: FixedBits, high: nat, low: nat) -> bool {
+    match fixed.field(high, low) {
+        Some(value) => value == (u32::MAX >> ((31 + low - high) as u32)) as nat,
+        None => true,
+    }
+}
+
+/// The bytes size<31:30> gives a general-purpose access.
+pub open spec fn size_bytes(fixed: FixedBits) -> Option<nat> {
+    match fixed.field(31, 30) {
+        Some(size) => Some(power_of_two(size)),
+        None => None,
+    }
+}
+
+/// A single register with size<31:30>, V<26> and opc<23:22> (LDR, STR, LDUR, LDTR and their sign-extending forms): for
+/// general-purpose registers opc 00 stores, 01 loads, 1x loads signed (LDRSB, LDRSH, LDRSW; size 11 opc 10 is PRFM where
+/// the class has it, and the rest unallocated); for SIMD and floating-point registers, which the unprivileged forms
+/// lack, size:opc<1> gives 1, 2, 4, 8 or 16 bytes and opc<0> loads.
+pub open spec fn single_register(fixed: FixedBits, prefetch: bool, unprivileged: bool) -> Option<LoadStoreOperation> {
+    match (fixed.field(31, 30), fixed.field(26, 26), fixed.field(23, 22)) {
+        (Some(size), Some(vector), Some(opc)) => if vector == 1 {
+            let transfer = if opc % 2 == 1 { Transfer::Load(Signedness::Unsigned) } else { Transfer::Store };
+            if unprivileged {
+                None
+            } else if opc / 2 == 0 {
+                access(transfer, power_of_two(size), Alignment::Unchecked)
+            } else if size == 0 {
+                access(transfer, 16, Alignment::Unchecked)
+            } else {
+                None
+            }
+        } else {
+            let transfer = if opc == 0 {
+                Some(Transfer::Store)
+            } else if opc == 1 {
+                Some(Transfer::Load(Signedness::Unsigned))
+            } else if size == 0b11 && opc == 0b10 && prefetch {
+                Some(Transfer::Prefetch)
+            } else if size <= 0b01 || (size == 0b10 && opc == 0b10) {
+                Some(Transfer::Load(Signedness::Signed))
+            } else {
+                None
+            };
+            match transfer {
+                Some(transfer) => access(transfer, power_of_two(size), Alignment::Unchecked),
+                None => None,
+            }
+        },
+        _ => None,
+    }
+}
+
+/// The atomic memory operations by o3<15> and opc<14:12>: LDADD, LDCLR, LDEOR, LDSET, LDSMAX, LDSMIN, LDUMAX, LDUMIN
+/// (o3 0), SWP (o3 1, opc 000), and LDAPR (o3 1, opc 100, A 1, R 0, Rs 11111).
+pub open spec fn atomic_transfer(fixed: FixedBits, o3: nat, opc: nat) -> Option<Transfer> {
+    if o3 == 0 {
+        Some(Transfer::Atomic(
+            if opc == 0 {
+                AtomicOperation::Add
+            } else if opc == 1 {
+                AtomicOperation::Clear
+            } else if opc == 2 {
+                AtomicOperation::ExclusiveOr
+            } else if opc == 3 {
+                AtomicOperation::Set
+            } else if opc == 4 {
+                AtomicOperation::SignedMaximum
+            } else if opc == 5 {
+                AtomicOperation::SignedMinimum
+            } else if opc == 6 {
+                AtomicOperation::UnsignedMaximum
+            } else {
+                AtomicOperation::UnsignedMinimum
+            },
+        ))
+    } else if opc == 0b000 {
+        Some(Transfer::Atomic(AtomicOperation::Swap))
+    } else if opc == 0b100 && fixed.holds(23, 22, 0b10) && is_ones_where_fixed(fixed, 20, 16) {
+        Some(Transfer::Load(Signedness::Unsigned))
+    } else {
+        None
+    }
+}
+
+/// Load/store exclusive and ordered, compare and swap, by o2<23>, L<22> and o1<21>.
+pub open spec fn exclusive_or_ordered(fixed: FixedBits, o2: nat, load: bool, o1: nat) -> Option<LoadStoreOperation> {
+    let exclusive = if load { Transfer::Load(Signedness::Unsigned) } else { Transfer::StoreExclusive };
+    // Load/store exclusive register: LDXR, LDAXR, STXR, STLXR.
+    if o2 == 0 && o1 == 0 {
+        match size_bytes(fixed) {
+            Some(bytes) => access(exclusive, bytes, Alignment::Exclusive),
+            None => None,
+        }
+    // Load/store exclusive pair (1<31>, sz<30>), or compare and swap pair (0<31>, sz<30>, Rt2 = 11111).
+    } else if o2 == 0 {
+        match (fixed.field(30, 30), fixed.field(31, 31)) {
+            (Some(sz), Some(pair)) => {
+                let bytes: nat = if sz == 0 { 4 } else { 8 };
+                if pair == 1 {
+                    access(exclusive, bytes, Alignment::Exclusive)
+                } else if is_ones_where_fixed(fixed, 14, 10) {
+                    access(Transfer::CompareAndSwapPair, bytes, Alignment::WithinSixteenBytes)
+                } else {
+                    None
+                }
+            },
+            _ => None,
+        }
+    // Load/store ordered: LDAR, LDLAR, STLR, STLLR.
+    } else if o1 == 0 {
+        match size_bytes(fixed) {
+            Some(bytes) => access(
+                if load { Transfer::Load(Signedness::Unsigned) } else { Transfer::Store },
+                bytes,
+                Alignment::WithinSixteenBytes,
+            ),
+            None => None,
+        }
+    // Compare and swap (Rt2 = 11111).
+    } else if is_ones_where_fixed(fixed, 14, 10) {
+        match size_bytes(fixed) {
+            Some(bytes) => access(Transfer::Atomic(AtomicOperation::CompareAndSwap), bytes, Alignment::WithinSixteenBytes),
+            None => None,
+        }
+    } else {
+        None
+    }
+}
+
+/// The load or store Arm's decode gives every encoding of general-purpose or SIMD and floating-point registers with
+/// these fixed bits, from the [A64 encoding index](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding)'s
+/// fields of Loads and Stores and its pointer authentication loads: what it transfers, the bytes of each register, and
+/// where an ordered, atomic or exclusive access must lie; none for an encoding of no load or store this file models.
+// VERUS: opaque, so that a proof about the table never unfolds the decode of a symbolic instruction's bits; Verus's
+// interpreter evaluates it all the same.
+#[verifier::opaque]
+pub open spec fn decoded_load_store(fixed: FixedBits) -> Option<LoadStoreOperation> {
+    // The encoding index's op0<28:25>: x1x0 is Loads and Stores.
+    if !(fixed.holds(27, 27, 1) && fixed.holds(25, 25, 0)) {
+        None
+    } else {
+        decoded_load_or_store(fixed)
+    }
+}
+
+/// The load or store Arm's decode gives every encoding with these fixed bits whose op0<28:25> is x1x0.
+pub open spec fn decoded_load_or_store(fixed: FixedBits) -> Option<LoadStoreOperation> {
+    let register_class = fixed.holds(29, 27, 0b111) && fixed.holds(25, 24, 0);
+    // Load/store register (unsigned immediate): size, 111<29:27>, V<26>, 01<25:24>, opc<23:22>.
+    if fixed.holds(29, 27, 0b111) && fixed.holds(25, 24, 0b01) {
+        single_register(fixed, true, false)
+    // Load/store register (unscaled immediate, immediate post-indexed, unprivileged, immediate pre-indexed): 111<29:27>,
+    // 00<25:24>, 0<21>, op2<11:10> 00, 01, 10, 11; only the unscaled form has PRFUM.
+    } else if register_class && fixed.holds(21, 21, 0) {
+        match fixed.field(11, 10) {
+            Some(op2) => single_register(fixed, op2 == 0, op2 == 0b10),
+            None => None,
+        }
+    // Load/store register (register offset): 111<29:27>, 00<25:24>, 1<21>, 10<11:10>.
+    } else if register_class && fixed.holds(21, 21, 1) && fixed.holds(11, 10, 0b10) {
+        // [RPRFM](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/RPRFM--Range-prefetch-memory-):
+        // the PRFM of size 11, V 0, opc 10 with option<14> = 1 and Rt<4:3> = 11 is a range prefetch hint.
+        if fixed.holds(31, 30, 0b11) && fixed.holds(26, 26, 0) && fixed.holds(23, 22, 0b10) && fixed.holds(14, 14, 1)
+            && fixed.holds(4, 3, 0b11) {
+            None
+        } else {
+            single_register(fixed, true, false)
+        }
+    // Load register (pac): size 11, 111<29:27>, V<26> = 0, 00<25:24>, M<23>, S<22>, 1<21>, W<11>, 1<10>; with the data
+    // keys off it loads the doubleword at its base plus offset.
+    } else if fixed.holds(31, 26, 0b11_1110) && fixed.holds(25, 24, 0) && fixed.holds(21, 21, 1) && fixed.holds(10, 10, 1) {
+        access(Transfer::Load(Signedness::Unsigned), 8, Alignment::Unchecked)
+    // Atomic memory operations: size, 111<29:27>, V<26> = 0, 00<25:24>, A<23>, R<22>, 1<21>, Rs, o3<15>, opc<14:12>,
+    // 00<11:10>.
+    } else if fixed.holds(29, 26, 0b1110) && fixed.holds(25, 24, 0) && fixed.holds(21, 21, 1) && fixed.holds(11, 10, 0) {
+        match (fixed.field(15, 15), fixed.field(14, 12)) {
+            (Some(o3), Some(opc)) => match (atomic_transfer(fixed, o3, opc), size_bytes(fixed)) {
+                (Some(transfer), Some(bytes)) => access(transfer, bytes, Alignment::WithinSixteenBytes),
+                _ => None,
+            },
+            _ => None,
+        }
+    // LDAPUR, STLUR and the sign-extending LDAPURS (RCpc unscaled immediate): size, 011001<29:24>, opc<23:22>, 0<21>,
+    // 00<11:10>; opc 00 stores, 01 loads, 10 sign-extends to 64 bits (bytes, halfwords, words), 11 to 32 (bytes,
+    // halfwords).
+    } else if fixed.holds(29, 24, 0b01_1001) && fixed.holds(21, 21, 0) && fixed.holds(11, 10, 0) {
+        match (fixed.field(31, 30), fixed.field(23, 22)) {
+            (Some(size), Some(opc)) => {
+                let transfer = if opc == 0 {
+                    Some(Transfer::Store)
+                } else if opc == 1 {
+                    Some(Transfer::Load(Signedness::Unsigned))
+                } else if (size <= 0b10 && opc == 0b10) || (size <= 0b01 && opc == 0b11) {
+                    Some(Transfer::Load(Signedness::Signed))
+                } else {
+                    None
+                };
+                match transfer {
+                    Some(transfer) => access(transfer, power_of_two(size), Alignment::WithinSixteenBytes),
+                    None => None,
+                }
+            },
+            _ => None,
+        }
+    // Load/store exclusive and ordered, compare and swap: size<31:30>, 001000<29:24>, o2<23>, L<22>, o1<21>, Rs, o0<15>,
+    // Rt2<14:10>.
+    } else if fixed.holds(29, 24, 0b00_1000) {
+        match (fixed.field(23, 23), fixed.field(22, 22), fixed.field(21, 21)) {
+            (Some(o2), Some(load), Some(o1)) => exclusive_or_ordered(fixed, o2, load == 1, o1),
+            _ => None,
+        }
+    // Load register (literal): opc<31:30>, 011<29:27>, V<26>, 00<25:24>: opc 00 a word, 01 a doubleword, 10 LDRSW, 11
+    // PRFM; for SIMD and floating-point registers 4, 8 or 16 bytes.
+    } else if fixed.holds(29, 27, 0b011) && fixed.holds(25, 24, 0) {
+        match (fixed.field(31, 30), fixed.field(26, 26)) {
+            (Some(opc), Some(vector)) => if vector == 0 {
+                if opc == 0b00 {
+                    access(Transfer::Load(Signedness::Unsigned), 4, Alignment::Unchecked)
+                } else if opc == 0b01 {
+                    access(Transfer::Load(Signedness::Unsigned), 8, Alignment::Unchecked)
+                } else if opc == 0b10 {
+                    access(Transfer::Load(Signedness::Signed), 4, Alignment::Unchecked)
+                } else {
+                    access(Transfer::Prefetch, 8, Alignment::Unchecked)
+                }
+            } else if opc == 0b11 {
+                None
+            } else {
+                access(Transfer::Load(Signedness::Unsigned), 4 * power_of_two(opc), Alignment::Unchecked)
+            },
+            _ => None,
+        }
+    // Load/store pair (no-allocate, post-indexed, offset, pre-indexed): opc<31:30>, 101<29:27>, V<26>, 0<25>, L<22>;
+    // for general-purpose registers opc 00 words, 10 doublewords, 01 LDPSW (STGP and the no-allocate 01 are no plain
+    // pair); for SIMD and floating-point registers opc 00, 01, 10 give 4, 8 or 16 bytes.
+    } else if fixed.holds(29, 27, 0b101) && fixed.holds(25, 25, 0) {
+        match (fixed.field(31, 30), fixed.field(26, 26), fixed.field(22, 22)) {
+            (Some(opc), Some(vector), Some(load)) => {
+                let plain = if load == 1 { Transfer::Load(Signedness::Unsigned) } else { Transfer::Store };
+                if vector == 0 && opc == 0b00 {
+                    access(plain, 4, Alignment::Unchecked)
+                } else if vector == 0 && opc == 0b10 {
+                    access(plain, 8, Alignment::Unchecked)
+                } else if vector == 0 && opc == 0b01 && load == 1 && !fixed.holds(24, 23, 0) {
+                    access(Transfer::Load(Signedness::Signed), 4, Alignment::Unchecked)
+                } else if vector == 1 && opc <= 0b10 {
+                    access(plain, 4 * power_of_two(opc), Alignment::Unchecked)
+                } else {
+                    None
+                }
+            },
+            _ => None,
+        }
+    } else {
+        None
+    }
+}
+
+/// The operation the load and store table gives the instruction.
+spec fn load_store_family(instruction: Instruction<Infallible>) -> Option<LoadStoreOperation> {
+    load_store_table!(instruction)
+}
+
+/// Whether the load and store table gives the instruction the operation Arm's decode gives its fixed bits.
+spec fn is_load_store_decoded() -> spec_fn(Instruction<Infallible>, FixedBits) -> bool {
+    |instruction: Instruction<Infallible>, fixed: FixedBits| load_store_family(instruction) == decoded_load_store(fixed)
+}
+
+/// The load and store table gives every instruction the operation Arm's decode gives its fixed bits: Verus's
+/// interpreter evaluates both for every listed variant.
+proof fn lemma_load_store_table(instruction: Instruction<Infallible>)
+    ensures
+        load_store_family(instruction) == decoded_load_store(fixed_bits(instruction)),
+{
+    // VERUS: Verus's interpreter gives each evaluation the same time, too little for every listed variant at once, so
+    // each of the list's parts is evaluated alone, revealed only there.
+    assert(holds_of_listed_part_0(is_load_store_decoded())) by {
+        reveal(holds_of_listed_part_0);
+        assert(holds_of_listed_part_0(is_load_store_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_1(is_load_store_decoded())) by {
+        reveal(holds_of_listed_part_1);
+        assert(holds_of_listed_part_1(is_load_store_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_2(is_load_store_decoded())) by {
+        reveal(holds_of_listed_part_2);
+        assert(holds_of_listed_part_2(is_load_store_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_3(is_load_store_decoded())) by {
+        reveal(holds_of_listed_part_3);
+        assert(holds_of_listed_part_3(is_load_store_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_4(is_load_store_decoded())) by {
+        reveal(holds_of_listed_part_4);
+        assert(holds_of_listed_part_4(is_load_store_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_5(is_load_store_decoded())) by {
+        reveal(holds_of_listed_part_5);
+        assert(holds_of_listed_part_5(is_load_store_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_6(is_load_store_decoded())) by {
+        reveal(holds_of_listed_part_6);
+        assert(holds_of_listed_part_6(is_load_store_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_7(is_load_store_decoded())) by {
+        reveal(holds_of_listed_part_7);
+        assert(holds_of_listed_part_7(is_load_store_decoded())) by (compute_only);
+    }
+    assert(is_load_store_decoded()(Instruction::MrsCtrEl0, CACHE_TYPE_READ)) by (compute_only);
+    if instruction is LevelSpecific {
+        assert(decoded_load_store(FixedBits { mask: 0, value: 0 }) is None) by (compute_only);
+    } else {
+        lemma_every_instruction(is_load_store_decoded(), instruction);
+    }
+}
+
+/// The operation of each modeled load or store, none for every other instruction.
+pub const fn to_load_store_operation(instruction: Instruction<Infallible>) -> (operation: Option<LoadStoreOperation>)
+    ensures
+        operation == decoded_load_store(fixed_bits(instruction)),
+{
+    proof {
+        lemma_load_store_table(instruction);
+    }
+    load_store_table!(instruction)
+}
+
+} // verus!
 
 /// A load or store whose behavior is modeled, with a choice for each case the manual leaves open.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

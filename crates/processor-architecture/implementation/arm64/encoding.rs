@@ -261,6 +261,44 @@ pub fn concatenate(word: u32, fields: &[Field]) -> (concatenated: (u64, u32))
     (bits, width)
 }
 
+/// The bits every encoding of an instruction shares.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct FixedBits {
+    pub mask: u32,
+    pub value: u32,
+}
+
+impl FixedBits {
+    /// `<high:low>` of every encoding with these fixed bits, where all of those bits are fixed; none where one is free.
+    pub open spec fn field(self, high: nat, low: nat) -> Option<nat> {
+        // VERUS: in shifts and masks rather than division, which Verus's interpreter evaluates far more slowly.
+        let ones_mask = u32::MAX >> ((31 + low - high) as u32);
+        if (self.mask >> (low as u32)) & ones_mask == ones_mask {
+            Some(((self.value >> (low as u32)) & ones_mask) as nat)
+        } else {
+            None
+        }
+    }
+
+    /// Whether `<high:low>` of every encoding with these fixed bits is `value`.
+    pub open spec fn holds(self, high: nat, low: nat, value: nat) -> bool {
+        let ones_mask = u32::MAX >> ((31 + low - high) as u32);
+        (self.mask >> (low as u32)) & ones_mask == ones_mask && ((self.value >> (low as u32)) & ones_mask) as nat == value
+    }
+}
+
+/// MRS with op0 3, op1 3, CRn 0, CRm 0, op2 1: https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/CTR-EL0--Cache-Type-Register#:~:text=Accessing%20CTR_EL0
+pub const CACHE_TYPE_READ: FixedBits = FixedBits { mask: 0xFFFF_FFE0, value: 0xD53B_0020 };
+
+/// The bits every encoding of an instruction shares: the list's, the MRS of CTR_EL0's, and none for a level's own.
+pub open spec fn fixed_bits<L>(instruction: Instruction<L>) -> FixedBits {
+    match instruction {
+        Instruction::MrsCtrEl0 => CACHE_TYPE_READ,
+        Instruction::LevelSpecific(_) => FixedBits { mask: 0, value: 0 },
+        _ => crate::listing::listed_fixed_bits(instruction),
+    }
+}
+
 } // verus!
 
 impl Field {
@@ -268,13 +306,6 @@ impl Field {
     pub const fn to_bits(self, value: u32) -> u32 {
         (value << self.lowest_bit) & self.to_mask()
     }
-}
-
-/// The bits every encoding of an instruction shares.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct FixedBits {
-    pub mask: u32,
-    pub value: u32,
 }
 
 impl FixedBits {
@@ -347,11 +378,7 @@ impl Instruction<Infallible> {
     pub const fn to_fixed_bits(self) -> FixedBits {
         match self.to_record() {
             Some(record) => record.fixed_bits,
-            // MRS with op0 3, op1 3, CRn 0, CRm 0, op2 1: https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/CTR-EL0--Cache-Type-Register#:~:text=Accessing%20CTR_EL0
-            None => FixedBits {
-                mask: 0xFFFF_FFE0,
-                value: 0xD53B_0020,
-            },
+            None => CACHE_TYPE_READ,
         }
     }
 }

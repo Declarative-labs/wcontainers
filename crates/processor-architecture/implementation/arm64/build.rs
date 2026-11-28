@@ -136,6 +136,7 @@ fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     let text = std::fs::read_to_string(LIST).expect("the list is readable");
     let mut variants = Vec::new();
+    let mut fixed_bits = Vec::new();
     let mut records = String::new();
     for line in text.lines().filter(|line| !line.starts_with(COMMENT)) {
         let columns: Vec<&str> = line.split(COLUMN_SEPARATOR).collect();
@@ -160,18 +161,21 @@ fn main() {
                 format!("FixedBits {{ mask: {mask}, value: {value} }}")
             })
             .collect();
+        let fixed = format!(
+            "FixedBits {{ mask: {}, value: {} }}",
+            columns[Column::Mask as usize],
+            columns[Column::Value as usize]
+        );
         let example = match columns[Column::Example as usize] {
             NONE => "None".to_owned(),
             word => format!("Some({word})"),
         };
         writeln!(
             records,
-            "    InstructionRecord {{ mnemonic: {:?}, fixed_bits: FixedBits {{ mask: {}, value: {} }}, \
+            "    InstructionRecord {{ mnemonic: {:?}, fixed_bits: {fixed}, \
              should_be: FixedBits {{ mask: {}, value: {} }}, reserved: &[{}], example: {example}, operands: &[{}], \
              class: InstructionClass::{}, feature: {:?}, privilege: PrivilegeBehavior::{} }},",
             columns[Column::Mnemonic as usize],
-            columns[Column::Mask as usize],
-            columns[Column::Value as usize],
             columns[Column::ShouldBeMask as usize],
             columns[Column::ShouldBeValue as usize],
             reserved.join(", "),
@@ -182,6 +186,7 @@ fn main() {
         )
         .expect("writing to a string succeeds");
         variants.push(name.to_owned());
+        fixed_bits.push(fixed);
     }
     let mut out = String::from("vstd::prelude::verus! {\n\n");
     writeln!(
@@ -199,6 +204,7 @@ fn main() {
          MrsCtrEl0,\n    LevelSpecific(LevelSpecific),\n}\n\n",
     );
     write_instruction_equality(&mut out, &variants);
+    write_listed_specifications(&mut out, &variants, &fixed_bits);
     out.push_str("} // verus!\n\n");
     let count = variants.len();
     writeln!(
@@ -252,6 +258,10 @@ fn main() {
         PathBuf::from(std::env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join(GENERATED);
     std::fs::write(path, out).expect("the generated list is writable");
 }
+
+/// How many parts `holds_of_every_listed` is split into, each of which a proof has Verus's interpreter evaluate alone: the
+/// interpreter gives each evaluation the same time, too little for every listed variant at once.
+const LISTED_PARTS: usize = 8;
 
 /// How many variants one function of `==` on `Instruction` compares: Verus's check of a single match over every variant
 /// overflows its stack and exceeds its resource limit.
@@ -321,6 +331,138 @@ fn write_instruction_equality(out: &mut String, variants: &[String]) {
         out.push_str("            _ => false,\n        }\n    }\n\n");
     }
     out.push_str("}\n\n");
+}
+
+/// Writes, for the proofs, each listed variant's fixed bits, whether a property holds of every listed variant with its
+/// fixed bits, written out one variant after another for Verus's interpreter to evaluate, and the lemma that it then holds
+/// of each listed variant: a case split over the variants in groups of `EQUALITY_GROUP`, as one over every variant at once
+/// exceeds Verus's limits.
+fn write_listed_specifications(out: &mut String, variants: &[String], fixed_bits: &[String]) {
+    let groups: Vec<&[String]> = variants.chunks(EQUALITY_GROUP).collect();
+    let pattern = |group: &[String]| {
+        let names: Vec<String> = group
+            .iter()
+            .map(|name| format!("Instruction::{name}"))
+            .collect();
+        names.join(" | ")
+    };
+    let tests = |group: &[String]| {
+        let names: Vec<String> = group
+            .iter()
+            .map(|name| format!("instruction is {name}"))
+            .collect();
+        names.join(" || ")
+    };
+    out.push_str(
+        "/// The bits every encoding of a listed variant shares, as the list gives them; none for the others.\n\
+         pub open spec fn listed_fixed_bits<L>(instruction: Instruction<L>) -> FixedBits {\n    match instruction {\n",
+    );
+    for (index, group) in groups.iter().enumerate() {
+        writeln!(
+            out,
+            "        {} => listed_fixed_bits_{index}(instruction),",
+            pattern(group)
+        )
+        .expect("writing to a string succeeds");
+    }
+    out.push_str("        _ => FixedBits { mask: 0, value: 0 },\n    }\n}\n\n");
+    for (index, group) in groups.iter().enumerate() {
+        writeln!(
+            out,
+            "/// The fixed bits of the listed variants of group {index}.\n\
+             pub open spec fn listed_fixed_bits_{index}<L>(instruction: Instruction<L>) -> FixedBits {{\n    match instruction {{"
+        )
+        .expect("writing to a string succeeds");
+        for (offset, name) in group.iter().enumerate() {
+            let fixed = &fixed_bits[index * EQUALITY_GROUP + offset];
+            writeln!(out, "        Instruction::{name} => {fixed},")
+                .expect("writing to a string succeeds");
+        }
+        out.push_str("        _ => FixedBits { mask: 0, value: 0 },\n    }\n}\n\n");
+    }
+    out.push_str(
+        "/// Whether the property holds of every listed variant with its fixed bits.\n\
+         pub open spec fn holds_of_every_listed<L>(property: spec_fn(Instruction<L>, FixedBits) -> bool) -> bool {\n    ",
+    );
+    let parts: Vec<String> = (0..LISTED_PARTS)
+        .map(|part| format!("holds_of_listed_part_{part}(property)"))
+        .collect();
+    out.push_str(&parts.join("\n        && "));
+    out.push_str("\n}\n\n");
+    let per_part = groups.len().div_ceil(LISTED_PARTS);
+    for part in 0..LISTED_PARTS {
+        writeln!(
+            out,
+            "/// Whether the property holds of each listed variant of part {part} with its fixed bits.\n\
+             #[verifier::opaque]\n\
+             pub open spec fn holds_of_listed_part_{part}<L>(property: spec_fn(Instruction<L>, FixedBits) -> bool) -> bool {{\n    "
+        )
+        .expect("writing to a string succeeds");
+        let calls: Vec<String> = (part * per_part..((part + 1) * per_part).min(groups.len()))
+            .map(|index| format!("holds_of_listed_{index}(property)"))
+            .collect();
+        out.push_str(if calls.is_empty() { "true" } else { "" });
+        out.push_str(&calls.join("\n        && "));
+        out.push_str("\n}\n\n");
+    }
+    for (index, group) in groups.iter().enumerate() {
+        writeln!(
+            out,
+            "/// Whether the property holds of each listed variant of group {index} with its fixed bits.\n\
+             pub open spec fn holds_of_listed_{index}<L>(property: spec_fn(Instruction<L>, FixedBits) -> bool) -> bool {{\n    "
+        )
+        .expect("writing to a string succeeds");
+        let applications: Vec<String> = group
+            .iter()
+            .enumerate()
+            .map(|(offset, name)| {
+                format!(
+                    "property(Instruction::{name}, {})",
+                    fixed_bits[index * EQUALITY_GROUP + offset]
+                )
+            })
+            .collect();
+        out.push_str(&applications.join("\n        && "));
+        out.push_str("\n}\n\n");
+    }
+    out.push_str(
+        "/// A property that holds of every listed variant with its fixed bits holds of each.\n\
+         pub proof fn lemma_every_listed<L>(property: spec_fn(Instruction<L>, FixedBits) -> bool, instruction: Instruction<L>)\n    \
+         requires\n        holds_of_every_listed(property),\n        \
+         !(instruction is MrsCtrEl0),\n        !(instruction is LevelSpecific),\n    \
+         ensures\n        property(instruction, listed_fixed_bits(instruction)),\n{\n    match instruction {\n",
+    );
+    // VERUS: each group's lemma speaks of that group's fixed bits; this match takes the groups in the order
+    // `listed_fixed_bits` does, so each arm's path condition is the condition under which it gives that group's.
+    for (index, group) in groups.iter().enumerate() {
+        writeln!(
+            out,
+            "        {} => lemma_every_listed_{index}(property, instruction),",
+            pattern(group)
+        )
+        .expect("writing to a string succeeds");
+    }
+    out.push_str("        _ => {},\n    }\n}\n\n");
+    for (index, group) in groups.iter().enumerate() {
+        writeln!(
+            out,
+            "/// A property that holds of each listed variant of group {index} with its fixed bits holds of each.\n\
+             proof fn lemma_every_listed_{index}<L>(property: spec_fn(Instruction<L>, FixedBits) -> bool, instruction: Instruction<L>)\n    \
+             requires\n        holds_of_listed_part_{}(property),\n        {},\n    \
+             ensures\n        property(instruction, listed_fixed_bits_{index}(instruction)),\n{{\n    \
+             // VERUS: the parts are opaque, so that no proof unfolds every variant's case; this reveals only its own.\n    \
+             reveal(holds_of_listed_part_{});\n    match instruction {{",
+            index / per_part,
+            tests(group),
+            index / per_part
+        )
+        .expect("writing to a string succeeds");
+        for name in group.iter() {
+            writeln!(out, "        Instruction::{name} => {{}},")
+                .expect("writing to a string succeeds");
+        }
+        out.push_str("        _ => {},\n    }\n}\n\n");
+    }
 }
 
 /// Reads `name@high:low[,high:low]=meaning; ...`, leaving out the bits the manual says should hold a value.

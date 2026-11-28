@@ -12,7 +12,14 @@ use crate::condition_flags::{
 };
 use crate::encoding::concatenate;
 #[cfg(verus_keep_ghost)]
-use crate::encoding::{Field, concatenation, fields_width};
+use crate::encoding::{CACHE_TYPE_READ, Field, FixedBits, concatenation, fields_width, fixed_bits};
+#[cfg(verus_keep_ghost)]
+use crate::listing::{
+    holds_of_listed_part_0, holds_of_listed_part_1, holds_of_listed_part_2, holds_of_listed_part_3,
+    holds_of_listed_part_4, holds_of_listed_part_5, holds_of_listed_part_6, holds_of_listed_part_7,
+    lemma_every_instruction,
+};
+use crate::load_store::{BYTE, DOUBLEWORD, HALFWORD, WORD};
 use crate::operand::{
     Operand, OperandAccess, RegisterThirtyOne, RegisterWidth, Rotation, Signedness,
 };
@@ -196,130 +203,549 @@ impl IntegerOperation {
     }
 }
 
-/// The family of each integer instruction that touches no memory, none for every other instruction.
-pub const fn to_integer_operation(
-    instruction: Instruction<Infallible>,
-) -> Option<IntegerOperation> {
-    use FlagSetting::{Preserves, Sets};
-    use Instruction as I;
-    use IntegerOperation as O;
-    use Signedness::{Signed, Unsigned};
-    Some(match instruction {
-        I::AddImmediate32
-        | I::AddImmediate64
-        | I::AddShiftedRegister32
-        | I::AddShiftedRegister64
-        | I::AddExtendedRegister32
-        | I::AddExtendedRegister64 => O::Add(Preserves),
-        I::AddsImmediate32
-        | I::AddsImmediate64
-        | I::AddsShiftedRegister32
-        | I::AddsShiftedRegister64
-        | I::AddsExtendedRegister32
-        | I::AddsExtendedRegister64 => O::Add(Sets),
-        I::SubImmediate32
-        | I::SubImmediate64
-        | I::SubShiftedRegister32
-        | I::SubShiftedRegister64
-        | I::SubExtendedRegister32
-        | I::SubExtendedRegister64 => O::Subtract(Preserves),
-        I::SubsImmediate32
-        | I::SubsImmediate64
-        | I::SubsShiftedRegister32
-        | I::SubsShiftedRegister64
-        | I::SubsExtendedRegister32
-        | I::SubsExtendedRegister64 => O::Subtract(Sets),
-        I::Adc32 | I::Adc64 => O::AddWithCarry(Preserves),
-        I::Adcs32 | I::Adcs64 => O::AddWithCarry(Sets),
-        I::Sbc32 | I::Sbc64 => O::SubtractWithCarry(Preserves),
-        I::Sbcs32 | I::Sbcs64 => O::SubtractWithCarry(Sets),
-        I::AndImmediate32
-        | I::AndImmediate64
-        | I::AndShiftedRegister32
-        | I::AndShiftedRegister64 => O::And(Preserves),
-        I::AndsImmediate32
-        | I::AndsImmediate64
-        | I::AndsShiftedRegister32
-        | I::AndsShiftedRegister64 => O::And(Sets),
-        I::BicShiftedRegister32 | I::BicShiftedRegister64 => O::AndNot(Preserves),
-        I::BicsShiftedRegister32 | I::BicsShiftedRegister64 => O::AndNot(Sets),
-        I::OrrImmediate32
-        | I::OrrImmediate64
-        | I::OrrShiftedRegister32
-        | I::OrrShiftedRegister64 => O::Or,
-        I::OrnShiftedRegister32 | I::OrnShiftedRegister64 => O::OrNot,
-        I::EorImmediate32
-        | I::EorImmediate64
-        | I::EorShiftedRegister32
-        | I::EorShiftedRegister64 => O::ExclusiveOr,
-        I::EonShiftedRegister32 | I::EonShiftedRegister64 => O::ExclusiveOrNot,
-        I::MovnImmediate32 | I::MovnImmediate64 => O::MoveWideNot,
-        I::MovzImmediate32 | I::MovzImmediate64 => O::MoveWideZero,
-        I::MovkImmediate32 | I::MovkImmediate64 => O::MoveWideKeep,
-        I::SbfmImmediate32 | I::SbfmImmediate64 => O::Bitfield(BitfieldFill::SignBits),
-        I::BfmImmediate32 | I::BfmImmediate64 => O::Bitfield(BitfieldFill::DestinationBits),
-        I::UbfmImmediate32 | I::UbfmImmediate64 => O::Bitfield(BitfieldFill::Zeros),
-        I::Extr32 | I::Extr64 => O::Extract,
-        I::Csel32 | I::Csel64 => O::ConditionalSelect(SelectAlternative::Select),
-        I::Csinc32 | I::Csinc64 => O::ConditionalSelect(SelectAlternative::Increment),
-        I::Csinv32 | I::Csinv64 => O::ConditionalSelect(SelectAlternative::Invert),
-        I::Csneg32 | I::Csneg64 => O::ConditionalSelect(SelectAlternative::Negate),
-        I::Ccmn32 | I::Ccmn64 | I::CcmnImmediate32 | I::CcmnImmediate64 => {
-            O::ConditionalCompare(Comparison::Sum)
+/// The family of each integer instruction that touches no memory, none for every other instruction: written once, for
+/// `integer_family` to state and `to_integer_operation` to run.
+macro_rules! integer_table {
+    ($instruction:expr) => {
+        match $instruction {
+            Instruction::AddImmediate32
+            | Instruction::AddImmediate64
+            | Instruction::AddShiftedRegister32
+            | Instruction::AddShiftedRegister64
+            | Instruction::AddExtendedRegister32
+            | Instruction::AddExtendedRegister64 => {
+                Some(IntegerOperation::Add(FlagSetting::Preserves))
+            }
+            Instruction::AddsImmediate32
+            | Instruction::AddsImmediate64
+            | Instruction::AddsShiftedRegister32
+            | Instruction::AddsShiftedRegister64
+            | Instruction::AddsExtendedRegister32
+            | Instruction::AddsExtendedRegister64 => Some(IntegerOperation::Add(FlagSetting::Sets)),
+            Instruction::SubImmediate32
+            | Instruction::SubImmediate64
+            | Instruction::SubShiftedRegister32
+            | Instruction::SubShiftedRegister64
+            | Instruction::SubExtendedRegister32
+            | Instruction::SubExtendedRegister64 => {
+                Some(IntegerOperation::Subtract(FlagSetting::Preserves))
+            }
+            Instruction::SubsImmediate32
+            | Instruction::SubsImmediate64
+            | Instruction::SubsShiftedRegister32
+            | Instruction::SubsShiftedRegister64
+            | Instruction::SubsExtendedRegister32
+            | Instruction::SubsExtendedRegister64 => {
+                Some(IntegerOperation::Subtract(FlagSetting::Sets))
+            }
+            Instruction::Adc32 | Instruction::Adc64 => {
+                Some(IntegerOperation::AddWithCarry(FlagSetting::Preserves))
+            }
+            Instruction::Adcs32 | Instruction::Adcs64 => {
+                Some(IntegerOperation::AddWithCarry(FlagSetting::Sets))
+            }
+            Instruction::Sbc32 | Instruction::Sbc64 => {
+                Some(IntegerOperation::SubtractWithCarry(FlagSetting::Preserves))
+            }
+            Instruction::Sbcs32 | Instruction::Sbcs64 => {
+                Some(IntegerOperation::SubtractWithCarry(FlagSetting::Sets))
+            }
+            Instruction::AndImmediate32
+            | Instruction::AndImmediate64
+            | Instruction::AndShiftedRegister32
+            | Instruction::AndShiftedRegister64 => {
+                Some(IntegerOperation::And(FlagSetting::Preserves))
+            }
+            Instruction::AndsImmediate32
+            | Instruction::AndsImmediate64
+            | Instruction::AndsShiftedRegister32
+            | Instruction::AndsShiftedRegister64 => Some(IntegerOperation::And(FlagSetting::Sets)),
+            Instruction::BicShiftedRegister32 | Instruction::BicShiftedRegister64 => {
+                Some(IntegerOperation::AndNot(FlagSetting::Preserves))
+            }
+            Instruction::BicsShiftedRegister32 | Instruction::BicsShiftedRegister64 => {
+                Some(IntegerOperation::AndNot(FlagSetting::Sets))
+            }
+            Instruction::OrrImmediate32
+            | Instruction::OrrImmediate64
+            | Instruction::OrrShiftedRegister32
+            | Instruction::OrrShiftedRegister64 => Some(IntegerOperation::Or),
+            Instruction::OrnShiftedRegister32 | Instruction::OrnShiftedRegister64 => {
+                Some(IntegerOperation::OrNot)
+            }
+            Instruction::EorImmediate32
+            | Instruction::EorImmediate64
+            | Instruction::EorShiftedRegister32
+            | Instruction::EorShiftedRegister64 => Some(IntegerOperation::ExclusiveOr),
+            Instruction::EonShiftedRegister32 | Instruction::EonShiftedRegister64 => {
+                Some(IntegerOperation::ExclusiveOrNot)
+            }
+            Instruction::MovnImmediate32 | Instruction::MovnImmediate64 => {
+                Some(IntegerOperation::MoveWideNot)
+            }
+            Instruction::MovzImmediate32 | Instruction::MovzImmediate64 => {
+                Some(IntegerOperation::MoveWideZero)
+            }
+            Instruction::MovkImmediate32 | Instruction::MovkImmediate64 => {
+                Some(IntegerOperation::MoveWideKeep)
+            }
+            Instruction::SbfmImmediate32 | Instruction::SbfmImmediate64 => {
+                Some(IntegerOperation::Bitfield(BitfieldFill::SignBits))
+            }
+            Instruction::BfmImmediate32 | Instruction::BfmImmediate64 => {
+                Some(IntegerOperation::Bitfield(BitfieldFill::DestinationBits))
+            }
+            Instruction::UbfmImmediate32 | Instruction::UbfmImmediate64 => {
+                Some(IntegerOperation::Bitfield(BitfieldFill::Zeros))
+            }
+            Instruction::Extr32 | Instruction::Extr64 => Some(IntegerOperation::Extract),
+            Instruction::Csel32 | Instruction::Csel64 => Some(IntegerOperation::ConditionalSelect(
+                SelectAlternative::Select,
+            )),
+            Instruction::Csinc32 | Instruction::Csinc64 => Some(
+                IntegerOperation::ConditionalSelect(SelectAlternative::Increment),
+            ),
+            Instruction::Csinv32 | Instruction::Csinv64 => Some(
+                IntegerOperation::ConditionalSelect(SelectAlternative::Invert),
+            ),
+            Instruction::Csneg32 | Instruction::Csneg64 => Some(
+                IntegerOperation::ConditionalSelect(SelectAlternative::Negate),
+            ),
+            Instruction::Ccmn32
+            | Instruction::Ccmn64
+            | Instruction::CcmnImmediate32
+            | Instruction::CcmnImmediate64 => {
+                Some(IntegerOperation::ConditionalCompare(Comparison::Sum))
+            }
+            Instruction::Ccmp32
+            | Instruction::Ccmp64
+            | Instruction::CcmpImmediate32
+            | Instruction::CcmpImmediate64 => {
+                Some(IntegerOperation::ConditionalCompare(Comparison::Difference))
+            }
+            Instruction::Rbit32 | Instruction::Rbit64 => Some(IntegerOperation::ReverseBits),
+            Instruction::Rev16Register32 | Instruction::Rev16Register64 => {
+                Some(IntegerOperation::ReverseBytes {
+                    container_bits: u16::BITS,
+                })
+            }
+            Instruction::Rev32Register64 | Instruction::RevRegister32 => {
+                Some(IntegerOperation::ReverseBytes {
+                    container_bits: u32::BITS,
+                })
+            }
+            Instruction::RevRegister64 => Some(IntegerOperation::ReverseBytes {
+                container_bits: u64::BITS,
+            }),
+            Instruction::Clz32 | Instruction::Clz64 => Some(IntegerOperation::CountLeadingZeros),
+            Instruction::Cls32 | Instruction::Cls64 => Some(IntegerOperation::CountLeadingSignBits),
+            Instruction::Lslv32 | Instruction::Lslv64 => Some(IntegerOperation::ShiftLeftVariable),
+            Instruction::Lsrv32 | Instruction::Lsrv64 => {
+                Some(IntegerOperation::ShiftRightLogicalVariable)
+            }
+            Instruction::Asrv32 | Instruction::Asrv64 => {
+                Some(IntegerOperation::ShiftRightArithmeticVariable)
+            }
+            Instruction::Rorv32 | Instruction::Rorv64 => {
+                Some(IntegerOperation::RotateRightVariable)
+            }
+            Instruction::Udiv32 | Instruction::Udiv64 => {
+                Some(IntegerOperation::Divide(Signedness::Unsigned))
+            }
+            Instruction::Sdiv32 | Instruction::Sdiv64 => {
+                Some(IntegerOperation::Divide(Signedness::Signed))
+            }
+            Instruction::Madd32 | Instruction::Madd64 => Some(IntegerOperation::MultiplyAdd),
+            Instruction::Msub32 | Instruction::Msub64 => Some(IntegerOperation::MultiplySubtract),
+            Instruction::Smaddl => Some(IntegerOperation::MultiplyAddLong(Signedness::Signed)),
+            Instruction::Umaddl => Some(IntegerOperation::MultiplyAddLong(Signedness::Unsigned)),
+            Instruction::Smsubl => Some(IntegerOperation::MultiplySubtractLong(Signedness::Signed)),
+            Instruction::Umsubl => {
+                Some(IntegerOperation::MultiplySubtractLong(Signedness::Unsigned))
+            }
+            Instruction::Smulh64 => Some(IntegerOperation::MultiplyHigh(Signedness::Signed)),
+            Instruction::Umulh64 => Some(IntegerOperation::MultiplyHigh(Signedness::Unsigned)),
+            Instruction::Crc32b => Some(IntegerOperation::Crc32 {
+                polynomial: CrcPolynomial::Crc32,
+                bytes: BYTE,
+            }),
+            Instruction::Crc32h => Some(IntegerOperation::Crc32 {
+                polynomial: CrcPolynomial::Crc32,
+                bytes: HALFWORD,
+            }),
+            Instruction::Crc32w => Some(IntegerOperation::Crc32 {
+                polynomial: CrcPolynomial::Crc32,
+                bytes: WORD,
+            }),
+            Instruction::Crc32x => Some(IntegerOperation::Crc32 {
+                polynomial: CrcPolynomial::Crc32,
+                bytes: DOUBLEWORD,
+            }),
+            Instruction::Crc32cb => Some(IntegerOperation::Crc32 {
+                polynomial: CrcPolynomial::Crc32C,
+                bytes: BYTE,
+            }),
+            Instruction::Crc32ch => Some(IntegerOperation::Crc32 {
+                polynomial: CrcPolynomial::Crc32C,
+                bytes: HALFWORD,
+            }),
+            Instruction::Crc32cw => Some(IntegerOperation::Crc32 {
+                polynomial: CrcPolynomial::Crc32C,
+                bytes: WORD,
+            }),
+            Instruction::Crc32cx => Some(IntegerOperation::Crc32 {
+                polynomial: CrcPolynomial::Crc32C,
+                bytes: DOUBLEWORD,
+            }),
+            Instruction::Rmif => Some(IntegerOperation::RotateMaskInsertFlags),
+            Instruction::Setf8 => Some(IntegerOperation::SetFlags { bits: u8::BITS }),
+            Instruction::Setf16 => Some(IntegerOperation::SetFlags { bits: u16::BITS }),
+            Instruction::Cfinv => Some(IntegerOperation::InvertCarry),
+            Instruction::Axflag => Some(IntegerOperation::ConvertFlagsToExternalFormat),
+            Instruction::Xaflag => Some(IntegerOperation::ConvertFlagsFromExternalFormat),
+            _ => None,
         }
-        I::Ccmp32 | I::Ccmp64 | I::CcmpImmediate32 | I::CcmpImmediate64 => {
-            O::ConditionalCompare(Comparison::Difference)
-        }
-        I::Rbit32 | I::Rbit64 => O::ReverseBits,
-        I::Rev16Register32 | I::Rev16Register64 => O::ReverseBytes {
-            container_bits: u16::BITS,
-        },
-        I::Rev32Register64 | I::RevRegister32 => O::ReverseBytes {
-            container_bits: u32::BITS,
-        },
-        I::RevRegister64 => O::ReverseBytes {
-            container_bits: u64::BITS,
-        },
-        I::Clz32 | I::Clz64 => O::CountLeadingZeros,
-        I::Cls32 | I::Cls64 => O::CountLeadingSignBits,
-        I::Lslv32 | I::Lslv64 => O::ShiftLeftVariable,
-        I::Lsrv32 | I::Lsrv64 => O::ShiftRightLogicalVariable,
-        I::Asrv32 | I::Asrv64 => O::ShiftRightArithmeticVariable,
-        I::Rorv32 | I::Rorv64 => O::RotateRightVariable,
-        I::Udiv32 | I::Udiv64 => O::Divide(Unsigned),
-        I::Sdiv32 | I::Sdiv64 => O::Divide(Signed),
-        I::Madd32 | I::Madd64 => O::MultiplyAdd,
-        I::Msub32 | I::Msub64 => O::MultiplySubtract,
-        I::Smaddl => O::MultiplyAddLong(Signed),
-        I::Umaddl => O::MultiplyAddLong(Unsigned),
-        I::Smsubl => O::MultiplySubtractLong(Signed),
-        I::Umsubl => O::MultiplySubtractLong(Unsigned),
-        I::Smulh64 => O::MultiplyHigh(Signed),
-        I::Umulh64 => O::MultiplyHigh(Unsigned),
-        I::Crc32b => crc(CrcPolynomial::Crc32, u8::BITS),
-        I::Crc32h => crc(CrcPolynomial::Crc32, u16::BITS),
-        I::Crc32w => crc(CrcPolynomial::Crc32, u32::BITS),
-        I::Crc32x => crc(CrcPolynomial::Crc32, u64::BITS),
-        I::Crc32cb => crc(CrcPolynomial::Crc32C, u8::BITS),
-        I::Crc32ch => crc(CrcPolynomial::Crc32C, u16::BITS),
-        I::Crc32cw => crc(CrcPolynomial::Crc32C, u32::BITS),
-        I::Crc32cx => crc(CrcPolynomial::Crc32C, u64::BITS),
-        I::Rmif => O::RotateMaskInsertFlags,
-        I::Setf8 => O::SetFlags { bits: u8::BITS },
-        I::Setf16 => O::SetFlags { bits: u16::BITS },
-        I::Cfinv => O::InvertCarry,
-        I::Axflag => O::ConvertFlagsToExternalFormat,
-        I::Xaflag => O::ConvertFlagsFromExternalFormat,
-        _ => return None,
-    })
+    };
 }
 
-const fn crc(polynomial: CrcPolynomial, bits: u32) -> IntegerOperation {
-    IntegerOperation::Crc32 {
-        polynomial,
-        bytes: bits / u8::BITS,
+verus! {
+
+/// S<29> of an instruction that may set the flags: 1 sets them.
+pub open spec fn flag_setting(s: nat) -> FlagSetting {
+    if s == 1 { FlagSetting::Sets } else { FlagSetting::Preserves }
+}
+
+/// An add (op 0) or subtract (op 1) with S, none where either is free.
+pub open spec fn add_or_subtract(op: Option<nat>, s: Option<nat>) -> Option<IntegerOperation> {
+    match (op, s) {
+        (Some(op), Some(s)) => Some(
+            if op == 0 { IntegerOperation::Add(flag_setting(s)) } else { IntegerOperation::Subtract(flag_setting(s)) },
+        ),
+        _ => None,
     }
 }
+
+/// An add (op 0) or subtract (op 1) with carry, with S, none where either is free.
+pub open spec fn add_or_subtract_with_carry(op: Option<nat>, s: Option<nat>) -> Option<IntegerOperation> {
+    match (op, s) {
+        (Some(op), Some(s)) => Some(
+            if op == 0 {
+                IntegerOperation::AddWithCarry(flag_setting(s))
+            } else {
+                IntegerOperation::SubtractWithCarry(flag_setting(s))
+            },
+        ),
+        _ => None,
+    }
+}
+
+/// Logical (immediate) by opc<30:29>: AND, ORR, EOR, ANDS.
+pub open spec fn logical_immediate(opc: nat) -> IntegerOperation {
+    if opc == 0 {
+        IntegerOperation::And(FlagSetting::Preserves)
+    } else if opc == 1 {
+        IntegerOperation::Or
+    } else if opc == 2 {
+        IntegerOperation::ExclusiveOr
+    } else {
+        IntegerOperation::And(FlagSetting::Sets)
+    }
+}
+
+/// Logical (shifted register) by opc<30:29> and N<21>: AND, BIC, ORR, ORN, EOR, EON, ANDS, BICS.
+pub open spec fn logical_shifted(opc: nat, n: nat) -> IntegerOperation {
+    if opc == 0 {
+        if n == 0 { IntegerOperation::And(FlagSetting::Preserves) } else { IntegerOperation::AndNot(FlagSetting::Preserves) }
+    } else if opc == 1 {
+        if n == 0 { IntegerOperation::Or } else { IntegerOperation::OrNot }
+    } else if opc == 2 {
+        if n == 0 { IntegerOperation::ExclusiveOr } else { IntegerOperation::ExclusiveOrNot }
+    } else {
+        if n == 0 { IntegerOperation::And(FlagSetting::Sets) } else { IntegerOperation::AndNot(FlagSetting::Sets) }
+    }
+}
+
+/// Data-processing (2 source) by opcode<15:10>: UDIV, SDIV, LSLV, LSRV, ASRV, RORV, and CRC32 and CRC32C (010<15:13>,
+/// C<12>, sz<11:10>).
+pub open spec fn two_source(opcode: nat) -> Option<IntegerOperation> {
+    if opcode == 0b00_0010 {
+        Some(IntegerOperation::Divide(Signedness::Unsigned))
+    } else if opcode == 0b00_0011 {
+        Some(IntegerOperation::Divide(Signedness::Signed))
+    } else if opcode == 0b00_1000 {
+        Some(IntegerOperation::ShiftLeftVariable)
+    } else if opcode == 0b00_1001 {
+        Some(IntegerOperation::ShiftRightLogicalVariable)
+    } else if opcode == 0b00_1010 {
+        Some(IntegerOperation::ShiftRightArithmeticVariable)
+    } else if opcode == 0b00_1011 {
+        Some(IntegerOperation::RotateRightVariable)
+    } else if 0b01_0000 <= opcode <= 0b01_0111 {
+        Some(IntegerOperation::Crc32 {
+            polynomial: if opcode % 8 < 4 { CrcPolynomial::Crc32 } else { CrcPolynomial::Crc32C },
+            bytes: 1u32 << ((opcode % 4) as u32),
+        })
+    } else {
+        None
+    }
+}
+
+/// Data-processing (1 source) by opcode<15:10> and sf<31>: RBIT, REV16, REV32 of an X register and REV of a W register,
+/// REV of an X register, CLZ, CLS.
+pub open spec fn one_source(opcode: nat, sf: nat) -> Option<IntegerOperation> {
+    if opcode == 0b00_0000 {
+        Some(IntegerOperation::ReverseBits)
+    } else if opcode == 0b00_0001 {
+        Some(IntegerOperation::ReverseBytes { container_bits: 16 })
+    } else if opcode == 0b00_0010 {
+        Some(IntegerOperation::ReverseBytes { container_bits: 32 })
+    } else if opcode == 0b00_0011 && sf == 1 {
+        Some(IntegerOperation::ReverseBytes { container_bits: 64 })
+    } else if opcode == 0b00_0100 {
+        Some(IntegerOperation::CountLeadingZeros)
+    } else if opcode == 0b00_0101 {
+        Some(IntegerOperation::CountLeadingSignBits)
+    } else {
+        None
+    }
+}
+
+/// Data-processing (3 source) by op31<23:21> and o0<15>: MADD, MSUB, SMADDL, SMSUBL, SMULH, UMADDL, UMSUBL, UMULH.
+pub open spec fn three_source(op31: nat, o0: nat) -> Option<IntegerOperation> {
+    if op31 == 0b000 && o0 == 0 {
+        Some(IntegerOperation::MultiplyAdd)
+    } else if op31 == 0b000 && o0 == 1 {
+        Some(IntegerOperation::MultiplySubtract)
+    } else if op31 == 0b001 && o0 == 0 {
+        Some(IntegerOperation::MultiplyAddLong(Signedness::Signed))
+    } else if op31 == 0b001 && o0 == 1 {
+        Some(IntegerOperation::MultiplySubtractLong(Signedness::Signed))
+    } else if op31 == 0b010 && o0 == 0 {
+        Some(IntegerOperation::MultiplyHigh(Signedness::Signed))
+    } else if op31 == 0b101 && o0 == 0 {
+        Some(IntegerOperation::MultiplyAddLong(Signedness::Unsigned))
+    } else if op31 == 0b101 && o0 == 1 {
+        Some(IntegerOperation::MultiplySubtractLong(Signedness::Unsigned))
+    } else if op31 == 0b110 && o0 == 0 {
+        Some(IntegerOperation::MultiplyHigh(Signedness::Unsigned))
+    } else {
+        None
+    }
+}
+
+/// MSR (immediate) to PSTATE with op1 000, CRn 0100, CRm<11:8> 0000 and Rt 11111, by op2<7:5>.
+pub open spec fn is_flag_write(fixed: FixedBits, op2: nat) -> bool {
+    fixed.holds(31, 12, 0b1101_0101_0000_0000_0100) && fixed.holds(7, 5, op2) && fixed.holds(4, 0, 0b1_1111)
+}
+
+/// The integer operation Arm's decode gives every encoding with these fixed bits, from the
+/// [A64 encoding index](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding)'s fields of Data
+/// Processing -- Immediate, Data Processing -- Register and the PSTATE writes; none for an encoding of no operation this
+/// file models.
+// VERUS: opaque, so that a proof about the table never unfolds the decode of a symbolic instruction's bits; Verus's
+// interpreter evaluates it all the same.
+#[verifier::opaque]
+pub open spec fn decoded_integer(fixed: FixedBits) -> Option<IntegerOperation> {
+    // The encoding index's op0<28:25>: 100x is Data Processing -- Immediate, x101 Data Processing -- Register, and the
+    // PSTATE writes are of 101x, Branches, Exception Generating and System.
+    if !(fixed.holds(28, 26, 0b100) || fixed.holds(27, 25, 0b101) || fixed.holds(28, 26, 0b101)) {
+        None
+    } else {
+        decoded_data_processing(fixed)
+    }
+}
+
+/// The integer operation Arm's decode gives every encoding with these fixed bits whose op0<28:25> is 100x, x101 or
+/// 101x.
+pub open spec fn decoded_data_processing(fixed: FixedBits) -> Option<IntegerOperation> {
+    let (sf, op, s) = (fixed.field(31, 31), fixed.field(30, 30), fixed.field(29, 29));
+    let opc = fixed.field(30, 29);
+    // Data-processing (register) with op1<28> = 1, op2<24:21>: 0110 (1 and 2 source), 0000 (with carry, flag
+    // manipulation), 0010 (conditional compare), 0100 (conditional select).
+    let register = fixed.field(28, 21);
+    // Add/subtract (immediate): op<30>, S<29>, 100010<28:23>.
+    if fixed.holds(28, 23, 0b10_0010) {
+        add_or_subtract(op, s)
+    // Logical (immediate): opc<30:29>, 100100<28:23>.
+    } else if fixed.holds(28, 23, 0b10_0100) {
+        match opc {
+            Some(opc) => Some(logical_immediate(opc)),
+            None => None,
+        }
+    // Move wide (immediate): opc<30:29>, 100101<28:23>: MOVN, unallocated, MOVZ, MOVK.
+    } else if fixed.holds(28, 23, 0b10_0101) {
+        if opc == Some(0nat) {
+            Some(IntegerOperation::MoveWideNot)
+        } else if opc == Some(2nat) {
+            Some(IntegerOperation::MoveWideZero)
+        } else if opc == Some(3nat) {
+            Some(IntegerOperation::MoveWideKeep)
+        } else {
+            None
+        }
+    // Bitfield: opc<30:29>, 100110<28:23>: SBFM, BFM, UBFM, unallocated.
+    } else if fixed.holds(28, 23, 0b10_0110) {
+        if opc == Some(0nat) {
+            Some(IntegerOperation::Bitfield(BitfieldFill::SignBits))
+        } else if opc == Some(1nat) {
+            Some(IntegerOperation::Bitfield(BitfieldFill::DestinationBits))
+        } else if opc == Some(2nat) {
+            Some(IntegerOperation::Bitfield(BitfieldFill::Zeros))
+        } else {
+            None
+        }
+    // Extract: op21<30:29> = 00, 100111<28:23>, o0<21> = 0.
+    } else if fixed.holds(28, 23, 0b10_0111) && fixed.holds(30, 29, 0) && fixed.holds(21, 21, 0) {
+        Some(IntegerOperation::Extract)
+    // Logical (shifted register): opc<30:29>, 01010<28:24>, N<21>.
+    } else if fixed.holds(28, 24, 0b0_1010) {
+        match (opc, fixed.field(21, 21)) {
+            (Some(opc), Some(n)) => Some(logical_shifted(opc, n)),
+            _ => None,
+        }
+    // Add/subtract (shifted register): 01011<28:24>, 0<21>; (extended register): 01011<28:24>, opt<23:22> = 00, 1<21>.
+    } else if fixed.holds(28, 24, 0b0_1011) && (fixed.holds(21, 21, 0) || (fixed.holds(21, 21, 1) && fixed.holds(
+        23,
+        22,
+        0,
+    ))) {
+        add_or_subtract(op, s)
+    // Data-processing (2 source): op0<30> = 0, S<29> = 0, 11010110<28:21>, opcode<15:10>.
+    } else if register == Some(0b1101_0110nat) && op == Some(0nat) && s == Some(0nat) {
+        match fixed.field(15, 10) {
+            Some(opcode) => two_source(opcode),
+            None => None,
+        }
+    // Data-processing (1 source): op0<30> = 1, S<29> = 0, 11010110<28:21>, opcode2<20:16> = 00000, opcode<15:10>.
+    } else if register == Some(0b1101_0110nat) && op == Some(1nat) && s == Some(0nat) && fixed.holds(20, 16, 0) {
+        match (fixed.field(15, 10), sf) {
+            (Some(opcode), Some(sf)) => one_source(opcode, sf),
+            _ => None,
+        }
+    } else if register == Some(0b1101_0000nat) {
+        // Rotate right into flags: sf op S = 1 0 1, imm6, 00001<14:10>, Rn, o2<4> = 0, mask.
+        if sf == Some(1nat) && op == Some(0nat) && s == Some(1nat) && fixed.holds(14, 10, 0b0_0001) && fixed.holds(4, 4, 0) {
+            Some(IntegerOperation::RotateMaskInsertFlags)
+        // Evaluate into flags: sf op S = 0 0 1, opcode2<20:15> = 0, sz<14>, 0010<13:10>, Rn, o3<4> = 0, mask = 1101.
+        } else if sf == Some(0nat) && op == Some(0nat) && s == Some(1nat) && fixed.holds(20, 15, 0) && fixed.holds(13, 10, 0b0010)
+            && fixed.holds(4, 0, 0b0_1101) {
+            match fixed.field(14, 14) {
+                Some(sz) => Some(IntegerOperation::SetFlags { bits: if sz == 0 { 8 } else { 16 } }),
+                None => None,
+            }
+        // Add/subtract (with carry): op3<15:10> = 000000.
+        } else if fixed.holds(15, 10, 0) {
+            add_or_subtract_with_carry(op, s)
+        } else {
+            None
+        }
+    // Conditional compare (register and immediate): op<30>, S<29> = 1, 11010010<28:21>, o2<10> = 0, o3<4> = 0: CCMN
+    // (op 0), CCMP (op 1).
+    } else if register == Some(0b1101_0010nat) && s == Some(1nat) && fixed.holds(10, 10, 0) && fixed.holds(4, 4, 0) {
+        match op {
+            Some(op) => Some(IntegerOperation::ConditionalCompare(if op == 0 { Comparison::Sum } else { Comparison::Difference })),
+            None => None,
+        }
+    // Conditional select: op<30>, S<29> = 0, 11010100<28:21>, op2<11:10>: CSEL, CSINC (op 0), CSINV, CSNEG (op 1).
+    } else if register == Some(0b1101_0100nat) && s == Some(0nat) {
+        match (op, fixed.field(11, 10)) {
+            (Some(op), Some(op2)) => if op2 > 1 {
+                None
+            } else if op == 0 {
+                Some(IntegerOperation::ConditionalSelect(if op2 == 0 { SelectAlternative::Select } else { SelectAlternative::Increment }))
+            } else {
+                Some(IntegerOperation::ConditionalSelect(if op2 == 0 { SelectAlternative::Invert } else { SelectAlternative::Negate }))
+            },
+            _ => None,
+        }
+    // Data-processing (3 source): op54<30:29> = 00, 11011<28:24>, op31<23:21>, o0<15>.
+    } else if fixed.holds(28, 24, 0b1_1011) && fixed.holds(30, 29, 0) {
+        match (fixed.field(23, 21), fixed.field(15, 15)) {
+            (Some(op31), Some(o0)) => three_source(op31, o0),
+            _ => None,
+        }
+    // PSTATE: op2<7:5> 000 CFINV, 001 XAFLAG, 010 AXFLAG.
+    } else if is_flag_write(fixed, 0b000) {
+        Some(IntegerOperation::InvertCarry)
+    } else if is_flag_write(fixed, 0b001) {
+        Some(IntegerOperation::ConvertFlagsFromExternalFormat)
+    } else if is_flag_write(fixed, 0b010) {
+        Some(IntegerOperation::ConvertFlagsToExternalFormat)
+    } else {
+        None
+    }
+}
+
+/// The operation the integer table gives the instruction.
+spec fn integer_family(instruction: Instruction<Infallible>) -> Option<IntegerOperation> {
+    integer_table!(instruction)
+}
+
+/// Whether the integer table gives the instruction the operation Arm's decode gives its fixed bits.
+spec fn is_integer_decoded() -> spec_fn(Instruction<Infallible>, FixedBits) -> bool {
+    |instruction: Instruction<Infallible>, fixed: FixedBits| integer_family(instruction) == decoded_integer(fixed)
+}
+
+/// The integer table gives every instruction the operation Arm's decode gives its fixed bits: Verus's interpreter
+/// evaluates both for every listed variant.
+proof fn lemma_integer_table(instruction: Instruction<Infallible>)
+    ensures
+        integer_family(instruction) == decoded_integer(fixed_bits(instruction)),
+{
+    // VERUS: Verus's interpreter gives each evaluation the same time, too little for every listed variant at once, so
+    // each of the list's parts is evaluated alone, revealed only there.
+    assert(holds_of_listed_part_0(is_integer_decoded())) by {
+        reveal(holds_of_listed_part_0);
+        assert(holds_of_listed_part_0(is_integer_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_1(is_integer_decoded())) by {
+        reveal(holds_of_listed_part_1);
+        assert(holds_of_listed_part_1(is_integer_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_2(is_integer_decoded())) by {
+        reveal(holds_of_listed_part_2);
+        assert(holds_of_listed_part_2(is_integer_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_3(is_integer_decoded())) by {
+        reveal(holds_of_listed_part_3);
+        assert(holds_of_listed_part_3(is_integer_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_4(is_integer_decoded())) by {
+        reveal(holds_of_listed_part_4);
+        assert(holds_of_listed_part_4(is_integer_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_5(is_integer_decoded())) by {
+        reveal(holds_of_listed_part_5);
+        assert(holds_of_listed_part_5(is_integer_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_6(is_integer_decoded())) by {
+        reveal(holds_of_listed_part_6);
+        assert(holds_of_listed_part_6(is_integer_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_7(is_integer_decoded())) by {
+        reveal(holds_of_listed_part_7);
+        assert(holds_of_listed_part_7(is_integer_decoded())) by (compute_only);
+    }
+    assert(is_integer_decoded()(Instruction::MrsCtrEl0, CACHE_TYPE_READ)) by (compute_only);
+    if instruction is LevelSpecific {
+        assert(decoded_integer(FixedBits { mask: 0, value: 0 }) is None) by (compute_only);
+    } else {
+        lemma_every_instruction(is_integer_decoded(), instruction);
+    }
+}
+
+/// The family of each integer instruction that touches no memory, none for every other instruction.
+pub const fn to_integer_operation(instruction: Instruction<Infallible>) -> (operation: Option<IntegerOperation>)
+    ensures
+        operation == decoded_integer(fixed_bits(instruction)),
+{
+    proof {
+        lemma_integer_table(instruction);
+    }
+    integer_table!(instruction)
+}
+
+} // verus!
 
 verus! {
 
