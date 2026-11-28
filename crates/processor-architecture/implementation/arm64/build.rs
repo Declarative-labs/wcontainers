@@ -354,7 +354,7 @@ fn write_listed_specifications(out: &mut String, variants: &[String], fixed_bits
         names.join(" || ")
     };
     out.push_str(
-        "/// The bits every encoding of a listed variant shares, as the list gives them; none for the others.\n\
+        "/// The bits every encoding of a listed variant shares, as the list gives them; nothing is stated of the others.\n\
          pub open spec fn listed_fixed_bits<L>(instruction: Instruction<L>) -> FixedBits {\n    match instruction {\n",
     );
     for (index, group) in groups.iter().enumerate() {
@@ -365,7 +365,8 @@ fn write_listed_specifications(out: &mut String, variants: &[String], fixed_bits
         )
         .expect("writing to a string succeeds");
     }
-    out.push_str("        _ => FixedBits { mask: 0, value: 0 },\n    }\n}\n\n");
+    // VERUS: no instruction reaches a group's arm but its own, so every other arm is `arbitrary()`, which states nothing.
+    out.push_str("        _ => vstd::pervasive::arbitrary(),\n    }\n}\n\n");
     for (index, group) in groups.iter().enumerate() {
         writeln!(
             out,
@@ -378,7 +379,7 @@ fn write_listed_specifications(out: &mut String, variants: &[String], fixed_bits
             writeln!(out, "        Instruction::{name} => {fixed},")
                 .expect("writing to a string succeeds");
         }
-        out.push_str("        _ => FixedBits { mask: 0, value: 0 },\n    }\n}\n\n");
+        out.push_str("        _ => vstd::pervasive::arbitrary(),\n    }\n}\n\n");
     }
     out.push_str(
         "/// Whether the property holds of every listed variant with its fixed bits.\n\
@@ -398,10 +399,10 @@ fn write_listed_specifications(out: &mut String, variants: &[String], fixed_bits
              pub open spec fn holds_of_listed_part_{part}<L>(property: spec_fn(Instruction<L>, FixedBits) -> bool) -> bool {{\n    "
         )
         .expect("writing to a string succeeds");
-        let calls: Vec<String> = (part * per_part..((part + 1) * per_part).min(groups.len()))
+        let calls: Vec<String> = (0..groups.len())
+            .filter(|index| index / per_part == part)
             .map(|index| format!("holds_of_listed_{index}(property)"))
             .collect();
-        out.push_str(if calls.is_empty() { "true" } else { "" });
         out.push_str(&calls.join("\n        && "));
         out.push_str("\n}\n\n");
     }

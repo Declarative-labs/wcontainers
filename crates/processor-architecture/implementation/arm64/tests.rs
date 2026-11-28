@@ -2113,3 +2113,16 @@ fn only_retaa_retab_and_xpaclri_read_x30_without_naming_it() {
         );
     }
 }
+
+#[test]
+fn mrs_of_ctr_el0_has_the_encoding_the_manual_gives() {
+    // MRS <Xt>, CTR_EL0 is op0 3, op1 3, CRn 0, CRm 0, op2 1 and Rt<4:0>, so D53B0020 plus t:
+    // https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/CTR-EL0--Cache-Type-Register#:~:text=Accessing%20CTR_EL0
+    let fixed = Instruction::MrsCtrEl0.to_fixed_bits();
+    for t in 0..32 {
+        assert!(fixed.is_matching(0xD53B_0020 | t), "X{t}");
+    }
+    // DCZID_EL0 is op2 7, and op1 2 names no register of EL0.
+    assert!(!fixed.is_matching(0xD53B_00E0));
+    assert!(!fixed.is_matching(0xD53A_0020));
+}
