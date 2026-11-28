@@ -1,12 +1,11 @@
-// A child waiting in sigtimedwait for a signal it blocks is woken by that signal when it comes;
-// another blocked signal leaves it waiting.
+// A child waiting in sigwaitinfo (no time limit) for a signal it blocks is woken by that signal when
+// it comes; another blocked signal leaves it waiting. A child still waiting three seconds after
+// the signal is killed and said to be.
 #define _GNU_SOURCE
-#include <errno.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
 
 // The state /proc gives for `pid`: S while it sleeps in a call.
@@ -46,12 +45,11 @@ int main(void) {
         sigemptyset(&waited);
         sigaddset(&waited, SIGUSR1);
         write(said[1], "", 1);
-        struct timespec five = {5, 0};
         siginfo_t info;
         memset(&info, 0, sizeof info);
-        int got = sigtimedwait(&waited, &info, &five);
-        dprintf(said[1], "child: sigtimedwait %d %s, from its parent %d\n", got,
-                got < 0 && errno == EAGAIN ? "EAGAIN" : "", info.si_pid == getppid());
+        int got = sigwaitinfo(&waited, &info);
+        dprintf(said[1], "child: sigwaitinfo %d, from its parent %d\n", got,
+                info.si_pid == getppid());
         _exit(0);
     }
     close(said[1]);
@@ -62,7 +60,17 @@ int main(void) {
     usleep(100000);
     printf("still waiting after SIGUSR2: %d\n", state(child) == 'S');
     kill(child, SIGUSR1);
-    waitpid(child, 0, 0);
+    pid_t ended = 0;
+    for (int tries = 0; tries < 300 && ended == 0; tries++) {
+        ended = waitpid(child, 0, WNOHANG);
+        if (ended == 0)
+            usleep(10000);
+    }
+    if (ended == 0) {
+        printf("the child still waited\n");
+        kill(child, SIGKILL);
+        waitpid(child, 0, 0);
+    }
     char text[128];
     ssize_t length = read(said[0], text, sizeof text - 1);
     text[length > 0 ? length : 0] = 0;

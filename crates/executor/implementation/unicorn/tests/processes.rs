@@ -29,7 +29,7 @@ fn the_first_process_drops_a_signal_it_unblocks_and_dies_of_a_fault_as_on_linux(
     assert_same_output(&out, "firstunblocked", &[]);
 }
 
-/// A wait in sigtimedwait for a blocked signal ends when that signal comes, not another.
+/// A wait in sigwaitinfo for a blocked signal ends when that signal comes, not another.
 #[test]
 fn a_wait_for_a_blocked_signal_wakes_for_it_as_on_linux() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
