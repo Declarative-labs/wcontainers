@@ -234,5 +234,8 @@ name = "in_process_speculation"
 [[test]]
 name = "in_process_attacks"
 
+[[test]]
+name = "volatile_bytes"
+
 [lints]
 workspace = true
