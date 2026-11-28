@@ -3294,6 +3294,55 @@ pub fn resolves_average_in_the_format_named<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// A whole copy of a four-sample `rgba16float` texture into another keeps each channel's half: its
+/// samples cleared to (0.25, 0.5, -2, 1.5), copied, and the copy resolved, every texel reads the
+/// half words 0x3400, 0x3800, 0xc000 and 0x3e00 (each value a half exactly, so the average is it).
+pub fn a_multisampled_half_float_copy_keeps_each_channel<B: Gpu>(mut b: B) {
+    const N: u32 = 4;
+    let format = Format::Rgba16Float;
+    let uses = FormatUse::RENDER | FormatUse::RESOLVE | FormatUse::COPY_OUT;
+    if !b.caps().formats.takes_samples(format, 4)
+        || !b.caps().formats.uses[format as usize].contains(uses)
+    {
+        return;
+    }
+    let ms = |b: &mut B| {
+        b.create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format,
+            width: N,
+            height: N,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 4,
+            usage: TextureUsage::RENDER | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture")
+    };
+    let (src, dst) = (ms(&mut b), ms(&mut b));
+    let src_view = view(&mut b, &src, format);
+    let clear = [0.25f32, 0.5, -2.0, 1.5].map(f32::to_bits);
+    b.begin_pass(&color_pass::<B>(&src_view, LoadOp::Clear(clear)));
+    b.end_pass();
+    let at = |t| region(t, 0, 0, 0, 0);
+    b.copy_texture(&at(&src), &at(&dst), extent(N, N, 1));
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let single = texture(&mut b, format, (N, N), 1, 1, usage);
+    b.resolve(&at(&dst), &at(&single), format);
+    let texel: Vec<u8> = [0x3400u16, 0x3800, 0xc000, 0x3e00]
+        .iter()
+        .flat_map(|h| h.to_le_bytes())
+        .collect();
+    let expected = texel.repeat((N * N) as usize);
+    assert_eq!(
+        read_texture(&mut b, at(&single), extent(N, N, 1), 8),
+        expected
+    );
+    ok(&mut b);
+}
+
 /// A program reading the sample index runs once per sample and writes that sample alone: each
 /// sample i of every texel holds i / 3, read back by a program loading each sample.
 pub fn programs_run_per_sample_and_read_samples<B: Gpu>(mut b: B) {
@@ -8347,6 +8396,11 @@ macro_rules! tests {
         #[test]
         fn resolves_average_in_the_format_named() {
             $crate::resolves_average_in_the_format_named($value);
+        }
+
+        #[test]
+        fn a_multisampled_half_float_copy_keeps_each_channel() {
+            $crate::a_multisampled_half_float_copy_keeps_each_channel($value);
         }
 
         #[test]

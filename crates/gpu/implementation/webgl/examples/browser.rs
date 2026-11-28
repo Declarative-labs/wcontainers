@@ -261,6 +261,7 @@ shared!(
     fragments_write_storage_buffers,
     multisampled_targets_cover_their_samples_and_resolve,
     resolves_average_in_the_format_named,
+    a_multisampled_half_float_copy_keeps_each_channel,
     programs_run_per_sample_and_read_samples,
     occlusion_queries_answer_whether_samples_passed,
     the_occlusion_counter_counts_every_sample_that_passes,
