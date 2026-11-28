@@ -78,6 +78,26 @@ fn killed_children_end_when_they_next_run_as_on_linux() {
     }
 }
 
+/// A spinning child sent SIGSTOP stops before it runs more of its code, on one CPU as on Linux.
+#[test]
+fn a_spinning_child_stops_before_it_runs_on_as_on_linux() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    let program = wcontainers_executor_unicorn::guest::build("spinstop", &[], &out);
+    let theirs = wcontainers_executor_unicorn::reference::run_one_cpu(&program, &[]);
+    let path = "/wc/spinstop";
+    for seed in wcontainers_executor_unicorn::schedule_seeds() {
+        let ours = wcontainers_executor_unicorn::run_ours_saving(&out, path, &[path], seed, 0);
+        assert_eq!(ours.outcome, theirs, "seed {seed}");
+    }
+}
+
+/// sigsuspend stopped and continued puts the earlier mask back before it runs again, as on Linux.
+#[test]
+fn a_stopped_sigsuspend_keeps_the_mask_it_restores_as_on_linux() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "suspendstop", &[]);
+}
+
 /// Writers that find a pipe full wait together until its reader comes.
 #[test]
 fn writers_waiting_on_a_full_pipe_match_reference() {
