@@ -8,7 +8,168 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-11-27 night: the check's five surviving plants, cargo-mutants over the window work (newest)
+## X2, 2026-11-28: every path reaches a look for an interrupt within a stated bound (newest)
+
+His main is still `b9cab24fe` (MEASURED: `git fetch <his checkout> main`, FETCH_HEAD is an ancestor of the tip, nothing to
+merge); no owner interface file is touched by this run. Commits: `ca1d5e25d` .. `d2dc7a2e2`, all pushed.
+
+### The bug, reproduced
+
+`tests/interrupt_bound.rs`, run at `7d3575f97` plus the new test file only (MEASURED ARM64, job
+`xw-repro/20261128-121812-1922548`, `fetched/interrupt-bound/`): 4 of 4 fail at `Bounded(256)`.
+
+| Test | Right value (the contract) | At `7d3575f97` |
+|---|---|---|
+| one `RET` with X30 at its own address, interrupted | stops at the `RET`, 1 interrupt | never stops ("did not stop within 10s") |
+| the same, slice of 1 event | stops at the `RET`, 1 interrupt | never stops |
+| 200 calls of a function of 200 additions, slice of 1 event | stops at the callee's entry, X0 = 0 | stops at the caller's jump back, X0 = 40,000 |
+| a chain 6 deep, each caller adds 200 after its call, slice at the last return | stops right after that return, X0 = 0 | X0 = 1,000 |
+
+The slice and the interrupt are seen at the same looks: with the progress count kept, the interrupter sets the limit to 0
+and a slice sets it to the slice's end (READ `space.rs` `raise_stop_flag`, `thread.rs` `stop`), so a slice of a few events
+states the place of the first look exactly. Each test runs at none, `Bounded(256)` and full.
+
+### The fix and the bound
+
+Translated code now looks (tests the flag or the count against its limit, and calls the stop hook if so) at the entry of
+every piece (before: only a piece that calls or leaves, and a loop piece), at every jump back, at every return (new; with
+`pc` where it returns to), after every system call and after an instruction that raises the flag
+(`crates/translator/src/contract.rs`, "Where a thread looks at its stop flag"). A first version looked after each call
+in the caller instead of at the return (`de49140b7`); `translator-test`'s `changes` test failed on it at both guests
+(MEASURED ARM64 `xw-chg`, passing at `7d3575f97` in `xw-chgb`): a callee may return its flags only in its locals when the
+caller does not need them, so a look in the caller saved stale flags. The look at the return (`f40f0b626`) saves them.
+
+Every shape of translated code, and what ends a stretch without a look (READ at `f40f0b626`):
+
+| Shape | Its looks | Ways on, each ending at a look |
+|---|---|---|
+| piece of look-ahead none (none, `Bounded(1)`, the exact slot) | entry | one instruction, then a tail call or call to a piece (entry look), a return into a caller (see the last row), a system call (look after), a trap (leaves) |
+| function piece at full or `Bounded(N)` (at most N instructions, `Reach::Count`) | entry, jump back, return, system call, raised flag | jump to another piece or the dispatcher (entry look), call (callee's entry look), return (look), jump through a table backwards (look), a failed check (the exact slot's entry look), a trap (leaves) |
+| loop piece (entered only from a stop check, `Hand`; within its function's instructions, `Reach::Within`) | as a function piece | as a function piece |
+| the two copies of a proven loop | their jumps back | `Reprove` only after a look |
+| the thread module's bottom loop, the dispatcher, the exact function, the unwinder | none | they run no guest instruction; each ends in a piece's entry or leaves `run` |
+| a caller's code after a call, once the callee returns | none of its own | the callee's return looked (full) or its one-instruction piece looked at its entry (none) |
+
+So between two looks a thread runs the instructions of one piece only, along a path with no jump back, each at most once.
+The bound in guest instructions, once the raised flag is seen by the thread's next load of it:
+
+| Look-ahead | Bound | In this executor (code at run time is translated from at most 5 pages) |
+|---|---|---|
+| none, `Bounded(1)` | 1 | 1 |
+| `Bounded(N)` | N | min(N, 5,120); 256 by default (`AT_RUN_TIME`) |
+| full | the instructions of the largest piece, at most bytes / `Guest::ALIGN` | 5,120 |
+
+Stated in `WasmtimeTranslatorConfig::look_ahead`'s documentation. That a host's atomic store is seen by the thread's next
+plain load of shared memory is INFERRED (both machines' caches are coherent), not proven.
+
+Three more tests came from the mutants (below): a loop whose header is not its piece's entry, stopped at every slice and
+carried on, runs the code before it once; a recursion 65,536 deep returns through every frame to its breakpoint with the
+stack pointer back; an interrupter used after its run ended stops no later run (each MEASURED passing, ARM64).
+`d2dc7a2e2` checks the stack budget at every piece's entry look again (as before this run), which leaves no condition
+there that no test can see.
+
+### The bar (MEASURED)
+
+| Machine, tip | fmt | clippy `-D warnings` | translator, arm64, guest-cpu | translator-test smoke, progress_count, omit, lookaheads, test_guest, changes | executor suite / interrupt_bound / space_changes / windows / slice / time_slice / volatile_bytes / direct | full list |
+|---|---|---|---|---|---|---|
+| ARM64 `f40f0b626` | 0 at `a44186f84` (x86) | 0 | pass | all pass (TT 0) | 23 / 4 / 26 / 21 / 1 / 4 / 14 / 6 | "5 passed; 0 failed ... 6593.08s", FULL 0 |
+| x86 `f40f0b626` | 0 at `a44186f84` | 0 | pass | all but `csmith_programs_count_the_same_everywhere`, which fails on x86 at `7d3575f97` too | 23 / 4 / 26 / 21 / 1 / 4 / 14 / 6 | "5 passed; 0 failed ... 11415.98s", FULL 0 (load up to 310, the machine unreachable for spells) |
+| ARM64 `d2dc7a2e2` (final) | 0 | 0 | pass | all pass (TT 0) | 23 / 7 / 26 / 21 / 1 / 4 / 14 / 6 | "5 passed; 0 failed ... 7128.14s", FULL 0 (load about 150 to 200) |
+
+`fmt` failed at `f40f0b626` in the new tests only; `a44186f84` lays them out as rustfmt does and changes nothing else.
+The x86 machine was taken away at about 16:30 UTC, so the final tip is measured on ARM64 only.
+
+The wider translator-test set (layer1, layer2, programs, translator_threads, cases, float_hook, reciprocals, output, valid,
+decoding, checks, reference_x86_64, seeded and the six above), x86, before (`7d3575f97`) and after (`f40f0b626`): the
+same 39 failing tests in both, all needing an ARM64 reference host, Linux in Docker or Chrome; one more after,
+`a_container_that_does_not_start_fails_the_case`, which only starts a Docker container and runs no translated code
+(INFERRED: a Docker hiccup). Lists: `fetched/interrupt-bound/xw-tt-x86.txt`, `xw-ttb-x86.txt`.
+
+### What the looks cost (MEASURED, fastest of 5 runs of 50M rounds)
+
+| | ARM64 before `7d3575f97` | ARM64 after `f40f0b626` | x86 before | x86 after |
+|---|---|---|---|---|
+| a call of a function that only returns (`tests/call_cost.rs`, new) | 10.94 ns | 13.56 ns | 7.37 ns | 8.38 ns |
+| one word below 4 GiB / window 1 / top page | 0.54 / 2.79 / 2.76 ns | 0.72 / 2.99 / 2.95 ns | 0.00 / 2.75 / 2.76 ns | 0.00 / 3.15 / 3.01 ns |
+| trap | 80.5 ns | 79.5 ns | 68.2 ns | 68.5 ns |
+| full list | 7,109 s (load 36 to 118) | 6,593 s (load 101 to 135) | 8,416 s | 11,416 s (load up to 310) |
+
+A call and return costs two more looks (the callee's entry and its return): about 2.6 ns on ARM64 and 1.0 ns on x86. At the final tip, where a leaf's entry look also checks the stack budget, the ARM64 call is 14.32 ns (3.4 ns over before); the full list 7,128 s.
+On ARM64 the full list is not slower beyond the noise of the shared machine; the x86 pair is not comparable (the after
+run met loads up to 310), and the paired rerun started at 16:19 was lost with the machine. The access rows after were
+measured beside other jobs at load 100+.
+
+### The check's five surviving plants, and the looks, planted (MEASURED both machines)
+
+`evidence/plants.py` in the scratch folder (not in the repository), each one exact replacement, base and planted run:
+
+| Plant | Caught by | ARM64 `de49140b7` / x86 `f40f0b626` |
+|---|---|---|
+| p01 frame check asks only write | `a_frame_pushed_onto_a_page_that_only_allows_writing_faults_when_read_back` (fault at sp-16 on read, nothing read, the push stored) | caught / caught |
+| p07, p08 `read_at`/`write_at` skip reset | `reads_and_writes_at_an_offset_past_a_window_end_reach_that_offset` (word = address / 8, written word kept, window 1's first word kept) | caught / caught |
+| p12 direct `start > end` guard removed | the wasmtime suite: a reversed range lends nothing (`crates/wasmtime/interface.rs` now says so) | caught / caught |
+| p14 no place is the last window's | `a_window_never_given_a_place_faults_once_every_place_is_given` | caught / caught |
+| g1 entry look only where a piece calls out | interrupt_bound | caught / caught |
+| g2 no look at a return; g3 the look at a return records the return's own address | `callers_returned_to_after_the_slice_run_none_of_their_instructions` | caught / caught (ARM64 ran the after-call form) |
+| t1 `finish` keeps the interrupter's target | survives (ARM64 `d2dc7a2e2`, x86 `5421205a2`) | equivalent in results: the later run's own raised flag decides, so the old interrupter only makes it call the stop hook once more and carry on; the clearing lets the space go |
+
+At the final tip `d2dc7a2e2` (ARM64, job `xw-mut/20261128-171621-576244`): 8 of 9 caught, t1 as above.
+
+### cargo-mutants (27.1.0, x86, never in a lock file), whole files
+
+Over the lines this run changed (`--in-diff evidence/run.diff`, translator, executor, wasmtime-direct and translator
+packages' tests without the full list), ARM64:
+
+| Run | Tip | Caught | Missed | Unviable |
+|---|---|---|---|---|
+| 12 | `5421205a2` | 5 | 6 | 2 |
+| 13 | `0b5009f43` (the loop and recursion tests) | 9 | 2 | 2 |
+| 14 | `d2dc7a2e2` (the stack budget at every entry) | 7 | 1 | 2 |
+
+The one left: `branch`'s guard `to == 0` -> false. A jump back to the entry then carries on in place after the stop hook
+instead of a new call of its own piece (`Hand`): the same registers and memory, so no result changes (INFERRED from the
+code); the new call is there so an engine that optimises a function while it runs (a browser's) runs the new code.
+
+Whole files (`full.rs`, `code.rs`, `contract.rs`, the executor's `thread.rs` and `implementation.rs`), x86 at
+`f40f0b626`, the same tests: the machine went away at 997 of the 1,232 mutants, with 366 caught, 466 missed, 32 timeouts,
+133 unviable (MEASURED by `wc -l` on the machine at 16:16 UTC). The 255 survivors fetched at the 663rd
+(`fetched/mutants-run10/missed-partial.txt`) are all on lines this run did not change: 190 in `code.rs` (look-ahead none,
+x86-64 and the measuring features, reached by translator-test's suites with references), 39 in the executor's
+`thread.rs` (most in the single-step and alignment paths the skipped behavior-source suite reaches), 14 in `full.rs`, 9
+in `contract.rs`, 4 in `implementation.rs`. They wait on a ruling: whether a file this run changed only in comments, or
+in a few lines, must reach 0 survivors over its whole length (the check of 2026-11-28 asked the same).
+
+### Removed from the repository
+
+`crates/volatile-bytes/implementation/pointer/plants.sh` (another track's plant runner, not on his main) left in
+`de49140b7`; kept at `wcontainers-scratch/executor-wasmtime/evidence/from-branch/volatile-bytes-pointer-plants.sh`. The
+branch holds no other plant list or runner of this track's; this run's are `evidence/plants.py` and `evidence/bar.sh`.
+
+### What of this carries over to a Linux kernel on the core
+
+Nothing here is Linux behavior: the looks and their bound are the executor's, and they are what the owner's "after its
+interrupter is used, a run executes at most N more guest instructions" needs from this executor (N as in the table).
+
+### Next
+
+1. The x86 bar at the final tip and the paired full list (before and after side by side): wait on the x86 machine.
+2. The whole-file survivors: wait on the ruling above; the executor's own 39 in `thread.rs` can start at once.
+3. Speed outside window 0 (kept runs and group checks for placed addresses): waits on nothing; a fresh full list on
+   both machines.
+4. Code above 4 GiB: a design choice (windows for the array of slots).
+5. The linter findings that wait on the model key or on answers; the `Executor` shape he is deciding.
+
+### Security
+
+Lines with `unsafe` (`git grep -w unsafe`, code and comments) at `7d3575f97` and `d2dc7a2e2`: executor-wasmtime 1 and 1
+(a Cargo.toml comment, 0 in code); `crates/wasmtime` 21 and 21 (the marked uses in `implementation/direct`, unchanged);
+translator 0 and 0; arm64 0 and 0; guest-cpu 0 and 0. No new dependency; no lint lowered; no exclusion. The hostile-guest
+suite does not exist yet (the thread-test design review is owed to the owner). Security-relevant now tested: a guest
+that only returns, or calls, or recurses, is stopped within the bound; a frame read back from a write-only page faults;
+a reversed range lends no host bytes; an unplaced window faults with every place taken; an old interrupter stops no
+later run.
+
+## X2, 2026-11-27 night: the check's five surviving plants, cargo-mutants over the window work
 
 His main moved during the run to `b9cab24fe` (14 commits: Verus specifications for byte sink, byte source and volatile
 bytes, the capability table, kernel-core, memory shard). Merged normally (`5a499dbfa`); the five conflicts were all in
