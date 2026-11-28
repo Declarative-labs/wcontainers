@@ -12,6 +12,8 @@
 //   remap ADDRESS COUNT: in a child, moves the buffer's first COUNT pages to ADDRESS, sums them,
 //     writes the last moved page, drops the next page of the buffer and prints its first byte.
 //   orphan: forks a child that waits for a signal, then ends with status 3.
+//   vforkfails: a vfork the kernel cannot give a number fails with EAGAIN, and the caller, whose
+//     memory the child would have borrowed, goes on.
 //   shared ADDRESS: maps a page of a file read-only and shared at ADDRESS, forks a child that
 //     ends at once, then prints the file's first byte and the mapping's.
 //   attributes: prints how many changes it has, then in a child each: writes the buffer's first
@@ -825,6 +827,15 @@ static int remap(char *to, long count) {
     return WEXITSTATUS(status);
 }
 
+static int vfork_fails(void) {
+    errno = 0;
+    pid_t child = vfork();
+    if (child == 0)
+        _exit(0);
+    printf("vfork %d %s\n", child, child == -1 && errno == EAGAIN ? "EAGAIN" : "other");
+    return 0;
+}
+
 static int orphan(void) {
     if (fork() == 0) {
         pause();
@@ -1322,6 +1333,7 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "remap") && argc > 5)
         return remap((char *)strtoul(argv[4], NULL, 0), strtol(argv[5], NULL, 0));
     if (!strcmp(mode, "orphan")) return orphan();
+    if (!strcmp(mode, "vforkfails")) return vfork_fails();
     if (!strcmp(mode, "shared") && argc > 4) return shared_read_only((char *)strtoul(argv[4], NULL, 0));
     if (!strcmp(mode, "attributes")) return attributes();
     if (!strcmp(mode, "spend") && argc > 4) return spend(strtol(argv[4], NULL, 0));

@@ -667,6 +667,27 @@ fn a_task_id_out_of_range_fails_the_fork_with_eagain() {
     }
 }
 
+/// A vfork that gets no number fails with EAGAIN (fork(2)), and its caller, whose memory the child
+/// would have borrowed, goes on to print it.
+#[test]
+fn a_vfork_without_a_number_fails_with_eagain_and_its_caller_goes_on() {
+    for answer in [TaskId(0), TaskId(u32::MAX)] {
+        // The first ask is the first process's, the second the vfork's.
+        let hooks = Misnumbered {
+            asked: 0,
+            at: 2,
+            answer,
+        };
+        let run = run_embedder("vforkfails", Box::new(hooks), 1);
+        assert_eq!(
+            String::from_utf8_lossy(&run.outcome.stdout),
+            "vfork -1 EAGAIN\n",
+            "{answer:?}"
+        );
+        assert_eq!(run.outcome.exit_code, 0, "{answer:?}");
+    }
+}
+
 #[test]
 fn the_first_process_is_announced_ending_before_the_others_it_takes_along() {
     for seed in wcontainers_executor_unicorn::schedule_seeds() {

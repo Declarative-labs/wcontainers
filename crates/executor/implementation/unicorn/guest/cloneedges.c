@@ -2,15 +2,19 @@
 // (each asked with a stack of its own, so that a child a wrong kernel makes ends at once), a
 // child's own copy of the signal handlers, a fork that returns while its child still runs, a
 // process on the caller's memory given a child-tid address without CLONE_CHILD_CLEARTID, and that
-// process's alternate signal stack. Run without the seccomp filter, which would refuse the
+// process's alternate signal stack, a thread made without CLONE_PIDFD (no descriptor for it), and
+// a child's own semaphore adjustments, undone when it ends. Run without the seccomp filter, which would refuse the
 // namespace flags first.
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <sched.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/sem.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -68,6 +72,8 @@ static void refused(const char *label, long flags) {
 }
 
 static void handler(int signal) { (void)signal; }
+
+static void *nothing(void *unused) { return unused; }
 
 // Records whether its alternate signal stack is disabled, as Linux leaves a process on the
 // caller's memory that is not a vfork child.
@@ -135,5 +141,29 @@ int main(void) {
     printf("its alternate stack disabled: %d\n", disabled);
     stack_t off = {.ss_flags = SS_DISABLE};
     sigaltstack(&off, 0);
+
+    // A thread made without CLONE_PIDFD leaves the descriptor table as it was.
+    int before = open("/dev/null", O_RDONLY);
+    close(before);
+    pthread_t thread;
+    pthread_create(&thread, 0, nothing, 0);
+    pthread_join(thread, 0);
+    int after = open("/dev/null", O_RDONLY);
+    printf("the next descriptor is the same after a thread: %d\n", after == before);
+    close(after);
+
+    // A child's adjustment with SEM_UNDO is undone when it ends, as it shares no undo list.
+    int semaphores = semget(IPC_PRIVATE, 1, 0600);
+    semctl(semaphores, 0, SETVAL, 5);
+    fflush(stdout);
+    child = fork();
+    if (child == 0) {
+        struct sembuf down = {.sem_num = 0, .sem_op = -1, .sem_flg = SEM_UNDO};
+        semop(semaphores, &down, 1);
+        _exit(0);
+    }
+    waitpid(child, 0, 0);
+    printf("semaphore after the child ended: %d\n", semctl(semaphores, 0, GETVAL));
+    semctl(semaphores, 0, IPC_RMID);
     return 0;
 }
