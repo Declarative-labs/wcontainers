@@ -184,6 +184,10 @@ impl<Data: 'static, Inner: Unicorn<Data>> Unicorn<Data> for RecordingUnicorn<Inn
         self.inner.context_restore(context)
     }
 
+    fn take_hook_context(&mut self) -> Option<Inner::Context> {
+        self.inner.take_hook_context()
+    }
+
     fn emu_start(
         &mut self,
         begin: u64,

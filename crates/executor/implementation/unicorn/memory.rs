@@ -100,11 +100,9 @@ const UPPER_HALF: u64 = 1 << 55;
 /// The bits of a lower-half address below its tag, the top byte TBI0 leaves out of translation.
 pub(crate) const UNTAGGED: u64 = (1 << 56) - 1;
 
-/// The count of microseconds that unicorn takes as no limit.
+/// The count of instructions or of microseconds that unicorn takes as no limit.
+const UNICORN_NO_LIMIT: usize = 0;
 const UNICORN_NO_TIMEOUT: u64 = 0;
-/// The count of instructions a turn without a slice runs to, which no turn reaches: unicorn counts every run, so that
-/// its check before each instruction ends a run a hook stopped before the next instruction runs.
-const UNCOUNTED: usize = usize::MAX;
 /// The slice that runs one instruction, at one instruction a nanosecond.
 const ONE_INSTRUCTION_NANOSECONDS: u64 = ONE_INSTRUCTION_COUNT as u64;
 /// The count of instructions unicorn runs that is one instruction.
@@ -150,7 +148,8 @@ pub(crate) struct Guest {
     deadline: Option<coarsetime::Instant>,
     /// Raised from another thread to end the turn at the next block.
     interrupt: Option<Arc<AtomicBool>>,
-    /// Whether the run stopped at a read of a random-number register, which it skipped.
+    /// Whether the run stopped at a read of a random-number register, which it skipped: from then on every access is
+    /// refused, so the rest of the block unicorn runs before it stops changes no memory, and its state is put back.
     random_number_read: bool,
     /// Whether the helper code runs, the only time the TLB hook translates the helper's pages.
     helper: bool,
@@ -194,6 +193,9 @@ impl Guest {
     /// Returns the TLB entry of a page of addresses for the access: the physical page that holds it with what the page
     /// allows, or a physical page nothing maps when the page refuses the access.
     fn translate(&mut self, page: u64, needed: Prot) -> TlbEntry {
+        if self.random_number_read {
+            return self.refuse(page, needed);
+        }
         if self.helper
             && (HELPER_ADDRESS..HELPER_ADDRESS + HELPER_PAGES * PAGE_SIZE).contains(&page)
         {
@@ -208,19 +210,7 @@ impl Guest {
             .and_then(|index| self.pages.get(index))
             .map_or(Prot::NONE, |permissions| prot(*permissions));
         if allowed.0 & needed.0 != needed.0 {
-            let place = self
-                .fault_pages
-                .iter()
-                .position(|kept| *kept == page)
-                .unwrap_or_else(|| {
-                    self.fault_pages.push(page);
-                    self.fault_pages.len() - 1
-                });
-            // Only the access asked for, so another kind of access to the page is translated again.
-            return TlbEntry {
-                paddr: FAULT_PAGES + place as u64 * PAGE_SIZE,
-                perms: needed,
-            };
+            return self.refuse(page, needed);
         }
         let paddr = match self.physical.range(..=address).next_back() {
             Some((start, (end, base))) if address < *end => base + (address - start),
@@ -229,6 +219,24 @@ impl Guest {
         TlbEntry {
             paddr,
             perms: allowed,
+        }
+    }
+
+    /// Returns the TLB entry of a page of addresses that refuses the access: a physical page nothing maps, which stands
+    /// for the page.
+    fn refuse(&mut self, page: u64, needed: Prot) -> TlbEntry {
+        let place = self
+            .fault_pages
+            .iter()
+            .position(|kept| *kept == page)
+            .unwrap_or_else(|| {
+                self.fault_pages.push(page);
+                self.fault_pages.len() - 1
+            });
+        // Only the access asked for, so another kind of access to the page is translated again.
+        TlbEntry {
+            paddr: FAULT_PAGES + place as u64 * PAGE_SIZE,
+            perms: needed,
         }
     }
 
@@ -492,6 +500,9 @@ pub(crate) struct Memory<U: Unicorn<Guest> = Emulator> {
     touched: TouchedPages,
     /// Whether unicorn may hold translations of the space's code, which a write of our side then makes stale.
     translated: bool,
+    /// Whether its translated blocks count instructions. Unicorn adds its counting hook without
+    /// translating again, so blocks made without it would never stop at a turn's end.
+    counting: bool,
     /// Where its address space ends.
     end: u64,
 }
@@ -512,12 +523,14 @@ impl<U: Unicorn<Guest>> Memory<U> {
         unicorn.ctl_exits_enable().expect("unicorn's exits enabled");
         unicorn
             .add_intr_hook(|guest: &mut Guest, requests: &mut Requests, exception| {
-                guest.exception = Some(exception);
+                guest.exception.get_or_insert(exception);
                 requests.stop = true;
             })
             .expect("adding the interrupt hook");
         // QEMU's max model reads RNDR and RNDRRS from a generator of the host thread, which every space and execution of
         // the stand-in shares: each read is undefined instead, as on a chip without FEAT_RNG, which the kernel presents.
+        // Unicorn stops only once the block ends, so the hook saves the state at the read and the TLB refuses every
+        // access until then.
         unicorn
             .add_insn_sys_hook_arm64(
                 Arm64Insn::UC_ARM64_INS_MRS,
@@ -527,9 +540,13 @@ impl<U: Unicorn<Guest>> Memory<U> {
                     if !is_random_number_register(system) {
                         return false;
                     }
-                    guest.exception = Some(EXCEPTION_UNDEFINED);
-                    guest.random_number_read = true;
-                    requests.stop = true;
+                    if !guest.random_number_read {
+                        guest.random_number_read = true;
+                        guest.exception = Some(EXCEPTION_UNDEFINED);
+                        requests.save_context = true;
+                        requests.flush_tlb = true;
+                        requests.stop = true;
+                    }
                     true
                 },
             )
@@ -564,6 +581,9 @@ impl<U: Unicorn<Guest>> Memory<U> {
                 1,
                 0,
                 |guest: &mut Guest, _: &mut Requests, kind, address, _, _| {
+                    if guest.random_number_read {
+                        return false;
+                    }
                     let access = match kind {
                         MemType::WRITE_UNMAPPED | MemType::WRITE_PROT => Access::Write,
                         MemType::FETCH_UNMAPPED | MemType::FETCH_PROT => Access::Execute,
@@ -627,6 +647,7 @@ impl<U: Unicorn<Guest>> Memory<U> {
             writable: Vec::new(),
             executable: Vec::new(),
             touched: TouchedPages::new(end / PAGE_SIZE),
+            counting: false,
             translated: false,
             end,
         })
@@ -1322,11 +1343,22 @@ impl<U: Unicorn<Guest>> Memory<U> {
         self.load_registers(registers)
             .expect("loading registers into unicorn");
         self.unicorn.get_data_mut().start_run(deadline, interrupt);
-        let count = slice_nanoseconds.map_or(UNCOUNTED, |nanoseconds| {
+        let count = slice_nanoseconds.map_or(UNICORN_NO_LIMIT, |nanoseconds| {
             usize::try_from(nanoseconds.max(ONE_INSTRUCTION_NANOSECONDS)).unwrap_or(usize::MAX)
         });
         let result = self.start(registers.pc, count);
         let mut stopped = self.unicorn.get_data_mut().take_stopped();
+        if stopped.random_number_read {
+            let at_read = self
+                .unicorn
+                .take_hook_context()
+                .expect("the hook saved the state at the read");
+            self.unicorn
+                .context_restore(&at_read)
+                .expect("restoring the state at the read");
+            // The TLB holds the refusals of the rest of the block.
+            self.stale = true;
+        }
         let pc = self
             .unicorn
             .reg_read(RegisterARM64::PC as i32)
@@ -1340,10 +1372,6 @@ impl<U: Unicorn<Guest>> Memory<U> {
         }
         self.save_registers(registers)
             .expect("reading registers from unicorn");
-        // The run stopped before the instruction after the skipped read, which is where the exception is taken.
-        if stopped.random_number_read {
-            registers.pc -= INSTRUCTION_SIZE;
-        }
         // A fetch that faults leaves the program counter at the address fetched, where unicorn leaves it at the
         // instruction before when that one branched there in the same run.
         if let Some((address, Access::Execute)) = stopped.fault {
@@ -1360,6 +1388,13 @@ impl<U: Unicorn<Guest>> Memory<U> {
     /// page table.
     fn start(&mut self, address: u64, count: usize) -> Result<(), uc_error> {
         self.sync();
+        if count > UNICORN_NO_LIMIT && !self.counting {
+            self.unicorn
+                .ctl_flush_tb()
+                .expect("flushing unicorn's translated blocks");
+        }
+        // Unicorn drops its blocks itself when counting stops.
+        self.counting = count > UNICORN_NO_LIMIT;
         self.translated = true;
         self.unicorn
             .emu_start(address, u64::MAX, UNICORN_NO_TIMEOUT, count)
@@ -1897,7 +1932,10 @@ mod tests {
             begin: CODE,
             count: SLICE as usize,
         };
-        assert_eq!(memory.unicorn.take_calls(), vec![start.clone()]);
+        assert_eq!(
+            memory.unicorn.take_calls(),
+            vec![Call::CtlFlushTb, start.clone()]
+        );
         memory
             .write(CODE, &SYSTEM_CALL.to_le_bytes())
             .expect("the code written again");
@@ -2004,7 +2042,7 @@ mod tests {
 
     /// A read of [RNDR](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/RNDR--Random-Number) or
     /// RNDRRS is undefined, as on a chip without FEAT_RNG, in every run of every space with a slice or without, stopping
-    /// at the read before the next instruction with the register it would write and the flags as given, so no run sees a
+    /// at the read with the registers, the flags and memory as the instructions before it left them, so no run sees a
     /// value of the host's generator the stand-in's spaces share, while another system register still reads.
     #[test]
     fn a_random_number_read_is_undefined_in_every_run() {
@@ -2018,9 +2056,11 @@ mod tests {
         const MOVE_7_INTO_X2: u32 = 0xD280_00E2;
         /// NZCV all set, which a read of RNDR would clear.
         const FLAGS: u64 = 0xF << 28;
+        let data = 2 * PAGE_SIZE;
         let start = |memory: &mut Memory<Direct>, slice: Option<u64>| {
             let mut registers = RegisterBlock::ZERO;
             registers.pc = CODE;
+            registers.x[0] = data;
             registers.x[1] = WORD;
             registers.pstate = FLAGS;
             registers.tpidr_el0 = !WORD;
@@ -2031,8 +2071,12 @@ mod tests {
             (exit, registers)
         };
         for read in [READ_RNDR_INTO_X1, READ_RNDRRS_INTO_X1] {
-            let mut first = with_code::<Direct>(&[read, MOVE_7_INTO_X2, SYSTEM_CALL]);
-            let mut second = with_code::<Direct>(&[read, MOVE_7_INTO_X2, SYSTEM_CALL]);
+            let code = [read, MOVE_7_INTO_X2, STORE_X1_AT_X0, SYSTEM_CALL];
+            let mut first = with_code::<Direct>(&code);
+            let mut second = with_code::<Direct>(&code);
+            for memory in [&mut first, &mut second] {
+                memory.set_permissions(data..data + PAGE_SIZE, read_write());
+            }
             for slice in [Some(1), Some(SLICE), None] {
                 for memory in [&mut first, &mut second] {
                     let (exit, registers) = start(memory, slice);
@@ -2047,6 +2091,7 @@ mod tests {
                         (CODE, WORD, 0, FLAGS),
                         "{read:#x}, {slice:?}"
                     );
+                    assert_eq!(read_word(memory, data), 0, "{read:#x}, {slice:?}");
                 }
             }
         }

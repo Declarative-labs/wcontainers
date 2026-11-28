@@ -254,6 +254,10 @@ impl<Data: 'static, Inner: Unicorn<Data>> Unicorn<Data> for HostileUnicorn<Data,
     }
 
     /// Writes over every byte the guest may write, then runs.
+    fn take_hook_context(&mut self) -> Option<Inner::Context> {
+        self.inner.take_hook_context()
+    }
+
     fn emu_start(
         &mut self,
         begin: u64,

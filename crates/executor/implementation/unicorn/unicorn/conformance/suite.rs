@@ -52,6 +52,9 @@ const THREAD_ID: RegisterARM64CP = RegisterARM64CP::new().op0(3).op1(3).crn(13).
 /// [MRS](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MRS--Move-System-register-to-general-purpose-register-)
 /// of TPIDR_EL0 into X1.
 const READ_THREAD_ID_INTO_X1: u32 = 0xD53B_D041;
+/// [LDR (immediate)](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDR--immediate---Load-register--immediate--)
+/// of X3 from the address in X0, unsigned offset 0.
+const LOAD_X3_FROM_X0: u32 = 0xF940_0003;
 /// The same MRS into X2.
 const READ_THREAD_ID_INTO_X2: u32 = 0xD53B_D042;
 
@@ -73,6 +76,8 @@ pub struct Seen {
     pub forget_on_exception: bool,
     /// The register and the system register's encoding (op0, op1, CRn, CRm, op2) of each system instruction hooked.
     pub system: Vec<(RegisterARM64, [u32; 5])>,
+    /// The page of each access the TLB hook was asked to translate.
+    pub filled: Vec<u64>,
 }
 
 fn engine<U: Unicorn<Seen>>() -> U {
@@ -612,6 +617,97 @@ pub fn a_run_with_exits_enabled_runs_past_its_until_address<U: Unicorn<Seen>>() 
     assert_eq!(run(true), (CODE + 8, 1, vec![EXCEPTION_BREAKPOINT]));
 }
 
+/// A hook that asks saves the CPU state as it found it, which `take_hook_context` gives back once, and one that asks
+/// flushes the TLB, so the next access to a page asks the TLB hook again.
+pub fn a_hook_saves_the_state_it_found_and_flushes_the_tlb<U: Unicorn<Seen>>() {
+    let memory = new_memory::<U>(2);
+    write_code::<U>(
+        &memory,
+        &[
+            move_into_x1(1),
+            LOAD_X3_FROM_X0,
+            READ_THREAD_ID_INTO_X2,
+            move_into_x1(2),
+            LOAD_X3_FROM_X0,
+            BREAKPOINT,
+        ],
+    );
+    write_word::<U>(&memory, PAGE, WORD);
+    let mut engine = engine::<U>();
+    map_code(&mut engine, &memory);
+    engine
+        .mem_map_host_memory(DATA, PAGE, Prot::READ, &memory, PAGE)
+        .expect("the data page mapped");
+    engine
+        .ctl_set_tlb_type(TlbType::VIRTUAL)
+        .expect("unicorn's virtual TLB");
+    engine
+        .add_tlb_hook(1, 0, |seen: &mut Seen, _: &mut Requests, page, _| {
+            seen.filled.push(page);
+            Some(TlbEntry {
+                paddr: page,
+                perms: Prot::ALL,
+            })
+        })
+        .expect("the TLB hook");
+    engine
+        .add_insn_sys_hook_arm64(
+            Arm64Insn::UC_ARM64_INS_MRS,
+            1,
+            0,
+            |_: &mut Seen, requests: &mut Requests, _, _| {
+                requests.save_context = true;
+                requests.flush_tlb = true;
+                false
+            },
+        )
+        .expect("the system instruction hook");
+    stop_at_exceptions(&mut engine);
+    set(&mut engine, RegisterARM64::X0, DATA);
+    set(&mut engine, RegisterARM64::TPIDR_EL0, WORD);
+    engine
+        .emu_start(CODE, u64::MAX, NO_TIMEOUT, NO_LIMIT)
+        .expect("the run to the breakpoint");
+    assert_eq!(
+        (
+            get(&engine, RegisterARM64::X1),
+            get(&engine, RegisterARM64::X2)
+        ),
+        (2, WORD)
+    );
+    let data_fills = |engine: &U| {
+        engine
+            .get_data()
+            .filled
+            .iter()
+            .filter(|page| **page == DATA)
+            .count()
+    };
+    assert_eq!(
+        data_fills(&engine),
+        2,
+        "the data page translated before and after the flush"
+    );
+    let saved = engine
+        .take_hook_context()
+        .expect("the state the hook saved");
+    assert!(
+        engine.take_hook_context().is_none(),
+        "the state is given back once"
+    );
+    engine
+        .context_restore(&saved)
+        .expect("the saved state restored");
+    assert_eq!(
+        (
+            get(&engine, RegisterARM64::PC),
+            get(&engine, RegisterARM64::X1),
+            get(&engine, RegisterARM64::X2),
+        ),
+        (CODE + 8, 1, 0)
+    );
+}
+
 /// A count of one runs one instruction.
 pub fn a_count_of_one_runs_one_instruction<U: Unicorn<Seen>>() {
     let memory = new_memory::<U>(1);
@@ -791,6 +887,11 @@ macro_rules! tests {
         #[test]
         fn a_run_with_exits_enabled_runs_past_its_until_address() {
             $crate::a_run_with_exits_enabled_runs_past_its_until_address::<$unicorn>();
+        }
+
+        #[test]
+        fn a_hook_saves_the_state_it_found_and_flushes_the_tlb() {
+            $crate::a_hook_saves_the_state_it_found_and_flushes_the_tlb::<$unicorn>();
         }
 
         #[test]

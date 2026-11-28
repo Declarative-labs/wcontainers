@@ -1,6 +1,7 @@
 //! Unicorn's own engine with host memory lent to it, under the mapping rule of the unicorn trait: each use of `unsafe`
 //! is one marked line.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::ops::Range;
@@ -25,6 +26,8 @@ pub struct DirectUnicorn<Data: 'static> {
     engine: unicorn_engine::Unicorn<'static, Data>,
     /// The addresses mapped from host memory, by their start, each with its end and the memory it shows.
     lent: BTreeMap<u64, (u64, DirectHostMemory)>,
+    /// The CPU state the last hook that asked saved, which every hook shares.
+    hook_context: Rc<RefCell<Option<Context>>>,
 }
 
 /// Host memory: an anonymous mapping of this process, which no one reaches but through its pointer.
@@ -87,11 +90,22 @@ impl<Data: 'static> DirectUnicorn<Data> {
 }
 
 /// Does what the hook asked once it returned.
-fn answer<Data>(engine: &mut unicorn_engine::Unicorn<'_, Data>, requests: Requests) {
+fn answer<Data>(
+    engine: &mut unicorn_engine::Unicorn<'_, Data>,
+    requests: Requests,
+    hook_context: &RefCell<Option<Context>>,
+) {
+    if requests.save_context {
+        let saved = engine.context_init().expect("saving unicorn's CPU state");
+        *hook_context.borrow_mut() = Some(saved);
+    }
     for range in requests.forget_code {
         engine
             .ctl_remove_cache(range.start, range.end)
             .expect("dropping unicorn's translations");
+    }
+    if requests.flush_tlb {
+        engine.ctl_flush_tlb().expect("flushing unicorn's TLB");
     }
     if requests.stop {
         engine.emu_stop().expect("stopping unicorn");
@@ -108,6 +122,7 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
         Ok(Self {
             engine: unicorn_engine::Unicorn::new_with_data(arch, mode, data)?,
             lent: BTreeMap::new(),
+            hook_context: Rc::default(),
         })
     }
 
@@ -206,10 +221,11 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
     where
         Hook: FnMut(&mut Data, &mut Requests, u32) + 'static,
     {
+        let saved = Rc::clone(&self.hook_context);
         self.engine.add_intr_hook(move |engine, exception| {
             let mut requests = Requests::default();
             hook(engine.get_data_mut(), &mut requests, exception);
-            answer(engine, requests);
+            answer(engine, requests, &saved);
         })
     }
 
@@ -222,11 +238,12 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
     where
         Hook: FnMut(&mut Data, &mut Requests, u64, u32) + 'static,
     {
+        let saved = Rc::clone(&self.hook_context);
         self.engine
             .add_block_hook(begin, end, move |engine, address, size| {
                 let mut requests = Requests::default();
                 hook(engine.get_data_mut(), &mut requests, address, size);
-                answer(engine, requests);
+                answer(engine, requests, &saved);
             })
     }
 
@@ -240,6 +257,7 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
     where
         Hook: FnMut(&mut Data, &mut Requests, MemType, u64, usize, i64) -> bool + 'static,
     {
+        let saved = Rc::clone(&self.hook_context);
         self.engine.add_mem_hook(
             hook_type,
             begin,
@@ -254,7 +272,7 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
                     size,
                     value,
                 );
-                answer(engine, requests);
+                answer(engine, requests, &saved);
                 handled
             },
         )
@@ -269,11 +287,12 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
     where
         Hook: FnMut(&mut Data, &mut Requests, u64, MemType) -> Option<TlbEntry> + 'static,
     {
+        let saved = Rc::clone(&self.hook_context);
         self.engine
             .add_tlb_hook(begin, end, move |engine, address, access| {
                 let mut requests = Requests::default();
                 let entry = hook(engine.get_data_mut(), &mut requests, address, access);
-                answer(engine, requests);
+                answer(engine, requests, &saved);
                 entry
             })
     }
@@ -288,6 +307,7 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
     where
         Hook: FnMut(&mut Data, &mut Requests, RegisterARM64, &RegisterARM64CP) -> bool + 'static,
     {
+        let saved = Rc::clone(&self.hook_context);
         self.engine.add_insn_sys_hook_arm64(
             insn_type,
             begin,
@@ -300,7 +320,7 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
                     register,
                     system_register,
                 );
-                answer(engine, requests);
+                answer(engine, requests, &saved);
                 skip
             },
         )
@@ -316,6 +336,10 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
 
     fn context_restore(&self, context: &Context) -> Result<(), uc_error> {
         self.engine.context_restore(context)
+    }
+
+    fn take_hook_context(&mut self) -> Option<Context> {
+        self.hook_context.borrow_mut().take()
     }
 
     fn emu_start(

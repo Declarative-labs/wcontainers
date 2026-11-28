@@ -34,6 +34,10 @@ pub struct Requests {
     pub stop: bool,
     /// Drops what the engine translated from each range of addresses, as `UC_CTL_TB_REMOVE_CACHE` does.
     pub forget_code: Vec<Range<u64>>,
+    /// Flushes the engine's TLB, as `UC_CTL_TLB_FLUSH` does.
+    pub flush_tlb: bool,
+    /// Saves the CPU state as the hook found it, as `uc_context_save` does, for [`Unicorn::take_hook_context`].
+    pub save_context: bool,
 }
 
 /// One unicorn engine with the caller's data, whose guest memory is all host memory lent to it, under the mapping rule.
@@ -131,6 +135,9 @@ pub trait Unicorn<Data: 'static>: Sized {
     fn context_init(&self) -> Result<Self::Context, uc_error>;
 
     fn context_restore(&self, context: &Self::Context) -> Result<(), uc_error>;
+
+    /// Returns the CPU state the last hook that asked saved, and forgets it.
+    fn take_hook_context(&mut self) -> Option<Self::Context>;
 
     fn emu_start(
         &mut self,
