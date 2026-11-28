@@ -1,7 +1,5 @@
 //! The KVM calls kvm-ioctls leaves unsafe, made on fresh anonymous memory that is never unmapped.
 
-use std::mem;
-
 use kvm_bindings::kvm_userspace_memory_region;
 use kvm_ioctls::VmFd;
 use thiserror::Error;
@@ -30,7 +28,7 @@ impl Kvm for DirectKvm {
     type SetUserMemoryRegionError = SetUserMemoryRegionError;
     type SetUserMemoryRegionAgainError = SetUserMemoryRegionAgainError;
 
-    /// Maps fresh anonymous memory and keeps one view of it for good, so that it is never unmapped.
+    /// Maps fresh anonymous memory and keeps it mapped for good, so that it is never unmapped.
     fn set_user_memory_region(
         machine: &VmFd,
         slot: u32,
@@ -46,12 +44,12 @@ impl Kvm for DirectKvm {
             userspace_addr: memory.address() as u64,
         };
         // The machine, and every virtual CPU made from it, may reach the memory until the process ends.
-        mem::forget(memory.part(0..memory.len()));
+        memory.keep_mapped_for_good();
         register(machine, region)?;
         Ok(memory)
     }
 
-    /// Keeps one more view of the memory for good, so that it stays mapped whatever made it, and registers it.
+    /// Keeps the memory mapped for good, whatever made it, and registers it.
     fn set_user_memory_region_again(
         machine: &VmFd,
         slot: u32,
@@ -65,19 +63,19 @@ impl Kvm for DirectKvm {
             memory_size: memory.len(),
             userspace_addr: memory.address() as u64,
         };
-        mem::forget(memory.part(0..memory.len()));
+        memory.keep_mapped_for_good();
         register(machine, region)?;
         Ok(())
     }
 }
 
-/// Gives the machine the region; a view of its memory was forgotten, so the memory is never unmapped.
+/// Gives the machine the region; its memory is kept mapped for good, so it is never unmapped.
 #[expect(
     unsafe_code,
     reason = "KVM keeps the host addresses for as long as the machine lives, so they must stay mapped"
 )]
 fn register(machine: &VmFd, region: kvm_userspace_memory_region) -> Result<(), kvm_ioctls::Error> {
-    // SAFETY: the region's host addresses are a mapping of which a view was forgotten, so it stays mapped, readable and
+    // SAFETY: the region's host addresses are a mapping kept mapped for good, so it stays mapped, readable and
     // writable until the process ends, longer than any machine can use it.
     unsafe { machine.set_user_memory_region(region) }
 }

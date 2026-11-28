@@ -62,12 +62,13 @@ type GuestMemory = <DirectKvm as Kvm>::GuestMemory;
 /// The memory of machines that are dropped, which the next machine made takes before KVM is asked for more.
 static UNUSED_MEMORY: Mutex<Vec<GuestMemory>> = Mutex::new(Vec::new());
 
-/// Guest memory that goes to [`UNUSED_MEMORY`] when it is dropped, after the CPU and the machine before it.
-struct PooledMemory(GuestMemory);
+/// Guest memory that goes to [`UNUSED_MEMORY`] when it is dropped, after the CPU and the machine before it. It is
+/// `None` only while it is dropped.
+struct PooledMemory(Option<GuestMemory>);
 
 impl Drop for PooledMemory {
     fn drop(&mut self) {
-        if let Some(whole) = self.0.part(0..self.0.len()) {
+        if let Some(whole) = self.0.take() {
             UNUSED_MEMORY.lock().unwrap_or_else(PoisonError::into_inner).push(whole);
         }
     }
@@ -82,8 +83,7 @@ fn give_memory(machine: &VmFd) -> Result<GuestMemory, SetUpError> {
     };
     let zeros = vec![0; ZEROED_AT_ONCE];
     for start in (0..memory.len()).step_by(ZEROED_AT_ONCE) {
-        let view = memory.part(start..start + ZEROED_AT_ONCE as u64).expect("inside guest memory");
-        view.write(&zeros);
+        assert_eq!(memory.write_at(start, &zeros), ZEROED_AT_ONCE, "inside guest memory");
     }
     DirectKvm::set_user_memory_region_again(machine, 0, 0, &memory)
         .map_err(|error| refused("giving KVM the memory again", error))?;
@@ -294,7 +294,7 @@ impl SingleStepMachine {
         machine
             .set_tss_address(0xFFFB_D000)
             .map_err(|error| refused("placing KVM's real mode task state", error))?;
-        let memory = PooledMemory(give_memory(&machine)?);
+        let memory = PooledMemory(Some(give_memory(&machine)?));
         let cpu = machine.create_vcpu(0).map_err(|error| refused("making a virtual CPU", error))?;
         let mut cpuid = kvm
             .get_supported_cpuid(KVM_MAX_CPUID_ENTRIES)
@@ -816,10 +816,15 @@ impl SingleStepMachine {
         self.write_bytes(at, entry.as_bytes());
     }
 
+    /// The guest memory, which is in the pool only once the machine is dropped.
+    fn guest_memory(&self) -> &GuestMemory {
+        self.memory.0.as_ref().expect("the memory goes to the pool only when the machine is dropped")
+    }
+
     /// Copies the guest's bytes from `at` into the buffer, which it fills.
     fn read_into(&self, at: u64, into: &mut [u8]) {
-        let view = self.memory.0.part(at..at + into.len() as u64).expect("inside guest memory");
-        view.read(into);
+        let length = into.len();
+        assert_eq!(self.guest_memory().read_at(at, into), length, "inside guest memory");
     }
 
     fn read_bytes(&self, at: u64, length: u64) -> Vec<u8> {
@@ -829,8 +834,7 @@ impl SingleStepMachine {
     }
 
     fn write_bytes(&mut self, at: u64, bytes: &[u8]) {
-        let view = self.memory.0.part(at..at + bytes.len() as u64).expect("inside guest memory");
-        view.write(bytes);
+        assert_eq!(self.guest_memory().write_at(at, bytes), bytes.len(), "inside guest memory");
     }
 
     fn fill_zeros(&mut self, at: u64, length: u64) {

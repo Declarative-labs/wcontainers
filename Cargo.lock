@@ -4343,6 +4343,9 @@ dependencies = [
 [[package]]
 name = "wcontainers-byte-sink"
 version = "0.1.0"
+dependencies = [
+ "vstd",
+]
 
 [[package]]
 name = "wcontainers-byte-sink-conformance"
@@ -4354,12 +4357,23 @@ dependencies = [
 [[package]]
 name = "wcontainers-byte-source"
 version = "0.1.0"
+dependencies = [
+ "vstd",
+]
 
 [[package]]
 name = "wcontainers-byte-source-conformance"
 version = "0.1.0"
 dependencies = [
  "wcontainers-byte-source",
+]
+
+[[package]]
+name = "wcontainers-capability-table"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "vstd",
 ]
 
 [[package]]
@@ -4992,6 +5006,7 @@ name = "wcontainers-kernel"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
+ "vstd",
  "wcontainers-abi",
  "wcontainers-executor",
 ]
@@ -5001,6 +5016,15 @@ name = "wcontainers-kernel-conformance"
 version = "0.1.0"
 dependencies = [
  "wcontainers-kernel",
+]
+
+[[package]]
+name = "wcontainers-kernel-core"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-memory-capability-table",
+ "wcontainers-memory-shard",
 ]
 
 [[package]]
@@ -5070,6 +5094,26 @@ version = "0.1.0"
 dependencies = [
  "sysctl",
  "windows-registry",
+]
+
+[[package]]
+name = "wcontainers-memory-capability-table"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "vstd",
+ "wcontainers-capability-table",
+ "wcontainers-memory-shard",
+]
+
+[[package]]
+name = "wcontainers-memory-shard"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+ "vstd",
+ "wcontainers-capability-table",
+ "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -5806,6 +5850,7 @@ dependencies = [
 name = "wcontainers-volatile-bytes"
 version = "0.1.0"
 dependencies = [
+ "vstd",
  "wcontainers-byte-sink",
  "wcontainers-byte-source",
 ]
