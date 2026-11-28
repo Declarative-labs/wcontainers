@@ -122,12 +122,8 @@ fn scalar(format: Format) -> &'static str {
 /// fourth channel one.
 fn three_channel_program(format: Format, into: bool, three_d: bool) -> String {
     let t = scalar(format);
-    // WGSL has no bitcast of a type to itself.
-    let (to_t, to_u) = match t {
-        "u32" => ("", ""),
-        _ => ("bitcast<{t}>", "bitcast<vec4u>"),
-    };
-    let to_t = to_t.replace("{t}", t);
+    // A bitcast to its own type is the value itself (WGSL allows it), so `u32` takes one too.
+    let (to_t, to_u) = (format!("bitcast<{t}>"), "bitcast<vec4u>");
     if into {
         format!(
             "@group(0) @binding(0) var<uniform> at: vec4<u32>;\n\
@@ -374,18 +370,23 @@ pub(crate) fn widen(format: Format, packed: &[u8], out: &mut Vec<u8>) {
                 let v = u32::from(u16::from_le_bytes(*t));
                 let (mut bgra, mut at) = ([u8::MAX; 4], 0);
                 for (c, bits) in bgra.iter_mut().zip(f).filter(|(_, bits)| *bits > 0) {
-                    let x = (v >> at) & ((1 << bits) - 1);
-                    let (mut wide, mut filled) = (0, 0);
-                    while filled < 8 {
-                        (wide, filled) = (wide << bits | x, filled + bits);
-                    }
-                    *c = (wide >> (filled - 8)) as u8;
+                    *c = repeated((v >> at) & ((1 << bits) - 1), bits);
                     at += bits;
                 }
                 out.extend([bgra[2], bgra[1], bgra[0], bgra[3]]);
             }
         }
     }
+}
+
+/// `x`, a code of `bits` bits (1, 4, 5 or 6), widened to 8 by repeating its bits, as
+/// [`REPEAT_WGSL`] does: one bit is all eight; of more, the code then its top `8 - bits` bits.
+/// The two parts share no bit, so they are added.
+fn repeated(x: u32, bits: u32) -> u8 {
+    if bits == 1 {
+        return (x * 255) as u8;
+    }
+    ((x << (8 - bits)) + (x >> (2 * bits - 8))) as u8
 }
 
 /// Appends texels of the held format packed into `format`: each channel the nearest value of its
@@ -520,7 +521,9 @@ fn first_slice(
     Some(first)
 }
 
-/// A texture for the raw blocks of `extent` texels of `format`, one layer a slice.
+/// A texture for the raw blocks of `extent` texels of `format`, one layer a slice: sampled by a
+/// draw widening them and drawn into by one packing them. It is copied to and from as well,
+/// which every texture of an integer format allows (`create_texture` adds both copies).
 fn raw_blocks(gpu: &mut WebGpu, format: Format, extent: Extent) -> Option<Texture> {
     let Ok(staged) = gpu.create_texture(&TextureDesc {
         dimension: TextureDimension::D2,
@@ -530,10 +533,7 @@ fn raw_blocks(gpu: &mut WebGpu, format: Format, extent: Extent) -> Option<Textur
         depth_or_layers: extent.depth_or_layers,
         mip_levels: 1,
         samples: 1,
-        usage: TextureUsage::COPY_SRC
-            | TextureUsage::COPY_DST
-            | TextureUsage::SAMPLE
-            | TextureUsage::RENDER,
+        usage: TextureUsage::SAMPLE.union(TextureUsage::RENDER),
         cube: false,
         reinterpret: false,
     }) else {
@@ -571,14 +571,23 @@ fn convert_region(
 /// bytes are a whole number of Direct3D 12 placements, so every run after the first starts
 /// placed as Direct3D 12 wants; and few enough that the raw texture, widened by the texels of
 /// one placement (where Direct3D 12 implementations move an unplaced copy back to a placed
-/// offset), stays within the device's widest 2D texture.
-fn raw_run(gpu: &WebGpu, format: Format) -> u32 {
+/// offset), stays within `widest`, the device's widest 2D texture. At least one block.
+pub(crate) fn raw_run(format: Format, widest: u32) -> u32 {
     let bw = FORMAT_FACTS[format as usize].block.0;
     let placement =
         (DX12_PLACEMENT_ALIGNMENT / u64::from(FORMAT_FACTS[raw(format) as usize].block.2)) as u32;
-    let widest = gpu.device.limits().max_texture_dimension_2d;
     let blocks = widest.saturating_sub(placement) / raw_width(format, bw);
     (blocks / placement * placement).max(1) * bw
+}
+
+/// The first column and the width of each run, [`raw_run`] texels or what is left, that a copy
+/// `width` texels wide is made in.
+fn runs(gpu: &WebGpu, format: Format, width: u32) -> Vec<(u32, u32)> {
+    let run = raw_run(format, gpu.device.limits().max_texture_dimension_2d);
+    (0..width)
+        .step_by(run as usize)
+        .map(|x| (x, run.min(width - x)))
+        .collect()
 }
 
 /// A copy between a buffer and a converted texture, on the GPU, in runs of columns as wide as
@@ -596,10 +605,7 @@ pub(crate) fn copy_buffer_packed(
         return gpu.fail(GpuError::GONE);
     };
     let format = t.desc.format;
-    let run = raw_run(gpu, format);
-    let mut x = 0;
-    while x < extent.width {
-        let width = run.min(extent.width - x);
+    for (x, width) in runs(gpu, format, extent.width) {
         let part = CopyBufferTexture {
             buffer: buffer.buffer,
             offset: buffer.offset + packed_bytes(format, u64::from(x)),
@@ -608,7 +614,6 @@ pub(crate) fn copy_buffer_packed(
         };
         let at = moved(region, x);
         copy_buffer_packed_run(gpu, &part, &at, Extent { width, ..extent }, to_texture);
-        x += width;
     }
 }
 
@@ -619,7 +624,8 @@ fn copy_buffer_packed_run(
     extent: Extent,
     to_texture: bool,
 ) {
-    if extent.width == 0 || extent.height == 0 || extent.depth_or_layers == 0 {
+    // A run is never empty in width ([`runs`]); a copy of no rows or no layers does nothing.
+    if extent.height == 0 || extent.depth_or_layers == 0 {
         return;
     }
     let Some(t) = texture_of(gpu, region.texture) else {
@@ -664,17 +670,13 @@ pub(crate) fn copy_packed(
     if FORMAT_FACTS[sf as usize].block != FORMAT_FACTS[df as usize].block {
         return gpu.fail("a copy between a converted format and one of another texel size");
     }
-    let run = raw_run(gpu, sf);
-    let mut x = 0;
-    while x < extent.width {
-        let width = run.min(extent.width - x);
+    for (x, width) in runs(gpu, sf, extent.width) {
         copy_packed_run(
             gpu,
             &moved(src, x),
             &moved(dst, x),
             Extent { width, ..extent },
         );
-        x += width;
     }
 }
 
@@ -688,7 +690,8 @@ fn copy_packed_run(
         return gpu.fail(GpuError::GONE);
     };
     let (sf, df) = (s.desc.format, d.desc.format);
-    if extent.width == 0 || extent.height == 0 || extent.depth_or_layers == 0 {
+    // A run is never empty in width ([`runs`]); a copy of no rows or no layers does nothing.
+    if extent.height == 0 || extent.depth_or_layers == 0 {
         return;
     }
     let (from, to) = (held(sf).is_some(), held(df).is_some());
@@ -775,19 +778,20 @@ pub(crate) fn pieces(
     let strip = topology.is_strip();
     let mut starts = Vec::new();
     if strip {
-        let mut run = 0;
+        // Vertices since the last cut, and the primitives they have made.
+        let (mut run, mut made) = (0, 0u32);
         for p in 0..count {
             if cuts.get(p as usize) == Some(&true) {
-                run = 0;
+                (run, made) = (0, 0);
                 continue;
             }
             run += 1;
             if run >= n {
                 starts.push((
                     first + p + 1 - n,
-                    topology == wgpu::PrimitiveTopology::TriangleStrip
-                        && !(run - n).is_multiple_of(2),
+                    topology == wgpu::PrimitiveTopology::TriangleStrip && !made.is_multiple_of(2),
                 ));
+                made += 1;
             }
         }
     } else {
@@ -911,6 +915,56 @@ mod tests {
                 )
                 .validate(&module)
                 .unwrap_or_else(|e| panic!("{format:?} {into}: {e:?}\n{source}"));
+            }
+        }
+    }
+
+    /// A run of each raw texel size (1, 2 and 4 bytes, and three 4-byte words for one texel) at
+    /// widths 16,384, 8,192, 300 and 100: whole Direct3D 12 placements of raw bytes (512 of
+    /// them: 512, 256 and 128 raw texels) after one placement is kept free, and one block where
+    /// no placement fits. `A8Unorm`: (16,384 - 512) / 512 = 31 placements, 15,872 texels.
+    /// `B5g6r5Unorm`: 63 of 256, 16,128. `Rgbg8Unorm` (two texels a 4-byte block): 127 of 128
+    /// blocks, 32,512 texels. `Rgb32Float` (3 raw texels each): 16,256 / 3 = 5,418 texels, 42
+    /// placements, 5,376.
+    #[test]
+    fn copies_run_in_whole_placements_that_fit_the_widest_texture() {
+        for (format, want) in [
+            (Format::A8Unorm, [15_872, 7_680, 1, 1]),
+            (Format::B5g6r5Unorm, [16_128, 7_936, 1, 1]),
+            (Format::Rgbg8Unorm, [32_512, 16_128, 256, 2]),
+            (Format::Rgb32Float, [5_376, 2_688, 1, 1]),
+        ] {
+            assert_eq!(
+                [16_384, 8_192, 300, 100].map(|widest| raw_run(format, widest)),
+                want,
+                "{format:?}"
+            );
+        }
+    }
+
+    /// Every code of 1, 4, 5 and 6 bits widened to 8 is its bits followed by its top bits again,
+    /// written out bit by bit here: 0b10110 (5 bits) is 0b10110_101, 0b101101 (6 bits)
+    /// 0b101101_10, 0b1011 (4 bits) 0b1011_1011, and one bit is all eight.
+    #[test]
+    fn every_code_widens_to_its_bits_repeated() {
+        assert_eq!(
+            [
+                repeated(0b10110, 5),
+                repeated(0b101101, 6),
+                repeated(0b1011, 4),
+                repeated(1, 1),
+                repeated(0, 1)
+            ],
+            [0b1011_0101, 0b1011_0110, 0b1011_1011, 255, 0]
+        );
+        for bits in [1, 4, 5, 6] {
+            for x in 0..1u32 << bits {
+                // Eight bits taken from the top of the code repeated.
+                let wide = (0..8).fold(0, |w, k| {
+                    let bit = (x >> (bits - 1 - k % bits)) & 1;
+                    w << 1 | bit
+                });
+                assert_eq!(u32::from(repeated(x, bits)), wide, "{x} of {bits} bits");
             }
         }
     }

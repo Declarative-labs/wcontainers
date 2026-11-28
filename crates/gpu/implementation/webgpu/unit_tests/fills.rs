@@ -1445,3 +1445,279 @@ fn only_formats_a_depth_copy_reads_are_made_bindable_for_copies() {
         );
     }
 }
+
+/// A 2D view of level 0, layer 0 of `t` in `format`.
+fn view_of(gpu: &mut WebGpu, t: &Tex, format: Format) -> <WebGpu as Gpu>::TextureView {
+    gpu.create_view(
+        t,
+        &TextureViewDesc {
+            format,
+            dimension: ViewDimension::D2,
+            base_mip: 0,
+            mip_count: 1,
+            base_layer: 0,
+            layer_count: 1,
+            stencil: false,
+        },
+    )
+    .expect("create_view")
+}
+
+/// A pass on `view` alone, cleared to 0.4 in every channel, resolving into `resolve` where given.
+fn clear_pass(
+    gpu: &mut WebGpu,
+    view: &<WebGpu as Gpu>::TextureView,
+    resolve: Option<&<WebGpu as Gpu>::TextureView>,
+) {
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: None,
+    };
+    pass.colors[0] = Some(ColorAttachment {
+        view,
+        depth_slice: 0,
+        resolve,
+        load: LoadOp::Clear([0.4f32.to_bits(); 4]),
+        store: StoreOp::Store,
+    });
+    gpu.begin_pass(&pass);
+    gpu.end_pass();
+}
+
+/// The texels of level 0, layer 0 of `t` as its held format keeps them (4 bytes a texel).
+fn held_texels(gpu: &mut WebGpu, t: &Tex) -> Vec<u8> {
+    let raw = crate::texture_of(gpu, t).expect("held").raw();
+    read_raw(gpu, &raw, 4)
+}
+
+/// Each converted format drawn into, cleared to 0.4 in every channel by a pass: when the pass ends,
+/// the two 5-bit packed formats hold what their bits keep of it (`PackedTargetQuantised`), and the
+/// others what the clear wrote. `b5g6r5unorm`: [`ROUNDED`]. `bgr5a1unorm`: red, green and blue
+/// round(0.4 31) = 12, widened to 99, alpha round(0.4) = 0. `a8unorm`: no colour, alpha 0.4 as 102.
+/// `bgrx8unorm`: 102 in each colour, its padding one.
+#[test]
+fn a_pass_leaves_each_drawn_converted_target_as_its_format_holds_it() {
+    let mut gpu = device();
+    for (format, want) in [
+        (Format::B5g6r5Unorm, ROUNDED),
+        (Format::Bgr5a1Unorm, [99, 99, 99, 0]),
+        (Format::A8Unorm, [0, 0, 0, HELD]),
+        (Format::Bgrx8Unorm, [HELD, HELD, HELD, 255]),
+    ] {
+        let t = texture(&mut gpu, format, 1, 1, TextureUsage::RENDER);
+        let v = view_of(&mut gpu, &t, format);
+        clear_pass(&mut gpu, &v, None);
+        assert_eq!(held_texels(&mut gpu, &t), level_of(0, want), "{format:?}");
+    }
+    assert_eq!(gpu.status(), DeviceStatus::Ok);
+}
+
+/// A four-sample `b5g6r5unorm` target: cleared to 0.4 by a pass resolving into a one-sample one,
+/// the resolve holds [`ROUNDED`]; and its samples set to 0.4 unrounded (straight on the GPU) and
+/// resolved by `resolve`, the one-sample texture holds [`ROUNDED`] too.
+#[test]
+fn a_resolve_into_a_packed_texture_holds_what_its_bits_keep() {
+    let mut gpu = device();
+    let ms_desc = TextureDesc {
+        dimension: TextureDimension::D2,
+        format: Format::B5g6r5Unorm,
+        width: N,
+        height: N,
+        depth_or_layers: 1,
+        mip_levels: 1,
+        samples: 4,
+        usage: TextureUsage::RENDER,
+        cube: false,
+        reinterpret: false,
+    };
+    let ms = gpu
+        .create_texture(&ms_desc)
+        .expect("a four-sample b5g6r5unorm target");
+    let single = texture(&mut gpu, Format::B5g6r5Unorm, 1, 1, TextureUsage::RENDER);
+    let (ms_view, single_view) = (
+        view_of(&mut gpu, &ms, Format::B5g6r5Unorm),
+        view_of(&mut gpu, &single, Format::B5g6r5Unorm),
+    );
+    clear_pass(&mut gpu, &ms_view, Some(&single_view));
+    assert_eq!(
+        held_texels(&mut gpu, &single),
+        level_of(0, ROUNDED),
+        "in a pass"
+    );
+    let other = texture(&mut gpu, Format::B5g6r5Unorm, 1, 1, TextureUsage::RENDER);
+    let raw = crate::texture_of(&gpu, &ms).expect("held").raw();
+    gpu.submit();
+    clear_raw(
+        &gpu,
+        &raw.create_view(&Default::default()),
+        None,
+        wgpu::LoadOp::Clear(POINT_FOUR),
+    );
+    gpu.resolve(
+        &at(&ms, 0, 0, false),
+        &at(&other, 0, 0, false),
+        Format::B5g6r5Unorm,
+    );
+    assert_eq!(
+        held_texels(&mut gpu, &other),
+        level_of(0, ROUNDED),
+        "by resolve"
+    );
+    assert_eq!(gpu.status(), DeviceStatus::Ok);
+}
+
+/// Uses of `FormatConverted` so far.
+fn converted_uses(gpu: &mut WebGpu) -> u64 {
+    gpu.slow_paths().counts[SlowPath::FormatConverted as usize]
+}
+
+/// A copy from a buffer into a `b5g6r5unorm` texture of 8 by 8 texels, two levels and two layers,
+/// reaching past the level it names in one way alone, is refused before any of it is done: the
+/// device is lost with an error and no texture of raw blocks is made (no `FormatConverted` use).
+/// Past level 1's width of 4 (5 texels from column 0), past level 0's width (5 from column 4), its
+/// height (5 rows from row 4), and its layers (2 from layer 1).
+#[test]
+fn a_converted_copy_past_its_level_is_refused_before_it_is_made() {
+    let cases = [
+        (1, Origin { x: 0, y: 0, z: 0 }, 0, (5, 1, 1)),
+        (0, Origin { x: 4, y: 0, z: 0 }, 0, (5, 1, 1)),
+        (0, Origin { x: 0, y: 4, z: 0 }, 0, (1, 5, 1)),
+        (0, Origin { x: 0, y: 0, z: 0 }, 1, (1, 1, 2)),
+    ];
+    for (mip, origin, layer, (width, height, layers)) in cases {
+        let mut gpu = device();
+        let t = texture(&mut gpu, Format::B5g6r5Unorm, 2, 2, TextureUsage::COPY_DST);
+        let src = upload(&mut gpu, &[7; 256]);
+        let before = converted_uses(&mut gpu);
+        gpu.copy_buffer_to_texture(
+            &CopyBufferTexture {
+                buffer: &src,
+                offset: 0,
+                row_pitch: 16,
+                rows_per_layer: 5,
+            },
+            &TextureRegion {
+                texture: &t,
+                mip,
+                layer,
+                origin,
+                stencil: false,
+            },
+            Extent {
+                width,
+                height,
+                depth_or_layers: layers,
+            },
+        );
+        let case = (mip, origin.x, origin.y, layer, width, height, layers);
+        assert_eq!(converted_uses(&mut gpu), before, "{case:?}");
+        assert_eq!(
+            gpu.status(),
+            DeviceStatus::Lost(wcontainers_gpu::error::LossReason::Error),
+            "{case:?}"
+        );
+    }
+}
+
+/// Copies of no rows, or of no layers, between a buffer and a `b5g6r5unorm` texture either way and
+/// between it and an `r16uint` texture either way, do nothing: no texture of raw blocks is made,
+/// and the device stays well.
+#[test]
+fn converted_copies_of_no_rows_or_no_layers_do_nothing() {
+    let mut gpu = device();
+    let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let packed = texture(&mut gpu, Format::B5g6r5Unorm, 1, 1, usage);
+    let plain = texture(&mut gpu, Format::R16Uint, 1, 1, usage);
+    let buffer = upload(&mut gpu, &[7; 256]);
+    let side = CopyBufferTexture {
+        buffer: &buffer,
+        offset: 0,
+        row_pitch: 16,
+        rows_per_layer: 1,
+    };
+    let before = converted_uses(&mut gpu);
+    for (height, layers) in [(0, 1), (1, 0)] {
+        let size = Extent {
+            width: 4,
+            height,
+            depth_or_layers: layers,
+        };
+        gpu.copy_buffer_to_texture(&side, &at(&packed, 0, 0, false), size);
+        gpu.copy_texture_to_buffer(&at(&packed, 0, 0, false), &side, size);
+        gpu.copy_texture(&at(&packed, 0, 0, false), &at(&plain, 0, 0, false), size);
+        gpu.copy_texture(&at(&plain, 0, 0, false), &at(&packed, 0, 0, false), size);
+        assert_eq!(
+            converted_uses(&mut gpu),
+            before,
+            "{height} rows, {layers} layers"
+        );
+    }
+    gpu.submit();
+    assert_eq!(gpu.status(), DeviceStatus::Ok);
+}
+
+/// A row of `b5g6r5unorm` as wide as the device's widest 2D texture is copied in runs (at least two:
+/// a run is narrower than that by at least one placement): every 16-bit word, distinct from its
+/// neighbours, copied from a buffer into it, from it into an `r16uint` texture, from that into a
+/// second `b5g6r5unorm` texture and from there into a buffer, comes back as written, and the
+/// `r16uint` texture holds it too.
+#[test]
+fn a_converted_row_at_the_widest_texture_is_copied_in_runs_word_for_word() {
+    let mut gpu = device();
+    let width = gpu.device.limits().max_texture_dimension_2d;
+    assert!(crate::packed::raw_run(Format::B5g6r5Unorm, width) < width);
+    let usage = TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let row = |format, gpu: &mut WebGpu| {
+        gpu.create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format,
+            width,
+            height: 1,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("a row at the widest texture")
+    };
+    let (first, plain, second) = (
+        row(Format::B5g6r5Unorm, &mut gpu),
+        row(Format::R16Uint, &mut gpu),
+        row(Format::B5g6r5Unorm, &mut gpu),
+    );
+    let words: Vec<u8> = (0..width)
+        .flat_map(|i| (i.wrapping_mul(40_503) as u16).to_le_bytes())
+        .collect();
+    let from = upload(&mut gpu, &words);
+    let to = upload(&mut gpu, &vec![0; words.len()]);
+    let side = |buffer| CopyBufferTexture {
+        buffer,
+        offset: 0,
+        row_pitch: width * 2,
+        rows_per_layer: 1,
+    };
+    let size = Extent {
+        width,
+        height: 1,
+        depth_or_layers: 1,
+    };
+    gpu.copy_buffer_to_texture(&side(&from), &at(&first, 0, 0, false), size);
+    gpu.copy_texture(&at(&first, 0, 0, false), &at(&plain, 0, 0, false), size);
+    gpu.copy_texture(&at(&plain, 0, 0, false), &at(&second, 0, 0, false), size);
+    gpu.copy_texture_to_buffer(&at(&second, 0, 0, false), &side(&to), size);
+    assert_eq!(
+        read_buffer(&mut gpu, &to, words.len() as u64),
+        words,
+        "through both"
+    );
+    assert_eq!(
+        read_back(&mut gpu, at(&plain, 0, 0, false), size, 2),
+        words,
+        "r16uint"
+    );
+    assert_eq!(gpu.status(), DeviceStatus::Ok);
+}
