@@ -784,6 +784,8 @@ fn make(
 fn the_calling_glue_passes_and_views_exactly_the_documented_bytes() {
     let _serial = serial();
     let (device, context) = stand_in();
+    // The stand-in's counts are the process's: other tests' calls are counted before this one's.
+    let at_start = seen();
     let (mut short_refused, mut uploads, mut maps, mut viewed_bytes, mut refused_boxes) =
         (0, 0, 0, 0_u64, 0);
     for resource in resources() {
@@ -945,13 +947,17 @@ fn the_calling_glue_passes_and_views_exactly_the_documented_bytes() {
     println!(
         "EXACT CALLING: {short_refused} short bytes refused, {uploads} exact uploads, {refused_boxes} boxes past an edge refused, {maps} maps viewing {viewed_bytes} bytes; the stand-in saw {seen:?}"
     );
-    assert_eq!(seen[2], seen[3], "every map unmapped");
     assert_eq!(
-        seen[5], 0,
+        seen[2] - at_start[2],
+        seen[3] - at_start[3],
+        "every map unmapped"
+    );
+    assert_eq!(
+        seen[5], at_start[5],
         "every Unmap, the glue's own after a mapping it refuses too, names the resource and subresource mapped"
     );
     assert_eq!(
-        seen[4], 0,
+        seen[4], at_start[4],
         "the calling glue called no slot the stand-in does not serve"
     );
     assert!(uploads > 0 && maps > 0 && refused_boxes > 0);
@@ -1911,4 +1917,27 @@ fn the_serving_glue_passes_what_the_calling_glue_never_asks_or_pins() {
     let status = unsafe { exact_context_state(device1, 1, iid.as_ptr(), &mut state) };
     let states = received_since(from, "ID3D11Device1::CreateDeviceContextState");
     assert!(states.len() == 1 && states[0].starts_with("ID3D11Device1::CreateDeviceContextState(flags=1, feature_levels=[FeatureLevel(45056)], sdk_version=7, "), "{status:#x} {states:?}");
+}
+
+/// IASetVertexBuffers's slots end at 32 (d3d11.h: D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT): over the stand-in system
+/// (which counts each call of a slot it does not serve), the calling glue passes one buffer at slot 31 to the system and
+/// refuses one at slot 32 before the system sees it. (Through both glues the serving glue's own bound would hide the
+/// calling glue's.)
+#[test]
+fn a_vertex_buffer_past_the_last_slot_never_reaches_the_system() {
+    let _serial = serial();
+    let (device, context) = stand_in();
+    expect_lengths(&[]);
+    let Some(Made::Buffer(buffer)) = make(&device, Resource::Buffer(256), &[]) else {
+        panic!("a buffer")
+    };
+    let before = seen()[4];
+    context.ia_set_vertex_buffers(31, &[Some(&buffer)], &[16], &[0]);
+    assert_eq!(
+        seen()[4],
+        before + 1,
+        "slot 31, the last, reaches the system"
+    );
+    context.ia_set_vertex_buffers(32, &[Some(&buffer)], &[16], &[0]);
+    assert_eq!(seen()[4], before + 1, "slot 32 is past the last");
 }
