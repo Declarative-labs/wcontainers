@@ -895,7 +895,7 @@ fn to_processor(
         condition_flags: ConditionFlags::from_bits_truncate(registers.pstate as u32),
         vector_registers: registers
             .v
-            .map(|[low, high]| u128::from(low) | u128::from(high) << u64::BITS),
+            .map(|[low, high]| u128::from(low) + (u128::from(high) << u64::BITS)),
         predicate_registers: predicates.registers,
         first_fault_register: predicates.first_fault,
         // TODO: an MSR (immediate) that writes SSBS, DIT or TCO is not seen, since unicorn's interface reaches none.
@@ -1718,6 +1718,10 @@ mod tests {
             .read(memory, 3 * PAGE_SIZE, &mut read)
             .expect("the page after the block read");
         assert_eq!(read, [0]);
+        let other = stand_in.shared_new(PAGE_SIZE).expect("a block");
+        stand_in
+            .shared_map(other, 0, memory, 5 * PAGE_SIZE, PAGE_SIZE)
+            .expect("another block shown");
         stand_in
             .shared_unmap(memory, PAGE_SIZE, 2 * PAGE_SIZE)
             .expect("the sharing ended");
@@ -1728,7 +1732,18 @@ mod tests {
             .read(memory, 2 * PAGE_SIZE, &mut read)
             .expect("the kept byte read");
         assert_eq!(read, [5], "the memory keeps what the block held");
+        stand_in
+            .shared_write(other, 0, &[9])
+            .expect("the other block written");
+        stand_in
+            .read(memory, 5 * PAGE_SIZE, &mut read)
+            .expect("the other block's byte read");
+        assert_eq!(read, [9], "the other block is still shown");
+        stand_in
+            .shared_unmap(memory, 5 * PAGE_SIZE, PAGE_SIZE)
+            .expect("the other sharing ended");
         stand_in.shared_drop(block);
+        stand_in.shared_drop(other);
     }
 
     /// A restored stand-in holds copies of the blocks its memories show: a write to a block after the restore reaches the
@@ -1770,6 +1785,637 @@ mod tests {
         }];
         stand_in.refused_in_a_copy(refused.clone());
         assert_eq!(stand_in.take_refused(), refused);
+    }
+
+    /// The answers a handler gives that end an execution at any trap.
+    struct Ending;
+
+    impl wcontainers_executor::TrapHandler for Ending {
+        fn handle_system_call(
+            &mut self,
+            _: wcontainers_abi::SystemCallRequest,
+        ) -> wcontainers_executor::SystemCallResponse {
+            wcontainers_executor::SystemCallResponse::Terminate
+        }
+        fn handle_memory_fault(
+            &mut self,
+            _: u64,
+            _: wcontainers_abi::Access,
+        ) -> wcontainers_executor::MemoryFaultResponse {
+            wcontainers_executor::MemoryFaultResponse::Terminate
+        }
+        fn handle_interrupt(&mut self) -> wcontainers_executor::InterruptResponse {
+            wcontainers_executor::InterruptResponse::Terminate
+        }
+    }
+
+    /// Returns a space of the stand-in with the code at the address, which the page there allows running.
+    fn space_with_code(stand_in: &StandIn, at: u64, code: &[u32]) -> super::UnicornSpace {
+        use wcontainers_executor::Executor;
+        use wcontainers_executor::memory_space::{MemorySpace, PageTable};
+        use wcontainers_volatile_bytes::VolatileBytes;
+        let (memory, mut table) = stand_in.create_guest_memory().expect("a memory");
+        let page = at - at % PAGE_SIZE;
+        table
+            .set_permissions(
+                page..page + PAGE_SIZE,
+                Permissions::READ | Permissions::EXECUTE,
+            )
+            .expect("the code's page allowed");
+        let bytes: Vec<u8> = code.iter().flat_map(|word| word.to_le_bytes()).collect();
+        memory
+            .borrow(at..at + bytes.len() as u64)
+            .expect("the code's words")
+            .write(&bytes);
+        memory
+    }
+
+    /// A page table refuses addresses that are not whole pages at either end, and every change once its space is gone.
+    #[test]
+    fn a_page_table_takes_whole_pages_of_a_space_that_lives() {
+        use wcontainers_executor::Executor;
+        use wcontainers_executor::memory_space::{InvalidAddressError, PageTable};
+        let stand_in = StandIn::with_space(SPACE_32_BIT);
+        let (memory, mut table) = stand_in.create_guest_memory().expect("a memory");
+        let allowed = Permissions::READ;
+        for addresses in [PAGE_SIZE..PAGE_SIZE + 1, PAGE_SIZE + 1..2 * PAGE_SIZE] {
+            assert_eq!(
+                table.set_permissions(addresses.clone(), allowed),
+                Err(InvalidAddressError),
+                "{addresses:?}"
+            );
+        }
+        table
+            .set_permissions(PAGE_SIZE..2 * PAGE_SIZE, allowed)
+            .expect("a whole page");
+        drop(memory);
+        assert_eq!(
+            table.set_permissions(PAGE_SIZE..2 * PAGE_SIZE, allowed),
+            Err(InvalidAddressError)
+        );
+    }
+
+    /// Mapping a range of another space shows each of its parts at its own place, its own pages and a block it shows
+    /// alike, and nothing past the range.
+    #[test]
+    fn mapping_from_a_space_shows_each_of_its_parts_in_place() {
+        use wcontainers_executor::Executor;
+        use wcontainers_executor::memory_space::{MemorySpace, PageTable};
+        use wcontainers_volatile_bytes::VolatileBytes;
+        let stand_in = StandIn::with_space(SPACE_32_BIT);
+        let space = || stand_in.create_guest_memory().expect("a memory");
+        let (third, third_table) = space();
+        let (other, mut other_table) = space();
+        let (memory, mut table) = space();
+        let write = |space: &super::UnicornSpace, at: u64, byte: u8| {
+            space.borrow(at..at + 1).expect("a byte").write(&[byte]);
+        };
+        let read = |space: &super::UnicornSpace, at: u64| {
+            let mut byte = [0];
+            space.borrow(at..at + 1).expect("a byte").read(&mut byte);
+            byte[0]
+        };
+        write(&third, 7 * PAGE_SIZE, 3);
+        other_table
+            .map_from(4 * PAGE_SIZE..5 * PAGE_SIZE, &third_table, 7 * PAGE_SIZE)
+            .expect("the third space's page shown in the other");
+        write(&other, 3 * PAGE_SIZE, 1);
+        write(&memory, 3 * PAGE_SIZE, 8);
+        table
+            .map_from(PAGE_SIZE..3 * PAGE_SIZE, &other_table, 3 * PAGE_SIZE)
+            .expect("two pages of the other shown");
+        assert_eq!(
+            [PAGE_SIZE, 2 * PAGE_SIZE, 3 * PAGE_SIZE].map(|at| read(&memory, at)),
+            [1, 3, 8]
+        );
+        write(&third, 7 * PAGE_SIZE, 4);
+        assert_eq!(read(&memory, 2 * PAGE_SIZE), 4);
+    }
+
+    /// An execution runs only on a space of its own stand-in.
+    #[test]
+    fn an_execution_runs_only_on_its_stand_ins_spaces() {
+        use wcontainers_executor::Executor;
+        use wcontainers_processor_architecture_arm64::ZERO_PROCESSOR;
+        let mut stand_in = StandIn::with_space(SPACE_32_BIT);
+        let other = StandIn::with_space(SPACE_32_BIT);
+        let (memory, _table) = other.create_guest_memory().expect("a memory");
+        let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = stand_in.prepare_execution(ZERO_PROCESSOR, &memory);
+        }));
+        assert!(refused.is_err());
+    }
+
+    /// The configured slice ends a turn after that many instructions, which the handler is asked about.
+    #[test]
+    fn a_configured_slice_interrupts_the_guest() {
+        use wcontainers_executor::{Execution, ExecutionStop, Executor};
+        use wcontainers_processor_architecture_arm64::ZERO_PROCESSOR;
+        /// B . (a branch to itself).
+        const BRANCH_TO_SELF: u32 = 0x1400_0000;
+        /// Counts the interrupts it is asked about and ends the execution at the first.
+        struct Counting(u32);
+        impl wcontainers_executor::TrapHandler for Counting {
+            fn handle_system_call(
+                &mut self,
+                _: wcontainers_abi::SystemCallRequest,
+            ) -> wcontainers_executor::SystemCallResponse {
+                wcontainers_executor::SystemCallResponse::Terminate
+            }
+            fn handle_memory_fault(
+                &mut self,
+                _: u64,
+                _: wcontainers_abi::Access,
+            ) -> wcontainers_executor::MemoryFaultResponse {
+                wcontainers_executor::MemoryFaultResponse::Terminate
+            }
+            fn handle_interrupt(&mut self) -> wcontainers_executor::InterruptResponse {
+                self.0 += 1;
+                wcontainers_executor::InterruptResponse::Terminate
+            }
+        }
+        let mut stand_in = StandIn::with_space(SPACE_32_BIT).configured(super::StandInConfig {
+            slice_instructions: 1000,
+        });
+        let memory = space_with_code(&stand_in, PAGE_SIZE, &[BRANCH_TO_SELF]);
+        let start = Processor {
+            program_counter: PAGE_SIZE,
+            ..ZERO_PROCESSOR
+        };
+        let (execution, _interrupter) = stand_in.prepare_execution(start, &memory);
+        let mut handler = Counting(0);
+        let ExecutionStop::Terminated(_) = execution.run(&mut handler) else {
+            panic!("the stand-in never waits");
+        };
+        assert_eq!(handler.0, 1);
+        assert!(
+            stand_in.last_instructions <= 1001,
+            "{}",
+            stand_in.last_instructions
+        );
+    }
+
+    /// An interrupt raised while the guest runs is answered once: the handler that goes on is asked again only at the
+    /// next trap, here the guest's system call after its loop.
+    #[test]
+    fn an_interrupt_is_answered_once() {
+        use wcontainers_executor::{Execution, ExecutionInterrupter, ExecutionStop, Executor};
+        use wcontainers_processor_architecture_arm64::ZERO_PROCESSOR;
+        /// SUBS X0, X0, #1; B.NE back one; SVC #0.
+        const COUNT_DOWN: [u32; 3] = [0xF100_0400, 0x54FF_FFE1, 0xD400_0001];
+        /// Goes on at every interrupt, counting them, and ends the execution at the system call.
+        struct Continuing(u32);
+        impl wcontainers_executor::TrapHandler for Continuing {
+            fn handle_system_call(
+                &mut self,
+                _: wcontainers_abi::SystemCallRequest,
+            ) -> wcontainers_executor::SystemCallResponse {
+                wcontainers_executor::SystemCallResponse::Terminate
+            }
+            fn handle_memory_fault(
+                &mut self,
+                _: u64,
+                _: wcontainers_abi::Access,
+            ) -> wcontainers_executor::MemoryFaultResponse {
+                wcontainers_executor::MemoryFaultResponse::Terminate
+            }
+            fn handle_interrupt(&mut self) -> wcontainers_executor::InterruptResponse {
+                self.0 += 1;
+                wcontainers_executor::InterruptResponse::Continue
+            }
+        }
+        let mut stand_in = StandIn::with_space(SPACE_32_BIT).configured(super::StandInConfig {
+            slice_instructions: u64::MAX / 2,
+        });
+        let memory = space_with_code(&stand_in, PAGE_SIZE, &COUNT_DOWN);
+        let mut start = Processor {
+            program_counter: PAGE_SIZE,
+            ..ZERO_PROCESSOR
+        };
+        // Far more iterations than the guest runs in the 20 ms before the interrupt.
+        start.general_purpose_registers[0] = 200_000_000;
+        let (execution, interrupter) = stand_in.prepare_execution(start, &memory);
+        let raising = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            interrupter.interrupt();
+        });
+        let mut handler = Continuing(0);
+        let ExecutionStop::Terminated(stopped) = execution.run(&mut handler) else {
+            panic!("the stand-in never waits");
+        };
+        raising.join().expect("the interrupting thread ends");
+        assert_eq!(handler.0, 1);
+        assert_eq!(stopped.general_purpose_registers[0], 0);
+    }
+
+    /// A supervisor call ended high in the space carries its immediate, read from just before the program counter.
+    #[test]
+    fn an_ended_supervisor_call_high_in_the_space_carries_its_immediate() {
+        use wcontainers_executor::{Execution, ExecutionStop, Executor};
+        use wcontainers_processor_architecture_arm64::{Exception, ZERO_PROCESSOR};
+        /// SVC #0x42.
+        const SYSTEM_CALL_42: u32 = 0xD400_0001 + (0x42 << 5);
+        /// An address past a quarter of the space, so its word read from the address times four would lie past the end.
+        const HIGH: u64 = 3 << 30;
+        let mut stand_in = StandIn::with_space(SPACE_32_BIT);
+        let memory = space_with_code(&stand_in, HIGH, &[SYSTEM_CALL_42]);
+        let start = Processor {
+            program_counter: HIGH,
+            ..ZERO_PROCESSOR
+        };
+        let (execution, _interrupter) = stand_in.prepare_execution(start, &memory);
+        let ExecutionStop::Terminated(stopped) = execution.run(&mut Ending) else {
+            panic!("the stand-in never waits");
+        };
+        assert_eq!(
+            stopped.exception,
+            Some(Exception::SupervisorCall { immediate: 0x42 })
+        );
+    }
+
+    /// A space on a host with 64-bit memories ends at 16 GiB, Chrome's cap.
+    #[test]
+    fn a_64_bit_space_ends_at_16_gib() {
+        let stand_in = StandIn::with_space(super::SPACE_64_BIT);
+        assert_eq!(stand_in.address_space().end, 16 * 1024 * 1024 * 1024);
+    }
+
+    /// A sink that keeps each mutation it is given.
+    struct Kept(Vec<super::MemoryDelta<'static, super::Arm64<super::User>>>);
+
+    impl super::MemorySink<super::Arm64<super::User>> for Kept {
+        fn on_memory_mutated(
+            &mut self,
+            mutation: super::MemoryDelta<'_, super::Arm64<super::User>>,
+        ) {
+            self.0.push(mutation.into_owned());
+        }
+    }
+
+    /// Runs the one instruction on a snapshot whose code page at `PAGE_SIZE` holds the words, the page after it allowing
+    /// `data`, and returns what the processor became and the mutations reported, or why it could not run.
+    fn run_in_place(
+        processor: &mut Processor<()>,
+        code: &[u32],
+        data: super::PagePermission,
+        more: Vec<super::MemoryDelta<'static, super::Arm64<super::User>>>,
+    ) -> Result<Kept, super::Unsupported> {
+        use std::borrow::Cow;
+        use wcontainers_processor_architecture::MemorySnapshot;
+        use wcontainers_processor_architecture_arm64::{
+            DataAccess, InstructionFetch, PagePermission,
+        };
+        let bytes: Vec<u8> = code.iter().flat_map(|word| word.to_le_bytes()).collect();
+        let mut mutations = vec![
+            super::MemoryDelta::PermissionAssignment {
+                addresses: PAGE_SIZE..2 * PAGE_SIZE,
+                permission: PagePermission::Mapped {
+                    data_access: DataAccess::ReadOnly,
+                    instruction_fetch: InstructionFetch::Allowed,
+                },
+            },
+            super::MemoryDelta::PermissionAssignment {
+                addresses: 2 * PAGE_SIZE..3 * PAGE_SIZE,
+                permission: data,
+            },
+            super::MemoryDelta::ValueAssignment {
+                start: PAGE_SIZE,
+                bytes: Cow::Owned(bytes),
+            },
+        ];
+        mutations.extend(more);
+        let mut stand_in = StandIn::with_space(SPACE_32_BIT);
+        let mut kept = Kept(Vec::new());
+        wcontainers_behavior_source::BehaviorSource::execute_single_instruction_in_place(
+            &mut stand_in,
+            processor,
+            MemorySnapshot {
+                mutations: &mutations,
+            },
+            &mut kept,
+        )?;
+        Ok(kept)
+    }
+
+    /// One instruction run in place stores through the snapshot's page, reports the bytes it changed, and moves on.
+    #[test]
+    fn an_instruction_in_place_reports_what_it_wrote() {
+        use wcontainers_processor_architecture_arm64::{
+            DataAccess, InstructionFetch, PagePermission, ZERO_PROCESSOR,
+        };
+        /// STR X1, [X0].
+        const STORE_X1_AT_X0: u32 = 0xF900_0001;
+        const WORD: u64 = 0x1122_3344_5566_7788;
+        let mut processor = Processor {
+            program_counter: PAGE_SIZE,
+            ..ZERO_PROCESSOR
+        };
+        processor.general_purpose_registers[0] = 2 * PAGE_SIZE + 8;
+        processor.general_purpose_registers[1] = WORD;
+        let writable = PagePermission::Mapped {
+            data_access: DataAccess::ReadWrite,
+            instruction_fetch: InstructionFetch::Forbidden,
+        };
+        let kept = run_in_place(&mut processor, &[STORE_X1_AT_X0], writable, Vec::new())
+            .expect("the store ran");
+        assert_eq!(
+            (processor.program_counter, processor.exception),
+            (PAGE_SIZE + 4, None)
+        );
+        let written: Vec<(u64, Vec<u8>)> = kept
+            .0
+            .into_iter()
+            .filter_map(|mutation| match mutation {
+                super::MemoryDelta::ValueAssignment { start, bytes } => {
+                    Some((start, bytes.into_owned()))
+                }
+                super::MemoryDelta::PermissionAssignment { .. } => None,
+            })
+            .collect();
+        assert_eq!(
+            written,
+            vec![(2 * PAGE_SIZE + 8, WORD.to_le_bytes().to_vec())]
+        );
+    }
+
+    /// A store to a page that allows only reading is a permission fault at its address, taken at the instruction; a
+    /// supervisor call is taken after its instruction.
+    #[test]
+    fn exceptions_in_place_are_taken_where_the_architecture_takes_them() {
+        use wcontainers_processor_architecture_arm64::{
+            AccessDirection, DataAccess, Exception, FaultStatus, InstructionFetch, PagePermission,
+            ZERO_PROCESSOR,
+        };
+        /// STR X1, [X0].
+        const STORE_X1_AT_X0: u32 = 0xF900_0001;
+        /// SVC #9.
+        const SYSTEM_CALL_9: u32 = 0xD400_0001 + (9 << 5);
+        let read_only = PagePermission::Mapped {
+            data_access: DataAccess::ReadOnly,
+            instruction_fetch: InstructionFetch::Forbidden,
+        };
+        let start = Processor {
+            program_counter: PAGE_SIZE,
+            ..ZERO_PROCESSOR
+        };
+        let mut processor = start.clone();
+        processor.general_purpose_registers[0] = 2 * PAGE_SIZE + 8;
+        run_in_place(&mut processor, &[STORE_X1_AT_X0], read_only, Vec::new())
+            .expect("the store ran");
+        assert_eq!(processor.program_counter, PAGE_SIZE);
+        assert_eq!(
+            processor.exception,
+            Some(Exception::DataAbort {
+                status: FaultStatus::PermissionFaultLevel3,
+                access: AccessDirection::Write,
+                address: 2 * PAGE_SIZE + 8,
+            })
+        );
+        let mut processor = start;
+        run_in_place(&mut processor, &[SYSTEM_CALL_9], read_only, Vec::new())
+            .expect("the call ran");
+        assert_eq!(
+            (processor.program_counter, processor.exception),
+            (
+                PAGE_SIZE + 4,
+                Some(Exception::SupervisorCall { immediate: 9 })
+            )
+        );
+    }
+
+    /// The last instruction of a page the next of which may not run completes: the fetch after it is the next one's.
+    #[test]
+    fn the_last_instruction_of_a_code_page_completes() {
+        use wcontainers_processor_architecture_arm64::{PagePermission, ZERO_PROCESSOR};
+        /// NOP.
+        const NOP: u32 = 0xD503_201F;
+        let mut processor = Processor {
+            program_counter: 2 * PAGE_SIZE - 4,
+            ..ZERO_PROCESSOR
+        };
+        let code = vec![NOP; (PAGE_SIZE / 4) as usize];
+        run_in_place(&mut processor, &code, PagePermission::Unmapped, Vec::new())
+            .expect("the NOP ran");
+        assert_eq!(
+            (processor.program_counter, processor.exception),
+            (2 * PAGE_SIZE, None)
+        );
+    }
+
+    /// A state that names bytes past the end of the space cannot run, the end it named reported; bytes that end at the
+    /// space's end can.
+    #[test]
+    fn a_state_past_the_space_cannot_run_in_place() {
+        use std::borrow::Cow;
+        use wcontainers_processor_architecture_arm64::{PagePermission, ZERO_PROCESSOR};
+        /// NOP.
+        const NOP: u32 = 0xD503_201F;
+        let start = Processor {
+            program_counter: PAGE_SIZE,
+            ..ZERO_PROCESSOR
+        };
+        let at_end = super::MemoryDelta::ValueAssignment {
+            start: SPACE_32_BIT - 8,
+            bytes: Cow::Owned(vec![1; 8]),
+        };
+        let mut processor = start.clone();
+        run_in_place(
+            &mut processor,
+            &[NOP],
+            PagePermission::Unmapped,
+            vec![at_end],
+        )
+        .expect("bytes up to the end");
+        let past_end = super::MemoryDelta::ValueAssignment {
+            start: SPACE_32_BIT - 4,
+            bytes: Cow::Owned(vec![1; 8]),
+        };
+        let mut processor = start;
+        assert_eq!(
+            run_in_place(
+                &mut processor,
+                &[NOP],
+                PagePermission::Unmapped,
+                vec![past_end]
+            )
+            .err(),
+            Some(super::Unsupported::BeyondSpace {
+                end: SPACE_32_BIT + 4
+            })
+        );
+    }
+
+    /// The architecture's page permissions name what a space's page allows: reading for read-only data, reading and
+    /// writing for writable data, running where fetches are allowed, nothing for an unmapped page.
+    #[test]
+    fn page_permissions_name_what_a_page_allows() {
+        use wcontainers_processor_architecture_arm64::{
+            DataAccess, InstructionFetch, PagePermission,
+        };
+        let mapped = |data_access, instruction_fetch| PagePermission::Mapped {
+            data_access,
+            instruction_fetch,
+        };
+        let read = Permissions::READ;
+        let write = Permissions::WRITE;
+        let execute = Permissions::EXECUTE;
+        for (permission, allowed) in [
+            (PagePermission::Unmapped, Permissions::empty()),
+            (
+                mapped(DataAccess::Forbidden, InstructionFetch::Allowed),
+                execute,
+            ),
+            (
+                mapped(DataAccess::ReadOnly, InstructionFetch::Forbidden),
+                read,
+            ),
+            (
+                mapped(DataAccess::ReadOnly, InstructionFetch::Allowed),
+                read.union(execute),
+            ),
+            (
+                mapped(DataAccess::ReadWrite, InstructionFetch::Forbidden),
+                read.union(write),
+            ),
+            (
+                mapped(DataAccess::ReadWrite, InstructionFetch::Allowed),
+                Permissions::all(),
+            ),
+        ] {
+            assert_eq!(super::to_permissions(permission), allowed, "{permission:?}");
+        }
+    }
+
+    /// The vector registers pass to unicorn's registers and back as their low and high halves.
+    #[test]
+    fn vector_registers_pass_by_their_halves() {
+        use wcontainers_processor_architecture_arm64::ZERO_PROCESSOR;
+        let mut processor = ZERO_PROCESSOR;
+        processor.vector_registers[5] = 0x0102_0304_0506_0708_1112_1314_1516_1718;
+        let registers = super::to_register_block(&processor);
+        assert_eq!(
+            registers.v[5],
+            [0x1112_1314_1516_1718, 0x0102_0304_0506_0708]
+        );
+        let back = super::to_processor(
+            &registers,
+            super::Predicates {
+                registers: processor.predicate_registers,
+                first_fault: processor.first_fault_register,
+            },
+            processor.process_state_controls,
+            None,
+        );
+        assert_eq!(back.vector_registers, processor.vector_registers);
+    }
+
+    /// A fault's status follows its address with the tag left out: a tagged address of the space is a page's fault, and
+    /// an address past the space's 48 bits a level 0 translation fault; an alignment fault at the program counter is the
+    /// program counter's, elsewhere the stack pointer's.
+    #[test]
+    fn a_faults_status_follows_its_untagged_address() {
+        use wcontainers_processor_architecture_arm64::{
+            AccessDirection, Exception, FaultStatus, PagePermission,
+        };
+        let unmapped = |_| PagePermission::Unmapped;
+        let tagged = (0x5A << 56) | PAGE_SIZE;
+        let data_abort = |address| {
+            super::to_exception(
+                super::Exit::MemoryFault {
+                    address,
+                    access: super::Access::Read,
+                },
+                0,
+                PAGE_SIZE,
+                unmapped,
+            )
+        };
+        assert_eq!(
+            data_abort(tagged),
+            Some(Exception::DataAbort {
+                status: FaultStatus::TranslationFaultLevel3,
+                access: AccessDirection::Read,
+                address: tagged,
+            })
+        );
+        assert_eq!(
+            data_abort(1 << 48),
+            Some(Exception::DataAbort {
+                status: FaultStatus::TranslationFaultLevel0,
+                access: AccessDirection::Read,
+                address: 1 << 48,
+            })
+        );
+        let alignment = |address| {
+            super::to_exception(
+                super::Exit::AlignmentFault { address },
+                0,
+                PAGE_SIZE,
+                unmapped,
+            )
+        };
+        assert_eq!(
+            alignment(PAGE_SIZE),
+            Some(Exception::ProgramCounterAlignmentFault { address: PAGE_SIZE })
+        );
+        assert_eq!(
+            alignment(PAGE_SIZE + 2),
+            Some(Exception::StackPointerAlignmentFault)
+        );
+    }
+
+    /// An undefined stop of a system instruction other than WFI, MRS and MSR is a trap or an undefined instruction
+    /// unicorn cannot tell apart, which the stand-in refuses; of any other word it is an undefined instruction.
+    #[test]
+    fn an_undefined_system_instruction_is_refused() {
+        use wcontainers_processor_architecture_arm64::Exception;
+        /// SYS #0, C7, C6, #1, X0 (DC IVAC, an EL1 instruction).
+        const INVALIDATE_BY_ADDRESS: u32 = 0xD508_7620;
+        /// UDF #0.
+        const PERMANENTLY_UNDEFINED: u32 = 0x0000_0000;
+        assert_eq!(
+            super::to_undefined_exception(INVALIDATE_BY_ADDRESS, PAGE_SIZE),
+            Err(super::Unsupported::TrapOrUndefined {
+                pc: PAGE_SIZE,
+                word: INVALIDATE_BY_ADDRESS
+            })
+        );
+        assert_eq!(
+            super::to_undefined_exception(PERMANENTLY_UNDEFINED, PAGE_SIZE),
+            Ok(Exception::UndefinedInstruction)
+        );
+    }
+
+    /// The words the emulator would end the host process on are exactly the unallocated encodings of the Advanced SIMD
+    /// three same (FP16) class, as Arm's encoding index lists them for U, a and opcode, and the first-fault gathers.
+    #[test]
+    fn the_words_that_abort_the_emulator_are_the_listed_ones() {
+        /// U:a:opcode of the class Arm's index leaves unallocated.
+        const UNALLOCATED: [u32; 8] = [
+            0b00101, 0b01011, 0b01100, 0b01101, 0b10001, 0b11001, 0b11011, 0b11111,
+        ];
+        /// `0 Q U 01110 a 10 Rm 00 opcode 1 Rn Rd` with Q 1, Rm 3, Rn 2 and Rd 1.
+        let word = |u: u32, a: u32, opcode: u32| {
+            0x0E40_0400
+                + (1 << 30)
+                + (u << 29)
+                + (a << 23)
+                + (3 << 16)
+                + (opcode << 11)
+                + (2 << 5)
+                + 1
+        };
+        for index in 0..32 {
+            let (u, a, opcode) = (index >> 4, (index >> 3) & 1, index & 0b111);
+            assert_eq!(
+                super::aborts_emulator(word(u, a, opcode)),
+                UNALLOCATED.contains(&index),
+                "U {u} a {a} opcode {opcode:03b}"
+            );
+        }
+        let gather = super::CRASHING_GATHERS[0].to_fixed_bits().value;
+        assert!(super::aborts_emulator(gather));
+        assert!(!super::aborts_emulator(0xD503_201F), "NOP");
     }
 
     /// The executor interface's watch of one thread is not the stand-in's: the kernel watches its threads itself.
@@ -1822,7 +2468,12 @@ mod tests {
                 .expect("a turn the stand-in supports");
             stand_in.last_instructions
         };
-        assert!(turn(true) < SLICE / 2);
+        let on_the_clock = turn(true);
+        // Even an emulator a thousand times slower than one instruction a nanosecond runs this many in the slice.
+        assert!(
+            (SLICE / 1000..SLICE / 2).contains(&on_the_clock),
+            "{on_the_clock}"
+        );
         assert!(turn(false) >= SLICE);
     }
 
