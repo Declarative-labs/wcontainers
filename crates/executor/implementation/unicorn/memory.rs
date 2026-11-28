@@ -1066,20 +1066,6 @@ impl<U: Unicorn<Guest>> Memory<U> {
         Ok(copy)
     }
 
-    /// Returns the pages that may hold something other than zeros, the shared ranges' pages among them, in order.
-    #[cfg(feature = "harness")]
-    pub(crate) fn list_held_pages(&self) -> Vec<u64> {
-        let mut pages: std::collections::BTreeSet<u64> = self
-            .touched
-            .list(0..self.end / PAGE_SIZE)
-            .into_iter()
-            .collect();
-        for (start, shown) in &self.shared {
-            pages.extend(start / PAGE_SIZE..shown.end.div_ceil(PAGE_SIZE));
-        }
-        pages.into_iter().collect()
-    }
-
     /// Makes unicorn follow the page table and the shared ranges over the addresses before the guest next runs, and
     /// records that the guest may write the pages there that allow it.
     pub(crate) fn remap(&mut self, addresses: Range<u64>) {
@@ -2460,7 +2446,7 @@ mod tests {
         let first: Rc<SharedPages<Direct>> =
             Rc::new(SharedPages::new(2 * PAGE_SIZE).expect("a block"));
         let second: Rc<SharedPages<Direct>> =
-            Rc::new(SharedPages::new(2 * PAGE_SIZE).expect("a block"));
+            Rc::new(SharedPages::new(3 * PAGE_SIZE).expect("a block"));
         memory.show(page(5)..page(6), Rc::clone(&first), PAGE_SIZE, true);
         memory.show(page(7)..page(9), Rc::clone(&second), 0, true);
         memory.set_permissions(page(5)..page(9), read_write());
@@ -2726,6 +2712,64 @@ mod tests {
             (exit, registers.pc),
             (Exit::IllegalInstruction, CODE + 7 * 4)
         );
+    }
+
+    /// A space's CPU starts at EL0 with Linux's translation and access controls for its programs
+    /// ([TCR_EL1](https://www.kernel.org/doc/html/latest/arch/arm64/memory.html) T0SZ 16 for 48-bit addresses and TBI0 set
+    /// for [tagged addresses](https://www.kernel.org/doc/html/latest/arch/arm64/tagged-pointers.html); CPACR_EL1 FPEN and
+    /// ZEN 0b11, so neither floating point nor SVE traps).
+    #[test]
+    fn a_space_starts_with_linuxs_controls() {
+        let memory = Memory::<Direct>::new(END).expect("a space");
+        let mut translation = super::TRANSLATION_CONTROL;
+        memory
+            .unicorn
+            .reg_read_arm64_coproc(&mut translation)
+            .expect("TCR_EL1 read");
+        assert_eq!(translation.val & 0x3F, 16, "T0SZ");
+        assert_eq!((translation.val >> 37) & 1, 1, "TBI0");
+        let access = memory
+            .unicorn
+            .reg_read(RegisterARM64::CPACR_EL1 as i32)
+            .expect("CPACR_EL1 read");
+        assert_eq!(
+            ((access >> 20) & 0b11, (access >> 16) & 0b11),
+            (0b11, 0b11),
+            "FPEN, ZEN"
+        );
+    }
+
+    /// A turn of one space that cannot write a block it runs code from does not make another space that runs the block
+    /// drop that code.
+    #[test]
+    fn a_turn_that_cannot_write_a_block_leaves_its_code_to_other_spaces() {
+        let block: Rc<SharedPages<Recording>> =
+            Rc::new(SharedPages::new(PAGE_SIZE).expect("a block"));
+        block.write(0, &SYSTEM_CALL.to_le_bytes());
+        let mut spaces = [(); 2].map(|()| {
+            let mut memory = Memory::<Recording>::new(END).expect("a space");
+            memory.show(page(5)..page(6), Rc::clone(&block), 0, true);
+            memory.set_permissions(page(5)..page(6), read_execute());
+            memory
+        });
+        let removed = |memory: &mut Memory<Recording>| -> usize {
+            assert!(matches!(
+                run(memory, page(5), 0, 0, SLICE).0,
+                Exit::Syscall(_)
+            ));
+            memory
+                .unicorn
+                .take_calls()
+                .into_iter()
+                .filter(|call| matches!(call, Call::CtlRemoveCache { .. }))
+                .count()
+        };
+        for memory in &mut spaces {
+            removed(memory);
+        }
+        let [first, second] = &mut spaces;
+        removed(first);
+        assert_eq!(removed(second), 0);
     }
 
     /// Unicorn's permissions of a page are the page's own: reading, writing and running each its bit.

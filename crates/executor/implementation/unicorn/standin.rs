@@ -113,52 +113,6 @@ struct Thread {
     registers: RegisterBlock,
 }
 
-#[cfg(feature = "harness")]
-impl crate::replay::DigestMemories for StandIn {
-    fn keep_digests(&mut self) {
-        let key = self.key;
-        self.engine.call(move |engine| {
-            engine.machine(key).digests.get_or_insert_default();
-        });
-    }
-
-    fn digests(&mut self) -> crate::replay::MemoryDigests {
-        let key = self.key;
-        self.engine.call(move |engine| {
-            let machine = engine.machine(key);
-            let mut digests = machine.digests.clone().unwrap_or_default();
-            let mut left: Vec<MemoryId> = machine.memories.keys().copied().collect();
-            left.sort();
-            for memory in left {
-                let digest = digest(&machine.memories[&memory]);
-                digests.push((memory, digest));
-            }
-            digests
-        })
-    }
-}
-
-/// A digest of what the memory holds, its shared ranges' pages included.
-#[cfg(feature = "harness")]
-fn digest(memory: &Memory) -> u64 {
-    let contents: Vec<(u64, Vec<u8>)> = memory
-        .list_held_pages()
-        .into_iter()
-        .map(|page| {
-            let mut bytes = vec![u8::MIN; PAGE_BYTES];
-            memory
-                .read(page * PAGE_SIZE, &mut bytes)
-                .expect("a page of the memory");
-            (page * PAGE_SIZE, bytes)
-        })
-        .collect();
-    crate::replay::digest_pages(
-        contents
-            .iter()
-            .map(|(address, bytes)| (*address, bytes.as_slice())),
-    )
-}
-
 /// The stand-in CPU side: a handle to its machine on its engine's thread.
 pub struct StandIn {
     engine: EngineHandle,
@@ -185,9 +139,6 @@ pub(crate) struct Machine {
     last_memory: u32,
     last_thread: u32,
     last_block: u32,
-    /// What each memory held as it was dropped, once asked for.
-    #[cfg(feature = "harness")]
-    digests: Option<crate::replay::MemoryDigests>,
 }
 
 /// A kernel request the stand-in refused breaks the [`Cpu`] contract, so the test it ran in fails,
@@ -375,8 +326,6 @@ impl Machine {
             last_memory: 0,
             last_thread: 0,
             last_block: 0,
-            #[cfg(feature = "harness")]
-            digests: None,
         }
     }
 
@@ -427,8 +376,6 @@ impl Machine {
             last_memory: self.last_memory,
             last_thread: self.last_thread,
             last_block: self.last_block,
-            #[cfg(feature = "harness")]
-            digests: None,
         }
     }
 
@@ -1317,15 +1264,7 @@ impl Machine {
     }
 
     fn memory_drop(&mut self, memory: MemoryId) {
-        let dropped = self.memories.remove(&memory);
-        #[cfg(feature = "harness")]
-        if let Some(dropped) = dropped
-            && let Some(digests) = &mut self.digests
-        {
-            digests.push((memory, digest(&dropped)));
-        }
-        #[cfg(not(feature = "harness"))]
-        drop(dropped);
+        self.memories.remove(&memory);
     }
 
     fn shared_new(&mut self, length: u64) -> Result<SharedId, CpuError> {
@@ -1817,6 +1756,20 @@ mod tests {
         copy.read(memory, PAGE_SIZE, &mut read)
             .expect("the copy's byte read");
         assert_eq!(read, [1]);
+    }
+
+    /// What a copy of the stand-in refused, handed back to it as the copy ends, is refused by it and taken from it.
+    #[cfg(all(feature = "harness", not(feature = "runtime")))]
+    #[test]
+    fn a_copys_refusals_are_the_stand_ins() {
+        use super::Refused;
+        let mut stand_in = StandIn::with_space(SPACE_32_BIT);
+        let refused = vec![Refused::DroppingAShownBlock {
+            block: wcontainers_abi::SharedId(7),
+            shown_in: vec![wcontainers_abi::MemoryId(3)],
+        }];
+        stand_in.refused_in_a_copy(refused.clone());
+        assert_eq!(stand_in.take_refused(), refused);
     }
 
     /// The executor interface's watch of one thread is not the stand-in's: the kernel watches its threads itself.
