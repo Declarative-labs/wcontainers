@@ -8,16 +8,23 @@
 //! word a block can go on to inside the piece ([`goes_to`]) has a higher rank ([`ranked`], decidable over the
 //! description; `tests/compose.rs` finds the rank).
 //!
+//! IN GUEST INSTRUCTIONS ([`guest_looks_within`]): each piece carries how many guest instructions it translates and the
+//! words other than its first where an execution of one begins; a run begins one where a look lets it in and one at
+//! each step onto such a word or back onto the first. [`one_guest_instruction_between_looks`] proves N = 1 for a whole
+//! run of described pieces that hold no loop, each translating one guest instruction marked nowhere but its first word:
+//! the ranks never let a run come back to the first word.
+//!
 //! WHAT IT TAKES ON TRUST, beside what [`compose`](super::compose) does (the word meanings, the memory map, the re-entry):
-//! (1) The look: the in-process executor reads its flag before every entry of a piece (execution.rs:478, then `enter`
-//! at :501), and after a run left a piece only through a step into the slot table, the floor or the end of the run;
-//! its other paths back into a piece (`resume` at :589 after the floor answered a call, `Resolved::Again`,
-//! `FloatStatusNotKept`, `LastTarget`) go on in the middle of the piece and are not covered (as for confinement).
-//! (2) That the flag's store is seen by the next look (Rust's atomics: `swap` with `AcqRel` against the
-//! interrupter's store; the memory model promises visibility only "in a finite period of time"). (3) The stop signal
-//! is not needed for the bound: it only ends a run sooner (execution.rs:530-547). (4) From host steps to guest
-//! instructions: a piece of look-ahead none is the translation of one guest instruction (execution.rs:127-133 gives the
-//! translator one word), and a piece that runs no word twice runs it at most once.
+//! (1) The look: the in-process executor reads its flag before every entry of a piece (execution.rs:480, then `enter`
+//! at :504), and after a run left a piece only through a step into the slot table, the floor or the end of the run;
+//! its other paths back into a piece (the loop at :526 going on after `Resolved::Again`, `FloatStatusNotKept` and
+//! `LastTarget` at :589-591, after the floor answered a call) go on in the middle of the piece and are not covered (as
+//! for confinement). (2) That the flag's store is seen by the next look (Rust's atomics: `swap` with `AcqRel` against
+//! the interrupter's store; the memory model promises visibility only "in a finite period of time"). (3) The stop
+//! signal is not needed for the bound: it only ends a run sooner (execution.rs:532-549). (4) What the translator's own
+//! Rust decides: each piece's `guest` and `begins` (a piece of look-ahead none holds one guest instruction, native.rs's
+//! `limit` of 1, and execution.rs:127-128 gives it one word; its position map's spans all name that one address), and
+//! that the words of a piece begin an execution of a guest instruction nowhere else than where it says.
 
 use super::*;
 use super::meaning::*;
@@ -699,6 +706,144 @@ pub proof fn described_whole_run_looks(
         assert(is_chained(step, pieces[i].instructions, pieces[i].a));
     }
     whole_run_looks(step, pieces, reenter, k, start, bound);
+}
+
+/// A piece that translates one guest instruction and fits its marks marks no word but its first.
+proof fn lemma_no_other_begin(p: Piece, i: int)
+    requires
+        begins_fit(p),
+        p.guest == 1,
+        0 < i < p.instructions.len(),
+    ensures
+        !begins_at(p, i),
+{
+    lemma_begins_count(p.begins, p.begins.len() as int, i);
+}
+
+proof fn lemma_begins_count(begins: Seq<bool>, k: int, i: int)
+    requires
+        begins_count(begins, k) == 0,
+        0 < i < k <= begins.len(),
+    ensures
+        !begins[i],
+    decreases k,
+{
+    if i < k - 1 {
+        lemma_begins_count(begins, k - 1, i);
+    }
+}
+
+/// The hypotheses of [`one_guest_instruction_between_looks`] on each piece.
+pub open spec fn one_guest_ranked(step: spec_fn(Machine, u32) -> Stepped, p: Piece, descs: Seq<Desc>, rank: Seq<int>) -> bool {
+    &&& placed(p.a, p.instructions)
+    &&& described(p.instructions, p.a, descs)
+    &&& all_meant(step, p.instructions, p.a, descs)
+    &&& ranked(descs, rank, p.instructions.len() as int)
+    &&& p.guest == 1
+    &&& begins_fit(p)
+}
+
+/// Every point of such a whole run has begun one guest instruction since its last look: the look let it into a piece
+/// at its first word, and the piece's ranks never let it come back there, the only word where its one guest
+/// instruction begins.
+proof fn lemma_one_begun(
+    step: spec_fn(Machine, u32) -> Stepped,
+    pieces: Seq<Piece>,
+    descs: Seq<Seq<Desc>>,
+    ranks: Seq<Seq<int>>,
+    reenter: spec_fn(u64, Machine) -> (int, Machine),
+    k: int,
+    start: Machine,
+    n: nat,
+)
+    requires
+        0 <= k < pieces.len(),
+        descs.len() == pieces.len() && ranks.len() == pieces.len(),
+        one_window(pieces, pieces[k].a),
+        forall|i: int| 0 <= i < pieces.len() ==> #[trigger] one_guest_ranked(step, pieces[i], descs[i], ranks[i]),
+        forall|i: int| 0 <= i < pieces.len() ==> #[trigger] is_chained(step, pieces[i].instructions, pieces[i].a),
+        reenters(pieces, pieces[k].a, reenter),
+        handed(pieces[k].a, start),
+    ensures
+        guest_since_look(step, pieces, reenter, k, start, n) == 1,
+    decreases n,
+{
+    if n > 0 {
+        lemma_one_begun(step, pieces, descs, ranks, reenter, k, start, (n - 1) as nat);
+        let (s0, n0) = lemma_whole_segment(step, pieces, reenter, k, start, (n - 1) as nat);
+        let before = whole_run(step, pieces, reenter, k, start, (n - 1) as nat);
+        let q = before.0;
+        let p = pieces[q];
+        let after = step(before.1, word_at(p.instructions, p.a, before.1.pc)).after;
+        if runs(p.a, before.1) && !(!after.ended && in_table(p.a, after.pc)) && runs(p.a, after) {
+            assert(one_guest_ranked(step, pieces[q], descs[q], ranks[q]));
+            assert(run(step, p.instructions, p.a, s0, n0 + 1) == after);
+            lemma_rank_rises(step, p.instructions, p.a, descs[q], ranks[q], s0, 0, n0 + 1);
+            assert(index(p.a, s0.pc) == 0);
+            let i = index(p.a, after.pc);
+            assert(i != 0);
+            lemma_no_other_begin(p, i);
+        }
+    }
+}
+
+/// THE IN-PROCESS EXECUTOR'S BOUND IN GUEST INSTRUCTIONS, N = 1: in a whole run of described pieces that hold no loop,
+/// each translating one guest instruction that begins only at its first word, at most one guest instruction is begun
+/// between two looks.
+pub proof fn one_guest_instruction_between_looks(
+    step: spec_fn(Machine, u32) -> Stepped,
+    pieces: Seq<Piece>,
+    descs: Seq<Seq<Desc>>,
+    ranks: Seq<Seq<int>>,
+    reenter: spec_fn(u64, Machine) -> (int, Machine),
+    k: int,
+    start: Machine,
+)
+    requires
+        0 <= k < pieces.len(),
+        descs.len() == pieces.len() && ranks.len() == pieces.len(),
+        one_window(pieces, pieces[k].a),
+        forall|i: int| 0 <= i < pieces.len() ==> #[trigger] one_guest_ranked(step, pieces[i], descs[i], ranks[i]),
+        reenters(pieces, pieces[k].a, reenter),
+        handed(pieces[k].a, start),
+    ensures
+        guest_looks_within(step, pieces, reenter, k, start, 1),
+{
+    assert forall|i: int| 0 <= i < pieces.len() implies #[trigger] is_chained(step, pieces[i].instructions, pieces[i].a) by {
+        assert(one_guest_ranked(step, pieces[i], descs[i], ranks[i]));
+        described_is_chained(step, pieces[i].instructions, pieces[i].a, descs[i]);
+    }
+    assert forall|t: nat| #![trigger whole_run(step, pieces, reenter, k, start, t)] {
+        let w = whole_run(step, pieces, reenter, k, start, t);
+        runs(pieces[w.0].a, w.1) ==> guest_since_look(step, pieces, reenter, k, start, t) <= 1
+    } by {
+        lemma_one_begun(step, pieces, descs, ranks, reenter, k, start, t);
+    }
+}
+
+/// A STEP BACK ONTO A PIECE'S FIRST WORD BEGINS ITS GUEST INSTRUCTION AGAIN, marked or not: the piece of `b .` (its
+/// `b .-4` back to the count's add) begins one more guest instruction each turn, so no N bounds it.
+pub proof fn a_step_back_to_the_first_word_begins_again(
+    step: spec_fn(Machine, u32) -> Stepped,
+    pieces: Seq<Piece>,
+    reenter: spec_fn(u64, Machine) -> (int, Machine),
+    k: int,
+    start: Machine,
+    n: nat,
+)
+    requires
+        ({
+            let before = whole_run(step, pieces, reenter, k, start, n);
+            let p = pieces[before.0];
+            let after = step(before.1, word_at(p.instructions, p.a, before.1.pc)).after;
+            &&& runs(p.a, before.1)
+            &&& !in_table(p.a, after.pc)
+            &&& runs(p.a, after)
+            &&& after.pc as int == p.a.code
+        }),
+    ensures
+        guest_since_look(step, pieces, reenter, k, start, n + 1) == guest_since_look(step, pieces, reenter, k, start, n) + 1,
+{
 }
 
 /// The pins: the ranks `tests/compose.rs` finds for the pieces of compose.rs's pins that hold no loop, which `compute`

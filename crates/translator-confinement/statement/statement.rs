@@ -15,7 +15,8 @@
 //! [`compose::described_is_chained`] adds that every exit of such a piece hands on what the next piece's entry needs
 //! ([`is_chained`]), and [`compose::whole_run_is_confined`] proves, by induction over the steps, every step of a
 //! [`whole_run`] of such pieces confined; what it still takes on trust is listed there. [`interrupt`] proves the
-//! interrupt bound ([`looks_within`]) for described pieces that hold no loop.
+//! interrupt bound for described pieces that hold no loop, in steps ([`looks_within`]) and, for pieces of one guest
+//! instruction, in guest instructions with N = 1 ([`guest_looks_within`]).
 
 #![no_std]
 
@@ -194,10 +195,32 @@ pub open spec fn is_chained(step: spec_fn(Machine, u32) -> Stepped, instructions
     }
 }
 
-/// A piece of a program: its instructions and where they run.
+/// A piece of a program: its instructions, where they run, how many guest instructions it translates, and the words
+/// other than its first where an execution of one of them begins (the translator's own position map: each word's
+/// guest instruction, and where the translator enters each one).
 pub struct Piece {
     pub instructions: Seq<u32>,
     pub a: Allowed,
+    pub guest: nat,
+    pub begins: Seq<bool>,
+}
+
+/// An execution of a guest instruction begins at word `i` of the piece: its first word, or one it marks.
+pub open spec fn begins_at(p: Piece, i: int) -> bool {
+    i == 0 || (0 <= i < p.begins.len() && p.begins[i])
+}
+
+/// The words other than the first that `begins` marks, among the first `k`.
+pub open spec fn begins_count(begins: Seq<bool>, k: int) -> nat
+    decreases k,
+{
+    if k <= 1 || k > begins.len() { 0 } else { begins_count(begins, k - 1) + if begins[k - 1] { 1nat } else { 0nat } }
+}
+
+/// A piece marks fewer other words than it translates guest instructions, and a mark for each of its words.
+pub open spec fn begins_fit(p: Piece) -> bool {
+    &&& p.begins.len() == p.instructions.len()
+    &&& begins_count(p.begins, p.begins.len() as int) < p.guest
 }
 
 /// The pieces share one window, frame and way. (Each step is confined in its own piece's `Allowed`, reservation below
@@ -251,8 +274,8 @@ pub open spec fn whole_run(
     }
 }
 
-/// THE LOOK at the stop flag: the executor's, before it enters a piece (in-process execution.rs:478, its
-/// `interruption.requested.swap` before `enter` at :501). In a whole run that is its start and each re-entry after a
+/// THE LOOK at the stop flag: the executor's, before it enters a piece (in-process execution.rs:480, its
+/// `interruption.requested.swap` before `enter` at :504). In a whole run that is its start and each re-entry after a
 /// step into the slot table; the translated code itself looks at nothing (ARM64 writes no stop check: guest-cpu
 /// native.rs:125). The steps of a whole run since its last look, every step counted once it is made.
 pub open spec fn since_look(
@@ -280,9 +303,7 @@ pub open spec fn since_look(
 }
 
 /// THE INTERRUPT BOUND, in the steps of the translated code: in a whole run, a step is made only within `bound` steps
-/// of the run's last look. The bound in guest instructions follows from it piece by piece: a piece that runs no word
-/// twice between two looks ([`runs_each_word_once`]) runs each of its guest instructions at most once, so between two
-/// looks at most as many guest instructions run as one piece holds (look-ahead none, the in-process executor's: one).
+/// of the run's last look. The bound in guest instructions is [`guest_looks_within`].
 pub open spec fn looks_within(
     step: spec_fn(Machine, u32) -> Stepped,
     pieces: Seq<Piece>,
@@ -294,6 +315,51 @@ pub open spec fn looks_within(
     forall|n: nat| #![trigger whole_run(step, pieces, reenter, k, start, n)] {
         let w = whole_run(step, pieces, reenter, k, start, n);
         runs(pieces[w.0].a, w.1) ==> since_look(step, pieces, reenter, k, start, n) < bound
+    }
+}
+
+/// THE GUEST INSTRUCTIONS a whole run has begun since its last look: one where the look let it enter its piece, and
+/// one more at every step onto a word of the piece where an execution of a guest instruction begins ([`begins_at`]).
+pub open spec fn guest_since_look(
+    step: spec_fn(Machine, u32) -> Stepped,
+    pieces: Seq<Piece>,
+    reenter: spec_fn(u64, Machine) -> (int, Machine),
+    k: int,
+    m: Machine,
+    n: nat,
+) -> nat
+    decreases n,
+{
+    if n == 0 {
+        1
+    } else {
+        let before = whole_run(step, pieces, reenter, k, m, (n - 1) as nat);
+        let p = pieces[before.0];
+        let after = step(before.1, word_at(p.instructions, p.a, before.1.pc)).after;
+        if runs(p.a, before.1) && !after.ended && in_table(p.a, after.pc) {
+            1
+        } else if runs(p.a, before.1) && runs(p.a, after) && begins_at(p, (after.pc as int - p.a.code) / 4) {
+            guest_since_look(step, pieces, reenter, k, m, (n - 1) as nat) + 1
+        } else {
+            guest_since_look(step, pieces, reenter, k, m, (n - 1) as nat)
+        }
+    }
+}
+
+/// THE INTERRUPT BOUND IN GUEST INSTRUCTIONS (the owner's words: "after its interrupter is used, a run executes at
+/// most N more guest instructions"): in a whole run, while it runs, at most `n` guest instructions are begun since its
+/// last look.
+pub open spec fn guest_looks_within(
+    step: spec_fn(Machine, u32) -> Stepped,
+    pieces: Seq<Piece>,
+    reenter: spec_fn(u64, Machine) -> (int, Machine),
+    k: int,
+    start: Machine,
+    n: nat,
+) -> bool {
+    forall|t: nat| #![trigger whole_run(step, pieces, reenter, k, start, t)] {
+        let w = whole_run(step, pieces, reenter, k, start, t);
+        runs(pieces[w.0].a, w.1) ==> guest_since_look(step, pieces, reenter, k, start, t) <= n
     }
 }
 

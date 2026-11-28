@@ -3571,3 +3571,85 @@ fn the_switch_pin_is_a_described_and_ranked_switch() {
     }
     assert_eq!(pinned, [line.as_str()]);
 }
+
+/// The guest instructions a piece translates, by the translator's own position map: the guest addresses its spans
+/// name, and the words other than its first where the span's guest instruction changes (where interrupt.rs's `begins`
+/// marks one beginning). `None` where the translator makes no piece.
+fn guest_of(
+    code: &[u32],
+    look_ahead: LookAhead,
+    displaced: bool,
+) -> Option<(BTreeSet<u64>, usize)> {
+    let request = NativeRequest {
+        look_ahead,
+        exact_replay: true,
+        stop: false,
+        step: false,
+    };
+    let way = Way::InProcess {
+        slot: SLOT,
+        displaced,
+        kept: Kept::USUAL,
+    };
+    let bytes: Vec<u8> = code.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let out = translate_instructions::<Arm64>(&bytes, GUEST, &request, &way, &())?;
+    // A span holds up to the next one's start: the guest instruction changes where two spans in a row differ.
+    let spans = &out.code().spans;
+    let changes = spans
+        .windows(2)
+        .filter(|w| w[0].guest != w[1].guest)
+        .count();
+    Some((spans.iter().map(|s| s.guest).collect(), changes))
+}
+
+/// interrupt.rs's `one_guest_instruction_between_looks` asks each piece for `guest == 1` and no word but its first
+/// marked: a piece of look-ahead none (the in-process executor's) translates its one guest instruction, and its
+/// position map names that address alone; with look-ahead, the map names each instruction the piece holds.
+#[test]
+fn a_piece_of_look_ahead_none_translates_one_guest_instruction() {
+    for (name, code, look_ahead, guests) in [
+        ("add x0, x0, #1", vec![0x9100_0400u32], LookAhead::None, 1),
+        ("b .", vec![0x1400_0000], LookAhead::None, 1),
+        ("cbnz x0, .", vec![0xb500_0000], LookAhead::None, 1),
+        ("ret", vec![0xd65f_03c0], LookAhead::None, 1),
+        (
+            "add x0, x0, #1; ret",
+            vec![0x9100_0400, 0xd65f_03c0],
+            LookAhead::None,
+            1,
+        ),
+        (
+            "add x0, x0, #1; ret",
+            vec![0x9100_0400, 0xd65f_03c0],
+            LookAhead::Bounded(16),
+            2,
+        ),
+    ] {
+        for displaced in [false, true] {
+            let (named, changes) = guest_of(&code, look_ahead, displaced).expect(name);
+            let want: BTreeSet<u64> = (0..guests).map(|k| GUEST + 4 * k).collect();
+            assert_eq!(named, want, "{name}");
+            assert_eq!(changes, guests as usize - 1, "{name}");
+        }
+    }
+    let all = forms::all();
+    let mut rng = fastrand::Rng::with_seed(0x2545_f491_4f6c_dd1d);
+    // Per way: pieces, pieces whose map names the one guest address alone and changes nowhere.
+    let mut counts = [(0u64, 0u64); 2];
+    for form in all {
+        for (displaced, count) in [false, true].into_iter().zip(counts.iter_mut()) {
+            for _ in 0..8 {
+                let word = form.word(rng.u32(..));
+                let Some((named, changes)) = guest_of(&[word], LookAhead::None, displaced) else {
+                    continue;
+                };
+                count.0 += 1;
+                if named == BTreeSet::from([GUEST]) && changes == 0 {
+                    count.1 += 1;
+                }
+            }
+        }
+    }
+    println!("one guest instruction (pieces, one): {counts:?}");
+    assert_eq!(counts, [(35432, 35432), (35432, 35432)]);
+}
