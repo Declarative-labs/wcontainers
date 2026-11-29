@@ -27,6 +27,8 @@ const STORE_X1_AT_SP: u32 = 0xF900_03E1;
 const LOAD_X1_AT_X0: u32 = 0xF940_0001;
 /// MOV SP, X9, which is ADD SP, X9, #0 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MOV--to-from-SP---Move-register-value-to-or-from-SP--an-alias-of-ADD--immediate-->).
 const STACK_FROM_X9: u32 = 0x9100_013F;
+/// CBNZ X2 three instructions on (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/CBNZ--Compare-and-branch-on-nonzero->).
+const SKIP_THREE_UNLESS_X2_ZERO: u32 = 0xB500_0062;
 /// BRK #0 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/BRK--Breakpoint-instruction->).
 const BREAKPOINT: u32 = 0xD420_0000;
 
@@ -212,6 +214,31 @@ fn a_frame_checked_before_the_stack_pointer_was_set_covers_no_access_after() {
             (pc, fault),
             (at(3), Some((FORBIDDEN, Access::Write))),
             "{look_ahead:?}: the pc and the memory fault"
+        );
+    }
+}
+
+/// A store through an aligned stack pointer shows it aligned; on one of two ways to the next store the stack pointer is
+/// set from X9 to 8 past a multiple of 16 and moved by 16, so where the ways meet nothing is known of its alignment and
+/// that store faults for alignment when the way that set it was taken (X2 is 0).
+#[test]
+fn ways_that_meet_after_a_stack_pointer_set_off_its_alignment_fault_at_the_next_access() {
+    let code = [
+        STACK_DOWN_16,
+        STORE_X0_AT_SP,
+        SKIP_THREE_UNLESS_X2_ZERO,
+        STACK_FROM_X9,
+        STACK_DOWN_16,
+        STORE_X1_AT_SP,
+        BREAKPOINT,
+    ];
+    let mut start = starting(STACK_TOP);
+    start.general_purpose_registers[X9] = STACK_TOP - PAGE_SIZE - OFF_ALIGNMENT;
+    for look_ahead in LOOK_AHEADS {
+        assert_eq!(
+            run(&code, look_ahead, start.clone()),
+            (at(5), Some(Exception::StackPointerAlignmentFault), None),
+            "{look_ahead:?}: the pc, the exception and the memory fault"
         );
     }
 }
