@@ -777,3 +777,36 @@ fn sme_traps_are_off_only_where_the_chip_has_sme() {
         SMEN_TRAPS_NOTHING
     );
 }
+
+/// Sixteen bytes a state gives across a page boundary are where it puts them, by every loading, the first state on a
+/// machine and the next: the load from the boundary reads the second eight.
+#[test]
+#[ignore = "needs KVM"]
+fn bytes_across_a_page_boundary_are_where_the_state_puts_them() {
+    let boundary = DATA + PAGE_SIZE;
+    let start = boundary - size_of::<u64>() as u64;
+    let other = !STORED;
+    for loading in LOADINGS {
+        let mut chip = to_machine(loading);
+        for (first, second) in [(STORED, other), (other, STORED)] {
+            let mut state = to_state(LOAD, boundary, ConditionFlags::empty());
+            state
+                .memory_mutations
+                .push(to_permission(boundary..boundary + PAGE_SIZE, READ_WRITE));
+            let bytes = [first.to_le_bytes(), second.to_le_bytes()].concat();
+            state.memory_mutations.push(MemoryDelta::ValueAssignment {
+                start,
+                bytes: Cow::Owned(bytes),
+            });
+            let after = to_after(&mut chip, state);
+            assert_eq!(
+                (
+                    after.processor.exception,
+                    after.processor.general_purpose_registers[0]
+                ),
+                (None, second),
+                "{loading:?}"
+            );
+        }
+    }
+}
