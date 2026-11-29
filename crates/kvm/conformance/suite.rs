@@ -16,7 +16,7 @@ use kvm_bindings::{
     KVM_CAP_DIRTY_LOG_RING_ACQ_REL, KVM_CAP_GUEST_MEMFD, KVM_CAP_MANUAL_DIRTY_LOG_PROTECT2,
     KVM_CAP_MEMORY_ATTRIBUTES, KVM_CAP_PRE_FAULT_MEMORY, KVM_CAP_USER_MEMORY, KVM_CAP_USER_MEMORY2,
     KVM_DEV_ARM_VGIC_CTRL_INIT, KVM_DEV_ARM_VGIC_GRP_ADDR, KVM_DEV_ARM_VGIC_GRP_CTRL,
-    KVM_DIRTY_LOG_MANUAL_PROTECT_ENABLE, KVM_EXIT_MMIO, KVM_GUESTDBG_ENABLE,
+    KVM_DIRTY_LOG_MANUAL_PROTECT_ENABLE, KVM_EXIT_DEBUG, KVM_EXIT_MMIO, KVM_GUESTDBG_ENABLE,
     KVM_GUESTDBG_SINGLESTEP, KVM_IRQFD_FLAG_DEASSIGN, KVM_IRQFD_FLAG_RESAMPLE,
     KVM_MEM_LOG_DIRTY_PAGES, KVM_MP_STATE_STOPPED, KVM_REG_ARM_CORE, KVM_REG_ARM64,
     KVM_REG_SIZE_U64, KVM_VGIC_V2_ADDR_TYPE_DIST, KVM_VGIC_V3_ADDR_TYPE_DIST,
@@ -65,6 +65,24 @@ const DEVICE_REGISTER: usize = VALUE_REGISTER + 1;
 ///
 /// https://docs.kernel.org/virt/kvm/devices/vm.html#attribute-kvm-arm-vm-smccc-filter-w-only
 const FILTERED_FUNCTIONS: u32 = 1;
+
+/// A private peripheral interrupt no timer has at reset, which the virtual timer is moved to.
+///
+/// https://docs.kernel.org/virt/kvm/devices/vcpu.html#group-kvm-arm-vcpu-timer-ctrl
+const OTHER_TIMER_INTERRUPT: u32 = 20;
+
+/// `serror_pending` set, as KVM_SET_VCPU_EVENTS takes it.
+///
+/// https://docs.kernel.org/virt/kvm/api.html#kvm-set-vcpu-events
+const SERROR_PENDING: u8 = 1;
+
+/// The counter offset the test sets, past any count since the host started, and `KVM_REG_ARM_TIMER_CNT`,
+/// `ARM64_SYS_REG(3, 3, 14, 3, 2)`, the guest's virtual count.
+///
+/// https://docs.kernel.org/virt/kvm/api.html#kvm-arm-set-counter-offset
+/// https://github.com/torvalds/linux/blob/v7.0/arch/arm64/include/uapi/asm/kvm.h
+const COUNTER_OFFSET: u64 = 1 << 62;
+const TIMER_COUNT: u64 = 0x6030_0000_0013_df1a;
 
 /// The value the guest stores in its memory and writes to the device.
 const STORED: u64 = u64::MAX;
@@ -415,6 +433,10 @@ pub fn sets_up_the_interrupt_controller_and_its_interrupts<K: Kvm>(kvm: K) {
     kvm.get_device_attr(&gic, KVM_DEV_ARM_VGIC_GRP_ADDR, distributor, &mut read)
         .expect("the address");
     assert_eq!(u64::from_le_bytes(read), DISTRIBUTOR);
+    let mut longest = [u8::MIN; size_of::<kvm_smccc_filter>()];
+    kvm.get_device_attr(&gic, KVM_DEV_ARM_VGIC_GRP_ADDR, distributor, &mut longest)
+        .expect("a value as long as the longest");
+    assert_eq!(longest[..size_of::<u64>()], DISTRIBUTOR.to_le_bytes());
     let mut one = [u8::MIN; size_of::<u8>()];
     kvm.get_device_attr(&gic, KVM_DEV_ARM_VGIC_GRP_ADDR, distributor, &mut one)
         .expect("a value shorter than any");
@@ -509,6 +531,39 @@ pub fn reads_and_sets_the_vcpu_state<K: Kvm>(kvm: K) {
     );
 }
 
+/// Checks that a vCPU debugged one step at a time exits for debug after one instruction: its store to memory done,
+/// the device not reached.
+pub fn exits_for_debug_after_one_step<K: Kvm>(kvm: K) {
+    let (_system, vm) = create_vm(&kvm);
+    let memory = give_program(&kvm, &vm);
+    let vcpu = create_vcpu(&kvm, &vm);
+    point_at_program(&kvm, &vcpu);
+    let debug = GuestDebug {
+        control: KVM_GUESTDBG_ENABLE | KVM_GUESTDBG_SINGLESTEP,
+        ..Default::default()
+    };
+    kvm.set_guest_debug(&vcpu, &debug).expect("stepping");
+    kvm.run(&vcpu).expect("one step");
+    assert_eq!(exit(&kvm, &vcpu).0, KVM_EXIT_DEBUG);
+    assert_eq!(stored(&memory), STORED);
+}
+
+/// Checks that a vCPU has no SError pending at reset, and keeps one it is given.
+pub fn keeps_a_pending_serror_it_is_given<K: Kvm>(kvm: K) {
+    let (_system, vm) = create_vm(&kvm);
+    let vcpu = create_vcpu(&kvm, &vm);
+    let mut events = kvm.get_vcpu_events(&vcpu).expect("the pending exceptions");
+    assert_eq!(events.exception.serror_pending, u8::MIN, "none at reset");
+    events.exception.serror_pending = SERROR_PENDING;
+    kvm.set_vcpu_events(&vcpu, &events)
+        .expect("an SError pending");
+    assert_eq!(
+        kvm.get_vcpu_events(&vcpu)
+            .map(|events| events.exception.serror_pending),
+        Ok(SERROR_PENDING)
+    );
+}
+
 /// Checks the attributes of a vCPU and of a VM, and that a write-only attribute is not read.
 pub fn reads_and_sets_vcpu_and_vm_attributes<K: Kvm>(kvm: K) {
     let (_system, vm) = create_vm(&kvm);
@@ -518,6 +573,11 @@ pub fn reads_and_sets_vcpu_and_vm_attributes<K: Kvm>(kvm: K) {
         kvm.vcpu_has_device_attr(&vcpu, KVM_ARM_VCPU_TIMER_CTRL, timer),
         Ok(true)
     );
+    assert_eq!(
+        kvm.vcpu_has_device_attr(&vcpu, KVM_ARM_VCPU_TIMER_CTRL, u64::MAX),
+        Ok(false),
+        "no timer has the largest number"
+    );
     let mut interrupt = [u8::MIN; size_of::<u32>()];
     kvm.vcpu_get_device_attr(&vcpu, KVM_ARM_VCPU_TIMER_CTRL, timer, &mut interrupt)
         .expect("the timer's interrupt");
@@ -525,10 +585,28 @@ pub fn reads_and_sets_vcpu_and_vm_attributes<K: Kvm>(kvm: K) {
     let _gic = kvm
         .create_device(&vm, kvm_device_type_KVM_DEV_TYPE_ARM_VGIC_V3)
         .expect("a GICv3, which the timer needs");
-    kvm.vcpu_set_device_attr(&vcpu, KVM_ARM_VCPU_TIMER_CTRL, timer, &interrupt)
-        .expect("set back");
+    kvm.vcpu_set_device_attr(
+        &vcpu,
+        KVM_ARM_VCPU_TIMER_CTRL,
+        timer,
+        &OTHER_TIMER_INTERRUPT.to_le_bytes(),
+    )
+    .expect("another private interrupt");
+    kvm.vcpu_get_device_attr(&vcpu, KVM_ARM_VCPU_TIMER_CTRL, timer, &mut interrupt)
+        .expect("the timer's interrupt");
+    assert_eq!(u32::from_le_bytes(interrupt), OTHER_TIMER_INTERRUPT);
     let filter_attr = u64::from(KVM_ARM_VM_SMCCC_FILTER);
-    if kvm.vm_has_device_attr(&vm, KVM_ARM_VM_SMCCC_CTRL, filter_attr) == Ok(true) {
+    assert_eq!(
+        kvm.vm_has_device_attr(&vm, u32::MAX, filter_attr),
+        Ok(false),
+        "no group has the largest number"
+    );
+    // Linux has the filter since 6.4.
+    assert_eq!(
+        kvm.vm_has_device_attr(&vm, KVM_ARM_VM_SMCCC_CTRL, filter_attr),
+        Ok(true)
+    );
+    {
         let filter = kvm_smccc_filter {
             base: u32::MIN,
             nr_functions: FILTERED_FUNCTIONS,
@@ -541,6 +619,11 @@ pub fn reads_and_sets_vcpu_and_vm_attributes<K: Kvm>(kvm: K) {
         bytes[fields.len()] = filter.action;
         kvm.vm_set_device_attr(&vm, KVM_ARM_VM_SMCCC_CTRL, filter_attr, &bytes)
             .expect("the filter");
+        assert_eq!(
+            kvm.vm_set_device_attr(&vm, KVM_ARM_VM_SMCCC_CTRL, filter_attr, &bytes),
+            Err(Errno::EXIST),
+            "a range that meets one set before"
+        );
         let mut read = vec![u8::MIN; size_of::<kvm_smccc_filter>()];
         assert!(
             kvm.vm_get_device_attr(&vm, KVM_ARM_VM_SMCCC_CTRL, filter_attr, &mut read)
@@ -567,6 +650,19 @@ pub fn enables_what_the_vm_has_and_refuses_the_rest<K: Kvm>(kvm: K) {
         kvm.arm_set_counter_offset(&vm, u64::MIN).is_ok(),
         has(KVM_CAP_COUNTER_OFFSET)
     );
+    if has(KVM_CAP_COUNTER_OFFSET) {
+        let vcpu = create_vcpu(&kvm, &vm);
+        kvm.arm_set_counter_offset(&vm, COUNTER_OFFSET)
+            .expect("an offset");
+        let mut count = [u8::MIN; size_of::<u64>()];
+        kvm.get_one_reg(&vcpu, TIMER_COUNT, &mut count)
+            .expect("the virtual count");
+        assert!(
+            u64::from_le_bytes(count) >= COUNTER_OFFSET.wrapping_neg(),
+            "the host's count less the offset: {:#x}",
+            u64::from_le_bytes(count)
+        );
+    }
     let attributes = MemoryAttributes {
         address: GUEST_MEMORY,
         size: page() as u64,
@@ -653,7 +749,7 @@ pub fn gives_memory_as_a_slot_of_the_second_kind<K: Kvm>(kvm: K) {
     let set = |memory_size, memory| {
         kvm.set_user_memory_region2(
             &vm,
-            u32::MIN,
+            SECOND_SLOT,
             flags,
             GUEST_MEMORY,
             memory_size,
@@ -670,11 +766,19 @@ pub fn gives_memory_as_a_slot_of_the_second_kind<K: Kvm>(kvm: K) {
     assert_eq!(set(size, None), Err(Errno::INVAL));
     set(size / 2, Some(&memory)).expect("a slot of half the memory");
     assert_eq!(
-        kvm.get_dirty_log(&vm, u32::MIN).map(|log| log.len()),
+        kvm.get_dirty_log(&vm, SECOND_SLOT).map(|log| log.len()),
         Ok(LARGE_SLOT_PAGES / 2 / u64::BITS as usize)
     );
+    let other = kvm
+        .create_user_memory(page())
+        .expect("the host must map a page");
+    assert_eq!(
+        kvm.set_user_memory_region(&vm, u32::MIN, u32::MIN, GUEST_MEMORY, Some(&other)),
+        Err(Errno::EXIST),
+        "the slot is at its address"
+    );
     set(u64::MIN, None).expect("the slot is taken away");
-    assert_eq!(kvm.get_dirty_log(&vm, u32::MIN), Err(Errno::NOENT));
+    assert_eq!(kvm.get_dirty_log(&vm, SECOND_SLOT), Err(Errno::NOENT));
 }
 
 /// Checks that a slot's dirty bits are cleared for whole words of pages, and that a bitmap too short is refused.
@@ -928,6 +1032,16 @@ macro_rules! tests {
         #[test]
         fn reads_and_sets_the_vcpu_state() {
             $crate::reads_and_sets_the_vcpu_state($value);
+        }
+
+        #[test]
+        fn exits_for_debug_after_one_step() {
+            $crate::exits_for_debug_after_one_step($value);
+        }
+
+        #[test]
+        fn keeps_a_pending_serror_it_is_given() {
+            $crate::keeps_a_pending_serror_it_is_given($value);
         }
 
         #[test]
