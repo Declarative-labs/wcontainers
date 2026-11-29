@@ -1381,6 +1381,103 @@ fn returns_from_changed_frames_under_lazy_memory_match_reference() {
     lazy_guest_as_the_reference("sigreturns");
 }
 
+/// As SIGUSR1 is delivered, watches the pages rseqwatched told it of: the area's rseq_cs field,
+/// the section's descriptor and the abort address's signature; records each access met.
+#[derive(Default)]
+struct RseqWatcher {
+    told: Arc<Mutex<Vec<u64>>>,
+    met: Arc<Mutex<Vec<(u64, AccessKind)>>>,
+}
+
+impl Hooks for RseqWatcher {
+    fn on_signal_delivering(
+        &mut self,
+        mut process: Process<'_>,
+        _: TaskId,
+        signal: &SignalInformation,
+    ) {
+        let sent = matches!(
+            signal,
+            SignalInformation::SentByProcess {
+                signal: Signal::SIGUSR1,
+                ..
+            }
+        );
+        if !sent {
+            return;
+        }
+        let bytes = process
+            .read_memory(BUFFER..BUFFER + 24)
+            .expect("the page it was told of");
+        let told: Vec<u64> = bytes
+            .chunks(8)
+            .map(|word| u64::from_le_bytes(word.try_into().expect("eight bytes")))
+            .collect();
+        for address in [told[0], told[1], told[2] - 4] {
+            process.watch_memory(page_of(address), WatchesFor::All);
+        }
+        *self.told.lock().unwrap() = told;
+    }
+
+    fn on_watched_memory_accessing(
+        &mut self,
+        mut process: Process<'_>,
+        _: TaskId,
+        address: u64,
+        access: AccessKind,
+    ) {
+        self.met.lock().unwrap().push((address, access));
+        process.watch_memory(page_of(address), WatchesFor::None);
+    }
+}
+
+/// A signal inside a restartable sequence meets the watches on what the abort reads and writes.
+///
+/// Before the handler runs, the kernel touches the area's rseq_cs field (to clear it), the
+/// section's descriptor and the abort address's signature, each after its watch is met; the
+/// thread then goes to the abort address as on Linux.
+#[test]
+fn a_restartable_sequences_abort_meets_the_watches_on_what_it_touches() {
+    let address = format!("{BUFFER:#x}");
+    for seed in wcontainers_executor_unicorn::schedule_seeds() {
+        let hooks = RseqWatcher::default();
+        let (told, met) = (hooks.told.clone(), hooks.met.clone());
+        let run = try_guest(
+            "rseqwatched",
+            &[&address],
+            Some(Box::new(hooks)),
+            seed,
+            None,
+        )
+        .expect("an outcome on our kernel");
+        assert_eq!(
+            stdout(&run),
+            "rseq 0; returned 2, handled 1, rseq_cs cleared\n",
+            "seed {seed}"
+        );
+        let told = told.lock().unwrap().clone();
+        let met = met.lock().unwrap().clone();
+        let field = told[0];
+        let descriptor = told[1]..told[1] + 32;
+        let signature = told[2] - 4;
+        assert!(
+            met.iter()
+                .any(|(at, kind)| *at == field && *kind == AccessKind::Write),
+            "seed {seed}: the field {field:#x} not met as a write: {met:x?}"
+        );
+        assert!(
+            met.iter()
+                .any(|(at, kind)| descriptor.contains(at) && *kind == AccessKind::Read),
+            "seed {seed}: the descriptor {descriptor:x?} not met as a read: {met:x?}"
+        );
+        assert!(
+            met.iter()
+                .any(|(at, kind)| *at == signature && *kind == AccessKind::Read),
+            "seed {seed}: the signature {signature:#x} not met as a read: {met:x?}"
+        );
+    }
+}
+
 /// With `kill`, sends SIGKILL to a process as SIGABRT is delivered to it; the kernel sends it when
 /// it next settles, which, while the process's core dump waits on the backend, falls in the dump.
 struct DumpKiller {
