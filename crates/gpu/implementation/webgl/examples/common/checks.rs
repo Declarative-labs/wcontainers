@@ -1129,9 +1129,11 @@ pub fn signed_normalised_texels_drawn_then_copied() {
         | TextureUsage::COPY_DST;
     let t = kit::texture(&mut b, TextureDimension::D2, f, [4, 4, 1], 1, usage, false);
     let v = kit::target(&mut b, &t, f, 0, 0);
-    // -1, 64/127, -32/127 and 1: 0x81, 0x40, 0xe0 and 0x7f.
-    let clear = [-1.0f32, 64.0 / 127.0, -32.0 / 127.0, 1.0].map(f32::to_bits);
-    let drawn = [0x81u8, 0x40, 0xe0, 0x7f].repeat(16);
+    // -1, 9/127, 104/127 and 1: 0x81, 0x09, 0x68 and 0x7f. 9 and 104 are values a device reading
+    // signed normalised texels as k times the float nearest 1/127 reads below k, so the copy's
+    // rounding is seen there.
+    let clear = [-1.0f32, 9.0 / 127.0, 104.0 / 127.0, 1.0].map(f32::to_bits);
+    let drawn = [0x81u8, 0x09, 0x68, 0x7f].repeat(16);
     let whole = Extent {
         width: 4,
         height: 4,
@@ -1640,6 +1642,10 @@ pub fn programs_of_equal_shaders_draw_until_each_is_destroyed() {
 
 /// Bit operations on seeded values: each pixel of an 8 by 8 target hashes its index with the seed
 /// into `x` and `y`, an offset and a count up to 35 (past the width, which the operations cut).
+/// Every value of an index one past a multiple of 4 is complemented, so that a quarter of them are
+/// negative as signed integers (the hash of 13 is -1, whose leading bit is none); an index 5 past a
+/// multiple of 13 gives a power of two (one bit, nothing below it). Pixel 63 takes offset 0 and
+/// count 32, the whole word.
 const BITS: &str = "
 @group(0) @binding(0) var<uniform> s: vec4<u32>;
 @vertex fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
@@ -1650,15 +1656,18 @@ fn hash(i: u32) -> u32 {
     x ^= x >> 15u;
     x *= 0x85ebca6bu;
     x ^= x >> 13u;
-    return select(x >> (i % 32u), 0u, i % 13u == 0u);
+    let v = select(x >> (i % 32u), 0u, i % 13u == 0u);
+    return select(select(v, ~v, i % 4u == 1u), 1u << (i % 32u), i % 13u == 5u);
 }
+fn offset_of(i: u32) -> u32 { return select((i * 7u + s.y) % 36u, 0u, i == 63u); }
+fn count_of(i: u32) -> u32 { return select((i * 11u + s.z) % 36u, 32u, i == 63u); }
 fn index(p: vec4<f32>) -> u32 { return u32(p.x) + u32(p.y) * 8u; }
 @fragment fn fs_a(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
     let i = index(p);
     let x = hash(i);
     let y = hash(i + 64u);
-    let o = (i * 7u + s.y) % 36u;
-    let c = (i * 11u + s.z) % 36u;
+    let o = offset_of(i);
+    let c = count_of(i);
     return vec4<u32>(extractBits(x, o, c), bitcast<u32>(extractBits(bitcast<i32>(x), o, c)),
         insertBits(x, y, o, c), bitcast<u32>(insertBits(bitcast<i32>(x), bitcast<i32>(y), o, c)));
 }
@@ -1676,8 +1685,8 @@ fn index(p: vec4<f32>) -> u32 { return u32(p.x) + u32(p.y) * 8u; }
     let i = index(p);
     let x = hash(i);
     let y = hash(i + 64u);
-    let o = (i * 7u + s.y) % 36u;
-    let c = (i * 11u + s.z) % 36u;
+    let o = offset_of(i);
+    let c = count_of(i);
     let v = vec3<i32>(bitcast<i32>(y), 0, bitcast<i32>(x));
     return vec4<u32>(extractBits(vec2<u32>(y, x), o, c).y,
         bitcast<u32>(countOneBits(v).z),
@@ -1693,14 +1702,25 @@ fn bits_expected(i: u32, s: [u32; 3], entry: &str) -> [u32; 4] {
         x ^= x >> 15;
         x = x.wrapping_mul(0x85eb_ca6b);
         x ^= x >> 13;
-        if i.is_multiple_of(13) {
+        let v = if i.is_multiple_of(13) {
             0
         } else {
             x >> (i % 32)
+        };
+        if i % 13 == 5 {
+            1 << (i % 32)
+        } else if i % 4 == 1 {
+            !v
+        } else {
+            v
         }
     };
     let (x, y) = (hash(i), hash(i + 64));
-    let (offset, count) = ((i * 7 + s[1]) % 36, (i * 11 + s[2]) % 36);
+    let (offset, count) = if i == 63 {
+        (0, 32)
+    } else {
+        ((i * 7 + s[1]) % 36, (i * 11 + s[2]) % 36)
+    };
     let o = offset.min(32);
     let c = count.min(32 - o);
     let ones = |c: u32| if c == 32 { u32::MAX } else { (1 << c) - 1 };
@@ -1819,10 +1839,13 @@ const GATHERS: &str = "
 @group(0) @binding(16) var linear: sampler;
 @group(0) @binding(17) var nearest: sampler;
 @group(0) @binding(18) var less: sampler_comparison;
+@group(0) @binding(19) var far: sampler;
 @group(0) @binding(32) var t2: texture_2d<f32>;
 @group(0) @binding(33) var ta: texture_2d_array<u32>;
 @group(0) @binding(34) var tc: texture_cube<f32>;
 @group(0) @binding(35) var td: texture_depth_2d;
+@group(0) @binding(36) var tda: texture_depth_2d_array;
+@group(0) @binding(37) var tdc: texture_depth_cube;
 @vertex fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(f32((v & 1u) << 2u) - 1.0, f32((v & 2u) << 1u) - 1.0, 0.0, 1.0);
 }
@@ -1830,9 +1853,23 @@ fn index(p: vec4<f32>) -> u32 { return u32(p.x) + u32(p.y) * 8u; }
 fn at(i: u32, size: vec2<f32>) -> vec2<f32> {
     return (vec2<f32>(f32(i % 8u) - 2.0, f32(i / 8u) - 2.0) + 0.75) / size;
 }
+fn face_direction(i: u32) -> vec3<f32> {
+    var ms = array(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0),
+        vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0));
+    var us = array(vec3<f32>(0.0, 0.0, -1.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0),
+        vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0));
+    var vv = array(vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0),
+        vec3<f32>(0.0, 0.0, -1.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0));
+    let f = i % 6u;
+    let st = (vec2<f32>(f32((i / 6u) % 3u), f32((i / 18u) % 3u)) + 0.75) / 4.0 * 2.0 - 1.0;
+    return ms[f] + st.x * us[f] + st.y * vv[f];
+}
 fn bytes(v: vec4<f32>) -> vec4<u32> { return vec4<u32>(round(v * 255.0)); }
 @fragment fn fs_2d(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
     return bytes(textureGather(1, t2, linear, at(index(p), vec2<f32>(5.0, 4.0))));
+}
+@fragment fn fs_far(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
+    return bytes(textureGather(1, t2, far, at(index(p), vec2<f32>(5.0, 4.0))));
 }
 @fragment fn fs_offset(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
     let uv = at(index(p), vec2<f32>(5.0, 4.0));
@@ -1843,21 +1880,25 @@ fn bytes(v: vec4<f32>) -> vec4<u32> { return vec4<u32>(round(v * 255.0)); }
     return textureGather(2, ta, nearest, at(i, vec2<f32>(3.0, 3.0)), i32(i % 2u));
 }
 @fragment fn fs_cube(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
-    let i = index(p);
-    var ms = array(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0),
-        vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0, 0.0, -1.0));
-    var us = array(vec3<f32>(0.0, 0.0, -1.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0),
-        vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(-1.0, 0.0, 0.0));
-    var vv = array(vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, 0.0, 1.0),
-        vec3<f32>(0.0, 0.0, -1.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0));
-    let f = i % 6u;
-    let st = (vec2<f32>(f32((i / 6u) % 3u), f32((i / 18u) % 3u)) + 0.75) / 4.0 * 2.0 - 1.0;
-    let d = ms[f] + st.x * us[f] + st.y * vv[f];
-    return bytes(textureGather(0, tc, linear, d));
+    return bytes(textureGather(0, tc, linear, face_direction(index(p))));
 }
 @fragment fn fs_depth(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
     let r = textureGatherCompare(td, less, at(index(p), vec2<f32>(4.0, 4.0)), 0.4);
     return vec4<u32>(round(r));
+}
+@fragment fn fs_depth_array(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
+    let i = index(p);
+    let r = textureGatherCompare(tda, less, at(i, vec2<f32>(4.0, 4.0)), i32(i % 2u), 0.4);
+    return vec4<u32>(round(r));
+}
+@fragment fn fs_depth_array_offset(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
+    let i = index(p);
+    let uv = at(i, vec2<f32>(4.0, 4.0));
+    let r = textureGatherCompare(tda, less, uv, i32(i % 2u), 0.4, vec2<i32>(1, -1));
+    return vec4<u32>(round(r));
+}
+@fragment fn fs_depth_cube(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
+    return vec4<u32>(round(textureGatherCompare(tdc, less, face_direction(index(p)), 0.4)));
 }
 ";
 
@@ -1875,8 +1916,11 @@ fn footprint(b: (i32, i32), texel: impl Fn(i32, i32) -> u32) -> [u32; 4] {
 
 /// GLSL ES 3.00 lacks `textureGather`; the back end samples the four texel centres of the
 /// footprint instead. Every kind (2D with linear filtering and repeat addressing, with an offset,
-/// an integer 2D array with nearest filtering and clamping, a cube inside its faces, and a depth
-/// comparison) equals the footprint gathers define, on seeded texels.
+/// an integer 2D array with nearest filtering and clamping, a cube inside its faces, and depth
+/// comparisons of a 2D texture, of a 2D array with and without an offset, and of a cube) equals the
+/// footprint gathers define, on seeded texels. Every texture has a second level, left zero, and
+/// the samplers allow it, so a gather reading any level but the first is seen; and a 2D gather
+/// through a sampler whose levels start at 1 still reads level 0, as gathers do.
 pub fn gathers_equal_their_footprints() {
     use crate::kit::{self, Kit};
     let mut b = host::make();
@@ -1900,7 +1944,7 @@ pub fn gathers_equal_their_footprints() {
         TextureDimension::D2,
         Format::Rgba8Unorm,
         [5, 4, 1],
-        1,
+        2,
         usage,
         false,
     );
@@ -1918,7 +1962,7 @@ pub fn gathers_equal_their_footprints() {
         TextureDimension::D2,
         Format::Rgba8Uint,
         [3, 3, 2],
-        1,
+        2,
         usage,
         false,
     );
@@ -1936,7 +1980,7 @@ pub fn gathers_equal_their_footprints() {
         TextureDimension::D2,
         Format::Rgba8Unorm,
         [4, 4, 6],
-        1,
+        2,
         usage,
         true,
     );
@@ -1956,7 +2000,7 @@ pub fn gathers_equal_their_footprints() {
         TextureDimension::D2,
         Format::Depth32Float,
         [4, 4, 1],
-        1,
+        2,
         usage,
         false,
     );
@@ -1968,13 +2012,68 @@ pub fn gathers_equal_their_footprints() {
         4,
         WriteMode::Ordered,
     );
+    // Depth arrays and cubes: texel n of each (layer by layer, row after row) is n over their count.
+    let steps = |n: u32| -> Vec<u8> {
+        (0..n)
+            .flat_map(|i| (i as f32 / n as f32).to_le_bytes())
+            .collect()
+    };
+    let (array_depths, cube_depths) = (steps(32), steps(96));
+    let depth_texture = |b: &mut host::Backend, layers: u32, cube: bool, bytes: &[u8]| {
+        let t = kit::texture(
+            b,
+            TextureDimension::D2,
+            Format::Depth32Float,
+            [4, 4, layers],
+            2,
+            usage,
+            cube,
+        );
+        b.write_texture(
+            &TextureRegion {
+                texture: &t,
+                mip: 0,
+                layer: 0,
+                origin: Origin::default(),
+                stencil: false,
+            },
+            extent(4, 4, layers),
+            bytes,
+            16,
+            4,
+            WriteMode::Ordered,
+        );
+        t
+    };
+    let tda = depth_texture(&mut b, 2, false, &array_depths);
+    let tdc = depth_texture(&mut b, 6, true, &cube_depths);
+    let vda = kit::view(
+        &mut b,
+        &tda,
+        Format::Depth32Float,
+        ViewDimension::D2Array,
+        0,
+        2,
+        0,
+        2,
+    );
+    let vdc = kit::view(
+        &mut b,
+        &tdc,
+        Format::Depth32Float,
+        ViewDimension::Cube,
+        0,
+        2,
+        0,
+        6,
+    );
     let v2 = kit::view(
         &mut b,
         &t2,
         Format::Rgba8Unorm,
         ViewDimension::D2,
         0,
-        1,
+        2,
         0,
         1,
     );
@@ -1984,7 +2083,7 @@ pub fn gathers_equal_their_footprints() {
         Format::Rgba8Uint,
         ViewDimension::D2Array,
         0,
-        1,
+        2,
         0,
         2,
     );
@@ -1994,7 +2093,7 @@ pub fn gathers_equal_their_footprints() {
         Format::Rgba8Unorm,
         ViewDimension::Cube,
         0,
-        1,
+        2,
         0,
         6,
     );
@@ -2004,7 +2103,7 @@ pub fn gathers_equal_their_footprints() {
         Format::Depth32Float,
         ViewDimension::D2,
         0,
-        1,
+        2,
         0,
         1,
     );
@@ -2014,7 +2113,7 @@ pub fn gathers_equal_their_footprints() {
             mag: filter,
             mip: Filter::Nearest,
             address: [address; 3],
-            lod_range: [0f32.to_bits(), 0f32.to_bits()],
+            lod_range: [0f32.to_bits(), 1f32.to_bits()],
             anisotropy: 1,
             compare,
             border: BorderColor::TransparentBlack,
@@ -2029,14 +2128,29 @@ pub fn gathers_equal_their_footprints() {
         AddressMode::Clamp,
         Some(CompareFn::Less),
     );
+    let far = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Linear,
+            mag: Filter::Linear,
+            mip: Filter::Nearest,
+            address: [AddressMode::Repeat; 3],
+            lod_range: [1f32.to_bits(), 1f32.to_bits()],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler");
     let entries = [
         (16, BindingResource::Sampler(&linear)),
         (17, BindingResource::Sampler(&nearest)),
         (18, BindingResource::Sampler(&less)),
+        (19, BindingResource::Sampler(&far)),
         (32, BindingResource::Texture(&v2)),
         (33, BindingResource::Texture(&va)),
         (34, BindingResource::Texture(&vc)),
         (35, BindingResource::Texture(&vd)),
+        (36, BindingResource::Texture(&vda)),
+        (37, BindingResource::Texture(&vdc)),
     ]
     .map(|(binding, resource)| BindingEntry {
         binding,
@@ -2058,7 +2172,17 @@ pub fn gathers_equal_their_footprints() {
     let vp = [kit::viewport(0.0, 0.0, 8.0, 8.0)];
     let wrap = |v: i32, n: i32| v.rem_euclid(n);
     let clamp = |v: i32, n: i32| v.clamp(0, n - 1);
-    for entry in ["fs_2d", "fs_offset", "fs_array", "fs_cube", "fs_depth"] {
+    for entry in [
+        "fs_2d",
+        "fs_far",
+        "fs_offset",
+        "fs_array",
+        "fs_cube",
+        "fs_depth",
+        "fs_depth_array",
+        "fs_depth_array_offset",
+        "fs_depth_cube",
+    ] {
         let program = kit::program(&mut b, GATHERS, "vs", entry);
         b.begin_pass(&kit::pass(&view, [0; 4], None));
         b.draw(&kit::call(
@@ -2079,7 +2203,7 @@ pub fn gathers_equal_their_footprints() {
             let i = i as i32;
             let corner = (i % 8 - 2, i / 8 - 2);
             let want = match entry {
-                "fs_2d" => footprint(corner, |x, y| {
+                "fs_2d" | "fs_far" => footprint(corner, |x, y| {
                     u32::from(rgba[((wrap(y, 4) * 5 + wrap(x, 5)) * 4 + 1) as usize])
                 }),
                 "fs_offset" => footprint((corner.0 - 1, corner.1 + 2), |x, y| {
@@ -2097,18 +2221,35 @@ pub fn gathers_equal_their_footprints() {
                         u32::from(faces[(((face * 4 + y) * 4 + x) * 4) as usize])
                     })
                 }
-                _ => footprint(corner, |x, y| {
+                "fs_depth" => footprint(corner, |x, y| {
                     u32::from(0.4 < (clamp(y, 4) * 4 + clamp(x, 4)) as f32 / 16.0)
                 }),
+                "fs_depth_array" | "fs_depth_array_offset" => {
+                    let at = if entry == "fs_depth_array" {
+                        corner
+                    } else {
+                        (corner.0 + 1, corner.1 - 1)
+                    };
+                    footprint(at, |x, y| {
+                        let n = (i % 2) * 16 + clamp(y, 4) * 4 + clamp(x, 4);
+                        u32::from(0.4 < n as f32 / 32.0)
+                    })
+                }
+                _ => {
+                    let face = i % 6;
+                    footprint(((i / 6) % 3, (i / 18) % 3), |x, y| {
+                        u32::from(0.4 < (face * 16 + y * 4 + x) as f32 / 96.0)
+                    })
+                }
             };
             assert_eq!(got, want, "{entry} pixel {i}");
         }
         b.destroy(Object::Program(program));
     }
-    for v in [view, v2, va, vc, vd] {
+    for v in [view, v2, va, vc, vd, vda, vdc] {
         b.destroy(Object::TextureView(v));
     }
-    for t in [out, t2, ta, tc, td] {
+    for t in [out, t2, ta, tc, td, tda, tdc] {
         b.destroy(Object::Texture(t));
     }
     b.destroy(Object::BindingSet(set));

@@ -362,8 +362,8 @@ fn opaque_float_bits(source: String) -> String {
         ("vec4", "uvec4", "ivec4"),
     ] {
         helpers.push_str(&format!(
-            "{float} {OPAQUE_UINT}{uint} v) {{ return {FROM_UINT}v ^ {ZERO}); }}\n\
-             {float} {OPAQUE_INT}{int} v) {{ return {FROM_INT}v ^ int({ZERO})); }}\n"
+            "{float} {OPAQUE_UINT}{uint} v) {{ return {FROM_UINT}v | {ZERO}); }}\n\
+             {float} {OPAQUE_INT}{int} v) {{ return {FROM_INT}v | int({ZERO})); }}\n"
         ));
     }
     after_header(&out, &helpers)
@@ -708,7 +708,7 @@ fn bit_functions(source: String) -> String {
         "highp uint _wc_ones(int n) { return n >= 32 ? 0xffffffffu : (1u << uint(n)) - 1u; }
          highp uint bitfieldExtract(highp uint v, int o, int n) { return n == 0 ? 0u : (v >> uint(o)) & _wc_ones(n); }
          highp int bitfieldExtract(highp int v, int o, int n) { return n == 0 ? 0 : (v << (32 - o - n)) >> (32 - n); }
-         highp uint bitfieldInsert(highp uint b, highp uint i, int o, int n) { highp uint m = n == 0 ? 0u : _wc_ones(n) << uint(o); return (b & ~m) | ((i << uint(min(o, 31))) & m); }
+         highp uint bitfieldInsert(highp uint b, highp uint i, int o, int n) { highp uint m = n == 0 ? 0u : _wc_ones(n) << uint(o); return (b & ~m) | ((i << uint(o)) & m); }
          highp int bitfieldInsert(highp int b, highp int i, int o, int n) { return int(bitfieldInsert(uint(b), uint(i), o, n)); }
          highp int bitCount(highp uint v) { v = v - ((v >> 1u) & 0x55555555u); v = (v & 0x33333333u) + ((v >> 2u) & 0x33333333u); return int((((v + (v >> 4u)) & 0x0f0f0f0fu) * 0x01010101u) >> 24u); }
          highp int bitCount(highp int v) { return bitCount(uint(v)); }
@@ -2441,7 +2441,7 @@ mod tests {
         assert!(out.contains("const float k = -0.0;"), "{out}");
         assert!(out.contains("uniform highp uint _wc_zero;"), "{out}");
         assert!(
-            out.contains("vec4 _wc_from_bits(uvec4 v) { return uintBitsToFloat(v ^ _wc_zero); }"),
+            out.contains("vec4 _wc_from_bits(uvec4 v) { return uintBitsToFloat(v | _wc_zero); }"),
             "{out}"
         );
         let plain = "#version 300 es\nvoid main() { a = 1.0 - 0.0; }\n";

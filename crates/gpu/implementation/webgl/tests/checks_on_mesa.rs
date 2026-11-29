@@ -1,0 +1,71 @@
+//! The back end's own checks that reach a route no shared suite test takes on this host, on the
+//! system's OpenGL ES 3 context (Mesa's, through the EGL library `WCONTAINERS_EGL_FOLDER` names, as
+//! tests/conformance.rs runs): signed normalised texels drawn into (EXT_render_snorm) and copied by
+//! a draw. A check whose route ran nothing fails here, since these run for that route alone.
+#![cfg(target_os = "linux")]
+
+/// The host the checks name: the back end on the system's EGL library, and no window.
+mod host {
+    use wcontainers_gpu::{Gpu, StandaloneGpu, error::DeviceStatus};
+
+    /// The device the checks run on: the back end on the OpenGL ES crate's direct implementation.
+    pub type Backend = wcontainers_gpu_webgl::Gl<wcontainers_opengl_es_direct::OpenGlEsContext>;
+
+    /// A new device on the system's EGL library.
+    pub fn make() -> Backend {
+        let mut b = Backend::new(wcontainers_gpu_webgl::GlConfig {
+            egl: None,
+            off: Vec::new(),
+        })
+        .expect("an OpenGL ES 3.0 context from the system's EGL library");
+        assert_eq!(
+            b.status(),
+            DeviceStatus::Ok,
+            "the back end was lost as it was made: {}",
+            b.last_log()
+        );
+        b
+    }
+
+    /// No check run here presents, so there is no window.
+    pub fn window(_: &mut Backend) -> u32 {
+        unreachable!("no check run on this host presents")
+    }
+
+    /// No check run here presents, so nothing is shown.
+    pub fn shown(_: &mut Backend, _: u32) -> Vec<u8> {
+        unreachable!("no check run on this host presents")
+    }
+}
+
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "the checks run here are a few of checks.rs's"
+)]
+#[path = "../examples/common/checks.rs"]
+mod checks;
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "the checks run here use a part of the kit"
+)]
+#[path = "../examples/common/kit.rs"]
+mod kit;
+
+/// Runs `check` once (seed 0); its route must have run.
+fn reached(check: fn()) {
+    checks::seeded(check, 0, 1);
+    let why = checks::take_not_run();
+    assert!(why.is_empty(), "the check's route ran nothing here: {why}");
+}
+
+#[test]
+fn signed_normalised_texels_drawn_then_copied() {
+    reached(checks::signed_normalised_texels_drawn_then_copied);
+}
+
+#[test]
+fn signed_normalised_minimum_judged_by_whole_components() {
+    reached(checks::signed_normalised_minimum_judged_by_whole_components);
+}
