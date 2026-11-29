@@ -238,6 +238,16 @@ HRESULT exact_create_device_levels(uintptr_t create, uint32_t count, int32_t *le
     return ((CreateDeviceFunction)create)(NULL, 1, NULL, 0, count ? levels : NULL, count, 7, device, level, context);
 }
 
+/* D3D11CreateDeviceAndSwapChain (d3d11.h) with no levels and no swap chain description: the level it answers is
+   written to `level`. */
+typedef HRESULT (*CreateDeviceAndSwapChainFunction)(void *, int32_t, void *, uint32_t, const int32_t *, uint32_t, uint32_t,
+                                                    const void *, void **, void **, int32_t *, void **);
+HRESULT exact_create_device_and_swap_chain(uintptr_t create, int32_t *level, void **swap_chain, void **device,
+                                           void **context) {
+    return ((CreateDeviceAndSwapChainFunction)create)(NULL, 1, NULL, 0, NULL, 0, 7, NULL, swap_chain, device, level,
+                                                      context);
+}
+
 /* IUnknown::AddRef (slot 1) of `object`: the count it answers. */
 uint32_t exact_add_ref(void *object) { return SLOT(object, 1, CountFunction)(object); }
 

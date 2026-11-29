@@ -81,6 +81,13 @@ unsafe extern "C" {
         read: *mut u64,
     ) -> i32;
     fn exact_release(object: usize) -> u32;
+    fn exact_create_device_and_swap_chain(
+        create: usize,
+        level: *mut i32,
+        swap_chain: *mut usize,
+        device: *mut usize,
+        context: *mut usize,
+    ) -> i32;
     fn exact_map_held(
         context: usize,
         resource: usize,
@@ -1937,12 +1944,48 @@ fn the_serving_glue_bounds_the_levels_and_checks_the_level_made_against_the_defa
             let _ = unsafe { (exact_release(context), exact_release(device)) };
         }
     }
+    let mut with_swap_chain = Vec::new();
+    for _ in 0..2 {
+        let (mut level, mut swap_chain, mut device, mut context) =
+            (0_i32, 0_usize, 0_usize, 0_usize);
+        #[expect(
+            unsafe_code,
+            reason = "exact.c's caller, given the serving glue's own D3D11CreateDeviceAndSwapChain"
+        )]
+        // SAFETY: `create` is the serving glue's export, which takes what d3d11.h declares; the outs are ours.
+        let status = unsafe {
+            exact_create_device_and_swap_chain(
+                hostile.d_3d11_create_device_and_swap_chain as usize,
+                &mut level,
+                &mut swap_chain,
+                &mut device,
+                &mut context,
+            )
+        };
+        with_swap_chain.push(status);
+        if status >= 0 {
+            #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+            // SAFETY: references the serving glue handed out, each released once (none through a null pointer).
+            let _ = unsafe { (exact_release(context), exact_release(device)) };
+            if swap_chain != 0 {
+                #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+                // SAFETY: as above.
+                let _ = unsafe { exact_release(swap_chain) };
+            }
+        }
+    }
     wcontainers_direct3d_11_hostile::plan(None);
     statuses.sort_unstable();
+    with_swap_chain.sort_unstable();
     assert_eq!(
         statuses,
         [wcontainers_component_object_model::constants::E_FAIL.0, 0],
         "11_1 refused, 11_0 made, with every drop panicking"
+    );
+    assert_eq!(
+        with_swap_chain,
+        [wcontainers_component_object_model::constants::E_FAIL.0, 0],
+        "and with a swap chain"
     );
     assert_eq!(
         wcontainers_direct3d_11_hostile::live(),
