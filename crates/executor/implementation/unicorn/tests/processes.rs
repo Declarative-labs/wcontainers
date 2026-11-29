@@ -5,6 +5,8 @@ use std::path::Path;
 
 use wcontainers_executor_unicorn::reference::docker;
 use wcontainers_executor_unicorn::{assert_same_output, assert_same_output_with};
+use wcontainers_kernel_linux::linux::general::{CAP_SYS_ADMIN, CAP_SYS_RESOURCE};
+use wcontainers_kernel_linux::{CapabilitySets, DOCKER_CAPABILITIES, Seccomp, StartOptions};
 
 #[test]
 fn processes_match_reference() {
@@ -55,6 +57,95 @@ fn clone_refusals_and_what_a_child_gets_match_reference() {
     };
     let docker_options = [docker::SECURITY_OPTION, docker::SECCOMP_UNCONFINED];
     assert_same_output_with(&out, "cloneedges", options, &docker_options, &[]);
+}
+
+/// What `clone` answers for each namespace flag, alone and with CLONE_NEWUSER, from the
+/// container's root, which lacks CAP_SYS_ADMIN, as on Linux.
+///
+/// Both sides run without the seccomp filter, which refuses the namespace flags before Linux does.
+#[test]
+fn clone_namespace_flags_without_the_power_match_reference() {
+    clone_powers(DOCKER_CAPABILITIES, &[]);
+}
+
+/// The same calls from a root holding CAP_SYS_ADMIN, and no CAP_NET_ADMIN, as on Linux.
+#[test]
+fn clone_namespace_flags_with_the_power_match_reference() {
+    clone_powers(
+        DOCKER_CAPABILITIES | 1 << CAP_SYS_ADMIN,
+        &[docker::CAP_ADD_OPTION, "SYS_ADMIN"],
+    );
+}
+
+/// The same calls under Docker's seccomp profile, which refuses every namespace flag first, as on
+/// Linux.
+#[test]
+fn clone_namespace_flags_under_the_seccomp_profile_match_reference() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "clonepowers", &[]);
+}
+
+/// Runs clonepowers with the capabilities `capabilities` on our side and `cap_options` given to
+/// Docker on the reference's, both without the seccomp filter.
+fn clone_powers(capabilities: u64, cap_options: &[&str]) {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    let options = StartOptions {
+        capabilities: with_capabilities(capabilities),
+        seccomp: Seccomp::Unconfined,
+        ..Default::default()
+    };
+    let mut docker_options = cap_options.to_vec();
+    docker_options.extend([docker::SECURITY_OPTION, docker::SECCOMP_UNCONFINED]);
+    assert_same_output_with(&out, "clonepowers", options, &docker_options, &[]);
+}
+
+/// Capability sets as Docker gives the container's root: `capabilities` effective, permitted and
+/// bounding.
+fn with_capabilities(capabilities: u64) -> CapabilitySets {
+    CapabilitySets {
+        effective: capabilities,
+        permitted: capabilities,
+        inheritable: 0,
+        bounding: capabilities,
+        ambient: 0,
+    }
+}
+
+/// A user at its process limit forks while it has CAP_SYS_RESOURCE in effect, and not once it
+/// has none, as on Linux.
+#[test]
+fn the_process_limit_spares_a_caller_with_cap_sys_resource_as_on_linux() {
+    nproc_powers(CAP_SYS_RESOURCE, "SYS_RESOURCE");
+}
+
+/// The same with CAP_SYS_ADMIN in effect, as on Linux.
+#[test]
+fn the_process_limit_spares_a_caller_with_cap_sys_admin_as_on_linux() {
+    nproc_powers(CAP_SYS_ADMIN, "SYS_ADMIN");
+}
+
+/// Runs nproccaps with power `power`, named `name` for Docker, added to a default container's.
+fn nproc_powers(power: u32, name: &str) {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    let options = StartOptions {
+        capabilities: with_capabilities(DOCKER_CAPABILITIES | 1 << power),
+        ..Default::default()
+    };
+    assert_same_output_with(
+        &out,
+        "nproccaps",
+        options,
+        &[docker::CAP_ADD_OPTION, name],
+        &[],
+    );
+}
+
+/// The registers a core dump shows for a call a signal that dumps core interrupts: a restartable
+/// call set to run again, another call's answer in x0, as on Linux.
+#[test]
+fn a_core_dump_shows_an_interrupted_call_as_linux_does() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "corepc", &[]);
 }
 
 /// A SIGKILL to the sender's own group reaches every member before the sender ends.
