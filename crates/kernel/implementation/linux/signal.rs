@@ -1324,8 +1324,9 @@ impl Kernel {
         code: i32,
         address: u64,
     ) {
+        // The stand-in's only SIGBUS is an alignment fault (BUS_ADRALN).
         let esr = match signal {
-            SIGBUS if code == BUS_ADRALN as i32 => {
+            SIGBUS => {
                 let class = if address == self.thread_pc_now(cx, tid) {
                     frame::ESR_EC_PC_ALIGN
                 } else {
