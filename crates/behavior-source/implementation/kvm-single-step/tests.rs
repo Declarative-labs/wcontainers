@@ -506,9 +506,6 @@ const OWN_FRAMES: u64 = 2;
 const UPPER_TABLES: u64 = 3;
 const OWN_LEAF_TABLE: u64 = 1;
 
-/// The page of CODE's word, which an incremental load writes besides those the state maps.
-const VALUE_PAGES: u64 = 1;
-
 /// The state that stores at DATA, with `writable` writable pages from [`LARGE_START`].
 fn to_large_store(writable: u64) -> ExecutionState<'static, Arm64<User>> {
     to_store(
@@ -564,20 +561,37 @@ fn a_state_that_fills_the_arena_runs_and_one_page_more_is_refused() {
     }
 }
 
+/// The state of [`to_large_store`] without CODE's word, so that its instruction is the zero word, an undefined one, and
+/// every page an incremental load gives it is one it maps.
+fn to_large_undefined(writable: u64) -> ExecutionState<'static, Arm64<User>> {
+    let mut state = to_large_store(writable);
+    state
+        .memory_mutations
+        .retain(|delta| matches!(delta, MemoryDelta::PermissionAssignment { .. }));
+    state
+}
+
 /// A state whose frames and tables fill the incremental loads' resident pages runs, and so does one with a page more,
-/// which is loaded whole, each in turn on one machine.
+/// which is loaded whole, each in turn on one machine, as the smallest such state runs on a fresh one; and so does a
+/// state with a quarter more pages than they hold.
 #[test]
 #[ignore = "needs KVM"]
-fn a_state_one_page_past_the_resident_pages_runs_loaded_whole() {
-    let resident = |writable| to_mapped_pages(writable) + VALUE_PAGES;
-    let (filling, pages) = to_filling(resident, RESIDENT_ROOM);
+fn a_state_past_the_resident_pages_runs_loaded_whole() {
+    let (filling, pages) = to_filling(to_mapped_pages, RESIDENT_ROOM);
     assert_eq!(pages, RESIDENT_ROOM, "the state fills the resident pages");
+    let beyond = RESIDENT_ROOM + RESIDENT_ROOM / 4;
     for loading in [MemoryLoading::Incremental, MemoryLoading::Checked] {
+        let expected = run_on(&mut to_machine(loading), &to_large_undefined(0));
         let mut chip = to_machine(loading);
         for writable in [filling, filling + 1, filling] {
-            let (exception, _, changes) = run_on(&mut chip, &to_large_store(writable));
-            assert_eq!((exception, changes), to_stored(), "{loading:?} {writable}");
+            assert_eq!(
+                run_on(&mut chip, &to_large_undefined(writable)),
+                expected,
+                "{loading:?} {writable}"
+            );
         }
+        let (exception, _, changes) = run_on(&mut chip, &to_large_store(beyond));
+        assert_eq!((exception, changes), to_stored(), "{loading:?} {beyond}");
     }
 }
 
