@@ -4,8 +4,8 @@
 // fault's address, its ESR record's class and the end of the records (records of features the
 // described machine lacks left out); the frame record (x29, x30) the handler's caller frame
 // points at; where a handler returns, with and without SA_RESTORER; a plain handler's x1 and x2;
-// a fault's forced signal no longer forced once taken; and the condition flags after a handler,
-// kept or set by it.
+// a fault's forced signal no longer forced once taken; the condition flags after a handler, kept
+// or set by it; and a frame for a stack pointer at the alternate stack's base.
 #define _GNU_SOURCE
 #include <signal.h>
 #include <stdint.h>
@@ -173,6 +173,21 @@ static void raise_with_x2(void) {
                      : "x0", "x1", "x2", "x8", "memory");
 }
 
+// Sends SIGUSR1 to itself with its stack pointer at `sp` for the call.
+static void raise_at_sp(void *sp) {
+    __asm__ volatile("mov x12, sp\n"
+                     "mov sp, %[sp]\n"
+                     "mov x8, %[kill]\n"
+                     "mov x0, %[pid]\n"
+                     "mov x1, %[signal]\n"
+                     "svc #0\n"
+                     "mov sp, x12\n"
+                     :
+                     : [sp] "r"(sp), [kill] "i"(SYS_kill), [pid] "r"((long)getpid()),
+                       [signal] "i"(SIGUSR1)
+                     : "x0", "x1", "x8", "x12", "memory");
+}
+
 // A handler without SA_SIGINFO: the first word where the frame's siginfo would be.
 static volatile uint32_t plain_info_word;
 static void take_plain(int signal) {
@@ -254,6 +269,12 @@ int main(void) {
     sigaction(SIGUSR1, &action, 0);
     after = raise_known();
     report("on the alternate stack", after);
+
+    // The stack pointer at the alternate stack's base: not on it, so the frame goes at its top.
+    frame_on_alternate = -1;
+    raise_at_sp(alternate);
+    printf("with the stack pointer at the alternate stack's base: the frame on it %d\n",
+           frame_on_alternate);
 
     // A stack set with SS_AUTODISARM: the frame keeps the flags it was set with.
     stack_t disarming = {
