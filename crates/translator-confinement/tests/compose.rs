@@ -113,6 +113,12 @@ enum Desc {
         j: i64,
         code: i64,
     },
+    Resume {
+        j: i64,
+        code: i64,
+        bb: i64,
+        cut: i64,
+    },
     Frame {
         j: i64,
         word: u32,
@@ -226,7 +232,8 @@ impl Desc {
             | Desc::StackStep { bb, cut: c, .. }
             | Desc::StackVia { bb, cut: c, .. }
             | Desc::StackAt { bb, cut: c, .. }
-            | Desc::Probes { bb, from: c, .. } => bb == base && needs_cut(c, cut),
+            | Desc::Probes { bb, from: c, .. }
+            | Desc::Resume { bb, cut: c, .. } => bb == base && needs_cut(c, cut),
             Desc::Through { bb, cut: c, .. }
             | Desc::StackMove { bb, cut: c, .. }
             | Desc::ShiftThrough { bb, cut: c, .. } => bb == base && c == cut,
@@ -254,6 +261,7 @@ impl Desc {
             | Desc::Probes { j, .. }
             | Desc::Exit { j, .. }
             | Desc::Call { j, .. }
+            | Desc::Resume { j, .. }
             | Desc::Frame { j, .. }
             | Desc::Stop { j }
             | Desc::StackCut { j, .. }
@@ -321,6 +329,9 @@ impl Desc {
             ),
             Desc::Exit { j, guest } => format!("Desc::Exit {{ j: {j}, guest: {guest:#x} }}"),
             Desc::Call { j, code } => format!("Desc::Call {{ j: {j}, code: {code} }}"),
+            Desc::Resume { j, code, bb, cut } => {
+                format!("Desc::Resume {{ j: {j}, code: {code}, bb: {bb}, cut: {cut} }}")
+            }
             Desc::Frame {
                 j,
                 word,
@@ -541,6 +552,11 @@ fn through_cut(cut: i64, rt: i64, rt2: i64, back: bool) -> i64 {
     }
 }
 
+/// branch.rs `resumes`: FloatBefore, FloatAfter and LastTarget, as the floor's entries number them.
+fn resumes(code: i64) -> bool {
+    code == 3 || code == 4 || code == 8
+}
+
 /// branch.rs `floor_call` of `floor_entry(code)`.
 fn floor_call(code: u64) -> [u32; 5] {
     floor_call_at(FLOOR_PAGE + 16 * code)
@@ -670,13 +686,22 @@ fn describe_with(
         // whole.
         let code = u64::from((at(j + 1).unwrap_or(0) >> 5) & 0xffff) / 16;
         if code < 256 && holds(j, &floor_call(code)) {
-            next(
-                Desc::Call {
-                    j,
-                    code: code as i64,
-                },
-                &[],
-            );
+            let code = code as i64;
+            // The executor goes on from these in the middle of the piece (branch.rs `resumes`): the call returns to
+            // its next word, the base and the cut kept but x30.
+            if resumes(code) {
+                if !(base_ok(bb) && bb != 30 && j + 5 < len) {
+                    return Err(format!(
+                        "word {j}: a call the floor returns from, the base in x{bb}"
+                    ));
+                }
+                next(
+                    Desc::Resume { j, code, bb, cut },
+                    &[(j + 5, bb, after_cut(cut, 30))],
+                );
+            } else {
+                next(Desc::Call { j, code }, &[]);
+            }
             continue;
         }
         if !base_ok(bb) {
@@ -1854,6 +1879,30 @@ fn each_condition_of_compose_is_refused() {
         &cat(&[&[AWAY], &floor_call(0)]),
         true,
     );
+    w("Resume: described, LastTarget", &floor_call(8), true);
+    w("Resume: resumes(code), FloatBefore", &floor_call(3), true);
+    w("Resume: resumes(code), FloatAfter", &floor_call(4), true);
+    w(
+        "Resume: accepts(j + 5, bb, after_cut(cut, 30)): the next word described",
+        &cat(&[&floor_call(8), &[LOAD]]),
+        false,
+    );
+    w(
+        "Resume: accepts(j + 5, bb, after_cut(cut, 30)): the cut kept",
+        &cat(&[&[CUT], &floor_call(8), &[LOAD]]),
+        true,
+    );
+    w(
+        "Resume: accepts(j + 5, bb, after_cut(cut, 30)): the base kept",
+        &cat(&[&[AWAY], &floor_call(8), &[BACK]]),
+        true,
+    );
+    w(
+        "Resume: bb != 30",
+        &cat(&[&[0xaa18_03fe], &floor_call(8), &[0xaa1e_03f8]]),
+        false,
+    );
+
     w("Frame: base_ok(bb2): not the frame", &[0xaa18_03fc], false);
     w(
         "Frame: base_ok(bb2): x23 is not a base, so a register",
@@ -2409,6 +2458,8 @@ fn each_condition_of_compose_is_refused() {
         false,
     );
     whole("Call: described", floor_call(0).to_vec(), false, true);
+    whole("Resume: j + 5 < len", floor_call(8).to_vec(), false, false);
+    whole("Call: !resumes(code)", floor_call(3).to_vec(), false, false);
     whole(
         "Call: code < 256, at the edge",
         floor_call(255).to_vec(),
@@ -3257,6 +3308,7 @@ fn goes(d: &Desc) -> Vec<(i64, Vec<i64>)> {
         Desc::Probes { j, store, .. } => line(j, if store { 5 } else { 4 }, false),
         Desc::Exit { j, .. } => line(j, 4, true),
         Desc::Call { j, .. } => line(j, 5, true),
+        Desc::Resume { j, .. } => line(j, 5, false),
         Desc::StackStep { j, .. } | Desc::StackVia { j, .. } | Desc::ShiftThrough { j, .. } => {
             line(j, 2, false)
         }
@@ -3422,6 +3474,23 @@ fn a_rank_exists_exactly_where_the_moves_make_no_loop() {
     );
     let call = Desc::Call { j: 1, code: 0 };
     assert_eq!(goes(&call).last(), Some(&(5, vec![])));
+    // A floor call the executor goes on from returns to its next word.
+    let resume = Desc::Resume {
+        j: 1,
+        code: 8,
+        bb: 24,
+        cut: 31,
+    };
+    assert_eq!(
+        goes(&resume),
+        vec![
+            (1, vec![2]),
+            (2, vec![3]),
+            (3, vec![4]),
+            (4, vec![5]),
+            (5, vec![6])
+        ]
+    );
     let switch = Desc::ByteSwitch {
         j: 2,
         n: 1,

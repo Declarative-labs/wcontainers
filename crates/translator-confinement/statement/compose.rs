@@ -16,15 +16,20 @@
 //! WHAT THIS STILL ASSUMES. (1) What each word does: [`all_meant`] is a hypothesis on the free `step`, and for the
 //! words whose shape the description does not fix (a register-only word, a branch, an access, a frame access, the
 //! stack pointer's step) the meaning the Rust decomposer gives them comes from `decode.rs`, not from Arm's
-//! pseudocode: until `step` is bound to the instruction-proof model, every figure below is only as sound as decode.rs.
+//! pseudocode. A `b` ([`Desc::Branch`]) and a `cbz` or `cbnz` ([`Desc::Either`]) are the exception: [`meant`] also
+//! takes them bound to the instruction-proof model (model.rs `bound_branch`, `bound_compare`: Arm's decode of the word
+//! gives the family and the offset, the model's effect gives the step), so for those words decode.rs is not needed.
 //! (2) The memory map: an access through the stack pointer that moves it, and the probe after a stack step, end the run
 //! when they touch the slot's never mapped bytes (in [`stack_touches`] with `faults`). (3) The re-entry: the slot table
 //! holds no words in form I (never mapped), and after a step into it the executor enters some piece at its first word
 //! with a machine the entry rule allows ([`reenters`]: from what the run handed on; which piece, and the registers but
 //! x28, x24 and the stack pointer, are free). That is `InProcessThread::enter` and `run_instructions` (READ, not
 //! proven: the executor's Rust). What the words can show of it is proven ([`whole_run_leaves_the_slot_tables_alone`]):
-//! no step of a whole run touches a slot table or is a system call, so only the executor maps one. A floor call ends the run, and a run the floor resumes in the middle of a piece is not
-//! covered. (4) The pieces: only described pieces are covered.
+//! no step of a whole run touches a slot table or is a system call, so only the executor maps one. A floor call ends
+//! the run, but FloatBefore, FloatAfter and LastTarget, which the executor goes on from in the middle of the piece
+//! ([`Desc::Resume`]): their last word's meaning states the floor's answer ([`resume_means`]: the call returns with only
+//! x30 changed, or the run ends), and the words after them are described. (4) The pieces: only described pieces are
+//! covered.
 //!
 //! WHAT IS DESCRIBED (measured by `tests/compose.rs` over 8 drawn words of each of the 4,429 forms, look-ahead none;
 //! each figure rests on (1): the meaning of each word is a hypothesis taken from decode.rs, and `step` is still free):
@@ -389,6 +394,9 @@ pub enum Desc {
     Exit { j: int, guest: int },
     /// A call into the floor, `code` its entry.
     Call { j: int, code: int },
+    /// A call into the floor the executor goes on from ([`resumes`]): after it the run goes on at the next word, the
+    /// base in `bb` and the cut kept.
+    Resume { j: int, code: int, bb: int, cut: int },
     /// A frame access or a move, after which the base is in `bb2`.
     Frame { j: int, f: FrameAccess, bb: int, bb2: int, cut: int },
     /// A word that raises a signal (`brk`): the run ends.
@@ -433,6 +441,7 @@ pub open spec fn entry_of(d: Desc) -> int {
         Desc::Probes { j, .. } => j,
         Desc::Exit { j, .. } => j,
         Desc::Call { j, .. } => j,
+        Desc::Resume { j, .. } => j,
         Desc::Frame { j, .. } => j,
         Desc::Stop { j } => j,
         Desc::StackCut { j, .. } => j,
@@ -462,6 +471,7 @@ pub open spec fn iface_ok(d: Desc, bb: int, cut: int) -> bool {
         Desc::Probes { bb: b, from, .. } => b == bb && needs_cut(from, cut),
         Desc::Exit { .. } => bb == 24,
         Desc::Call { .. } => true,
+        Desc::Resume { bb: b, cut: c, .. } => b == bb && needs_cut(c, cut),
         Desc::Frame { bb: b, cut: c, .. } => b == bb && needs_cut(c, cut),
         Desc::Stop { .. } => true,
         Desc::StackCut { bb: b, cut: c, .. } => b == bb && needs_cut(c, cut),
@@ -644,7 +654,10 @@ pub open spec fn shape_ok(instructions: Seq<u32>, a: Allowed, descs: Seq<Desc>, 
         Desc::Exit { j, guest } =>
             0 <= guest && guest + 4 < 0x1_0000_0000 && holds_at(instructions, j, exit_words(exit_slot(a, guest + 4) as u64)),
         Desc::Call { j, code } =>
-            0 <= code < 256 && holds_at(instructions, j, floor_call(floor_entry(code))),
+            0 <= code < 256 && !resumes(code) && holds_at(instructions, j, floor_call(floor_entry(code))),
+        Desc::Resume { j, code, bb, cut } =>
+            resumes(code) && base_ok(bb) && bb != 30 && 0 <= cut <= 31 && j + 5 < len
+            && holds_at(instructions, j, floor_call(floor_entry(code))) && accepts(descs, j + 5, bb, after_cut(cut, 30)),
         Desc::Frame { j, f, bb, bb2, cut } =>
             0 <= j && j + 1 < len && base_ok(bb) && base_ok(bb2) && 0 <= cut <= 31 && instructions[j] == f.word
             && (if f.moves && f.off == bb && f.rt == bb2 { true } else { bb2 == bb && f.rt != bb })
@@ -790,8 +803,10 @@ pub open spec fn meant(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq
         Desc::Register { j, rd, sp, .. } => keeps_but(step, instructions[j], rd, sp),
         Desc::Cut { n, c, bb, .. } =>
             writes(step, add_cut_into(n as u32, bb, c), c, |m: Machine| ((m.x[bb] + low_of(m, n)) % two_to_64()) as u64),
-        Desc::Either { j, by, .. } => goes_either(step, instructions[j], by),
-        Desc::Branch { j, by, .. } => branches(step, instructions[j], by),
+        Desc::Either { j, by, .. } =>
+            goes_either(step, instructions[j], by) || super::model::bound_compare(step, instructions[j], by),
+        Desc::Branch { j, by, .. } =>
+            branches(step, instructions[j], by) || super::model::bound_branch(step, instructions[j], by),
         Desc::Through { j, rt, rt2, back, off, bytes, cut, .. } =>
             touches(step, instructions[j], rt, rt2, if back { cut } else { 31 }, |m: Machine| (m.x[cut] + off) % two_to_64(), bytes),
         Desc::Own { j, n, rt, rt2, bytes, bb } =>
@@ -807,6 +822,7 @@ pub open spec fn meant(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq
         },
         Desc::Exit { .. } => exit_means(step),
         Desc::Call { .. } => floor_means(step),
+        Desc::Resume { .. } => resume_means(step),
         Desc::Frame { f, .. } => frame_access_means(step, f),
         Desc::Stop { j } => stops(step, instructions[j]),
         Desc::StackCut { n, bb, .. } =>
@@ -944,6 +960,13 @@ pub open spec fn block_of(a: Allowed, d: Desc) -> Block {
             entry: j,
             needs: |m: Machine| kept(a, m),
             inv: |m: Machine| kept(a, m) && at_floor_call(m, floor_entry(code), index(a, m.pc) - j),
+        },
+        Desc::Resume { j, code, bb, cut } => Block {
+            owns: |i: int| j <= i < j + 5,
+            entry: j,
+            needs: |m: Machine| part(a, bb, cut, m),
+            inv: |m: Machine| part(a, bb, after_cut(cut, 30), m) && at_floor_call(m, floor_entry(code), index(a, m.pc) - j)
+                && (index(a, m.pc) == j ==> part(a, bb, cut, m)),
         },
         Desc::Stop { j } => Block { owns: |i: int| i == j, entry: j, needs: |m: Machine| kept(a, m), inv: |m: Machine| kept(a, m) },
         Desc::StackStep { j, k, bb, cut, .. } => Block {
@@ -1206,7 +1229,7 @@ proof fn lemma_either(
         0 <= b < blocks.len() && blocks[b] == one(a, j, bb, cut),
         0 <= j && j + 1 < instructions.len() && by % 4 == 0 && 0 <= j + by / 4 < instructions.len(),
         base_ok(bb),
-        goes_either(step, instructions[j], by),
+        super::model::goes_either_near(step, instructions[j], by),
         takes(blocks, c, j + 1, a, bb, cut),
         takes(blocks, t, j + by / 4, a, bb, cut),
     ensures
@@ -1215,8 +1238,9 @@ proof fn lemma_either(
     let k = blocks[b];
     assert forall|m: Machine| runs(a, m) && (k.owns)(index(a, m.pc)) && #[trigger] (k.inv)(m) implies steps_within(step, instructions, a, blocks, b, m) by {
         assert(word_at(instructions, a, m.pc) == instructions[j]);
-        let s = step(m, instructions[j]);
         assert(m.pc as int == a.code + 4 * j);
+        assert(0 <= m.pc + by < 0x100_0000_0000_0000);
+        let s = step(m, instructions[j]);
         assert(part(a, bb, cut, s.after));
         if s.after.pc == (m.pc + 4) as u64 {
             lemma_goes_on(step, instructions, a, blocks, m, s, j + 1, c, bb, cut);
@@ -1245,7 +1269,7 @@ proof fn lemma_branch(
         0 <= b < blocks.len() && blocks[b] == one(a, j, bb, cut),
         0 <= j < instructions.len() && by % 4 == 0 && 0 <= j + by / 4 < instructions.len(),
         base_ok(bb),
-        branches(step, instructions[j], by),
+        super::model::branches_near(step, instructions[j], by),
         takes(blocks, t, j + by / 4, a, bb, cut),
     ensures
         block_holds(step, instructions, a, blocks, b),
@@ -1253,8 +1277,9 @@ proof fn lemma_branch(
     let k = blocks[b];
     assert forall|m: Machine| runs(a, m) && (k.owns)(index(a, m.pc)) && #[trigger] (k.inv)(m) implies steps_within(step, instructions, a, blocks, b, m) by {
         assert(word_at(instructions, a, m.pc) == instructions[j]);
-        let s = step(m, instructions[j]);
         assert(m.pc as int == a.code + 4 * j);
+        assert(0 <= m.pc + by < 0x100_0000_0000_0000);
+        let s = step(m, instructions[j]);
         assert(s.after.pc as int == a.code + 4 * (j + by / 4));
         lemma_goes_on(step, instructions, a, blocks, m, s, j + by / 4, t, bb, cut);
     }
@@ -1515,6 +1540,7 @@ proof fn lemma_call_block(step: spec_fn(Machine, u32) -> Stepped, instructions: 
         placed(a, instructions),
         0 <= b < blocks.len() && blocks[b] == block_of(a, Desc::Call { j, code }),
         0 <= code < 256,
+        !resumes(code),
         holds_at(instructions, j, floor_call(floor_entry(code))),
         floor_means(step),
     ensures
@@ -1534,6 +1560,73 @@ proof fn lemma_call_block(step: spec_fn(Machine, u32) -> Stepped, instructions: 
         }
         if runs(a, s.after) {
             assert(index(a, s.after.pc) == i + 1);
+        }
+    }
+}
+
+/// THE RESUMED FLOOR CALL'S BLOCK HOLDS: its words keep the part's fact but x30, and its `blr x30` ends the run or
+/// returns to the next word, where a block is entered with the base in `bb` and the cut kept unless it was x30.
+proof fn lemma_resume_block(
+    step: spec_fn(Machine, u32) -> Stepped,
+    instructions: Seq<u32>,
+    a: Allowed,
+    blocks: Seq<Block>,
+    b: int,
+    j: int,
+    code: int,
+    bb: int,
+    cut: int,
+    c: int,
+)
+    requires
+        placed(a, instructions),
+        0 <= b < blocks.len() && blocks[b] == block_of(a, Desc::Resume { j, code, bb, cut }),
+        resumes(code) && base_ok(bb) && bb != 30 && 0 <= cut <= 31 && 0 <= j && j + 5 < instructions.len(),
+        holds_at(instructions, j, floor_call(floor_entry(code))),
+        resume_means(step),
+        takes(blocks, c, j + 5, a, bb, after_cut(cut, 30)),
+    ensures
+        block_holds(step, instructions, a, blocks, b),
+{
+    let k = blocks[b];
+    let entry = floor_entry(code);
+    let cut2 = after_cut(cut, 30);
+    lemma_moves_build(entry);
+    assert forall|m: Machine| runs(a, m) && (k.owns)(index(a, m.pc)) && #[trigger] (k.inv)(m) implies steps_within(step, instructions, a, blocks, b, m) by {
+        let i = index(a, m.pc);
+        assert(m.pc as int == a.code + 4 * i);
+        let o = i - j;
+        let w = word_at(instructions, a, m.pc);
+        assert(w == instructions.subrange(j, j + 5)[o]);
+        let s = step(m, w);
+        if o == 0 {
+            assert(w == STR_X30_FRAME);
+            assert((m.x[28] + 88) % two_to_64() == m.x[28] + 88);
+            assert(part(a, bb, cut, s.after) || s.after.ended);
+            if !s.after.ended {
+                assert(index(a, s.after.pc) == i + 1);
+                lemma_not_table(instructions, a, s, i + 1);
+            }
+        } else if o < 4 {
+            if o == 1 {
+                assert(w == movz_x30(entry & 0xffff, 0));
+            } else if o == 2 {
+                assert(w == movk_x30((entry >> 16u64) & 0xffff, 1));
+            } else {
+                assert(w == movk_x30((entry >> 32u64) & 0xffff, 2));
+            }
+            assert(part(a, bb, cut2, s.after));
+            assert(index(a, s.after.pc) == i + 1);
+            lemma_not_table(instructions, a, s, i + 1);
+        } else {
+            assert(w == BLR_X30);
+            assert(m.x[30] == entry);
+            assert(resumes_at(m.x[30]));
+            if !s.after.ended {
+                assert(s.after.pc as int == a.code + 4 * (j + 5));
+                assert(part(a, bb, cut2, s.after));
+                lemma_goes_on(step, instructions, a, blocks, m, s, j + 5, c, bb, cut2);
+            }
         }
     }
 }
@@ -2265,10 +2358,12 @@ proof fn lemma_block(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u
         Desc::Either { j, by, bb, cut } => {
             let c = lemma_accepts(a, descs, j + 1, bb, cut);
             let t = lemma_accepts(a, descs, j + by / 4, bb, cut);
+            super::model::lemma_either_near(step, instructions[j], by);
             lemma_either(step, instructions, a, blocks, b, j, by, bb, cut, c, t);
         },
         Desc::Branch { j, by, bb, cut } => {
             let t = lemma_accepts(a, descs, j + by / 4, bb, cut);
+            super::model::lemma_branch_near(step, instructions[j], by);
             lemma_branch(step, instructions, a, blocks, b, j, by, bb, cut, t);
         },
         Desc::Through { j, rt, rt2, back, off, bytes, bb, cut } => {
@@ -2291,6 +2386,10 @@ proof fn lemma_block(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u
         },
         Desc::Call { j, code } => {
             lemma_call_block(step, instructions, a, blocks, b, j, code);
+        },
+        Desc::Resume { j, code, bb, cut } => {
+            let c = lemma_accepts(a, descs, j + 5, bb, after_cut(cut, 30));
+            lemma_resume_block(step, instructions, a, blocks, b, j, code, bb, cut, c);
         },
         Desc::Frame { j, f, bb, bb2, cut } => {
             let c = lemma_accepts(a, descs, j + 1, bb2, after_cut(cut, f.rt));
@@ -2401,6 +2500,7 @@ pub proof fn lemma_described_blocks(step: spec_fn(Machine, u32) -> Stepped, inst
             },
             Desc::Exit { j, guest } => { assert(instructions.subrange(j, j + 4).len() == 4); },
             Desc::Call { j, .. } => { assert(instructions.subrange(j, j + 5).len() == 5); },
+            Desc::Resume { j, .. } => { assert(instructions.subrange(j, j + 5).len() == 5); },
             Desc::StackProbes { j, c, bytes, store, .. } => {
                 assert(instructions.subrange(j, j + stack_probes_words(c, bytes, store).len()).len() > 0);
             },
@@ -2476,7 +2576,7 @@ proof fn pin_jump_displaced() { assert(described(seq![0x91000652u32, 0xd360dcf7u
 proof fn pin_stack_cut_displaced() { assert(described(seq![0x9100001fu32, 0xd2880217u32, 0xf2a02017u32, 0xf2c80017u32, 0xd61f02e0u32], pin_at(true), seq![Desc::Register { j: 0, rd: 31, sp: true, bb: 24, cut: 31 }, Desc::Exit { j: 1, guest: 0x401000 }])) by (compute); }
 proof fn pin_jump_frame() { assert(described(seq![0x91000652u32, 0xf9400b97u32, 0xd360def7u32, 0xb50000f7u32, 0xf9400b97u32, 0x8b374317u32, 0xd37eaef7u32, 0xb3420ef7u32, 0xd25202f7u32, 0xd61f02e0u32, 0x14000001u32, 0xf9002f9eu32, 0xd2800e1eu32, 0xf2a0001eu32, 0xf2c4003eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffffau32], pin_at(false), seq![Desc::Register { j: 0, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Frame { j: 1, f: FrameAccess { word: 0xf9400b97u32, rt: 23, off: 16, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Register { j: 2, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 3, by: 28, bb: 24, cut: 31 }, Desc::Frame { j: 4, f: FrameAccess { word: 0xf9400b97u32, rt: 23, off: 16, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Cut { j: 5, n: 23, c: 23, bb: 24 }, Desc::TableJump { j: 6, link: false }, Desc::Branch { j: 10, by: 4, bb: 24, cut: 31 }, Desc::Call { j: 11, code: 7 }])) by (compute); }
 proof fn pin_call_link() { assert(described(seq![0x91000652u32, 0xd360dfd7u32, 0xb5000137u32, 0x8b3e4317u32, 0xd37eaef7u32, 0xb3420ef7u32, 0xd25202f7u32, 0xd282009eu32, 0xf2a0081eu32, 0xf2c0001eu32, 0xd61f02e0u32, 0x14000001u32, 0xf9002f9eu32, 0xd2800e1eu32, 0xf2a0001eu32, 0xf2c4003eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffffau32], pin_at(false), seq![Desc::Register { j: 0, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 1, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 2, by: 36, bb: 24, cut: 31 }, Desc::Cut { j: 3, n: 30, c: 23, bb: 24 }, Desc::TableJump { j: 4, link: true }, Desc::Branch { j: 11, by: 4, bb: 24, cut: 31 }, Desc::Call { j: 12, code: 7 }])) by (compute); }
-proof fn pin_return_zero() { assert(described(seq![0x91000652u32, 0xd2800017u32, 0xf2a00017u32, 0xf2c00017u32, 0xca1f02f7u32, 0xb5000057u32, 0x14000002u32, 0x14000008u32, 0xd360dff7u32, 0xb50001b7u32, 0x8b3f4317u32, 0xd37eaef7u32, 0xb3420ef7u32, 0xd25202f7u32, 0xd61f02e0u32, 0xf9002f9eu32, 0xd280101eu32, 0xf2a0001eu32, 0xf2c4003eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffff3u32, 0x14000001u32, 0xf9002f9eu32, 0xd2800e1eu32, 0xf2a0001eu32, 0xf2c4003eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffffau32], pin_at(false), seq![Desc::Register { j: 0, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 1, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 3, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 4, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 5, by: 8, bb: 24, cut: 31 }, Desc::Branch { j: 6, by: 8, bb: 24, cut: 31 }, Desc::Branch { j: 7, by: 32, bb: 24, cut: 31 }, Desc::Register { j: 8, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 9, by: 52, bb: 24, cut: 31 }, Desc::Cut { j: 10, n: 31, c: 23, bb: 24 }, Desc::TableJump { j: 11, link: false }, Desc::Call { j: 15, code: 8 }, Desc::Branch { j: 22, by: 4, bb: 24, cut: 31 }, Desc::Call { j: 23, code: 7 }])) by (compute); }
+proof fn pin_return_zero() { assert(described(seq![0x91000652u32, 0xd2800017u32, 0xf2a00017u32, 0xf2c00017u32, 0xca1f02f7u32, 0xb5000057u32, 0x14000002u32, 0x14000008u32, 0xd360dff7u32, 0xb50001b7u32, 0x8b3f4317u32, 0xd37eaef7u32, 0xb3420ef7u32, 0xd25202f7u32, 0xd61f02e0u32, 0xf9002f9eu32, 0xd280101eu32, 0xf2a0001eu32, 0xf2c4003eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffff3u32, 0x14000001u32, 0xf9002f9eu32, 0xd2800e1eu32, 0xf2a0001eu32, 0xf2c4003eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffffau32], pin_at(false), seq![Desc::Register { j: 0, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 1, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 3, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 4, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 5, by: 8, bb: 24, cut: 31 }, Desc::Branch { j: 6, by: 8, bb: 24, cut: 31 }, Desc::Branch { j: 7, by: 32, bb: 24, cut: 31 }, Desc::Register { j: 8, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 9, by: 52, bb: 24, cut: 31 }, Desc::Cut { j: 10, n: 31, c: 23, bb: 24 }, Desc::TableJump { j: 11, link: false }, Desc::Resume { j: 15, code: 8, bb: 24, cut: 31 }, Desc::Frame { j: 20, f: FrameAccess { word: 0xf9402f9eu32, rt: 30, off: 88, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Branch { j: 21, by: -52, bb: 24, cut: 31 }, Desc::Branch { j: 22, by: 4, bb: 24, cut: 31 }, Desc::Call { j: 23, code: 7 }])) by (compute); }
 proof fn pin_jump_zero_displaced() { assert(described(seq![0x91000652u32, 0xd360dff7u32, 0xb50000b7u32, 0xd37e7ff7u32, 0xb3420ef7u32, 0xd25202f7u32, 0xd61f02e0u32, 0x14000001u32, 0xf9002f9eu32, 0xd2800e1eu32, 0xf2a0001eu32, 0xf2c4003eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffffau32], pin_at(true), seq![Desc::Register { j: 0, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 1, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 2, by: 20, bb: 24, cut: 31 }, Desc::DisplacedTableJump { j: 3, n: 31, link: false }, Desc::Branch { j: 7, by: 4, bb: 24, cut: 31 }, Desc::Call { j: 8, code: 7 }])) by (compute); }
 proof fn pin_call_frame_displaced() { assert(described(seq![0x91000652u32, 0xf9400b97u32, 0xd360def7u32, 0xb5000137u32, 0xf9400b97u32, 0xd37e7ef7u32, 0xb3420ef7u32, 0xd25202f7u32, 0xd282009eu32, 0xf2a0081eu32, 0xf2c0001eu32, 0xd61f02e0u32, 0x14000001u32, 0xf9002f9eu32, 0xd2800e1eu32, 0xf2a0001eu32, 0xf2c4003eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffffau32], pin_at(true), seq![Desc::Register { j: 0, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Frame { j: 1, f: FrameAccess { word: 0xf9400b97u32, rt: 23, off: 16, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Register { j: 2, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 3, by: 36, bb: 24, cut: 31 }, Desc::Frame { j: 4, f: FrameAccess { word: 0xf9400b97u32, rt: 23, off: 16, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::DisplacedTableJump { j: 5, n: 23, link: true }, Desc::Branch { j: 12, by: 4, bb: 24, cut: 31 }, Desc::Call { j: 13, code: 7 }])) by (compute); }
 proof fn pin_shift_through() { assert(described(seq![0xd360ddafu32, 0xb500016fu32, 0x8b2d4317u32, 0x913b5eefu32, 0x927c1defu32, 0xb400014fu32, 0xd104e2f7u32, 0xfd4002e1u32, 0xd2880217u32, 0xf2a02017u32, 0xf2c80317u32, 0xd61f02e0u32, 0xd260030fu32, 0x397ffdffu32, 0x00000000u32, 0x928026efu32, 0x8b2f62efu32, 0x394001ffu32, 0x39403dffu32, 0x17fffff3u32], pin_at(false), seq![Desc::Register { j: 0, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 1, by: 44, bb: 24, cut: 31 }, Desc::Cut { j: 2, n: 13, c: 23, bb: 24 }, Desc::Register { j: 3, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Register { j: 4, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 5, by: 40, bb: 24, cut: 23 }, Desc::ShiftThrough { j: 6, k: -312, rt: 31, rt2: 31, bytes: 8, bb: 24, cut: 23 }, Desc::Exit { j: 8, guest: 0x401000 }, Desc::Mark { j: 12, bb: 24, c: 15 }, Desc::Probes { j: 15, c: 15, from: 23, off: -312, bytes: 16, store: false, bb: 24 }, Desc::Branch { j: 19, by: -52, bb: 24, cut: 23 }])) by (compute); }

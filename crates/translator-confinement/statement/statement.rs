@@ -1,14 +1,13 @@
 //! The second proof statement of the native in-process form: a run of the translator's instructions stays inside its
 //! own memory and makes no system call.
 //!
-//! What one instruction does is `step`, a FREE parameter of [`is_confined`]: nothing in the statement comes from the
-//! instruction-proof model. Each proof states, as a hypothesis on `step`, what the words of its piece do (the Arm ARM's
-//! meaning, written out by hand), so a proof here holds for every `step` meeting those hypotheses, the model's one
-//! included only once it is shown to meet them. Binding `step` to the model waits on its decode tables
-//! (`to_branch_operation`, `to_integer_operation`, `to_load_store_operation`) moving inside `verus!`: all three are
-//! outside it at instruction-proof `ad936546b` (its tip when fetched on 2026-11-27, fifth run), where only the branch
-//! family's meaning (`branch_outcome`) is inside; that track's PROOF.md tests the tables against Arm's decode rather
-//! than proving them.
+//! What one instruction does is `step`, a FREE parameter of [`is_confined`]. Each proof states, as a hypothesis on
+//! `step`, what the words of its piece do (the Arm ARM's meaning, written out by hand), so a proof here holds for every
+//! `step` meeting those hypotheses. [`model`] binds `step` to the instruction-proof model (`f96cf8e52`, whose decode
+//! tables are inside `verus!` and proven equal to Arm's decode) where its decode covers a word: Arm's decode of the
+//! fixed words, and the meaning of `b`, `cbz`, `cbnz`, `br x23` and `blr x30` from the model's effect; the composition
+//! takes `b`, `cbz` and `cbnz` words either way. The [`process`] module states, and only states, the host-process
+//! way's counterparts.
 //!
 //! [`compose::described_is_confined`] is the general theorem: a piece described by blocks that each hold alone is
 //! confined, whatever its shape; the other modules prove whole pieces one shape at a time.
@@ -217,10 +216,9 @@ pub open spec fn begins_count(begins: Seq<bool>, k: int) -> nat
     if k <= 1 || k > begins.len() { 0 } else { begins_count(begins, k - 1) + if begins[k - 1] { 1nat } else { 0nat } }
 }
 
-/// A piece marks fewer other words than it translates guest instructions, and a mark for each of its words.
+/// A piece marks fewer other words than it translates guest instructions (a word past the marks is unmarked).
 pub open spec fn begins_fit(p: Piece) -> bool {
-    &&& p.begins.len() == p.instructions.len()
-    &&& begins_count(p.begins, p.begins.len() as int) < p.guest
+    begins_count(p.begins, p.begins.len() as int) < p.guest
 }
 
 /// The pieces share one window, frame and way. (Each step is confined in its own piece's `Allowed`, reservation below
@@ -274,8 +272,8 @@ pub open spec fn whole_run(
     }
 }
 
-/// THE LOOK at the stop flag: the executor's, before it enters a piece (in-process execution.rs:480, its
-/// `interruption.requested.swap` before `enter` at :504). In a whole run that is its start and each re-entry after a
+/// THE LOOK at the stop flag: the executor's, before it enters a piece (in-process execution.rs:493, its
+/// `interruption.requested.swap` before `enter` at :517). In a whole run that is its start and each re-entry after a
 /// step into the slot table; the translated code itself looks at nothing (ARM64 writes no stop check: guest-cpu
 /// native.rs:125). The steps of a whole run since its last look, every step counted once it is made.
 pub open spec fn since_look(
@@ -410,3 +408,7 @@ mod compose;
 mod interrupt;
 #[cfg(verus_keep_ghost)]
 mod plants;
+#[cfg(verus_keep_ghost)]
+mod model;
+#[cfg(verus_keep_ghost)]
+mod process;

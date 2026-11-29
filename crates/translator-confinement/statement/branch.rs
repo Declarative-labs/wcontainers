@@ -57,10 +57,36 @@ pub open spec fn floor_means(step: spec_fn(Machine, u32) -> Stepped) -> bool {
         accesses: Seq::empty(),
         system_call: false,
     }
-    &&& forall|m: Machine| #[trigger] step(m, BLR_X30) == Stepped {
+    &&& forall|m: Machine| !resumes_at(m.x[30]) ==> #[trigger] step(m, BLR_X30) == Stepped {
         after: Machine { x: m.x.update(30, (m.pc + 4) as u64), pc: m.x[30], ..m },
         accesses: Seq::empty(),
         system_call: false,
+    }
+}
+
+/// The floor calls the in-process executor goes on from in the middle of the piece, with no look at the stop flag
+/// (execution.rs:602-604, `Resolved::Again`, `FloatStatusNotKept`, `LastTarget`): FloatBefore, FloatAfter and
+/// LastTarget, whose entries are 3, 4 and 8 (position.rs `InsideCall` codes 2, 3 and 7, entries from
+/// `IN_PROCESS_ENTRIES`, which is the floor page's second).
+pub open spec fn resumes(code: int) -> bool {
+    code == 3 || code == 4 || code == 8
+}
+
+pub open spec fn resumes_at(entry: u64) -> bool {
+    entry == floor_entry(3) || entry == floor_entry(4) || entry == floor_entry(8)
+}
+
+/// What a floor call the executor goes on from does, the floor's answer taken in (an assumption, READ): the run ends,
+/// or the call returns to the next word with only x30 changed. The executor leaves the thread's registers as the call
+/// left them (execution.rs:602-604 changes nothing) and its pc at the `blr x30` (run.rs:223), whose x30 is then the
+/// next word's address: run again, it goes there and writes the same x30.
+pub open spec fn resume_means(step: spec_fn(Machine, u32) -> Stepped) -> bool {
+    &&& floor_means(step)
+    &&& forall|m: Machine| resumes_at(m.x[30]) ==> {
+        let s = #[trigger] step(m, BLR_X30);
+        &&& s.accesses.len() == 0 && !s.system_call
+        &&& s.after == Machine { ended: true, ..m }
+            || s.after == Machine { x: m.x.update(30, (m.pc + 4) as u64), pc: (m.pc + 4) as u64, ..m }
     }
 }
 
@@ -91,6 +117,7 @@ pub proof fn lemma_floor_step(step: spec_fn(Machine, u32) -> Stepped, instructio
         runs(a, m),
         call <= m.pc - a.code < call + 20,
         at_floor_call(m, floor_entry(code), (m.pc - a.code - call) / 4),
+        (m.pc - a.code - call) / 4 == 4 ==> !resumes(code),
     ensures
         ({
             let s = step(m, word_at(instructions, a, m.pc));

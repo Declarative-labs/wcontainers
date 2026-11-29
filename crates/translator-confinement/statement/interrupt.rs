@@ -15,13 +15,14 @@
 //! the ranks never let a run come back to the first word.
 //!
 //! WHAT IT TAKES ON TRUST, beside what [`compose`](super::compose) does (the word meanings, the memory map, the re-entry):
-//! (1) The look: the in-process executor reads its flag before every entry of a piece (execution.rs:480, then `enter`
-//! at :504), and after a run left a piece only through a step into the slot table, the floor or the end of the run;
-//! its other paths back into a piece (the loop at :526 going on after `Resolved::Again`, `FloatStatusNotKept` and
-//! `LastTarget` at :589-591, after the floor answered a call) go on in the middle of the piece and are not covered (as
-//! for confinement). (2) That the flag's store is seen by the next look (Rust's atomics: `swap` with `AcqRel` against
+//! (1) The look: the in-process executor reads its flag before every entry of a piece (execution.rs:493, then `enter`
+//! at :517), and after a run left a piece only through a step into the slot table, the floor or the end of the run.
+//! Its other path back into a piece (the loop at :539 going on after `Resolved::Again`, `FloatStatusNotKept` and
+//! `LastTarget` at :602-604) goes on in the middle of the piece with no look: that is the floor's answer to a
+//! [`Desc::Resume`] call, stated as what its `blr x30` does ([`resume_means`], an assumption on the executor's Rust),
+//! so the words after the call are in the piece's run and its ranks. (2) That the flag's store is seen by the next look (Rust's atomics: `swap` with `AcqRel` against
 //! the interrupter's store; the memory model promises visibility only "in a finite period of time"). (3) The stop
-//! signal is not needed for the bound: it only ends a run sooner (execution.rs:532-549). (4) What the translator's own
+//! signal is not needed for the bound: it only ends a run sooner (execution.rs:545-563). (4) What the translator's own
 //! Rust decides: each piece's `guest` and `begins` (a piece of look-ahead none holds one guest instruction, native.rs's
 //! `limit` of 1, and execution.rs:127-128 gives it one word; its position map's spans all name that one address), and
 //! that the words of a piece begin an execution of a guest instruction nowhere else than where it says.
@@ -47,6 +48,7 @@ pub open spec fn goes_to(d: Desc, i: int, t: int) -> bool {
         Desc::Mark { j, .. } => i < j + 2 && t == i + 1,
         Desc::Exit { j, .. } => i < j + 3 && t == i + 1,
         Desc::Call { j, .. } => i < j + 4 && t == i + 1,
+        Desc::Resume { j, .. } => i < j + 5 && t == i + 1,
         Desc::TableJump { j, link } => i < j + 3 + link_len(link) && t == i + 1,
         Desc::DisplacedTableJump { j, link, .. } => i < j + 3 + link_len(link) && t == i + 1,
         Desc::ByteSwitch { j, k, .. } => (i < j + k + 3 && t == i + 1) || (i == j + k + 3 && j + k + 4 <= t < j + k + 260),
@@ -96,6 +98,7 @@ pub open spec fn desc_ranked(rank: Seq<int>, d: Desc) -> bool {
         Desc::Probes { j, store, .. } => rank_line(rank, j, probes_length(store)),
         Desc::Exit { j, .. } => rank_line(rank, j, 3),
         Desc::Call { j, .. } => rank_line(rank, j, 4),
+        Desc::Resume { j, .. } => rank_line(rank, j, 5),
         Desc::StackStep { j, .. } => rank_line(rank, j, 2),
         Desc::StackVia { j, .. } => rank_line(rank, j, 2),
         Desc::StackProbes { j, store, .. } => rank_line(rank, j, stack_probes_length(store)),
@@ -184,6 +187,7 @@ proof fn lemma_desc_ranked(a: Allowed, rank: Seq<int>, d: Desc, i: int, t: int)
         Desc::Probes { j, store, .. } => { lemma_rank_line(rank, j, probes_length(store), i); },
         Desc::Exit { j, .. } => { lemma_rank_line(rank, j, 3, i); },
         Desc::Call { j, .. } => { lemma_rank_line(rank, j, 4, i); },
+        Desc::Resume { j, .. } => { lemma_rank_line(rank, j, 5, i); },
         Desc::StackStep { j, .. } => { lemma_rank_line(rank, j, 2, i); },
         Desc::StackVia { j, .. } => { lemma_rank_line(rank, j, 2, i); },
         Desc::StackProbes { j, store, .. } => { lemma_rank_line(rank, j, stack_probes_length(store), i); },
@@ -270,6 +274,8 @@ pub proof fn lemma_moves(step: spec_fn(Machine, u32) -> Stepped, instructions: S
             lemma_next_word(instructions, a, m, s.after);
         },
         Desc::Either { j, by, .. } => {
+            super::model::lemma_either_near(step, instructions[j], by);
+            assert(0 <= m.pc + by < 0x100_0000_0000_0000);
             if s.after.pc == (m.pc + 4) as u64 {
                 lemma_next_word(instructions, a, m, s.after);
             } else {
@@ -277,6 +283,8 @@ pub proof fn lemma_moves(step: spec_fn(Machine, u32) -> Stepped, instructions: S
             }
         },
         Desc::Branch { j, by, .. } => {
+            super::model::lemma_branch_near(step, instructions[j], by);
+            assert(0 <= m.pc + by < 0x100_0000_0000_0000);
             lemma_by_word(instructions, a, m, s.after, j, by);
         },
         Desc::Through { .. } => {
@@ -329,6 +337,9 @@ pub proof fn lemma_moves(step: spec_fn(Machine, u32) -> Stepped, instructions: S
             if i - j + 1 < 5 && !s.after.ended {
                 lemma_next_word(instructions, a, m, s.after);
             }
+        },
+        Desc::Resume { j, code, bb, cut } => {
+            lemma_moves_resume(step, instructions, a, descs, b, m, j, code, bb, cut);
         },
         Desc::Frame { .. } => {
             if !s.after.ended {
@@ -423,6 +434,55 @@ pub proof fn lemma_moves(step: spec_fn(Machine, u32) -> Stepped, instructions: S
 }
 
 /// [`lemma_moves`] for the byte switch.
+/// [`lemma_moves`] for a resumed floor call: each of its words goes on to the next, the last one by the floor's answer.
+proof fn lemma_moves_resume(
+    step: spec_fn(Machine, u32) -> Stepped,
+    instructions: Seq<u32>,
+    a: Allowed,
+    descs: Seq<Desc>,
+    b: int,
+    m: Machine,
+    j: int,
+    code: int,
+    bb: int,
+    cut: int,
+)
+    requires
+        placed(a, instructions),
+        0 <= b < descs.len() && descs[b] == (Desc::Resume { j, code, bb, cut }),
+        shape_ok(instructions, a, descs, descs[b]),
+        meant(step, instructions, a, descs[b]),
+        runs(a, m),
+        (block_of(a, descs[b]).owns)(index(a, m.pc)),
+        (block_of(a, descs[b]).inv)(m),
+    ensures
+        ({
+            let s = step(m, word_at(instructions, a, m.pc));
+            runs(a, s.after) ==> goes_to(descs[b], index(a, m.pc), index(a, s.after.pc))
+        }),
+{
+    let i = index(a, m.pc);
+    assert(m.pc as int == a.code + 4 * i);
+    assert(word_at(instructions, a, m.pc) == instructions[i]);
+    let s = step(m, instructions[i]);
+    let entry = floor_entry(code);
+    lemma_moves_build(entry);
+    assert(instructions[i] == instructions.subrange(j, j + 5)[i - j]);
+    if i - j < 4 {
+        assert((m.pc - a.code - 4 * j) / 4 == i - j);
+        lemma_floor_step(step, instructions, a, code, 4 * j, m);
+        if !s.after.ended {
+            lemma_next_word(instructions, a, m, s.after);
+        }
+    } else {
+        assert(instructions[i] == BLR_X30);
+        assert(resumes_at(m.x[30]));
+        if !s.after.ended {
+            lemma_next_word(instructions, a, m, s.after);
+        }
+    }
+}
+
 proof fn lemma_moves_switch(
     step: spec_fn(Machine, u32) -> Stepped,
     instructions: Seq<u32>,
@@ -717,7 +777,9 @@ proof fn lemma_no_other_begin(p: Piece, i: int)
     ensures
         !begins_at(p, i),
 {
-    lemma_begins_count(p.begins, p.begins.len() as int, i);
+    if i < p.begins.len() {
+        lemma_begins_count(p.begins, p.begins.len() as int, i);
+    }
 }
 
 proof fn lemma_begins_count(begins: Seq<bool>, k: int, i: int)
@@ -875,7 +937,7 @@ proof fn pin_ranked_jump_displaced() { assert(ranked(seq![Desc::Register { j: 0,
 proof fn pin_ranked_stack_cut_displaced() { assert(ranked(seq![Desc::Register { j: 0, rd: 31, sp: true, bb: 24, cut: 31 }, Desc::Exit { j: 1, guest: 0x401000 }], seq![0, 1, 2, 3, 4], 5)) by (compute); }
 proof fn pin_ranked_jump_frame() { assert(ranked(seq![Desc::Register { j: 0, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Frame { j: 1, f: FrameAccess { word: 0xf9400b97u32, rt: 23, off: 16, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Register { j: 2, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 3, by: 28, bb: 24, cut: 31 }, Desc::Frame { j: 4, f: FrameAccess { word: 0xf9400b97u32, rt: 23, off: 16, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Cut { j: 5, n: 23, c: 23, bb: 24 }, Desc::TableJump { j: 6, link: false }, Desc::Branch { j: 10, by: 4, bb: 24, cut: 31 }, Desc::Call { j: 11, code: 7 }], seq![2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 1, 0], 18)) by (compute); }
 proof fn pin_ranked_call_link() { assert(ranked(seq![Desc::Register { j: 0, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 1, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 2, by: 36, bb: 24, cut: 31 }, Desc::Cut { j: 3, n: 30, c: 23, bb: 24 }, Desc::TableJump { j: 4, link: true }, Desc::Branch { j: 11, by: 4, bb: 24, cut: 31 }, Desc::Call { j: 12, code: 7 }], seq![2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 1, 0], 19)) by (compute); }
-proof fn pin_ranked_return_zero() { assert(ranked(seq![Desc::Register { j: 0, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 1, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 3, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 4, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 5, by: 8, bb: 24, cut: 31 }, Desc::Branch { j: 6, by: 8, bb: 24, cut: 31 }, Desc::Branch { j: 7, by: 32, bb: 24, cut: 31 }, Desc::Register { j: 8, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 9, by: 52, bb: 24, cut: 31 }, Desc::Cut { j: 10, n: 31, c: 23, bb: 24 }, Desc::TableJump { j: 11, link: false }, Desc::Call { j: 15, code: 8 }, Desc::Branch { j: 22, by: 4, bb: 24, cut: 31 }, Desc::Call { j: 23, code: 7 }], seq![4, 5, 6, 7, 8, 9, 10, 24, 11, 12, 13, 14, 15, 16, 17, 25, 26, 27, 28, 29, 3, 2, 18, 19, 20, 21, 22, 23, 1, 0], 30)) by (compute); }
+proof fn pin_ranked_return_zero() { assert(ranked(seq![Desc::Register { j: 0, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 1, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 3, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 4, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 5, by: 8, bb: 24, cut: 31 }, Desc::Branch { j: 6, by: 8, bb: 24, cut: 31 }, Desc::Branch { j: 7, by: 32, bb: 24, cut: 31 }, Desc::Register { j: 8, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 9, by: 52, bb: 24, cut: 31 }, Desc::Cut { j: 10, n: 31, c: 23, bb: 24 }, Desc::TableJump { j: 11, link: false }, Desc::Resume { j: 15, code: 8, bb: 24, cut: 31 }, Desc::Frame { j: 20, f: FrameAccess { word: 0xf9402f9eu32, rt: 30, off: 88, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Branch { j: 21, by: -52, bb: 24, cut: 31 }, Desc::Branch { j: 22, by: 4, bb: 24, cut: 31 }, Desc::Call { j: 23, code: 7 }], seq![2, 3, 4, 5, 6, 7, 8, 9, 17, 18, 19, 20, 21, 22, 23, 10, 11, 12, 13, 14, 15, 16, 24, 25, 26, 27, 28, 29, 1, 0], 30)) by (compute); }
 proof fn pin_ranked_jump_zero_displaced() { assert(ranked(seq![Desc::Register { j: 0, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 1, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 2, by: 20, bb: 24, cut: 31 }, Desc::DisplacedTableJump { j: 3, n: 31, link: false }, Desc::Branch { j: 7, by: 4, bb: 24, cut: 31 }, Desc::Call { j: 8, code: 7 }], seq![2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 1, 0], 15)) by (compute); }
 proof fn pin_ranked_call_frame_displaced() { assert(ranked(seq![Desc::Register { j: 0, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Frame { j: 1, f: FrameAccess { word: 0xf9400b97u32, rt: 23, off: 16, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Register { j: 2, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 3, by: 36, bb: 24, cut: 31 }, Desc::Frame { j: 4, f: FrameAccess { word: 0xf9400b97u32, rt: 23, off: 16, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::DisplacedTableJump { j: 5, n: 23, link: true }, Desc::Branch { j: 12, by: 4, bb: 24, cut: 31 }, Desc::Call { j: 13, code: 7 }], seq![2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 1, 0], 20)) by (compute); }
 proof fn pin_ranked_shift_through() { assert(ranked(seq![Desc::Register { j: 0, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 1, by: 44, bb: 24, cut: 31 }, Desc::Cut { j: 2, n: 13, c: 23, bb: 24 }, Desc::Register { j: 3, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Register { j: 4, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 5, by: 40, bb: 24, cut: 23 }, Desc::ShiftThrough { j: 6, k: -312, rt: 31, rt2: 31, bytes: 8, bb: 24, cut: 23 }, Desc::Exit { j: 8, guest: 0x401000 }, Desc::Mark { j: 12, bb: 24, c: 15 }, Desc::Probes { j: 15, c: 15, from: 23, off: -312, bytes: 16, store: false, bb: 24 }, Desc::Branch { j: 19, by: -52, bb: 24, cut: 23 }], seq![0, 1, 2, 3, 4, 5, 11, 12, 13, 14, 15, 16, 17, 18, 19, 6, 7, 8, 9, 10], 20)) by (compute); }
