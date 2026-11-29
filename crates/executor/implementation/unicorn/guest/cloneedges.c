@@ -3,8 +3,9 @@
 // child's own copy of the signal handlers, a fork that returns while its child still runs, a
 // process on the caller's memory and a thread given a child-tid address without
 // CLONE_CHILD_CLEARTID, the alternate signal stacks of that process and of a new thread, a thread
-// made without CLONE_PIDFD (no descriptor for it), and a child's own semaphore adjustments, undone
-// when it ends. Run without the seccomp filter, which would refuse the namespace flags first.
+// made without CLONE_PIDFD (no descriptor for it), a child's own semaphore adjustments, undone
+// when it ends, and a child's exit signal other than SIGCHLD. Run without the seccomp filter,
+// which would refuse the namespace flags first.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -72,6 +73,10 @@ static void refused(const char *label, long flags) {
 }
 
 static void handler(int signal) { (void)signal; }
+
+static volatile int usr1_count, chld_count;
+static void count_usr1(int signal) { (void)signal; usr1_count++; }
+static void count_chld(int signal) { (void)signal; chld_count++; }
 
 static void *nothing(void *unused) { return unused; }
 
@@ -203,5 +208,26 @@ int main(void) {
     waitpid(child, 0, 0);
     printf("semaphore after the child ended: %d\n", semctl(semaphores, 0, GETVAL));
     semctl(semaphores, 0, IPC_RMID);
+
+    // A child's end sends the signal clone was given in its low byte, not SIGCHLD, and none for
+    // 0; a wait finds such a child only with __WCLONE.
+    signal(SIGUSR1, count_usr1);
+    signal(SIGCHLD, count_chld);
+    const int exit_signals[] = {SIGUSR1, 0};
+    for (int i = 0; i < 2; i++) {
+        usr1_count = chld_count = 0;
+        fflush(stdout);
+        long other = raw_clone(exit_signals[i], stack + sizeof stack, 0, 0, end_at_once);
+        int status = -1;
+        long plain = waitpid(other, &status, 0);
+        printf("exit signal %d: a plain wait %s\n", exit_signals[i],
+               plain < 0 ? (errno == ECHILD ? "ECHILD" : "other") : "found it");
+        long cloned = waitpid(other, &status, __WCLONE);
+        printf("exit signal %d: a wait with __WCLONE found it %d, exited %d; SIGUSR1 %d, SIGCHLD %d\n",
+               exit_signals[i], cloned == other, WIFEXITED(status) ? WEXITSTATUS(status) : -1,
+               usr1_count, chld_count);
+    }
+    signal(SIGUSR1, SIG_DFL);
+    signal(SIGCHLD, SIG_DFL);
     return 0;
 }
