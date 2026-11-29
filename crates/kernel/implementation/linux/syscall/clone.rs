@@ -676,7 +676,7 @@ pub(super) fn wait4<S: crate::System, C: Executor + 'static>(
         i32::MIN => return Err(Errno::ESRCH).into(),
         -1 => Which::Any,
         0 => Which::Group(0),
-        _ if pid < 0 => Which::Group(-pid),
+        -2_147_483_647..=-2 => Which::Group(-pid),
         _ => Which::Process(pid),
     };
     // Usage is read before the child goes.
