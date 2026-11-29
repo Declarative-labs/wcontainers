@@ -819,6 +819,15 @@ pub fn egl_handles_are_the_librarys_own<E: Egl, G: OnEgl<E>>(folder: Option<&Pat
     refuse(egl::BAD_SURFACE, "swap_buffers of another library's surface", &|| egl.swap_buffers(display, &second_surface));
     refuse(egl::BAD_SURFACE, "destroy_surface of another library's surface", &|| egl.destroy_surface(display, &second_surface));
     refuse(egl::BAD_CONTEXT, "destroy_context of another library's context", &|| egl.destroy_context(display, &second_context));
+    // A context binds only to live surfaces of its display: each of its draw and read surfaces checked, the other live.
+    let read_surface = egl.create_pbuffer_surface(display, &config, &[egl::WIDTH, 2, egl::HEIGHT, 3, egl::NONE]).expect("a surface to read");
+    let binds = |draw: &E::Surface, read: &E::Surface| G::new(egl, display, &made.context, Some(draw), Some(read)).is_some();
+    assert!(binds(&surface, &read_surface), "a context of two live surfaces of its display binds");
+    assert!(!binds(&surface, &second_surface), "a context reading another library's surface beside a live draw surface binds");
+    assert!(!binds(&second_surface, &surface), "a context drawing to another library's surface beside a live read surface binds");
+    assert!(egl.destroy_surface(display, &read_surface));
+    assert!(!binds(&surface, &read_surface), "a context reading a destroyed surface beside a live draw surface binds");
+    assert!(!binds(&read_surface, &surface), "a context drawing to a destroyed surface beside a live read surface binds");
     // Destroyed handles.
     assert!(egl.destroy_surface(display, &surface));
     refuse(egl::BAD_SURFACE, "query_surface of a destroyed surface", &|| egl.query_surface(display, &surface, egl::WIDTH).is_some());
