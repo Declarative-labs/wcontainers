@@ -1,8 +1,9 @@
 // What a user's counts allow, as user 54321 (whom nothing else on the host counts): pipes made
 // past the soft limit on pipe pages (pipe-user-pages-soft) are small and may not grow unless the
 // caller has CAP_SYS_RESOURCE or CAP_SYS_ADMIN in effect; and queued real-time signals and POSIX
-// timers stop at the RLIMIT_SIGPENDING the user's queued signals count against. The harness runs
-// it with one power added or none; the program keeps its powers across the change of user.
+// timers stop at the RLIMIT_SIGPENDING the user's queued signals count against, past which kill's
+// real-time signal loses its information. The harness runs it with one power added or none; the
+// program keeps its powers across the change of user.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -27,6 +28,13 @@ static void keep_effective(void) {
 }
 
 static int fds[PIPES][2];
+
+static volatile int sender_of[65], code_of[65];
+static void record_sender(int signal, siginfo_t *info, void *context) {
+    (void)context;
+    sender_of[signal] = info->si_pid;
+    code_of[signal] = info->si_code;
+}
 
 int main(void) {
     setvbuf(stdout, 0, _IOLBF, 0);
@@ -62,6 +70,23 @@ int main(void) {
         queued++;
     printf("signals queued under a limit of 3: %d, then %s\n", queued,
            errno == EAGAIN ? "EAGAIN" : "other");
+    // The count full: kill's SIGRTMIN comes without its information, a standard signal with it.
+    struct kernel_sigaction {
+        void (*handler)(int, siginfo_t *, void *);
+        unsigned long flags;
+        void (*restorer)(void);
+        unsigned long mask;
+    } with_info = {record_sender, SA_SIGINFO, 0, 0};
+    syscall(SYS_rt_sigaction, 32, &with_info, 0, 8);
+    syscall(SYS_rt_sigaction, SIGUSR1, &with_info, 0, 8);
+    unsigned long both = (1UL << 31) | (1UL << (SIGUSR1 - 1));
+    syscall(SYS_rt_sigprocmask, SIG_BLOCK, &both, 0, 8);
+    syscall(SYS_kill, getpid(), 32);
+    syscall(SYS_kill, getpid(), SIGUSR1);
+    syscall(SYS_rt_sigprocmask, SIG_UNBLOCK, &both, 0, 8);
+    printf("with the count full: signal 32 from me %d code %d, SIGUSR1 from me %d code %d\n",
+           sender_of[32] == getpid(), code_of[32], sender_of[SIGUSR1] == getpid(),
+           code_of[SIGUSR1]);
     struct timespec none = {0, 0};
     while (sigtimedwait(&real_time, 0, &none) > 0)
         ;

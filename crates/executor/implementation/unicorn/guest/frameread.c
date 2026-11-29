@@ -3,7 +3,8 @@
 // pstate's flags; the mask; the FPSIMD record (magic, size, fpsr, fpcr, a vector register); a
 // fault's address, its ESR record's class and the end of the records (records of features the
 // described machine lacks left out); the frame record (x29, x30) the handler's caller frame
-// points at; and where a handler returns, with and without SA_RESTORER.
+// points at; where a handler returns, with and without SA_RESTORER; a plain handler's x1 and x2;
+// and a fault's forced signal no longer forced once taken.
 #define _GNU_SOURCE
 #include <signal.h>
 #include <stdint.h>
@@ -38,10 +39,16 @@ static struct record_head after_esr;
 // How far below the frame record the frame's siginfo starts, as an SA_SIGINFO handler sees it.
 static volatile long info_below_record;
 
+// The alternate stack's flags as the handler sees them.
+static volatile int altstack_flags_inside;
+
 static void take(int signal, siginfo_t *info, void *context) {
     (void)signal;
     ucontext_t *uc = context;
     memcpy(&seen, uc, sizeof seen);
+    stack_t now;
+    sigaltstack(0, &now);
+    altstack_flags_inside = now.ss_flags;
     uint64_t *caller = __builtin_frame_address(1);
     info_below_record = (char *)caller - (char *)info;
     seen_record[0] = caller ? caller[0] : 0;
@@ -112,12 +119,38 @@ static void report(const char *label, uint64_t after) {
            (unsigned long long)seen.uc_mcontext.regs[20],
            (unsigned long long)seen.uc_mcontext.regs[21], seen.uc_mcontext.pc == after,
            (seen.uc_mcontext.sp & 15) == 0, (unsigned long long)(seen.uc_mcontext.pstate >> 28));
+    printf("  sigaltstack inside the handler: flags %x\n", altstack_flags_inside);
     printf("  mask has SIGUSR2 %d, SIGUSR1 %d\n", sigismember(&seen.uc_sigmask, SIGUSR2),
            sigismember(&seen.uc_sigmask, SIGUSR1));
     printf("  fpsimd %d size %u fpsr %x fpcr FZ %d d8 %llx\n", records_ok, fpsimd_size, fpsr_seen,
            (fpcr_seen >> 24) & 1, (unsigned long long)v8_seen);
     printf("  frame record: fp is the context's x29 %d, lr is the context's x30 %d\n",
            seen_record[0] == seen.uc_mcontext.regs[29], seen_record[1] == seen.uc_mcontext.regs[30]);
+}
+
+// A plain handler's x1 and x2 as it starts: the interrupted context's, as only SA_SIGINFO sets
+// them.
+uint64_t entry_x1, entry_x2;
+void plain_entry(int);
+__asm__(".text\n"
+        ".global plain_entry\n"
+        "plain_entry:\n"
+        "    adrp x9, entry_x1\n"
+        "    str x1, [x9, :lo12:entry_x1]\n"
+        "    adrp x9, entry_x2\n"
+        "    str x2, [x9, :lo12:entry_x2]\n"
+        "    ret\n");
+
+// Sends SIGUSR1 to itself with x2 holding a known value (x1 holds the signal's number).
+static void raise_with_x2(void) {
+    __asm__ volatile("mov x8, %[kill]\n"
+                     "mov x0, %[pid]\n"
+                     "mov x1, %[signal]\n"
+                     "mov x2, #0x2222\n"
+                     "svc #0\n"
+                     :
+                     : [kill] "i"(SYS_kill), [pid] "r"((long)getpid()), [signal] "i"(SIGUSR1)
+                     : "x0", "x1", "x2", "x8", "memory");
 }
 
 // A handler without SA_SIGINFO: the first word where the frame's siginfo would be.
@@ -213,6 +246,12 @@ int main(void) {
     sigaction(SIGUSR1, &plain, 0);
     raise_known();
     printf("a handler without SA_SIGINFO: the siginfo's first word %x\n", plain_info_word);
+    struct sigaction entry = {0};
+    entry.sa_handler = plain_entry;
+    sigaction(SIGUSR1, &entry, 0);
+    raise_with_x2();
+    printf("a plain handler starts with x1 %llx x2 %llx\n", (unsigned long long)entry_x1,
+           (unsigned long long)entry_x2);
 
     // A fault, its handler on the stack filled with the pattern: the records end after the ESR.
     sigaltstack(&off, 0);
@@ -226,5 +265,16 @@ int main(void) {
     printf("a fault: address %llx esr record %d class %x, the records end with magic %x size %x\n",
            (unsigned long long)seen.uc_mcontext.fault_address, esr_present, esr_class,
            after_esr.magic, after_esr.size);
+    // The fault's signal was forced; once taken it is not: the first process ignores a SIGSEGV
+    // sent by kill with no handler, as it ignores any signal it does not handle. Blocked, the
+    // signal is kept until it is unblocked and taken.
+    signal(SIGSEGV, SIG_DFL);
+    sigset_t segv;
+    sigemptyset(&segv);
+    sigaddset(&segv, SIGSEGV);
+    sigprocmask(SIG_BLOCK, &segv, 0);
+    kill(getpid(), SIGSEGV);
+    sigprocmask(SIG_UNBLOCK, &segv, 0);
+    printf("the first process %d after a SIGSEGV from kill: still here\n", getpid() == 1);
     return 0;
 }
