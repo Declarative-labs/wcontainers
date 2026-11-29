@@ -2,7 +2,7 @@
 // the records it accepts and the ones it refuses with SIGSEGV (a vector record of the wrong size
 // or twice, an unknown record, a record off a 16 byte boundary, one too small or of no size, one
 // past the area, records that fill the area with no end, an end with a size), a processor state it
-// refuses, and what it puts back: the vector unit's status and control, the mask without SIGKILL
+// refuses, and what it puts back: the vector registers, status and control, the mask without SIGKILL
 // and SIGSTOP, and the alternate stack the frame names where do_sigaltstack would take it. A
 // SIGSEGV handler sees a refused frame's code.
 #define _GNU_SOURCE
@@ -139,6 +139,13 @@ static void edit(int signal, siginfo_t *info, void *context) {
         write(1, text, length);
         break;
     }
+    case 22: { // the vector registers v8 and v31 changed
+        uint64_t *vectors = (uint64_t *)((char *)fpsimd + 16);
+        vectors[16] = 0xaaaa;
+        vectors[17] = 0xbbbb;
+        vectors[62] = 0xcccc;
+        break;
+    }
     case 12: { // the mask: SIGUSR2, SIGKILL and SIGSTOP added
         sigaddset(&uc->uc_sigmask, SIGUSR2);
         unsigned long *word = (unsigned long *)&uc->uc_sigmask;
@@ -175,20 +182,30 @@ static void run(const char *label, int which) {
             catch_it.sa_flags = SA_SIGINFO | SA_ONSTACK;
             sigaction(SIGSEGV, &catch_it, 0);
         }
-        uint64_t fpsr, fpcr;
+        uint64_t fpsr, fpcr, v8_low, v8_high, v31_low;
         __asm__ volatile("msr fpsr, xzr\n"
                          "mrs x9, fpcr\n"
                          "bic x9, x9, #(1 << 24)\n"
                          "msr fpcr, x9\n"
+                         "mov x10, #0x0808\n"
+                         "fmov d8, x10\n"
+                         "mov x10, #0x1818\n"
+                         "mov v8.d[1], x10\n"
+                         "mov x10, #0x3131\n"
+                         "fmov d31, x10\n"
                          "mov x8, %[kill]\n"
                          "mov x0, %[pid]\n"
                          "mov x1, %[signal]\n"
                          "svc #0\n"
                          "mrs %[fpsr], fpsr\n"
                          "mrs %[fpcr], fpcr\n"
-                         : [fpsr] "=&r"(fpsr), [fpcr] "=&r"(fpcr)
+                         "mov %[v8_low], v8.d[0]\n"
+                         "mov %[v8_high], v8.d[1]\n"
+                         "mov %[v31_low], v31.d[0]\n"
+                         : [fpsr] "=&r"(fpsr), [fpcr] "=&r"(fpcr), [v8_low] "=&r"(v8_low),
+                           [v8_high] "=&r"(v8_high), [v31_low] "=&r"(v31_low)
                          : [kill] "i"(SYS_kill), [pid] "r"((long)getpid()), [signal] "i"(SIGUSR1)
-                         : "x0", "x1", "x8", "x9", "memory");
+                         : "x0", "x1", "x8", "x9", "x10", "v8", "v31", "memory");
         sigset_t now;
         sigprocmask(SIG_BLOCK, 0, &now);
         unsigned long mask;
@@ -201,10 +218,12 @@ static void run(const char *label, int which) {
         char text[200];
         int length = snprintf(text, sizeof text,
                               "%s: returned; fpsr %llx fpcr FZ %llu; mask %lx; alternate stack %s"
-                              " flags %x size %lu\n",
+                              " flags %x size %lu; v8 %llx %llx v31 %llx\n",
                               label, (unsigned long long)fpsr,
                               (unsigned long long)(fpcr >> 24) & 1, mask, stack_name,
-                              stack_now.ss_flags, (unsigned long)stack_now.ss_size);
+                              stack_now.ss_flags, (unsigned long)stack_now.ss_size,
+                              (unsigned long long)v8_low, (unsigned long long)v8_high,
+                              (unsigned long long)v31_low);
         write(1, text, length);
         _exit(0);
     }
@@ -240,5 +259,6 @@ int main(void) {
     run("an alternate stack marked SS_ONSTACK", 19);
     run("an alternate stack with SS_AUTODISARM", 20);
     run("another stack named from a nested frame on the alternate stack", 21);
+    run("the vector registers v8 and v31 changed", 22);
     return 0;
 }
