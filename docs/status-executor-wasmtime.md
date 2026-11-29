@@ -93,6 +93,11 @@ omit 1, shape 18, smoke 14, test_guest 17, translator_threads 1, valid 14; SUITE
 slice 1, space_changes 26, stack_pointer 4, time_slice 4, volatile_bytes 14, windows 21, direct 6. Call cost 14.50 ns
 per call and return.
 
+Full behavior list at `9092010f2` (the tip's code; MEASURED, ARM64, job `xw-list/20261129-142522-3125529`,
+`evidence/run27/full-list.log`, `cargo test --release --test conformance -- --test-threads 6 agrees behavior_source`):
+5 of 5 pass, `agrees_with_precise_instruction_set` and the behavior-source suite 4 of 4, in 9,686 s at load 120 to 250.
+The x86-64 machine was not used (the brief's x86 bar waits on it).
+
 ## X2, 2026-11-29: the mutation bar over translator full.rs
 
 His main `4406c0201` merged (`63ec51f52`, no conflict); all 90 files beside each `crates/*/interface.rs` of his main are
