@@ -8,7 +8,92 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-11-29: the mutation bar over translator full.rs (newest)
+## X2, 2026-11-29 (afternoon): the full.rs survivors worked by group (newest)
+
+His main is still `4406c0201`, an ancestor of the tip (MEASURED); the 90 files beside his 33 `crates/*/interface.rs`
+are byte-identical at the tip (MEASURED, `git diff --quiet` per file). Commits `1737685ec` .. `3c8401e2d`, all pushed;
+only `full.rs` and five test files changed (MEASURED `git diff --stat`).
+
+What was open at `f7f4ae272` (READ, the earlier passes' files): pass 25's 138 survivors, its 26 timeouts, 23 mutants
+it marked unviable only because the disk was full (each had been viable in pass 21), and the two pass 21 survivors it
+never ran: 189 in all. Three mutants of pass 28 met a full disk too (one marked caught, two unviable, MEASURED: "No
+space left on device" in their logs) and were run again in pass 29.
+
+Code (full.rs), each kept by the bar below:
+- A switch case outside its piece (another part of a cut function, or another function's entry) is a tail call
+  through the lookup without the slow path whatever module holds it (before: only when the case was in this module).
+- Shown always true and dropped: the overlap test when a frame check joins the known frame (a known frame reaches from
+  the red zone's bottom or below to above it); the `loop_piece` term of the entry depth check (loop pieces exist only
+  with stop checks, whose entry check tests the depth); the leader added after a block-ending instruction (no block
+  joins past one).
+- A move of the stack pointer by nothing no longer ends a frame check's reach (as its comment says: only a move up,
+  by an unknown amount, a call or a system call ends it).
+- Where overlapping instruction streams meet is found by counting the instructions that end at each offset, instead of
+  a shortcut past the furthest end plus a scan (the same blocks; the shortcut had mutants no result can tell apart).
+- The rotate of a table index is made when the alignment shift is not 0 (was: alignment above 1; the same output).
+- Named once: `only(state)` for the flag-state set of one state, `Registers::of_bits` for one register, and
+  `checked_for_writing` for the read/write split of groups and kept runs.
+
+New tests (each states the documented value): `translator-test/tests/jumps.rs` (switches at full, ARM64 and x86-64,
+the `br_table` limit, a case in another part, a way into a switch's jump, jumps not recognised inside and outside
+their function), `tests/full_runs.rs` (what a call knows of the stack pointer, where a call returns, frame and group
+checks page by page, the progress count, flags on a way out and from a callee, a stop in a proven loop, flags known only
+at run time, an x86-64 trap's pc), `shape.rs` +12 (stop and depth check places, pieces that call or leave, frame checks
+and their limit, x86-64 frames, groups and overlapping streams, proven loops' copies, a function too large for an
+engine, unsupported and guest warnings, size's ways out through the module's functions), `test_guest.rs` +1 (a loop
+whose piece would need more entries), executor `stack_pointer.rs` +1 (a stack pointer set from a register off its
+alignment faults: the check's plant k12). The check's plant k02 (cut rounding) is answered by an even-count case.
+
+Mutation passes, cargo-mutants 27.1.0 on ARM64 only, never in a lock file (lists, runners and logs in scratch
+`evidence/run26/`, `evidence/run27/`, `fetched/mutants-run26..29/`):
+
+| Pass | Commit | Mutants | Caught | Missed | Timeout | Unviable |
+|---|---|---|---|---|---|---|
+| 26 (stopped: slow build of every test target) | f7f4ae272 | 13 of 190 | 2 | 7 | 4 | 0 |
+| 27 (stopped for 28) | 139d7f0c7 | 26 of 182 | 9 | 5 | 12 | 0 |
+| 28 | 073ead151 | 165 | 133 | 16 | 14 | 2 |
+| 29 | 3c8401e2d | 22 | 15 | 5 | 2 | 0 |
+
+Every timeout was run again with its diff planted on the tip, each test target under `timeout 300`
+(`evidence/run27/hangs.py`, logs `hangs-*.log`): unplanted, shape takes 0.3 s, jumps 0.2 s, full_runs 0.1 s, smoke
+12.6 s; planted, either a test fails (caught) or shape is stopped by the bound (a hang). Each of the 189 followed to
+its end by line from commit to commit (`evidence/run27/fates.py`, `fates.txt`), with the 27 mutants of the lines this
+run changed ("new:"), by group, largest first:
+
+| Group | Mutants | Caught | Hang | Survived | Removed |
+|---|---|---|---|---|---|
+| table_jump | 21 | 16 | 0 | 0 | 5 |
+| frame_checked | 16 | 6 | 4 | 0 | 6 |
+| leaves_piece | 13 | 13 | 0 | 0 | 0 |
+| checks | 11 | 10 | 0 | 0 | 1 |
+| piece, node, copies, call | 32 | 23 | 2 | 0 | 7 |
+| explore, entries, halves, read, whole, whole_at, functions, stretches, try_get, reach_next_functions, before | 26 | 13 | 7 | 0 | 6 |
+| stop_check_or_deep, trap, shift, frame_check, frame_after, pushes_return, aligned_after, Whole | 30 | 30 | 0 | 0 | 0 |
+| flags: push_flags_word, save, flags_word_function(s), set_flags, condition, write_back_flags, flags_needed_after, flags_live | 15 | 12 | 0 | 2 | 1 |
+| the rest (unrecognised_jump, branch, set_vector, warn, ret, only_access, register, within, block_code, reload, set, stack_aligned, raise_stop, syscall, next, dirty_after_syscall, FIRST_SHAPE_STATE) | 25 | 17 | 0 | 3 | 5 |
+| new: lines changed this run | 27 | 27 | 0 | 0 | 0 |
+| all | 216 | 167 | 13 | 5 | 31 |
+
+"Removed" is a mutant whose line this run deleted or rewrote; the mutants of the rewritten lines are the "new" row.
+
+THE BAR IS NOT MET IN FULL: 5 survivors remain, each a mutant no result can tell from the code, offered as equivalent
+for the check to agree or refute (none makes the guest see anything different; each only does more work):
+- `branch`: `to == 0` guard false: a stop at a jump back to the piece's entry carries on in place (or proves again in
+  place) instead of in a new call of the same piece; the same state, the same next look.
+- `flags_needed_after -> true` and `flags_live -> true`: dead flags are worked out and kept anyway.
+- `reload -> ()`: after a stop or a system call the registers are not loaded back from the thread block, which holds
+  the same values: neither the stop hook nor a system call changes a register but the result (the executor's
+  handlers can only return a value or end the run, READ `crates/executor/interface.rs` 80-95).
+- `stack_aligned -> false`: the stack pointer's alignment is checked at every access through it, also where known.
+
+Bar at `3c8401e2d` (MEASURED, ARM64, job `xw-bar/20261129-165058-2238521`, `evidence/run27/bar.log`): FMT 0 for
+translator, translator-test and executor-wasmtime; CLIPPY 0; CLIPPY_SHAPE 0 (shape, jumps, full_runs, test_guest);
+TRANS 0; TT 0: changes 6, checks 1 (Chrome and x86-64 reference cases skipped), full_runs 10, jumps 6, lookaheads 2,
+omit 1, shape 18, smoke 14, test_guest 17, translator_threads 1, valid 14; SUITE 0: conformance 23, interrupt_bound 9,
+slice 1, space_changes 26, stack_pointer 4, time_slice 4, volatile_bytes 14, windows 21, direct 6. Call cost 14.50 ns
+per call and return.
+
+## X2, 2026-11-29: the mutation bar over translator full.rs
 
 His main `4406c0201` merged (`63ec51f52`, no conflict); all 90 files beside each `crates/*/interface.rs` of his main are
 byte-identical at the tip (MEASURED, `git diff --quiet` per file). The merge changed nothing under translator, translator-test
