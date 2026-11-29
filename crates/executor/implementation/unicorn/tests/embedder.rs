@@ -1322,6 +1322,93 @@ fn a_preempted_restartable_sequence_under_lazy_memory_matches_reference() {
     }
 }
 
+/// Watches the buffer in every process that has it at its start, for every access; with `kill`,
+/// sends SIGKILL to the thread that first meets a watch. Each watch met is ended between steps,
+/// so whoever met it waits across steps.
+struct DumpWatcher {
+    kill: bool,
+    sent: bool,
+    met: Arc<Mutex<u32>>,
+    pending: Vec<(TaskId, u64)>,
+}
+
+impl Hooks for DumpWatcher {
+    fn on_process_starting(&mut self, mut process: Process<'_>) {
+        if process.read_memory(buffer()).is_ok() {
+            process.watch_memory(buffer(), WatchesFor::All);
+        }
+    }
+
+    fn on_watched_memory_accessing(
+        &mut self,
+        mut process: Process<'_>,
+        thread: TaskId,
+        address: u64,
+        _: AccessKind,
+    ) {
+        *self.met.lock().unwrap() += 1;
+        if self.kill && !self.sent {
+            process.send_signal(thread, queued_signal(Signal::SIGKILL, 0));
+            self.sent = true;
+        }
+        self.pending.push((process.id(), address));
+    }
+
+    fn between_steps(
+        &mut self,
+        kernel: &mut Kernel,
+        cpu: &mut wcontainers_executor_unicorn::driver::Machine,
+    ) -> bool {
+        let pending = std::mem::take(&mut self.pending);
+        for (id, address) in &pending {
+            if let Some(mut process) = kernel.process(cpu, *id) {
+                process.watch_memory(page_of(*address), WatchesFor::None);
+            }
+        }
+        !pending.is_empty()
+    }
+}
+
+/// A SIGKILL sent while a core dump waits on a watch ends it without the core bit.
+///
+/// Only the dump reads the watched buffer. Unkilled, the child ends as on the reference; killed,
+/// it ends with the dump's signal and no core bit, as Linux's `coredump_finish` sets the bit only
+/// when no fatal signal is pending.
+#[test]
+fn a_kill_during_a_core_dump_ends_it_without_the_core_bit() {
+    let program = wcontainers_executor_unicorn::guest::build("dumpwatched", &[], &out());
+    let (address, pages) = (format!("{BUFFER:#x}"), PAGES.to_string());
+    let theirs = reference::run(&program, &[&address, &pages]);
+    let theirs = String::from_utf8_lossy(&theirs.stdout).into_owned();
+    for seed in wcontainers_executor_unicorn::schedule_seeds() {
+        for kill in [false, true] {
+            let hooks = DumpWatcher {
+                kill,
+                sent: false,
+                met: Arc::default(),
+                pending: Vec::new(),
+            };
+            let met = hooks.met.clone();
+            let run = try_guest(
+                "dumpwatched",
+                &[&address, &pages],
+                Some(Box::new(hooks)),
+                seed,
+                None,
+            )
+            .expect("an outcome on our kernel");
+            let label = format!("seed {seed}, kill {kill}");
+            assert!(*met.lock().unwrap() > 0, "{label}: the dump met no watch");
+            let expected = if kill {
+                "child: signalled 1 signal 6 core 0\n"
+            } else {
+                theirs.as_str()
+            };
+            assert_eq!(stdout(&run), expected, "{label}");
+        }
+    }
+}
+
 /// A command line long enough to fill pages the program never touches itself.
 const LONG_ARGUMENT: u64 = 3 * PAGE_SIZE;
 
