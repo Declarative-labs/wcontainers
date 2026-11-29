@@ -920,6 +920,15 @@ fn base_bit<G: Guest>(access: &MemoryAccess<G::Reg>) -> Option<u32> {
     }
 }
 
+/// Whether an access is checked for writing: a write, or a read and a write of the same bytes. Accesses checked for
+/// writing share a group, or a kept run of pages, only with each other.
+fn checked_for_writing(kind: AccessKind) -> bool {
+    match kind {
+        AccessKind::Read => false,
+        AccessKind::Write | AccessKind::ReadWrite => true,
+    }
+}
+
 /// The one memory access of an instruction, when it makes exactly one.
 fn only_access<G: Guest>(d: &Decoded<G>) -> Option<MemoryAccess<G::Reg>> {
     match G::accesses(&d.instruction) {
@@ -1291,7 +1300,7 @@ impl<G: Guest> Plan<G> {
                             h,
                             access.segment,
                             access.base,
-                            access.kind != AccessKind::Read,
+                            checked_for_writing(access.kind),
                         );
                         let number = match keys.iter().position(|k| *k == key) {
                             Some(number) => number,
@@ -1528,7 +1537,7 @@ fn checks<G: Guest>(function: &Function, decoded: &Decodes<G>, frame_in: &[Frame
                         if let Some(n) = register {
                             moved.insert(n, after);
                         }
-                        let key = (segment, register, access.kind != AccessKind::Read);
+                        let key = (segment, register, checked_for_writing(access.kind));
                         match open.get(&key).map(|&g| (g, groups[g])) {
                             Some((g, (first, first_start, lo, hi, count)))
                                 if hi.max(end) - lo.min(start)
