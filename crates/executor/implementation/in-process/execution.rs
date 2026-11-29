@@ -535,19 +535,12 @@ impl<'run> Run<'run> {
             length: loaded.instructions.bytes().len(),
             spans: &loaded.instructions.code().spans,
         };
-        // The piece starts at its first instruction, and goes on from where it called the floor or was stopped inside an
-        // exit.
+        // The piece starts at its first instruction, and goes on from where it called the floor.
         let mut entry = Entry::Start;
         loop {
             let taken = match self.thread.run(&loaded.mapping, entry) {
                 Exit::Call(code) => Taken::Call(code),
                 Exit::Taken(taken) => taken,
-                Exit::CallStopped => {
-                    entry = Entry::Resume;
-                    continue;
-                }
-                // A stop before a resume started leaves it to go on, and an interrupt asked to be seen after the piece.
-                Exit::NotEntered if entry == Entry::Resume => continue,
                 // A stop with no interrupt asked (one that came after the interrupt it was sent for was taken) leaves
                 // the state where it stopped, and the run goes on from it.
                 Exit::NotEntered | Exit::Stopped => {
@@ -569,7 +562,9 @@ impl<'run> Run<'run> {
                     self.page = self.thread.page();
                     return asked.then_some(Trap::Interrupt);
                 }
-                Exit::Elsewhere | Exit::Refused => return Some(Trap::Ended(host_refused())),
+                Exit::Elsewhere | Exit::Refused | Exit::CallStopped => {
+                    return Some(Trap::Ended(host_refused()));
+                }
             };
             let memory = self.memory;
             let resolution = in_process::resolve(
@@ -965,6 +960,55 @@ mod tests {
         // A place whose end does not fit an address is never tried.
         let mut last = u64::MAX - PLACE / 2;
         assert_eq!(first_place(&mut last, PLACE, u64::MAX, Some), None);
+    }
+
+    /// A stop that comes before a resume starts leaves it to go on: the thread ends where the same resume ends
+    /// without it, with the same hardware.
+    #[test]
+    fn a_stop_before_a_resume_leaves_it_to_go_on() {
+        let mut executor =
+            InProcess::new(InProcessPool::new().expect("a host with the guest's pages"));
+        let (memory, _table) = executor.create_guest_memory().expect("a free slot");
+        let way = Way::InProcess {
+            slot: memory.slot(),
+            displaced: false,
+            kept: Kept::USUAL,
+        };
+        let (piece, _) = executor.piece(way, GUEST_CODE, BREAK).expect("translated");
+        let mut thread = InProcessThread::new().expect("a thread of its own");
+        let state = GuestState {
+            x: [HOSTILE; 31],
+            sp: STACK,
+            pc: GUEST_CODE,
+            flags: 0,
+            count: 0,
+            exclusive: [0; 4],
+        };
+        let float = FloatStatus {
+            fpsr: 0,
+            fpcr: 0,
+            tracking: false,
+        };
+        let mut resumed = |stopped: bool| {
+            thread.enter(way, &state, RegisterPage::default(), &float, piece.at);
+            assert!(
+                matches!(thread.run(&piece.mapping, Entry::Start), Exit::Call(_)),
+                "the breakpoint's call"
+            );
+            if stopped {
+                DirectLinuxProcess
+                    .tgkill(
+                        rustix::process::getpid(),
+                        rustix::thread::gettid(),
+                        RUN_STOP_SIGNAL,
+                    )
+                    .expect("this thread is signalled");
+            }
+            let exit = thread.run(&piece.mapping, Entry::Resume);
+            (exit, thread.hardware())
+        };
+        let alone = resumed(false);
+        assert_eq!(resumed(true), alone);
     }
 
     /// A piece entered as after a slot-table fault runs with x28 its frame and x24 its window's base.

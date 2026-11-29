@@ -134,13 +134,20 @@ impl InProcessThread {
         self.frame.words[AFTER_PAGE_AT..AFTER_PAGE_AT + AFTER_PAGE_WORDS].copy_from_slice(&after);
     }
 
-    /// Runs the piece's instructions from its first one, or from where they last called the floor or were stopped,
-    /// until they call the floor, take an exception or are stopped.
+    /// Runs the piece's instructions from its first one, or from where they last called the floor, until they call
+    /// the floor, take an exception or are stopped; a stop inside an exit, or before a resume starts, goes on.
     pub fn run(&mut self, instructions: &DirectInstructionMapping, entry: Entry) -> Exit {
-        let end = self
-            .linux
-            .run_instructions(&mut self.host, instructions, entry, &mut self.frame);
-        ended(&mut self.frame.registers, end)
+        let mut entry = entry;
+        loop {
+            let end =
+                self.linux
+                    .run_instructions(&mut self.host, instructions, entry, &mut self.frame);
+            match ended(&mut self.frame.registers, end) {
+                Exit::CallStopped => entry = Entry::Resume,
+                Exit::NotEntered if entry == Entry::Resume => {}
+                exit => return exit,
+            }
+        }
     }
 
     /// The address of the thread's frame, which a run keeps in its frame register.
