@@ -114,17 +114,20 @@ impl DirectBytes {
 
 impl<Data: 'static> DirectUnicorn<Data> {
     /// Drops the record of every mapping over the addresses, which unicorn no longer maps, splitting those at its ends.
+    ///
+    /// Each record that starts before the addresses end is cut to the parts outside them, so a record wholly before them
+    /// is kept as it was.
     fn forget_lent(&mut self, addresses: Range<u64>) {
-        let overlapping: Vec<u64> = self
+        let before_end: Vec<u64> = self
             .lent
             .range(..addresses.end)
-            .filter(|(_, (end, _))| *end > addresses.start)
             .map(|(start, _)| *start)
             .collect();
-        for start in overlapping {
+        for start in before_end {
             let (end, memory) = self.lent.remove(&start).expect("a mapping just listed");
             if start < addresses.start {
-                self.lent.insert(start, (addresses.start, memory.clone()));
+                self.lent
+                    .insert(start, (end.min(addresses.start), memory.clone()));
             }
             if end > addresses.end {
                 self.lent.insert(addresses.end, (end, memory));
