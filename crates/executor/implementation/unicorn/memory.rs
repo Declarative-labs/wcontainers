@@ -9,8 +9,8 @@
 //! page table or of the shared ranges flushes the TLB before the guest next runs, and our side reaches every byte only
 //! through views of the host memories, so the guest and our side see the same bytes and nothing is copied between turns.
 //! The helper code that passes the predicate registers in and out of a turn is one more host memory, mapped where the
-//! space's own pages end, which the TLB hook translates only while that code runs, with the TLB flushed before and
-//! after it.
+//! space's own pages end, which the TLB hook translates only while that code runs, at EL1, whose translations unicorn
+//! keeps apart from those of EL0, where the guest always runs.
 //! A read of RNDR or RNDRRS is undefined, as on a chip without FEAT_RNG.
 
 use std::cell::{Cell, RefCell};
@@ -51,6 +51,8 @@ const EXCEPTION_BREAKPOINT: u32 = 7;
 /// [PSTATE](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/SPSR-EL1--Saved-Program-Status-Register--EL1-)
 /// of a program Linux runs: EL0 on SP_EL0 (M is 0b0000), interrupts unmasked, the condition flags loaded apart.
 const USER_PSTATE: u64 = 0;
+/// PSTATE at EL1 with its own stack pointer (M\[3:0\] 0b0101), where the helper code runs.
+const HELPER_PSTATE: u64 = 0b0101;
 /// [SCTLR_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/SCTLR-EL1--System-Control-Register--EL1-)
 /// as op0, op1, CRn, CRm and op2.
 const SYSTEM_CONTROL: RegisterARM64CP = RegisterARM64CP::new().op0(3).op1(0).crn(1).crm(0).op2(0);
@@ -489,6 +491,8 @@ pub(crate) struct Memory<U: Unicorn<Guest> = Emulator> {
     counting: bool,
     /// Where its address space ends.
     end: u64,
+    /// SCTLR_EL1 under the controls Linux gives its programs.
+    user_control: u64,
 }
 
 impl<U: Unicorn<Guest>> Memory<U> {
@@ -592,7 +596,7 @@ impl<U: Unicorn<Guest>> Memory<U> {
         unicorn
             .ctl_set_tlb_type(TlbType::VIRTUAL)
             .expect("setting unicorn's TLB");
-        enter_user_level(&mut unicorn);
+        let user_control = enter_user_level(&mut unicorn);
         let fresh = unicorn
             .context_init()
             .expect("saving unicorn's fresh CPU state");
@@ -628,6 +632,7 @@ impl<U: Unicorn<Guest>> Memory<U> {
             counting: false,
             translated: false,
             end,
+            user_control,
         })
     }
 
@@ -1344,23 +1349,31 @@ impl<U: Unicorn<Guest>> Memory<U> {
             .emu_start(address, u64::MAX, UNICORN_NO_TIMEOUT, count)
     }
 
-    /// Runs the count of instructions of helper code at the address with X0 holding the predicates' address, with
-    /// unicorn's TLB flushed before and after, so that neither the guest's entries nor the helper's outlive their run.
+    /// Puts unicorn's CPU in the PSTATE, its level among it, rebuilding the flags its translations read.
+    fn enter_level(&mut self, pstate: u64) {
+        self.unicorn
+            .reg_write(RegisterARM64::PSTATE as i32, pstate)
+            .expect("writing PSTATE");
+        // A write of a system register through `CP_REG` is what makes unicorn rebuild those flags.
+        self.unicorn
+            .reg_write_arm64_coproc(&SYSTEM_CONTROL.val(self.user_control))
+            .expect("writing SCTLR_EL1");
+    }
+
+    /// Runs the count of instructions of helper code at the address with X0 holding the predicates' address, at EL1,
+    /// whose translations unicorn keeps apart from EL0's: so the helper's entries never serve the guest, which never
+    /// leaves EL0, and the guest's entries outlive the helper's run.
     fn run_helper(&mut self, code: u64, count: usize) {
         self.unicorn
             .reg_write(x_register(PREDICATE_BASE), HELPER_DATA)
             .expect("writing X0");
+        self.enter_level(HELPER_PSTATE);
         self.unicorn.get_data_mut().helper = true;
-        self.unicorn
-            .ctl_flush_tlb()
-            .expect("flushing unicorn's TLB");
         self.unicorn.get_data_mut().start_run(None, None);
         let result = self.start(code, count);
         let stopped = self.unicorn.get_data_mut().take_stopped();
         self.unicorn.get_data_mut().helper = false;
-        self.unicorn
-            .ctl_flush_tlb()
-            .expect("flushing unicorn's TLB");
+        self.enter_level(USER_PSTATE);
         assert!(
             result.is_ok() && stopped.exception.is_none() && stopped.fault.is_none(),
             "the predicate helper code ran: {result:?}, exception {:?}, fault {:?}",
@@ -1471,11 +1484,12 @@ fn to_index(number: u64) -> usize {
     usize::try_from(number).expect("an address of a space fits in host memory")
 }
 
-/// Puts unicorn's CPU at EL0 under the controls Linux gives its programs, from EL1h where unicorn starts it.
+/// Puts unicorn's CPU at EL0 under the controls Linux gives its programs, from EL1h where unicorn starts it, and returns
+/// the SCTLR_EL1 it wrote.
 ///
 /// A write of a system register through `CP_REG` is what makes unicorn rebuild the flags its translations read, so the
 /// level is changed before it.
-fn enter_user_level<U: Unicorn<Guest>>(unicorn: &mut U) {
+fn enter_user_level<U: Unicorn<Guest>>(unicorn: &mut U) -> u64 {
     unicorn
         .reg_write(RegisterARM64::CPACR_EL1 as i32, USER_FEATURE_ACCESS)
         .expect("writing CPACR_EL1");
@@ -1499,6 +1513,7 @@ fn enter_user_level<U: Unicorn<Guest>>(unicorn: &mut U) {
     unicorn
         .reg_write_arm64_coproc(&SYSTEM_CONTROL.val(user))
         .expect("writing SCTLR_EL1");
+    user
 }
 
 /// The bytes of one predicate register at a 128-bit vector length, one bit for each byte of a vector.
@@ -2159,6 +2174,52 @@ mod tests {
                 expected.registers[register] = 0;
             }
             assert_eq!(predicates, expected);
+        }
+    }
+
+    /// The helper's pages stay hidden from a guest whose turns pass predicates, which the helper code loads just before
+    /// each turn and stores just after it through those pages: every load or store of the guest there faults at the
+    /// address it used, turn after turn, and the predicates come back as they went in.
+    #[test]
+    fn the_helper_pages_stay_hidden_from_turns_that_pass_predicates() {
+        /// [LDR (immediate)](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDR--immediate---Load-register--immediate--)
+        /// of X1 from the address in X0, unsigned offset 0.
+        const LOAD_X1_FROM_X0: u32 = 0xF940_0001;
+        for (instruction, access) in [
+            (STORE_X1_AT_X0, Access::Write),
+            (LOAD_X1_FROM_X0, Access::Read),
+        ] {
+            let mut memory = with_code::<Direct>(&[instruction]);
+            for address in [
+                HELPER_ADDRESS,
+                HELPER_ADDRESS + 8,
+                HELPER_ADDRESS + PAGE_SIZE,
+            ] {
+                for turn in 0..2 {
+                    let mut registers = RegisterBlock::ZERO;
+                    registers.pc = CODE;
+                    registers.x[0] = address;
+                    registers.x[1] = WORD;
+                    let mut predicates = distinct_predicates();
+                    let (exit, _) = memory.run_turn(
+                        &mut registers,
+                        Some(&mut predicates),
+                        Some(SLICE),
+                        None,
+                        None,
+                    );
+                    assert_eq!(
+                        exit,
+                        Ok(Exit::MemoryFault { address, access }),
+                        "{access:?} at {address:#x}, turn {turn}"
+                    );
+                    assert_eq!(
+                        registers.x[1], WORD,
+                        "{access:?} at {address:#x}, turn {turn}"
+                    );
+                    assert_eq!(predicates, distinct_predicates());
+                }
+            }
         }
     }
 
