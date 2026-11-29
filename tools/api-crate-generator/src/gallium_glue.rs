@@ -266,11 +266,16 @@ impl Writer<'_> {
         } else {
             String::new()
         };
-        let _ = writeln!(
-            self.rust,
-            "    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names\n    /// an object not held.\n    pub fn owned<{lifetime}G: Gallium>(&self, {held}: {lent}Held<G>) -> Option<{owned}> {{\n        Some(wcontainers_gallium::{} {{\n{body}        }})\n    }}\n{back}}}\n",
-            type_name(name)
-        );
+        // (A structure the driver fills only goes toward Mesa: nothing reads one from Mesa, so it has no `owned`.)
+        let owned_from = if filled_or_held(name) {
+            String::new()
+        } else {
+            format!(
+                "    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names\n    /// an object not held.\n    pub fn owned<{lifetime}G: Gallium>(&self, {held}: {lent}Held<G>) -> Option<{owned}> {{\n        Some(wcontainers_gallium::{} {{\n{body}        }})\n    }}\n",
+                type_name(name)
+            )
+        };
+        let _ = writeln!(self.rust, "{owned_from}{back}}}\n");
     }
 }
 
