@@ -1139,3 +1139,81 @@ fn a_function_too_large_for_an_engine_is_cut_in_halves() {
         "the pieces and what found them"
     );
 }
+
+/// x86-64 code whose instruction streams overlap and meet again, entered at three offsets by `jz` from the start:
+/// `add eax, -112` (3 bytes) at 19, `rcl byte [rax + 0xC3], 0` (7 bytes) at 20 and `nop` at 21, the last byte of the
+/// `add`. The `add` and the `nop` both end at 22, a `ret`, which the `rcl` reaches past; the `rcl` falls through
+/// to the `ret` at 27. With `add` entered, the `ret` at 22 leads a block of its own; without it, it joins the `nop`.
+fn meeting_streams_x86_64(add_entered: bool) -> Vec<u8> {
+    // `jz` to 19, 20 and 21 (<https://www.felixcloutier.com/x86/jcc>), the first a `jz` to 20 again when the `add`
+    // is not entered, then a `ret`.
+    let to_add: [u8; 6] = if add_entered {
+        [0x0F, 0x84, 0x0D, 0x00, 0x00, 0x00]
+    } else {
+        [0x0F, 0x84, 0x0E, 0x00, 0x00, 0x00]
+    };
+    [
+        &to_add[..],
+        &[0x0F, 0x84, 0x08, 0x00, 0x00, 0x00],
+        &[0x0F, 0x84, 0x03, 0x00, 0x00, 0x00],
+        &RETURN_X86_64,
+        &[0x83, 0xC0, 0x90],
+        &[0xC3, 0x00, 0x00, 0x00, 0x00],
+        &RETURN_X86_64,
+    ]
+    .concat()
+}
+
+/// `jmp` to the next instruction (<https://www.felixcloutier.com/x86/jmp>): one block.
+const JUMP_TO_NEXT_X86_64: [u8; 2] = [0xEB, 0x00];
+
+/// The blocks of [`meeting_streams_x86_64`] without the `add` entered: the three `jz`, the `ret` after them, the
+/// `rcl`, the `nop` with the `ret` it joins, and the last `ret`.
+const MEETING_STREAMS_BLOCKS: usize = 7;
+
+/// The x86-64 code at full look-ahead from 0, its pieces and what found them.
+fn pieces_x86_64(code: &[u8]) -> (Vec<u64>, [u64; Means::ALL.len()]) {
+    let translation = translate::<X86_64>(
+        code,
+        0..code.len() as u64,
+        None,
+        &[0],
+        LookAhead::Full,
+        Optimise::Speed,
+        ProgressCount::Absent,
+        HOST_X86_64,
+        wcontainers_x86::Offer::default(),
+    )
+    .expect("a translation");
+    (translation.pieces().collect(), translation.found)
+}
+
+/// Where two overlapping instruction streams meet again, the meeting point leads a block of its own; where only one
+/// stream reaches an instruction, it joins the instruction before it, even with an instruction that reaches past it
+/// before them: so a function of such code with as many blocks as a function may have is not cut, and one with one
+/// block more is.
+#[test]
+fn overlapping_instructions_join_a_block_only_where_one_stream_reaches_x86_64() {
+    let one_function = (vec![0], found(1, 0, 0, 0));
+    assert_eq!(
+        pieces_x86_64(&meeting_streams_x86_64(true)),
+        one_function,
+        "streams that meet: the pieces and what found them"
+    );
+    let chained = |blocks: usize| {
+        let chain = JUMP_TO_NEXT_X86_64.repeat(blocks - MEETING_STREAMS_BLOCKS);
+        let streams = meeting_streams_x86_64(false);
+        // The `jz` offsets are relative, so the streams move whole past the chain.
+        pieces_x86_64(&[chain, streams].concat())
+    };
+    assert_eq!(
+        chained(FUNCTION_BLOCKS),
+        one_function,
+        "as many blocks as a function may have: the pieces and what found them"
+    );
+    assert_eq!(
+        chained(FUNCTION_BLOCKS + 1).1[Means::Cut as usize],
+        1,
+        "one block more: the entries made by cutting"
+    );
+}

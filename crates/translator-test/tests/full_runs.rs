@@ -11,7 +11,7 @@ use wcontainers_guest_cpu::{Guest, Personality};
 use wcontainers_translator::contract::Reason;
 use wcontainers_translator::{LookAhead, Optimise};
 use wcontainers_translator_test::guest::GuestTest;
-use wcontainers_translator_test::runner::{Machine, Stopped, Syscalls, fields};
+use wcontainers_translator_test::runner::{Machine, Pause, Paused, Stopped, Syscalls, fields};
 use wcontainers_x86::X86_64;
 
 type Ops = VecAssembler<Aarch64Relocation>;
@@ -20,6 +20,8 @@ type Ops = VecAssembler<Aarch64Relocation>;
 const LOAD: u64 = 0x10000;
 /// The guest memory.
 const MEMORY_BYTES: u64 = 1 << 20;
+/// The bytes of one instruction.
+const INSTRUCTION_BYTES: u64 = size_of::<u32>() as u64;
 /// Where the stack pointer starts: a page boundary, with pages to spare above and below.
 const STACK: u64 = 0x40000;
 /// Linux's `exit` on ARM64 (<https://github.com/torvalds/linux/blob/master/include/uapi/asm-generic/unistd.h>).
@@ -158,8 +160,8 @@ fn what_a_call_knows_of_the_stack_pointer_holds_only_while_the_callee_keeps_it()
     }
 }
 
-/// A call returns where its caller expects it to, also when the caller reads the flags after it: the return goes
-/// straight back, never by the bottom loop.
+/// A call returns where its caller expects it to, also when the caller reads the flags after it, with the flags the
+/// callee left: the return goes straight back, never by the bottom loop.
 #[test]
 fn a_call_returns_where_its_caller_expects() {
     let plain = {
@@ -187,7 +189,32 @@ fn a_call_returns_where_its_caller_expects() {
         );
         ops.finalize().expect("labels resolve")
     };
-    for (case, code, status) in [("plain", plain, 3), ("flags read after", flags_after, 2)] {
+    // The callee sets the flags (x4 is 0), which the caller reads after it.
+    let flags_from_the_callee = {
+        let mut ops = Ops::new(0);
+        let (callee, equal) = (ops.new_dynamic_label(), ops.new_dynamic_label());
+        dynasm!(ops ; .arch aarch64
+            ; cmp x0, #1
+            ; bl =>callee
+            ; b.eq =>equal
+            ; movz x0, #1
+            ; movz x8, #EXIT
+            ; svc #0
+            ; =>equal
+            ; movz x0, #4
+            ; movz x8, #EXIT
+            ; svc #0
+            ; =>callee
+            ; cmp x4, #0
+            ; ret
+        );
+        ops.finalize().expect("labels resolve")
+    };
+    for (case, code, status) in [
+        ("plain", plain, 3),
+        ("flags read after", flags_after, 2),
+        ("flags the callee set read after", flags_from_the_callee, 4),
+    ] {
         let (stopped, _, machine) = run(&code, &full(&[]), 0);
         assert_eq!(
             (stopped, machine.count(Reason::ContinuedAfterStackLoss)),
@@ -460,5 +487,173 @@ fn a_group_check_covers_the_bytes_its_accesses_touch() {
             expected,
             "{case}: the stop and the times it left to code that checks every access"
         );
+    }
+}
+
+/// `mov eax, 5; mov ebx, 7; cmp eax, ebx; mov ecx, [rdx]` with rdx 0, which reaches no page, then `cmp eax, [rsi]`,
+/// which sets every flag again but reads memory, so the load that faults still reads the first comparison's flags.
+const FLAGS_THEN_A_FAULT_X86_64: [u8; 18] = [
+    0xB8, 0x05, 0x00, 0x00, 0x00, 0xBB, 0x07, 0x00, 0x00, 0x00, 0x39, 0xD8, 0x8B, 0x0A, 0x3B, 0x06,
+    0xC3, 0xC3,
+];
+
+/// The runner gets the flags of the last instruction that set them on a way out between it and an instruction that
+/// sets them again but is no plain computation, at full look-ahead as at none: every register alike.
+#[test]
+fn the_flags_reach_the_runner_before_a_flag_setter_that_reads_memory_x86_64() {
+    let stop = |look_ahead| {
+        let slots = (PAGE_SIZE / X86_64::ALIGN) as u32;
+        let mut machine = Machine::<X86_64>::new(MEMORY_BYTES, LOAD, slots, Syscalls::StandIn);
+        machine.set_permissions(
+            LOAD..LOAD + PAGE_SIZE,
+            Permissions::READ | Permissions::EXECUTE,
+        );
+        let code = &FLAGS_THEN_A_FAULT_X86_64;
+        machine.load(code, 0..code.len() as u64, (LOAD, None), &[0], look_ahead);
+        machine.set_registers(&X86_64::initial_block(LOAD, STACK));
+        let (stopped, registers) = machine.run();
+        (stopped, fields::<X86_64>(&registers).0)
+    };
+    let at_none = stop(LookAhead::None);
+    assert!(
+        matches!(
+            at_none.0,
+            Stopped::Exit(Exit::MemoryFault { address: 0, .. })
+        ),
+        "at none, the load faults: {:?}",
+        at_none.0
+    );
+    assert_eq!(
+        stop(LookAhead::Full),
+        at_none,
+        "the stop and every register"
+    );
+}
+
+/// The pauses a run may take after the page is changed before it is taken to never end.
+const PAUSES_AFTER_THE_CHANGE: u32 = 64;
+
+/// A loop whose one access, through x4, is proven allowed before it runs, after one instruction: three turns.
+fn proven_loop() -> Vec<u8> {
+    assembled(|ops| {
+        let top = ops.new_dynamic_label();
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #3
+            ; =>top
+            ; ldr x2, [x4]
+            ; subs x5, x5, #1
+            ; b.ne =>top
+        )
+    })
+}
+
+/// A stop at the jump back of a loop whose accesses were proven allowed, while the page it reads is made to allow
+/// nothing, makes the proof again where the loop carries on (its loop piece for speed, its own entry for size), so
+/// the next access faults exactly.
+#[test]
+fn a_stop_in_a_proven_loop_proves_it_again() {
+    let data = page(-1);
+    let header = LOAD + INSTRUCTION_BYTES;
+    for optimise in [Optimise::Speed, Optimise::Size] {
+        let slots = (PAGE_SIZE / Arm64::ALIGN) as u32;
+        let mut machine = Machine::<Arm64>::new(MEMORY_BYTES, LOAD, slots, Syscalls::StandIn);
+        machine.optimise_for(optimise);
+        machine.set_permissions(
+            LOAD..LOAD + PAGE_SIZE,
+            Permissions::READ | Permissions::EXECUTE,
+        );
+        machine.set_permissions(data.clone(), Permissions::READ | Permissions::WRITE);
+        let code = proven_loop();
+        machine.load(
+            &code,
+            0..code.len() as u64,
+            (LOAD, None),
+            &[0],
+            LookAhead::Full,
+        );
+        let mut x = [0; 31];
+        x[4] = data.start;
+        machine.set_registers(&RegisterBlock {
+            x,
+            pc: LOAD,
+            sp: STACK,
+            ..RegisterBlock::ZERO
+        });
+        let mut after_the_change = None;
+        let revoked = data.clone();
+        machine.on_pause(
+            move |_: Pause, paused: &mut Paused<'_, '_, Arm64>| match after_the_change.as_mut() {
+                None if paused.pc() == header => {
+                    paused.set_permissions(revoked.clone(), Permissions::empty());
+                    after_the_change = Some(0);
+                }
+                None => {}
+                Some(pauses) => {
+                    *pauses += 1;
+                    if *pauses > PAUSES_AFTER_THE_CHANGE {
+                        paused.end_run();
+                    }
+                }
+            },
+        );
+        machine.stop_at_every_check();
+        let (stopped, _) = machine.run();
+        assert_eq!(
+            stopped,
+            Stopped::Exit(Exit::MemoryFault {
+                address: data.start,
+                access: Access::Read
+            }),
+            "{optimise:?}: the stop"
+        );
+    }
+}
+
+/// Two ways to one conditional branch, each setting the flags its own way (`adds` when x4 is 0, `cmp` otherwise),
+/// so where the branch reads them is known only at run time; 7 and 7 make Z clear after `adds` and set after `cmp`.
+fn flags_set_two_ways() -> Vec<u8> {
+    let mut ops = Ops::new(0);
+    let (other, merge, equal) = (
+        ops.new_dynamic_label(),
+        ops.new_dynamic_label(),
+        ops.new_dynamic_label(),
+    );
+    dynasm!(ops ; .arch aarch64
+        ; movz x1, #7
+        ; movz x2, #7
+        ; cbz x4, =>other
+        ; cmp x1, x2
+        ; b =>merge
+        ; =>other
+        ; adds x3, x1, x2
+        ; =>merge
+        ; b.eq =>equal
+        ; movz x0, #1
+        ; movz x8, #EXIT
+        ; svc #0
+        ; =>equal
+        ; movz x0, #2
+        ; movz x8, #EXIT
+        ; svc #0
+    );
+    ops.finalize().expect("labels resolve")
+}
+
+/// A condition read where the flags were set one of two ways reads those of the way taken, for speed and for size.
+#[test]
+fn a_condition_reads_the_flags_of_the_way_taken() {
+    for optimise in [Optimise::Speed, Optimise::Size] {
+        for (way, x4, status) in [("adds", 0, 1), ("cmp", 1, 2)] {
+            let setup = Setup {
+                optimise,
+                ..full(&[])
+            };
+            let (stopped, _, _) = run(&flags_set_two_ways(), &setup, x4);
+            assert_eq!(
+                stopped,
+                Stopped::Finished(status),
+                "{optimise:?}, after {way}: the stop"
+            );
+        }
     }
 }
