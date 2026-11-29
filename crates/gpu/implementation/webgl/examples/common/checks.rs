@@ -2262,6 +2262,138 @@ pub fn gathers_equal_their_footprints() {
     b.destroy(Object::BindingSet(set));
 }
 
+/// A program gathering from sixteen textures, each read only by its gather, the most sampled textures
+/// a WebGPU stage takes: each 1 by 1 `rgba8unorm` texture's red byte is 8 (n + 1), and the target's
+/// one texel the sum of their gathers' first components, 1088. Each texture takes one unit; a unit
+/// more apiece would pass GL's sixteen.
+pub fn sixteen_gathered_textures_take_one_unit_each() {
+    use crate::kit::{self, Kit};
+    const COUNT: u32 = 16;
+    let mut b = host::make();
+    let k = Kit::new(&mut b);
+    let mut source = String::from("@group(0) @binding(16) var s: sampler;\n");
+    let mut sum = String::new();
+    for n in 0..COUNT {
+        source.push_str(&format!(
+            "@group(0) @binding({}) var t{n}: texture_2d<f32>;\n",
+            32 + n
+        ));
+        sum.push_str(&format!(
+            " + u32(round(textureGather(0, t{n}, s, vec2<f32>(0.5)).x * 255.0))"
+        ));
+    }
+    source.push_str(&format!(
+        "@vertex fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {{
+    return vec4<f32>(f32((v & 1u) << 2u) - 1.0, f32((v & 2u) << 1u) - 1.0, 0.0, 1.0);
+}}
+@fragment fn fs() -> @location(0) vec4<u32> {{ return vec4<u32>(0u{sum}, 0u, 0u, 0u); }}
+"
+    ));
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let mut textures = Vec::new();
+    let mut views = Vec::new();
+    for n in 0..COUNT {
+        let t = kit::texture(
+            &mut b,
+            TextureDimension::D2,
+            Format::Rgba8Unorm,
+            [1, 1, 1],
+            1,
+            usage,
+            false,
+        );
+        b.write_texture(
+            &TextureRegion {
+                texture: &t,
+                mip: 0,
+                layer: 0,
+                origin: Origin::default(),
+                stencil: false,
+            },
+            Extent {
+                width: 1,
+                height: 1,
+                depth_or_layers: 1,
+            },
+            &[8 * (n as u8 + 1), 0, 0, 255],
+            4,
+            1,
+            WriteMode::Ordered,
+        );
+        views.push(kit::view(
+            &mut b,
+            &t,
+            Format::Rgba8Unorm,
+            ViewDimension::D2,
+            0,
+            1,
+            0,
+            1,
+        ));
+        textures.push(t);
+    }
+    let sampler = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Linear,
+            mag: Filter::Linear,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0f32.to_bits(), 0f32.to_bits()],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler");
+    let mut entries = vec![BindingEntry {
+        binding: 16,
+        stages: StageSet::FRAGMENT,
+        resource: BindingResource::Sampler(&sampler),
+    }];
+    for (n, v) in views.iter().enumerate() {
+        entries.push(BindingEntry {
+            binding: 32 + n as u32,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::Texture(v),
+        });
+    }
+    let set = b.create_binding_set(&entries).expect("create_binding_set");
+    let f = Format::Rgba32Uint;
+    let out = kit::texture(
+        &mut b,
+        TextureDimension::D2,
+        f,
+        [1, 1, 1],
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+        false,
+    );
+    let view = kit::target(&mut b, &out, f, 0, 0);
+    let program = kit::program(&mut b, &source, "vs", "fs");
+    let vp = [kit::viewport(0.0, 0.0, 1.0, 1.0)];
+    b.begin_pass(&kit::pass(&view, [0; 4], None));
+    b.draw(&kit::call(
+        &k,
+        &program,
+        Some(&set),
+        &vp,
+        Topology::TriangleList,
+        3,
+    ));
+    b.end_pass();
+    let got = kit::read(&mut b, &out, 0, 0, [1, 1, 1], 16, false);
+    assert_eq!(b.status(), DeviceStatus::Ok, "{}", b.last_log());
+    assert_eq!(u32::from_le_bytes(got[..4].try_into().unwrap()), 1088);
+    b.destroy(Object::Program(program));
+    b.destroy(Object::BindingSet(set));
+    b.destroy(Object::Sampler(sampler));
+    for v in views.into_iter().chain([view]) {
+        b.destroy(Object::TextureView(v));
+    }
+    for t in textures.into_iter().chain([out]) {
+        b.destroy(Object::Texture(t));
+    }
+}
+
 /// One depth texture compared against and read plainly by the same program, as shadow maps are:
 /// pixel (x, y) of an 8 by 8 target reads texel (x / 2, y / 2) of a 4 by 4 one.
 const DEPTH_READ_BOTH_WAYS: &str = "
@@ -2728,9 +2860,10 @@ pub fn programs_run_per_sample_and_write_the_sample_mask() {
 
 /// Infinities and negative zero written into an `rgba32float` target, each way a program can hold
 /// them: as a constant, from a local variable of their bits (as the DXBC converter writes
-/// non-finite constants), as a literal negative zero, and from a uniform buffer.
+/// non-finite constants), as a literal negative zero, from a uniform buffer, and from signed bits as
+/// a constant and in a uniform buffer.
 const SPECIAL: &str = "
-struct U { bits: vec4<u32> }
+struct U { bits: vec4<u32>, signed: vec4<i32> }
 @group(0) @binding(0) var<uniform> u: U;
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
@@ -2741,7 +2874,9 @@ struct U { bits: vec4<u32> }
         case 0u: { return bitcast<vec4<f32>>(vec4<u32>(0x7f800000u, 0x80000000u, 0xff800000u, 0x3fc00000u)); }
         case 1u: { return bitcast<vec4<f32>>(held); }
         case 2u: { return vec4<f32>(bitcast<f32>(0x7f800000u), -0.0, bitcast<f32>(0xff800000u), 1.5); }
-        default: { return bitcast<vec4<f32>>(u.bits); }
+        case 3u: { return bitcast<vec4<f32>>(u.bits); }
+        case 4u: { return bitcast<vec4<f32>>(vec4<i32>(2139095040, -2147483647 - 1, -8388608, 1069547520)); }
+        default: { return bitcast<vec4<f32>>(u.signed); }
     }
 }";
 
@@ -2756,7 +2891,12 @@ pub fn special_float_values_keep_their_bits() {
         return;
     }
     let want = [0x7f80_0000u32, 0x8000_0000, 0xff80_0000, 0x3fc0_0000];
-    let bits: Vec<u8> = want.iter().flat_map(|w| w.to_le_bytes()).collect();
+    // The same bits as unsigned and as signed words.
+    let bits: Vec<u8> = want
+        .repeat(2)
+        .iter()
+        .flat_map(|w| w.to_le_bytes())
+        .collect();
     let ub = buffer(&mut b, BufferUsage::UNIFORM, &bits);
     let set = b
         .create_binding_set(&[BindingEntry {
@@ -2769,7 +2909,14 @@ pub fn special_float_values_keep_their_bits() {
             }),
         }])
         .expect("create_binding_set");
-    let routes = ["a constant", "a variable", "literals", "a uniform"];
+    let routes = [
+        "a constant",
+        "a variable",
+        "literals",
+        "a uniform",
+        "a signed constant",
+        "a signed uniform",
+    ];
     let width = routes.len() as u32;
     let out = kit::texture(
         &mut b,

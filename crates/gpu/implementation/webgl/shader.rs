@@ -706,8 +706,9 @@ fn bit_functions(source: String) -> String {
     if !NAMES.iter().any(|n| source.contains(n)) {
         return source;
     }
+    // `_wc_ones(n)` is the low n bits for n from 1 to 32; its callers answer a count of 0 themselves.
     let mut f = String::from(
-        "highp uint _wc_ones(int n) { return n >= 32 ? 0xffffffffu : (1u << uint(n)) - 1u; }
+        "highp uint _wc_ones(int n) { return 0xffffffffu >> uint(32 - n); }
          highp uint bitfieldExtract(highp uint v, int o, int n) { return n == 0 ? 0u : (v >> uint(o)) & _wc_ones(n); }
          highp int bitfieldExtract(highp int v, int o, int n) { return n == 0 ? 0 : (v << (32 - o - n)) >> (32 - n); }
          highp uint bitfieldInsert(highp uint b, highp uint i, int o, int n) { highp uint m = n == 0 ? 0u : _wc_ones(n) << uint(o); return (b & ~m) | ((i << uint(o)) & m); }

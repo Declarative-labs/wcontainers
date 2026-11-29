@@ -189,6 +189,7 @@ suite!(
     programs_of_equal_shaders_draw_until_each_is_destroyed,
     bit_operations_equal_their_definition,
     gathers_equal_their_footprints,
+    sixteen_gathered_textures_take_one_unit_each,
     depth_textures_compared_and_read_plainly,
     linear_values_interpolate_in_window_space,
     programs_run_per_sample_and_write_the_sample_mask,
