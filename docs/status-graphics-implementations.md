@@ -2078,6 +2078,124 @@ e5912688d (INFERRED: the owner's merged reviewable-answers.toml); queries.rs add
 `stray_source` every moved opengl file has. Cargo.lock 686dbd1e2d382be0, 9fe5bd53a137b664 after `cargo metadata`
 (the owner's verus packages; not committed).
 
+## The twentieth run (2026-11-28): packed.rs measured to 0 missed, every shader program planted, the edge probe gone, opengl's stream output and bound state on the Gallium trait
+
+Owner's main b9cab24fe already merged (FETCH_HEAD = b9cab24fe, an ancestor of the tip). Nothing but source is in the
+repository: the plant lists, their generator and runners, the job script, logs and verdicts are in scratch
+graphics-implementations/evidence/r20 (r19's are in evidence/r19). The x86-64 machine could not be reached all run
+(`x86-run: ... cannot be reached`), so every measure below is ARM64.
+
+- (1) packed.rs, the check's 26 survivors. Each was code no test told apart, now tested with the right value or
+  rewritten so that no mutant of it is the same program (921b864e7): a pass and a resolve (in a pass and by
+  `resolve`) on each drawn converted format leave `b5g6r5unorm` and `bgr5a1unorm` rounded to their bits (0.4 as
+  0b01100011 / 0b01100101 and 99, 99, 99, 0) and `a8unorm`, `bgrx8unorm` as cleared; a copy past level 1's width,
+  level 0's width, its height and its layers is refused before any raw-block texture is made (no `FormatConverted`
+  use, the device lost with an error); copies of no rows and of no layers each way make nothing; a row as wide as the
+  device's widest texture is copied in runs, word for word, through `r16uint`; `raw_run` is a function of the format
+  and the widest texture, stated for each raw texel size at four widths; the run loop is `step_by` (no `<` to mutate,
+  no timeout); the widening is the formula of `REPEAT_WGSL`, its two parts added (they share no bit), stated for every
+  code of 1, 4, 5 and 6 bits bit by bit; `raw_blocks` names the two usages it needs (`create_texture` adds both copies
+  to every integer texture); the run functions' width test, reached by nothing (a run is never empty), is gone; the
+  three-channel program bitcasts `u32` too; a strip's odd triangle is counted per run, not by `run - n`'s parity.
+  MEASURED, cargo-mutants 27.1.0 over fill.rs and packed.rs at c13882174, `CARGO_INCREMENTAL=0`, the check's test set:
+  406 mutants, 374 caught, 0 missed, 0 timeouts, 32 unviable (fill.rs 140 / 0 / 0 / 19, packed.rs 234 / 0 / 0 / 13;
+  every unviable one a type error, e.g. `Default` of a wgpu type). A first run with incremental builds gave 285
+  unviable from link failures in its parallel copies (undefined generic instances), so it was measured again.
+- (2) The 15 webgl plants the last run left (stencil fetch, edge probe, snorm decode, half-float encode), in Chromium
+  155 on ARM64 and natively on Mesa:
+  - stencil fetch `.r`: caught (a_copy_within_one_depth_or_stencil_subresource_moves_the_region,
+    depth_copies_through_buffers_keep_their_pitches_and_values).
+  - half-float encode `.x`: caught natively and in Chrome by the new suite test
+    a_multisampled_half_float_copy_keeps_each_channel (a four-sample `rgba16float` copy resolved, every channel's half
+    word stated; c13882174).
+  - edge probe (9): MEASURED that Mesa has EXT_clip_control (so the probe runs) and that the whole native suite
+    passed with the probe answering either way (its plants make it answer both); Chrome has the extension too. Nothing
+    told it apart, so the probe and the upper-left route are gone: programs negate y under the lower-left origin on
+    every host, EXT_clip_control setting the clip depth only.
+  - snorm decode (4): reached only by a copy on the GPU from a drawn `rgba8snorm` texture, which needs
+    EXT_render_snorm. Chrome lacks it (MEASURED: signed_normalised_texels_drawn_then_copied "not run: Rgba8Snorm does
+    not render here"); the native check runner was Windows-only, so tests/checks_on_mesa.rs now runs the two snorm
+    checks on Mesa, failing where their route ran nothing.
+- The check's findMSB plant (`~v` as `-v`): caught in Chrome by bit_operations_equal_their_definition, whose seeded
+  values now hold negatives (every fourth complemented; the hash of 13 is -1).
+- Every other shader program planted (the check's blocking item 2): webgpu edge.rs, vertex.rs, memory.rs's query sum
+  and probe.rs (233 plants on lavapipe: 185 caught, 48 survived, 0 not built), and webgl shader.rs's rewrites and
+  polyfills (372: natively 15 caught; in Chrome, each item with the checks that draw through it, 247 caught; 110
+  survived; 0 not built). What the survivors showed, and what was done:
+  - Comments inside WGSL (13 plants): removed. `half`'s mantissa mask (a wider mask adds the exponent's own lowest bit
+    again): now `extractBits`. A conversion invocation past the last element, and an edge invocation past the last
+    word, repeat the last one instead of a guard whose mutants only write past the binding. The operation loop ends at
+    `!=`. The byte loop's limit is `min(4u, o.w)` (k is 0 whenever o.w is under 4).
+  - Reached but untested, now tested: the `Bytes` operation (an attribute copied as it is) with two seeded floats after
+    each converted attribute, read back as bits; the second row of workgroups (a stream of 4,194,368 elements whose
+    last 64 are drawn); the carried query sum run alone on chosen 64-bit counts (carry, replace at slot 0 exactly, two
+    pairs into one place, a wrap); gathers of textures with a second level and samplers that allow it, gathers through
+    a sampler whose levels start at 1, and depth-array (with and without an offset) and depth-cube gathers; bit
+    operations on powers of two and on offset 0 with count 32; a sample mask of sample 1 alone on a one-sample target.
+  - The same program, rewritten: the depth probe writes its one `r32float` channel and loads texel (0, 0) of its 1 by
+    1 target; bitfieldInsert's `min(o, 31)` (its mask is 0 when o is 32) is gone; the opaque float helpers mix in their
+    zero uniform with `|` (a `^` of zero and an `|` of zero are one program; an `&` is not).
+  - Found, not fixed: seven of webgl's own checks fail unplanted in Chrome on ARM64 (bgra_surfaces_present,
+    depth_and_stencil_read_back, float_targets_drawn_with_every_kind_of_value_read_back_its_bits,
+    generate_mipmap_equals_the_draws, linear_values_interpolate_in_window_space, loads_count_levels_from_the_view,
+    present_shows_the_frame); no browser run before this one ran the checks. sizes_from_uniforms' 12 plants cannot be
+    caught while loads_count_levels_from_the_view fails.
+- Rounds after those changes (the lists regenerated on the new text; a plant whose text and change were caught
+  before is not run again), MEASURED, ARM64:
+  - webgpu, 160 plants on lavapipe at 4cea90941: 156 caught, 4 survived (one of the caught, `i++` made `i += 2u` in
+    the conversion's operation loop, never ends on an odd count: run alone at 53ba45db9 with a 900 s limit, caught by
+    status 124, a device that hangs). The four: the
+    conversion's and the edge program's `- 1u` clamps made `+ 1u` (an invocation past the end then writes past the
+    binding, which lavapipe discards: no test here can see it), and `o.w` read as `o.x` in the byte loop's two bounds
+    (the scene's floats start at their own size, 8 bytes in, so offset and size agree; a stream whose copied
+    attribute starts at 0 tells them apart). Not reached yet.
+  - webgl, 118 plants in Chrome at 53ba45db9: 12 caught (findMSB's smear on powers of two, bitfieldInsert, the
+    single-sample mask, the uint opaque helper), 106 survived. Of these, 99 cannot be judged this round: the extended
+    gathers check fails unplanted (its depth-array gather loses the device, "Fragment shader is not compiled": a
+    fault the new test found, not fixed), and sizes_from_uniforms' check fails unplanted (above). The other 7: two
+    on `_wc_ones` at n = 32 (INFERRED: this host's `1u << 32` is 0, so the guard is the same program here), one on the
+    int opaque helper (no check reaches it), two on gathers_at_level_zero (behind the gathers check), two more of
+    the same gather kind.
+  - The snorm decode natively (tests/checks_on_mesa.rs at 53ba45db9's checks): 3 of 4 caught; `round` made `floor`
+    survives, since Mesa reads each signed normalised value as the float nearest k / 127 and every such float times
+    127 is k exactly (MEASURED on the host for 8 and 16 bits); a device reading k times the float nearest 1 / 127
+    reads 9, 13, ..., 104 below k (8 of 255 values for 8 bits, 768 for 16), so the check now draws 9 and 104.
+- GI8 part B (compile-only, adb7d56cc): stream output targets on the trait's `StreamOutputTarget` (crates/opengl/src/
+  streams.rs: a buffer range and its filled-size word, bound with `APPEND` or an offset, the block of filled sizes),
+  and the state the draw reads (src/bound.rs: each stage's uniform buffers, as a range or st/mesa's copied bytes,
+  storage buffers with their writable bits, images, and the vertex buffers). MEASURED, ARM64 with Mesa: opengl's
+  check 1,410 errors (1,403 the unsafe lint in the old files), none in streams.rs, bound.rs, driver.rs or lib.rs; the
+  no-Mesa check and wcontainers-gallium exit 0. Left: draw_vbo, blit, flush, flush_frontbuffer, generate_mipmap,
+  launch_grid, resource_copy_region; the counts of primitives need the draw.
+
+Claim at 53ba45db9 (ARM64, evidence/r20/logs/claim-r20c-arm.log; the tree then, plus this page): check
+`--all-targets` exit 0 for gpu, conformance, recording, trace, webgl, webgpu, egl, egl direct, opengl-es, its direct
+and conformance crates, shaders and the three Mesa compiler crates; nir 47 errors and opengl 1,412 (the unsafe lint
+in the old files, as before); no-Mesa nir, opengl and the Mesa compiler's direct crate 0; wasm32 libraries, the
+browser, draw-cost and replay examples 0, wasm clippy 0. Tests: webgl 109 passed (the two Mesa checks among them);
+opengl-es direct 18; webgpu on lavapipe 202 passed, the 3 known failures, 4 ignored; shaders 158 passed, 5 ignored;
+recording 373. Clippy 0 (gpu crates and nir), rustfmt 0. Linter (the track's build): 91,134 in all; ours 20,880
+(from 20,705: gpu 1,254, conformance 4,114, recording 854, trace 109, webgl 6,337, webgpu 2,619, nir 584, opengl
+1,219, shaders 3,564, shader-converters 192, test-window 34), the new code's text rules, streams.rs's and bound.rs's
+`stray_source` as every moved opengl file has, and two `unparsed` for checks_on_mesa.rs's `#[path]` modules, as
+tests/suite.rs has. Cargo.lock 686dbd1e2d382be0, 9fe5bd53a137b664 after `cargo metadata` (as before, not committed).
+
+The machine's disk filled during the run (other tracks' builds and this track's 17 job folders); every finished
+folder of this track was deleted then and the work rerun.
+
+### Milestones
+
+- Reached: (1) packed.rs and fill.rs at 0 missed by cargo-mutants (406 mutants, 374 caught, 32 unviable type
+  errors); the 15 webgl plants: 13 caught or their code removed (stencil fetch and half-float caught, the 9 of the
+  edge probe removed with it, 3 of 4 snorm caught on Mesa), the snorm `round` not reached on any host measured;
+  the check's findMSB plant caught; GI8 part B's stream output and bound state (compile-only).
+- Not reached: every shader program planted with 0 survivors (webgpu 4 survivors; webgl 106, 99 of them behind two
+  checks that fail unplanted in Chrome).
+- Next, in order (none waits on another track): the depth-array gather's GLSL that does not compile in Chrome, then
+  the gather and sizes plants again; a vertex stream whose copied attribute starts at 0, and the clamps; a check
+  that reaches the int opaque helper; then GI8 part B's draw (draw_vbo), blit and present; D1 on the Direct3D
+  track's `system()` constructors (the Windows SDK question still open).
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -2175,3 +2293,8 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   0; the run's diff adds no line naming `unsafe`; queries.rs holds none). No marked exception written here. New
   dependencies: none (the merged lock's new packages are the owner's verus crates). Tools on the machines only:
   cargo-mutants 27.1.0. No hostile-guest suite exists, none was run.
+- Twentieth run (921b864e7 to 53ba45db9): the same 424 lines (MEASURED with count-unsafe.sh at 0f2efa713 and
+  53ba45db9: webgpu 19, shaders 71, shader-converters 5, nir 56, opengl 261, test-window 12, the rest 0); the run's
+  code adds no line naming `unsafe` (streams.rs and bound.rs hold none); no marked exception written here; no new
+  dependency (the lock unchanged). Tools on the machine only: cargo-mutants 27.1.0, wasm-bindgen-cli 0.2.130,
+  playwright-core 1.55.0 under /work/target, deleted at the end. No hostile-guest suite exists, none was run.
