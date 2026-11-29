@@ -96,6 +96,14 @@ fn waits_and_their_reports_match_reference() {
     assert_same_output(&out, "waits", &[]);
 }
 
+/// A child on this memory that dies of a fatal signal stores 0 at its child-tid word, as on
+/// Linux.
+#[test]
+fn a_fatal_signals_end_store_matches_reference() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "endstore", &[]);
+}
+
 /// A wait in sigwaitinfo for a blocked signal ends when that signal comes, not another.
 #[test]
 fn a_wait_for_a_blocked_signal_wakes_for_it_as_on_linux() {

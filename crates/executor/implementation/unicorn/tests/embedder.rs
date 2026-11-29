@@ -1369,6 +1369,12 @@ fn accesses_across_pages_under_lazy_memory_match_reference() {
     lazy_guest_as_the_reference("pagecross");
 }
 
+/// A fatal signal's thread end, storing to an untouched watched page, meets that page's watch.
+#[test]
+fn a_fatal_signals_end_store_under_lazy_memory_matches_reference() {
+    lazy_guest_as_the_reference("endstore");
+}
+
 /// Frames read back and fatal signals' ends under lazy memory match the reference.
 #[test]
 fn returns_from_changed_frames_under_lazy_memory_match_reference() {
