@@ -2,31 +2,63 @@
 
 use core::convert::Infallible;
 
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+use crate::advanced_simd::decoded_advanced_simd;
 use crate::advanced_simd::{
     AdvancedSimdOperation, simulate_advanced_simd, to_advanced_simd_operation,
 };
+#[cfg(verus_keep_ghost)]
+use crate::branch::decoded_branch;
 use crate::branch::{BranchOperation, simulate_branch, to_branch_operation};
+#[cfg(verus_keep_ghost)]
+use crate::cryptography::decoded_cryptography;
 use crate::cryptography::{
     CryptographyOperation, simulate_cryptography, to_cryptography_operation,
 };
 use crate::encoding::IMM16;
+#[cfg(verus_keep_ghost)]
+use crate::encoding::{CACHE_TYPE_READ, FixedBits, fixed_bits};
+#[cfg(verus_keep_ghost)]
+use crate::floating_point::decoded_floating_point;
 use crate::floating_point::{
     FloatingPointOperation, simulate_floating_point, to_floating_point_operation,
 };
+#[cfg(verus_keep_ghost)]
+use crate::integer::decoded_integer;
 use crate::integer::{ImplicitInputs, IntegerOperation, simulate_integer, to_integer_operation};
+#[cfg(verus_keep_ghost)]
+use crate::listing::{
+    holds_of_listed_part_0, holds_of_listed_part_1, holds_of_listed_part_2, holds_of_listed_part_3,
+    holds_of_listed_part_4, holds_of_listed_part_5, holds_of_listed_part_6, holds_of_listed_part_7,
+    lemma_every_instruction,
+};
+#[cfg(verus_keep_ghost)]
+use crate::memory_tagging::decoded_tag_operation;
 use crate::memory_tagging::{TagOperation, simulate_tag_operation, to_tag_operation};
+#[cfg(verus_keep_ghost)]
+use crate::pointer_authentication::decoded_pointer_authentication;
 use crate::pointer_authentication::{
     PointerAuthenticationOperation, simulate_pointer_authentication,
     to_pointer_authentication_operation,
 };
+#[cfg(verus_keep_ghost)]
+use crate::scalable::decoded_scalable;
 use crate::scalable::{ScalableOperation, simulate_scalable, to_scalable_operation};
+#[cfg(verus_keep_ghost)]
+use crate::simd::decoded_vector;
 use crate::simd::{VectorOperation, simulate_vector, to_vector_operation};
+#[cfg(verus_keep_ghost)]
+use crate::sve_remaining::decoded_remaining;
 use crate::sve_remaining::{RemainingOperation, simulate_remaining, to_remaining_operation};
 use crate::{Exception, ExclusiveMonitor, Instruction, Processor};
 
 /// An instruction whose manual leaves no choice, so its documented behavior is its only one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct DocumentedInstruction(Instruction<Infallible>);
+
+vstd::prelude::verus! {
 
 /// What the skeleton of each class computes for one instruction.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -51,86 +83,266 @@ pub enum DocumentedOperation {
     SupervisorCall,
 }
 
+} // verus!
+
 /// The hints and barriers whose effect a single instruction's state does not show, CLREX, which only opens the exclusive
-/// monitor, and the instructions undefined at EL0, none for every other instruction.
-const fn to_system_operation(instruction: Instruction<Infallible>) -> Option<DocumentedOperation> {
-    use Instruction as I;
-    Some(match instruction {
-        I::Nop
-        | I::Yield
-        | I::Sev
-        | I::Sevl
-        | I::Dgh
-        | I::Csdb
-        | I::Esb
-        | I::Psb
-        | I::Tsb
-        | I::Gcsb
-        | I::Clrbhb
-        | I::Stshh
-        | I::Shuh
-        | I::Stcph
-        | I::Bti
-        | I::Isb
-        | I::Dsb
-        | I::Dmb
-        | I::Sb
-        | I::Clrex
-        // Linux leaves SCTLR_EL1.nTWE set, so WFE runs at EL0; it waits for an event or completes at once.
-        | I::Wfe
-        // A hint: no feature CHKFEAT checks is turned on for the program, so it leaves X16 as it is.
-        | I::Chkfeat
-        // A range prefetch, whose effect a single instruction's state does not show.
-        | I::Rprfm
-        // [PACM](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/PACM--Pointer-authentication-modifier-) sets PSTATE.PACM only where IsPACMEnabled(), which SCTLR2_EL1.EnPACM0 clear makes false.
-        | I::Pacm
-        // SRLS and SLBND of [FEAT_RLCS](https://developer.arm.com/documentation/109697/2026_09/Feature-descriptions/The-Armv9-8-architecture-extension) only scope the ordering of releases.
-        | I::SrlsHiHints
-        | I::SlbndHiHints => DocumentedOperation::NoOperation,
-        I::Svc => DocumentedOperation::SupervisorCall,
-        I::Udf | I::Hvc | I::Smc | I::Hlt | I::Dcps1 | I::Dcps2 | I::Dcps3 | I::Eret | I::Drps => {
-            DocumentedOperation::Undefined
+/// monitor, and the instructions undefined at EL0, none for every other instruction:
+/// - Linux leaves SCTLR_EL1.nTWE set, so WFE runs at EL0; it waits for an event or completes at once;
+/// - CHKFEAT is a hint: no feature it checks is turned on for the program, so it leaves X16 as it is;
+/// - RPRFM is a range prefetch, whose effect a single instruction's state does not show;
+/// - [PACM](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/PACM--Pointer-authentication-modifier-)
+///   sets PSTATE.PACM only where IsPACMEnabled(), which SCTLR2_EL1.EnPACM0 clear makes false;
+/// - SRLS and SLBND of [FEAT_RLCS](https://developer.arm.com/documentation/109697/2026_09/Feature-descriptions/The-Armv9-8-architecture-extension)
+///   only scope the ordering of releases.
+macro_rules! system_table {
+    ($instruction:expr) => {
+        match $instruction {
+            Instruction::Nop => Some(DocumentedOperation::NoOperation),
+            Instruction::Yield => Some(DocumentedOperation::NoOperation),
+            Instruction::Sev => Some(DocumentedOperation::NoOperation),
+            Instruction::Sevl => Some(DocumentedOperation::NoOperation),
+            Instruction::Dgh => Some(DocumentedOperation::NoOperation),
+            Instruction::Csdb => Some(DocumentedOperation::NoOperation),
+            Instruction::Esb => Some(DocumentedOperation::NoOperation),
+            Instruction::Psb => Some(DocumentedOperation::NoOperation),
+            Instruction::Tsb => Some(DocumentedOperation::NoOperation),
+            Instruction::Gcsb => Some(DocumentedOperation::NoOperation),
+            Instruction::Clrbhb => Some(DocumentedOperation::NoOperation),
+            Instruction::Stshh => Some(DocumentedOperation::NoOperation),
+            Instruction::Shuh => Some(DocumentedOperation::NoOperation),
+            Instruction::Stcph => Some(DocumentedOperation::NoOperation),
+            Instruction::Bti => Some(DocumentedOperation::NoOperation),
+            Instruction::Isb => Some(DocumentedOperation::NoOperation),
+            Instruction::Dsb => Some(DocumentedOperation::NoOperation),
+            Instruction::Dmb => Some(DocumentedOperation::NoOperation),
+            Instruction::Sb => Some(DocumentedOperation::NoOperation),
+            Instruction::Clrex => Some(DocumentedOperation::NoOperation),
+            Instruction::Wfe => Some(DocumentedOperation::NoOperation),
+            Instruction::Chkfeat => Some(DocumentedOperation::NoOperation),
+            Instruction::Rprfm => Some(DocumentedOperation::NoOperation),
+            Instruction::Pacm => Some(DocumentedOperation::NoOperation),
+            Instruction::SrlsHiHints => Some(DocumentedOperation::NoOperation),
+            Instruction::SlbndHiHints => Some(DocumentedOperation::NoOperation),
+            Instruction::Svc => Some(DocumentedOperation::SupervisorCall),
+            Instruction::Udf => Some(DocumentedOperation::Undefined),
+            Instruction::Hvc => Some(DocumentedOperation::Undefined),
+            Instruction::Smc => Some(DocumentedOperation::Undefined),
+            Instruction::Hlt => Some(DocumentedOperation::Undefined),
+            Instruction::Dcps1 => Some(DocumentedOperation::Undefined),
+            Instruction::Dcps2 => Some(DocumentedOperation::Undefined),
+            Instruction::Dcps3 => Some(DocumentedOperation::Undefined),
+            Instruction::Eret => Some(DocumentedOperation::Undefined),
+            Instruction::Drps => Some(DocumentedOperation::Undefined),
+            _ => None,
         }
-        _ => return None,
-    })
+    };
+}
+
+verus! {
+
+/// What the hint CRm<11:8>:op2<7:5> of 11010101000000110010<31:12> and 11111<4:0> is: NOP (0000:000), YIELD (001), WFE
+/// (010), SEV (100), SEVL (101), DGH (110); ESB (0010:000), PSB (001), TSB (010), GCSB (011), CSDB (100), CLRBHB (110);
+/// BTI (0100:xx0), PACM (0100:111); CHKFEAT (0101:000); STSHH (0110:00x), SHUH (01x), STCPH (100), SRLS (11x); SLBND
+/// (0111:000). XPACLRI (0000:111), WFI (0000:011) and the pointer authentication hints are none.
+pub open spec fn hint_is_documented(fixed: FixedBits) -> bool {
+    if fixed.holds(11, 8, 0b0000) {
+        fixed.holds(7, 5, 0b000) || fixed.holds(7, 5, 0b001) || fixed.holds(7, 5, 0b010) || fixed.holds(7, 5, 0b100)
+            || fixed.holds(7, 5, 0b101) || fixed.holds(7, 5, 0b110)
+    } else if fixed.holds(11, 8, 0b0010) {
+        fixed.holds(7, 5, 0b000) || fixed.holds(7, 5, 0b001) || fixed.holds(7, 5, 0b010) || fixed.holds(7, 5, 0b011)
+            || fixed.holds(7, 5, 0b100) || fixed.holds(7, 5, 0b110)
+    } else if fixed.holds(11, 8, 0b0100) {
+        fixed.holds(5, 5, 0) || fixed.holds(7, 5, 0b111)
+    } else if fixed.holds(11, 8, 0b0101) {
+        fixed.holds(7, 5, 0b000)
+    } else if fixed.holds(11, 8, 0b0110) {
+        fixed.holds(7, 6, 0b00) || fixed.holds(7, 6, 0b01) || fixed.holds(7, 5, 0b100) || fixed.holds(7, 6, 0b11)
+    } else {
+        fixed.holds(11, 5, 0b0111_000)
+    }
+}
+
+/// What Arm's decode gives every encoding with these fixed bits, from the
+/// [A64 encoding index](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding): the hints above;
+/// barriers, 11010101000000110011<31:12>, CRm<11:8>, op2<7:5>, 11111<4:0>: CLREX (010), DSB (100), DMB (101), ISB (110),
+/// SB (111); RPRFM, PRFM (register) 11111000101<31:21> with option<14> 1, 10<11:10> and Rt<4:3> 11; exception generation,
+/// 11010100<31:24>, opc<23:21>, op2 000<4:2>, LL<1:0>: SVC (000, 01) a supervisor call, and HVC (000, 10), SMC (000, 11),
+/// HLT (010, 00), DCPS1 to DCPS3 (101, 01 to 11) undefined at EL0; UDF (0000000000000000<31:16>), ERET (0xD69F03E0) and
+/// DRPS (0xD6BF03E0) undefined; none for every other encoding.
+// VERUS: opaque, so that a proof about the table never unfolds the decode of a symbolic instruction's bits; Verus's
+// interpreter evaluates it all the same.
+#[verifier::opaque]
+pub open spec fn decoded_system(fixed: FixedBits) -> Option<DocumentedOperation> {
+    if fixed.holds(31, 12, 0b1101_0101_0000_0011_0010) && fixed.holds(4, 0, 0b11111) && hint_is_documented(fixed) {
+        Some(DocumentedOperation::NoOperation)
+    } else if fixed.holds(31, 12, 0b1101_0101_0000_0011_0011) && fixed.holds(4, 0, 0b11111) && (fixed.holds(7, 5, 0b010)
+        || fixed.holds(7, 5, 0b100) || fixed.holds(7, 5, 0b101) || fixed.holds(7, 5, 0b110) || fixed.holds(7, 5, 0b111)) {
+        Some(DocumentedOperation::NoOperation)
+    } else if fixed.holds(31, 21, 0b1111_1000_101) && fixed.holds(14, 14, 1) && fixed.holds(11, 10, 0b10) && fixed.holds(
+        4,
+        3,
+        0b11,
+    ) {
+        Some(DocumentedOperation::NoOperation)
+    } else if fixed.holds(31, 24, 0b1101_0100) && fixed.holds(4, 2, 0) {
+        if fixed.holds(23, 21, 0b000) && fixed.holds(1, 0, 0b01) {
+            Some(DocumentedOperation::SupervisorCall)
+        } else if (fixed.holds(23, 21, 0b000) && (fixed.holds(1, 0, 0b10) || fixed.holds(1, 0, 0b11))) || (fixed.holds(
+            23,
+            21,
+            0b010,
+        ) && fixed.holds(1, 0, 0b00)) || (fixed.holds(23, 21, 0b101) && !fixed.holds(1, 0, 0b00) && fixed.field(1, 0)
+            is Some) {
+            Some(DocumentedOperation::Undefined)
+        } else {
+            None
+        }
+    } else if fixed.holds(31, 16, 0) || fixed.holds(31, 0, 0xD69F_03E0) || fixed.holds(31, 0, 0xD6BF_03E0) {
+        Some(DocumentedOperation::Undefined)
+    } else {
+        None
+    }
+}
+
+/// Whether the table gives the instruction the operation Arm's decode gives its fixed bits.
+spec fn is_system_decoded() -> spec_fn(Instruction<Infallible>, FixedBits) -> bool {
+    |instruction: Instruction<Infallible>, fixed: FixedBits| system_table!(instruction) == decoded_system(fixed)
+}
+
+/// The table gives every instruction the operation Arm's decode gives its fixed bits: Verus's interpreter evaluates both
+/// for every listed variant with its fixed bits.
+proof fn lemma_system_table(instruction: Instruction<Infallible>)
+    ensures
+        system_table!(instruction) == decoded_system(fixed_bits(instruction)),
+{
+    // VERUS: Verus's interpreter gives each evaluation the same time, too little for every listed variant at once, so
+    // each of the list's parts is evaluated alone, revealed only there.
+    assert(holds_of_listed_part_0(is_system_decoded())) by {
+        reveal(holds_of_listed_part_0);
+        assert(holds_of_listed_part_0(is_system_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_1(is_system_decoded())) by {
+        reveal(holds_of_listed_part_1);
+        assert(holds_of_listed_part_1(is_system_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_2(is_system_decoded())) by {
+        reveal(holds_of_listed_part_2);
+        assert(holds_of_listed_part_2(is_system_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_3(is_system_decoded())) by {
+        reveal(holds_of_listed_part_3);
+        assert(holds_of_listed_part_3(is_system_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_4(is_system_decoded())) by {
+        reveal(holds_of_listed_part_4);
+        assert(holds_of_listed_part_4(is_system_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_5(is_system_decoded())) by {
+        reveal(holds_of_listed_part_5);
+        assert(holds_of_listed_part_5(is_system_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_6(is_system_decoded())) by {
+        reveal(holds_of_listed_part_6);
+        assert(holds_of_listed_part_6(is_system_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_7(is_system_decoded())) by {
+        reveal(holds_of_listed_part_7);
+        assert(holds_of_listed_part_7(is_system_decoded())) by (compute_only);
+    }
+    assert(is_system_decoded()(Instruction::MrsCtrEl0, CACHE_TYPE_READ)) by (compute_only);
+    if instruction is LevelSpecific {
+        assert(decoded_system(FixedBits { mask: 0, value: 0 }) is None) by (compute_only);
+    } else {
+        lemma_every_instruction(is_system_decoded(), instruction);
+    }
+}
+
+/// The hints and barriers whose effect a single instruction's state does not show, CLREX, SVC and the instructions
+/// undefined at EL0, none for every other instruction.
+const fn to_system_operation(instruction: Instruction<Infallible>) -> (operation: Option<DocumentedOperation>)
+    ensures
+        operation == decoded_system(fixed_bits(instruction)),
+{
+    proof {
+        lemma_system_table(instruction);
+    }
+    system_table!(instruction)
+}
+
+/// The operation Arm's decode gives these fixed bits, asking the families in the order `to_documented_operation` does.
+pub open spec fn decoded_documented(fixed: FixedBits) -> Option<DocumentedOperation> {
+    match decoded_integer(fixed) {
+        Some(operation) => Some(DocumentedOperation::Integer(operation)),
+        None => match decoded_branch(fixed) {
+            Some(operation) => Some(DocumentedOperation::Branch(operation)),
+            None => match decoded_floating_point(fixed) {
+                Some(operation) => Some(DocumentedOperation::FloatingPoint(operation)),
+                None => match decoded_vector(fixed) {
+                    Some(operation) => Some(DocumentedOperation::Vector(operation)),
+                    None => match decoded_pointer_authentication(fixed) {
+                        Some(operation) => Some(DocumentedOperation::PointerAuthentication(operation)),
+                        None => match decoded_advanced_simd(fixed) {
+                            Some(operation) => Some(DocumentedOperation::AdvancedSimd(operation)),
+                            None => match decoded_scalable(fixed) {
+                                Some(operation) => Some(DocumentedOperation::Scalable(operation)),
+                                None => match decoded_remaining(fixed) {
+                                    Some(operation) => Some(DocumentedOperation::ScalableRemaining(operation)),
+                                    None => match decoded_cryptography(fixed) {
+                                        Some(operation) => Some(DocumentedOperation::Cryptography(operation)),
+                                        None => match decoded_tag_operation(fixed) {
+                                            Some(operation) => Some(DocumentedOperation::MemoryTagging(operation)),
+                                            None => decoded_system(fixed),
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    }
 }
 
 /// The operation of each modeled instruction whose manual leaves no choice, none for every other instruction.
-pub const fn to_documented_operation(
-    instruction: Instruction<Infallible>,
-) -> Option<DocumentedOperation> {
-    if let Some(operation) = to_integer_operation(instruction) {
-        return Some(DocumentedOperation::Integer(operation));
+pub const fn to_documented_operation(instruction: Instruction<Infallible>) -> (operation: Option<DocumentedOperation>)
+    ensures
+        operation == decoded_documented(fixed_bits(instruction)),
+{
+    match to_integer_operation(instruction) {
+        Some(operation) => Some(DocumentedOperation::Integer(operation)),
+        None => match to_branch_operation(instruction) {
+            Some(operation) => Some(DocumentedOperation::Branch(operation)),
+            None => match to_floating_point_operation(instruction) {
+                Some(operation) => Some(DocumentedOperation::FloatingPoint(operation)),
+                None => match to_vector_operation(instruction) {
+                    Some(operation) => Some(DocumentedOperation::Vector(operation)),
+                    None => match to_pointer_authentication_operation(instruction) {
+                        Some(operation) => Some(DocumentedOperation::PointerAuthentication(operation)),
+                        None => match to_advanced_simd_operation(instruction) {
+                            Some(operation) => Some(DocumentedOperation::AdvancedSimd(operation)),
+                            None => match to_scalable_operation(instruction) {
+                                Some(operation) => Some(DocumentedOperation::Scalable(operation)),
+                                None => match to_remaining_operation(instruction) {
+                                    Some(operation) => Some(DocumentedOperation::ScalableRemaining(operation)),
+                                    None => match to_cryptography_operation(instruction) {
+                                        Some(operation) => Some(DocumentedOperation::Cryptography(operation)),
+                                        None => match to_tag_operation(instruction) {
+                                            Some(operation) => Some(DocumentedOperation::MemoryTagging(operation)),
+                                            None => to_system_operation(instruction),
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
     }
-    if let Some(operation) = to_branch_operation(instruction) {
-        return Some(DocumentedOperation::Branch(operation));
-    }
-    if let Some(operation) = to_floating_point_operation(instruction) {
-        return Some(DocumentedOperation::FloatingPoint(operation));
-    }
-    if let Some(operation) = to_vector_operation(instruction) {
-        return Some(DocumentedOperation::Vector(operation));
-    }
-    if let Some(operation) = to_pointer_authentication_operation(instruction) {
-        return Some(DocumentedOperation::PointerAuthentication(operation));
-    }
-    if let Some(operation) = to_advanced_simd_operation(instruction) {
-        return Some(DocumentedOperation::AdvancedSimd(operation));
-    }
-    if let Some(operation) = to_scalable_operation(instruction) {
-        return Some(DocumentedOperation::Scalable(operation));
-    }
-    if let Some(operation) = to_remaining_operation(instruction) {
-        return Some(DocumentedOperation::ScalableRemaining(operation));
-    }
-    if let Some(operation) = to_cryptography_operation(instruction) {
-        return Some(DocumentedOperation::Cryptography(operation));
-    }
-    if let Some(operation) = to_tag_operation(instruction) {
-        return Some(DocumentedOperation::MemoryTagging(operation));
-    }
-    to_system_operation(instruction)
 }
+
+} // verus!
 
 /// What the instruction reads beyond the operands of its syntax; nothing for an instruction that is not documented.
 pub const fn to_implicit_inputs(instruction: Instruction<Infallible>) -> ImplicitInputs {
