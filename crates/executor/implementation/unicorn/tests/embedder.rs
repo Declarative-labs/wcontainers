@@ -1381,8 +1381,10 @@ fn returns_from_changed_frames_under_lazy_memory_match_reference() {
     lazy_guest_as_the_reference("sigreturns");
 }
 
-/// As SIGUSR1 is delivered, watches the pages rseqwatched told it of: the area's rseq_cs field,
-/// the section's descriptor and the abort address's signature; records each access met.
+/// Watches, as SIGUSR1 is delivered, the pages rseqwatched told it of, and records each access met.
+///
+/// The pages are the area's rseq_cs field's, the section's descriptor's and the abort address's
+/// signature's.
 #[derive(Default)]
 struct RseqWatcher {
     told: Arc<Mutex<Vec<u64>>>,
@@ -1478,8 +1480,10 @@ fn a_restartable_sequences_abort_meets_the_watches_on_what_it_touches() {
     }
 }
 
-/// With `kill`, sends SIGKILL to a process as SIGABRT is delivered to it; the kernel sends it when
-/// it next settles, which, while the process's core dump waits on the backend, falls in the dump.
+/// With `kill`, sends SIGKILL to a process as SIGABRT is delivered to it.
+///
+/// The kernel sends it when it next settles, which, while the process's core dump waits on the
+/// backend, falls in the dump.
 struct DumpKiller {
     kill: bool,
     sent: Arc<Mutex<u32>>,

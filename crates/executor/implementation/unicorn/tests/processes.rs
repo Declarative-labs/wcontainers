@@ -80,24 +80,27 @@ fn forced_and_alignment_faults_match_reference() {
     assert_same_output(&out, "faultsforced", &[]);
 }
 
-/// What a fork child gets of mappings marked MADV_DONTFORK or MADV_WIPEONFORK, guard pages in
-/// them too, as on Linux.
+/// What a fork child gets of mappings marked for fork matches the reference.
+///
+/// MADV_DONTFORK and MADV_WIPEONFORK mappings, guard pages in them too.
 #[test]
 fn mappings_marked_for_fork_match_reference() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
     assert_same_output(&out, "forkmaps", &[]);
 }
 
-/// Waits for odd numbers, stopped and continued children, and the resource use wait4 reports
-/// match the reference.
+/// Waits and what they report match the reference.
+///
+/// Odd numbers, stopped and continued children, and the resource use wait4 reports.
 #[test]
 fn waits_and_their_reports_match_reference() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
     assert_same_output(&out, "waits", &[]);
 }
 
-/// A child on this memory that dies of a fatal signal stores 0 at its child-tid word, as on
-/// Linux.
+/// A fatal signal's end stores 0 at the child-tid word, as on Linux.
+///
+/// The child is on this process's memory.
 #[test]
 fn a_fatal_signals_end_store_matches_reference() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
