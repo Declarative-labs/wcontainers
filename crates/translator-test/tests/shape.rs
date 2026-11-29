@@ -156,6 +156,113 @@ fn a_loop_after_the_entry_has_a_loop_piece_only_for_speed() {
     }
 }
 
+/// With the stop checks left out nothing enters a loop piece, so a translation for speed has none.
+#[test]
+fn without_stop_checks_no_loop_gets_a_loop_piece() {
+    let blob = blob(&LOOP_AFTER_ENTRY);
+    let omit = Omit {
+        stop: true,
+        ..Omit::default()
+    };
+    let translation = translate_omitting::<Arm64>(
+        &blob,
+        0..blob.len() as u64,
+        None,
+        &[0],
+        LookAhead::Full,
+        Optimise::Speed,
+        ProgressCount::Absent,
+        HOST,
+        Offer::default(),
+        omit,
+    )
+    .expect("a translation");
+    let module = &translation.modules[0];
+    assert_eq!(
+        loop_pieces(&module.wasm, module.pieces.len()),
+        0,
+        "the loop pieces"
+    );
+}
+
+/// The bodies of a module's functions, in order.
+fn bodies(wasm: &[u8]) -> Vec<Vec<u8>> {
+    Parser::new(0)
+        .parse_all(wasm)
+        .filter_map(
+            |payload| match payload.expect("a module the parser reads") {
+                Payload::CodeSectionEntry(body) => {
+                    let range = body.range();
+                    Some(wasm[range.start as usize..range.end as usize].to_vec())
+                }
+                _ => None,
+            },
+        )
+        .collect()
+}
+
+/// The function bodies of the words translated at full look-ahead for speed.
+fn translated_bodies(words: &[u32]) -> Vec<Vec<u8>> {
+    bodies(&translated(words, LookAhead::Full, Optimise::Speed).modules[0].wasm)
+}
+
+/// ADC X1, X1, X2 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/ADC--Add-with-carry->).
+const ADD_X2_WITH_CARRY: u32 = 0x9A02_0021;
+/// ADCS X1, X1, X2: [`ADD_X2_WITH_CARRY`] setting the flags (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/ADCS--Add-with-carry--setting-flags->).
+const ADD_X2_WITH_CARRY_SETTING_FLAGS: u32 = 0xBA02_0021;
+
+/// ADDS X1, X1, #1: [`ADD_ONE_TO_X1`] setting every flag and reading none (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/ADDS--immediate---Add-immediate-value--setting-flags->).
+const ADD_ONE_TO_X1_SETTING_FLAGS: u32 = 0xB100_0421;
+
+/// Flags that nothing reads before they are set again are not written (`Emitter::flags_live`): an add with carry
+/// setting them, before an add that sets them all, translates to the same code as the one that does not set them. Both
+/// programs set the flags both ways before it and after it, so they keep the same flag shapes in the same order.
+#[test]
+fn flags_nothing_reads_are_not_written() {
+    let code = |subject| {
+        translated_bodies(&[
+            ADD_X2_WITH_CARRY_SETTING_FLAGS,
+            ADD_ONE_TO_X1_SETTING_FLAGS,
+            subject,
+            ADD_ONE_TO_X1_SETTING_FLAGS,
+            ADD_X2_WITH_CARRY_SETTING_FLAGS,
+            RETURN,
+        ])
+    };
+    assert_eq!(
+        code(ADD_X2_WITH_CARRY_SETTING_FLAGS),
+        code(ADD_X2_WITH_CARRY),
+        "the function bodies"
+    );
+}
+
+/// The code of the stack pointer's alignment check for an access through it (`i64.const 15; i64.and; i64.const 0;
+/// i64.ne`, <https://webassembly.github.io/spec/core/binary/instructions.html#numeric-instructions>).
+const ALIGNMENT_CHECK: [u8; 6] = [0x42, 0x0F, 0x83, 0x42, 0x00, 0x52];
+
+/// The alignment checks in the function bodies of the words translated at full look-ahead for speed.
+fn alignment_checks(words: &[u32]) -> usize {
+    translated_bodies(words)
+        .iter()
+        .map(|body| {
+            body.windows(ALIGNMENT_CHECK.len())
+                .filter(|w| *w == ALIGNMENT_CHECK)
+                .count()
+        })
+        .sum()
+}
+
+/// The stack alignment check is left out where the stack pointer is known to be a multiple of 16
+/// (`Emitter::stack_aligned`): a store through it after one that checked it adds no check.
+#[test]
+fn an_access_through_a_stack_pointer_known_aligned_has_no_alignment_check() {
+    assert_eq!(
+        alignment_checks(&[STORE_X0_AT_SP, STORE_X1_AT_SP_8, RETURN]),
+        alignment_checks(&[STORE_X0_AT_SP, RETURN]),
+        "the alignment checks"
+    );
+}
+
 /// The bytes a translation read are every instruction it decoded and every jump table it read, as sorted
 /// ranges that neither overlap nor touch.
 #[test]

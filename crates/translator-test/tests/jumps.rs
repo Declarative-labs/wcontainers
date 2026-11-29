@@ -443,6 +443,84 @@ fn a_jump_not_recognised_takes_the_slow_path_only_inside_its_function() {
     );
 }
 
+/// Two loops after the entry, so each gets a loop piece. The first counts x5 down from 3 and, through a switch on
+/// whether x5 is 0, goes on to its jump back (case 0) or to the second loop's top (case 1); the second counts x6 down
+/// from 2; then the exit with status 0.
+fn a_switch_to_another_loop() -> Program {
+    let mut ops = Ops::new(0);
+    let (first, on, second, table) = (
+        ops.new_dynamic_label(),
+        ops.new_dynamic_label(),
+        ops.new_dynamic_label(),
+        ops.new_dynamic_label(),
+    );
+    dynasm!(ops ; .arch aarch64
+        ; movz x5, #3
+        ; movz x6, #2
+        ; =>first
+        ; subs x5, x5, #1
+        ; cset x0, eq
+        ; cmp x0, #1
+        ; b.hi =>on
+        ; adr x1, =>table
+        ; ldrh w3, [x1, x0, lsl #1]
+        ; adr x2, =>on
+        ; add x2, x2, x3, lsl #2
+        ; br x2
+        ; =>on
+    );
+    let on_at = ops.offset().0;
+    dynasm!(ops ; .arch aarch64 ; b =>first ; =>second);
+    let second_at = ops.offset().0;
+    dynasm!(ops ; .arch aarch64 ; subs x6, x6, #1 ; b.ne =>second ; movz x0, #0);
+    exit(&mut ops);
+    let code = ops.offset().0 as u64;
+    switch_table(
+        &mut ops,
+        table,
+        &[entry(on_at, on_at), entry(on_at, second_at)],
+    );
+    Program {
+        bytes: ops.finalize().expect("labels resolve"),
+        code,
+        starts: vec![0],
+    }
+}
+
+/// From a loop piece, which a stop at its jump back hands the loop to, a switch's case at another loop's top, which
+/// starts no piece of the lookup table, is a jump inside the function: it takes the slow path, counted, once.
+#[test]
+fn a_switch_in_a_loop_piece_to_another_loops_top_takes_the_slow_path() {
+    let program = a_switch_to_another_loop();
+    let slots = program.bytes.len().div_ceil(INSTRUCTION_BYTES as usize) as u32;
+    let mut machine = Machine::<Arm64>::new(MEMORY_BYTES, LOAD, slots, Syscalls::StandIn);
+    let page = wcontainers_abi::PAGE_SIZE;
+    let end = (LOAD + program.bytes.len() as u64).next_multiple_of(page);
+    machine.set_permissions(LOAD..end, Permissions::READ | Permissions::EXECUTE);
+    machine.load(
+        &program.bytes,
+        0..program.code,
+        (LOAD, None),
+        &program.starts,
+        LookAhead::Full,
+    );
+    machine.set_registers(&RegisterBlock {
+        pc: LOAD,
+        sp: LOAD,
+        ..RegisterBlock::ZERO
+    });
+    machine.stop_at_every_check();
+    let (stopped, _) = machine.run();
+    assert_eq!(
+        (
+            stopped,
+            machine.count(Reason::JumpThroughRegisterNotRecognised)
+        ),
+        (Stopped::Finished(0), 1),
+        "the stop and the slow paths taken"
+    );
+}
+
 /// Where x86-64 code is loaded, and where its stack pointer starts.
 const STACK_X86_64: u64 = 0x80000;
 /// Linux's `exit` on x86-64 (<https://github.com/torvalds/linux/blob/master/arch/x86/entry/syscalls/syscall_64.tbl>).
