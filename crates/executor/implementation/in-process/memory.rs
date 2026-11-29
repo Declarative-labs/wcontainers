@@ -274,30 +274,24 @@ impl Window {
         pieces
     }
 
-    /// Reads the bytes at `start` into `into`, returning how many were read before a host refusal.
+    /// Reads the bytes at `start` into all of `into`, and returns how many that is.
     fn read(&self, start: u64, into: &mut [u8]) -> usize {
         let mut done = 0;
         for piece in self.pieces(start..start + into.len() as u64) {
             let part = &mut into[done..done + length(&piece.addresses)];
-            let read = read_exactly(piece.file, part, piece.offset);
-            done += read;
-            if read < part.len() {
-                break;
-            }
+            read_whole(piece.file, part, piece.offset);
+            done += part.len();
         }
         done
     }
 
-    /// Writes `bytes` at `start`, returning how many were written before a host refusal.
+    /// Writes all of `bytes` at `start`, and returns how many that is.
     fn write(&self, start: u64, bytes: &[u8]) -> usize {
         let mut done = 0;
         for piece in self.pieces(start..start + bytes.len() as u64) {
             let part = &bytes[done..done + length(&piece.addresses)];
-            let written = write_exactly(piece.file, part, piece.offset);
-            done += written;
-            if written < part.len() {
-                break;
-            }
+            write_whole(piece.file, part, piece.offset);
+            done += part.len();
         }
         done
     }
@@ -416,6 +410,9 @@ impl VolatileBytes for InProcessBytes<'_> {
 
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         let count = copied(self.len(), offset, into.len());
+        if count == usize::MIN {
+            return count;
+        }
         self.window
             .borrow()
             .read(self.addresses.start + offset, &mut into[..count])
@@ -423,6 +420,9 @@ impl VolatileBytes for InProcessBytes<'_> {
 
     fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
         let count = copied(self.len(), offset, bytes.len());
+        if count == usize::MIN {
+            return count;
+        }
         self.window
             .borrow()
             .write(self.addresses.start + offset, &bytes[..count])
@@ -717,15 +717,30 @@ fn page_cover(range: &Range<u64>) -> Range<u64> {
 }
 
 /// Reads the file's bytes at `offset` into `into`, returning how many were read: all of them, a memory file's reads
-/// below its end being whole, or none where the host refuses.
-fn read_exactly(file: BorrowedFd<'_>, into: &mut [u8], offset: u64) -> usize {
-    rustix::io::pread(file, into, offset).unwrap_or_default()
+/// Reads all of `into` from the file at `offset`, in as many reads as the host takes for it: Linux moves at most
+/// 0x7ffff000 bytes in one ([read(2)](https://man7.org/linux/man-pages/man2/read.2.html)); a memory file below its end
+/// reads whole, so a refusal is the host's failure.
+fn read_whole(file: BorrowedFd<'_>, into: &mut [u8], offset: u64) {
+    let mut done = 0;
+    while done < into.len() {
+        done += host_change(rustix::io::pread(
+            file,
+            &mut into[done..],
+            offset + done as u64,
+        ));
+    }
 }
 
-/// Writes `bytes` to the file at `offset`, returning how many were written: all of them, a memory file's writes below
-/// its end being whole, or none where the host refuses.
-fn write_exactly(file: BorrowedFd<'_>, bytes: &[u8], offset: u64) -> usize {
-    rustix::io::pwrite(file, bytes, offset).unwrap_or_default()
+/// Writes all of `bytes` to the file at `offset`, in as many writes as the host takes for it, as [`read_whole`].
+fn write_whole(file: BorrowedFd<'_>, bytes: &[u8], offset: u64) {
+    let mut done = 0;
+    while done < bytes.len() {
+        done += host_change(rustix::io::pwrite(
+            file,
+            &bytes[done..],
+            offset + done as u64,
+        ));
+    }
 }
 
 /// Frees the file's bytes in the range, which then read as zeros.
@@ -750,7 +765,7 @@ fn copy_data(
     to_offset: u64,
 ) -> Result<(), Errno> {
     let mut at = range.start;
-    while at < range.end {
+    while range.contains(&at) {
         let start = match rustix::fs::seek(from, SeekFrom::Data(at)) {
             Ok(start) => start,
             // No data at or after `at`.
@@ -764,7 +779,7 @@ fn copy_data(
         let mut from_at = start;
         let mut to_at = to_offset + (start - range.start);
         while from_at < end {
-            let count = (end - from_at).min(COPY_BYTES) as usize;
+            let count = length(&(from_at..end)).min(COPY_BYTES as usize);
             let copied =
                 rustix::fs::copy_file_range(from, Some(&mut from_at), to, Some(&mut to_at), count)?;
             if copied == 0 {
@@ -774,4 +789,22 @@ fn copy_data(
         at = end;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A block is the one memory file it holds: equal to another holding the same file, apart from one holding another.
+    #[test]
+    fn a_block_is_equal_only_to_one_of_its_own_file() {
+        let file = || {
+            Rc::new(
+                rustix::fs::memfd_create("a block", MemfdFlags::CLOEXEC).expect("a memory file"),
+            )
+        };
+        let (one, other) = (file(), file());
+        assert!(Block(Rc::clone(&one)) == Block(Rc::clone(&one)));
+        assert!(Block(one) != Block(other));
+    }
 }

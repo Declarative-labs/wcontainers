@@ -31,6 +31,11 @@ const READ_WRITE: &str = "rw-s";
 /// How it writes the reserved bytes past the window, which are never mapped.
 const RESERVED: &str = "---p";
 
+/// A borrow longer than one host read or write moves, and the period of its bytes, a prime, so that no transfer's
+/// length is a multiple of it.
+const LONG_BORROW: usize = 0x7fff_f000 + 3 * GUEST_PAGE as usize;
+const PATTERN_PERIOD: usize = 251;
+
 fn pool() -> Arc<InProcessPool> {
     InProcessPool::new().expect("a host with the guest's pages")
 }
@@ -572,4 +577,17 @@ fn a_copy_takes_exactly_its_addresses_holes_and_data_alike() {
     wanted.extend_from_slice(&data[..GUEST_PAGE as usize]);
     wanted.extend(vec![0; GUEST_PAGE as usize]);
     assert_eq!(read(&copy, to..to + 3 * GUEST_PAGE), wanted);
+}
+
+/// A borrow longer than one host transfer moves is read and written whole: Linux moves at most 0x7ffff000 bytes in one
+/// ([read(2)](https://man7.org/linux/man-pages/man2/read.2.html)).
+#[test]
+fn a_borrow_longer_than_one_host_transfer_is_read_and_written_whole() {
+    let pool = pool();
+    let (memory, _table) = memory(&pool);
+    let bytes: Vec<u8> = (0..LONG_BORROW)
+        .map(|index| (index % PATTERN_PERIOD) as u8 + 1)
+        .collect();
+    write(&memory, DATA, &bytes);
+    assert!(read(&memory, DATA..DATA + LONG_BORROW as u64) == bytes);
 }

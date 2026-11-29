@@ -1385,7 +1385,7 @@ Each survivor at 0132e8f2c, and what was done:
 | run.rs:181 `resume` → () | not equivalent, and a real defect behind it: checking every general register after `msr`/`mrs fpsr` FOUND that the guest's x30 came back as a host address (0x2004_0000_..., this process's instruction area). Form I gave the stop crate a call's pc after its branch into the floor; form P and the stop crate's `after_call` take it at the branch, so the resume skipped the piece's reload of x30 from the register page. Fixed in run.rs (the pc at the branch, as form P's `h.pc - INSTRUCTION`); a guest-visible register and a leak of a host address to the guest (SECURITY) |
 | direct:115 `KEPT_BYTES` `+`→`*`, 135 `1 << 18`→`>>` | equivalent: a larger save area; the signal stack's floor from AT_MINSIGSTKSZ |
 
-### Assembly plants (MEASURED, docs/plants-linux-process-run.md, job nr-asm at 0132e8f2c)
+### Assembly plants (MEASURED, job nr-asm at 0132e8f2c; the plant list, once in docs/, is now in the track's scratch folder)
 
 156 plants, one per instruction line of the naked run: 95 caught by a failing test, 55 past the 150 s limit (each of
 those copies' test binaries was still spinning more than three hours later, found and killed at 00:15: a hang, so
@@ -1446,3 +1446,235 @@ longer turns form I's handler off for good; atomics and `dc zva` outside the win
 Waiting on no other track: `Entry::Start | Resume(Stopped)` in linux-process (refusal by construction; a resume keeps
 x15, x23, x30 and the piece's kept registers, FOR-THE-NATIVE-TRACK.md section 1), carried through the executor's
 resumes; then RI's slot table pages (linked pieces), look-ahead, the window-edge exactness test; the linter clean-up.
+
+## His main merged, the check's plants and wrong value, the re-entry pinned (run of 2026-11-28, fifth)
+
+### Start and the merge (MEASURED: `git fetch` of his checkout, `git merge`, `git diff --quiet`)
+
+- His main was b9cab24fe. Merged normally in c6f95a9ec. The conflict was in `crates/volatile-bytes/implementation/{pointer,shared-mapping}`; both folders are now exactly those of `volatile-bytes-follow-up` 3331c4714 (`git diff --quiet 3331c4714 -- <folder>`: equal), the proven versions (the copy bounded by the view's own length).
+- Every `crates/*/interface.rs` his main has is byte-identical to it at the tip, and so is every file beside them his main has (loop of `git diff --quiet`; the only differing top-level files are translator-test and translator manifests and scripts, other tracks', unchanged by this run).
+- This branch had added only `address()` to `PointerBytes` and `SharedMapping`; `part` and `bytes(count)` had come from his earlier main, and his main removed `part`. Callers moved:
+  - form I's and form P's bytes implement `read_at` and `write_at` (their `read`/`write` are the trait's defaults); a copy past the end moves nothing before any address is formed.
+  - the KVM behavior source (`kvm-single-step`) reads and writes guest memory through `read_at`/`write_at` at an offset it checks.
+  - `crates/kvm` and `crates/hypervisor-framework` truly need an address to give the API: KVM's `userspace_addr`, `hv_vm_map`'s `addr`. Not re-added to volatile-bytes. For now each direct crate maps its own memory (`UserMemory`, `HvfMemory`: an `Arc<MmapRaw>` and a `PointerBytes`, one marked `PointerAndLength::new` each). The linter flags both types (`implementation_folder`, `public_outside_interface`). For the owner: code below.
+- The hypervisor-framework change could not be compiled: the Mac is not used, and the ARM64 machine has no Darwin target (`rustup target list --installed`). INFERRED to build.
+
+For the owner, one line: `crates/volatile-bytes/implementation/shared-mapping`: `pub fn address(&self) -> usize` and `impl Clone for SharedMapping` (or a view kept by its `Arc`) for the two API crates that give memory to the hardware by address; until then each maps its own memory under one marked line.
+
+### (1) The check's wrong value: the write bit of an atomic (MEASURED, probe through `run_instructions`, Graviton4, CPU part 0xd4f)
+
+| Access | unmapped | inaccessible | read-only |
+|---|---|---|---|
+| ldadd, stadd, ldaddal, swp, cas, casp | read | read | write |
+| str, stlr, stxr, dc zva | write | write | write |
+| ldr, ldxr | read | read | (no fault) |
+| ic ivau, dc cvau | no fault | no fault | no fault |
+
+Form I now reports an atomic or a compare-and-swap as a read where its page cannot be read (outside the window always) and as a write where it can. The committed test states every row for ldadd, swp, cas, str and dc zva on READ_ONLY, NOTHING and GUARD, from this measurement. Probe and log: scratch `native-restart-run5/evidence/`.
+
+### (1) The check's ten surviving plants (MEASURED, plant loop in release at c5abb8d99)
+
+Plant loop in release at c5abb8d99 (the check's 31 plants, their texts as the code now has them, and this run's own), job nr5-plant; a second pass at 9aac1f8e4 for the plants added after it, job nr5-plant2. Each plant is applied alone, and the two packages' tests run in their own process group.
+
+| Plant | c5abb8d99 | 9aac1f8e4 |
+|---|---|---|
+| A01-A06 (pc and sp refusals, tag, x24) | caught | |
+| A07 one-argument earlier handler not called | caught | |
+| A08 earlier default action not put back | caught | |
+| A09, A10 | caught | |
+| A11 stop handler without SA_RESTART | caught | caught |
+| A12, A13, A14 d8 to d15 not saved or restored | caught | |
+| A15, A17 | caught | |
+| A16 FPCR not read | caught | |
+| A18 a fault handler that defers the fault | | caught |
+| A19 a stop with no handler before given back to the default | | caught |
+| B01 `cas` always a read, B02 an atomic always a write | caught | |
+| B03-B08, B10-B15 | caught | |
+| B09 an atomic outside the window readable | caught | |
+| C01, C02 the pc of a call, ended or stopped in the floor | caught | |
+| D01-D03 | caught | |
+| E01 a continuation reached panics | reached: the run binary was killed at 1500 s (exit 137) | |
+| F01, F02, F04-F06 the C handlers' own lines | caught | caught |
+| F03 the C one-argument handler installed with SA_SIGINFO | survives | survives |
+
+F03 survives, and so do five mutants of the SA_SIGINFO guard in `on_signal_elsewhere` (below). The reason is the same for all six: AArch64's calling convention. A handler of one argument called with three, or of three called with one, gets x0 the same and leaves x1 and x2 as they were. No test can tell the two apart. The two arms stay because Rust gives no meaning to a call through a function pointer of another signature.
+
+What changed for them:
+- A07, A08: `earlier_actions.rs`, a test binary that runs itself as a child. A one-argument earlier handler comes from a C library the child preloads (`one_argument_handler.c`, built by `build.rs`). The default action is SIGILL's; the child must die of SIGILL (signal(7)).
+- A11: the suite's `a_stop_between_runs_lets_a_blocked_call_go_on` (a read of a pipe goes on through 8 stops, signal(7)); the interface now states it.
+- A12 to A14: `keeps_the_floats_a_call_keeps` carries eight floats around a loop of 16 runs, each changed by its own operation. Measured caught in release and in the test profile.
+- A16: the run reads FPCR and TPIDR_EL0 once x9 and x10 hold addresses of its own, so a read left out restores an address, which the test sees. The thread's float control is checked by `read_fpcr` (zero, as Linux starts it) and by its effects (rounding, flush to zero, default NaN).
+- B01: the write-bit test faults a `cas`.
+- C02: `ended`, the end of a run split out of `InProcessThread::run`, is unit-tested: a call's pc is its `blr` whether the run ended at the exit or was stopped at any instruction of it (Arm ARM, BLR).
+- C03: `InProcessThread::resume` is gone. The continuations Again, FloatStatusNotKept and LastTarget changed nothing in form I: the thread goes on from its `blr x30`, x30 already the address after it. The FPSR it handed over was the one thing that differed, and it was a defect.
+
+A NEW DEFECT FOUND BY THE BAR (MEASURED; guest-visible, fixed in d16485072): form I lost FPSR's cumulative flags between pieces. An inexact `fadd` and then `mrs fpsr` read 0, not IXC. Form I's run takes FPSR in from its frame and gives it back exactly, so the float status is now kept from the start. Test: `an_inexact_add_sets_the_float_status_the_guest_reads_back` (Arm ARM FADD, IXC).
+
+A SECOND DEFECT FOUND BY THE VOLATILE BYTES SUITE (MEASURED, fixed in 6872db5f8): form I's `read_at`/`write_at` at an offset at or past the end formed an address past the window and panicked. The suite now runs on form I's and form P's bytes, and on both API crates' memory.
+
+### The check's NONBLOCKING items
+
+- Short transfers: form I's copies loop until whole (`read_whole`, `write_whole`). A host refusal is a host failure (panic). A 2 GiB + 12 KiB borrow is written and read back whole (`a_borrow_longer_than_one_host_transfer_is_read_and_written_whole`).
+- The SVE probe's one `asm!` of several instructions: unchanged.
+- The landing guard: a unit test with no timing (`a_landing_ends_only_a_run_alone`).
+- Linter: measured; see below.
+- Entry: below, under (4).
+
+### (2) linux-process direct: the 30 unsafe lines (MEASURED at c5abb8d99, the root manifest's command)
+
+Lines at e397c1875 (`direct/implementation.rs` has not changed since). 25 before this track's runs of 2026-11-27, 30 at 9c831fbed, and 30 now: the same operations, renumbered. 31 lines name `unsafe_code` in a mark (`git grep -c`): these 30 and the `entering` module's over the naked run, the one UNSOUND mark.
+
+| Line | Operation | Mark's reason (its obligation) |
+|---|---|---|
+| 321 | `let sent = unsafe {` | tgkill: sound with any arguments, which are plain integers, and its result an integer; unsafe only as a foreign call (neither rustix nor nix signals one thread of another process) |
+| 349 | `let mapped = unsafe {` | mmap of an inaccessible page at a fixed address: sound because FIXED_NOREPLACE replaces no mapping any reference points into, and only the returned handle holds the page |
+| 381 | `let mapped = unsafe {` | mmap with FIXED over pages of the handle's own mapping: sound because `pages_within` keeps them inside it, the handle is borrowed mutably and makes no reference into them, and the protection is never executable |
+| 409 | `unsafe {` | mprotect of pages of the handle's own mapping: sound because `pages_within` keeps them inside it, no reference points into them, and the protection is never executable |
+| 457 | `let mapped = unsafe {` | mmap of sealed instructions at a fixed address: sound because FIXED_NOREPLACE replaces no mapping any reference points into, only the returned handle holds the pages, and their file is sealed against writes, so no reference sees them change |
+| 537 | `let mapped = unsafe {` | mmap at an address the kernel picks: sound because a new private mapping replaces nothing, and only the returned handle holds it |
+| 554 | `unsafe { rustix::mm::mprotect(mapped, page, MprotectFlags::e` | mprotect of the new mapping's first page: sound because only this function holds the mapping yet and no reference points into it |
+| 561 | `unsafe {` | ptr::write of the record at the stack's bottom: sound because that page is mapped readable and writable, the address is page-aligned, and only this function holds it yet |
+| 597 | `let stack_set = unsafe { libc::sigaltstack(&wanted, &mut ear` | sigaltstack setting this thread's signal stack: sound because the stack is mapped and outlives every signal on it, since the returned handle, which never leaves this thread, puts the earlier stack back before it unmaps it, as the refusal below does |
+| 606 | `let mask_set = unsafe {` | rt_sigprocmask setting this thread's raw mask: sound because both pointers are to live 64-bit sets of this frame, the size the kernel's set has, and a mask changes no memory |
+| 622 | `unsafe {` | sigaltstack putting back the stack this thread had: sound because it is the stack the kernel gave back just above, before this function unmaps its own |
+| 710 | `unsafe {` | slice::from_raw_parts of 32-bit atomics over the shared mapping: sound because the mapping is page-aligned, readable and writable, as long as its file, which cannot shrink, lives as long as `words`, and is reached here only through atomics |
+| 724 | `unsafe {` | slice::from_raw_parts of 64-bit atomics over the shared mapping: sound as `shared_words32`, a page being aligned to 8 |
+| 740 | `unsafe {` | asm `mrs fpcr`: sound because it writes only its output register and touches no memory, stack or flag (nomem, nostack, preserves_flags) |
+| 754 | `unsafe {` | asm `mrs ctr_el0`, which Linux lets user space read: sound because it writes only its output register and touches no memory, stack or flag |
+| 767 | `unsafe {` | asm `dc cvau`: sound because cleaning a line changes no memory's value and no register, and at an address not mapped it faults as a read does |
+| 779 | `unsafe {` | asm `ic ivau`: sound because invalidating instruction lines changes no memory's value and no register, and at an address not mapped it faults as a read does |
+| 800 | `unsafe {` | asm setting p0 and FFR, calling getppid and storing both: sound because it writes at most one predicate register's bytes into each buffer, names every register it changes, and the Z bits above 128 the call may clear hold nothing in code built without SVE (the compile_error above) |
+| 876 | `let set = unsafe {` | rt_sigaction: sound because both pointers are to live actions of the kernel's layout and set size, and every handler this crate sets (`on_run_signal`) or puts back (one the kernel gave back) keeps to what a handler may do |
+| 1018 | `let info = unsafe { &*info_at };` | dereferences the signal's information: sound because the kernel hands a handler installed with SA_SIGINFO a valid siginfo_t, read here only while the handler runs |
+| 1024 | `let context = unsafe { &mut *context_at.cast::<libc::ucontex` | dereferences the interrupted context mutably: sound because the kernel hands a handler installed with SA_SIGINFO a valid ucontext_t on its signal frame, which only this handler reaches while it runs |
+| 1030 | `let address = unsafe { info.si_addr() } as u64;` | reads the union's fault address: sound because the kernel fills si_addr for every fault signal of a run, and for the stop the value read is never used |
+| 1040 | `let records = unsafe { &*(records_at as *const [u8; RECORDS_` | dereferences the records after the frame's registers as bytes: sound because the kernel's signal frame holds those 4096 bytes right after the registers, aligned to 16 (its uapi sigcontext header), and they are only read here |
+| 1053 | `let record = unsafe { &mut *(bottom as *mut SignalStackRecor` | dereferences the record at the signal stack's bottom mutably: sound because a signal stack's bottom is mapped readable and writable, and on one of this crate's the record lies there, used by this thread's run and handler alone, never at once; on another, its first word is not its own address and nothing is written |
+| 1078 | `let frame = unsafe { &mut *(record.running as *mut RunFrame)` | dereferences the running frame mutably: sound because while a run is on the record holds its frame's address, which the run borrows mutably and does not touch until this handler returns |
+| 1121 | `let earlier = unsafe {` | makes the earlier handler's address a function: sound because it is an address the kernel gave back for this signal with SA_SIGINFO, which a handler of these three arguments was installed with |
+| 1134 | `let earlier = unsafe { core::mem::transmute::<usize, extern ` | makes the earlier handler's address a function: sound because it is an address the kernel gave back for this signal without SA_SIGINFO, which a handler of one argument was installed with |
+| 1155 | `unsafe {` | sigaltstack putting back the stack this thread had: sound because the handle never left the thread that made it, and this runs before the handle's own stack is unmapped |
+| 1163 | `unsafe {` | rt_sigprocmask putting back the raw mask this thread had: sound because both pointers are to live 64-bit sets, the size the kernel's set has, and a mask changes no memory |
+| 1405 | `let unmapped = unsafe { rustix::mm::munmap(self.address as *` | munmap of the handle's own pages: sound because only the handle holds them and no reference points into them |
+
+30 lines, each under its own `#[expect(unsafe_code, reason = ...)]`.
+
+### (3) The confinement track's request (FOR-THE-NATIVE-TRACK.md section 7)
+
+`a_reentry_after_a_slot_fault_sets_the_frame_and_the_base` (unit test in execution.rs) translates a piece, enters it with the guest's x24 = x28 = 0x1234 and runs it. It checks that x24 is the window's base and x28 the frame's address. It also checks that a pc one instruction before the piece, a pc between two instructions, and a stack pointer outside the window of a piece not displaced are refused (`Exit::Refused`). MEASURED passing.
+
+### (4) `Entry::Start | Resume(Stopped)`: not built, and why (READ, the run's assembly)
+
+- A run branches into its instructions through x23 (`ldr x23, [pc]; br x23`). A resume must set every register to the stopped run's, x23 among them, and then branch to a pc with no register left.
+- Ways that hold:
+  - (a) resume through a signal return: the run raises its stop on itself, and the handler loads every register and pc from the frame into the context it returns to;
+  - (b) the translator keeps one register free at each stop point.
+- (a) is this crate's alone: its assembly, and its one UNSOUND mark's obligation narrowed to "entered at a piece's first instruction, or resumed from a `Stopped` this crate made".
+- (b) is the translator's.
+- Form I itself never resumes mid-piece after a stop (it starts the piece again), so nothing runs wrong today. The pc refusal holds for every pc of the mapping, not by construction.
+- I stop here, as the brief says for an interface change: which of (a) or (b)?
+
+### Mutants (MEASURED: cargo-mutants on Graviton4 only, its binary in this run's target folder, never in a lock file)
+
+Whole files for form I (`execution.rs`, `run.rs`, `memory.rs`) and linux-process direct (`implementation.rs`); the merge's callers on the lines the run changed (`--in-diff`, from 9c831fbed). Timeouts are rerun alone with a 900 s limit, against baselines of 53 s (form I) and 0.7 s (direct).
+
+| Files | Commit | Mutants | Caught | Timeout | Unviable | Missed |
+|---|---|---|---|---|---|---|
+| in-process, 3 files | c5abb8d99 | 315 | 227 | 16 | 72 | 0 |
+| linux-process direct | c5abb8d99 | 212 | 168 | 14 | 21 | 9 |
+| direct, the functions of every timeout and the one deferral survivor, 900 s | e397c1875 | 100 | 79 | 15 (each hung 900 s) | 6 | 0 |
+| in-process, the functions of every timeout, 900 s | e397c1875 | 65 | 44 | 17 (each hung 900 s) | 4 | 0 |
+| host-process `execution.rs`, changed lines | 9aac1f8e4 | 12 | 12 | 0 | 0 | 0 |
+| kvm direct, changed lines | e397c1875 | 18 | 16 | 1 | 1 | 0 |
+| kvm-single-step, changed lines | d389693e2 | 7 | 4 | 3 | 0 | 0 |
+
+Earlier passes of this run (at 7a3eda2d1 and e9a191839) found 4 and 8 survivors in form I and 48 in direct. Each was answered:
+- by a test of the right value: Block's equality; a place for a piece; a landing; the last page of a fixed mapping; FPCR zero; a stop with no handler before; a fault in an earlier handler; NZCV through stops;
+- by the code written without a form that changes nothing: flag sets as `union`s or sums of bits apart; the kept area as a `repr(C)` layout; copy lengths from ranges; `SS_DISABLE` dropped, since Linux keeps no address for a disabled stack; the records' end at a size of zero;
+- or by removal: the signal stack's fixed floor (now eight frames of AT_MINSIGSTKSZ); a `pending = 0` at a stop's end, which entry has already cleared; `PAGE_WORDS`; `resume`.
+
+The 9 missed in direct at c5abb8d99:
+- `install_run_handlers` `+`→`-` (901): it drops SA_NODEFER. Caught since e397c1875 (the rerun above; plant A18 caught).
+- `read_fpcr` → 0 (734): every thread here has FPCR zero, and no safe code can set it otherwise, so a zero from the mutant and a zero from the chip are one value. The one survivor with no test.
+- `dc_cvau`, `ic_ivau` → () (762, 774): on Graviton4 they change nothing a test can see. The probe found that neither faults even on an unmapped page, and form P's `publish_code` calls them only where CTR_EL0 asks.
+- the SA_SIGINFO guard in `on_signal_elsewhere` (1115, 5 mutants): the calling convention, as plant F03 above.
+
+So 8 survivors remain, every one equivalent on this chip or ABI for the reason given. None is shown unreachable, and none is removed.
+
+### Assembly plants (MEASURED; list and runner in scratch, `native-restart-run5/scripts/asm_plants.py`)
+
+One plant per instruction line of the naked run (156), each deleted alone, in release. The direct crate's tests are given 600 s, and a plant that runs out is tried again alone with 1200 s; it is called a hang only if it runs out twice. Job nr5-asm, at 9aac1f8e4 (the run's assembly is unchanged from c5abb8d99): 147 caught by a failing test, 4 hung twice, 5 missed.
+
+| Missed at 9aac1f8e4 | Since |
+|---|---|
+| `stp d10, d11` and `ldp d10, d11` | caught: the kept-floats test now carries twelve values, more than d8 to d15, so an optimized build uses all eight |
+| `mrs x9, fpcr` | caught: FPCR is now read into x1, which the caller sets to every bit, so a read left out restores a control `read_fpcr` sees. The stale register before was an address whose control bits happened to be zero in that build |
+| `str x0, [x23, #{nzcv}]` (the exit's flags) | caught: the kept-floats test's instructions `cmp x0, x0` and the run must give back Z and C |
+| `adr x9, 2f` before `top_exit` | survives, equivalent: x9 then still holds `0b`, the entry's first address. The exit region then starts at the entry, and `handling` classes the entry first, so no signal is handled otherwise |
+
+The four fixed lines, all eight d8 to d15 lines and the TPIDR_EL0 read were deleted again one at a time at 4e0302c5a. Each was caught in release and in the test profile (job nr5-float). The 4 that hung twice: `adr x10, 4f`, `ldr x9, [x11, #{top_pending}]`, `str xzr, [x11, #{top_running}]` and `str xzr, [x11, #{top_pending}]`. Each breaks a stop's bookkeeping, and the stop storm then never finishes.
+
+### The bar at the pushed 4e0302c5a (MEASURED)
+
+Job nr5-bar 20261128-193511 at 4e0302c5a, Graviton4, load 121 to 207, 12 jobs. Packages: linux-process (interface, direct, conformance), in-process, host-process, its zygote, arm64-stop, kvm direct, kvm-single-step, volatile-bytes pointer and shared-mapping. Skips: `behavior_source`, `agrees_with_precise_instruction_set`, `interrupt_after_the_end`.
+- `cargo fmt --check` 0; clippy `--all-targets -D warnings` 0.
+- All tests: 66 binaries, 362 passed, 2 failed, 12 ignored. The failures:
+  - kvm-single-step's `measured_behavior_agrees_with_the_source` ("an instruction shows no one known behavior"). The same at 9c831fbed, before this run (job nr5-kss-base): not this run's. Every other test of that crate passes, those that need KVM too (`--include-ignored`), at both commits.
+  - form P's `recorded_instructions_on_form_p_when_moved` (moved.rs:311), the known flake; form P's code changed only in `read_at`/`write_at`.
+- The volatile bytes suite: 14 of 14 on form I, on form P and on kvm direct's memory.
+- in-process and linux-process direct three rounds in a row: 118 passed, 0 failed each.
+- The bar before it, at d389693e2 (job 20261128-180706): the same counts, but fmt 1 (form P's `tests/volatile_bytes.rs`, which `cargo fmt` had not seen before its `[[test]]` was declared; formatted in 3f6f38d53).
+- x86: not run. The Xeon could not be reached all run (every `--status` said so).
+
+### Linter (MEASURED: reviewable-rust da55b9d7 built on the machine, no model key; his main's answers file)
+
+At 7a3eda2d1 against 9c831fbed, findings by path. The tip's counts have no `*_unanswered` rows, since his main's answers file came with the merge.
+
+| Path | 9c831fbed | 7a3eda2d1 |
+|---|---|---|
+| crates/linux-process/ | 672 | 596 |
+| in-process | 360 | 230 |
+| host-process `execution.rs` | 120 | 57 |
+| kvm direct | 56 | 14 |
+| hypervisor-framework direct | 39 | 23 |
+| kvm-single-step `implementation.rs` | 150 | 92 |
+
+On lines this run added there were 54 findings at 7a3eda2d1. Fixed in e9a191839: the one-line summaries, the duplicated test constant names, and the build script's flags. Left:
+- `conformance_not_run` on the four `volatile_bytes` tests: the rule wants every suite run from `conformance_run.rs`.
+- `implementation_folder` and `public_outside_interface` on `UserMemory` and `HvfMemory`: the owner item above.
+- The run's assembly lines as `magic_literal`, as every line of it already was.
+Not rerun at the tip.
+
+### Security
+
+Unsafe lines, the root manifest's command (`git grep -nw unsafe <rev> -- '<folder>/*.rs' | grep -vE ':[0-9]+:\s*(//|#\[|#!\[|unsafe_code,|reason = )'`):
+
+| Crate | 9c831fbed | 4e0302c5a |
+|---|---|---|
+| linux-process (all in `direct`) | 30 | 30 |
+| kvm (direct) | 20 | 21 |
+| hypervisor-framework (direct) | 93 | 94 |
+| volatile-bytes pointer | 7 | 11 (his proven version, 3331c4714, as it is there) |
+| volatile-bytes shared-mapping | 1 | 1 |
+| in-process, host-process, host-process-zygote, arm64-stop, kvm-single-step | 0 | 0 |
+
+- The +1 in kvm and in hypervisor-framework is one marked `PointerAndLength::new` each, for the memory the API is given by address (the owner item above).
+- No lint table lowered, no exclusion, no `allow`.
+- New dependencies, all already in the lock: `cc` as a build dependency of linux-process direct, for the test's C library; `memmap2`, byte-sink and byte-source for hypervisor-framework direct; byte-sink and byte-source for kvm direct; the volatile bytes conformance crate for four test targets. None from outside the lock.
+- UNSOUND marks: 1, `entering`, unchanged.
+- Hostile-guest tests: in_process_attacks passed in the bar. On form I the outside-window, hostile-stack and slot-guard tests pass.
+- Security fixes this run:
+  - an atomic outside the window or on a page it may not read is reported as Linux reports it;
+  - form I copies past the end form no address;
+  - a fault inside an earlier handler stays deliverable (tested now);
+  - a stop with no handler before never gives the default back (tested now).
+- The full hostile suite is still not ported to form I.
+
+### Next
+
+- The owner's word on SharedMapping's address (the line above). The API crates' own memory goes away with it.
+- The orchestrator's word on (4), (a) or (b). The slot table pages (linked pieces) come after it.
+- Not waiting on anyone:
+  - the full hostile suite ported to form I;
+  - the `conformance_not_run` findings, once the suites' home is settled;
+  - the x86 bar when the Xeon is back.

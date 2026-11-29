@@ -78,6 +78,14 @@ const ROUND_TOWARD_ZERO: u64 = 0b11 << 22;
 /// ([binary64](https://en.wikipedia.org/wiki/Double-precision_floating-point_format)).
 const TENTH_ROUNDED_TO_NEAREST: u64 = 0x3fb9_9999_9999_999a;
 const TEN: f64 = 10.0;
+/// What this thread's float control gives, as IEEE 754's defaults have it with FPCR zero
+/// ([binary64](https://en.wikipedia.org/wiki/Double-precision_floating-point_format)): a tenth rounded to nearest, half
+/// the least normal number kept as a subnormal (no flush to zero), and a NaN's payload carried through an add (no
+/// default NaN).
+const DEFAULT_FLOAT_BEHAVIOR: [u64; 3] =
+    [TENTH_ROUNDED_TO_NEAREST, 0x0008_0000_0000_0000, PAYLOAD_NAN];
+/// A quiet NaN with a payload of one.
+const PAYLOAD_NAN: u64 = 0x7ff8_0000_0000_0001;
 /// A word of the other memory's data, which no access of the first may reach.
 const OTHERS: u64 = 0x5a5a_5a5a_a5a5_a5a5;
 /// Guest addresses past the window the outside test also reaches for: this window's guard, and this process's own
@@ -401,9 +409,15 @@ thread_local! {
     static OWN: Cell<u64> = const { Cell::new(0) };
 }
 
-/// A tenth, computed with this thread's rounding mode.
-fn tenth() -> f64 {
-    std::hint::black_box(1.0_f64) / std::hint::black_box(TEN)
+/// A tenth, half the least normal number and a NaN plus one, computed under this thread's float control.
+fn float_behavior() -> [u64; 3] {
+    use std::hint::black_box;
+    [
+        black_box(1.0_f64) / black_box(TEN),
+        black_box(f64::MIN_POSITIVE) / black_box(2.0),
+        black_box(f64::from_bits(PAYLOAD_NAN)) + black_box(1.0),
+    ]
+    .map(f64::to_bits)
 }
 
 #[test]
@@ -413,8 +427,10 @@ fn a_thousand_executions_leave_the_thread_its_own() {
     let own = 0x0bad_cafe;
     let guest_s = 0x0dec_afe0;
     OWN.set(own);
-    let control = DirectLinuxProcess.read_fpcr();
-    assert_eq!(tenth().to_bits(), TENTH_ROUNDED_TO_NEAREST);
+    assert_eq!(
+        (DirectLinuxProcess.read_fpcr(), float_behavior()),
+        (0, DEFAULT_FLOAT_BEHAVIOR)
+    );
     for run_number in 0..RUNS {
         write_word(&memory, DATA, run_number);
         let start = Processor {
@@ -440,14 +456,9 @@ fn a_thousand_executions_leave_the_thread_its_own() {
     }
     assert_eq!(OWN.get(), own, "the thread's own thread-local");
     assert_eq!(
-        DirectLinuxProcess.read_fpcr(),
-        control,
-        "the thread's control"
-    );
-    assert_eq!(
-        tenth().to_bits(),
-        TENTH_ROUNDED_TO_NEAREST,
-        "the thread's rounding"
+        (DirectLinuxProcess.read_fpcr(), float_behavior()),
+        (0, DEFAULT_FLOAT_BEHAVIOR),
+        "the thread's float control"
     );
 }
 
@@ -707,8 +718,9 @@ fn an_interrupt_asked_before_the_execution_is_taken_first_by_a_guest_that_keeps_
     assert_eq!(ended.exception, None);
 }
 
-/// `ldadd x0, x3, [x1]`, `swp x0, x3, [x1]`, `cas x0, x3, [x1]`, `str x3, [x1]`, `dc zva, x1` and `ic ivau, x1`
-/// ([Arm ARM, C6.2](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions)).
+/// `ldadd x0, x3, [x1]`, `swp x0, x3, [x1]`, `cas x0, x3, [x1]`, `str x3, [x1]`, `dc zva, x1` and `ic ivau, x1`.
+///
+/// [Arm ARM, C6.2](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions)
 const ATOMIC_ADD: u32 = 0xf820_0023;
 const SWAP: u32 = 0xf820_8023;
 const COMPARE_SWAP: u32 = 0xc8a0_7c23;
@@ -731,10 +743,12 @@ fn fault_of(
     (handler.faults, ended)
 }
 
-/// Linux reports the abort's WnR bit (arch/arm64/mm/fault.c `is_write_abort`), and Graviton4 sets it, measured through
-/// `run_instructions` on an unmapped, an inaccessible and a read-only page: for a store and `dc zva` everywhere; for an
-/// atomic only where the page can be read, since it reads first; never for a cache maintenance by address (its CM bit).
-/// A page inside the window the guest may not touch is the inaccessible one and an address outside it the unmapped one.
+/// A fault is a write where the abort's WnR bit is set, as Linux reports it, and Graviton4 sets it as measured.
+///
+/// Linux passes the bit on (arch/arm64/mm/fault.c `is_write_abort`); measured through `run_instructions` on an
+/// unmapped, an inaccessible and a read-only page, it is set for a store and `dc zva` everywhere, for an atomic only
+/// where the page can be read, since an atomic reads first, and never for a cache maintenance by address (its CM bit).
+/// A page inside the window the guest may not touch is the inaccessible page, and an address outside it the unmapped.
 #[test]
 fn a_fault_is_a_write_or_a_read_as_linux_reports_it() {
     let mut executor = executor();
@@ -1001,15 +1015,15 @@ fn the_flags_vectors_and_float_status_the_guest_leaves_are_the_execution_s() {
     assert_eq!(ended.general_purpose_registers, wanted);
 }
 
-/// `fadd d0, d1, d2` ([Arm ARM, C7.2](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FADD--scalar---Floating-point-add--scalar--)),
-/// the operands it adds, one and 2^-60, whose sum one cannot hold, and FPSR's IXC, which an inexact result sets.
+/// `fadd d0, d1, d2`, the operands it adds, whose sum one cannot hold, and FPSR's IXC, which an inexact result sets.
+///
+/// [Arm ARM, C7.2](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FADD--scalar---Floating-point-add--scalar--)
 const FLOAT_ADD: u32 = 0x1e62_2820;
 const ONE: f64 = 1.0;
 const TINY: f64 = 1.0 / (1_u64 << 60) as f64;
-const INEXACT: u64 = 0x10;
+const INEXACT_FLAG: u64 = 0x10;
 
-/// A float status the guest never wrote is read as the chip keeps it: an inexact add before `mrs fpsr` sets IXC, in
-/// the default mode, and the sum is one.
+/// A float status the guest never wrote is read as the chip keeps it: an inexact add sets IXC in the default mode.
 #[test]
 fn an_inexact_add_sets_the_float_status_the_guest_reads_back() {
     let mut executor = executor();
@@ -1025,8 +1039,8 @@ fn an_inexact_add_sets_the_float_status_the_guest_reads_back() {
         Some(Exception::SupervisorCall { immediate: 0 })
     );
     assert_eq!(ended.vector_registers[0], u128::from(ONE.to_bits()));
-    assert_eq!(ended.general_purpose_registers[STATUS_INTO], INEXACT);
-    assert_eq!(ended.floating_point_status, INEXACT);
+    assert_eq!(ended.general_purpose_registers[STATUS_INTO], INEXACT_FLAG);
+    assert_eq!(ended.floating_point_status, INEXACT_FLAG);
 }
 
 /// A load through a stack pointer into a page the guest may not touch is an abort at that address, not an alignment

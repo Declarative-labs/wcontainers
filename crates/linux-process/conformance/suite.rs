@@ -105,6 +105,16 @@ const NEW_STACK: u64 = 0x20_0000;
 const TENTH_ROUNDED_TO_NEAREST: u64 = 0x3fb9_9999_9999_999a;
 #[cfg(target_arch = "aarch64")]
 const TEN: f64 = 10.0;
+/// What this thread's float control gives, as IEEE 754's defaults have it with FPCR zero
+/// ([binary64](https://en.wikipedia.org/wiki/Double-precision_floating-point_format)): a tenth rounded to nearest, half
+/// the least normal number kept as a subnormal (no flush to zero), and a NaN's payload carried through an add (no
+/// default NaN).
+#[cfg(target_arch = "aarch64")]
+const DEFAULT_FLOAT_BEHAVIOR: [u64; 3] =
+    [TENTH_ROUNDED_TO_NEAREST, 0x0008_0000_0000_0000, PAYLOAD_NAN];
+/// A quiet NaN with a payload of one.
+#[cfg(target_arch = "aarch64")]
+const PAYLOAD_NAN: u64 = 0x7ff8_0000_0000_0001;
 /// Where the fault, stop and early-stop tests search: apart from the others.
 #[cfg(target_arch = "aarch64")]
 const FAULT_SEARCH_START: usize = SEARCH_START * 9;
@@ -389,6 +399,18 @@ pub fn maps_a_file_within_a_fixed_mapping(linux: impl LinuxProcess) {
         .protect_within(&mut mapping, page, page, ProtFlags::empty())
         .expect("the protection changes");
     assert_eq!(protection_of(address + page).as_deref(), Some("---s"));
+    // The mapping's last page, which ends where the mapping does.
+    linux
+        .map_file_within(
+            &mut mapping,
+            (MAPPING_PAGES - 1) * page,
+            page,
+            std::os::fd::AsFd::as_fd(&file),
+            0,
+            ProtFlags::READ,
+        )
+        .expect("the last page is mapped within");
+    assert_eq!(protection_of(last).as_deref(), Some("r--s"));
     drop(mapping);
     assert!(!is_mapped(address + page));
     assert!(!is_mapped(last));
@@ -573,19 +595,18 @@ where
     frame.words = [WORD; wcontainers_linux_process::RUN_FRAME_WORDS];
     THREAD_OWN.set(WORD);
     let mut thread = linux.prepare_run_thread().expect("the thread is prepared");
-    let control = linux.read_fpcr();
-    assert_eq!(tenth().to_bits(), TENTH_ROUNDED_TO_NEAREST);
+    // A process starts with its float control zero, and a thread with its creator's
+    // ([fpsimd.c](https://github.com/torvalds/linux/blob/v7.0/arch/arm64/kernel/fpsimd.c), `fpsimd_flush_thread`).
+    assert_eq!(
+        (linux.read_fpcr(), float_behavior()),
+        (0, DEFAULT_FLOAT_BEHAVIOR)
+    );
     let exit = linux.run_instructions(&mut thread, &mapping, &mut frame);
     assert_eq!(THREAD_OWN.get(), WORD, "the thread's own thread-local");
     assert_eq!(
-        linux.read_fpcr(),
-        control,
+        (linux.read_fpcr(), float_behavior()),
+        (0, DEFAULT_FLOAT_BEHAVIOR),
         "the thread's floating-point control"
-    );
-    assert_eq!(
-        tenth().to_bits(),
-        TENTH_ROUNDED_TO_NEAREST,
-        "the thread's rounding"
     );
     let exit_at = address as u64 + EXIT_AT as u64;
     assert_eq!(exit, RunEnd::Exit(exit_at));
@@ -635,10 +656,16 @@ where
     });
 }
 
-/// A tenth, computed with this thread's rounding mode.
+/// A tenth, half the least normal number and a NaN plus one, computed under this thread's float control.
 #[cfg(target_arch = "aarch64")]
-fn tenth() -> f64 {
-    std::hint::black_box(1.0_f64) / std::hint::black_box(TEN)
+fn float_behavior() -> [u64; 3] {
+    use std::hint::black_box;
+    [
+        black_box(1.0_f64) / black_box(TEN),
+        black_box(f64::MIN_POSITIVE) / black_box(2.0),
+        black_box(f64::from_bits(PAYLOAD_NAN)) + black_box(1.0),
+    ]
+    .map(f64::to_bits)
 }
 
 /// The encodings of `add xd, xn, #1`, `add xd, xn, xm` and `not vd.16b, vn.16b`, their registers clear
@@ -1064,6 +1091,11 @@ where
     use wcontainers_linux_process::{RUN_STOP_SIGNAL, RunEnd};
     let (pc, code) = code_of(&linux, STOP_STORM_SEARCH_START, &TO_EXIT);
     let exit_at = pc + EXIT_AT as u64;
+    let fresh = || {
+        let mut frame = frame_at(pc, 0, CODE_STACK);
+        frame.registers.nzcv = FLAGS;
+        frame
+    };
     let done = AtomicBool::new(false);
     let (tid_sender, tid) = std::sync::mpsc::channel();
     let (stops, refused) = std::thread::scope(|scope| {
@@ -1080,7 +1112,7 @@ where
             while run < STOPPED_RUNS || (stops < STOPS_WANTED && started.elapsed() < STORM_LONGEST)
             {
                 run += 1;
-                let mut frame = frame_at(pc, 0, CODE_STACK);
+                let mut frame = fresh();
                 let start = frame.registers;
                 let end = loop {
                     match linux.run_instructions(&mut thread, code, &mut frame) {
@@ -1093,10 +1125,10 @@ where
                             let kept = (0..wcontainers_linux_process::GENERAL_REGISTERS)
                                 .filter(|&r| ![EXIT_SCRATCH, WINDOW_BASE, FRAME, LINK].contains(&r))
                                 .all(|r| at.x[r] == start.x[r]);
-                            if !inside || !kept || at.sp != start.sp {
+                            if !inside || !kept || at.sp != start.sp || at.nzcv != start.nzcv {
                                 wrong.push((run, RunEnd::Stopped, at.pc));
                             }
-                            frame = frame_at(pc, 0, CODE_STACK);
+                            frame = fresh();
                         }
                         end => break end,
                     }
@@ -1222,15 +1254,25 @@ pub fn finds_the_predicates_a_system_call_leaves(linux: impl LinuxProcess) {
     }
 }
 
-/// Values of the thread's own, which this thread keeps in the registers a call keeps (d8 to d15), and how many runs
-/// they are kept through.
+/// How many runs the floats are kept through, and the step each changes by after a run, a power of two so that every
+/// value made is exact.
 #[cfg(target_arch = "aarch64")]
-const KEPT_FLOATS: [f64; 8] = [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5];
+const KEPT_FLOAT_RUNS: u32 = 16;
 #[cfg(target_arch = "aarch64")]
-const KEPT_FLOAT_RUNS: usize = 16;
+const FLOAT_STEP: f64 = 0.25;
+/// `cmp x0, x0` ([Arm ARM, C6.2](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/CMP--shifted-register---Compare--shifted-register---an-alias-of-SUBS--shifted-register--)),
+/// which sets Z and C.
+#[cfg(target_arch = "aarch64")]
+const COMPARE_ITSELF: u32 = 0xeb00_001f;
+#[cfg(target_arch = "aarch64")]
+const ZERO_AND_CARRY: u64 = 0x6000_0000;
 
-/// The floats a thread keeps across a call (d8 to d15, [AAPCS64, 6.1.2](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst))
-/// are its own after each run, whatever the instructions' vector registers held.
+/// The floats a thread keeps across a call (d8 to d15) are its own after each run, whatever the instructions held.
+///
+/// Twelve values carried around a loop that makes a run each time, more than the eight registers a call keeps
+/// ([AAPCS64, 6.1.2](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst)), so that an optimized
+/// build keeps eight of them there rather than in memory. The instructions' `cmp` leaves NZCV, which the run gives
+/// back.
 #[cfg(target_arch = "aarch64")]
 pub fn keeps_the_floats_a_call_keeps(linux: impl LinuxProcess) {
     use std::hint::black_box;
@@ -1238,10 +1280,16 @@ pub fn keeps_the_floats_a_call_keeps(linux: impl LinuxProcess) {
     let (address, mapping) = code_of(
         &linux,
         KEPT_FLOATS_SEARCH_START,
-        &[CODE_TO_EXIT[0], CODE_TO_EXIT[CODE_TO_EXIT.len() - 1]],
+        &[
+            COMPARE_ITSELF,
+            CODE_TO_EXIT[0],
+            CODE_TO_EXIT[CODE_TO_EXIT.len() - 1],
+        ],
     );
     let mut thread = linux.prepare_run_thread().expect("the thread is prepared");
-    let [a, b, c, d, e, f, g, h] = KEPT_FLOATS.map(black_box);
+    let step = black_box(FLOAT_STEP);
+    let mut kept: [f64; 12] =
+        core::array::from_fn(|index| black_box(FLOAT_STEP * (index + 1) as f64));
     for _ in 0..KEPT_FLOAT_RUNS {
         let mut frame = RunFrame::default();
         frame.registers.pc = address;
@@ -1251,10 +1299,42 @@ pub fn keeps_the_floats_a_call_keeps(linux: impl LinuxProcess) {
             RunEnd::Exit(address + EXIT_AT as u64)
         );
         assert_eq!(
-            [a, b, c, d, e, f, g, h].map(f64::to_bits),
-            KEPT_FLOATS.map(f64::to_bits)
+            frame.registers.nzcv, ZERO_AND_CARRY,
+            "the instructions' flags"
         );
+        let [a, b, c, d, e, f, g, h, i, j, k, l] = kept;
+        kept = [
+            a + step,
+            b - step,
+            c * 2.0,
+            d / 2.0,
+            e.mul_add(1.0, step),
+            f.max(f + step),
+            g.min(g - step),
+            step - h,
+            i + step * 2.0,
+            j - step * 2.0,
+            k.mul_add(2.0, -k),
+            l.abs() + step,
+        ];
     }
+    let runs = f64::from(KEPT_FLOAT_RUNS);
+    let start = |index: usize| FLOAT_STEP * (index + 1) as f64;
+    let wanted = [
+        start(0) + FLOAT_STEP * runs,
+        start(1) - FLOAT_STEP * runs,
+        start(2) * 2_f64.powf(runs),
+        start(3) / 2_f64.powf(runs),
+        start(4) + FLOAT_STEP * runs,
+        start(5) + FLOAT_STEP * runs,
+        start(6) - FLOAT_STEP * runs,
+        start(7),
+        start(8) + 2.0 * FLOAT_STEP * runs,
+        start(9) - 2.0 * FLOAT_STEP * runs,
+        start(10),
+        start(11) + FLOAT_STEP * runs,
+    ];
+    assert_eq!(kept.map(f64::to_bits), wanted.map(f64::to_bits));
 }
 
 /// How many stops are sent to a thread blocked in a read, and how long apart.
@@ -1266,10 +1346,10 @@ const BETWEEN_STOPS_TO_A_READ: std::time::Duration = std::time::Duration::from_m
 #[cfg(target_arch = "aarch64")]
 const READ_BYTE: u8 = 0x5a;
 
-/// A stop that comes between runs leaves a system call the prepared thread is blocked in to go on, as one a handler
-/// installed with `SA_RESTART` interrupts does ([signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html),
-/// "Interruption of system calls and library functions by signal handlers": a read of a pipe): the read returns the
-/// byte written after the stops, never `EINTR`.
+/// A stop that comes between runs lets a read the prepared thread is blocked in go on, as `SA_RESTART` does.
+///
+/// [signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html), "Interruption of system calls and library
+/// functions by signal handlers", lists a read of a pipe: it returns the byte written after the stops, never `EINTR`.
 #[cfg(target_arch = "aarch64")]
 pub fn a_stop_between_runs_lets_a_blocked_call_go_on<L: LinuxProcess + Sync>(linux: L) {
     let (reader, writer) = rustix::pipe::pipe().expect("a pipe");

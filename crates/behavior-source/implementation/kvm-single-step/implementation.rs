@@ -877,18 +877,10 @@ impl KvmSingleStepMachine {
         self.write_bytes(table, entries.as_bytes());
     }
 
-    /// Returns the offset in guest memory of the guest-physical address, whose `length` bytes on all lie in it.
-    fn offset(&self, at: u64, length: u64) -> u64 {
-        let offset = at
-            .checked_sub(MEMORY_BASE)
-            .unwrap_or_else(|| panic!("{at:#x} lies below guest memory"));
-        if offset
-            .checked_add(length)
-            .is_none_or(|end| end > self.memory.len())
-        {
-            panic!("{at:#x} and {length:#x} bytes on lie past guest memory");
-        }
-        offset
+    /// Returns the offset in guest memory of the guest-physical address.
+    fn offset(at: u64) -> u64 {
+        at.checked_sub(MEMORY_BASE)
+            .unwrap_or_else(|| panic!("{at:#x} lies below guest memory"))
     }
 
     fn read_entry(&self, at: u64) -> u64 {
@@ -902,13 +894,21 @@ impl KvmSingleStepMachine {
     }
 
     fn read_bytes(&self, at: u64, into: &mut [u8]) {
-        self.memory
-            .read_at(self.offset(at, into.len() as u64), into);
+        let read = self.memory.read_at(Self::offset(at), into);
+        assert_eq!(
+            read,
+            into.len(),
+            "{at:#x} and the bytes on lie past guest memory"
+        );
     }
 
     fn write_bytes(&self, at: u64, bytes: &[u8]) {
-        self.memory
-            .write_at(self.offset(at, bytes.len() as u64), bytes);
+        let written = self.memory.write_at(Self::offset(at), bytes);
+        assert_eq!(
+            written,
+            bytes.len(),
+            "{at:#x} and the bytes on lie past guest memory"
+        );
     }
 
     fn read_slot(&self, slot: u64) -> Slot {

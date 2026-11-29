@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use wcontainers_abi::{Access, Permissions, SystemCallNumber, SystemCallRequest};
 use wcontainers_arm64::thread_state::RegisterPage;
-use wcontainers_arm64::way::{Kept, OUTSIDE};
+use wcontainers_arm64::way::{DISPLACED_SLOTS, IN_PROCESS_ENTRIES, Kept, OUTSIDE};
 use wcontainers_arm64::{Arm64 as Arm64Translation, Instruction, Way, decode};
 use wcontainers_behavior_source::BehaviorSource;
 use wcontainers_executor::memory_space::{MemorySpace, PageTable};
@@ -48,10 +48,10 @@ use crate::memory::{
 };
 use crate::run::{Exit, InProcessThread};
 
-/// Where the pieces are put in this process: past the floor, in the area no guest address reaches.
-const INSTRUCTION_AREA: u64 = (1 << 45) + (1 << 34);
-/// The bytes of the instruction area.
-const INSTRUCTION_AREA_BYTES: u64 = 1 << 40;
+/// Where the pieces are put in this process: from the page after the floor's, in the area no guest address reaches.
+const INSTRUCTION_AREA: u64 = IN_PROCESS_ENTRIES.next_multiple_of(GUEST_PAGE);
+/// The bytes of the instruction area: up to the displaced code's slot table, which stays unmapped.
+const INSTRUCTION_AREA_END: u64 = DISPLACED_SLOTS;
 /// How long an execution runs with no trap before the handler is asked about an interrupt, as at one from outside: one
 /// tick of a kernel built with HZ at 1000, the slice of a Linux task that runs alone on its CPU
 /// (<https://github.com/torvalds/linux/blob/master/kernel/Kconfig.hz>).
@@ -157,13 +157,26 @@ fn map_in_instruction_area(
     let mut next = NEXT_INSTRUCTIONS
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    while *next + bytes.len() as u64 <= INSTRUCTION_AREA + INSTRUCTION_AREA_BYTES {
+    first_place(&mut next, bytes.len() as u64, INSTRUCTION_AREA_END, |at| {
+        DirectLinuxProcess
+            .map_instructions(at as usize, bytes, window.clone(), displaced)
+            .ok()
+    })
+}
+
+/// The first place from `next` on, of `length` bytes that end by `end`, where `map` maps them; `next` goes past every
+/// place tried, each taken for good.
+fn first_place<M>(
+    next: &mut u64,
+    length: u64,
+    end: u64,
+    mut map: impl FnMut(u64) -> Option<M>,
+) -> Option<(u64, M)> {
+    while next.checked_add(length).is_some_and(|after| after <= end) {
         let at = *next;
-        *next += bytes.len() as u64;
-        if let Ok(mapping) =
-            DirectLinuxProcess.map_instructions(at as usize, bytes, window.clone(), displaced)
-        {
-            return Some((at, mapping));
+        *next += length;
+        if let Some(mapped) = map(at) {
+            return Some((at, mapped));
         }
     }
     None
@@ -565,8 +578,8 @@ impl<'run> Run<'run> {
             match resolution {
                 None => return Some(Trap::Ended(host_refused())),
                 Some(Resolution::Outside { address, state }) => {
-                    let readable = self.memory.allowed(address).intersects(READABLE);
-                    let access = access_of(word_at(self.memory, state.pc), readable);
+                    // Nothing outside the window can be read.
+                    let access = access_of(word_at(self.memory, state.pc), false);
                     self.state = state;
                     self.page = page;
                     return Some(Trap::MemoryFault { address, access });
@@ -642,7 +655,8 @@ impl<'run> Run<'run> {
             // alignment stop is the stack pointer's.
             Stop::Alignment(_) => Trap::Ended(Exception::StackPointerAlignmentFault),
             Stop::MemoryFault { address, .. } => Trap::MemoryFault {
-                address: address | tag,
+                // The tag's bits are clear in the address, so their sum is the tagged address.
+                address: address + tag,
                 access: access_of(
                     word_at(self.memory, pc),
                     self.memory.allowed(address).intersects(READABLE),
@@ -864,17 +878,92 @@ mod tests {
     use super::*;
 
     /// Where the guest's instruction is, and a stack pointer inside its window and one past it.
-    const CODE: u64 = 0x4_0000;
+    const GUEST_CODE: u64 = 0x4_0000;
     const STACK: u64 = 0x20_0000;
     const OUTSIDE_THE_WINDOW: u64 = OUTSIDE + GUEST_PAGE;
     /// What the guest's registers hold where the run keeps its frame and the window's base.
     const HOSTILE: u64 = 0x1234;
     /// `brk #0` ([Arm ARM, C6.2](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/BRK--Breakpoint-instruction-)).
-    const BREAKPOINT: u32 = 0xd420_0000;
+    const BREAK: u32 = 0xd420_0000;
 
-    /// A piece entered as after a slot-table fault, whatever the guest's x24 and x28 held, runs from its first
-    /// instruction with x28 its frame and x24 its window's base; a pc it may not start at, one before its first
-    /// instruction or between two, and a stack pointer outside the window of a piece not displaced, are refused.
+    /// `nop` and `b .-4` ([Arm ARM, C6.2](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions)):
+    /// a loop through two pieces, landing at each; and how long after the run starts its interrupt is asked.
+    const LOOP: [u32; 2] = [0xd503_201f, 0x17ff_ffff];
+    const LATER: Duration = Duration::from_millis(20);
+
+    /// A run not alone goes on from every landing to the next piece, so that only the interrupt ends a loop of two;
+    /// a run alone ends at its first landing.
+    #[test]
+    fn a_landing_ends_only_a_run_alone() {
+        let mut executor =
+            InProcess::new(InProcessPool::new().expect("a host with the guest's pages"));
+        let (memory, mut table) = executor.create_guest_memory().expect("a free slot");
+        let code: Vec<u8> = LOOP.iter().flat_map(|word| word.to_le_bytes()).collect();
+        memory
+            .borrow(GUEST_CODE..GUEST_CODE + code.len() as u64)
+            .expect("inside the window")
+            .write(&code);
+        table
+            .set_permissions(
+                GUEST_CODE..GUEST_CODE + GUEST_PAGE,
+                Permissions::READ | Permissions::EXECUTE,
+            )
+            .expect("inside the window");
+        let processor = Processor {
+            program_counter: GUEST_CODE,
+            stack_pointer: STACK,
+            ..ZERO_PROCESSOR
+        };
+        let mut thread = InProcessThread::new().expect("a thread of its own");
+        let interruption = Interruption::default();
+        *interruption.target() = Some(rustix::thread::gettid());
+        let mut run = Run::new(&mut executor, &memory, &processor, &mut thread);
+        assert_eq!(run.until_trap(&interruption, true), Trap::Landed);
+        let trap = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(LATER);
+                interruption.interrupt();
+            });
+            run.until_trap(&interruption, false)
+        });
+        assert_eq!(trap, Trap::Interrupt);
+    }
+
+    /// The bytes of a place, and the area of four of them the placing tests use.
+    const PLACE: u64 = 0x1000;
+    const AREA_END: u64 = 4 * PLACE;
+
+    /// Each place tried is taken for good, the first one mapped is given, and a place past the area is never tried.
+    #[test]
+    fn a_place_is_the_first_that_maps_and_none_past_the_end() {
+        let mut next = 0;
+        let mut tried = Vec::new();
+        let place = first_place(&mut next, PLACE, AREA_END, |at| {
+            tried.push(at);
+            (at == 2 * PLACE).then_some(at)
+        });
+        assert_eq!(place, Some((2 * PLACE, 2 * PLACE)));
+        assert_eq!((tried, next), (vec![0, PLACE, 2 * PLACE], 3 * PLACE));
+        // The last place ends at the area's end, and is given; then none is left.
+        assert_eq!(
+            first_place(&mut next, PLACE, AREA_END, Some),
+            Some((3 * PLACE, 3 * PLACE))
+        );
+        let mut tried = Vec::new();
+        let none = first_place(&mut next, PLACE, AREA_END, |at| {
+            tried.push(at);
+            Some(at)
+        });
+        assert_eq!((none, tried, next), (None, vec![], AREA_END));
+        // A place whose end does not fit an address is never tried.
+        let mut last = u64::MAX - PLACE / 2;
+        assert_eq!(first_place(&mut last, PLACE, u64::MAX, Some), None);
+    }
+
+    /// A piece entered as after a slot-table fault runs with x28 its frame and x24 its window's base.
+    ///
+    /// Whatever the guest's x24 and x28 held; and a pc it may not start at, one before its first instruction or
+    /// between two, and a stack pointer outside the window of a piece not displaced, are refused.
     #[test]
     fn a_reentry_after_a_slot_fault_sets_the_frame_and_the_base() {
         let mut executor =
@@ -885,12 +974,12 @@ mod tests {
             displaced: false,
             kept: Kept::USUAL,
         };
-        let (piece, _) = executor.piece(way, CODE, BREAKPOINT).expect("translated");
+        let (piece, _) = executor.piece(way, GUEST_CODE, BREAK).expect("translated");
         let mut thread = InProcessThread::new().expect("a thread of its own");
         let mut state = GuestState {
             x: [HOSTILE; 31],
             sp: STACK,
-            pc: CODE,
+            pc: GUEST_CODE,
             flags: 0,
             count: 0,
             exclusive: [0; 4],

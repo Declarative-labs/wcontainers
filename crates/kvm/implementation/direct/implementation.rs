@@ -463,10 +463,9 @@ impl Kvm for DirectKvm {
             unsafe_code,
             reason = "the promise of a memory file's pages, which every view and slot of them keeps mapped"
         )]
-        // SAFETY: the mapping lives while the view or any slot holds its `Arc`, and KVM is given its address only while a
-        // slot holds it; `MmapRaw` maps the pages readable and writable and hands out only the address; the file is this
-        // call's own memory file, not on the huge-page file system, sized to the length and sealed against shrinking before
-        // it was mapped, so reaching any of its pages never traps.
+        // SAFETY: the mapping lives while the view or a slot holds its `Arc`, and KVM has its address only while a slot
+        // does; `MmapRaw` maps it readable and writable; the file is this call's own, not huge pages, sized to the length
+        // and sealed against shrinking before the mapping, so no page of it traps.
         let pointer = unsafe { PointerAndLength::new(mapping.as_mut_ptr(), mapping.len()) };
         Ok(UserMemory {
             bytes: PointerBytes::new(pointer),
