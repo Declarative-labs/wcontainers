@@ -88,7 +88,7 @@ const LEVELS: [[u32; 3]; 4] = [[8, 8, 1], [4, 4, 1], [2, 2, 1], [1, 1, 1]];
 /// What an integer texture a nearest sampler does not reach answers (a sample left as the program wrote it).
 const SAMPLED_AS_WRITTEN: Words = [9999, 9998, 9997, 9996];
 
-fn compiled<M: MesaCompiler>(compiler: &M, sources: [Option<&str>; STAGES]) -> wcontainers_mesa_compiler::GlslProgram<M::ReceivedVertex, M::ReceivedFragment, M::ReceivedCompute, M::ReceivedGeometry, M::ReceivedTessControl, M::ReceivedTessEvaluation> {
+pub(crate) fn compiled<M: MesaCompiler>(compiler: &M, sources: [Option<&str>; STAGES]) -> wcontainers_mesa_compiler::GlslProgram<M::ReceivedVertex, M::ReceivedFragment, M::ReceivedCompute, M::ReceivedGeometry, M::ReceivedTessControl, M::ReceivedTessEvaluation> {
     let owned: Vec<Option<CString>> = sources.iter().map(|source| source.map(|text| CString::new(text).expect("no zero byte"))).collect();
     let texts: [Option<&CStr>; STAGES] = std::array::from_fn(|at| owned[at].as_deref());
     compiler.glsl_to_nir(texts).unwrap_or_else(|log| panic!("the program compiles: {}", String::from_utf8_lossy(&log)))
@@ -99,7 +99,7 @@ fn no_transform() -> PositionTransform {
 }
 
 /// A plain draw's settings: no transform, set 0, every kind from slot 0 with room for 64.
-fn settings() -> VariantSettings {
+pub(crate) fn settings() -> VariantSettings {
     VariantSettings {
         transform: no_transform(),
         key_transform: no_transform(),
@@ -113,14 +113,14 @@ fn settings() -> VariantSettings {
 }
 
 /// A variant's result, bindings, key and flat form (points_in 0: no tessellation here).
-struct Made {
-    result: u32,
-    bindings: Vec<Binding>,
-    key: Vec<u8>,
-    flat: Option<Flat>,
+pub(crate) struct Made {
+    pub(crate) result: u32,
+    pub(crate) bindings: Vec<Binding>,
+    pub(crate) key: Vec<u8>,
+    pub(crate) flat: Option<Flat>,
 }
 
-fn made<M: MesaCompiler>(compiler: &M, form: VariantForm<M::Variant>) -> Made {
+pub(crate) fn made<M: MesaCompiler>(compiler: &M, form: VariantForm<M::Variant>) -> Made {
     let flat = form.shader.and_then(|variant| compiler.variant_flatten(variant, 0));
     Made { result: form.result, bindings: form.bindings, key: form.key, flat }
 }
@@ -853,6 +853,24 @@ void main() {
 }
 ";
 
+/// A texture of each pairing of layers and comparison, and an image of layers (GLSL 4.50 §4.1.7: `Array` names a
+/// texture of layers, `Shadow` one sampled with a depth comparison; an image is never compared).
+const LAYERS_COMPUTE_SOURCE: &str = "#version 450
+layout(local_size_x = 1) in;
+layout(binding = 0) uniform sampler2D plane;
+layout(binding = 1) uniform sampler2DShadow compared;
+layout(binding = 2) uniform sampler2DArray layers;
+layout(binding = 3) uniform sampler2DArrayShadow compared_layers;
+layout(rgba8, binding = 0) uniform readonly image2DArray image_layers;
+layout(std430, binding = 0) buffer Results { vec4 sum; };
+void main() {
+    sum = textureLod(plane, vec2(0.5), 0.0) + vec4(textureLod(compared, vec3(0.5, 0.5, 0.25), 0.0))
+        + textureLod(layers, vec3(0.5, 0.5, 1.0), 0.0)
+        + vec4(textureGrad(compared_layers, vec4(0.5, 0.5, 1.0, 0.75), vec2(0.0), vec2(0.0)))
+        + imageLoad(image_layers, ivec3(1, 2, 3));
+}
+";
+
 /// spirv/kinds.comp and spirv/subpass.frag, compiled.
 const KINDS_SPIRV: &[u8] = include_bytes!("spirv/kinds.spv");
 const SUBPASS_SPIRV: &[u8] = include_bytes!("spirv/subpass.spv");
@@ -888,19 +906,33 @@ fn field_scalars(flat: &Flat, ty: &FlatType) -> Vec<u32> {
 }
 
 /// The type of a variable.
-fn type_of<'a>(flat: &'a Flat, var: &FlatVar) -> &'a FlatType {
+pub(crate) fn type_of<'a>(flat: &'a Flat, var: &FlatVar) -> &'a FlatType {
     flat.types.get(usize::try_from(var.type_).unwrap_or(usize::MAX)).unwrap_or_else(|| panic!("the type of {var:?}"))
 }
 
 /// Every variable of a program, for a failing test's message: its mode, format and type's kind, scalar, dimension,
 /// sampled scalar and whether multisampled.
-fn declared(flat: &Flat) -> String {
+pub(crate) fn declared(flat: &Flat) -> String {
     let vars: Vec<String> = flat
         .vars
         .iter()
         .map(|var| {
             let ty = type_of(flat, var);
-            format!("mode {} binding {} format {} kind {} length {} scalar {} fields {:?} dim {} sampled {} multisampled {}", var.mode, var.binding, var.format, ty.kind, ty.length, ty.scalar, field_scalars(flat, ty), ty.dim, ty.sampled, ty.multisampled)
+            format!(
+                "mode {} binding {} format {} kind {} length {} scalar {} fields {:?} dim {} sampled {} multisampled {} arrayed {} shadow {}",
+                var.mode,
+                var.binding,
+                var.format,
+                ty.kind,
+                ty.length,
+                ty.scalar,
+                field_scalars(flat, ty),
+                ty.dim,
+                ty.sampled,
+                ty.multisampled,
+                ty.arrayed,
+                ty.shadow
+            )
         })
         .collect();
     format!("{vars:#?}")
@@ -992,6 +1024,30 @@ pub fn declared_kinds_right<M: MesaCompiler>(compiler: M) {
     ];
     expected_textures.sort_unstable();
     assert_eq!(textures, expected_textures, "the textures' (dimension, multisampled, sampled scalar): {}", declared(&flat));
+    assert!(flat.types.iter().filter(|ty| ty.kind == constants::TYPE_TEXTURE).all(|ty| ty.arrayed == 0 && ty.shadow == 0), "no texture of layers or compared: {}", declared(&flat));
+    checked += 1;
+    // Layers and comparison (steps.h's common form: each combined image sampler split into a texture and a sampler of
+    // the same shape; bridge.c's split_combined_samplers: the texture keeps the dimension and the layers, the bare
+    // sampler is a comparison sampler exactly when the combined one compared): each texture's layers as its GLSL type
+    // names them and never compared, each sampler compared as its combined one was and of no layers, the image of
+    // layers arrayed and never compared; every texture and the image two-dimensional.
+    let flat = compute_flat(compiler, LAYERS_COMPUTE_SOURCE);
+    let kinds_of = |wanted: &[u32]| {
+        let mut found: Vec<(u32, u32, u32, u32)> = flat
+            .vars
+            .iter()
+            .map(|var| type_of(&flat, var))
+            .filter(|ty| wanted.contains(&ty.kind))
+            .map(|ty| (ty.kind, if ty.kind == constants::TYPE_SAMPLER { 0 } else { ty.dim }, ty.arrayed, ty.shadow))
+            .collect();
+        found.sort_unstable();
+        found
+    };
+    let (texture, image, sampler, plane) = (constants::TYPE_TEXTURE, constants::TYPE_IMAGE, constants::TYPE_SAMPLER, constants::DIM_2D);
+    let mut expected_layered = vec![(texture, plane, 0, 0), (texture, plane, 0, 0), (texture, plane, 1, 0), (texture, plane, 1, 0), (image, plane, 1, 0)];
+    expected_layered.sort_unstable();
+    assert_eq!(kinds_of(&[texture, image]), expected_layered, "the textures' and the image's (kind, dimension, arrayed, shadow): {}", declared(&flat));
+    assert_eq!(kinds_of(&[sampler]), [(sampler, 0, 0, 0), (sampler, 0, 0, 0), (sampler, 0, 0, 1), (sampler, 0, 0, 1)], "the samplers' (kind, arrayed, shadow): {}", declared(&flat));
     checked += 1;
     // What only SPIR-V brings: a one-dimensional texture and image kept so, push constants, input attachments.
     let resources = |flat: &Flat| {

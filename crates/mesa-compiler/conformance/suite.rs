@@ -98,9 +98,11 @@
 
 use std::ffi::{CStr, CString};
 
+mod read_out;
 mod reference;
 mod right;
 
+pub use read_out::{binding_strides_right, names_right, prepared_facts_right, squares_sized_right, stage_values_right};
 pub use right::{bindings_right, declarations_right, declared_kinds_right, program_facts_right, samplers_right, squares_right, transforms_right};
 
 use wcontainers_mesa_compiler::{MesaCompiler, NearestSampler, PositionTransform, PreparedForm, SlotRange, Squares, TextureSwizzle, VariantForm, VariantSettings, constants};
@@ -1276,6 +1278,31 @@ macro_rules! tests {
         #[test]
         fn declared_kinds_right() {
             $crate::declared_kinds_right($value);
+        }
+
+        #[test]
+        fn stage_values_right() {
+            $crate::stage_values_right($value);
+        }
+
+        #[test]
+        fn prepared_facts_right() {
+            $crate::prepared_facts_right($value);
+        }
+
+        #[test]
+        fn names_right() {
+            $crate::names_right($value);
+        }
+
+        #[test]
+        fn binding_strides_right() {
+            $crate::binding_strides_right($value);
+        }
+
+        #[test]
+        fn squares_sized_right() {
+            $crate::squares_sized_right($value);
         }
 
         #[test]
