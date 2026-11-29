@@ -595,9 +595,8 @@ void *eglCreatePbufferSurface(void *display, void *config, const int32_t *list) 
 }
 uint32_t eglDestroyContext(void *display, void *context) {
     fake_log("eglDestroyContext %s %s", fake_handle_name(display), fake_handle_name(context));
-    uint32_t answer = answered(1);
-    if (answer && fake.current == context) fake.current = fake.current_draw = fake.current_read = NULL;
-    return answer;
+    /* A context current on the thread stays current until released (EGL 1.5 §3.7.2: its destruction is deferred). */
+    return answered(1);
 }
 uint32_t eglDestroySurface(void *display, void *surface) {
     fake_log("eglDestroySurface %s %s", fake_handle_name(display), fake_handle_name(surface));

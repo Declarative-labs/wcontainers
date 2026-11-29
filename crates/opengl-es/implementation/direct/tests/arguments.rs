@@ -591,13 +591,25 @@ fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
         }
     }
     drop((both, one, other_context, other_draw, beside));
+    // A binding of the shared context and the third surface, current as its context is destroyed: refused after.
+    let on_spare = <OpenGlEsContext as OnEgl<Library>>::new(library, &display, &shared, Some(&spare), Some(&spare)).expect("a binding of the shared context and the third surface");
+    on_spare.flush();
     for (context, context_shown) in [(&shared, &shared_shown), (&first, &first_shown)] {
         let destroyed = library.destroy_context(&display, context);
         calls.expect("eglDestroyContext", &format!("eglDestroyContext {shown} {context_shown}"));
         calls.answered("eglDestroyContext", destroyed);
+        if context == &shared {
+            on_spare.flush();
+            let reached: Vec<String> = calls.lines().get(calls.read..).unwrap_or_default().iter().filter(|line| line.starts_with("eglMakeCurrent ") || line.as_str() == "glFlush").cloned().collect();
+            if !reached.is_empty() {
+                calls.failed(&format!("a binding of a destroyed context reached the library: {reached:?}"));
+            }
+            calls.read = calls.lines().len();
+        }
         let _ = library.make_current(&display, None, None, Some(context));
         calls.not_reached("eglMakeCurrent");
     }
+    drop(on_spare);
 }
 
 /// The glue's way to an OpenGL ES context of `context` on `display`, drawing to and reading `[draw, read]`: refused.
