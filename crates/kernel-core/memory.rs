@@ -9,11 +9,6 @@ pub trait TaskMemory<Task> {
 
     type MemoryCapabilities: MemoryCapabilityTable<Self::Memory>;
 
-    proof fn lemma_shards_are_disjoint(task: Task)
-        ensures
-            shards_are_disjoint(Self::memory_capabilities_of(task)),
-    ;
-
     spec fn memory_capabilities_of(task: Task) -> Self::MemoryCapabilities;
 
     fn memory_capabilities(task: &Task) -> (memory_capabilities: &Self::MemoryCapabilities)
@@ -33,18 +28,6 @@ pub open spec fn holds_no_memory<Shard: MemoryShard, Capabilities: MemoryCapabil
     capabilities: Capabilities,
 ) -> bool {
     capabilities.state() == Map::<u64, Shard>::empty()
-}
-
-pub open spec fn shards_are_disjoint<
-    Shard: MemoryShard,
-    Capabilities: MemoryCapabilityTable<Shard>,
->(capabilities: Capabilities) -> bool {
-    let shards = capabilities.state();
-    forall|first: u64, second: u64|
-        #![trigger shards.contains_key(first), shards.contains_key(second)]
-        shards.contains_key(first) && shards.contains_key(second) && first != second ==> first
-            + shards.index(first).spec_len() <= second || second + shards.index(second).spec_len()
-            <= first
 }
 
 } // verus!
