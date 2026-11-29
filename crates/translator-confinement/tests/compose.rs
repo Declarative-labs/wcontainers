@@ -3658,6 +3658,22 @@ fn every_loop_passes_a_look() {
             );
         }
     }
+    // With full look-ahead: a branch forward inside the piece makes no loop and no look; a call to itself goes back
+    // onto the look that starts the piece.
+    for displaced in [false, true] {
+        let forward = [0x1400_0002, 0x9100_0400, 0x9100_0400, 0xd65f_03c0];
+        let words = translated(&forward, LookAhead::Full, displaced).expect("forward");
+        assert!(looks(&words).iter().all(|&l| !l));
+        let words = translated(&[0x9400_0000], LookAhead::Full, displaced).expect("call itself");
+        let descs = describe(&words, displaced).expect("call itself");
+        let at = looks(&words);
+        assert_eq!(
+            (0..words.len()).filter(|&i| at[i]).collect::<Vec<_>>(),
+            vec![0]
+        );
+        assert!(rank(&descs, words.len()).is_err());
+        assert!(rank_looking(&descs, words.len(), &at).is_ok());
+    }
     // With look-ahead, the countdown's loop is inside one piece too, and passes its look.
     for displaced in [false, true] {
         let words = translated(

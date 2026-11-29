@@ -226,9 +226,9 @@ pub fn translate_native_request<G: Native>(
         })
         .collect();
     // The parts a branch or call inside the piece goes back to, each starting with the look at the interrupt flag
-    // (`Native::look`). The parts are laid out in guest address order, so every loop of the code goes back once a
-    // turn, and linking within the code links nothing back but onto a look (below): every turn passes one. A
-    // stepping piece looks at none: the hardware's step leaves it after its one instruction.
+    // (`Native::look`). The parts are laid out in guest address order and linking within the code links only exits to
+    // those targets and to the next instruction, so every loop goes back once a turn onto a look. A stepping piece
+    // looks at none: the hardware's step leaves it after its one instruction.
     let heads: BTreeSet<usize> = if step {
         BTreeSet::new()
     } else {
@@ -454,10 +454,6 @@ pub fn translate_native_request<G: Native>(
             .and_then(|s| index_at.get(&(s.guest.wrapping_sub(address) as usize)))
             .map(|&k| part_of(k))
             .expect("an exit is written for one of the piece's instructions");
-        // Linking goes back, to the guest address of the exit's own part or before, only onto a part that starts
-        // with the look.
-        let looked =
-            |q: usize| step || exit.target > guest(held[starts[source]].at) || heads.contains(&q);
         // A copy's branch back to its start stays in the copy.
         let within = copies
             .iter()
@@ -465,7 +461,7 @@ pub fn translate_native_request<G: Native>(
             .map(|&(_, start, _, lead)| (start, lead))
             .or_else(|| {
                 let &(to, lead, q) = entries.get(&exit.target)?;
-                (part_way[q] == part_way[source] && looked(q)).then_some((to, lead))
+                (part_way[q] == part_way[source]).then_some((to, lead))
             });
         // A part entered with the guest's count is linked to past the exit's settling, as a loader links.
         let linked = within.and_then(|(to, lead)| {
@@ -486,7 +482,7 @@ pub fn translate_native_request<G: Native>(
         };
         // A part of another way is entered where its exit leaves the piece, as from outside it.
         let crossing = (entries.get(&exit.target).copied())
-            .filter(|&(_, _, q)| part_way[q] != part_way[source] && looked(q));
+            .filter(|&(_, _, q)| part_way[q] != part_way[source]);
         if let Some((start, lead, q)) = crossing {
             assert_eq!(
                 lead, 0,
