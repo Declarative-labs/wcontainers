@@ -1,7 +1,8 @@
 // Restartable sequences aborted by a handler: a signal delivered on the return from a system call made
 // inside a critical section, and a fault inside one, move the thread to the abort address before the
 // handler runs (the handler's context shows it, and the handler returns there); a signal outside the
-// section leaves the thread where it was. Each time the area's rseq_cs is cleared.
+// section leaves the thread where it was. Each time the area's rseq_cs is cleared. Descriptors
+// Linux refuses end the process with SIGSEGV; each odd one runs in a child of its own.
 
 #define _GNU_SOURCE
 #include <signal.h>
@@ -9,6 +10,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/syscall.h>
+#include <sys/wait.h>
 #include <ucontext.h>
 #include <unistd.h>
 
@@ -107,6 +109,21 @@ static void section(const char *label, struct rseq_cs *cs, long (*run)(uint64_t 
     area.rseq_cs = 0;
 }
 
+// Runs a section with `cs` in a child, with SIGSEGV's default action, and prints how it ended.
+static void in_child(const char *label, struct rseq_cs *cs) {
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+        signal(SIGSEGV, SIG_DFL);
+        section(label, cs, signal_section, getpid(), SIGUSR1);
+        _exit(0);
+    }
+    int status = 0;
+    waitpid(child, &status, 0);
+    printf("%s: the child %s %d\n", label, WIFSIGNALED(status) ? "was killed by" : "exited",
+           WIFSIGNALED(status) ? WTERMSIG(status) : WEXITSTATUS(status));
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     long registered = syscall(SYS_rseq, &area, 32, 0, RSEQ_SIG);
@@ -126,10 +143,28 @@ int main(void) {
     // A section that ends before the call: the signal comes outside it.
     struct rseq_cs short_cs = {0, 0, (uint64_t)signal_start, 4, (uint64_t)signal_abort};
     section("signal after the section", &short_cs, signal_section, getpid(), SIGUSR1);
-    // A section whose abort address lacks the signature: the process is killed with SIGSEGV.
+    // A section that ends exactly where the call returns: the signal comes just outside it.
+    struct rseq_cs ending_cs = {0, 0, (uint64_t)signal_start, 16, (uint64_t)signal_abort};
+    section("signal at the section's end", &ending_cs, signal_section, getpid(), SIGUSR1);
+    // Descriptors with a version past 0, an end that overflows or lies past the address limit, an
+    // abort address without the signature before it, and one inside the section.
+    uint64_t length = (uint64_t)(signal_end - signal_start);
+    struct rseq_cs versioned = {1, 0, (uint64_t)signal_start, length, (uint64_t)signal_abort};
+    in_child("version 1", &versioned);
+    struct rseq_cs overflowing = {0, 0, (uint64_t)signal_start, ~0UL, (uint64_t)signal_abort};
+    in_child("an end that overflows", &overflowing);
+    struct rseq_cs too_far = {0, 0, (uint64_t)signal_start, 1UL << 48, (uint64_t)signal_abort};
+    in_child("an end past the address limit", &too_far);
+    struct rseq_cs unsigned_abort = {0, 0, (uint64_t)signal_start, length, (uint64_t)fault_start};
+    in_child("an abort address without the signature", &unsigned_abort);
+    // A section that holds its own abort address, the signature before it.
+    struct rseq_cs holding = {0, 0, (uint64_t)signal_start,
+                              (uint64_t)(signal_abort - signal_start) + 8, (uint64_t)signal_abort};
+    in_child("an abort address inside the section, after the signature", &holding);
+    // A section whose abort address lies inside it: the process is killed with SIGSEGV.
     struct rseq_cs bad_cs = {0, 0, (uint64_t)signal_start, (uint64_t)(signal_end - signal_start),
                              (uint64_t)signal_start};
     signal(SIGSEGV, SIG_DFL);
-    section("abort address without the signature", &bad_cs, signal_section, getpid(), SIGUSR1);
+    section("an abort address inside the section", &bad_cs, signal_section, getpid(), SIGUSR1);
     return 0;
 }
