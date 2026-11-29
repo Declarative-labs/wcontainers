@@ -774,11 +774,19 @@ pub fn keeps_a_dirty_ring_of_the_pages_written<K: Kvm>(kvm: K) {
     );
 }
 
-/// Checks the legacy interrupt controller: made once where the host can show a GICv2, and placed only once made.
+/// Checks the legacy interrupt controller: made once where the host can show a GICv2, and placed only once made; a
+/// device id KVM does not know is refused with `ENODEV`
+/// ([KVM_ARM_SET_DEVICE_ADDR](https://docs.kernel.org/virt/kvm/api.html#kvm-arm-set-device-addr-deprecated)).
 pub fn makes_the_legacy_interrupt_controller_where_the_host_has_one<K: Kvm>(kvm: K) {
     let (_system, vm) = create_vm(&kvm);
     let distributor =
         u64::from(KVM_ARM_DEVICE_VGIC_V2 << KVM_ARM_DEVICE_ID_SHIFT | KVM_VGIC_V2_ADDR_TYPE_DIST);
+    let unknown_device =
+        u64::from((KVM_ARM_DEVICE_VGIC_V2 + 1) << KVM_ARM_DEVICE_ID_SHIFT | KVM_VGIC_V2_ADDR_TYPE_DIST);
+    assert_eq!(
+        kvm.arm_set_device_addr(&vm, unknown_device, DISTRIBUTOR),
+        Err(Errno::NODEV)
+    );
     match kvm.create_irq_chip(&vm) {
         Ok(()) => {
             assert_eq!(kvm.create_irq_chip(&vm), Err(Errno::EXIST));
@@ -865,7 +873,8 @@ pub fn sets_the_signal_mask_and_pre_faults_memory<K: Kvm>(kvm: K) {
     };
     let pre_faulted = kvm.pre_fault_memory(&vcpu, &mut range);
     if kvm.vm_check_extension(&vm, KVM_CAP_PRE_FAULT_MEMORY) == Ok(i32::default()) {
-        assert!(pre_faulted.is_err());
+        // A Linux without the call takes it for one of the architecture's own, which it does not know.
+        assert_eq!(pre_faulted, Err(Errno::INVAL));
     } else if pre_faulted.is_ok() {
         assert_eq!(range.size, u64::MIN, "nothing is left to map");
     }

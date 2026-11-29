@@ -13,6 +13,7 @@ use wcontainers_processor_architecture_arm64::{
     AccessDirection, Arm64, ConditionFlags, DataAccess, Exception, ExclusiveMonitor, FaultStatus,
     InstructionFetch, PagePermission, User, ZERO_PROCESSOR,
 };
+use wcontainers_volatile_bytes::VolatileBytes;
 
 use crate::guest_layout::{HANDLER_HALF, linear};
 use crate::syndrome::{to_exception, to_syndrome};
@@ -473,6 +474,134 @@ fn a_large_writable_range_reports_each_change_once() {
             );
         }
     }
+}
+
+/// Pages one table of the 4 KiB granule maps at the level below
+/// ([the translation granule](https://developer.arm.com/documentation/101811/latest/Translation-granule)).
+const ENTRIES_PER_TABLE: u64 = 512;
+
+/// The guest's memory, one first-level block of the boot map: 1 GiB.
+const FIRST_LEVEL_BLOCK: u64 = PAGE_SIZE * ENTRIES_PER_TABLE * ENTRIES_PER_TABLE;
+
+/// The end of the addresses Linux gives a program with 4 KiB pages: 48 bits
+/// ([memory layout](https://docs.kernel.org/arch/arm64/memory.html)).
+const PROGRAM_ADDRESS_END: u64 = 1 << 48;
+
+/// Where the large states' writable pages start: in the second gibibyte, so that their tables are their own.
+const LARGE_START: u64 = FIRST_LEVEL_BLOCK;
+
+/// Pages a full load takes a state from: the arena's 384 MiB.
+const ARENA_ROOM: u64 = (384 << 20) / PAGE_SIZE;
+
+/// Pages the incremental loads keep a state's frames and lower tables in: 64 MiB less the resident slot and its
+/// top-level table.
+const RESIDENT_ROOM: u64 = (64 << 20) / PAGE_SIZE - SLOT_AND_TOP_TABLE;
+
+/// The slot of a state and its top-level table.
+const SLOT_AND_TOP_TABLE: u64 = 2;
+
+/// What a large state maps besides its writable pages: the frames of CODE and DATA; the tables of the second level
+/// (one) and of the third (the first and second gibibyte); and at the last level, the table of CODE and DATA.
+const OWN_FRAMES: u64 = 2;
+const UPPER_TABLES: u64 = 3;
+const OWN_LEAF_TABLE: u64 = 1;
+
+/// The page of CODE's word, which an incremental load writes besides those the state maps.
+const VALUE_PAGES: u64 = 1;
+
+/// The state that stores at DATA, with `writable` writable pages from [`LARGE_START`].
+fn to_large_store(writable: u64) -> ExecutionState<'static, Arm64<User>> {
+    to_store(
+        DATA,
+        vec![to_permission(
+            LARGE_START..LARGE_START + writable * PAGE_SIZE,
+            READ_WRITE,
+        )],
+    )
+}
+
+/// The frames and lower tables of [`to_large_store`]'s state.
+fn to_mapped_pages(writable: u64) -> u64 {
+    OWN_FRAMES + writable + UPPER_TABLES + OWN_LEAF_TABLE + writable.div_ceil(ENTRIES_PER_TABLE)
+}
+
+/// The most writable pages a large state may have whose pages counted by `count` stay within `room`; and that count
+/// for them, which is `room` itself when the state fills it.
+fn to_filling(count: impl Fn(u64) -> u64, room: u64) -> (u64, u64) {
+    let writable = (0..room)
+        .rev()
+        .find(|writable| count(*writable) <= room)
+        .expect("a state that fits");
+    (writable, count(writable))
+}
+
+/// What a large state that stores at DATA ends in.
+fn to_stored() -> (Option<Exception>, Vec<(u64, Vec<u8>)>) {
+    (None, vec![(DATA, STORED.to_le_bytes().to_vec())])
+}
+
+/// A state whose frames, tables and slot fill the arena runs, loaded whole in every mode; with one page more it is
+/// refused, saying how many pages it needs and how many the arena holds.
+#[test]
+#[ignore = "needs KVM"]
+fn a_state_that_fills_the_arena_runs_and_one_page_more_is_refused() {
+    let whole = |writable| SLOT_AND_TOP_TABLE + to_mapped_pages(writable);
+    let (filling, pages) = to_filling(whole, ARENA_ROOM);
+    assert_eq!(pages, ARENA_ROOM, "the state fills the arena");
+    for loading in LOADINGS {
+        let mut chip = to_machine(loading);
+        let (exception, _, changes) = run_on(&mut chip, &to_large_store(filling));
+        assert_eq!((exception, changes), to_stored(), "{loading:?}");
+        let refusal = to_error(loading, |_| {}, &to_large_store(filling + 1));
+        assert!(
+            matches!(
+                refusal,
+                Refusal::MorePagesThanTheGuestHas { pages, room }
+                    if pages == ARENA_ROOM + 1 && room == ARENA_ROOM
+            ),
+            "{loading:?}: {refusal:?}"
+        );
+    }
+}
+
+/// A state whose frames and tables fill the incremental loads' resident pages runs, and so does one with a page more,
+/// which is loaded whole, each in turn on one machine.
+#[test]
+#[ignore = "needs KVM"]
+fn a_state_one_page_past_the_resident_pages_runs_loaded_whole() {
+    let resident = |writable| to_mapped_pages(writable) + VALUE_PAGES;
+    let (filling, pages) = to_filling(resident, RESIDENT_ROOM);
+    assert_eq!(pages, RESIDENT_ROOM, "the state fills the resident pages");
+    for loading in [MemoryLoading::Incremental, MemoryLoading::Checked] {
+        let mut chip = to_machine(loading);
+        for writable in [filling, filling + 1, filling] {
+            let (exception, _, changes) = run_on(&mut chip, &to_large_store(writable));
+            assert_eq!((exception, changes), to_stored(), "{loading:?} {writable}");
+        }
+    }
+}
+
+/// A store to the last page a program can use is reached as one to any other page, in every loading mode.
+#[test]
+#[ignore = "needs KVM"]
+fn the_last_page_a_program_can_use_is_reached() {
+    let last = PROGRAM_ADDRESS_END - PAGE_SIZE;
+    let state = to_store(last, vec![to_permission(last..PROGRAM_ADDRESS_END, READ_WRITE)]);
+    for loading in LOADINGS {
+        let mut chip = to_machine(loading);
+        assert_eq!(
+            run_on(&mut chip, &state),
+            (None, CODE + 4, vec![(last, STORED.to_le_bytes().to_vec())]),
+            "{loading:?}"
+        );
+    }
+}
+
+/// The guest's memory is one first-level block of the boot map.
+#[test]
+#[ignore = "needs KVM"]
+fn the_guest_memory_is_one_first_level_block() {
+    assert_eq!(to_machine(MemoryLoading::Full).memory.len(), FIRST_LEVEL_BLOCK);
 }
 
 /// Pages of the small address space the resolving is compared in.
