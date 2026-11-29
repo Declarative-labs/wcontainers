@@ -74,3 +74,9 @@ fn splice_holds_the_pipe() {
 fn extproc_reads_match_reference() {
     compare("ttyextproc", &[]);
 }
+
+/// A terminal's interrupt key signals its foreground group alone, as on Linux.
+#[test]
+fn the_interrupt_key_signals_only_the_foreground_group() {
+    compare("groupsignal", &[]);
+}
