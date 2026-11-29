@@ -1217,6 +1217,9 @@ struct Masked { @location(0) color: vec4<f32>, @builtin(sample_mask) mask: u32 }
 @fragment fn masked() -> Masked {
     return Masked(vec4<f32>(1.0, 0.0, 0.0, 1.0), 0u);
 }
+@fragment fn masked_past_sample_zero() -> Masked {
+    return Masked(vec4<f32>(1.0, 0.0, 0.0, 1.0), 2u);
+}
 ";
 
 /// Two triangles sharing a diagonal through pixel centres, with their other edges along rows and
@@ -1402,9 +1405,10 @@ pub fn depth_writes_off_leave_the_depth<B: Gpu>(mut b: B) {
 }
 
 /// A fragment whose program clears every bit of its sample mask covers no sample, so it writes no
-/// colour and no depth: a later draw behind it but in front of the cleared depth still passes.
-/// Where the back end has no [`Features::SAMPLE_SHADING`], programs cannot write the mask and the
-/// test checks nothing beyond that.
+/// colour and no depth: a later draw behind it but in front of the cleared depth still passes. So
+/// does one whose mask has sample 1 alone, on these one-sample targets. Where the back end has no
+/// [`Features::SAMPLE_SHADING`], programs cannot write the mask and the test checks nothing beyond
+/// that.
 pub fn a_fragment_covering_no_sample_writes_nothing<B: Gpu>(mut b: B) {
     if !b.caps().features.contains(Features::SAMPLE_SHADING) {
         return;
@@ -1418,7 +1422,6 @@ pub fn a_fragment_covering_no_sample_writes_nothing<B: Gpu>(mut b: B) {
     ];
     let vb = buffer(&mut b, 96, BufferUsage::VERTEX | BufferUsage::COPY_DST);
     b.write_buffer(&vb, 0, &floats(&quads), WriteMode::Discard);
-    let masked = program(&mut b, VALUES, "at_depth", "masked");
     let white = program(&mut b, VALUES, "at_depth", "white");
     let all = blend(&mut b, opaque());
     let green = blend(
@@ -1431,14 +1434,17 @@ pub fn a_fragment_covering_no_sample_writes_nothing<B: Gpu>(mut b: B) {
     let less = depth_test(&mut b, Some(CompareFn::Less), true);
     let rs = raster(&mut b, CullMode::None);
     let vl = positions_and_values(&mut b);
-    let pass = color_pass::<B>(&v, LoadOp::Clear(f32_bits([0.0, 0.0, 0.0, 1.0])));
-    b.begin_pass(&with_depth(pass, &dv));
-    let strip = Topology::TriangleStrip;
-    draw(&mut b, &masked, &all, &less, &rs, &vl, &vb, strip, 0, 4, N);
-    draw(&mut b, &white, &green, &less, &rs, &vl, &vb, strip, 4, 4, N);
-    b.end_pass();
-    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-    assert_close(&got, &[0, 255, 0, 255].repeat(4), 0, 4, N as usize);
+    for entry in ["masked", "masked_past_sample_zero"] {
+        let masked = program(&mut b, VALUES, "at_depth", entry);
+        let pass = color_pass::<B>(&v, LoadOp::Clear(f32_bits([0.0, 0.0, 0.0, 1.0])));
+        b.begin_pass(&with_depth(pass, &dv));
+        let strip = Topology::TriangleStrip;
+        draw(&mut b, &masked, &all, &less, &rs, &vl, &vb, strip, 0, 4, N);
+        draw(&mut b, &white, &green, &less, &rs, &vl, &vb, strip, 4, 4, N);
+        b.end_pass();
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
+        assert_close(&got, &[0, 255, 0, 255].repeat(4), 0, 4, N as usize);
+    }
     ok(&mut b);
 }
 
