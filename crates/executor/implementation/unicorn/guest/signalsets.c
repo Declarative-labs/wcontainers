@@ -1,0 +1,158 @@
+// The signal sets Linux fixes: SIGKILL and SIGSTOP stay out of every mask (sigprocmask, an
+// action's mask, the mask while its handler runs, rt_sigsuspend's); a stop signal drops a pending
+// SIGCONT and SIGCONT drops every pending stop signal, SIGSTOP sent to a stopped process too; and
+// the signals a fault raises are taken first, lowest number first, then the others.
+#define _GNU_SOURCE
+#include <signal.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/syscall.h>
+#include <sys/time.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+// The first word of the kernel's signal set: bit n-1 for signal n.
+static unsigned long word(const sigset_t *set) {
+    unsigned long first;
+    memcpy(&first, set, sizeof first);
+    return first;
+}
+
+static unsigned long current_mask(void) {
+    sigset_t now;
+    sigprocmask(SIG_BLOCK, 0, &now);
+    return word(&now);
+}
+
+static unsigned long pending_now(void) {
+    sigset_t pending;
+    sigpending(&pending);
+    return word(&pending);
+}
+
+static volatile unsigned long mask_in_handler;
+static void record_mask(int signal) {
+    (void)signal;
+    mask_in_handler = current_mask();
+}
+
+static volatile int order[16], taken;
+static void record_order(int signal) { order[taken++] = signal; }
+
+static void masks(void) {
+    sigset_t full;
+    sigfillset(&full);
+    sigprocmask(SIG_SETMASK, &full, 0);
+    printf("sigprocmask of every signal: %lx\n", current_mask());
+    sigset_t none;
+    sigemptyset(&none);
+    sigprocmask(SIG_SETMASK, &none, 0);
+
+    struct sigaction action = {0}, back;
+    action.sa_handler = record_mask;
+    sigfillset(&action.sa_mask);
+    sigaction(SIGUSR1, &action, 0);
+    sigaction(SIGUSR1, 0, &back);
+    printf("an action's mask of every signal: %lx\n", word(&back.sa_mask));
+    raise(SIGUSR1);
+    printf("the mask while its handler runs: %lx\n", mask_in_handler);
+
+    // rt_sigsuspend with every signal but SIGALRM: the handler sees the mask it set.
+    struct sigaction alarm_action = {0};
+    alarm_action.sa_handler = record_mask;
+    sigaction(SIGALRM, &alarm_action, 0);
+    sigset_t all_but_alarm;
+    sigfillset(&all_but_alarm);
+    sigdelset(&all_but_alarm, SIGALRM);
+    struct itimerval soon = {{0, 0}, {0, 50000}};
+    sigset_t alarm_only;
+    sigemptyset(&alarm_only);
+    sigaddset(&alarm_only, SIGALRM);
+    sigprocmask(SIG_BLOCK, &alarm_only, 0);
+    setitimer(ITIMER_REAL, &soon, 0);
+    sigsuspend(&all_but_alarm);
+    printf("the mask while sigsuspend's handler runs: %lx\n", mask_in_handler);
+    sigprocmask(SIG_SETMASK, &none, 0);
+    signal(SIGUSR1, SIG_DFL);
+    signal(SIGALRM, SIG_DFL);
+}
+
+static void stops_and_continues(void) {
+    static const int stops[] = {SIGTSTP, SIGTTIN, SIGTTOU};
+    sigset_t blocked;
+    sigemptyset(&blocked);
+    sigaddset(&blocked, SIGCONT);
+    for (int i = 0; i < 3; i++)
+        sigaddset(&blocked, stops[i]);
+    sigprocmask(SIG_BLOCK, &blocked, 0);
+    for (int i = 0; i < 3; i++) {
+        kill(getpid(), SIGCONT);
+        unsigned long before = pending_now();
+        kill(getpid(), stops[i]);
+        unsigned long after = pending_now();
+        printf("signal %d: pending before %lx, after %lx\n", stops[i], before, after);
+        kill(getpid(), SIGCONT);
+        printf("then SIGCONT: pending %lx\n", pending_now());
+        sigset_t taken_back;
+        sigemptyset(&taken_back);
+        sigaddset(&taken_back, SIGCONT);
+        struct timespec now = {0, 0};
+        sigtimedwait(&taken_back, 0, &now);
+    }
+    sigprocmask(SIG_UNBLOCK, &blocked, 0);
+
+    // SIGSTOP sent to a stopped child stays pending until SIGCONT drops it.
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+        for (;;)
+            pause();
+    }
+    int status = 0;
+    kill(child, SIGSTOP);
+    waitpid(child, &status, WUNTRACED);
+    printf("child: stopped %d\n", WIFSTOPPED(status) ? WSTOPSIG(status) : -1);
+    kill(child, SIGSTOP);
+    usleep(100000);
+    kill(child, SIGCONT);
+    waitpid(child, &status, WCONTINUED);
+    printf("child: continued %d\n", WIFCONTINUED(status));
+    usleep(200000);
+    pid_t again = waitpid(child, &status, WUNTRACED | WNOHANG);
+    printf("child: stopped again after SIGCONT %d\n", again == child);
+    kill(child, SIGKILL);
+    waitpid(child, &status, 0);
+}
+
+static void fault_signals_first(void) {
+    static const int signals[] = {SIGHUP, SIGINT, SIGUSR1, SIGSYS, SIGSEGV, SIGFPE, SIGBUS, SIGTRAP,
+                                  SIGILL};
+    const int count = sizeof signals / sizeof signals[0];
+    sigset_t full, none;
+    sigfillset(&full);
+    sigemptyset(&none);
+    sigprocmask(SIG_SETMASK, &full, 0);
+    for (int i = 0; i < count; i++) {
+        struct sigaction action = {0};
+        action.sa_handler = record_order;
+        sigfillset(&action.sa_mask);
+        sigaction(signals[i], &action, 0);
+        kill(getpid(), signals[i]);
+    }
+    taken = 0;
+    sigprocmask(SIG_SETMASK, &none, 0);
+    printf("taken in order:");
+    for (int i = 0; i < taken; i++)
+        printf(" %d", order[i]);
+    printf("\n");
+    for (int i = 0; i < count; i++)
+        signal(signals[i], SIG_DFL);
+}
+
+int main(void) {
+    setvbuf(stdout, 0, _IOLBF, 0);
+    masks();
+    stops_and_continues();
+    fault_signals_first();
+    return 0;
+}

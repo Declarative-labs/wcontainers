@@ -31,6 +31,14 @@ fn the_first_process_drops_a_signal_it_unblocks_and_dies_of_a_fault_as_on_linux(
     assert_same_output(&out, "firstunblocked", &[]);
 }
 
+/// SIGKILL and SIGSTOP stay out of every mask, stop signals and SIGCONT drop each other, and a
+/// fault's signals are taken first, as on Linux.
+#[test]
+fn signal_sets_match_reference() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "signalsets", &[]);
+}
+
 /// A wait in sigwaitinfo for a blocked signal ends when that signal comes, not another.
 #[test]
 fn a_wait_for_a_blocked_signal_wakes_for_it_as_on_linux() {
