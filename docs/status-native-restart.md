@@ -1722,6 +1722,8 @@ Fixed by a test, each caught when planted again at b17fc7f86 (job nr6-rerun, nr6
 | form I run's `INSTRUCTION_BYTES` double | the call test states the branch's link itself |
 | form I `NO_WINDOW`, `WINDOW`'s start | removed: the floor maps with `Range::default()`; the memory module names only `WINDOW_END`, the one bound its code reads |
 
+After the re-runs (MEASURED, jobs nr6-rerun and nr6-rerunb at b17fc7f86): of the 69 survivors, 19 are caught by the new tests, 3 were constants now removed, 1 ("-o") is caught from a clean build, 46 are left; the three plants of the new `WINDOW_END` are caught. kvm-single-step's 29 were not run again.
+
 Left, each with why no test can tell it (READ unless marked):
 
 | Plants | Why |
@@ -1736,12 +1738,12 @@ Left, each with why no test can tell it (READ unless marked):
 | form I `FRAME_SET_BY_THE_RUN` plus one | the run writes x28 itself before the first instruction (the re-entry test states it) |
 | map flags: NORESERVE dropped (fixed page, signal stack); READ dropped from the signal stack's protection; form I's `ReadWrite` without READ | NORESERVE changes only commit accounting; Linux on ARM64 makes a writable page readable |
 | form I `SLICE`, form P `DEFAULT_SLICE` (all) | a time slice's length changes when a run is interrupted, never what it gives back; the owner's coming interrupt bound replaces it |
-| form I `COPY_BYTES`, form P `COPY_CHUNK` (all) | how many bytes one host call moves: the copies loop until whole (form P's two "catches" are its known moved.rs:311 flake) |
+| form I `COPY_BYTES`, form P `COPY_CHUNK` (all) | how many bytes one host call moves: the copies loop until whole (form P's three "catches" were its flaky moved.rs:311 and run.rs:787, both failing in a baseline too) |
 | build script `RERUN_IF_CHANGED`, `PRELOADED_LIBRARY`, `SHARED_LIBRARY_FLAGS` drop "-fPIC" | a rebuild directive and a file name; "-fPIC" the Nix compiler wrapper adds itself (its `pic` hardening). Each passes from a clean build too (MEASURED, `cargo clean -p` first, job nr6-rerun); dropping "-o" fails that build (caught: the first pass kept the library an earlier build made) |
 | kvm `KVM_ARM_MTE_COPY_TAGS` (3) | no MTE on Graviton4: the real number and a wrong one both give EINVAL on a VM without it |
 | kvm `KVM_ARM_SET_DEVICE_ADDR` (3), `KVM_PRE_FAULT_MEMORY` (3) | NOT tested: no test calls either method; a test of each, stating Linux's documented result, is owed |
 | kvm `USER_MEMORY_NAME` | the memory file's name, seen only in /proc |
-| kvm-single-step: `SLOT_PAGES`, `ARENA_PAGES`, `RESIDENT_ROOM`, `ARENA_BYTES` half, `MEMORY_BYTES` double, `RESIDENT` end plus one (14) | NOT tested: capacities its quick tests never fill; its long cases (`execute_agrees_with_execute_in_place`, `execution_is_deterministic`) run for hours and were not run per plant |
+| kvm-single-step: `SLOT_PAGES`, `ARENA_PAGES`, `RESIDENT_ROOM`, `ARENA_BYTES` half, `MEMORY_BYTES` double, `RESIDENT` end plus one (12) | NOT tested: capacities its quick tests never fill; its long cases (`execute_agrees_with_execute_in_place`, `execution_is_deterministic`) run for hours and were not run per plant |
 | kvm-single-step: `WINDOW_BYTES`, `MOST_CHANGES_PAIRED`, `KEPT_ENTRIES` (8) | how much is compared or paired at once: the same result |
 | kvm-single-step: `LOADING_SWITCH`, `ENTRY_SWITCH` | variables no test sets: the default path either way |
 | kvm-single-step: `SME_IMPLEMENTED`, `SME_TRAPS_NOTHING` (6), `E0PD1` plus one | Graviton4 has no SME; E0PD1's plus one sets TCR_EL1 bit 0 (T0SZ's low bit) of the handler's own map, NOT explained yet |
@@ -1808,4 +1810,4 @@ The suite's nine are mutants of test code: a suite function emptied, or a test c
 
 - The owner's choice for part (4), (a) or (b); then the slot table pages, which also wait on a translator-made slot page (above).
 - The owner's word on a shard's mapping for the new executor interface (in the run's result).
-- Not waiting on anyone: tests for kvm's `set_device_addr` and `pre_fault_memory`, and kvm-single-step's capacities (14 plants); the full hostile suite on form I; the x86 bar when the Xeon is back.
+- Not waiting on anyone: tests for kvm's `set_device_addr` and `pre_fault_memory`, and kvm-single-step's capacities (12 plants); the full hostile suite on form I; the x86 bar when the Xeon is back.
