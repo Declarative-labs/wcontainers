@@ -688,9 +688,10 @@ fn describe_with(
         if code < 256 && holds(j, &floor_call(code)) {
             let code = code as i64;
             // The executor goes on from these in the middle of the piece (branch.rs `resumes`): the call returns to
-            // its next word, the base and the cut kept but x30.
+            // its next word, the base and the cut kept but x30 (a call at the piece's end has no next word, which the
+            // walk then refuses).
             if resumes(code) {
-                if !(base_ok(bb) && bb != 30 && j + 5 < len) {
+                if !(base_ok(bb) && bb != 30) {
                     return Err(format!(
                         "word {j}: a call the floor returns from, the base in x{bb}"
                     ));
