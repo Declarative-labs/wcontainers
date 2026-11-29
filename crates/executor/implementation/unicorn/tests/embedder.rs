@@ -1363,6 +1363,12 @@ fn restartable_sequences_under_lazy_memory_match_reference() {
     lazy_guest_as_the_reference("rseqabort");
 }
 
+/// Accesses crossing into a watched page meet that page's watch, from a fork child too.
+#[test]
+fn accesses_across_pages_under_lazy_memory_match_reference() {
+    lazy_guest_as_the_reference("pagecross");
+}
+
 /// Frames read back and fatal signals' ends under lazy memory match the reference.
 #[test]
 fn returns_from_changed_frames_under_lazy_memory_match_reference() {
