@@ -135,7 +135,8 @@ impl InProcessThread {
     }
 
     /// Runs the piece's instructions from its first one, or from where they last called the floor, until they call
-    /// the floor, take an exception or are stopped; a stop inside an exit, or before a resume starts, goes on.
+    /// the floor, take an exception or are stopped; a stop inside an exit, or before the instructions start, goes on,
+    /// and an interrupt it was sent for is seen after the piece.
     pub fn run(&mut self, instructions: &DirectInstructionMapping, entry: Entry) -> Exit {
         let mut entry = entry;
         loop {
@@ -144,7 +145,7 @@ impl InProcessThread {
                     .run_instructions(&mut self.host, instructions, entry, &mut self.frame);
             match ended(&mut self.frame.registers, end) {
                 Exit::CallStopped => entry = Entry::Resume,
-                Exit::NotEntered if entry == Entry::Resume => {}
+                Exit::NotEntered => {}
                 exit => return exit,
             }
         }

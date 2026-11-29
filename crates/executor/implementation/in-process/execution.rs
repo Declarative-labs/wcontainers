@@ -543,7 +543,7 @@ impl<'run> Run<'run> {
                 Exit::Taken(taken) => taken,
                 // A stop with no interrupt asked (one that came after the interrupt it was sent for was taken) leaves
                 // the state where it stopped, and the run goes on from it.
-                Exit::NotEntered | Exit::Stopped => {
+                Exit::Stopped => {
                     let asked = interruption.requested.swap(false, Ordering::AcqRel);
                     let memory = self.memory;
                     let state = in_process::interrupted(
@@ -562,7 +562,7 @@ impl<'run> Run<'run> {
                     self.page = self.thread.page();
                     return asked.then_some(Trap::Interrupt);
                 }
-                Exit::Elsewhere | Exit::Refused | Exit::CallStopped => {
+                Exit::Elsewhere | Exit::Refused | Exit::CallStopped | Exit::NotEntered => {
                     return Some(Trap::Ended(host_refused()));
                 }
             };
