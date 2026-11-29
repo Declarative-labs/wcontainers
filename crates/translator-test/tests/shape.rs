@@ -4,7 +4,9 @@
 use wasmparser::{ElementItems, ElementKind, Parser, Payload, TypeRef};
 use wcontainers_arm64::{Arm64, Host, Offer};
 use wcontainers_guest_cpu::Reason;
-use wcontainers_translator::{LookAhead, Optimise, ProgressCount, Translation, translate};
+use wcontainers_translator::{
+    FUNCTION_BLOCKS, LookAhead, Means, Optimise, ProgressCount, Translation, translate,
+};
 
 /// A host that needs no fix-up.
 const HOST: Host = Host {
@@ -339,6 +341,63 @@ fn accesses_through_one_base_within_a_page_are_checked_once() {
             checked(words),
             expected,
             "{case}: the accesses checked alone and the group checks"
+        );
+    }
+}
+
+/// BL two instructions on (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/BL--Branch-with-link->).
+const CALL_TWO_ON: u32 = 0x9400_0002;
+/// BL three instructions on.
+const CALL_THREE_ON: u32 = 0x9400_0003;
+/// ADR X1 two instructions on (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/ADR--Form-PC-relative-address->).
+const ADDRESS_TWO_ON: u32 = 0x1000_0041;
+
+/// How many pieces of the lookup table each means found, in [`Means::ALL`] order, with only the start given.
+fn found(given: u64, call: u64, built: u64, cut: u64) -> [u64; Means::ALL.len()] {
+    let mut found = [0; Means::ALL.len()];
+    found[Means::Given as usize] = given;
+    found[Means::Call as usize] = call;
+    found[Means::Built as usize] = built;
+    found[Means::Cut as usize] = cut;
+    found
+}
+
+/// A direct call's target and an address the code builds that points into code are entries of pieces of their
+/// own, an entry found both ways counted as a call; a run of plain instructions longer than a function's
+/// blocks may be is one block, so its function is not cut.
+#[test]
+fn calls_and_built_addresses_are_entries_and_one_block_is_not_cut() {
+    let second = 2 * INSTRUCTION_BYTES;
+    let third = 3 * INSTRUCTION_BYTES;
+    let mut long_block = vec![ADD_ONE_TO_X1; FUNCTION_BLOCKS + 1];
+    long_block.push(RETURN);
+    let cases: [(&str, &[u32], Vec<u64>, [u64; Means::ALL.len()]); 4] = [
+        (
+            "a call",
+            &[CALL_TWO_ON, RETURN, ADD_ONE_TO_X1, RETURN],
+            vec![0, second],
+            found(1, 1, 0, 0),
+        ),
+        (
+            "a built address",
+            &[ADDRESS_TWO_ON, RETURN, ADD_ONE_TO_X1, RETURN],
+            vec![0, second],
+            found(1, 0, 1, 0),
+        ),
+        (
+            "an address called and built",
+            &[CALL_THREE_ON, ADDRESS_TWO_ON, RETURN, ADD_ONE_TO_X1, RETURN],
+            vec![0, third],
+            found(1, 1, 0, 0),
+        ),
+        ("one long block", &long_block, vec![0], found(1, 0, 0, 0)),
+    ];
+    for (case, words, pieces, expected) in cases {
+        let translation = translated(words, LookAhead::Full, Optimise::Speed);
+        assert_eq!(
+            (translation.pieces().collect::<Vec<_>>(), translation.found),
+            (pieces, expected),
+            "{case}: the pieces and what found them"
         );
     }
 }
