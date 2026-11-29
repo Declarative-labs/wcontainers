@@ -1,7 +1,8 @@
 //! What translated code knows of the stack pointer between instructions holds only while it is true: an access
 //! through a stack pointer that is not a multiple of 16 faults for alignment, as Linux sets the check for EL0
 //! (<https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/SCTLR-EL1--System-Control-Register--EL1-#:~:text=SA0%2C%20bit%20%5B4%5D>),
-//! and a frame checked before the stack pointer was set to something else covers no access after it.
+//! a stack pointer set from a register is not known to be aligned, and a frame checked before the stack pointer was
+//! set to something else covers no access after it.
 
 use wcontainers_abi::{Access, LOWEST_ADDRESS, PAGE_SIZE, Permissions, SystemCallRequest};
 use wcontainers_executor::memory_space::{MemorySpace, PageTable};
@@ -164,6 +165,28 @@ fn a_move_by_8_after_an_aligned_access_leaves_the_stack_pointer_off_its_alignmen
     for look_ahead in LOOK_AHEADS {
         assert_eq!(
             run(&code, look_ahead, starting(STACK_TOP)),
+            (at(3), Some(Exception::StackPointerAlignmentFault), None),
+            "{look_ahead:?}: the pc, the exception and the memory fault"
+        );
+    }
+}
+
+/// A store through an aligned stack pointer shows it aligned; setting it from X9 to 8 past a multiple of 16 leaves
+/// nothing known of it, so the next store through it faults for alignment.
+#[test]
+fn a_stack_pointer_set_from_a_register_off_its_alignment_faults_at_the_next_access() {
+    let code = [
+        STACK_DOWN_16,
+        STORE_X0_AT_SP,
+        STACK_FROM_X9,
+        STORE_X1_AT_SP,
+        BREAKPOINT,
+    ];
+    let mut start = starting(STACK_TOP);
+    start.general_purpose_registers[X9] = STACK_TOP - PAGE_SIZE - OFF_ALIGNMENT;
+    for look_ahead in LOOK_AHEADS {
+        assert_eq!(
+            run(&code, look_ahead, start.clone()),
             (at(3), Some(Exception::StackPointerAlignmentFault), None),
             "{look_ahead:?}: the pc, the exception and the memory fault"
         );

@@ -1,0 +1,423 @@
+//! What code translated at full look-ahead does as it runs, as the translator documents it, counted by the slow paths
+//! it takes: what a call knows of the stack pointer after it, where a call returns, which pages a frame check tests,
+//! the flags the runner gets on a way out, the progress count, and where a trap leaves the program counter.
+
+use dynasmrt::aarch64::Aarch64Relocation;
+use dynasmrt::{DynasmApi, DynasmLabelApi, VecAssembler, dynasm};
+use std::ops::Range;
+use wcontainers_abi::{Access, Exit, PAGE_SIZE, Permissions, RegisterBlock};
+use wcontainers_arm64::Arm64;
+use wcontainers_guest_cpu::{Guest, Personality};
+use wcontainers_translator::contract::Reason;
+use wcontainers_translator::{LookAhead, Optimise};
+use wcontainers_translator_test::guest::GuestTest;
+use wcontainers_translator_test::runner::{Machine, Stopped, Syscalls, fields};
+use wcontainers_x86::X86_64;
+
+type Ops = VecAssembler<Aarch64Relocation>;
+
+/// Where the code is loaded, on one page.
+const LOAD: u64 = 0x10000;
+/// The guest memory.
+const MEMORY_BYTES: u64 = 1 << 20;
+/// Where the stack pointer starts: a page boundary, with pages to spare above and below.
+const STACK: u64 = 0x40000;
+/// Linux's `exit` on ARM64 (<https://github.com/torvalds/linux/blob/master/include/uapi/asm-generic/unistd.h>).
+const EXIT: u32 = 93;
+
+/// How a run is set up: what it is translated for, which ranges allow reading and writing, and whether the progress
+/// count is kept.
+struct Setup<'a> {
+    look_ahead: LookAhead,
+    optimise: Optimise,
+    writable: &'a [Range<u64>],
+    count: bool,
+}
+
+/// A setup at full look-ahead for speed with the pages of `writable` reading and writing, the count not kept.
+fn full(writable: &[Range<u64>]) -> Setup<'_> {
+    Setup {
+        look_ahead: LookAhead::Full,
+        optimise: Optimise::Speed,
+        writable,
+        count: false,
+    }
+}
+
+/// Runs ARM64 code from its start with the stack pointer at [`STACK`], x4 given and every other register 0: how it
+/// stopped, the registers then, and the machine for its counters.
+fn run(code: &[u8], setup: &Setup<'_>, x4: u64) -> (Stopped, RegisterBlock, Machine<Arm64>) {
+    let slots = (PAGE_SIZE / Arm64::ALIGN) as u32;
+    let mut machine = Machine::<Arm64>::new(MEMORY_BYTES, LOAD, slots, Syscalls::StandIn);
+    machine.optimise_for(setup.optimise);
+    if setup.count {
+        machine.keep_progress_count();
+    }
+    machine.set_permissions(
+        LOAD..LOAD + PAGE_SIZE,
+        Permissions::READ | Permissions::EXECUTE,
+    );
+    for range in setup.writable {
+        machine.set_permissions(range.clone(), Permissions::READ | Permissions::WRITE);
+    }
+    machine.load(
+        code,
+        0..code.len() as u64,
+        (LOAD, None),
+        &[0],
+        setup.look_ahead,
+    );
+    let mut x = [0; 31];
+    x[4] = x4;
+    machine.set_registers(&RegisterBlock {
+        x,
+        pc: LOAD,
+        sp: STACK,
+        ..RegisterBlock::ZERO
+    });
+    let (stopped, registers) = machine.run();
+    (stopped, registers, machine)
+}
+
+/// The page at `page` pages from the stack pointer's start (negative below it).
+fn page(page: i64) -> Range<u64> {
+    pages(page, page)
+}
+
+/// The pages from `first` to `last` pages from the stack pointer's start (negative below it).
+fn pages(first: i64, last: i64) -> Range<u64> {
+    let at = |page: i64| STACK.wrapping_add_signed(page * PAGE_SIZE as i64);
+    at(first)..at(last) + PAGE_SIZE
+}
+
+/// Exit with status 0.
+fn exit(ops: &mut Ops) {
+    dynasm!(ops ; .arch aarch64 ; movz x0, #0 ; movz x8, #EXIT ; svc #0);
+}
+
+/// `before`, then a call of a function that moves the stack pointer up by 16 (when `moves`) and returns, then an exit.
+fn call_after(before: impl FnOnce(&mut Ops), moves: bool) -> Vec<u8> {
+    let mut ops = Ops::new(0);
+    let callee = ops.new_dynamic_label();
+    before(&mut ops);
+    dynasm!(ops ; .arch aarch64 ; bl =>callee);
+    exit(&mut ops);
+    dynasm!(ops ; .arch aarch64 ; =>callee);
+    if moves {
+        dynasm!(ops ; .arch aarch64 ; add sp, sp, #16);
+    }
+    dynasm!(ops ; .arch aarch64 ; ret);
+    ops.finalize().expect("labels resolve")
+}
+
+/// What is known of the stack pointer before a call, that it is a multiple of 16 or that a frame below it allows
+/// access, holds after it only if the callee gave it back unchanged: when the callee moved it, its caller carries on
+/// from code that checks every access, which leaves once; with nothing known, or the stack pointer given back, it
+/// carries on in place.
+#[test]
+fn what_a_call_knows_of_the_stack_pointer_holds_only_while_the_callee_keeps_it() {
+    let stack = pages(-2, 1);
+    let cases: [(&str, Vec<u8>, u64); 6] = [
+        (
+            "aligned by an access through it",
+            call_after(|ops| dynasm!(ops ; .arch aarch64 ; str x0, [sp]), true),
+            1,
+        ),
+        (
+            "aligned, then moved up by 16",
+            call_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; str x0, [sp] ; add sp, sp, #16),
+                true,
+            ),
+            1,
+        ),
+        (
+            "a frame below it",
+            call_after(|ops| dynasm!(ops ; .arch aarch64 ; sub sp, sp, #16), true),
+            1,
+        ),
+        ("nothing known", call_after(|_| {}, true), 0),
+        (
+            "aligned, given back unchanged",
+            call_after(|ops| dynasm!(ops ; .arch aarch64 ; str x0, [sp]), false),
+            0,
+        ),
+        (
+            "nothing known, given back unchanged",
+            call_after(|_| {}, false),
+            0,
+        ),
+    ];
+    for (case, code, expected) in cases {
+        let (stopped, _, machine) = run(&code, &full(std::slice::from_ref(&stack)), 0);
+        assert_eq!(
+            (stopped, machine.count(Reason::LeftToAddress)),
+            (Stopped::Finished(0), expected),
+            "{case}: the stop and the times it left to code that checks every access"
+        );
+    }
+}
+
+/// A call returns where its caller expects it to, also when the caller reads the flags after it: the return goes
+/// straight back, never by the bottom loop.
+#[test]
+fn a_call_returns_where_its_caller_expects() {
+    let plain = {
+        let mut ops = Ops::new(0);
+        let callee = ops.new_dynamic_label();
+        dynasm!(ops ; .arch aarch64 ; bl =>callee ; movz x0, #3 ; movz x8, #EXIT ; svc #0 ; =>callee ; ret);
+        ops.finalize().expect("labels resolve")
+    };
+    let flags_after = {
+        let mut ops = Ops::new(0);
+        let (callee, equal) = (ops.new_dynamic_label(), ops.new_dynamic_label());
+        dynasm!(ops ; .arch aarch64
+            ; cmp x0, #0
+            ; bl =>callee
+            ; b.eq =>equal
+            ; movz x0, #1
+            ; movz x8, #EXIT
+            ; svc #0
+            ; =>equal
+            ; movz x0, #2
+            ; movz x8, #EXIT
+            ; svc #0
+            ; =>callee
+            ; ret
+        );
+        ops.finalize().expect("labels resolve")
+    };
+    for (case, code, status) in [("plain", plain, 3), ("flags read after", flags_after, 2)] {
+        let (stopped, _, machine) = run(&code, &full(&[]), 0);
+        assert_eq!(
+            (stopped, machine.count(Reason::ContinuedAfterStackLoss)),
+            (Stopped::Finished(status), 0),
+            "{case}: the stop and the times a return went by the bottom loop"
+        );
+    }
+}
+
+/// ARM64 code from ops.
+fn assembled(emit: impl FnOnce(&mut Ops)) -> Vec<u8> {
+    let mut ops = Ops::new(0);
+    emit(&mut ops);
+    exit(&mut ops);
+    ops.finalize().expect("labels resolve")
+}
+
+/// A frame check tests the pages of exactly the frame's bytes: a page of the frame that allows nothing fails it,
+/// which leaves to code that checks every access, so an access there faults exactly, whichever page of the frame
+/// it is; a page past the frame's top fails nothing.
+#[test]
+fn a_frame_check_tests_every_page_of_the_frame_and_no_more() {
+    let below_two = [pages(-4, -2)];
+    let below_one = [pages(-3, -1)];
+    // Two pages: a store into the upper one, which allows nothing.
+    let two_pages = assembled(|ops| {
+        dynasm!(ops ; .arch aarch64
+            ; sub sp, sp, #2, lsl #12
+            ; str x0, [sp, #4096]
+            ; add sp, sp, #2, lsl #12
+        )
+    });
+    // Sixteen bytes on a page that allows nothing, with the page of the stack pointer allowed.
+    let sixteen = assembled(
+        |ops| dynasm!(ops ; .arch aarch64 ; sub sp, sp, #16 ; str x0, [sp] ; add sp, sp, #16),
+    );
+    let sixteen_allowed_above = [pages(-3, -2), page(0)];
+    // A page and 16 bytes, in two moves, all allowed, the page past the frame's top not.
+    let a_page_and_sixteen = assembled(|ops| {
+        dynasm!(ops ; .arch aarch64
+            ; sub sp, sp, #1, lsl #12
+            ; sub sp, sp, #16
+            ; str x0, [sp]
+            ; add sp, sp, #16
+            ; add sp, sp, #1, lsl #12
+        )
+    });
+    // Sixteen bytes on a page that allows nothing, and no access there.
+    let untouched =
+        assembled(|ops| dynasm!(ops ; .arch aarch64 ; sub sp, sp, #16 ; add sp, sp, #16));
+    let fault = |address| {
+        Stopped::Exit(Exit::MemoryFault {
+            address,
+            access: Access::Write,
+        })
+    };
+    let cases: [(&str, Vec<u8>, &[Range<u64>], (Stopped, u64)); 4] = [
+        (
+            "a store into the upper of two pages",
+            two_pages,
+            &below_two,
+            (fault(STACK - PAGE_SIZE), 1),
+        ),
+        (
+            "a store sixteen bytes down",
+            sixteen,
+            &sixteen_allowed_above,
+            (fault(STACK - 16), 1),
+        ),
+        (
+            "a page and sixteen bytes",
+            a_page_and_sixteen,
+            &below_one,
+            (Stopped::Finished(0), 0),
+        ),
+        (
+            "sixteen bytes untouched",
+            untouched,
+            &below_two,
+            (Stopped::Finished(0), 1),
+        ),
+    ];
+    for (case, code, writable, expected) in cases {
+        let (stopped, _, machine) = run(&code, &full(writable), 0);
+        assert_eq!(
+            (stopped, machine.count(Reason::LeftToAddress)),
+            expected,
+            "{case}: the stop and the times it left to code that checks every access"
+        );
+    }
+}
+
+/// The progress count at full look-ahead, for speed and for size, is the count at none
+/// ([`wcontainers_translator::ProgressCount`]): a loop of jumps back, a call and a return.
+#[test]
+fn the_progress_count_at_full_is_the_count_at_none() {
+    let code = assembled(|ops| {
+        let (top, callee, after) = (
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+        );
+        dynasm!(ops ; .arch aarch64
+            ; movz x1, #10
+            ; =>top
+            ; bl =>callee
+            ; subs x1, x1, #1
+            ; b.ne =>top
+            ; b =>after
+            ; =>callee
+            ; add x2, x2, #1
+            ; ret
+            ; =>after
+        )
+    });
+    let count = |look_ahead, optimise| {
+        let setup = Setup {
+            look_ahead,
+            optimise,
+            writable: &[],
+            count: true,
+        };
+        let (stopped, _, machine) = run(&code, &setup, 0);
+        (stopped, machine.progress_count())
+    };
+    let none = count(LookAhead::None, Optimise::Speed);
+    for optimise in [Optimise::Speed, Optimise::Size] {
+        assert_eq!(
+            count(LookAhead::Full, optimise),
+            none,
+            "{optimise:?}: the stop and the progress count"
+        );
+    }
+}
+
+/// The flag bits of the program state (<https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/NZCV--Condition-Flags>).
+const N: u64 = 1 << 31;
+const Z: u64 = 1 << 30;
+const C: u64 = 1 << 29;
+const V: u64 = 1 << 28;
+
+/// The 16 bit parts of a value, lowest first, with their shifts.
+fn parts(value: u64) -> impl Iterator<Item = (u32, u32)> {
+    (0..4u32).map(move |half| ((value >> (16 * half)) as u32 & 0xffff, 16 * half))
+}
+
+/// x1 and x2 set to `a` and `b`, the flags set by `set_flags`, then a load through x4, which reaches no page.
+fn flags_then_a_fault(a: u64, b: u64, set_flags: fn(&mut Ops)) -> Vec<u8> {
+    let mut ops = Ops::new(0);
+    dynasm!(ops ; .arch aarch64 ; movz x1, #0 ; movz x2, #0);
+    for (part, shift) in parts(a) {
+        dynasm!(ops ; .arch aarch64 ; movk x1, #part, lsl #shift);
+    }
+    for (part, shift) in parts(b) {
+        dynasm!(ops ; .arch aarch64 ; movk x2, #part, lsl #shift);
+    }
+    set_flags(&mut ops);
+    dynasm!(ops ; .arch aarch64 ; ldr x3, [x4]);
+    ops.finalize().expect("labels resolve")
+}
+
+/// The flags reach the runner on a way out after the instruction that set them, translated for speed and for size,
+/// as Arm defines them for each way of setting them (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SUBS--shifted-register---Subtract-optionally-shifted-register--setting-flags->,
+/// ADDS and ANDS likewise).
+#[test]
+fn the_flags_reach_the_runner_on_a_way_out() {
+    let compare: fn(&mut Ops) = |ops| dynasm!(ops ; .arch aarch64 ; cmp x1, x2);
+    let compare_negative: fn(&mut Ops) = |ops| dynasm!(ops ; .arch aarch64 ; cmn x1, x2);
+    let test: fn(&mut Ops) = |ops| dynasm!(ops ; .arch aarch64 ; tst x1, x2);
+    let lowest = 1 << 63;
+    let cases: [(&str, u64, u64, fn(&mut Ops), u64); 6] = [
+        ("5 compared with 7", 5, 7, compare, N),
+        ("7 compared with 7", 7, 7, compare, Z | C),
+        ("7 compared with 5", 7, 5, compare, C),
+        ("the lowest compared with 1", lowest, 1, compare, C | V),
+        (
+            "all ones compared negated with 1",
+            u64::MAX,
+            1,
+            compare_negative,
+            Z | C,
+        ),
+        ("the top bit tested", lowest, lowest, test, N),
+    ];
+    let unmapped = 0;
+    for optimise in [Optimise::Speed, Optimise::Size] {
+        for (case, a, b, set_flags, flags) in cases {
+            let setup = Setup {
+                optimise,
+                ..full(&[])
+            };
+            let (stopped, registers, _) =
+                run(&flags_then_a_fault(a, b, set_flags), &setup, unmapped);
+            assert_eq!(
+                (stopped, registers.pstate),
+                (
+                    Stopped::Exit(Exit::MemoryFault {
+                        address: unmapped,
+                        access: Access::Read
+                    }),
+                    flags
+                ),
+                "{optimise:?}, {case}: the stop and the flags"
+            );
+        }
+    }
+}
+
+/// `int3` (<https://www.felixcloutier.com/x86/intn:into:int3:int1>) stops the program with the program counter after
+/// it, at full look-ahead as at none.
+#[test]
+fn a_trap_after_its_instruction_leaves_the_program_counter_after_it_x86_64() {
+    /// `nop; int3`.
+    const CODE: [u8; 2] = [0x90, 0xCC];
+    let stop = |look_ahead| {
+        let slots = (PAGE_SIZE / X86_64::ALIGN) as u32;
+        let mut machine = Machine::<X86_64>::new(MEMORY_BYTES, LOAD, slots, Syscalls::StandIn);
+        machine.set_permissions(
+            LOAD..LOAD + PAGE_SIZE,
+            Permissions::READ | Permissions::EXECUTE,
+        );
+        machine.load(&CODE, 0..CODE.len() as u64, (LOAD, None), &[0], look_ahead);
+        machine.set_registers(&X86_64::initial_block(LOAD, STACK));
+        let (stopped, registers) = machine.run();
+        (stopped, fields::<X86_64>(&registers).0[X86_64::PC_FIELD])
+    };
+    let at_full = stop(LookAhead::Full);
+    assert_eq!(
+        (at_full, at_full.1),
+        (stop(LookAhead::None), u128::from(LOAD) + CODE.len() as u128),
+        "the stop and the program counter, and the program counter alone"
+    );
+}

@@ -5,8 +5,10 @@ use wasmparser::{ElementItems, ElementKind, Parser, Payload, TypeRef};
 use wcontainers_arm64::{Arm64, Host, Offer};
 use wcontainers_guest_cpu::Reason;
 use wcontainers_translator::{
-    FUNCTION_BLOCKS, LookAhead, Means, Optimise, ProgressCount, Translation, translate,
+    FUNCTION_BLOCKS, LookAhead, Means, Omit, Optimise, ProgressCount, Translation, translate,
+    translate_omitting,
 };
+use wcontainers_x86::X86_64;
 
 /// A host that needs no fix-up.
 const HOST: Host = Host {
@@ -425,6 +427,10 @@ fn a_function_of_too_many_blocks_is_cut_in_halves_until_none_has_too_many() {
     long_last.extend(vec![ADD_ONE_TO_X1; 2 * FUNCTION_BLOCKS]);
     long_last.push(RETURN);
     let long_half = half(long_last.len());
+    // The chain then two instructions, so the count is even and the places of the halves meet exactly.
+    let mut even = vec![BRANCH_TO_NEXT; FUNCTION_BLOCKS];
+    even.extend([ADD_ONE_TO_X1, RETURN]);
+    let even_half = half(even.len());
     let cases = [
         (
             "short last block",
@@ -432,6 +438,7 @@ fn a_function_of_too_many_blocks_is_cut_in_halves_until_none_has_too_many() {
             vec![0, offset(short_half)],
             1,
         ),
+        ("an even count", even, vec![0, offset(even_half)], 1),
         (
             "long last block",
             long_last,
@@ -447,4 +454,468 @@ fn a_function_of_too_many_blocks_is_cut_in_halves_until_none_has_too_many() {
             "{case}: the pieces and what found them"
         );
     }
+}
+
+/// The places a translation of the words at full look-ahead, with the checks given left out, may call the stop hook
+/// and may leave because the engine's stack is nearly full.
+fn stop_and_depth_sites(words: &[u32], starts: &[u64], omit: Omit) -> (u64, u64) {
+    let blob = blob(words);
+    let translation = translate_omitting::<Arm64>(
+        &blob,
+        0..blob.len() as u64,
+        None,
+        starts,
+        LookAhead::Full,
+        Optimise::Speed,
+        ProgressCount::Absent,
+        HOST,
+        Offer::default(),
+        omit,
+    )
+    .expect("a translation");
+    translation
+        .modules
+        .iter()
+        .fold((0, 0), |(stops, depths), module| {
+            (
+                stops + module.sites[Reason::StoppedByFlag as usize],
+                depths + module.sites[Reason::StackNearlyFull as usize],
+            )
+        })
+}
+
+/// A piece's entry looks at the stop flag and at the engine's stack in one check, and nothing else there looks at the
+/// stack; a return and a system call look at the stop flag; with the stop checks left out only the one after a system
+/// call stays.
+#[test]
+fn the_stop_and_depth_checks_are_at_entries_returns_and_system_calls() {
+    let stop_left_out = Omit {
+        stop: true,
+        ..Omit::default()
+    };
+    let cases: [(&str, &[u32], Omit, (u64, u64)); 4] = [
+        ("a return", &[RETURN], Omit::default(), (2, 1)),
+        (
+            "a call and two returns, two pieces",
+            &[CALL_TWO_ON, RETURN, ADD_ONE_TO_X1, RETURN],
+            Omit::default(),
+            (4, 2),
+        ),
+        (
+            "a system call and a return",
+            &[SYSTEM_CALL, RETURN],
+            Omit::default(),
+            (3, 1),
+        ),
+        (
+            "a system call and a return, stop checks left out",
+            &[SYSTEM_CALL, RETURN],
+            stop_left_out,
+            (1, 0),
+        ),
+    ];
+    for (case, words, omit, expected) in cases {
+        assert_eq!(
+            stop_and_depth_sites(words, &[0], omit),
+            expected,
+            "{case}: the stop checks and the depth checks"
+        );
+    }
+}
+
+/// B two instructions on (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/B--Branch->).
+const BRANCH_TWO_ON: u32 = 0x1400_0002;
+
+/// With no stop check at its entry, a piece checks the engine's stack there only when it can be part of deep
+/// recursion: when it calls, jumps through a register, jumps to another piece or falls through into one.
+#[test]
+fn without_entry_stop_checks_only_pieces_that_call_or_leave_check_the_stack() {
+    let stop_left_out = Omit {
+        stop: true,
+        ..Omit::default()
+    };
+    // The loop placed after two words, so its first block, which falls through into its second, is not at 0.
+    let mut loop_after_two = vec![RETURN, RETURN];
+    loop_after_two.extend(LOOP_AFTER_ENTRY);
+    let loop_start = 2 * INSTRUCTION_BYTES;
+    let cases: [(&str, &[u32], &[u64], u64); 6] = [
+        ("a return", &[RETURN], &[0], 0),
+        ("a loop and a return", &loop_after_two, &[loop_start], 0),
+        ("a jump through a register", &[BRANCH_TO_X2], &[0], 1),
+        (
+            "a jump to another piece",
+            &[BRANCH_TWO_ON, RETURN, ADD_ONE_TO_X1, RETURN],
+            &[0, 2 * INSTRUCTION_BYTES],
+            1,
+        ),
+        (
+            "a fall into another piece",
+            &[ADD_ONE_TO_X1, ADD_ONE_TO_X1, RETURN],
+            &[0, INSTRUCTION_BYTES],
+            1,
+        ),
+        (
+            "a call",
+            &[CALL_TWO_ON, RETURN, ADD_ONE_TO_X1, RETURN],
+            &[0],
+            1,
+        ),
+    ];
+    for (case, words, starts, expected) in cases {
+        assert_eq!(
+            stop_and_depth_sites(words, starts, stop_left_out).1,
+            expected,
+            "{case}: the depth checks"
+        );
+    }
+}
+
+/// ADD SP, SP, #0: a move of the stack pointer by nothing.
+const STACK_BY_NOTHING: u32 = 0x9100_03FF;
+/// SUB SP, SP, #8, LSL #12: half the bytes one frame check may cover.
+const STACK_DOWN_HALF_THE_MOST: u32 = 0xD140_23FF;
+
+/// The pages one frame check of the most bytes it covers checks, each a place that may leave to code that checks
+/// every access.
+const PAGES_OF_THE_MOST: u64 =
+    wcontainers_translator::contract::FRAME_CHECK_BYTES / wcontainers_abi::PAGE_SIZE;
+
+/// The moves down one frame check covers: those that follow with only plain code between, a move by nothing among
+/// them, up to [`wcontainers_translator::contract::FRAME_CHECK_BYTES`] in all; each page it checks may leave.
+#[test]
+fn a_frame_check_covers_the_moves_down_that_follow_up_to_its_most() {
+    let cases: [(&str, &[u32], (u64, u64)); 3] = [
+        (
+            "two moves down a store apart",
+            &[
+                STACK_DOWN_16,
+                STORE_X0_AT_SP,
+                STACK_DOWN_16,
+                STORE_X0_AT_SP,
+                LOAD_X2_AT_SP_24,
+                STACK_UP_32,
+                RETURN,
+            ],
+            (0, 1),
+        ),
+        (
+            "two moves down a move by nothing apart",
+            &[
+                STACK_DOWN_16,
+                STACK_BY_NOTHING,
+                STACK_DOWN_16,
+                STORE_X0_AT_SP,
+                LOAD_X2_AT_SP_24,
+                STACK_UP_32,
+                RETURN,
+            ],
+            (0, 1),
+        ),
+        (
+            "moves down past the most one check covers",
+            &[
+                STACK_DOWN_HALF_THE_MOST,
+                STACK_DOWN_HALF_THE_MOST,
+                STACK_DOWN_16,
+                RETURN,
+            ],
+            (0, PAGES_OF_THE_MOST + 1),
+        ),
+    ];
+    for (case, words, expected) in cases {
+        assert_eq!(
+            checked(words),
+            expected,
+            "{case}: the accesses checked and the frame checks"
+        );
+    }
+}
+
+/// A host that needs no fix-up, for x86-64.
+const HOST_X86_64: wcontainers_x86::Host = wcontainers_x86::Host {
+    x86_nans: true,
+    fused_multiply_add: true,
+};
+
+/// `sub rsp, imm32` (<https://www.felixcloutier.com/x86/sub>) with the bytes given.
+fn stack_down_x86_64(bytes: u32) -> Vec<u8> {
+    [&[0x48, 0x81, 0xEC][..], &bytes.to_le_bytes()].concat()
+}
+
+/// `add rsp, imm32` (<https://www.felixcloutier.com/x86/add>) with the bytes given.
+fn stack_up_x86_64(bytes: u32) -> Vec<u8> {
+    [&[0x48, 0x81, 0xC4][..], &bytes.to_le_bytes()].concat()
+}
+
+/// `mov [rsp], rax` (<https://www.felixcloutier.com/x86/mov>).
+const STORE_RAX_AT_RSP: [u8; 4] = [0x48, 0x89, 0x04, 0x24];
+/// `syscall` (<https://www.felixcloutier.com/x86/syscall>).
+const SYSTEM_CALL_X86_64: [u8; 2] = [0x0F, 0x05];
+/// `ret` (<https://www.felixcloutier.com/x86/ret>).
+const RETURN_X86_64: [u8; 1] = [0xC3];
+/// x86-64's red zone below the stack pointer, which a frame check covers too.
+const RED_ZONE_X86_64: u32 = 128;
+/// The return address a call leaves at the stack pointer, which a frame check covers when nothing is known.
+const RETURN_ADDRESS_X86_64: u32 = 8;
+
+/// [`checked`] for x86-64 code.
+fn checked_x86_64(blob: &[u8]) -> (u64, u64) {
+    let translation = translate::<X86_64>(
+        blob,
+        0..blob.len() as u64,
+        None,
+        &[0],
+        LookAhead::Full,
+        Optimise::Speed,
+        ProgressCount::Absent,
+        HOST_X86_64,
+        wcontainers_x86::Offer::default(),
+    )
+    .expect("a translation");
+    let sites = translation.modules[0].sites;
+    (
+        sites[Reason::MemoryFault as usize],
+        sites[Reason::LeftToAddress as usize],
+    )
+}
+
+/// On x86-64 a frame check covers the red zone below the moves down and, with nothing known, the return address
+/// above, so a return reads it unchecked; it reaches no further than the most one check covers, each page it checks a
+/// place that may leave; a move down after a system call checks again what the frame does not cover with its red zone.
+#[test]
+fn a_frame_check_covers_the_red_zone_and_the_return_address_x86_64() {
+    let most = wcontainers_translator::contract::FRAME_CHECK_BYTES as u32;
+    let deepest = most - RED_ZONE_X86_64 - RETURN_ADDRESS_X86_64;
+    let past = deepest + 16;
+    let cases: [(&str, Vec<u8>, (u64, u64)); 4] = [
+        (
+            "a frame and a return",
+            [
+                stack_down_x86_64(32),
+                STORE_RAX_AT_RSP.to_vec(),
+                stack_up_x86_64(32),
+                RETURN_X86_64.to_vec(),
+            ]
+            .concat(),
+            (0, 1),
+        ),
+        (
+            "the deepest move one check covers",
+            [
+                stack_down_x86_64(deepest),
+                STORE_RAX_AT_RSP.to_vec(),
+                stack_up_x86_64(deepest),
+                RETURN_X86_64.to_vec(),
+            ]
+            .concat(),
+            (0, PAGES_OF_THE_MOST),
+        ),
+        (
+            "a move past it",
+            [
+                stack_down_x86_64(past),
+                STORE_RAX_AT_RSP.to_vec(),
+                stack_up_x86_64(past),
+                RETURN_X86_64.to_vec(),
+            ]
+            .concat(),
+            (2, 0),
+        ),
+        (
+            "two moves down a system call apart",
+            [
+                stack_down_x86_64(32),
+                SYSTEM_CALL_X86_64.to_vec(),
+                stack_down_x86_64(16),
+                STORE_RAX_AT_RSP.to_vec(),
+                stack_up_x86_64(48),
+                RETURN_X86_64.to_vec(),
+            ]
+            .concat(),
+            (0, 2),
+        ),
+    ];
+    for (case, code, expected) in cases {
+        assert_eq!(
+            checked_x86_64(&code),
+            expected,
+            "{case}: the accesses checked and the frame checks"
+        );
+    }
+}
+
+/// SUBS X2, X2, #1 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SUBS--immediate---Subtract-immediate--setting-flags->).
+const COUNT_DOWN_X2: u32 = 0xF100_0442;
+/// SUBS X4, X4, #1.
+const COUNT_DOWN_X4: u32 = 0xF100_0484;
+/// B.NE two instructions back (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/B-cond--Branch-conditionally->).
+const BACK_TWO_UNLESS_EQUAL: u32 = 0x54FF_FFC1;
+/// B.NE five instructions back.
+const BACK_FIVE_UNLESS_EQUAL: u32 = 0x54FF_FF61;
+/// LDR X5, [X0].
+const LOAD_X5_AT_X0: u32 = 0xF940_0005;
+
+/// A loop at the entry whose one access, through X0, does not move.
+const LOOP_AT_ENTRY: [u32; 4] = [LOAD_X1_AT_X0, COUNT_DOWN_X2, BACK_TWO_UNLESS_EQUAL, RETURN];
+/// The same loop after one instruction.
+const LOOP_AFTER_ONE: [u32; 5] = [
+    ADD_ONE_TO_X1,
+    LOAD_X1_AT_X0,
+    COUNT_DOWN_X2,
+    BACK_TWO_UNLESS_EQUAL,
+    RETURN,
+];
+/// A loop with an access of its own through X0 around that loop.
+const LOOP_AROUND_A_LOOP: [u32; 8] = [
+    ADD_ONE_TO_X1,
+    LOAD_X5_AT_X0,
+    LOAD_X1_AT_X0,
+    COUNT_DOWN_X2,
+    BACK_TWO_UNLESS_EQUAL,
+    COUNT_DOWN_X4,
+    BACK_FIVE_UNLESS_EQUAL,
+    RETURN,
+];
+
+/// The places a translation of the words at full look-ahead, for speed or size and with the checks given left out,
+/// warns that a loop's accesses were not proven allowed at its entry.
+fn loop_not_proven_sites(words: &[u32], optimise: Optimise, omit: Omit) -> u64 {
+    let blob = blob(words);
+    let translation = translate_omitting::<Arm64>(
+        &blob,
+        0..blob.len() as u64,
+        None,
+        &[0],
+        LookAhead::Full,
+        optimise,
+        ProgressCount::Absent,
+        HOST,
+        Offer::default(),
+        omit,
+    )
+    .expect("a translation");
+    translation
+        .modules
+        .iter()
+        .map(|module| module.sites[Reason::LoopNotProven as usize])
+        .sum()
+}
+
+/// A loop whose accesses are proven allowed before it runs gets a copy without their checks where a stop at its
+/// jump back can carry on at a place that proves them again: a loop piece, or the entry of the piece, for speed; for
+/// size, only a loop with no loop inside it, whose own jump back proves them again. Where no loop piece holds the
+/// loop with its checks, the piece holds it, entered when the proof fails, with a warning; with the stop checks left
+/// out every such loop gets its copy; with the permission checks left out none does.
+#[test]
+fn a_proven_loop_has_a_copy_without_checks_where_a_stop_proves_it_again() {
+    let stop_left_out = Omit {
+        stop: true,
+        ..Omit::default()
+    };
+    let permissions_left_out = Omit {
+        permissions: true,
+        ..Omit::default()
+    };
+    let cases: [(&str, &[u32], Optimise, Omit, u64); 7] = [
+        (
+            "at the entry, for speed",
+            &LOOP_AT_ENTRY,
+            Optimise::Speed,
+            Omit::default(),
+            1,
+        ),
+        (
+            "after the entry, for speed: in its loop piece",
+            &LOOP_AFTER_ONE,
+            Optimise::Speed,
+            Omit::default(),
+            1,
+        ),
+        (
+            "after the entry, for size",
+            &LOOP_AFTER_ONE,
+            Optimise::Size,
+            Omit::default(),
+            1,
+        ),
+        (
+            "around a loop, for speed: in each loop piece",
+            &LOOP_AROUND_A_LOOP,
+            Optimise::Speed,
+            Omit::default(),
+            2,
+        ),
+        (
+            "around a loop, for size: only the inner loop",
+            &LOOP_AROUND_A_LOOP,
+            Optimise::Size,
+            Omit::default(),
+            1,
+        ),
+        (
+            "around a loop, for size, stop checks left out: the outer loop, and the inner in each of its copies",
+            &LOOP_AROUND_A_LOOP,
+            Optimise::Size,
+            stop_left_out,
+            3,
+        ),
+        (
+            "at the entry, permission checks left out",
+            &LOOP_AT_ENTRY,
+            Optimise::Speed,
+            permissions_left_out,
+            0,
+        ),
+    ];
+    for (case, words, optimise, omit, expected) in cases {
+        assert_eq!(
+            loop_not_proven_sites(words, optimise, omit),
+            expected,
+            "{case}: the places that warn of a loop not proven"
+        );
+    }
+}
+
+/// AESE V0.16B, V1.16B (<https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/AESE--AES-single-round-encryption->):
+/// of a feature the CPU we present does not have.
+const AES_ROUND: u32 = 0x4E28_4820;
+/// BRK #0 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/BRK--Breakpoint-instruction->).
+const BREAKPOINT: u32 = 0xD420_0000;
+/// `sysenter` (<https://www.felixcloutier.com/x86/sysenter>), which x86-64 Linux does not take, warned of, then `ret`.
+const SYSENTER_X86_64: [u8; 3] = [0x0F, 0x34, 0xC3];
+
+/// An instruction of a feature not offered is a place that reaches an unsupported instruction, a breakpoint is
+/// not; a guest's own warning is a place of its own reason.
+#[test]
+fn unsupported_instructions_and_guest_warnings_are_counted_where_they_are() {
+    for (case, words, expected) in [
+        ("a feature not offered", [AES_ROUND, RETURN], 1),
+        ("a breakpoint", [BREAKPOINT, RETURN], 0),
+    ] {
+        let translation = translated(&words, LookAhead::Full, Optimise::Speed);
+        assert_eq!(
+            translation.modules[0].sites[Reason::UnsupportedInstructionReached as usize],
+            expected,
+            "{case}: the places that reach an unsupported instruction"
+        );
+    }
+    let translation = translate::<X86_64>(
+        &SYSENTER_X86_64,
+        0..SYSENTER_X86_64.len() as u64,
+        None,
+        &[0],
+        LookAhead::Full,
+        Optimise::Speed,
+        ProgressCount::Absent,
+        HOST_X86_64,
+        wcontainers_x86::Offer::default(),
+    )
+    .expect("a translation");
+    let guest_reasons =
+        &translation.modules[0].sites[wcontainers_guest_cpu::GUEST_REASONS as usize..];
+    assert_eq!(
+        guest_reasons.iter().sum::<u64>(),
+        1,
+        "the places of the guest's own reasons"
+    );
 }
