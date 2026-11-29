@@ -2330,3 +2330,30 @@ fn fcadd_by_270_degrees_adds_the_second_turned_three_quarters() {
         to_singles([7.0, -3.0, 11.0, -3.0])
     );
 }
+
+#[test]
+fn sve_fcadd_by_90_degrees_adds_the_second_turned_a_quarter_to_each_active_pair() {
+    // FCADD (SVE) with rot 90: Zdn.re = Zdn.re - Zm.im and Zdn.im = Zdn.im + Zm.re, pair by pair where Pg is active:
+    // https://developer.arm.com/documentation/ddi0602/latest/SVE-Instructions/FCADD--Floating-point-complex-add-with-rotate--predicated--
+    let word = encode(
+        Instruction::FcaddZPmZ,
+        &[
+            (Field::new(0, 5), 0),
+            (Field::new(5, 5), 1),
+            (Field::new(10, 3), 0),
+            (Field::new(16, 1), 0),
+            (Field::new(22, 2), 0b10),
+        ],
+    );
+    let mut before = to_state(word, READ_WRITE, READ_WRITE);
+    before.processor.vector_registers[0] = to_singles([1.0, 2.0, 3.0, 4.0]);
+    before.processor.vector_registers[1] = to_singles([5.0, 6.0, 7.0, 8.0]);
+    before.processor.predicate_registers[0] = u16::MAX;
+    let processor = before.processor.clone();
+    let (after, _) = run(to_documented(Instruction::FcaddZPmZ), before);
+    assert_completed(&processor, &after);
+    assert_eq!(
+        after.vector_registers[0],
+        to_singles([-5.0, 7.0, -5.0, 11.0])
+    );
+}
