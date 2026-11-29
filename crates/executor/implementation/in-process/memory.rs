@@ -5,8 +5,10 @@
 
 use std::cell::{RefCell, RefMut};
 use std::collections::BTreeSet;
+use std::fs::File;
 use std::ops::Range;
-use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
+use std::os::fd::{AsFd, BorrowedFd};
+use std::os::unix::fs::FileExt;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -116,7 +118,7 @@ impl InProcessPool {
         let window = Rc::new(RefCell::new(Window {
             reserved,
             _slots: slots,
-            own,
+            own: File::from(own),
             shown: RangeMap::new(),
             permissions: RangeMap::new(),
             slot: SlotHeld {
@@ -193,7 +195,7 @@ impl Drop for SlotHeld {
 
 /// A memory file that every memory mapping its pages shows.
 #[derive(Clone, Debug)]
-struct Block(Rc<OwnedFd>);
+struct Block(Rc<File>);
 
 impl PartialEq for Block {
     fn eq(&self, other: &Self) -> bool {
@@ -219,7 +221,7 @@ struct Window {
     /// The slot table of those addresses, likewise.
     _slots: DirectFixedMapping,
     /// The memory's own bytes, at their addresses; zero wherever a block is shown.
-    own: OwnedFd,
+    own: File,
     /// The pages that show a block; every other page shows the own file.
     shown: RangeMap<u64, Shown>,
     /// The permissions of every page that allows something.
@@ -230,7 +232,7 @@ struct Window {
 /// A part of a window and where its bytes are: the file and the file's offset of its first byte.
 struct Piece<'window> {
     addresses: Range<u64>,
-    file: BorrowedFd<'window>,
+    file: &'window File,
     offset: u64,
     block: Option<&'window Shown>,
 }
@@ -251,7 +253,7 @@ impl Window {
         let own = |range: Range<u64>| Piece {
             offset: range.start,
             addresses: range,
-            file: self.own.as_fd(),
+            file: &self.own,
             block: None,
         };
         for (range, shown) in self.shown.overlapping(addresses.clone()) {
@@ -263,7 +265,7 @@ impl Window {
             pieces.push(Piece {
                 offset: start.wrapping_add(shown.offset_less_address),
                 addresses: start..end,
-                file: shown.block.0.as_fd(),
+                file: &shown.block.0,
                 block: Some(shown),
             });
             at = end;
@@ -279,7 +281,7 @@ impl Window {
         let mut done = 0;
         for piece in self.pieces(start..start + into.len() as u64) {
             let part = &mut into[done..done + length(&piece.addresses)];
-            read_whole(piece.file, part, piece.offset);
+            host_change(piece.file.read_exact_at(part, piece.offset));
             done += part.len();
         }
         done
@@ -290,7 +292,7 @@ impl Window {
         let mut done = 0;
         for piece in self.pieces(start..start + bytes.len() as u64) {
             let part = &bytes[done..done + length(&piece.addresses)];
-            write_whole(piece.file, part, piece.offset);
+            host_change(piece.file.write_all_at(part, piece.offset));
             done += part.len();
         }
         done
@@ -336,7 +338,7 @@ impl Window {
             rustix::fs::ftruncate(&block, length(&range) as u64)?;
             rustix::fs::fcntl_add_seals(&block, SIZE_SEALS)?;
             copy_data(self.own.as_fd(), range.clone(), block.as_fd(), 0)?;
-            let block = Block(Rc::new(block));
+            let block = Block(Rc::new(File::from(block)));
             self.shown.insert(
                 range.clone(),
                 Shown {
@@ -461,7 +463,7 @@ impl MemorySpace for InProcessMemory {
         let window = self.window.borrow();
         for piece in window.pieces(addresses) {
             let range = piece.offset..piece.offset + length(&piece.addresses) as u64;
-            host_change(punch(piece.file, &range));
+            host_change(punch(piece.file.as_fd(), &range));
         }
         Ok(())
     }
@@ -602,7 +604,7 @@ impl PageTable for InProcessPageTable {
                 }
                 None => {
                     copy_data(
-                        piece.file,
+                        piece.file.as_fd(),
                         piece.addresses.clone(),
                         window.own.as_fd(),
                         range.start,
@@ -670,8 +672,11 @@ fn host_protection(allowed: Permissions) -> ProtFlags {
     protection
 }
 
-/// A change to the window's host mappings, which the host refuses only when out of memory or mappings.
-fn host_change<T>(changed: Result<T, Errno>) -> T {
+/// A change to the window's host mappings or files, which the host refuses only when out of memory or mappings; a read
+/// or write of a memory file below its end moves every byte
+/// ([`read_exact_at`](https://doc.rust-lang.org/std/os/unix/fs/trait.FileExt.html#method.read_exact_at) fails on one that
+/// moves none).
+fn host_change<T, Refusal: core::fmt::Display>(changed: Result<T, Refusal>) -> T {
     changed.unwrap_or_else(|error| panic!("the host refused a change to a guest memory ({error})"))
 }
 
@@ -714,40 +719,6 @@ fn whole_pages(
 /// The pages the addresses touch.
 fn page_cover(range: &Range<u64>) -> Range<u64> {
     range.start & !(GUEST_PAGE - 1)..range.end.next_multiple_of(GUEST_PAGE)
-}
-
-/// Reads all of `into` from the file at `offset`, in as many reads as the host takes for it.
-///
-/// Linux moves at most 0x7ffff000 bytes in one ([read(2)](https://man7.org/linux/man-pages/man2/read.2.html)); a memory
-/// file below its end reads whole, so a refusal, or a read of nothing (the file's end), is the host's failure.
-fn read_whole(file: BorrowedFd<'_>, into: &mut [u8], offset: u64) {
-    let mut done = 0;
-    while done < into.len() {
-        done += moved(rustix::io::pread(
-            file,
-            &mut into[done..],
-            offset + done as u64,
-        ));
-    }
-}
-
-/// Writes all of `bytes` to the file at `offset`, in as many writes as the host takes for it, as [`read_whole`].
-fn write_whole(file: BorrowedFd<'_>, bytes: &[u8], offset: u64) {
-    let mut done = 0;
-    while done < bytes.len() {
-        done += moved(rustix::io::pwrite(
-            file,
-            &bytes[done..],
-            offset + done as u64,
-        ));
-    }
-}
-
-/// The bytes one read or write of a guest memory's file moved, which are never none below its end.
-fn moved(count: Result<usize, Errno>) -> usize {
-    let count = host_change(count);
-    assert_ne!(count, 0, "a guest memory's file ended before its length");
-    count
 }
 
 /// Frees the file's bytes in the range, which then read as zeros.
@@ -806,9 +777,9 @@ mod tests {
     #[test]
     fn a_block_is_equal_only_to_one_of_its_own_file() {
         let file = || {
-            Rc::new(
+            Rc::new(File::from(
                 rustix::fs::memfd_create("a block", MemfdFlags::CLOEXEC).expect("a memory file"),
-            )
+            ))
         };
         let (one, other) = (file(), file());
         assert!(Block(Rc::clone(&one)) == Block(Rc::clone(&one)));

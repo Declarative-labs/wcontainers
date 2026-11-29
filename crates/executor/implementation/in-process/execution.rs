@@ -48,10 +48,9 @@ use crate::memory::{
 };
 use crate::run::{Exit, InProcessThread};
 
-/// Where the pieces are put in this process: from the page after the floor's, in the area no guest address reaches.
+/// Where the pieces are put in this process: from the page after the floor's, in the area no guest address reaches, up
+/// to the displaced code's slot table, which stays unmapped.
 const INSTRUCTION_AREA: u64 = IN_PROCESS_ENTRIES.next_multiple_of(GUEST_PAGE);
-/// The bytes of the instruction area: up to the displaced code's slot table, which stays unmapped.
-const INSTRUCTION_AREA_END: u64 = DISPLACED_SLOTS;
 /// How long an execution runs with no trap before the handler is asked about an interrupt, as at one from outside: one
 /// tick of a kernel built with HZ at 1000, the slice of a Linux task that runs alone on its CPU
 /// (<https://github.com/torvalds/linux/blob/master/kernel/Kconfig.hz>).
@@ -157,7 +156,7 @@ fn map_in_instruction_area(
     let mut next = NEXT_INSTRUCTIONS
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    first_place(&mut next, bytes.len() as u64, INSTRUCTION_AREA_END, |at| {
+    first_place(&mut next, bytes.len() as u64, DISPLACED_SLOTS, |at| {
         DirectLinuxProcess
             .map_instructions(at as usize, bytes, window.clone(), displaced)
             .ok()
@@ -932,14 +931,6 @@ mod tests {
     /// The bytes of a place, and the area of four of them the placing tests use.
     const PLACE: u64 = 0x1000;
     const AREA_END: u64 = 4 * PLACE;
-
-    /// The instruction area ends where the displaced code's slot table starts.
-    ///
-    /// That table stays unmapped: no piece reaches into it, and none of the area below it is left out.
-    #[test]
-    fn the_instruction_area_ends_at_the_displaced_slot_table() {
-        assert_eq!(INSTRUCTION_AREA_END, DISPLACED_SLOTS);
-    }
 
     /// Each place tried is taken for good, the first one mapped is given, and a place past the area is never tried.
     #[test]
