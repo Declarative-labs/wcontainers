@@ -31,8 +31,10 @@ fn the_first_process_drops_a_signal_it_unblocks_and_dies_of_a_fault_as_on_linux(
     assert_same_output(&out, "firstunblocked", &[]);
 }
 
+/// The signal sets Linux fixes match the reference.
+///
 /// SIGKILL and SIGSTOP stay out of every mask, stop signals and SIGCONT drop each other, and a
-/// fault's signals are taken first, as on Linux.
+/// fault's signals are taken first.
 #[test]
 fn signal_sets_match_reference() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
@@ -67,8 +69,9 @@ fn clone_refusals_and_what_a_child_gets_match_reference() {
     assert_same_output_with(&out, "cloneedges", options, &docker_options, &[]);
 }
 
-/// What `clone` answers for each namespace flag, alone and with CLONE_NEWUSER, from the
-/// container's root, which lacks CAP_SYS_ADMIN, as on Linux.
+/// `clone`'s namespace flags from a root without CAP_SYS_ADMIN match the reference.
+///
+/// Each flag alone and with CLONE_NEWUSER, from the container's root, which lacks the power.
 ///
 /// Both sides run without the seccomp filter, which refuses the namespace flags before Linux does.
 #[test]
@@ -85,16 +88,18 @@ fn clone_namespace_flags_with_the_power_match_reference() {
     );
 }
 
-/// The same calls under Docker's seccomp profile, which refuses every namespace flag first, as on
-/// Linux.
+/// The same calls under Docker's seccomp profile match the reference.
+///
+/// The profile refuses every namespace flag first.
 #[test]
 fn clone_namespace_flags_under_the_seccomp_profile_match_reference() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
     assert_same_output(&out, "clonepowers", &[]);
 }
 
-/// Runs clonepowers with the capabilities `capabilities` on our side and `cap_options` given to
-/// Docker on the reference's, both without the seccomp filter.
+/// Runs clonepowers with `capabilities` here and `cap_options` for Docker, both unconfined.
+///
+/// Neither side runs the seccomp filter.
 fn clone_powers(capabilities: u64, cap_options: &[&str]) {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
     let options = StartOptions {
@@ -107,8 +112,9 @@ fn clone_powers(capabilities: u64, cap_options: &[&str]) {
     assert_same_output_with(&out, "clonepowers", options, &docker_options, &[]);
 }
 
-/// Capability sets as Docker gives the container's root: `capabilities` effective, permitted and
-/// bounding.
+/// Capability sets as Docker gives the container's root: `capabilities` in three of the sets.
+///
+/// They are effective, permitted and bounding.
 fn with_capabilities(capabilities: u64) -> CapabilitySets {
     CapabilitySets {
         effective: capabilities,
@@ -119,8 +125,9 @@ fn with_capabilities(capabilities: u64) -> CapabilitySets {
     }
 }
 
-/// A user at its process limit forks while it has CAP_SYS_RESOURCE in effect, and not once it
-/// has none, as on Linux.
+/// The process limit spares a caller with CAP_SYS_RESOURCE in effect, as on Linux.
+///
+/// The user at its limit forks with the power in effect, and not once it has none.
 #[test]
 fn the_process_limit_spares_a_caller_with_cap_sys_resource_as_on_linux() {
     nproc_powers(CAP_SYS_RESOURCE, "SYS_RESOURCE");
@@ -132,8 +139,10 @@ fn the_process_limit_spares_a_caller_with_cap_sys_admin_as_on_linux() {
     nproc_powers(CAP_SYS_ADMIN, "SYS_ADMIN");
 }
 
-/// A user past the soft limit on pipe pages gets small pipes that may not grow, and makes as many
-/// timers as its RLIMIT_SIGPENDING allows, as on Linux.
+/// A user's pipe and timer counts without a power match the reference.
+///
+/// Past the soft limit on pipe pages its pipes are small and may not grow, and it makes as many
+/// timers as its RLIMIT_SIGPENDING allows.
 #[test]
 fn a_users_counts_without_a_power_match_reference() {
     user_counts(None);
@@ -151,8 +160,9 @@ fn a_users_counts_with_cap_sys_resource_match_reference() {
     user_counts(Some((CAP_SYS_RESOURCE, "SYS_RESOURCE")));
 }
 
-/// Runs usercounts with `power` (its number and its name for Docker) added to a default
-/// container's powers, if given.
+/// Runs usercounts with `power` added to a default container's powers, if given.
+///
+/// The power is its number and its name for Docker.
 fn user_counts(power: Option<(u32, &str)>) {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
     let added = power.map_or(0, |(number, _)| 1 << number);
@@ -166,16 +176,18 @@ fn user_counts(power: Option<(u32, &str)>) {
     assert_same_output_with(&out, "usercounts", options, &docker_options, &[]);
 }
 
-/// A write past RLIMIT_FSIZE sends SIGXFSZ as from the writer and is cut at the limit, as on
-/// Linux.
+/// A write past RLIMIT_FSIZE matches the reference.
+///
+/// It sends SIGXFSZ as from the writer and is cut at the limit.
 #[test]
 fn a_write_past_the_file_size_limit_matches_reference() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
     assert_same_output(&out, "filesizesignal", &[]);
 }
 
-/// A timer aimed at a thread that ended sends nothing; one aimed at a live thread reaches it, as
-/// on Linux.
+/// A timer aimed at a thread that ended sends nothing, as on Linux.
+///
+/// One aimed at a live thread reaches it.
 #[test]
 fn a_timer_aimed_at_an_ended_thread_matches_reference() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
@@ -198,8 +210,9 @@ fn nproc_powers(power: u32, name: &str) {
     );
 }
 
-/// The registers a core dump shows for a call a signal that dumps core interrupts: a restartable
-/// call set to run again, another call's answer in x0, as on Linux.
+/// The registers a core dump shows for an interrupted call match the reference.
+///
+/// A restartable call is set to run again; another call's answer is in x0.
 #[test]
 fn a_core_dump_shows_an_interrupted_call_as_linux_does() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");

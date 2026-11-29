@@ -16,3 +16,13 @@ fn terminal_signals_without_an_owner_match_reference() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
     assert_same_output(&out, "ptyasync", &[]);
 }
+
+/// What an I/O signal carries and when it comes match the reference.
+///
+/// None once O_ASYNC is cleared or the owner is 0; SI_SIGIO for a chosen signal with codes of its
+/// own; the band of each poll code.
+#[test]
+fn io_signal_codes_and_bands_match_reference() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "iosignals", &[]);
+}

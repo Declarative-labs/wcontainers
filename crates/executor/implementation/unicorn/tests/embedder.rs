@@ -1294,9 +1294,10 @@ fn memory_ptrace_copies_meets_the_watches_of_tracer_and_tracee() {
     lazy_as_the_reference(&["ptrace"]);
 }
 
-/// A thread taken off the one CPU inside its restartable sequence, in a process whose memory is
-/// lazy, still lands at the abort address as on Linux: the area is read only after its watch is
-/// met, and nothing is written past a watch.
+/// A preempted restartable sequence under lazy memory lands at the abort address, as on Linux.
+///
+/// The thread is taken off the one CPU inside its sequence; the area is read only after its watch
+/// is met, and nothing is written past a watch.
 #[test]
 fn a_preempted_restartable_sequence_under_lazy_memory_matches_reference() {
     let program = wcontainers_executor_unicorn::guest::build("rseqpreempt", &[], &out());
