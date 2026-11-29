@@ -110,8 +110,9 @@ fn vfork_wait(kernel: &mut Kernel, tid: Tid, child: Tid) -> Outcome {
     Outcome::Return(child as u64)
 }
 
-/// The namespaces clone makes new for a flag, but for the user namespace (`copy_namespaces`).
-const NAMESPACES: [u32; 6] = [
+/// The namespaces clone makes new for a flag, but for the user namespace (`copy_namespaces`;
+/// <https://man7.org/linux/man-pages/man2/clone.2.html#:~:text=CLONE_NEW*%20was%20specified%20by%20an%20unprivileged%20process>).
+const NAMESPACES: &[u32] = &[
     CLONE_NEWNS,
     CLONE_NEWUTS,
     CLONE_NEWIPC,

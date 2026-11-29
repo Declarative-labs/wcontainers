@@ -667,8 +667,9 @@ fn a_task_id_out_of_range_fails_the_fork_with_eagain() {
     }
 }
 
-/// A vfork that gets no number fails with EAGAIN (fork(2)), and its caller, whose memory the child
-/// would have borrowed, goes on to print it.
+/// A vfork that gets no number fails with EAGAIN (fork(2)), and its caller goes on to print it.
+///
+/// The caller's memory, which the child would have borrowed, stays its own.
 #[test]
 fn a_vfork_without_a_number_fails_with_eagain_and_its_caller_goes_on() {
     for answer in [TaskId(0), TaskId(u32::MAX)] {

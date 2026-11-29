@@ -43,7 +43,7 @@ fn a_frame_that_cannot_be_written_matches_reference() {
     assert_same_output(&out, "framefails", &[]);
 }
 
-/// clone's refusals of flag combinations and what a child process gets, as on Linux.
+/// `clone`'s refusals of flag combinations and what a child process gets, as on Linux.
 ///
 /// Both sides run without the seccomp filter, which refuses the namespace flags before Linux does.
 #[test]
@@ -91,7 +91,7 @@ fn a_spinning_child_stops_before_it_runs_on_as_on_linux() {
     }
 }
 
-/// sigsuspend stopped and continued puts the earlier mask back before it runs again, as on Linux.
+/// `sigsuspend` stopped and continued puts the earlier mask back before it runs again, as on Linux.
 #[test]
 fn a_stopped_sigsuspend_keeps_the_mask_it_restores_as_on_linux() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
