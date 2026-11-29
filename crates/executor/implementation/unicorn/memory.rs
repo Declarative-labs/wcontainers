@@ -1310,8 +1310,8 @@ impl<U: Unicorn<Guest>> Memory<U> {
             self.unicorn
                 .context_restore(&at_read)
                 .expect("restoring the state at the read");
-            // The TLB holds the refusals of the rest of the block.
-            self.stale = true;
+            // The rest of the block left only refusals, and unicorn asks the TLB hook again for a page an access was
+            // refused at, so no turn after this one sees them.
         }
         self.save_registers(registers)
             .expect("reading registers from unicorn");
