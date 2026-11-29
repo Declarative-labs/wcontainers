@@ -155,9 +155,9 @@ pub open spec fn operand_fields(operand: Operand) -> Seq<Field> {
 /// Every operand is its canonical one.
 pub proof fn lemma_canonical_operands(operands: Seq<Operand>)
     ensures
-        forall|index: int| 0 <= index < operands.len() ==> canonical_operand(#[trigger] operands[index]) == operands[index],
+        forall|index: int| canonical_operand(#[trigger] operands[index]) == operands[index],
 {
-    assert forall|index: int| 0 <= index < operands.len() implies canonical_operand(#[trigger] operands[index]) == operands[index] by {
+    assert forall|index: int| canonical_operand(#[trigger] operands[index]) == operands[index] by {
         match operands[index] {
             Operand::SplitImmediate(fields) => lemma_slice_of(fields),
             Operand::ProgramCounterOffset { fields, .. } => lemma_slice_of(fields),

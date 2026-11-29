@@ -377,7 +377,6 @@ fn apply_decoded<LevelSpecific>(
         raise(processor, Exception::UndefinedInstruction);
         return true;
     }
-    let ghost before = *processor;
     let next = processor.program_counter.wrapping_add(INSTRUCTION_SIZE);
     match simulate_stated(instruction, processor, word) {
         None => false,
@@ -391,10 +390,6 @@ fn apply_decoded<LevelSpecific>(
                 None => next,
             };
             processor.exception = None;
-            proof {
-                let effect = stated_effect(instruction, before, word)->Some_0->Ok_0;
-                assert(effect_applied(completed(before, effect), *processor, effect.write, effect.flags));
-            }
             true
         },
     }
@@ -440,7 +435,6 @@ pub fn step_reference<L, Architecture: ProcessorArchitecture<PagePermission = Pa
         proof {
             if stepped {
                 assert(decodes_as(word, instruction) && is_applied(instruction, before, word, *processor));
-                assert(is_decoded_step(word, before, *processor));
             }
         }
         return stepped;
@@ -493,12 +487,6 @@ pub fn run_reference<L, Architecture: ProcessorArchitecture<PagePermission = Pag
         }
         proof {
             let longer = states.push(*processor);
-            assert forall|index: int| #![trigger longer[index]] 0 <= index < longer.len() - 1 implies
-                longer[index].exception is None && is_guest_step(longer[index], memory_of(memory@), longer[index + 1], memory_of(memory@)) by {
-                if index < states.len() - 1 {
-                    assert(states[index] == longer[index] && states[index + 1] == longer[index + 1]);
-                }
-            }
             assert(is_run(longer, memory_of(memory@)));
             states = longer;
         }
@@ -508,6 +496,55 @@ pub fn run_reference<L, Architecture: ProcessorArchitecture<PagePermission = Pag
         }
     }
     (count, ReferenceStop::StepLimit)
+}
+
+/// What a step promises: memory as it was, and from a fetched word, a listed instruction whose fixed bits the word
+/// holds, applied as stated or undefined for an operand value the list marks unallocated.
+pub proof fn lemma_guest_step_is_a_listed_instruction<L>(
+    before: Processor<L>,
+    memory: Memory<PagePermission>,
+    after: Processor<L>,
+    after_memory: Memory<PagePermission>,
+)
+    requires
+        is_guest_step(before, memory, after, after_memory),
+    ensures
+        after_memory == memory,
+        fetched(memory, before.program_counter) matches Ok(word) ==> exists|instruction: Instruction<Infallible>|
+            !(instruction is MrsCtrEl0) && word & fixed_bits(instruction).mask == fixed_bits(instruction).value && (
+                #[trigger] stated_effect(instruction, before, word) is Some || matches_any(listed_reserved(instruction), word)),
+{
+    reveal(is_applied);
+    if let Ok(word) = fetched(memory, before.program_counter) {
+        let instruction = choose|instruction: Instruction<Infallible>| #[trigger] decodes_as(word, instruction)
+            && is_applied(instruction, before, word, after);
+        assert(stated_effect(instruction, before, word) is Some || matches_any(listed_reserved(instruction), word));
+    }
+}
+
+/// A reference run allowed one step took one guest instruction, or none and changed nothing.
+pub fn step_reference_counted<L, Architecture: ProcessorArchitecture<PagePermission = PagePermission>>(
+    processor: &mut Processor<L>,
+    memory: &[MemoryDelta<'_, Architecture>],
+    table: &[Instruction<Infallible>],
+) -> (count: u64)
+    requires
+        old(processor).exception is None,
+    ensures
+        count <= 1,
+        count == 1 ==> is_guest_step(*old(processor), memory_of(memory@), *final(processor), memory_of(memory@)),
+        count == 0 ==> *final(processor) == *old(processor),
+{
+    let ghost before = *processor;
+    let (count, _) = run_reference(processor, memory, table, 1);
+    proof {
+        let states = choose|states: Seq<Processor<L>>| #[trigger] is_run(states, memory_of(memory@))
+            && states.len() == count + 1 && states[0] == before && states.last() == *processor;
+        if count == 1 {
+            assert(states[0] == before && states[1] == *processor);
+        }
+    }
+    count
 }
 
 } // verus!

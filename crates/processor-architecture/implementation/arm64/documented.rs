@@ -387,6 +387,53 @@ pub proof fn lemma_families_are_disjoint(instruction: Instruction<Infallible>)
     }
 }
 
+/// The operation the families' decodes give these fixed bits, asked in the reverse of `decoded_documented`'s order.
+pub open spec fn decoded_documented_in_reverse(fixed: FixedBits) -> Option<DocumentedOperation> {
+    match decoded_system(fixed) {
+        Some(operation) => Some(operation),
+        None => match decoded_tag_operation(fixed) {
+            Some(operation) => Some(DocumentedOperation::MemoryTagging(operation)),
+            None => match decoded_cryptography(fixed) {
+                Some(operation) => Some(DocumentedOperation::Cryptography(operation)),
+                None => match decoded_remaining(fixed) {
+                    Some(operation) => Some(DocumentedOperation::ScalableRemaining(operation)),
+                    None => match decoded_scalable(fixed) {
+                        Some(operation) => Some(DocumentedOperation::Scalable(operation)),
+                        None => match decoded_advanced_simd(fixed) {
+                            Some(operation) => Some(DocumentedOperation::AdvancedSimd(operation)),
+                            None => match decoded_pointer_authentication(fixed) {
+                                Some(operation) => Some(DocumentedOperation::PointerAuthentication(operation)),
+                                None => match decoded_vector(fixed) {
+                                    Some(operation) => Some(DocumentedOperation::Vector(operation)),
+                                    None => match decoded_floating_point(fixed) {
+                                        Some(operation) => Some(DocumentedOperation::FloatingPoint(operation)),
+                                        None => match decoded_branch(fixed) {
+                                            Some(operation) => Some(DocumentedOperation::Branch(operation)),
+                                            None => match decoded_integer(fixed) {
+                                                Some(operation) => Some(DocumentedOperation::Integer(operation)),
+                                                None => None,
+                                            },
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+    }
+}
+
+/// The order in which the families are asked decides nothing: asked in reverse, they give every instruction the same
+/// operation.
+pub proof fn lemma_order_decides_nothing(instruction: Instruction<Infallible>)
+    ensures
+        decoded_documented(fixed_bits(instruction)) == decoded_documented_in_reverse(fixed_bits(instruction)),
+{
+    lemma_families_are_disjoint(instruction);
+}
+
 /// The operation of each modeled instruction whose manual leaves no choice, none for every other instruction.
 pub const fn to_documented_operation(instruction: Instruction<Infallible>) -> (operation: Option<DocumentedOperation>)
     ensures
