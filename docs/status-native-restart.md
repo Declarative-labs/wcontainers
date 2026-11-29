@@ -1936,3 +1936,98 @@ F02 is not equivalent: starting a one-instruction piece again after its instruct
 
 - No unsafe line added (`git diff` of .rs: 0 added lines with `unsafe` outside comments and marks); the handler's resume reuses the one marked dereference of the running frame. UNSOUND marks: 1 (`entering`), its obligation narrowed to the bytes being the translator's.
 - No new dependency; Cargo changes only from his main. No lint table, exclusion, help text or skill file changed.
+
+## A resume knows its mapping by identity, the race-only survivors decided in functions, the host-dependent numbers tested (run of 2026-11-29, eighth)
+
+His main is still 4406c0201 (fetched from his checkout; already merged). Every file beside a `crates/*/interface.rs` of his main: 104 compared, 0 differ (MEASURED).
+
+### (1) The false claim of the seventh run, fixed
+
+The seventh run said a caller could no longer enter translated code mid-mapping (above, "(3)", and the `entering` reason). That was false at 4903d2913: the thread kept its stop by the mapping's first address, so after a mapping was dropped and another mapped at the same address (safe code: `map_instructions` takes the caller's address), a resume ran the other mapping from the old pc with a stack pointer its start would refuse (the check's probe, MEASURED by it).
+
+Now (07d86b645):
+- each `DirectInstructionMapping` holds an identity, an `Arc<()>` made with it; the thread keeps a `Weak` to it beside the kept frame, and a resume goes on only where the two point at the same allocation. While the thread keeps the `Weak`, that allocation is never freed, so no mapping made later can have it, wherever it is mapped. Chosen over a counter because it cannot wrap and needs no overflow branch.
+- every end but an exit, a stop or a stop before entry clears the kept frame in one arm, so the dead `Refused` arm the check found (K03) is gone.
+- the `entering` reason now says what holds: entry only at the mapping's first instruction or where the thread's last run of that same mapping ended at an exit or a stop.
+- the interface's `Entry::Resume` says "this same mapping (not one mapped at its address since)"; `dc_cvau` and `ic_ivau` no longer promise a fault at an unmapped address, which the seventh run measured false.
+
+Tests: `refuses_a_resume_in_another_mapping_at_the_same_address` (the probe, stating `Refused` and an unchanged frame), `refuses_a_resume_after_a_fault` (K02).
+
+### (2) The other blocking items
+
+| Item | Done | Plants (MEASURED, job nr8-pl, release, each alone) |
+|---|---|---|
+| K02 a fault keeps the kept frame | test above | caught |
+| K06 the resume's breakpoint known without SIGTRAP | `handling` unit test: a stop at the resume's place ends the run before its instructions (`Abort`), as anywhere in the entry | caught |
+| F02 (race only) | form I's `going_on(entry, exit)` decides how a piece goes on; unit test: a stop inside an exit resumes whichever the entry, one before entry keeps the entry, every other end is returned | F02, F02b, F06, F06b caught |
+| execution.rs:254 (race only) | `ran_alone(trap, at, count, pc)`; unit test of its four cases | S01 to S03 caught |
+| F07 LastTarget started again | `a_call_through_the_link_register_goes_to_its_old_value_and_the_return_comes_back_after_it`: `blr x30` goes to x30's old value (BLR reads its target before it writes X30), `ret` comes back after it; each jump misses its last target first | caught |
+| F08 FloatStatusNotKept started again | not reachable in form I (READ): its run makes its `FloatStatus` with `tracking: true` (execution.rs `Run::new`) and nothing sets it false, so `kept()` is always true and `resolve` never gives `FloatStatusNotKept` there; the arm stays only because the stop crate's enum is matched whole | survives, unreachable |
+| V01 `KVM_PRE_FAULT_MEMORY`, and the MTE copy | kvm direct unit test against Linux's ioctl encoding: 0xc040_aed5 (`_IOWR`, 64 bytes) and 0x8030_aeb4 (`_IOR`, 48 bytes). The check's "32 bytes" is not the uapi struct: `kvm_pre_fault_memory` is 64 | V01 to V06 caught |
+| kss `SME_IMPLEMENTED`, `SME_TRAPS_NOTHING` | `untrapping_sme(cpacr, features1)`; unit test from the Arm ARM fields: SME 1 and 2 turn SMEN to 0b11, every other field set leaves CPACR | M01 to M08 caught |
+| `ic_ivau` → (), and now `dc_cvau` → () | untestable on any host here (not equivalent): Graviton4's CTR_EL0 has DIC and IDC set, so no maintenance is needed for code to be seen, and x86 has neither instruction | cargo-mutants missed |
+
+The check's I-plants on the new identity (I01 any kept frame resumes, I03 the identity not kept, I04 a dropped mapping's frame accepted): caught. Plant list and runner: scratch `native-restart-run8/scripts/plants8.py`, results `native-restart-run8/evidence/`.
+
+### (3) The mutation bar (MEASURED, cargo-mutants from a target folder on the machine, never in a lock file; whole files)
+
+| File | Commit | Mutants | Caught | Timeout | Unviable | Missed |
+|---|---|---|---|---|---|---|
+| linux-process direct implementation.rs | 95a4b0451 | 214 | 169 | 16 | 22 | 7 |
+| form I execution.rs and run.rs | 95a4b0451 | 148 | 100 | 11 | 37 | 0 |
+| kvm direct implementation.rs, first pass | 95a4b0451 | 165 | 113 | 3 | 15 | 34 |
+| the same, after the suite's new checks | 2f67637c1 | 165 | 136 | 3 | 15 | 11 |
+
+linux-process's 7: `dc_cvau` → () and `ic_ivau` → () (untestable here: Graviton4's CTR_EL0 has IDC and DIC set; x86 has no such instructions), and the five on the SA_SIGINFO guard the check accepted with its corner (seventh run).
+
+kvm: the first pass over the whole file (this run touched it with `mod tests;`) found 34 survivors the earlier constant plants never looked for: the suite called many methods and asserted only `Ok`. New checks (712e4ae9f, 7166fbf6c, 2f67637c1, c086225c9), each stating what KVM's documentation says:
+- vCPU events: no SError pending at reset; one set is read back pending;
+- a single step exits with `KVM_EXIT_DEBUG` after one instruction, its store done;
+- an unknown vCPU timer attribute and an unknown VM group are `Ok(false)`; the SMCCC filter attribute is `Ok(true)` (Linux 6.4 on); the virtual timer moved to PPI 20 reads back 20; a filter range set twice is `EEXIST`;
+- the counter offset 2^62 makes `KVM_REG_ARM_TIMER_CNT` the host's count less it (at least 2^64 - 2^62);
+- the second slot kind is at its slot (its dirty log) and its address (a first-kind slot there is `EEXIST`);
+- an event file tied to a write of the device's first word with its value is signalled once and the guest goes on to the next store's exit; a coalesced zone of that word does the same, and exits there again once taken away;
+- an attribute read as long as the longest value gives the distributor's address;
+- two shared interrupts set edge-triggered (GICD_ICFGR2) are pending (GICD_ISPENDR1) after `irq_line` and `irq_line_status` raise them; an event file on gsi 2 makes interrupt 34 pending by the default routes, and on gsi 5 interrupt 36 by a route set to pin 4. (Measured on the way: KVM's user read of ISPENDR gives a level interrupt's latch, not its line, and the level info group gives an edge interrupt's line as 0, so the edge form is the one the GIC architecture fixes.)
+- a writable-mask range the VM lacks is `EINVAL` (KV06 plant, the range field deleted: caught).
+
+kvm's 11 left at 2f67637c1 (the range one is caught since by c086225c9, plant KV06):
+- the same value, so not a different program: `|` → `^` of `_IOC_READ | _IOC_WRITE` (3) and of `CLOEXEC | ALLOW_SEALING` (1), disjoint bits both;
+- open: `has_attribute`'s ENXIO guard made true (no attribute call found that fails otherwise); `set_slot`'s size guard (2: a second-kind slot removed with its memory given keeps a view of that memory, which no call of the trait shows); the second kind's `userspace_addr`, `guest_memfd_offset`, `guest_memfd` (3: a guest must run from such a slot, and a guest_memfd one needs KVM_CAP_GUEST_MEMFD's flags).
+
+kvm-single-step implementation.rs (this run factored `untrapping_sme` out of it), whole file at 95a4b0451, its lib tests with the ignored ones and its conformance test, skipping the known failing `measured_behavior_agrees_with_the_source` and the two long `execute_agrees_with_execute_in_place` and `execution_is_deterministic`: 414 mutants, 242 caught, 19 timeout, 58 unviable, 95 missed (prepare 17, to_page_entry 9, count_resident_pages 9, constants 7, set_up 6, check_guest_holds 6, unmapped_table 5, write_resident_bytes 5, load 5, execute_single_instruction_in_place 5, run 4, and 17 more in 12 functions). No pass over this file had been made before; the earlier runs planted its constants only.
+- `untrapping_sme`'s `|` → `^`: caught since (b4277befc, a CPACR that already traps nothing keeps it; plant M09).
+- A sample against the two long conformance tests the pass skipped (job nr8-pl3, each alone): KS1 (a run's join refused), KS2 (room taken as none), KS3 (pairing refused) survive them too: each only sends a state down the slower whole load, which gives the same bytes. KS4 (`write_resident_bytes` steps back instead of on) survived them, and is caught by the new `bytes_across_a_page_boundary_are_where_the_state_puts_them` (af6d83504), with KS5 (a step too far).
+- The other survivors are open: the next part of this track's mutation bar.
+
+### The bar at the pushed 95a4b0451 (MEASURED, job nr8-bar 20261129-201334, debug, Graviton4, Linux 7.0.0-1018-aws)
+
+- fmt 0, clippy -D warnings 0.
+- 65 binaries: 378 passed, 1 failed (kvm-single-step `measured_behavior_agrees_with_the_source`, failing before this run), 16 ignored.
+- Form I plus direct, 3 rounds: 131 passed, 0 failed each.
+- The later commits change only test files and the kvm suite; their own packages' tests pass at each (jobs nr8-k, nr8-pl2, nr8-pl3: kvm direct 25 conformance tests and its lib test; kvm-single-step's SME and boundary tests).
+
+### Slot table pages
+
+Still waiting on a translator-made slot page (READ, as the seventh run): nothing more is buildable without it.
+
+### Next
+
+- kvm direct: 5 open survivors (above). kvm-single-step: about 90 open survivors of its first whole-file pass.
+- `dc_cvau` and `ic_ivau`: a Linux host whose CTR_EL0 has IDC or DIC clear.
+- F08's arm is unreachable in form I (above): the check to agree or not.
+- Not waiting on anyone: the full hostile suite on form I; the x86 bar.
+- The slot table pages: a translator-made slot page.
+
+### Security
+
+| Crate | 4903d2913 | tip |
+|---|---|---|
+| linux-process (all in direct) | 30 | 30 |
+| kvm direct | 21 | 21 |
+| hypervisor-framework direct | 94 | 94 |
+| volatile-bytes pointer / shared-mapping (his) | 11 / 1 | 11 / 1 |
+| in-process, host-process, kvm-single-step | 0 | 0 |
+
+- No unsafe line added. UNSOUND marks: 1 (`entering`), its reason corrected: a resume now goes on only in the mapping it stopped in, by an identity, not an address.
+- No new dependency; no Cargo file changed. No lint table, exclusion, help text or skill file changed.
