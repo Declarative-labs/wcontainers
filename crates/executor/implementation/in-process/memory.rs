@@ -716,14 +716,13 @@ fn page_cover(range: &Range<u64>) -> Range<u64> {
     range.start & !(GUEST_PAGE - 1)..range.end.next_multiple_of(GUEST_PAGE)
 }
 
-/// Reads the file's bytes at `offset` into `into`, returning how many were read: all of them, a memory file's reads
 /// Reads all of `into` from the file at `offset`, in as many reads as the host takes for it: Linux moves at most
 /// 0x7ffff000 bytes in one ([read(2)](https://man7.org/linux/man-pages/man2/read.2.html)); a memory file below its end
-/// reads whole, so a refusal is the host's failure.
+/// reads whole, so a refusal, or a read of nothing (the file's end), is the host's failure.
 fn read_whole(file: BorrowedFd<'_>, into: &mut [u8], offset: u64) {
     let mut done = 0;
     while done < into.len() {
-        done += host_change(rustix::io::pread(
+        done += moved(rustix::io::pread(
             file,
             &mut into[done..],
             offset + done as u64,
@@ -735,12 +734,19 @@ fn read_whole(file: BorrowedFd<'_>, into: &mut [u8], offset: u64) {
 fn write_whole(file: BorrowedFd<'_>, bytes: &[u8], offset: u64) {
     let mut done = 0;
     while done < bytes.len() {
-        done += host_change(rustix::io::pwrite(
+        done += moved(rustix::io::pwrite(
             file,
             &bytes[done..],
             offset + done as u64,
         ));
     }
+}
+
+/// The bytes one read or write of a guest memory's file moved, which are never none below its end.
+fn moved(count: Result<usize, Errno>) -> usize {
+    let count = host_change(count);
+    assert_ne!(count, 0, "a guest memory's file ended before its length");
+    count
 }
 
 /// Frees the file's bytes in the range, which then read as zeros.
