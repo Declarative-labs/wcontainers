@@ -1826,6 +1826,64 @@ Next: the operations' numbers (above); the defaults of the three mapping rules; 
 76 pointers, the `nir_shader` entry, the hostile caller over every pointer, fuzzing under AddressSanitizer, the
 conformance suite, G4, G9).
 
+## The check of fa31b6ad5 fixed: the EGL read surface, a refused context, the flat form's fields, every copied flag (2026-11-29; logs wcontainers-scratch/graphics-api-crates/r21/)
+
+His main (4406c0201) merged first. MEASURED at the pushed tips 23f112122 (job gac-n/20261129-014726), 88b5038bb (job
+gac-n/20261129-032801) and f66413cbc (mutation, job gac-o/20261129-040618); each plant run alone after an unplanted run
+of its list's test (the runner now refuses to count a list whose unplanted test fails).
+
+The check's four surviving plants, each caught by a named test:
+- L3 (security): `binding` checking only the draw surface. The suite's egl_handles_are_the_librarys_own binds a
+  context with a live draw surface and a destroyed read surface, and with a read surface of another library's display,
+  and the reverse of each: all refused, two live surfaces bound. The arguments test does the same over the stand-in
+  with a surface of its second display. Caught by every_argument_reaches_the_library (and the reverse plant too).
+- L7: the recording implementation can refuse every context; served.rs's a_refused_context_is_none states that C is
+  given none and the implementation received the call. Under AddressSanitizer's leak detector the dropped `free(c)`
+  is reported (caught by the process's status: the leak is found at its end).
+- L10, L11: declared_kinds_right states arrayed and shadow for each pairing: the common form splits each combined
+  sampler (steps.h, bridge.c's split_combined_samplers), so the texture keeps its layers and is never compared, and
+  the bare sampler is compared where the combined one was. Each forced false and forced true is caught.
+
+The flat form's operations and rules (the check's item 4): bridge/operations.c builds each operation flat.c names into
+a program of its own in NIR (no optimizer between), and operations_run.rs states each number by its name's place in
+flat.h's lists: 161 of 161. flat-operations 158 of 158 and flat-rules 63 of 63 caught by name (the three defaults
+reached by a variable of global memory, an external texture and an R64_UINT image).
+
+New plant lists (kept in scratch, evidence/r21/):
+
+| List | Caught | Survived |
+|---|---|---|
+| gallium-flags (generator: each flag of each copy both ways, C and Rust) | 916 | 76 |
+| gallium-cleanup (generator: serve.c's cleanups before a return) | 1 | 0 |
+| mesa-compiler-calls (generator: each argument zero, one, exchanged; under AddressSanitizer) | 80 | 0 |
+| mesa-compiler-copies (generator: each field read out zeroed, each boolean forced to one) | 157 | 15 |
+| flat-fields (scratch tool: each field flat.c fills) | 105 | 47 |
+| bridge-cleanup (scratch tool: each cleanup before a return in the bridge's C) | 10 | 14 |
+
+What survives, and why:
+- gallium-flags 76: the copies of the structures whose pointers are not served yet (draw_info, blit_info,
+  framebuffer_state, image_view, sampler_view, shader_state, vertex_buffer): reached when AC8 step 2 serves them. The
+  456 plants of the capabilities' `owned` (Mesa toward the trait, which nothing called) went with that code.
+- mesa-compiler-copies 15: the streamed outputs (10) and the second blend source (1) are refused by the GLSL front,
+  which sets no transform feedback limits and no dual-source draw buffers (an owner question: it changes what programs
+  compile); a matrix's row_major (2) and the initialisers (1) reach the flat form from no program; a field's offset (1)
+  is 0 in every reachable program.
+- flat-fields 47: the texture operations' numbers, the deref kinds' numbers, the intrinsics' values and some defaults
+  that later code overwrites; the next tests extend operations.c to texture and deref operations.
+- bridge-cleanup 14: cleanups on the paths an allocation failure or a refused step takes, which no test reaches yet.
+
+Also: the read-out tests (stage values, prepared facts, names, binding strides, squares, the flat layout) state 70
+fields that no test stated; two findings for the owner: `invariant gl_Position` reaches the flat form not invariant,
+and the generated interface documents Binding.set as the common form's set where bridge.h says the program's own.
+
+Kept lists rerun: egl-calls 131, opengl-es-calls 1,337, gallium-caps 799, gallium-serve 270, gallium-setters 57,
+gallium-serve-calls 55, gallium-serve-rust-calls 7, mesa-compiler 137, the checks' lists 31: all caught.
+plant-khronos.py: CAUGHT 166, LISTED 201. Mutation of the generator's lines changed since fa31b6ad5: 133 mutants, 127
+caught, 0 missed, 6 unviable.
+
+Next: the 76 Gallium plants with AC8 step 2's pointers; texture and deref operations in operations.c; an allocation
+that fails on demand for the cleanups; the owner's word on the transform feedback and dual-source limits.
+
 ## The merge of graphics-layout (asked for AC4): stopped
 
 2026-11-26: the nine interface files are written for the orchestrator, one diff each with three lines of context, in
