@@ -501,6 +501,10 @@ pub fn copies_move_bytes_exactly<B: Gpu>(mut b: B) {
     dst_bytes[2..8].copy_from_slice(&src_bytes[1..7]);
     b.copy_buffer(&dst, 100, &dst, 200, 16);
     dst_bytes.copy_within(100..116, 200);
+    // 300 bytes whose ends sit at different places in their words: 76 words touched, more than
+    // one workgroup of 64 of a back end merging words in a program.
+    b.copy_buffer(&src, 301, &dst, 514, 300);
+    dst_bytes[514..814].copy_from_slice(&src_bytes[301..601]);
     assert_eq!(read_buffer(&mut b, &dst, 0, 1024), dst_bytes);
 
     let tusage = TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;

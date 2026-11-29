@@ -1,6 +1,6 @@
 //! Vertex formats WebGPU lacks, read through shadow streams (plan 5.7, `VertexFormatConverted`):
 //! every one of them, with two floats after it in the same stream (copied into the shadow as they
-//! are), read by points at a stream offset and compared with the values the format means and the
+//! are), and again with the floats first and the attribute after them, read by points at a stream offset and compared with the values the format means and the
 //! floats' bits; the shadow is kept while its source is unwritten and made again after a write.
 //! Shared by tests/vertices.rs and the browser page.
 
@@ -35,11 +35,11 @@ struct Out { @location(0) v: vec4<T>, @location(1) f: vec2f }
 @fragment fn ps(i: O) -> Out { return Out(i.v, i.f); }
 "#;
 
-/// Bytes from one element to the next; the converted attribute at 0 (up to 6 bytes), the two floats
-/// at [`FLOATS`].
+/// Bytes from one element to the next: the converted attribute (up to 6 bytes) and the two floats,
+/// one at 0 and the other at [`SECOND`].
 const STRIDE: usize = 16;
-/// Where an element's two floats start.
-const FLOATS: usize = 8;
+/// Where an element's second attribute starts.
+const SECOND: usize = 8;
 /// Elements before the bound offset.
 const SKIPPED: usize = 2;
 
@@ -127,26 +127,26 @@ fn meaning(f: VertexFormat, a: &[u8]) -> [u32; 4] {
     }
 }
 
-/// The stream's bytes: `SKIPPED` elements of noise, then one element per vertex, then a partial
+/// The stream's bytes: `SKIPPED` elements of noise, then one element per vertex (the attribute at
+/// `at` and the floats at the other of 0 and [`SECOND`], seeded noise between), then a partial
 /// element's noise.
 fn stream(
     rng: &mut fastrand::Rng,
     f: VertexFormat,
     n: usize,
+    at: usize,
 ) -> (Vec<u8>, Vec<([u32; 4], [f32; 2])>) {
+    let floats_at = SECOND - at;
     let mut bytes: Vec<u8> = (0..SKIPPED * STRIDE).map(|_| rng.u8(..)).collect();
     let mut want = Vec::new();
     for _ in 0..n {
         // Floats in [1, 2) whose three low bytes are all seeded.
         let floats = [0; 2].map(|_| f32::from_bits(rng.u32(0x3f80_0000..0x4000_0000)));
         let a = attribute(rng, f);
-        let mut element = vec![0; STRIDE];
-        element[..a.len()].copy_from_slice(&a);
-        for b in &mut element[a.len()..FLOATS] {
-            *b = rng.u8(..);
-        }
-        element[FLOATS..FLOATS + 4].copy_from_slice(&floats[0].to_le_bytes());
-        element[FLOATS + 4..].copy_from_slice(&floats[1].to_le_bytes());
+        let mut element: Vec<u8> = (0..STRIDE).map(|_| rng.u8(..)).collect();
+        element[at..at + a.len()].copy_from_slice(&a);
+        element[floats_at..floats_at + 4].copy_from_slice(&floats[0].to_le_bytes());
+        element[floats_at + 4..floats_at + 8].copy_from_slice(&floats[1].to_le_bytes());
         bytes.extend(&element);
         want.push((meaning(f, &a), floats));
     }
@@ -191,12 +191,13 @@ fn close(f: VertexFormat, got: [u32; 4], want: [u32; 4]) -> bool {
     }
 }
 
-/// Every vertex format WebGPU lacks, `n` seeded vertices each (`seed`), drawn for three frames:
-/// panics at the first value read wrong or shadow made other than once and again after a write.
+/// Every vertex format WebGPU lacks, `n` seeded vertices each (`seed`), drawn for three frames
+/// with the attribute first and again with it second: panics at the first value read wrong or
+/// shadow made other than once and again after a write.
 pub fn lacking_vertex_formats(b: &mut WebGpu, seed: u64, n: u32) {
     use VertexFormat::*;
     let mut rng = fastrand::Rng::with_seed(seed);
-    for f in [
+    for (f, at) in [
         Uint8x3,
         Sint8x3,
         Unorm8x3,
@@ -208,7 +209,10 @@ pub fn lacking_vertex_formats(b: &mut WebGpu, seed: u64, n: u32) {
         Float16x3,
         Uint10_10_10_2,
         Float11_11_10,
-    ] {
+    ]
+    .into_iter()
+    .flat_map(|f| [(f, 0), (f, SECOND)])
+    {
         let (ty, target) = match kind(f) {
             Kind::Float => ("f32", Format::Rgba32Float),
             Kind::Uint => ("u32", Format::Rgba32Uint),
@@ -224,19 +228,19 @@ pub fn lacking_vertex_formats(b: &mut WebGpu, seed: u64, n: u32) {
         let layout = b
             .create_vertex_layout(&draw::layout(
                 &[(STRIDE as u32, StepMode::Vertex)],
-                &[(0, 0, f), (0, FLOATS as u32, Float32x2)],
+                &[(0, at as u32, f), (0, (SECOND - at) as u32, Float32x2)],
             ))
             .unwrap();
         let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
         let (values, values_view) = draw::texture_2d(b, target, n, 1, usage).unwrap();
         let (floats, floats_view) = draw::texture_2d(b, Format::Rg32Float, n, 1, usage).unwrap();
         let before = b.slow_paths().counts[SlowPath::VertexFormatConverted as usize];
-        let (bytes, mut want) = stream(&mut rng, f, n as usize);
+        let (bytes, mut want) = stream(&mut rng, f, n as usize, at);
         let vb = draw::buffer(b, &bytes, BufferUsage::VERTEX).unwrap();
         // Three frames: the first makes the shadow, the second keeps it, the third follows a write.
         for frame in 0..3 {
             if frame == 2 {
-                let (bytes, again) = stream(&mut rng, f, n as usize);
+                let (bytes, again) = stream(&mut rng, f, n as usize, at);
                 b.write_buffer(&vb, 0, &bytes, WriteMode::Ordered);
                 want = again;
             }
@@ -304,11 +308,11 @@ pub fn lacking_vertex_formats(b: &mut WebGpu, seed: u64, n: u32) {
                 });
                 assert!(
                     close(f, g, *w),
-                    "{f:?} frame {frame} vertex {i}: read {g:x?}, means {w:x?}"
+                    "{f:?} at {at} frame {frame} vertex {i}: read {g:x?}, means {w:x?}"
                 );
                 assert_eq!(
                     gf, *wf,
-                    "{f:?} frame {frame} vertex {i}: the floats after it"
+                    "{f:?} at {at} frame {frame} vertex {i}: the floats beside it"
                 );
             }
             let made = b.slow_paths().counts[SlowPath::VertexFormatConverted as usize] - before;
@@ -316,6 +320,111 @@ pub fn lacking_vertex_formats(b: &mut WebGpu, seed: u64, n: u32) {
             assert_eq!(made, [1, 1, 2][frame], "{f:?} frame {frame}");
         }
     }
+}
+
+/// A draw without indices of a converted stream whose buffer ends inside its last element (10 of the
+/// element's 11 bytes, the `Snorm8x3` attribute at 8 after two floats): its whole elements draw, and a
+/// draw reaching the partial one breaks the interface's rule that such a draw's vertices lie inside
+/// their streams, so it is refused (the device lost with `Error`). One line, or what went otherwise.
+pub fn a_draw_past_a_converted_streams_last_whole_element_is_refused(
+    b: &mut WebGpu,
+    seed: u64,
+) -> Result<String, String> {
+    use wcontainers_gpu::error::LossReason;
+    let n = 4u32;
+    let mut rng = fastrand::Rng::with_seed(seed);
+    let (mut bytes, _) = stream(&mut rng, VertexFormat::Snorm8x3, n as usize, SECOND);
+    // The noise `stream` leaves after the last element, made 10 bytes.
+    bytes.truncate(bytes.len() - 5);
+    bytes.extend((0..10).map(|_| rng.u8(..)));
+    let source = POINTS_WGSL
+        .replace("vec4<T>", "vec4<f32>")
+        .replace("f32(N)", &format!("{}.0", n + 1));
+    let program = draw::program(b, &source).unwrap();
+    let blend = b.create_blend(&draw::opaque()).unwrap();
+    let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
+    let raster = b.create_raster(&draw::solid()).unwrap();
+    let layout = b
+        .create_vertex_layout(&draw::layout(
+            &[(STRIDE as u32, StepMode::Vertex)],
+            &[
+                (0, SECOND as u32, VertexFormat::Snorm8x3),
+                (0, 0, VertexFormat::Float32x2),
+            ],
+        ))
+        .unwrap();
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let (values, values_view) = draw::texture_2d(b, Format::Rgba32Float, n + 1, 1, usage).unwrap();
+    let (floats, floats_view) = draw::texture_2d(b, Format::Rg32Float, n + 1, 1, usage).unwrap();
+    let vb = draw::buffer(b, &bytes, BufferUsage::VERTEX).unwrap();
+    for count in [n, n + 1] {
+        let mut pass = PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: None,
+            occlusion: None,
+        };
+        for (i, view) in [&values_view, &floats_view].into_iter().enumerate() {
+            pass.colors[i] = Some(ColorAttachment {
+                view,
+                depth_slice: 0,
+                resolve: None,
+                load: LoadOp::Clear([0; 4]),
+                store: StoreOp::Store,
+            });
+        }
+        b.begin_pass(&pass);
+        b.draw(&DrawCall {
+            program: &program,
+            blend: &blend,
+            depth_stencil: &depth_stencil,
+            raster: &raster,
+            vertex_layout: &layout,
+            bindings: [None; 4],
+            vertex_buffers: &[Some(VertexBinding {
+                buffer: &vb,
+                offset: (SKIPPED * STRIDE) as u64,
+            })],
+            index: None,
+            topology: Topology::PointList,
+            restart: false,
+            viewports: &[wcontainers_gpu::draw::Viewport {
+                x: 0,
+                y: 0,
+                width: ((n + 1) as f32).to_bits(),
+                height: 1.0f32.to_bits(),
+                min_depth: 0,
+                max_depth: 1.0f32.to_bits(),
+            }],
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [0; 2],
+            immediates: &[],
+            range: DrawRange::Vertices {
+                first: 0,
+                count,
+                first_instance: 0,
+                instances: 1,
+            },
+        });
+        b.end_pass();
+        let _ = (read(b, &values, n + 1, 16), read(b, &floats, n + 1, 8));
+        let want = if count == n {
+            DeviceStatus::Ok
+        } else {
+            DeviceStatus::Lost(LossReason::Error)
+        };
+        if b.status() != want {
+            return Err(format!(
+                "a draw of {count} vertices: device {:?}",
+                b.status()
+            ));
+        }
+    }
+    Ok(format!(
+        "{n} whole elements draw; a draw of {} is refused (seed {seed})",
+        n + 1
+    ))
 }
 
 /// Points carrying one four-component float attribute into an `rgba32float` target.
@@ -435,13 +544,13 @@ struct O { @builtin(position) p: vec4f, @location(0) @interpolate(flat) v: vec4u
 @fragment fn ps(i: O) -> @location(0) vec4u { return i.v; }
 "#;
 
-/// A `Uint8x3` stream of more elements than one row of the device's workgroups converts (65,535
-/// workgroups of 64: 4,194,240 elements; here 4,194,368, so the conversion runs two rows): the last
-/// `n` elements drawn read as their seeded bytes mean, the second row's work. One line, or the first
-/// value read wrong.
+/// A `Uint8x3` stream of more elements than one dispatch of the device's workgroups converts (65,535
+/// workgroups of 64: 4,194,240 elements; here 4,194,373, so the conversion runs a full dispatch, one
+/// of two workgroups and five workgroups of one): the last `n` elements drawn, which reach into each,
+/// read as their seeded bytes mean. One line, or the first value read wrong.
 pub fn a_stream_past_one_row_of_workgroups(b: &mut WebGpu, seed: u64) -> Result<String, String> {
     const STRIDE: u32 = 4;
-    let (count, n) = (4_194_368u32, 64u32);
+    let (count, n) = (4_194_373u32, 192u32);
     let first = count - n;
     let mut rng = fastrand::Rng::with_seed(seed);
     let bytes: Vec<u8> = (0..count * STRIDE).map(|_| rng.u8(..)).collect();

@@ -621,7 +621,12 @@ const GROUP: u64 = 64;
 
 /// A compute program's text with its workgroup size, `GROUP`, defined ahead of it.
 fn with_group(program: &str) -> String {
-    format!("const GROUP: u32 = {GROUP}u;\n{program}")
+    with_group_of(GROUP, program)
+}
+
+/// `program` with `GROUP` set to `size`.
+fn with_group_of(size: u64, program: &str) -> String {
+    format!("const GROUP: u32 = {size}u;\n{program}")
 }
 
 /// WebGPU's largest sampler anisotropy: `maxAnisotropy` is clamped to it.

@@ -5,12 +5,12 @@
 use wcontainers_gpu::slow::SlowPath;
 use wcontainers_gpu::{Gpu, STORAGE_WORD};
 
-use crate::{GROUP, Stream, WebGpu, with_group};
+use crate::{GROUP, Stream, WebGpu, with_group, with_group_of};
 
-/// Copies bytes of `src` over bytes of `dst` in the words it touches, keeping the rest of each word.
-/// Invocations past the last word repeat it, writing what it writes.
+/// Copies bytes of `src` over bytes of `dst` in the words it touches, keeping the rest of each word:
+/// invocation n takes the word `first_word + n`; each dispatch has exactly one invocation a word.
 const EDGE_WGSL: &str = r#"
-struct P { src_byte: u32, dst_byte: u32, size: u32, first_word: u32, words: u32, p0: u32, p1: u32, p2: u32 }
+struct P { src_byte: u32, dst_byte: u32, size: u32, first_word: u32, p0: u32, p1: u32, p2: u32, p3: u32 }
 @group(0) @binding(0) var<storage, read_write> dst: array<u32>;
 @group(0) @binding(1) var<storage, read> src: array<u32>;
 @group(0) @binding(2) var<uniform> p: P;
@@ -21,7 +21,7 @@ fn src_byte(a: u32) -> u32 {
 
 @compute @workgroup_size(GROUP)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-    let w = p.first_word + min(id.x, p.words - 1u);
+    let w = p.first_word + id.x;
     var v = dst[w];
     for (var j = 0u; j < 4u; j++) {
         let a = w * 4u + j;
@@ -37,9 +37,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 /// Where and how much a native buffer copy may move.
 const ALIGN: u64 = wgpu::COPY_BUFFER_ALIGNMENT;
 
-/// The program, made at its first use.
+/// The program, made at its first use: in workgroups of [`GROUP`] invocations, and of one for the
+/// words past the last whole workgroup.
 pub(crate) struct EdgeProgram {
     pipeline: wgpu::ComputePipeline,
+    single: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
 }
 
@@ -138,66 +140,81 @@ fn merge_piece(
     };
     let (dst_start, dst_len) = window(dst_at);
     let (src_start, src_len) = window(src_at);
-    let first_word = (dst_at & !(STORAGE_WORD - 1)) - dst_start;
-    let params: Vec<u8> = [
-        src_at - src_start,
-        dst_at - dst_start,
-        size,
-        first_word / STORAGE_WORD,
-        (dst_len - first_word) / STORAGE_WORD,
-        0,
-        0,
-        0,
-    ]
-    .iter()
-    .flat_map(|v| (*v as u32).to_le_bytes())
-    .collect();
-    let words = (dst_len - first_word) / STORAGE_WORD;
-    let uniform = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: params.len() as u64,
-        usage: wgpu::BufferUsages::UNIFORM,
-        mapped_at_creation: true,
-    });
-    uniform
-        .slice(..)
-        .get_mapped_range_mut()
-        .expect("a buffer mapped at creation")
-        .copy_from_slice(&params);
-    uniform.unmap();
+    let first_word = ((dst_at & !(STORAGE_WORD - 1)) - dst_start) / STORAGE_WORD;
+    let words = (dst_len - first_word * STORAGE_WORD) / STORAGE_WORD;
+    // Whole workgroups, then one workgroup a word for the rest: every invocation has its word.
+    let whole = words / GROUP;
     let edge = gpu.edge.as_ref().expect("made above");
-    let binding = |buffer, offset, len| {
-        wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-            buffer,
-            offset,
-            size: wgpu::BufferSize::new(len),
-        })
-    };
-    let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: None,
-        layout: &edge.layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: binding(dst, dst_start, dst_len),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: binding(src, src_start, src_len),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: uniform.as_entire_binding(),
-            },
-        ],
-    });
-    let pipeline = edge.pipeline.clone();
-    let mut pass = gpu
-        .stream(stream)
-        .begin_compute_pass(&wgpu::ComputePassDescriptor::default());
-    pass.set_pipeline(&pipeline);
-    pass.set_bind_group(0, &group, &[]);
-    pass.dispatch_workgroups(words.div_ceil(GROUP) as u32, 1, 1);
+    let runs = [
+        (edge.pipeline.clone(), first_word, whole),
+        (
+            edge.single.clone(),
+            first_word + whole * GROUP,
+            words % GROUP,
+        ),
+    ];
+    let layout = edge.layout.clone();
+    for (pipeline, first, groups) in runs {
+        if groups == 0 {
+            continue;
+        }
+        let params: Vec<u8> = [
+            src_at - src_start,
+            dst_at - dst_start,
+            size,
+            first,
+            0,
+            0,
+            0,
+            0,
+        ]
+        .iter()
+        .flat_map(|v| (*v as u32).to_le_bytes())
+        .collect();
+        let uniform = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: params.len() as u64,
+            usage: wgpu::BufferUsages::UNIFORM,
+            mapped_at_creation: true,
+        });
+        uniform
+            .slice(..)
+            .get_mapped_range_mut()
+            .expect("a buffer mapped at creation")
+            .copy_from_slice(&params);
+        uniform.unmap();
+        let binding = |buffer, offset, len| {
+            wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                buffer,
+                offset,
+                size: wgpu::BufferSize::new(len),
+            })
+        };
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: binding(dst, dst_start, dst_len),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: binding(src, src_start, src_len),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: uniform.as_entire_binding(),
+                },
+            ],
+        });
+        let mut pass = gpu
+            .stream(stream)
+            .begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(groups as u32, 1, 1);
+    }
 }
 
 fn edge_program(gpu: &WebGpu) -> EdgeProgram {
@@ -206,6 +223,12 @@ fn edge_program(gpu: &WebGpu) -> EdgeProgram {
         .create_shader_module(wgpu::ShaderModuleDescriptor {
             label: None,
             source: wgpu::ShaderSource::Wgsl(with_group(EDGE_WGSL).into()),
+        });
+    let single_module = gpu
+        .device
+        .create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(with_group_of(1, EDGE_WGSL).into()),
         });
     let storage = |binding, read_only| wgpu::BindGroupLayoutEntry {
         binding,
@@ -243,15 +266,20 @@ fn edge_program(gpu: &WebGpu) -> EdgeProgram {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-    let pipeline = gpu
-        .device
-        .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: None,
-            layout: Some(&pipeline_layout),
-            module: &module,
-            entry_point: None,
-            compilation_options: Default::default(),
-            cache: None,
-        });
-    EdgeProgram { pipeline, layout }
+    let pipeline = |module| {
+        gpu.device
+            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: None,
+                layout: Some(&pipeline_layout),
+                module,
+                entry_point: None,
+                compilation_options: Default::default(),
+                cache: None,
+            })
+    };
+    EdgeProgram {
+        pipeline: pipeline(&module),
+        single: pipeline(&single_module),
+        layout,
+    }
 }

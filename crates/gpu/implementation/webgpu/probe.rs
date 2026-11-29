@@ -248,3 +248,30 @@ pub(crate) fn run(device: &wgpu::Device, queue: &wgpu::Queue) -> Depth24 {
     };
     Depth24::of(value)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The probe's reading names the storage: the depth one 24-bit step above 0.1's (and within a
+    /// step of it) is unsigned normalised, the float one bit above 0.1 is 32-bit float, and two bits
+    /// above, one and a half steps above and the unbiased 0.1 are neither.
+    #[test]
+    fn the_reading_names_the_storage() {
+        let max = f64::from(Format::UNORM24_MAX);
+        let step = (f64::from(PROBE_DEPTH) * max).round() + 1.0;
+        let unorm = (step / max) as f32;
+        assert_eq!(Depth24::of(unorm), Depth24::Unorm(unorm));
+        let near = ((step + 0.9) / max) as f32;
+        assert_eq!(Depth24::of(near), Depth24::Unorm(near));
+        let float = f32::from_bits(PROBE_DEPTH.to_bits() + 1);
+        assert_eq!(Depth24::of(float), Depth24::Float(float));
+        for other in [
+            f32::from_bits(PROBE_DEPTH.to_bits() + 2),
+            ((step + 1.5) / max) as f32,
+            PROBE_DEPTH,
+        ] {
+            assert_eq!(Depth24::of(other), Depth24::Other(other), "{other}");
+        }
+    }
+}

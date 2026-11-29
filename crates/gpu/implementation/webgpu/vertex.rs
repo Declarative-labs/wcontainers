@@ -11,7 +11,7 @@ use wcontainers_gpu::{
     draw::DrawCall, slow::SlowPath, state::VertexFormat, state::VertexLayoutDesc,
 };
 
-use crate::{BufferObj, GROUP, Stream, WebGpu, convert, with_group};
+use crate::{BufferObj, GROUP, Stream, WebGpu, convert, with_group_of};
 use wcontainers_gpu::error::GpuError;
 
 /// Makes the shadow elements: each operation reads one attribute of a source element and writes
@@ -21,11 +21,11 @@ use wcontainers_gpu::error::GpuError;
 /// `Uint10_10_10_2` makes four 16-bit values; the rest are 11, 11 and 10-bit floats made 16-bit
 /// floats exactly (the program's `half`, of an unsigned float of `m` mantissa bits over a 5-bit
 /// exponent), and one.
-/// Invocations past the last element repeat it, writing what it writes.
+/// Invocation n converts element `first + n`; each dispatch has exactly one invocation an element.
 const CONVERT_WGSL: &str = r#"
 struct P {
-    src_offset: u32, src_stride: u32, dst_stride: u32, count: u32,
-    row: u32, ops: u32, p0: u32, p1: u32,
+    src_offset: u32, src_stride: u32, dst_stride: u32, first: u32,
+    ops: u32, p0: u32, p1: u32, p2: u32,
     op: array<vec4u, 32>,
 }
 @group(0) @binding(0) var<storage, read> src: array<u32>;
@@ -46,7 +46,7 @@ fn half(v: u32, m: u32) -> u32 {
 
 @compute @workgroup_size(GROUP)
 fn main(@builtin(global_invocation_id) id: vec3u) {
-    let e = min(id.x + id.y * p.row, p.count - 1u);
+    let e = p.first + id.x;
     let s = p.src_offset + e * p.src_stride;
     let d = e * p.dst_stride / 4u;
     for (var i = 0u; i != p.ops; i++) {
@@ -132,13 +132,13 @@ impl Code {
     ];
 }
 
-/// The program's text with each code defined under its name.
-fn program() -> String {
+/// The program's text with each code defined under its name, in workgroups of `group` invocations.
+fn program(group: u64) -> String {
     let codes: String = Code::ALL
         .iter()
         .map(|&code| format!("const {code:?}: u32 = {}u;\n", code as u32))
         .collect();
-    with_group(&(codes + CONVERT_WGSL))
+    with_group_of(group, &(codes + CONVERT_WGSL))
 }
 
 /// One attribute's operation, as the program reads it.
@@ -301,7 +301,12 @@ struct Shadow {
 /// The program, the plans of vertex layouts that need shadows, and the shadows made.
 #[derive(Default)]
 pub(crate) struct Vertices {
-    program: Option<(wgpu::ComputePipeline, wgpu::BindGroupLayout)>,
+    /// In workgroups of [`GROUP`] invocations, in workgroups of one, and the layout of both.
+    program: Option<(
+        wgpu::ComputePipeline,
+        wgpu::ComputePipeline,
+        wgpu::BindGroupLayout,
+    )>,
     pub(crate) plans: HashMap<u64, Plan>,
     /// By source buffer, offset, layout and stream.
     shadows: HashMap<(u64, u64, u64, usize), Shadow>,
@@ -410,88 +415,100 @@ fn convert_stream(
     let window = (raw.size() - start)
         .min(limits.max_storage_buffer_binding_size & !(wcontainers_gpu::STORAGE_WORD - 1));
     let reach = at - start + (count - 1) * stride + span;
-    let groups = count.div_ceil(GROUP);
-    let across = groups.min(u64::from(limits.max_compute_workgroups_per_dimension));
-    let rows = groups.div_ceil(across);
-    if reach > window || rows > u64::from(limits.max_compute_workgroups_per_dimension) {
-        return Err(
-            "a converted vertex stream past the largest storage binding or dispatch is not built yet",
-        );
+    if reach > window {
+        return Err("a converted vertex stream past the largest storage binding is not built yet");
     }
-    let mut params = Vec::with_capacity(PARAMS);
-    let head = [
-        (at - start) as u32,
-        p.src_stride,
-        p.size,
-        count as u32,
-        (across * GROUP) as u32,
-        p.ops.len() as u32,
-        0,
-        0,
-    ];
-    params.extend(head.iter().flat_map(|v| v.to_le_bytes()));
-    params.extend(
-        p.ops
-            .iter()
-            .flat_map(|o| o.words())
-            .flat_map(u32::to_le_bytes),
-    );
-    params.resize(PARAMS, 0);
-    let uniform = gpu.device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: PARAMS as u64,
-        usage: wgpu::BufferUsages::UNIFORM,
-        mapped_at_creation: true,
-    });
-    uniform
-        .slice(..)
-        .get_mapped_range_mut()
-        .expect("a buffer mapped at creation")
-        .copy_from_slice(&params);
-    uniform.unmap();
     if gpu.vertices.program.is_none() {
         gpu.vertices.program = Some(convert_program(gpu));
     }
-    let (pipeline, layout) = gpu.vertices.program.clone().expect("made above");
-    let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: None,
-        layout: &layout,
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &raw,
-                    offset: start,
-                    size: wgpu::BufferSize::new(window),
-                }),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: shadow.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 2,
-                resource: uniform.as_entire_binding(),
-            },
-        ],
-    });
+    let (pipeline, single, layout) = gpu.vertices.program.clone().expect("made above");
+    // Whole workgroups, as many to a dispatch as the device takes, then one workgroup an element for
+    // the rest: every invocation has its element.
+    let whole = count / GROUP;
+    let most = u64::from(limits.max_compute_workgroups_per_dimension);
+    let mut runs = Vec::new();
+    let mut done = 0;
+    while done < whole {
+        let groups = (whole - done).min(most);
+        runs.push((&pipeline, done * GROUP, groups));
+        done += groups;
+    }
+    runs.push((&single, whole * GROUP, count % GROUP));
     src.used_in.set(gpu.serial);
-    let mut pass = gpu
-        .stream(Stream::Main)
-        .begin_compute_pass(&wgpu::ComputePassDescriptor::default());
-    pass.set_pipeline(&pipeline);
-    pass.set_bind_group(0, &group, &[]);
-    pass.dispatch_workgroups(across as u32, rows as u32, 1);
+    for (pipeline, first, groups) in runs {
+        if groups == 0 {
+            continue;
+        }
+        let mut params = Vec::with_capacity(PARAMS);
+        let head = [
+            (at - start) as u32,
+            p.src_stride,
+            p.size,
+            first as u32,
+            p.ops.len() as u32,
+            0,
+            0,
+            0,
+        ];
+        params.extend(head.iter().flat_map(|v| v.to_le_bytes()));
+        params.extend(
+            p.ops
+                .iter()
+                .flat_map(|o| o.words())
+                .flat_map(u32::to_le_bytes),
+        );
+        params.resize(PARAMS, 0);
+        let uniform = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: PARAMS as u64,
+            usage: wgpu::BufferUsages::UNIFORM,
+            mapped_at_creation: true,
+        });
+        uniform
+            .slice(..)
+            .get_mapped_range_mut()
+            .expect("a buffer mapped at creation")
+            .copy_from_slice(&params);
+        uniform.unmap();
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                        buffer: &raw,
+                        offset: start,
+                        size: wgpu::BufferSize::new(window),
+                    }),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: shadow.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: uniform.as_entire_binding(),
+                },
+            ],
+        });
+        let mut pass = gpu
+            .stream(Stream::Main)
+            .begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(groups as u32, 1, 1);
+    }
     Ok(shadow)
 }
 
-fn convert_program(gpu: &WebGpu) -> (wgpu::ComputePipeline, wgpu::BindGroupLayout) {
-    let module = gpu
-        .device
-        .create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: None,
-            source: wgpu::ShaderSource::Wgsl(program().into()),
-        });
+fn convert_program(
+    gpu: &WebGpu,
+) -> (
+    wgpu::ComputePipeline,
+    wgpu::ComputePipeline,
+    wgpu::BindGroupLayout,
+) {
     let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::COMPUTE,
@@ -519,17 +536,24 @@ fn convert_program(gpu: &WebGpu) -> (wgpu::ComputePipeline, wgpu::BindGroupLayou
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-    let pipeline = gpu
-        .device
-        .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: None,
-            layout: Some(&pipeline_layout),
-            module: &module,
-            entry_point: None,
-            compilation_options: Default::default(),
-            cache: None,
-        });
-    (pipeline, layout)
+    let pipeline = |group| {
+        let module = gpu
+            .device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: None,
+                source: wgpu::ShaderSource::Wgsl(program(group).into()),
+            });
+        gpu.device
+            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: None,
+                layout: Some(&pipeline_layout),
+                module: &module,
+                entry_point: None,
+                compilation_options: Default::default(),
+                cache: None,
+            })
+    };
+    (pipeline(GROUP), pipeline(1), layout)
 }
 
 #[cfg(test)]
@@ -539,7 +563,7 @@ mod tests {
     /// The conversion program, its codes defined, is valid WGSL for WebGPU.
     #[test]
     fn conversion_program_is_valid() {
-        let source = program();
+        let source = program(GROUP);
         let module = naga::front::wgsl::parse_str(&source)
             .unwrap_or_else(|e| panic!("{}\n{source}", e.message()));
         naga::valid::Validator::new(

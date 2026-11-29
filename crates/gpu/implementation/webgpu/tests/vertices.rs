@@ -66,3 +66,17 @@ fn a_stream_past_one_row_of_workgroups_is_converted_to_its_end() {
         vertices::a_stream_past_one_row_of_workgroups(&mut device(), seed).unwrap()
     );
 }
+
+/// A draw reaching past a converted stream's last whole element is refused.
+#[test]
+fn a_draw_past_a_converted_streams_last_whole_element_is_refused() {
+    let seed = env("WEBGPU_SEED", 188);
+    println!(
+        "{}",
+        vertices::a_draw_past_a_converted_streams_last_whole_element_is_refused(
+            &mut device(),
+            seed
+        )
+        .unwrap()
+    );
+}
