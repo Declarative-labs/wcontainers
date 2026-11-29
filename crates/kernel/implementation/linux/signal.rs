@@ -922,7 +922,9 @@ impl Kernel {
 
     /// Linux's `rseq_ip_fixup` before a handler runs: a thread inside its registered restartable
     /// sequence's critical section goes to the sequence's abort handler, whose signature must match;
-    /// the area's current sequence is cleared. A bad area is an error (SIGSEGV).
+    /// the area's current sequence is cleared. A bad area is an error (SIGSEGV). Nothing else of
+    /// the descriptor is checked (MEASURED on the reference: a version past 0 and an end that
+    /// overflows or lies past the address limit are used as given).
     fn rseq_fixup<S: crate::System, C: Executor + 'static>(
         &mut self,
         cx: &mut Context<'_, S, C>,
@@ -939,24 +941,10 @@ impl Kernel {
             return Ok(());
         }
         let fields: crate::linux_extra::rseq_cs = guest.read_value(sequence)?;
-        let (version, start, post_commit, abort) = (
-            fields.version,
-            fields.start_ip,
-            fields.post_commit_offset,
-            fields.abort_ip,
-        );
-        if version > 0
-            || start
-                .checked_add(post_commit)
-                .is_none_or(|end| end > crate::user::ADDRESS_LIMIT)
-        {
-            return Err(Errno::EINVAL);
-        }
-        let inside = pc >= start && pc - start < post_commit;
+        let (start, post_commit, abort) =
+            (fields.start_ip, fields.post_commit_offset, fields.abort_ip);
+        let inside = pc.wrapping_sub(start) < post_commit;
         if inside {
-            if abort >= start && abort - start < post_commit {
-                return Err(Errno::EINVAL);
-            }
             let found: u32 = guest.read_value(abort.wrapping_sub(4))?;
             if found != signature {
                 return Err(Errno::EINVAL);
