@@ -480,3 +480,98 @@ pub fn squares_sized_right<M: MesaCompiler>(compiler: M) {
     }
     println!("SQUARES SIZED 2 checked");
 }
+
+/// spirv/streams.geom, compiled: two outputs, location 0 on stream 0 and location 1 on stream 1.
+const STREAMS_SPIRV: &[u8] = include_bytes!("spirv/streams.spv");
+
+/// A compute program with an image of each access (GLSL 4.50 §4.10: `readonly`, `writeonly`, neither), and textures of
+/// each pairing of layers and comparison sampled.
+const ACCESS_COMPUTE_SOURCE: &str = "#version 450
+layout(local_size_x = 1) in;
+layout(r32f, binding = 0) readonly uniform image2D read_only;
+layout(binding = 1) writeonly uniform image2D write_only;
+layout(r32f, binding = 2) uniform image2D both;
+layout(binding = 0) uniform sampler2D plane;
+layout(binding = 1) uniform sampler2DShadow compared;
+layout(binding = 2) uniform sampler2DArray layers;
+layout(binding = 3) uniform sampler2DArrayShadow compared_layers;
+void main() {
+    vec4 sum = imageLoad(read_only, ivec2(0)) + imageLoad(both, ivec2(1)) + textureLod(plane, vec2(0.5), 0.0)
+        + vec4(textureLod(compared, vec3(0.5, 0.5, 0.25), 0.0)) + textureLod(layers, vec3(0.5, 0.5, 1.0), 0.0)
+        + vec4(textureGrad(compared_layers, vec4(0.5, 0.5, 1.0, 0.75), vec2(0.0), vec2(0.0)));
+    imageStore(write_only, ivec2(2), sum);
+    imageStore(both, ivec2(3), sum);
+}
+";
+
+/// What the flat form says of its own layout (flat.h): the stage of each program (compute, fragment, vertex, geometry,
+/// control, evaluation); every value an instruction makes or reads numbered below `values`; each texture
+/// instruction's dimension, layers and comparison as the texture it samples has them, and its 32-bit result; each
+/// value's 32 bits; a vector or scalar type's 32 bits, one column; a block's one field its words (a uniform block's in
+/// vectors of four, 16 bytes each; a storage block's one at a time, 4 bytes each); each image variable readable unless `writeonly` and writable unless `readonly`; and a
+/// geometry program's outputs on the streams it writes them to.
+pub fn flat_layout_right<M: MesaCompiler>(compiler: M) {
+    let compiler = &compiler;
+    let program = compiled(compiler, [None, None, Some(ACCESS_COMPUTE_SOURCE), None, None, None]);
+    let flat = flat_of!(compiler, program, compute, received_compute_prepare, prepared_compute_variant, 0);
+    assert_eq!(flat.stage, constants::FLAT_COMPUTE, "a compute program's stage");
+    let numbered = |flat: &Flat| flat.instrs.iter().all(|i| (i.def == u32::MAX || i.def < flat.values) && i.src.iter().take(usize::try_from(i.sources).unwrap_or(0)).all(|source| source.def < flat.values));
+    assert!(flat.values > 0 && numbered(&flat), "every value numbered below {}", flat.values);
+    let mut sampled: Vec<(u32, u32, u32, u32)> = flat.instrs.iter().filter(|i| i.kind == constants::FLAT_TEX).map(|i| (i.dim, i.arrayed, i.shadow, i.bits)).collect();
+    sampled.sort_unstable();
+    let plane = constants::DIM_2D;
+    assert_eq!(sampled, [(plane, 0, 0, 32), (plane, 0, 1, 32), (plane, 1, 0, 32), (plane, 1, 1, 32)], "the texture instructions' (dimension, arrayed, shadow, bits)");
+    assert!(flat.instrs.iter().filter(|i| i.kind == constants::FLAT_ALU).all(|i| i.bits == 32 || i.bits == 1), "every operation's value of 32 bits (or a boolean's 1)");
+    for ty in flat.types.iter().filter(|ty| (ty.kind == constants::TYPE_VECTOR || ty.kind == constants::TYPE_SCALAR) && ty.scalar != constants::SCALAR_BOOL) {
+        assert_eq!((ty.bits, ty.columns), (32, 1), "a 32-bit vector or scalar's bits and columns: {ty:?}");
+    }
+    let mut images: Vec<(u32, u32)> = flat.vars.iter().filter(|var| type_of(&flat, var).kind == constants::TYPE_IMAGE).map(|var| (var.readable, var.writable)).collect();
+    images.sort_unstable();
+    assert_eq!(images, [(0, 1), (1, 0), (1, 1)], "the images' (readable, writable)");
+    // A block: a struct of one field at offset 0, its words: a uniform block's read as vectors of four 32-bit words, 16
+    // bytes each (bridge.c's WC_UNIFORM_VECTOR_WORDS, the step of a uniform array), a storage block's one word at a
+    // time, 4 bytes each.
+    let program = compiled(compiler, [None, None, Some(BLOCKS_COMPUTE_SOURCE), None, None, None]);
+    let flat = flat_of!(compiler, program, compute, received_compute_prepare, prepared_compute_variant, 0);
+    let mut blocks: Vec<(u32, (i32, u32, u32, u32, u32, u32, u32))> = flat
+        .vars
+        .iter()
+        .filter(|var| type_of(&flat, var).kind == constants::TYPE_STRUCT)
+        .map(|var| {
+            let block = type_of(&flat, var);
+            let field = flat.fields.get(usize::try_from(block.element).unwrap_or(usize::MAX)).expect("the block's field");
+            let words = flat.types.get(usize::try_from(field.type_).unwrap_or(usize::MAX)).expect("the field's type");
+            let word = flat.types.get(usize::try_from(words.element).unwrap_or(usize::MAX)).expect("a word's type");
+            (var.mode, (field.offset, words.kind, words.stride, word.kind, word.scalar, word.bits, word.components.max(1)))
+        })
+        .collect();
+    blocks.sort_unstable();
+    let (array, scalar, vector, unsigned) = (constants::TYPE_ARRAY, constants::TYPE_SCALAR, constants::TYPE_VECTOR, constants::SCALAR_UINT);
+    assert_eq!(
+        blocks,
+        // (Two uniform blocks: Gallium's default block 0, which every program has, and the program's.)
+        [(constants::VAR_UNIFORM_BUFFER, (0, array, 16, vector, unsigned, 32, 4)), (constants::VAR_UNIFORM_BUFFER, (0, array, 16, vector, unsigned, 32, 4)), (constants::VAR_STORAGE_BUFFER, (0, array, 4, scalar, unsigned, 32, 1))],
+        "the blocks' (mode, (field offset, kind, stride, word's kind, scalar, bits, components)): {}",
+        declared(&flat)
+    );
+    // Each stage's own.
+    let program = compiled(compiler, [Some(QUALIFIED_VERTEX_SOURCE), Some(QUALIFIED_FRAGMENT_SOURCE), None, None, None, None]);
+    let vertex = flat_of!(compiler, program, vertex, received_vertex_prepare, prepared_vertex_variant, 0);
+    let program = compiled(compiler, [Some(QUALIFIED_VERTEX_SOURCE), Some(QUALIFIED_FRAGMENT_SOURCE), None, None, None, None]);
+    let fragment = flat_of!(compiler, program, fragment, received_fragment_prepare, prepared_fragment_variant, 0);
+    let sources: Sources<'_> = [Some(PASSING_VERTEX_SOURCE), Some(SHADED_FRAGMENT_SOURCE), None, None, Some(PATCH_CONTROL_SOURCE), Some(PATCH_EVALUATION_SOURCE)];
+    let program = compiled(compiler, sources);
+    let control = flat_of!(compiler, program, tess_control, received_tess_control_prepare, prepared_tess_control_variant, DRAWN_PATCH);
+    let program = compiled(compiler, sources);
+    let evaluation = flat_of!(compiler, program, tess_evaluation, received_tess_evaluation_prepare, prepared_tess_evaluation_variant, CONTROL_POINTS);
+    let words: Vec<u32> = STREAMS_SPIRV.as_chunks::<4>().0.iter().map(|word| u32::from_le_bytes(*word)).collect();
+    let read = compiler.spirv_read(&words, constants::STAGE_GEOMETRY, c"main", false).expect("spirv/streams.spv read");
+    let geometry = compiler.spirv_to_common_form(read, 0, &settings().ranges).shader.and_then(|shader| compiler.spirv_common_flatten(shader)).expect("spirv/streams.spv flattened");
+    let stages: Vec<u32> = [&vertex, &fragment, &geometry, &control, &evaluation].iter().map(|flat| flat.stage).collect();
+    assert_eq!(stages, [constants::FLAT_VERTEX, constants::FLAT_FRAGMENT, constants::FLAT_GEOMETRY, constants::FLAT_TESS_CONTROL, constants::FLAT_TESS_EVALUATION], "each program's stage");
+    assert!([&vertex, &fragment, &geometry, &control, &evaluation].iter().all(|flat| numbered(flat)), "every value numbered below the program's values");
+    let mut streams: Vec<(u32, u32)> = geometry.vars.iter().filter(|var| var.mode == constants::VAR_OUTPUT && var.builtin == constants::BUILTIN_NONE).map(|var| (var.location, var.stream)).collect();
+    streams.sort_unstable();
+    assert_eq!(streams, [(0, 0), (1, 1)], "spirv/streams.spv's outputs' (location, stream): {}", declared(&geometry));
+    println!("FLAT LAYOUT 9 checked");
+}
