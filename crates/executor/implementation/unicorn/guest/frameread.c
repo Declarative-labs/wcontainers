@@ -2,13 +2,14 @@
 // stack, one set with SS_AUTODISARM, and with none); the interrupted registers, sp, pc and
 // pstate's flags; the mask; the FPSIMD record (magic, size, fpsr, fpcr, a vector register); a
 // fault's address, its ESR record's class and the end of the records (records of features the
-// described machine lacks left out); and the frame record (x29, x30) the handler's caller frame
-// points at.
+// described machine lacks left out); the frame record (x29, x30) the handler's caller frame
+// points at; and where a handler returns, with and without SA_RESTORER.
 #define _GNU_SOURCE
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/auxv.h>
 #include <sys/syscall.h>
 #include <ucontext.h>
 #include <unistd.h>
@@ -127,6 +128,43 @@ static void take_plain(int signal) {
     memcpy((void *)&plain_info_word, record - info_below_record, 4);
 }
 
+// A restorer of the program's own, as SA_RESTORER names one: rt_sigreturn.
+void own_restorer(void);
+__asm__(".text\n"
+        ".global own_restorer\n"
+        "own_restorer:\n"
+        "    mov x8, #139\n"
+        "    svc #0\n");
+
+// The kernel's sigaction, which the C library would give its own restorer.
+struct kernel_sigaction {
+    void (*handler)(int);
+    unsigned long flags;
+    void (*restorer)(void);
+    unsigned long mask;
+};
+
+static volatile uint64_t returns_to;
+static void take_return(int signal) {
+    (void)signal;
+    returns_to = (uint64_t)__builtin_return_address(0);
+}
+
+// Where a handler returns: the restorer given with SA_RESTORER, else the vDSO's trampoline.
+static void restorers(void) {
+    uint64_t vdso = getauxval(AT_SYSINFO_EHDR);
+    struct kernel_sigaction with = {take_return, 0x04000000UL, own_restorer, 0};
+    syscall(SYS_rt_sigaction, SIGUSR2, &with, 0, 8);
+    raise(SIGUSR2);
+    printf("with SA_RESTORER: returns to its restorer %d\n", returns_to == (uint64_t)own_restorer);
+    struct kernel_sigaction without = {take_return, 0, 0, 0};
+    syscall(SYS_rt_sigaction, SIGUSR2, &without, 0, 8);
+    raise(SIGUSR2);
+    printf("without: returns into the vDSO %d\n", returns_to >= vdso && returns_to < vdso + 0x4000);
+    struct kernel_sigaction reset = {SIG_DFL, 0, 0, 0};
+    syscall(SYS_rt_sigaction, SIGUSR2, &reset, 0, 8);
+}
+
 static void take_fault(int signal, siginfo_t *info, void *context) {
     take(signal, info, context);
     ucontext_t *uc = context;
@@ -146,6 +184,9 @@ int main(void) {
 
     uint64_t after = raise_known();
     report("no alternate stack", after);
+    sigprocmask(SIG_UNBLOCK, &usr2, 0);
+    restorers();
+    sigprocmask(SIG_BLOCK, &usr2, 0);
 
     stack_t given = {.ss_sp = alternate, .ss_size = sizeof alternate, .ss_flags = 0};
     sigaltstack(&given, 0);
