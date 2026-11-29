@@ -1322,83 +1322,77 @@ fn a_preempted_restartable_sequence_under_lazy_memory_matches_reference() {
     }
 }
 
-/// Watches the buffer in every process that has it at its start, for every access; with `kill`,
-/// sends SIGKILL to the thread that first meets a watch. Each watch met is ended between steps,
-/// so whoever met it waits across steps.
-struct DumpWatcher {
+/// With `kill`, sends SIGKILL to a process as SIGABRT is delivered to it; the kernel sends it when
+/// it next settles, which, while the process's core dump waits on the backend, falls in the dump.
+struct DumpKiller {
     kill: bool,
-    sent: bool,
-    met: Arc<Mutex<u32>>,
-    pending: Vec<(TaskId, u64)>,
+    sent: Arc<Mutex<u32>>,
 }
 
-impl Hooks for DumpWatcher {
-    fn on_process_starting(&mut self, mut process: Process<'_>) {
-        if process.read_memory(buffer()).is_ok() {
-            process.watch_memory(buffer(), WatchesFor::All);
-        }
-    }
-
-    fn on_watched_memory_accessing(
+impl Hooks for DumpKiller {
+    fn on_signal_delivering(
         &mut self,
         mut process: Process<'_>,
         thread: TaskId,
-        address: u64,
-        _: AccessKind,
+        signal: &SignalInformation,
     ) {
-        *self.met.lock().unwrap() += 1;
-        if self.kill && !self.sent {
-            process.send_signal(thread, queued_signal(Signal::SIGKILL, 0));
-            self.sent = true;
-        }
-        self.pending.push((process.id(), address));
-    }
-
-    fn between_steps(
-        &mut self,
-        kernel: &mut Kernel,
-        cpu: &mut wcontainers_executor_unicorn::driver::Machine,
-    ) -> bool {
-        let pending = std::mem::take(&mut self.pending);
-        for (id, address) in &pending {
-            if let Some(mut process) = kernel.process(cpu, *id) {
-                process.watch_memory(page_of(*address), WatchesFor::None);
+        let aborting = matches!(
+            signal,
+            SignalInformation::SentByProcess {
+                signal: Signal::SIGABRT,
+                ..
             }
+        );
+        if self.kill && aborting {
+            process.send_signal(thread, queued_signal(Signal::SIGKILL, 0));
+            *self.sent.lock().unwrap() += 1;
         }
-        !pending.is_empty()
     }
 }
 
-/// A SIGKILL sent while a core dump waits on a watch ends it without the core bit.
+/// A SIGKILL sent while a core dump waits on the backend ends it without the core bit.
 ///
-/// Only the dump reads the watched buffer. Unkilled, the child ends as on the reference; killed,
+/// The core is written in a backend volume. Unkilled, the child ends as on the reference; killed,
 /// it ends with the dump's signal and no core bit, as Linux's `coredump_finish` sets the bit only
 /// when no fatal signal is pending.
 #[test]
 fn a_kill_during_a_core_dump_ends_it_without_the_core_bit() {
-    let program = wcontainers_executor_unicorn::guest::build("dumpwatched", &[], &out());
-    let (address, pages) = (format!("{BUFFER:#x}"), PAGES.to_string());
-    let theirs = reference::run(&program, &[&address, &pages]);
+    const VOLUME: &str = "/data";
+    let program = wcontainers_executor_unicorn::guest::build("dumpkill", &[], &out());
+    let theirs = reference::run(&program, &[]);
     let theirs = String::from_utf8_lossy(&theirs.stdout).into_owned();
+    let mut files = wcontainers_executor_unicorn::image::reference_image().to_vec();
+    files.extend(wcontainers_executor_unicorn::image::host_directory(
+        program.parent().expect("a directory"),
+        guest_directory_entry(),
+    ));
+    let path = in_guest_directory("dumpkill");
     for seed in wcontainers_executor_unicorn::schedule_seeds() {
         for kill in [false, true] {
-            let hooks = DumpWatcher {
-                kill,
-                sent: false,
-                met: Arc::default(),
-                pending: Vec::new(),
+            let container = driver::Container {
+                files: &files,
+                path: &path,
+                arguments: &[path.as_str()],
+                environment: reference::ENVIRONMENT,
+                working_directory: VOLUME,
+                backend: Some(VOLUME),
+                cached: false,
+                published: &[],
+                root_image: None,
+                address_space: wcontainers_executor_unicorn::standin::SPACE_32_BIT,
             };
-            let met = hooks.met.clone();
-            let run = try_guest(
-                "dumpwatched",
-                &[&address, &pages],
-                Some(Box::new(hooks)),
-                seed,
-                None,
-            )
-            .expect("an outcome on our kernel");
+            let sent = Arc::new(Mutex::new(0));
+            let prepared = driver::Prepared {
+                hooks: Some(Box::new(DumpKiller {
+                    kill,
+                    sent: sent.clone(),
+                })),
+                ..driver::prepare(&container)
+            };
+            let run = driver::run_prepared(prepared, &container, seed, Default::default())
+                .expect("an outcome on our kernel");
             let label = format!("seed {seed}, kill {kill}");
-            assert!(*met.lock().unwrap() > 0, "{label}: the dump met no watch");
+            assert_eq!(*sent.lock().unwrap(), u32::from(kill), "{label}");
             let expected = if kill {
                 "child: signalled 1 signal 6 core 0\n"
             } else {
