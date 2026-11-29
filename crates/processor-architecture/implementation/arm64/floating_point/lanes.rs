@@ -10,6 +10,8 @@ use super::{
 };
 use crate::condition_flags::ConditionFlags;
 
+vstd::prelude::verus! {
+
 /// How a lane compares two values.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LaneComparison {
@@ -57,6 +59,8 @@ pub enum LaneOperation {
     /// FCVTXN: a double to a single, rounding to odd.
     ConvertToOdd,
 }
+
+} // verus!
 
 /// The lane's result, adding the exception flags it raises to `flags`.
 pub fn compute_lane(

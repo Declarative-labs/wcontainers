@@ -4,9 +4,21 @@
 
 use core::convert::Infallible;
 
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+use crate::encoding::{CACHE_TYPE_READ, FixedBits, fixed_bits};
 use crate::encoding::{Field, RD, RM, RN};
 use crate::floating_point::lanes::{LaneComparison, LaneOperation, compute_lane};
-use crate::floating_point::{FloatingPointOperation, Precision, Rounding};
+use crate::floating_point::{
+    FloatingPointOperation, Precision, Rounding, WITHIN_DOUBLEWORD, WITHIN_WORD,
+};
+#[cfg(verus_keep_ghost)]
+use crate::listing::{
+    holds_of_listed_part_0, holds_of_listed_part_1, holds_of_listed_part_2, holds_of_listed_part_3,
+    holds_of_listed_part_4, holds_of_listed_part_5, holds_of_listed_part_6, holds_of_listed_part_7,
+    lemma_every_instruction,
+};
 use crate::operand::RegisterThirtyOne;
 use crate::registers::{read_register, write_register};
 use crate::{Exception, Instruction, Processor};
@@ -38,6 +50,8 @@ const HALF_VECTOR_BITS: u32 = u64::BITS;
 const SATURATION: u64 = 1 << 27;
 /// The bits of a byte of a dot product's group, and how many bytes one group holds.
 const DOT_GROUP: u32 = 4;
+
+verus! {
 
 /// Whether an integer element is read as signed or unsigned.
 type Unsigned = bool;
@@ -304,6 +318,8 @@ pub enum AdvancedSimdOperation {
     },
 }
 
+} // verus!
+
 /// The feature some encodings of an Advanced SIMD instruction need beyond the one its list row names.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum OptionalEncoding {
@@ -352,803 +368,2576 @@ pub const fn is_optional_encoding(instruction: Instruction<Infallible>, word: u3
     }
 }
 
-/// The operation of each modeled instruction of this module, none for every other instruction.
-pub const fn to_advanced_simd_operation(
-    instruction: Instruction<Infallible>,
-) -> Option<AdvancedSimdOperation> {
-    use AdvancedSimdOperation as A;
-    use FloatingPointShape as S;
-    use Instruction as I;
-    use LaneComparison as C;
-    use LaneOperation as L;
-    use PrecisionField::{Half, Size};
-    use Rounding::{TiesAway, TiesToEven, TowardMinusInfinity, TowardPlusInfinity, TowardZero};
-    const fn fp(
-        shape: FloatingPointShape,
-        precision: PrecisionField,
-        operation: LaneOperation,
-    ) -> AdvancedSimdOperation {
-        AdvancedSimdOperation::FloatingPoint {
-            shape,
-            precision,
-            operation,
+/// The operation of each modeled instruction of this module, none for every other instruction: written once, for
+/// `advanced_simd_family` to state and `to_advanced_simd_operation` to run.
+macro_rules! advanced_simd_table {
+    ($instruction:expr) => {
+        match $instruction {
+            // Integer, three registers of one arrangement.
+            Instruction::SqaddVector | Instruction::SqaddScalar => Some(
+                AdvancedSimdOperation::Same(SameOperation::SaturatingAdd(false)),
+            ),
+            Instruction::UqaddVector | Instruction::UqaddScalar => Some(
+                AdvancedSimdOperation::Same(SameOperation::SaturatingAdd(true)),
+            ),
+            Instruction::SqsubVector | Instruction::SqsubScalar => Some(
+                AdvancedSimdOperation::Same(SameOperation::SaturatingSubtract(false)),
+            ),
+            Instruction::UqsubVector | Instruction::UqsubScalar => Some(
+                AdvancedSimdOperation::Same(SameOperation::SaturatingSubtract(true)),
+            ),
+            Instruction::SqshlVector | Instruction::SqshlScalarRegister => Some(
+                AdvancedSimdOperation::Same(SameOperation::SaturatingShift {
+                    unsigned: false,
+                    rounding: false,
+                }),
+            ),
+            Instruction::UqshlVector | Instruction::UqshlScalarRegister => Some(
+                AdvancedSimdOperation::Same(SameOperation::SaturatingShift {
+                    unsigned: true,
+                    rounding: false,
+                }),
+            ),
+            Instruction::SqrshlVector | Instruction::SqrshlScalar => Some(
+                AdvancedSimdOperation::Same(SameOperation::SaturatingShift {
+                    unsigned: false,
+                    rounding: true,
+                }),
+            ),
+            Instruction::UqrshlVector | Instruction::UqrshlScalar => Some(
+                AdvancedSimdOperation::Same(SameOperation::SaturatingShift {
+                    unsigned: true,
+                    rounding: true,
+                }),
+            ),
+            Instruction::SabaVector => Some(AdvancedSimdOperation::Same(
+                SameOperation::AbsoluteDifferenceAccumulate(false),
+            )),
+            Instruction::UabaVector => Some(AdvancedSimdOperation::Same(
+                SameOperation::AbsoluteDifferenceAccumulate(true),
+            )),
+            Instruction::MlaVector => Some(AdvancedSimdOperation::Same(
+                SameOperation::MultiplyAccumulate { subtract: false },
+            )),
+            Instruction::MlsVector => Some(AdvancedSimdOperation::Same(
+                SameOperation::MultiplyAccumulate { subtract: true },
+            )),
+            Instruction::SqdmulhVector | Instruction::SqdmulhScalar => {
+                Some(AdvancedSimdOperation::Same(
+                    SameOperation::DoublingMultiplyHigh { rounding: false },
+                ))
+            }
+            Instruction::SqrdmulhVector | Instruction::SqrdmulhScalar => Some(
+                AdvancedSimdOperation::Same(SameOperation::DoublingMultiplyHigh { rounding: true }),
+            ),
+            Instruction::SqrdmlahVector | Instruction::SqrdmlahScalar => {
+                Some(AdvancedSimdOperation::Same(
+                    SameOperation::RoundingDoublingMultiplyAccumulate { subtract: false },
+                ))
+            }
+            Instruction::SqrdmlshVector | Instruction::SqrdmlshScalar => {
+                Some(AdvancedSimdOperation::Same(
+                    SameOperation::RoundingDoublingMultiplyAccumulate { subtract: true },
+                ))
+            }
+            Instruction::BslVector => Some(AdvancedSimdOperation::Same(
+                SameOperation::BitwiseSelect(Select::ByDestination),
+            )),
+            Instruction::Bit => Some(AdvancedSimdOperation::Same(SameOperation::BitwiseSelect(
+                Select::WhereSecond,
+            ))),
+            Instruction::Bif => Some(AdvancedSimdOperation::Same(SameOperation::BitwiseSelect(
+                Select::WhereNotSecond,
+            ))),
+            // Integer, three registers of different arrangements.
+            Instruction::Saddl => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::AddLong(false),
+            )),
+            Instruction::Uaddl => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::AddLong(true),
+            )),
+            Instruction::Ssubl => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::SubtractLong(false),
+            )),
+            Instruction::Usubl => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::SubtractLong(true),
+            )),
+            Instruction::Saddw => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::AddWide(false),
+            )),
+            Instruction::Uaddw => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::AddWide(true),
+            )),
+            Instruction::Ssubw => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::SubtractWide(false),
+            )),
+            Instruction::Usubw => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::SubtractWide(true),
+            )),
+            Instruction::Addhn => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::AddHighNarrow { rounding: false },
+            )),
+            Instruction::Raddhn => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::AddHighNarrow { rounding: true },
+            )),
+            Instruction::Subhn => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::SubtractHighNarrow { rounding: false },
+            )),
+            Instruction::Rsubhn => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::SubtractHighNarrow { rounding: true },
+            )),
+            Instruction::Sabdl => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::AbsoluteDifferenceLong {
+                    unsigned: false,
+                    accumulate: false,
+                },
+            )),
+            Instruction::Uabdl => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::AbsoluteDifferenceLong {
+                    unsigned: true,
+                    accumulate: false,
+                },
+            )),
+            Instruction::SabalVector => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::AbsoluteDifferenceLong {
+                    unsigned: false,
+                    accumulate: true,
+                },
+            )),
+            Instruction::UabalVector => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::AbsoluteDifferenceLong {
+                    unsigned: true,
+                    accumulate: true,
+                },
+            )),
+            Instruction::SmullVector => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::MultiplyLong {
+                    unsigned: false,
+                    accumulate: Accumulate::None,
+                },
+            )),
+            Instruction::UmullVector => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::MultiplyLong {
+                    unsigned: true,
+                    accumulate: Accumulate::None,
+                },
+            )),
+            Instruction::SmlalVector => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::MultiplyLong {
+                    unsigned: false,
+                    accumulate: Accumulate::Add,
+                },
+            )),
+            Instruction::UmlalVector => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::MultiplyLong {
+                    unsigned: true,
+                    accumulate: Accumulate::Add,
+                },
+            )),
+            Instruction::SmlslVector => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::MultiplyLong {
+                    unsigned: false,
+                    accumulate: Accumulate::Subtract,
+                },
+            )),
+            Instruction::UmlslVector => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::MultiplyLong {
+                    unsigned: true,
+                    accumulate: Accumulate::Subtract,
+                },
+            )),
+            Instruction::SqdmullVector | Instruction::SqdmullScalar => {
+                Some(AdvancedSimdOperation::Different(
+                    DifferentOperation::SaturatingDoublingMultiplyLong(Accumulate::None),
+                ))
+            }
+            Instruction::SqdmlalVector | Instruction::SqdmlalScalar => {
+                Some(AdvancedSimdOperation::Different(
+                    DifferentOperation::SaturatingDoublingMultiplyLong(Accumulate::Add),
+                ))
+            }
+            Instruction::SqdmlslVector | Instruction::SqdmlslScalar => {
+                Some(AdvancedSimdOperation::Different(
+                    DifferentOperation::SaturatingDoublingMultiplyLong(Accumulate::Subtract),
+                ))
+            }
+            Instruction::PmullAsimddiffL => Some(AdvancedSimdOperation::Different(
+                DifferentOperation::PolynomialMultiplyLong,
+            )),
+            // Integer, two registers.
+            Instruction::Rev64VectorRegister => {
+                Some(AdvancedSimdOperation::Misc(MiscOperation::Reverse(64)))
+            }
+            Instruction::Rev32Vector => {
+                Some(AdvancedSimdOperation::Misc(MiscOperation::Reverse(32)))
+            }
+            Instruction::Rev16Vector => {
+                Some(AdvancedSimdOperation::Misc(MiscOperation::Reverse(16)))
+            }
+            Instruction::Saddlp => Some(AdvancedSimdOperation::Misc(
+                MiscOperation::AddPairwiseLong {
+                    unsigned: false,
+                    accumulate: false,
+                },
+            )),
+            Instruction::Uaddlp => Some(AdvancedSimdOperation::Misc(
+                MiscOperation::AddPairwiseLong {
+                    unsigned: true,
+                    accumulate: false,
+                },
+            )),
+            Instruction::SadalpVector => Some(AdvancedSimdOperation::Misc(
+                MiscOperation::AddPairwiseLong {
+                    unsigned: false,
+                    accumulate: true,
+                },
+            )),
+            Instruction::UadalpVector => Some(AdvancedSimdOperation::Misc(
+                MiscOperation::AddPairwiseLong {
+                    unsigned: true,
+                    accumulate: true,
+                },
+            )),
+            Instruction::SuqaddVector | Instruction::SuqaddScalar => Some(
+                AdvancedSimdOperation::Misc(MiscOperation::SaturatingAccumulate(false)),
+            ),
+            Instruction::UsqaddVector | Instruction::UsqaddScalar => Some(
+                AdvancedSimdOperation::Misc(MiscOperation::SaturatingAccumulate(true)),
+            ),
+            Instruction::ClsVector => Some(AdvancedSimdOperation::Misc(
+                MiscOperation::CountLeadingSignBits,
+            )),
+            Instruction::ClzVector => Some(AdvancedSimdOperation::Misc(
+                MiscOperation::CountLeadingZeros,
+            )),
+            Instruction::CntVector => Some(AdvancedSimdOperation::Misc(MiscOperation::CountBits)),
+            Instruction::NotVector => Some(AdvancedSimdOperation::Misc(MiscOperation::Not)),
+            Instruction::RbitVector => {
+                Some(AdvancedSimdOperation::Misc(MiscOperation::ReverseBits))
+            }
+            Instruction::SqabsVector | Instruction::SqabsScalar => Some(
+                AdvancedSimdOperation::Misc(MiscOperation::SaturatingAbsolute),
+            ),
+            Instruction::SqnegVector | Instruction::SqnegScalar => {
+                Some(AdvancedSimdOperation::Misc(MiscOperation::SaturatingNegate))
+            }
+            Instruction::Xtn => Some(AdvancedSimdOperation::Misc(MiscOperation::ExtractNarrow(
+                Narrowing::Truncate,
+            ))),
+            Instruction::SqxtnVector | Instruction::SqxtnScalar => Some(
+                AdvancedSimdOperation::Misc(MiscOperation::ExtractNarrow(Narrowing::Signed)),
+            ),
+            Instruction::SqxtunVector | Instruction::SqxtunScalar => {
+                Some(AdvancedSimdOperation::Misc(MiscOperation::ExtractNarrow(
+                    Narrowing::SignedToUnsigned,
+                )))
+            }
+            Instruction::UqxtnVector | Instruction::UqxtnScalar => Some(
+                AdvancedSimdOperation::Misc(MiscOperation::ExtractNarrow(Narrowing::Unsigned)),
+            ),
+            Instruction::ShllAsimdmiscS => Some(AdvancedSimdOperation::Misc(
+                MiscOperation::ShiftLeftLongByElementSize,
+            )),
+            Instruction::UrecpeVector => Some(AdvancedSimdOperation::Misc(
+                MiscOperation::UnsignedReciprocalEstimate,
+            )),
+            Instruction::UrsqrteVector => Some(AdvancedSimdOperation::Misc(
+                MiscOperation::UnsignedReciprocalSquareRootEstimate,
+            )),
+            // Integer, across lanes and pairwise to a scalar.
+            Instruction::Saddlv => Some(AdvancedSimdOperation::Across(AcrossOperation::AddLong(
+                false,
+            ))),
+            Instruction::Uaddlv => Some(AdvancedSimdOperation::Across(AcrossOperation::AddLong(
+                true,
+            ))),
+            Instruction::SmaxvScalarV => Some(AdvancedSimdOperation::Across(
+                AcrossOperation::Maximum(false),
+            )),
+            Instruction::UmaxvScalarV => Some(AdvancedSimdOperation::Across(
+                AcrossOperation::Maximum(true),
+            )),
+            Instruction::SminvScalarV => Some(AdvancedSimdOperation::Across(
+                AcrossOperation::Minimum(false),
+            )),
+            Instruction::UminvScalarV => Some(AdvancedSimdOperation::Across(
+                AcrossOperation::Minimum(true),
+            )),
+            Instruction::Addv => Some(AdvancedSimdOperation::Across(AcrossOperation::Add)),
+            Instruction::AddpScalarP => Some(AdvancedSimdOperation::ScalarAddPairwise),
+            // Integer, by element.
+            Instruction::MulAsimdelemR => Some(AdvancedSimdOperation::Element(
+                ElementOperation::Multiply(Accumulate::None),
+            )),
+            Instruction::MlaAsimdelemR => Some(AdvancedSimdOperation::Element(
+                ElementOperation::Multiply(Accumulate::Add),
+            )),
+            Instruction::MlsAsimdelemR => Some(AdvancedSimdOperation::Element(
+                ElementOperation::Multiply(Accumulate::Subtract),
+            )),
+            Instruction::SmullAsimdelemL => Some(AdvancedSimdOperation::Element(
+                ElementOperation::MultiplyLong {
+                    unsigned: false,
+                    accumulate: Accumulate::None,
+                },
+            )),
+            Instruction::UmullAsimdelemL => Some(AdvancedSimdOperation::Element(
+                ElementOperation::MultiplyLong {
+                    unsigned: true,
+                    accumulate: Accumulate::None,
+                },
+            )),
+            Instruction::SmlalAsimdelemL => Some(AdvancedSimdOperation::Element(
+                ElementOperation::MultiplyLong {
+                    unsigned: false,
+                    accumulate: Accumulate::Add,
+                },
+            )),
+            Instruction::UmlalAsimdelemL => Some(AdvancedSimdOperation::Element(
+                ElementOperation::MultiplyLong {
+                    unsigned: true,
+                    accumulate: Accumulate::Add,
+                },
+            )),
+            Instruction::SmlslAsimdelemL => Some(AdvancedSimdOperation::Element(
+                ElementOperation::MultiplyLong {
+                    unsigned: false,
+                    accumulate: Accumulate::Subtract,
+                },
+            )),
+            Instruction::UmlslAsimdelemL => Some(AdvancedSimdOperation::Element(
+                ElementOperation::MultiplyLong {
+                    unsigned: true,
+                    accumulate: Accumulate::Subtract,
+                },
+            )),
+            Instruction::SqdmullAsimdelemL | Instruction::SqdmullAsisdelemL => {
+                Some(AdvancedSimdOperation::Element(
+                    ElementOperation::SaturatingDoublingMultiplyLong(Accumulate::None),
+                ))
+            }
+            Instruction::SqdmlalAsimdelemL | Instruction::SqdmlalAsisdelemL => {
+                Some(AdvancedSimdOperation::Element(
+                    ElementOperation::SaturatingDoublingMultiplyLong(Accumulate::Add),
+                ))
+            }
+            Instruction::SqdmlslAsimdelemL | Instruction::SqdmlslAsisdelemL => {
+                Some(AdvancedSimdOperation::Element(
+                    ElementOperation::SaturatingDoublingMultiplyLong(Accumulate::Subtract),
+                ))
+            }
+            Instruction::SqdmulhAsimdelemR | Instruction::SqdmulhAsisdelemR => {
+                Some(AdvancedSimdOperation::Element(
+                    ElementOperation::DoublingMultiplyHigh { rounding: false },
+                ))
+            }
+            Instruction::SqrdmulhAsimdelemR | Instruction::SqrdmulhAsisdelemR => {
+                Some(AdvancedSimdOperation::Element(
+                    ElementOperation::DoublingMultiplyHigh { rounding: true },
+                ))
+            }
+            Instruction::SqrdmlahAsimdelemR | Instruction::SqrdmlahAsisdelemR => {
+                Some(AdvancedSimdOperation::Element(
+                    ElementOperation::RoundingDoublingMultiplyAccumulate { subtract: false },
+                ))
+            }
+            Instruction::SqrdmlshAsimdelemR | Instruction::SqrdmlshAsisdelemR => {
+                Some(AdvancedSimdOperation::Element(
+                    ElementOperation::RoundingDoublingMultiplyAccumulate { subtract: true },
+                ))
+            }
+            Instruction::SdotVectorElement => {
+                Some(AdvancedSimdOperation::Element(ElementOperation::Dot {
+                    first: false,
+                    second: false,
+                }))
+            }
+            Instruction::UdotVectorElement => {
+                Some(AdvancedSimdOperation::Element(ElementOperation::Dot {
+                    first: true,
+                    second: true,
+                }))
+            }
+            Instruction::SudotVectorElement => {
+                Some(AdvancedSimdOperation::Element(ElementOperation::Dot {
+                    first: false,
+                    second: true,
+                }))
+            }
+            Instruction::UsdotVectorElement => {
+                Some(AdvancedSimdOperation::Element(ElementOperation::Dot {
+                    first: true,
+                    second: false,
+                }))
+            }
+            Instruction::SdotVector => Some(AdvancedSimdOperation::Dot {
+                first: false,
+                second: false,
+            }),
+            Instruction::UdotVector => Some(AdvancedSimdOperation::Dot {
+                first: true,
+                second: true,
+            }),
+            Instruction::UsdotVector => Some(AdvancedSimdOperation::Dot {
+                first: true,
+                second: false,
+            }),
+            Instruction::SmmlaVector => Some(AdvancedSimdOperation::MatrixMultiply {
+                first: false,
+                second: false,
+            }),
+            Instruction::UmmlaVector => Some(AdvancedSimdOperation::MatrixMultiply {
+                first: true,
+                second: true,
+            }),
+            Instruction::UsmmlaVector => Some(AdvancedSimdOperation::MatrixMultiply {
+                first: true,
+                second: false,
+            }),
+            // Shifts by an immediate.
+            Instruction::SshrVectorImmediate | Instruction::SshrScalarD => {
+                Some(AdvancedSimdOperation::Shift(ShiftOperation::ShiftRight {
+                    unsigned: false,
+                    rounding: false,
+                    accumulate: false,
+                }))
+            }
+            Instruction::UshrVectorImmediate | Instruction::UshrScalarD => {
+                Some(AdvancedSimdOperation::Shift(ShiftOperation::ShiftRight {
+                    unsigned: true,
+                    rounding: false,
+                    accumulate: false,
+                }))
+            }
+            Instruction::SrshrVectorImmediate | Instruction::SrshrScalarD => {
+                Some(AdvancedSimdOperation::Shift(ShiftOperation::ShiftRight {
+                    unsigned: false,
+                    rounding: true,
+                    accumulate: false,
+                }))
+            }
+            Instruction::UrshrVectorImmediate | Instruction::UrshrScalarD => {
+                Some(AdvancedSimdOperation::Shift(ShiftOperation::ShiftRight {
+                    unsigned: true,
+                    rounding: true,
+                    accumulate: false,
+                }))
+            }
+            Instruction::SsraVectorImmediate | Instruction::SsraScalarD => {
+                Some(AdvancedSimdOperation::Shift(ShiftOperation::ShiftRight {
+                    unsigned: false,
+                    rounding: false,
+                    accumulate: true,
+                }))
+            }
+            Instruction::UsraVectorImmediate | Instruction::UsraScalarD => {
+                Some(AdvancedSimdOperation::Shift(ShiftOperation::ShiftRight {
+                    unsigned: true,
+                    rounding: false,
+                    accumulate: true,
+                }))
+            }
+            Instruction::SrsraVectorImmediate | Instruction::SrsraScalarD => {
+                Some(AdvancedSimdOperation::Shift(ShiftOperation::ShiftRight {
+                    unsigned: false,
+                    rounding: true,
+                    accumulate: true,
+                }))
+            }
+            Instruction::UrsraVectorImmediate | Instruction::UrsraScalarD => {
+                Some(AdvancedSimdOperation::Shift(ShiftOperation::ShiftRight {
+                    unsigned: true,
+                    rounding: true,
+                    accumulate: true,
+                }))
+            }
+            Instruction::ShlVectorImmediate | Instruction::ShlScalarD => {
+                Some(AdvancedSimdOperation::Shift(ShiftOperation::ShiftLeft))
+            }
+            Instruction::SqshlVectorImmediate | Instruction::SqshlScalarImmediate => Some(
+                AdvancedSimdOperation::Shift(ShiftOperation::SaturatingShiftLeft {
+                    source: false,
+                    result: false,
+                }),
+            ),
+            Instruction::SqshluVectorImmediate | Instruction::SqshluScalar => Some(
+                AdvancedSimdOperation::Shift(ShiftOperation::SaturatingShiftLeft {
+                    source: false,
+                    result: true,
+                }),
+            ),
+            Instruction::UqshlVectorImmediate | Instruction::UqshlScalarImmediate => Some(
+                AdvancedSimdOperation::Shift(ShiftOperation::SaturatingShiftLeft {
+                    source: true,
+                    result: true,
+                }),
+            ),
+            Instruction::Shrn => Some(AdvancedSimdOperation::Shift(
+                ShiftOperation::ShiftRightNarrow {
+                    rounding: false,
+                    narrowing: Narrowing::Truncate,
+                },
+            )),
+            Instruction::Rshrn => Some(AdvancedSimdOperation::Shift(
+                ShiftOperation::ShiftRightNarrow {
+                    rounding: true,
+                    narrowing: Narrowing::Truncate,
+                },
+            )),
+            Instruction::SqshrnVectorImmediate | Instruction::SqshrnScalar => Some(
+                AdvancedSimdOperation::Shift(ShiftOperation::ShiftRightNarrow {
+                    rounding: false,
+                    narrowing: Narrowing::Signed,
+                }),
+            ),
+            Instruction::SqrshrnVectorImmediate | Instruction::SqrshrnScalar => Some(
+                AdvancedSimdOperation::Shift(ShiftOperation::ShiftRightNarrow {
+                    rounding: true,
+                    narrowing: Narrowing::Signed,
+                }),
+            ),
+            Instruction::SqshrunVectorImmediate | Instruction::SqshrunScalar => Some(
+                AdvancedSimdOperation::Shift(ShiftOperation::ShiftRightNarrow {
+                    rounding: false,
+                    narrowing: Narrowing::SignedToUnsigned,
+                }),
+            ),
+            Instruction::SqrshrunVectorImmediate | Instruction::SqrshrunScalar => Some(
+                AdvancedSimdOperation::Shift(ShiftOperation::ShiftRightNarrow {
+                    rounding: true,
+                    narrowing: Narrowing::SignedToUnsigned,
+                }),
+            ),
+            Instruction::UqshrnVectorImmediate | Instruction::UqshrnScalar => Some(
+                AdvancedSimdOperation::Shift(ShiftOperation::ShiftRightNarrow {
+                    rounding: false,
+                    narrowing: Narrowing::Unsigned,
+                }),
+            ),
+            Instruction::UqrshrnVectorImmediate | Instruction::UqrshrnScalar => Some(
+                AdvancedSimdOperation::Shift(ShiftOperation::ShiftRightNarrow {
+                    rounding: true,
+                    narrowing: Narrowing::Unsigned,
+                }),
+            ),
+            Instruction::Sshll => Some(AdvancedSimdOperation::Shift(
+                ShiftOperation::ShiftLeftLong(false),
+            )),
+            Instruction::Ushll => Some(AdvancedSimdOperation::Shift(
+                ShiftOperation::ShiftLeftLong(true),
+            )),
+            Instruction::SriVectorImmediate | Instruction::SriScalarD => {
+                Some(AdvancedSimdOperation::Shift(ShiftOperation::Insert {
+                    left: false,
+                }))
+            }
+            Instruction::SliVectorImmediate | Instruction::SliScalarD => {
+                Some(AdvancedSimdOperation::Shift(ShiftOperation::Insert {
+                    left: true,
+                }))
+            }
+            Instruction::FcvtzsVectorImmediateImmediate | Instruction::FcvtzsScalarImmediate => {
+                Some(AdvancedSimdOperation::Shift(ShiftOperation::ToFixed(false)))
+            }
+            Instruction::FcvtzuVectorImmediateImmediate | Instruction::FcvtzuScalarImmediate => {
+                Some(AdvancedSimdOperation::Shift(ShiftOperation::ToFixed(true)))
+            }
+            Instruction::ScvtfVectorImmediateImmediate | Instruction::ScvtfScalarImmediate => Some(
+                AdvancedSimdOperation::Shift(ShiftOperation::FromFixed(false)),
+            ),
+            Instruction::UcvtfVectorImmediateImmediate | Instruction::UcvtfScalarImmediate => Some(
+                AdvancedSimdOperation::Shift(ShiftOperation::FromFixed(true)),
+            ),
+            // Permutes, copies and immediates.
+            Instruction::TblVectorOne => Some(AdvancedSimdOperation::Table {
+                registers: 1,
+                extension: false,
+            }),
+            Instruction::TblVectorTwo => Some(AdvancedSimdOperation::Table {
+                registers: 2,
+                extension: false,
+            }),
+            Instruction::TblVectorThree => Some(AdvancedSimdOperation::Table {
+                registers: 3,
+                extension: false,
+            }),
+            Instruction::TblVectorFour => Some(AdvancedSimdOperation::Table {
+                registers: 4,
+                extension: false,
+            }),
+            Instruction::TbxVectorOne => Some(AdvancedSimdOperation::Table {
+                registers: 1,
+                extension: true,
+            }),
+            Instruction::TbxVectorTwo => Some(AdvancedSimdOperation::Table {
+                registers: 2,
+                extension: true,
+            }),
+            Instruction::TbxVectorThree => Some(AdvancedSimdOperation::Table {
+                registers: 3,
+                extension: true,
+            }),
+            Instruction::TbxVectorFour => Some(AdvancedSimdOperation::Table {
+                registers: 4,
+                extension: true,
+            }),
+            Instruction::ExtVector => Some(AdvancedSimdOperation::Extract),
+            Instruction::DupVectorElement => Some(AdvancedSimdOperation::DuplicateElement),
+            Instruction::DupVectorGeneral32 => Some(AdvancedSimdOperation::DuplicateGeneral),
+            Instruction::Mov => Some(AdvancedSimdOperation::DuplicateToScalar),
+            Instruction::SmovScalar32 => Some(AdvancedSimdOperation::MoveToGeneral {
+                signed: true,
+                doubleword: false,
+            }),
+            Instruction::SmovScalar64 => Some(AdvancedSimdOperation::MoveToGeneral {
+                signed: true,
+                doubleword: true,
+            }),
+            Instruction::UmovScalar32 => Some(AdvancedSimdOperation::MoveToGeneral {
+                signed: false,
+                doubleword: false,
+            }),
+            Instruction::UmovScalarVi64_64 => Some(AdvancedSimdOperation::MoveToGeneral {
+                signed: false,
+                doubleword: true,
+            }),
+            Instruction::InsVector32 => Some(AdvancedSimdOperation::InsertGeneral),
+            Instruction::InsVector => Some(AdvancedSimdOperation::InsertElement),
+            Instruction::MoviVectorImmediate32
+            | Instruction::OrrVectorImmediate32
+            | Instruction::MoviVectorImmediate16
+            | Instruction::OrrVectorImmediate16
+            | Instruction::MoviVectorSMsl
+            | Instruction::MoviVectorNs
+            | Instruction::FmovVectorImmediateNs32
+            | Instruction::MvniVectorImmediate32
+            | Instruction::BicVectorImmediate32
+            | Instruction::MvniVectorImmediate16
+            | Instruction::BicVectorImmediate16
+            | Instruction::MvniVectorSMsl
+            | Instruction::MoviScalar64
+            | Instruction::MoviVectorDNs
+            | Instruction::FmovVectorImmediateNs64
+            | Instruction::FmovVectorImmediateNs16 => {
+                Some(AdvancedSimdOperation::ModifiedImmediate)
+            }
+            // Floating point, two sources.
+            Instruction::FaddVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Same,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Add),
+            }),
+            Instruction::FaddVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Same,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Add),
+            }),
+            Instruction::FsubVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Same,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Subtract),
+            }),
+            Instruction::FsubVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Same,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Subtract),
+            }),
+            Instruction::FmulVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Same,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Multiply),
+            }),
+            Instruction::FmulVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Same,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Multiply),
+            }),
+            Instruction::FdivVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Same,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Divide),
+            }),
+            Instruction::FdivVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Same,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Divide),
+            }),
+            Instruction::FmaxVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Same,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Maximum),
+            }),
+            Instruction::FmaxVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Same,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Maximum),
+            }),
+            Instruction::FminVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Same,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Minimum),
+            }),
+            Instruction::FminVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Same,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Minimum),
+            }),
+            Instruction::FmaxnmVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Same,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MaximumNumber),
+            }),
+            Instruction::FmaxnmVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Same,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MaximumNumber),
+            }),
+            Instruction::FminnmVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Same,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MinimumNumber),
+            }),
+            Instruction::FminnmVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Same,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MinimumNumber),
+            }),
+            Instruction::FmulxVectorRegister | Instruction::FmulxScalar => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::MultiplyExtended,
+                })
+            }
+            Instruction::FmulxVectorRegister16 | Instruction::FmulxScalar16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::MultiplyExtended,
+                })
+            }
+            Instruction::FabdVectorRegister | Instruction::FabdScalar => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::AbsoluteDifference,
+                })
+            }
+            Instruction::FabdVectorRegister16 | Instruction::FabdScalar16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::AbsoluteDifference,
+                })
+            }
+            Instruction::FrecpsVectorRegister | Instruction::FrecpsScalar => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::ReciprocalStep,
+                })
+            }
+            Instruction::FrecpsVectorRegister16 | Instruction::FrecpsScalar16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::ReciprocalStep,
+                })
+            }
+            Instruction::FrsqrtsVectorRegister | Instruction::FrsqrtsScalar => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::ReciprocalSquareRootStep,
+                })
+            }
+            Instruction::FrsqrtsVectorRegister16 | Instruction::FrsqrtsScalar16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::ReciprocalSquareRootStep,
+                })
+            }
+            Instruction::FcmeqVectorRegister | Instruction::FcmeqScalar => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::Compare(LaneComparison::Equal),
+                })
+            }
+            Instruction::FcmeqVectorRegister16 | Instruction::FcmeqScalar16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::Compare(LaneComparison::Equal),
+                })
+            }
+            Instruction::FcmgeVectorRegister | Instruction::FcmgeScalar => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::Compare(LaneComparison::GreaterOrEqual),
+                })
+            }
+            Instruction::FcmgeVectorRegister16 | Instruction::FcmgeScalar16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::Compare(LaneComparison::GreaterOrEqual),
+                })
+            }
+            Instruction::FcmgtVectorRegister | Instruction::FcmgtScalar => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::Compare(LaneComparison::Greater),
+                })
+            }
+            Instruction::FcmgtVectorRegister16 | Instruction::FcmgtScalar16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::Compare(LaneComparison::Greater),
+                })
+            }
+            Instruction::FacgeVectorRegister | Instruction::FacgeScalar => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::Compare(LaneComparison::AbsoluteGreaterOrEqual),
+                })
+            }
+            Instruction::FacgeVectorRegister16 | Instruction::FacgeScalar16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::Compare(LaneComparison::AbsoluteGreaterOrEqual),
+                })
+            }
+            Instruction::FacgtVectorRegister | Instruction::FacgtScalar => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::Compare(LaneComparison::AbsoluteGreater),
+                })
+            }
+            Instruction::FacgtVectorRegister16 | Instruction::FacgtScalar16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Same,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::Compare(LaneComparison::AbsoluteGreater),
+                })
+            }
+            Instruction::FmlaVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Accumulating,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MultiplyAdd {
+                    negate_product: false,
+                    negate_addend: false,
+                }),
+            }),
+            Instruction::FmlaVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Accumulating,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MultiplyAdd {
+                    negate_product: false,
+                    negate_addend: false,
+                }),
+            }),
+            Instruction::FmlsVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Accumulating,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MultiplyAdd {
+                    negate_product: true,
+                    negate_addend: false,
+                }),
+            }),
+            Instruction::FmlsVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Accumulating,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MultiplyAdd {
+                    negate_product: true,
+                    negate_addend: false,
+                }),
+            }),
+            // Floating point, pairwise and across lanes.
+            Instruction::FaddpVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Pairwise,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Add),
+            }),
+            Instruction::FaddpVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Pairwise,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Add),
+            }),
+            Instruction::FmaxpVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Pairwise,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Maximum),
+            }),
+            Instruction::FmaxpVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Pairwise,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Maximum),
+            }),
+            Instruction::FminpVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Pairwise,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Minimum),
+            }),
+            Instruction::FminpVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Pairwise,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Minimum),
+            }),
+            Instruction::FmaxnmpVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Pairwise,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MaximumNumber),
+            }),
+            Instruction::FmaxnmpVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Pairwise,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MaximumNumber),
+            }),
+            Instruction::FminnmpVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Pairwise,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MinimumNumber),
+            }),
+            Instruction::FminnmpVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Pairwise,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MinimumNumber),
+            }),
+            Instruction::FaddpScalarRegisterP => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::ScalarPairwise,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Add),
+            }),
+            Instruction::FaddpScalarRegisterP16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::ScalarPairwise,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Add),
+            }),
+            Instruction::FmaxpScalarRegisterP => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::ScalarPairwise,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Maximum),
+            }),
+            Instruction::FmaxpScalarRegisterP16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::ScalarPairwise,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Maximum),
+            }),
+            Instruction::FminpScalarRegisterP => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::ScalarPairwise,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Minimum),
+            }),
+            Instruction::FminpScalarRegisterP16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::ScalarPairwise,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Minimum),
+            }),
+            Instruction::FmaxnmpScalarRegisterP => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::ScalarPairwise,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MaximumNumber),
+            }),
+            Instruction::FmaxnmpScalarRegisterP16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::ScalarPairwise,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MaximumNumber),
+            }),
+            Instruction::FminnmpScalarRegisterP => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::ScalarPairwise,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MinimumNumber),
+            }),
+            Instruction::FminnmpScalarRegisterP16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::ScalarPairwise,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MinimumNumber),
+            }),
+            Instruction::FmaxvScalarRegisterV32 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Across,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Maximum),
+            }),
+            Instruction::FmaxvScalarRegisterV16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Across,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Maximum),
+            }),
+            Instruction::FminvScalarRegisterV32 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Across,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Minimum),
+            }),
+            Instruction::FminvScalarRegisterV16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Across,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Minimum),
+            }),
+            Instruction::FmaxnmvScalarRegisterV32 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Across,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MaximumNumber),
+            }),
+            Instruction::FmaxnmvScalarRegisterV16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Across,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MaximumNumber),
+            }),
+            Instruction::FminnmvScalarRegisterV32 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Across,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MinimumNumber),
+            }),
+            Instruction::FminnmvScalarRegisterV16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Across,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::MinimumNumber),
+            }),
+            // Floating point, by element.
+            Instruction::FmulVectorRegisterElement | Instruction::FmulScalarRegisterElement => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Element {
+                        accumulating: false,
+                    },
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::Scalar(FloatingPointOperation::Multiply),
+                })
+            }
+            Instruction::FmulVectorRegisterElement16 | Instruction::FmulScalarRegisterElement16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Element {
+                        accumulating: false,
+                    },
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::Scalar(FloatingPointOperation::Multiply),
+                })
+            }
+            Instruction::FmulxVectorRegisterElement | Instruction::FmulxScalarRegisterElement => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Element {
+                        accumulating: false,
+                    },
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::MultiplyExtended,
+                })
+            }
+            Instruction::FmulxVectorRegisterElement16
+            | Instruction::FmulxScalarRegisterElement16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Element {
+                        accumulating: false,
+                    },
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::MultiplyExtended,
+                })
+            }
+            Instruction::FmlaVectorRegisterElement | Instruction::FmlaScalarRegisterElement => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Element { accumulating: true },
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::Scalar(FloatingPointOperation::MultiplyAdd {
+                        negate_product: false,
+                        negate_addend: false,
+                    }),
+                })
+            }
+            Instruction::FmlaVectorRegisterElement16 | Instruction::FmlaScalarRegisterElement16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Element { accumulating: true },
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::Scalar(FloatingPointOperation::MultiplyAdd {
+                        negate_product: false,
+                        negate_addend: false,
+                    }),
+                })
+            }
+            Instruction::FmlsVectorRegisterElement | Instruction::FmlsScalarRegisterElement => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Element { accumulating: true },
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::Scalar(FloatingPointOperation::MultiplyAdd {
+                        negate_product: true,
+                        negate_addend: false,
+                    }),
+                })
+            }
+            Instruction::FmlsVectorRegisterElement16 | Instruction::FmlsScalarRegisterElement16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Element { accumulating: true },
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::Scalar(FloatingPointOperation::MultiplyAdd {
+                        negate_product: true,
+                        negate_addend: false,
+                    }),
+                })
+            }
+            // Floating point, one source.
+            Instruction::FabsVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Absolute),
+            }),
+            Instruction::FabsVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Absolute),
+            }),
+            Instruction::FnegVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Negate),
+            }),
+            Instruction::FnegVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::Negate),
+            }),
+            Instruction::FsqrtVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::SquareRoot),
+            }),
+            Instruction::FsqrtVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::SquareRoot),
+            }),
+            Instruction::FrintnVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TiesToEven),
+                    exact: false,
+                }),
+            }),
+            Instruction::FrintnVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TiesToEven),
+                    exact: false,
+                }),
+            }),
+            Instruction::FrintpVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TowardPlusInfinity),
+                    exact: false,
+                }),
+            }),
+            Instruction::FrintpVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TowardPlusInfinity),
+                    exact: false,
+                }),
+            }),
+            Instruction::FrintmVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TowardMinusInfinity),
+                    exact: false,
+                }),
+            }),
+            Instruction::FrintmVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TowardMinusInfinity),
+                    exact: false,
+                }),
+            }),
+            Instruction::FrintzVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TowardZero),
+                    exact: false,
+                }),
+            }),
+            Instruction::FrintzVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TowardZero),
+                    exact: false,
+                }),
+            }),
+            Instruction::FrintaVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TiesAway),
+                    exact: false,
+                }),
+            }),
+            Instruction::FrintaVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TiesAway),
+                    exact: false,
+                }),
+            }),
+            Instruction::FrintxVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegral {
+                    rounding: None,
+                    exact: true,
+                }),
+            }),
+            Instruction::FrintxVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegral {
+                    rounding: None,
+                    exact: true,
+                }),
+            }),
+            Instruction::FrintiVectorRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegral {
+                    rounding: None,
+                    exact: false,
+                }),
+            }),
+            Instruction::FrintiVectorRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegral {
+                    rounding: None,
+                    exact: false,
+                }),
+            }),
+            Instruction::Frint32xVector => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegralWithin {
+                    bits: WITHIN_WORD,
+                    rounding: None,
+                }),
+            }),
+            Instruction::Frint32zVector => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegralWithin {
+                    bits: WITHIN_WORD,
+                    rounding: Some(Rounding::TowardZero),
+                }),
+            }),
+            Instruction::Frint64xVector => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegralWithin {
+                    bits: WITHIN_DOUBLEWORD,
+                    rounding: None,
+                }),
+            }),
+            Instruction::Frint64zVector => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::Scalar(FloatingPointOperation::RoundToIntegralWithin {
+                    bits: WITHIN_DOUBLEWORD,
+                    rounding: Some(Rounding::TowardZero),
+                }),
+            }),
+            Instruction::FcvtnsVectorRegister | Instruction::FcvtnsScalarRegister => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TiesToEven),
+                        unsigned: false,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtnsVectorRegister16 | Instruction::FcvtnsScalarRegister16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TiesToEven),
+                        unsigned: false,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtnuVectorRegister | Instruction::FcvtnuScalarRegister => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TiesToEven),
+                        unsigned: true,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtnuVectorRegister16 | Instruction::FcvtnuScalarRegister16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TiesToEven),
+                        unsigned: true,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtmsVectorRegister | Instruction::FcvtmsScalarRegister => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TowardMinusInfinity),
+                        unsigned: false,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtmsVectorRegister16 | Instruction::FcvtmsScalarRegister16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TowardMinusInfinity),
+                        unsigned: false,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtmuVectorRegister | Instruction::FcvtmuScalarRegister => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TowardMinusInfinity),
+                        unsigned: true,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtmuVectorRegister16 | Instruction::FcvtmuScalarRegister16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TowardMinusInfinity),
+                        unsigned: true,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtpsVectorRegister | Instruction::FcvtpsScalarRegister => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TowardPlusInfinity),
+                        unsigned: false,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtpsVectorRegister16 | Instruction::FcvtpsScalarRegister16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TowardPlusInfinity),
+                        unsigned: false,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtpuVectorRegister | Instruction::FcvtpuScalarRegister => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TowardPlusInfinity),
+                        unsigned: true,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtpuVectorRegister16 | Instruction::FcvtpuScalarRegister16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TowardPlusInfinity),
+                        unsigned: true,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtzsVectorRegister | Instruction::FcvtzsScalarRegister => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TowardZero),
+                        unsigned: false,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtzsVectorRegister16 | Instruction::FcvtzsScalarRegister16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TowardZero),
+                        unsigned: false,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtzuVectorRegister | Instruction::FcvtzuScalarRegister => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TowardZero),
+                        unsigned: true,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtzuVectorRegister16 | Instruction::FcvtzuScalarRegister16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TowardZero),
+                        unsigned: true,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtasVectorRegister | Instruction::FcvtasScalarRegister => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TiesAway),
+                        unsigned: false,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtasVectorRegister16 | Instruction::FcvtasScalarRegister16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TiesAway),
+                        unsigned: false,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtauVectorRegister | Instruction::FcvtauScalarRegister => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TiesAway),
+                        unsigned: true,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcvtauVectorRegister16 | Instruction::FcvtauScalarRegister16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::ToInteger {
+                        rounding: Some(Rounding::TiesAway),
+                        unsigned: true,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::ScvtfVectorRegister | Instruction::ScvtfScalarRegister => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::FromInteger {
+                        unsigned: false,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::ScvtfVectorRegister16 | Instruction::ScvtfScalarRegister16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::FromInteger {
+                        unsigned: false,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::UcvtfVectorRegister | Instruction::UcvtfScalarRegister => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::FromInteger {
+                        unsigned: true,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::UcvtfVectorRegister16 | Instruction::UcvtfScalarRegister16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::FromInteger {
+                        unsigned: true,
+                        fraction_bits: 0,
+                    },
+                })
+            }
+            Instruction::FcmeqVectorRegisterZero | Instruction::FcmeqScalarRegisterZero => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::Compare(LaneComparison::Equal),
+                })
+            }
+            Instruction::FcmeqVectorRegisterZero16 | Instruction::FcmeqScalarRegisterZero16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::Compare(LaneComparison::Equal),
+                })
+            }
+            Instruction::FcmgeVectorRegisterZero | Instruction::FcmgeScalarRegisterZero => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::Compare(LaneComparison::GreaterOrEqual),
+                })
+            }
+            Instruction::FcmgeVectorRegisterZero16 | Instruction::FcmgeScalarRegisterZero16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::Compare(LaneComparison::GreaterOrEqual),
+                })
+            }
+            Instruction::FcmgtVectorRegisterZero | Instruction::FcmgtScalarRegisterZero => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::Compare(LaneComparison::Greater),
+                })
+            }
+            Instruction::FcmgtVectorRegisterZero16 | Instruction::FcmgtScalarRegisterZero16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::Compare(LaneComparison::Greater),
+                })
+            }
+            Instruction::FcmleVectorRegisterZero | Instruction::FcmleScalarRegisterZero => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::CompareZeroWith(LaneComparison::GreaterOrEqual),
+                })
+            }
+            Instruction::FcmleVectorRegisterZero16 | Instruction::FcmleScalarRegisterZero16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::CompareZeroWith(LaneComparison::GreaterOrEqual),
+                })
+            }
+            Instruction::FcmltVectorRegisterZero | Instruction::FcmltScalarRegisterZero => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::CompareZeroWith(LaneComparison::Greater),
+                })
+            }
+            Instruction::FcmltVectorRegisterZero16 | Instruction::FcmltScalarRegisterZero16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::CompareZeroWith(LaneComparison::Greater),
+                })
+            }
+            Instruction::FrecpeVectorRegister | Instruction::FrecpeScalarRegister => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::ReciprocalEstimate,
+                })
+            }
+            Instruction::FrecpeVectorRegister16 | Instruction::FrecpeScalarRegister16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::ReciprocalEstimate,
+                })
+            }
+            Instruction::FrsqrteVectorRegister | Instruction::FrsqrteScalarRegister => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Size,
+                    operation: LaneOperation::ReciprocalSquareRootEstimate,
+                })
+            }
+            Instruction::FrsqrteVectorRegister16 | Instruction::FrsqrteScalarRegister16 => {
+                Some(AdvancedSimdOperation::FloatingPoint {
+                    shape: FloatingPointShape::Misc,
+                    precision: PrecisionField::Half,
+                    operation: LaneOperation::ReciprocalSquareRootEstimate,
+                })
+            }
+            Instruction::FrecpxScalarRegister => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Size,
+                operation: LaneOperation::ReciprocalExponent,
+            }),
+            Instruction::FrecpxScalarRegister16 => Some(AdvancedSimdOperation::FloatingPoint {
+                shape: FloatingPointShape::Misc,
+                precision: PrecisionField::Half,
+                operation: LaneOperation::ReciprocalExponent,
+            }),
+            Instruction::FcvtlVector => Some(AdvancedSimdOperation::ConvertLonger),
+            Instruction::FcvtnVectorRegister => {
+                Some(AdvancedSimdOperation::ConvertNarrower { to_odd: false })
+            }
+            Instruction::FcvtxnVector | Instruction::FcvtxnScalar => {
+                Some(AdvancedSimdOperation::ConvertNarrower { to_odd: true })
+            }
+            Instruction::FcmlaAsimdsame2C => {
+                Some(AdvancedSimdOperation::ComplexMultiplyAccumulate { element: false })
+            }
+            Instruction::FcmlaAdvsimdElt => {
+                Some(AdvancedSimdOperation::ComplexMultiplyAccumulate { element: true })
+            }
+            Instruction::FcaddAsimdsame2C => Some(AdvancedSimdOperation::ComplexAdd),
+            Instruction::BfcvtnVector => Some(AdvancedSimdOperation::ConvertToBrainFloat),
+            Instruction::BfdotVector => {
+                Some(AdvancedSimdOperation::BrainFloatDot { element: false })
+            }
+            Instruction::BfdotVectorBF16DOTlane => {
+                Some(AdvancedSimdOperation::BrainFloatDot { element: true })
+            }
+            Instruction::BfmlalAsimdsame2F => {
+                Some(AdvancedSimdOperation::BrainFloatMultiplyAccumulate { element: false })
+            }
+            Instruction::BfmlalAsimdelemF => {
+                Some(AdvancedSimdOperation::BrainFloatMultiplyAccumulate { element: true })
+            }
+            Instruction::BfmmlaVector => Some(AdvancedSimdOperation::BrainFloatMatrixMultiply),
+            Instruction::FmlalVector => Some(AdvancedSimdOperation::WideningMultiplyAccumulate {
+                subtract: false,
+                upper: false,
+                element: false,
+            }),
+            Instruction::FmlslVector => Some(AdvancedSimdOperation::WideningMultiplyAccumulate {
+                subtract: true,
+                upper: false,
+                element: false,
+            }),
+            Instruction::Fmlal2Vector => Some(AdvancedSimdOperation::WideningMultiplyAccumulate {
+                subtract: false,
+                upper: true,
+                element: false,
+            }),
+            Instruction::Fmlsl2Vector => Some(AdvancedSimdOperation::WideningMultiplyAccumulate {
+                subtract: true,
+                upper: true,
+                element: false,
+            }),
+            Instruction::FmlalVectorElement => {
+                Some(AdvancedSimdOperation::WideningMultiplyAccumulate {
+                    subtract: false,
+                    upper: false,
+                    element: true,
+                })
+            }
+            Instruction::FmlslVectorElement => {
+                Some(AdvancedSimdOperation::WideningMultiplyAccumulate {
+                    subtract: true,
+                    upper: false,
+                    element: true,
+                })
+            }
+            Instruction::Fmlal2VectorElement => {
+                Some(AdvancedSimdOperation::WideningMultiplyAccumulate {
+                    subtract: false,
+                    upper: true,
+                    element: true,
+                })
+            }
+            Instruction::Fmlsl2VectorElement => {
+                Some(AdvancedSimdOperation::WideningMultiplyAccumulate {
+                    subtract: true,
+                    upper: true,
+                    element: true,
+                })
+            }
+            _ => None,
         }
-    }
-    const fn scalar(operation: FloatingPointOperation) -> LaneOperation {
-        LaneOperation::Scalar(operation)
-    }
-    const fn to_integer(rounding: Option<Rounding>, unsigned: bool) -> LaneOperation {
-        LaneOperation::ToInteger {
-            rounding,
-            unsigned,
-            fraction_bits: 0,
-        }
-    }
-    const fn from_integer(unsigned: bool) -> LaneOperation {
-        LaneOperation::FromInteger {
-            unsigned,
-            fraction_bits: 0,
-        }
-    }
-    const fn round_to(rounding: Option<Rounding>, exact: bool) -> LaneOperation {
-        LaneOperation::Scalar(FloatingPointOperation::RoundToIntegral { rounding, exact })
-    }
-    const fn within(bits: u32, rounding: Option<Rounding>) -> LaneOperation {
-        LaneOperation::Scalar(FloatingPointOperation::RoundToIntegralWithin { bits, rounding })
-    }
-    const FMA: FloatingPointOperation = FloatingPointOperation::MultiplyAdd {
-        negate_product: false,
-        negate_addend: false,
     };
-    const FMS: FloatingPointOperation = FloatingPointOperation::MultiplyAdd {
-        negate_product: true,
-        negate_addend: false,
-    };
-    use FloatingPointOperation as F;
-    Some(match instruction {
-        // Integer, three registers of one arrangement.
-        I::SqaddVector | I::SqaddScalar => A::Same(SameOperation::SaturatingAdd(false)),
-        I::UqaddVector | I::UqaddScalar => A::Same(SameOperation::SaturatingAdd(true)),
-        I::SqsubVector | I::SqsubScalar => A::Same(SameOperation::SaturatingSubtract(false)),
-        I::UqsubVector | I::UqsubScalar => A::Same(SameOperation::SaturatingSubtract(true)),
-        I::SqshlVector | I::SqshlScalarRegister => A::Same(SameOperation::SaturatingShift {
-            unsigned: false,
-            rounding: false,
-        }),
-        I::UqshlVector | I::UqshlScalarRegister => A::Same(SameOperation::SaturatingShift {
-            unsigned: true,
-            rounding: false,
-        }),
-        I::SqrshlVector | I::SqrshlScalar => A::Same(SameOperation::SaturatingShift {
-            unsigned: false,
-            rounding: true,
-        }),
-        I::UqrshlVector | I::UqrshlScalar => A::Same(SameOperation::SaturatingShift {
-            unsigned: true,
-            rounding: true,
-        }),
-        I::SabaVector => A::Same(SameOperation::AbsoluteDifferenceAccumulate(false)),
-        I::UabaVector => A::Same(SameOperation::AbsoluteDifferenceAccumulate(true)),
-        I::MlaVector => A::Same(SameOperation::MultiplyAccumulate { subtract: false }),
-        I::MlsVector => A::Same(SameOperation::MultiplyAccumulate { subtract: true }),
-        I::SqdmulhVector | I::SqdmulhScalar => {
-            A::Same(SameOperation::DoublingMultiplyHigh { rounding: false })
-        }
-        I::SqrdmulhVector | I::SqrdmulhScalar => {
-            A::Same(SameOperation::DoublingMultiplyHigh { rounding: true })
-        }
-        I::SqrdmlahVector | I::SqrdmlahScalar => {
-            A::Same(SameOperation::RoundingDoublingMultiplyAccumulate { subtract: false })
-        }
-        I::SqrdmlshVector | I::SqrdmlshScalar => {
-            A::Same(SameOperation::RoundingDoublingMultiplyAccumulate { subtract: true })
-        }
-        I::BslVector => A::Same(SameOperation::BitwiseSelect(Select::ByDestination)),
-        I::Bit => A::Same(SameOperation::BitwiseSelect(Select::WhereSecond)),
-        I::Bif => A::Same(SameOperation::BitwiseSelect(Select::WhereNotSecond)),
-        // Integer, three registers of different arrangements.
-        I::Saddl => A::Different(DifferentOperation::AddLong(false)),
-        I::Uaddl => A::Different(DifferentOperation::AddLong(true)),
-        I::Ssubl => A::Different(DifferentOperation::SubtractLong(false)),
-        I::Usubl => A::Different(DifferentOperation::SubtractLong(true)),
-        I::Saddw => A::Different(DifferentOperation::AddWide(false)),
-        I::Uaddw => A::Different(DifferentOperation::AddWide(true)),
-        I::Ssubw => A::Different(DifferentOperation::SubtractWide(false)),
-        I::Usubw => A::Different(DifferentOperation::SubtractWide(true)),
-        I::Addhn => A::Different(DifferentOperation::AddHighNarrow { rounding: false }),
-        I::Raddhn => A::Different(DifferentOperation::AddHighNarrow { rounding: true }),
-        I::Subhn => A::Different(DifferentOperation::SubtractHighNarrow { rounding: false }),
-        I::Rsubhn => A::Different(DifferentOperation::SubtractHighNarrow { rounding: true }),
-        I::Sabdl => A::Different(DifferentOperation::AbsoluteDifferenceLong {
-            unsigned: false,
-            accumulate: false,
-        }),
-        I::Uabdl => A::Different(DifferentOperation::AbsoluteDifferenceLong {
-            unsigned: true,
-            accumulate: false,
-        }),
-        I::SabalVector => A::Different(DifferentOperation::AbsoluteDifferenceLong {
-            unsigned: false,
-            accumulate: true,
-        }),
-        I::UabalVector => A::Different(DifferentOperation::AbsoluteDifferenceLong {
-            unsigned: true,
-            accumulate: true,
-        }),
-        I::SmullVector => A::Different(DifferentOperation::MultiplyLong {
-            unsigned: false,
-            accumulate: Accumulate::None,
-        }),
-        I::UmullVector => A::Different(DifferentOperation::MultiplyLong {
-            unsigned: true,
-            accumulate: Accumulate::None,
-        }),
-        I::SmlalVector => A::Different(DifferentOperation::MultiplyLong {
-            unsigned: false,
-            accumulate: Accumulate::Add,
-        }),
-        I::UmlalVector => A::Different(DifferentOperation::MultiplyLong {
-            unsigned: true,
-            accumulate: Accumulate::Add,
-        }),
-        I::SmlslVector => A::Different(DifferentOperation::MultiplyLong {
-            unsigned: false,
-            accumulate: Accumulate::Subtract,
-        }),
-        I::UmlslVector => A::Different(DifferentOperation::MultiplyLong {
-            unsigned: true,
-            accumulate: Accumulate::Subtract,
-        }),
-        I::SqdmullVector | I::SqdmullScalar => A::Different(
-            DifferentOperation::SaturatingDoublingMultiplyLong(Accumulate::None),
-        ),
-        I::SqdmlalVector | I::SqdmlalScalar => A::Different(
-            DifferentOperation::SaturatingDoublingMultiplyLong(Accumulate::Add),
-        ),
-        I::SqdmlslVector | I::SqdmlslScalar => A::Different(
-            DifferentOperation::SaturatingDoublingMultiplyLong(Accumulate::Subtract),
-        ),
-        I::PmullAsimddiffL => A::Different(DifferentOperation::PolynomialMultiplyLong),
-        // Integer, two registers.
-        I::Rev64VectorRegister => A::Misc(MiscOperation::Reverse(u64::BITS)),
-        I::Rev32Vector => A::Misc(MiscOperation::Reverse(u32::BITS)),
-        I::Rev16Vector => A::Misc(MiscOperation::Reverse(u16::BITS)),
-        I::Saddlp => A::Misc(MiscOperation::AddPairwiseLong {
-            unsigned: false,
-            accumulate: false,
-        }),
-        I::Uaddlp => A::Misc(MiscOperation::AddPairwiseLong {
-            unsigned: true,
-            accumulate: false,
-        }),
-        I::SadalpVector => A::Misc(MiscOperation::AddPairwiseLong {
-            unsigned: false,
-            accumulate: true,
-        }),
-        I::UadalpVector => A::Misc(MiscOperation::AddPairwiseLong {
-            unsigned: true,
-            accumulate: true,
-        }),
-        I::SuqaddVector | I::SuqaddScalar => A::Misc(MiscOperation::SaturatingAccumulate(false)),
-        I::UsqaddVector | I::UsqaddScalar => A::Misc(MiscOperation::SaturatingAccumulate(true)),
-        I::ClsVector => A::Misc(MiscOperation::CountLeadingSignBits),
-        I::ClzVector => A::Misc(MiscOperation::CountLeadingZeros),
-        I::CntVector => A::Misc(MiscOperation::CountBits),
-        I::NotVector => A::Misc(MiscOperation::Not),
-        I::RbitVector => A::Misc(MiscOperation::ReverseBits),
-        I::SqabsVector | I::SqabsScalar => A::Misc(MiscOperation::SaturatingAbsolute),
-        I::SqnegVector | I::SqnegScalar => A::Misc(MiscOperation::SaturatingNegate),
-        I::Xtn => A::Misc(MiscOperation::ExtractNarrow(Narrowing::Truncate)),
-        I::SqxtnVector | I::SqxtnScalar => A::Misc(MiscOperation::ExtractNarrow(Narrowing::Signed)),
-        I::SqxtunVector | I::SqxtunScalar => {
-            A::Misc(MiscOperation::ExtractNarrow(Narrowing::SignedToUnsigned))
-        }
-        I::UqxtnVector | I::UqxtnScalar => {
-            A::Misc(MiscOperation::ExtractNarrow(Narrowing::Unsigned))
-        }
-        I::ShllAsimdmiscS => A::Misc(MiscOperation::ShiftLeftLongByElementSize),
-        I::UrecpeVector => A::Misc(MiscOperation::UnsignedReciprocalEstimate),
-        I::UrsqrteVector => A::Misc(MiscOperation::UnsignedReciprocalSquareRootEstimate),
-        // Integer, across lanes and pairwise to a scalar.
-        I::Saddlv => A::Across(AcrossOperation::AddLong(false)),
-        I::Uaddlv => A::Across(AcrossOperation::AddLong(true)),
-        I::SmaxvScalarV => A::Across(AcrossOperation::Maximum(false)),
-        I::UmaxvScalarV => A::Across(AcrossOperation::Maximum(true)),
-        I::SminvScalarV => A::Across(AcrossOperation::Minimum(false)),
-        I::UminvScalarV => A::Across(AcrossOperation::Minimum(true)),
-        I::Addv => A::Across(AcrossOperation::Add),
-        I::AddpScalarP => A::ScalarAddPairwise,
-        // Integer, by element.
-        I::MulAsimdelemR => A::Element(ElementOperation::Multiply(Accumulate::None)),
-        I::MlaAsimdelemR => A::Element(ElementOperation::Multiply(Accumulate::Add)),
-        I::MlsAsimdelemR => A::Element(ElementOperation::Multiply(Accumulate::Subtract)),
-        I::SmullAsimdelemL => A::Element(ElementOperation::MultiplyLong {
-            unsigned: false,
-            accumulate: Accumulate::None,
-        }),
-        I::UmullAsimdelemL => A::Element(ElementOperation::MultiplyLong {
-            unsigned: true,
-            accumulate: Accumulate::None,
-        }),
-        I::SmlalAsimdelemL => A::Element(ElementOperation::MultiplyLong {
-            unsigned: false,
-            accumulate: Accumulate::Add,
-        }),
-        I::UmlalAsimdelemL => A::Element(ElementOperation::MultiplyLong {
-            unsigned: true,
-            accumulate: Accumulate::Add,
-        }),
-        I::SmlslAsimdelemL => A::Element(ElementOperation::MultiplyLong {
-            unsigned: false,
-            accumulate: Accumulate::Subtract,
-        }),
-        I::UmlslAsimdelemL => A::Element(ElementOperation::MultiplyLong {
-            unsigned: true,
-            accumulate: Accumulate::Subtract,
-        }),
-        I::SqdmullAsimdelemL | I::SqdmullAsisdelemL => A::Element(
-            ElementOperation::SaturatingDoublingMultiplyLong(Accumulate::None),
-        ),
-        I::SqdmlalAsimdelemL | I::SqdmlalAsisdelemL => A::Element(
-            ElementOperation::SaturatingDoublingMultiplyLong(Accumulate::Add),
-        ),
-        I::SqdmlslAsimdelemL | I::SqdmlslAsisdelemL => A::Element(
-            ElementOperation::SaturatingDoublingMultiplyLong(Accumulate::Subtract),
-        ),
-        I::SqdmulhAsimdelemR | I::SqdmulhAsisdelemR => {
-            A::Element(ElementOperation::DoublingMultiplyHigh { rounding: false })
-        }
-        I::SqrdmulhAsimdelemR | I::SqrdmulhAsisdelemR => {
-            A::Element(ElementOperation::DoublingMultiplyHigh { rounding: true })
-        }
-        I::SqrdmlahAsimdelemR | I::SqrdmlahAsisdelemR => {
-            A::Element(ElementOperation::RoundingDoublingMultiplyAccumulate { subtract: false })
-        }
-        I::SqrdmlshAsimdelemR | I::SqrdmlshAsisdelemR => {
-            A::Element(ElementOperation::RoundingDoublingMultiplyAccumulate { subtract: true })
-        }
-        I::SdotVectorElement => A::Element(ElementOperation::Dot {
-            first: false,
-            second: false,
-        }),
-        I::UdotVectorElement => A::Element(ElementOperation::Dot {
-            first: true,
-            second: true,
-        }),
-        I::SudotVectorElement => A::Element(ElementOperation::Dot {
-            first: false,
-            second: true,
-        }),
-        I::UsdotVectorElement => A::Element(ElementOperation::Dot {
-            first: true,
-            second: false,
-        }),
-        I::SdotVector => A::Dot {
-            first: false,
-            second: false,
-        },
-        I::UdotVector => A::Dot {
-            first: true,
-            second: true,
-        },
-        I::UsdotVector => A::Dot {
-            first: true,
-            second: false,
-        },
-        I::SmmlaVector => A::MatrixMultiply {
-            first: false,
-            second: false,
-        },
-        I::UmmlaVector => A::MatrixMultiply {
-            first: true,
-            second: true,
-        },
-        I::UsmmlaVector => A::MatrixMultiply {
-            first: true,
-            second: false,
-        },
-        // Shifts by an immediate.
-        I::SshrVectorImmediate | I::SshrScalarD => A::Shift(ShiftOperation::ShiftRight {
-            unsigned: false,
-            rounding: false,
-            accumulate: false,
-        }),
-        I::UshrVectorImmediate | I::UshrScalarD => A::Shift(ShiftOperation::ShiftRight {
-            unsigned: true,
-            rounding: false,
-            accumulate: false,
-        }),
-        I::SrshrVectorImmediate | I::SrshrScalarD => A::Shift(ShiftOperation::ShiftRight {
-            unsigned: false,
-            rounding: true,
-            accumulate: false,
-        }),
-        I::UrshrVectorImmediate | I::UrshrScalarD => A::Shift(ShiftOperation::ShiftRight {
-            unsigned: true,
-            rounding: true,
-            accumulate: false,
-        }),
-        I::SsraVectorImmediate | I::SsraScalarD => A::Shift(ShiftOperation::ShiftRight {
-            unsigned: false,
-            rounding: false,
-            accumulate: true,
-        }),
-        I::UsraVectorImmediate | I::UsraScalarD => A::Shift(ShiftOperation::ShiftRight {
-            unsigned: true,
-            rounding: false,
-            accumulate: true,
-        }),
-        I::SrsraVectorImmediate | I::SrsraScalarD => A::Shift(ShiftOperation::ShiftRight {
-            unsigned: false,
-            rounding: true,
-            accumulate: true,
-        }),
-        I::UrsraVectorImmediate | I::UrsraScalarD => A::Shift(ShiftOperation::ShiftRight {
-            unsigned: true,
-            rounding: true,
-            accumulate: true,
-        }),
-        I::ShlVectorImmediate | I::ShlScalarD => A::Shift(ShiftOperation::ShiftLeft),
-        I::SqshlVectorImmediate | I::SqshlScalarImmediate => {
-            A::Shift(ShiftOperation::SaturatingShiftLeft {
-                source: false,
-                result: false,
-            })
-        }
-        I::SqshluVectorImmediate | I::SqshluScalar => {
-            A::Shift(ShiftOperation::SaturatingShiftLeft {
-                source: false,
-                result: true,
-            })
-        }
-        I::UqshlVectorImmediate | I::UqshlScalarImmediate => {
-            A::Shift(ShiftOperation::SaturatingShiftLeft {
-                source: true,
-                result: true,
-            })
-        }
-        I::Shrn => A::Shift(ShiftOperation::ShiftRightNarrow {
-            rounding: false,
-            narrowing: Narrowing::Truncate,
-        }),
-        I::Rshrn => A::Shift(ShiftOperation::ShiftRightNarrow {
-            rounding: true,
-            narrowing: Narrowing::Truncate,
-        }),
-        I::SqshrnVectorImmediate | I::SqshrnScalar => A::Shift(ShiftOperation::ShiftRightNarrow {
-            rounding: false,
-            narrowing: Narrowing::Signed,
-        }),
-        I::SqrshrnVectorImmediate | I::SqrshrnScalar => {
-            A::Shift(ShiftOperation::ShiftRightNarrow {
-                rounding: true,
-                narrowing: Narrowing::Signed,
-            })
-        }
-        I::SqshrunVectorImmediate | I::SqshrunScalar => {
-            A::Shift(ShiftOperation::ShiftRightNarrow {
-                rounding: false,
-                narrowing: Narrowing::SignedToUnsigned,
-            })
-        }
-        I::SqrshrunVectorImmediate | I::SqrshrunScalar => {
-            A::Shift(ShiftOperation::ShiftRightNarrow {
-                rounding: true,
-                narrowing: Narrowing::SignedToUnsigned,
-            })
-        }
-        I::UqshrnVectorImmediate | I::UqshrnScalar => A::Shift(ShiftOperation::ShiftRightNarrow {
-            rounding: false,
-            narrowing: Narrowing::Unsigned,
-        }),
-        I::UqrshrnVectorImmediate | I::UqrshrnScalar => {
-            A::Shift(ShiftOperation::ShiftRightNarrow {
-                rounding: true,
-                narrowing: Narrowing::Unsigned,
-            })
-        }
-        I::Sshll => A::Shift(ShiftOperation::ShiftLeftLong(false)),
-        I::Ushll => A::Shift(ShiftOperation::ShiftLeftLong(true)),
-        I::SriVectorImmediate | I::SriScalarD => A::Shift(ShiftOperation::Insert { left: false }),
-        I::SliVectorImmediate | I::SliScalarD => A::Shift(ShiftOperation::Insert { left: true }),
-        I::FcvtzsVectorImmediateImmediate | I::FcvtzsScalarImmediate => {
-            A::Shift(ShiftOperation::ToFixed(false))
-        }
-        I::FcvtzuVectorImmediateImmediate | I::FcvtzuScalarImmediate => {
-            A::Shift(ShiftOperation::ToFixed(true))
-        }
-        I::ScvtfVectorImmediateImmediate | I::ScvtfScalarImmediate => {
-            A::Shift(ShiftOperation::FromFixed(false))
-        }
-        I::UcvtfVectorImmediateImmediate | I::UcvtfScalarImmediate => {
-            A::Shift(ShiftOperation::FromFixed(true))
-        }
-        // Permutes, copies and immediates.
-        I::TblVectorOne => A::Table {
-            registers: 1,
-            extension: false,
-        },
-        I::TblVectorTwo => A::Table {
-            registers: 2,
-            extension: false,
-        },
-        I::TblVectorThree => A::Table {
-            registers: 3,
-            extension: false,
-        },
-        I::TblVectorFour => A::Table {
-            registers: 4,
-            extension: false,
-        },
-        I::TbxVectorOne => A::Table {
-            registers: 1,
-            extension: true,
-        },
-        I::TbxVectorTwo => A::Table {
-            registers: 2,
-            extension: true,
-        },
-        I::TbxVectorThree => A::Table {
-            registers: 3,
-            extension: true,
-        },
-        I::TbxVectorFour => A::Table {
-            registers: 4,
-            extension: true,
-        },
-        I::ExtVector => A::Extract,
-        I::DupVectorElement => A::DuplicateElement,
-        I::DupVectorGeneral32 => A::DuplicateGeneral,
-        I::Mov => A::DuplicateToScalar,
-        I::SmovScalar32 => A::MoveToGeneral {
-            signed: true,
-            doubleword: false,
-        },
-        I::SmovScalar64 => A::MoveToGeneral {
-            signed: true,
-            doubleword: true,
-        },
-        I::UmovScalar32 => A::MoveToGeneral {
-            signed: false,
-            doubleword: false,
-        },
-        I::UmovScalarVi64_64 => A::MoveToGeneral {
-            signed: false,
-            doubleword: true,
-        },
-        I::InsVector32 => A::InsertGeneral,
-        I::InsVector => A::InsertElement,
-        I::MoviVectorImmediate32
-        | I::OrrVectorImmediate32
-        | I::MoviVectorImmediate16
-        | I::OrrVectorImmediate16
-        | I::MoviVectorSMsl
-        | I::MoviVectorNs
-        | I::FmovVectorImmediateNs32
-        | I::MvniVectorImmediate32
-        | I::BicVectorImmediate32
-        | I::MvniVectorImmediate16
-        | I::BicVectorImmediate16
-        | I::MvniVectorSMsl
-        | I::MoviScalar64
-        | I::MoviVectorDNs
-        | I::FmovVectorImmediateNs64
-        | I::FmovVectorImmediateNs16 => A::ModifiedImmediate,
-        // Floating point, two sources.
-        I::FaddVectorRegister => fp(S::Same, Size, scalar(F::Add)),
-        I::FaddVectorRegister16 => fp(S::Same, Half, scalar(F::Add)),
-        I::FsubVectorRegister => fp(S::Same, Size, scalar(F::Subtract)),
-        I::FsubVectorRegister16 => fp(S::Same, Half, scalar(F::Subtract)),
-        I::FmulVectorRegister => fp(S::Same, Size, scalar(F::Multiply)),
-        I::FmulVectorRegister16 => fp(S::Same, Half, scalar(F::Multiply)),
-        I::FdivVectorRegister => fp(S::Same, Size, scalar(F::Divide)),
-        I::FdivVectorRegister16 => fp(S::Same, Half, scalar(F::Divide)),
-        I::FmaxVectorRegister => fp(S::Same, Size, scalar(F::Maximum)),
-        I::FmaxVectorRegister16 => fp(S::Same, Half, scalar(F::Maximum)),
-        I::FminVectorRegister => fp(S::Same, Size, scalar(F::Minimum)),
-        I::FminVectorRegister16 => fp(S::Same, Half, scalar(F::Minimum)),
-        I::FmaxnmVectorRegister => fp(S::Same, Size, scalar(F::MaximumNumber)),
-        I::FmaxnmVectorRegister16 => fp(S::Same, Half, scalar(F::MaximumNumber)),
-        I::FminnmVectorRegister => fp(S::Same, Size, scalar(F::MinimumNumber)),
-        I::FminnmVectorRegister16 => fp(S::Same, Half, scalar(F::MinimumNumber)),
-        I::FmulxVectorRegister | I::FmulxScalar => fp(S::Same, Size, L::MultiplyExtended),
-        I::FmulxVectorRegister16 | I::FmulxScalar16 => fp(S::Same, Half, L::MultiplyExtended),
-        I::FabdVectorRegister | I::FabdScalar => fp(S::Same, Size, L::AbsoluteDifference),
-        I::FabdVectorRegister16 | I::FabdScalar16 => fp(S::Same, Half, L::AbsoluteDifference),
-        I::FrecpsVectorRegister | I::FrecpsScalar => fp(S::Same, Size, L::ReciprocalStep),
-        I::FrecpsVectorRegister16 | I::FrecpsScalar16 => fp(S::Same, Half, L::ReciprocalStep),
-        I::FrsqrtsVectorRegister | I::FrsqrtsScalar => {
-            fp(S::Same, Size, L::ReciprocalSquareRootStep)
-        }
-        I::FrsqrtsVectorRegister16 | I::FrsqrtsScalar16 => {
-            fp(S::Same, Half, L::ReciprocalSquareRootStep)
-        }
-        I::FcmeqVectorRegister | I::FcmeqScalar => fp(S::Same, Size, L::Compare(C::Equal)),
-        I::FcmeqVectorRegister16 | I::FcmeqScalar16 => fp(S::Same, Half, L::Compare(C::Equal)),
-        I::FcmgeVectorRegister | I::FcmgeScalar => fp(S::Same, Size, L::Compare(C::GreaterOrEqual)),
-        I::FcmgeVectorRegister16 | I::FcmgeScalar16 => {
-            fp(S::Same, Half, L::Compare(C::GreaterOrEqual))
-        }
-        I::FcmgtVectorRegister | I::FcmgtScalar => fp(S::Same, Size, L::Compare(C::Greater)),
-        I::FcmgtVectorRegister16 | I::FcmgtScalar16 => fp(S::Same, Half, L::Compare(C::Greater)),
-        I::FacgeVectorRegister | I::FacgeScalar => {
-            fp(S::Same, Size, L::Compare(C::AbsoluteGreaterOrEqual))
-        }
-        I::FacgeVectorRegister16 | I::FacgeScalar16 => {
-            fp(S::Same, Half, L::Compare(C::AbsoluteGreaterOrEqual))
-        }
-        I::FacgtVectorRegister | I::FacgtScalar => {
-            fp(S::Same, Size, L::Compare(C::AbsoluteGreater))
-        }
-        I::FacgtVectorRegister16 | I::FacgtScalar16 => {
-            fp(S::Same, Half, L::Compare(C::AbsoluteGreater))
-        }
-        I::FmlaVectorRegister => fp(S::Accumulating, Size, scalar(FMA)),
-        I::FmlaVectorRegister16 => fp(S::Accumulating, Half, scalar(FMA)),
-        I::FmlsVectorRegister => fp(S::Accumulating, Size, scalar(FMS)),
-        I::FmlsVectorRegister16 => fp(S::Accumulating, Half, scalar(FMS)),
-        // Floating point, pairwise and across lanes.
-        I::FaddpVectorRegister => fp(S::Pairwise, Size, scalar(F::Add)),
-        I::FaddpVectorRegister16 => fp(S::Pairwise, Half, scalar(F::Add)),
-        I::FmaxpVectorRegister => fp(S::Pairwise, Size, scalar(F::Maximum)),
-        I::FmaxpVectorRegister16 => fp(S::Pairwise, Half, scalar(F::Maximum)),
-        I::FminpVectorRegister => fp(S::Pairwise, Size, scalar(F::Minimum)),
-        I::FminpVectorRegister16 => fp(S::Pairwise, Half, scalar(F::Minimum)),
-        I::FmaxnmpVectorRegister => fp(S::Pairwise, Size, scalar(F::MaximumNumber)),
-        I::FmaxnmpVectorRegister16 => fp(S::Pairwise, Half, scalar(F::MaximumNumber)),
-        I::FminnmpVectorRegister => fp(S::Pairwise, Size, scalar(F::MinimumNumber)),
-        I::FminnmpVectorRegister16 => fp(S::Pairwise, Half, scalar(F::MinimumNumber)),
-        I::FaddpScalarRegisterP => fp(S::ScalarPairwise, Size, scalar(F::Add)),
-        I::FaddpScalarRegisterP16 => fp(S::ScalarPairwise, Half, scalar(F::Add)),
-        I::FmaxpScalarRegisterP => fp(S::ScalarPairwise, Size, scalar(F::Maximum)),
-        I::FmaxpScalarRegisterP16 => fp(S::ScalarPairwise, Half, scalar(F::Maximum)),
-        I::FminpScalarRegisterP => fp(S::ScalarPairwise, Size, scalar(F::Minimum)),
-        I::FminpScalarRegisterP16 => fp(S::ScalarPairwise, Half, scalar(F::Minimum)),
-        I::FmaxnmpScalarRegisterP => fp(S::ScalarPairwise, Size, scalar(F::MaximumNumber)),
-        I::FmaxnmpScalarRegisterP16 => fp(S::ScalarPairwise, Half, scalar(F::MaximumNumber)),
-        I::FminnmpScalarRegisterP => fp(S::ScalarPairwise, Size, scalar(F::MinimumNumber)),
-        I::FminnmpScalarRegisterP16 => fp(S::ScalarPairwise, Half, scalar(F::MinimumNumber)),
-        I::FmaxvScalarRegisterV32 => fp(S::Across, Size, scalar(F::Maximum)),
-        I::FmaxvScalarRegisterV16 => fp(S::Across, Half, scalar(F::Maximum)),
-        I::FminvScalarRegisterV32 => fp(S::Across, Size, scalar(F::Minimum)),
-        I::FminvScalarRegisterV16 => fp(S::Across, Half, scalar(F::Minimum)),
-        I::FmaxnmvScalarRegisterV32 => fp(S::Across, Size, scalar(F::MaximumNumber)),
-        I::FmaxnmvScalarRegisterV16 => fp(S::Across, Half, scalar(F::MaximumNumber)),
-        I::FminnmvScalarRegisterV32 => fp(S::Across, Size, scalar(F::MinimumNumber)),
-        I::FminnmvScalarRegisterV16 => fp(S::Across, Half, scalar(F::MinimumNumber)),
-        // Floating point, by element.
-        I::FmulVectorRegisterElement | I::FmulScalarRegisterElement => fp(
-            S::Element {
-                accumulating: false,
-            },
-            Size,
-            scalar(F::Multiply),
-        ),
-        I::FmulVectorRegisterElement16 | I::FmulScalarRegisterElement16 => fp(
-            S::Element {
-                accumulating: false,
-            },
-            Half,
-            scalar(F::Multiply),
-        ),
-        I::FmulxVectorRegisterElement | I::FmulxScalarRegisterElement => fp(
-            S::Element {
-                accumulating: false,
-            },
-            Size,
-            L::MultiplyExtended,
-        ),
-        I::FmulxVectorRegisterElement16 | I::FmulxScalarRegisterElement16 => fp(
-            S::Element {
-                accumulating: false,
-            },
-            Half,
-            L::MultiplyExtended,
-        ),
-        I::FmlaVectorRegisterElement | I::FmlaScalarRegisterElement => {
-            fp(S::Element { accumulating: true }, Size, scalar(FMA))
-        }
-        I::FmlaVectorRegisterElement16 | I::FmlaScalarRegisterElement16 => {
-            fp(S::Element { accumulating: true }, Half, scalar(FMA))
-        }
-        I::FmlsVectorRegisterElement | I::FmlsScalarRegisterElement => {
-            fp(S::Element { accumulating: true }, Size, scalar(FMS))
-        }
-        I::FmlsVectorRegisterElement16 | I::FmlsScalarRegisterElement16 => {
-            fp(S::Element { accumulating: true }, Half, scalar(FMS))
-        }
-        // Floating point, one source.
-        I::FabsVectorRegister => fp(S::Misc, Size, scalar(F::Absolute)),
-        I::FabsVectorRegister16 => fp(S::Misc, Half, scalar(F::Absolute)),
-        I::FnegVectorRegister => fp(S::Misc, Size, scalar(F::Negate)),
-        I::FnegVectorRegister16 => fp(S::Misc, Half, scalar(F::Negate)),
-        I::FsqrtVectorRegister => fp(S::Misc, Size, scalar(F::SquareRoot)),
-        I::FsqrtVectorRegister16 => fp(S::Misc, Half, scalar(F::SquareRoot)),
-        I::FrintnVectorRegister => fp(S::Misc, Size, round_to(Some(TiesToEven), false)),
-        I::FrintnVectorRegister16 => fp(S::Misc, Half, round_to(Some(TiesToEven), false)),
-        I::FrintpVectorRegister => fp(S::Misc, Size, round_to(Some(TowardPlusInfinity), false)),
-        I::FrintpVectorRegister16 => fp(S::Misc, Half, round_to(Some(TowardPlusInfinity), false)),
-        I::FrintmVectorRegister => fp(S::Misc, Size, round_to(Some(TowardMinusInfinity), false)),
-        I::FrintmVectorRegister16 => fp(S::Misc, Half, round_to(Some(TowardMinusInfinity), false)),
-        I::FrintzVectorRegister => fp(S::Misc, Size, round_to(Some(TowardZero), false)),
-        I::FrintzVectorRegister16 => fp(S::Misc, Half, round_to(Some(TowardZero), false)),
-        I::FrintaVectorRegister => fp(S::Misc, Size, round_to(Some(TiesAway), false)),
-        I::FrintaVectorRegister16 => fp(S::Misc, Half, round_to(Some(TiesAway), false)),
-        I::FrintxVectorRegister => fp(S::Misc, Size, round_to(None, true)),
-        I::FrintxVectorRegister16 => fp(S::Misc, Half, round_to(None, true)),
-        I::FrintiVectorRegister => fp(S::Misc, Size, round_to(None, false)),
-        I::FrintiVectorRegister16 => fp(S::Misc, Half, round_to(None, false)),
-        I::Frint32xVector => fp(S::Misc, Size, within(u32::BITS, None)),
-        I::Frint32zVector => fp(S::Misc, Size, within(u32::BITS, Some(TowardZero))),
-        I::Frint64xVector => fp(S::Misc, Size, within(u64::BITS, None)),
-        I::Frint64zVector => fp(S::Misc, Size, within(u64::BITS, Some(TowardZero))),
-        I::FcvtnsVectorRegister | I::FcvtnsScalarRegister => {
-            fp(S::Misc, Size, to_integer(Some(TiesToEven), false))
-        }
-        I::FcvtnsVectorRegister16 | I::FcvtnsScalarRegister16 => {
-            fp(S::Misc, Half, to_integer(Some(TiesToEven), false))
-        }
-        I::FcvtnuVectorRegister | I::FcvtnuScalarRegister => {
-            fp(S::Misc, Size, to_integer(Some(TiesToEven), true))
-        }
-        I::FcvtnuVectorRegister16 | I::FcvtnuScalarRegister16 => {
-            fp(S::Misc, Half, to_integer(Some(TiesToEven), true))
-        }
-        I::FcvtmsVectorRegister | I::FcvtmsScalarRegister => {
-            fp(S::Misc, Size, to_integer(Some(TowardMinusInfinity), false))
-        }
-        I::FcvtmsVectorRegister16 | I::FcvtmsScalarRegister16 => {
-            fp(S::Misc, Half, to_integer(Some(TowardMinusInfinity), false))
-        }
-        I::FcvtmuVectorRegister | I::FcvtmuScalarRegister => {
-            fp(S::Misc, Size, to_integer(Some(TowardMinusInfinity), true))
-        }
-        I::FcvtmuVectorRegister16 | I::FcvtmuScalarRegister16 => {
-            fp(S::Misc, Half, to_integer(Some(TowardMinusInfinity), true))
-        }
-        I::FcvtpsVectorRegister | I::FcvtpsScalarRegister => {
-            fp(S::Misc, Size, to_integer(Some(TowardPlusInfinity), false))
-        }
-        I::FcvtpsVectorRegister16 | I::FcvtpsScalarRegister16 => {
-            fp(S::Misc, Half, to_integer(Some(TowardPlusInfinity), false))
-        }
-        I::FcvtpuVectorRegister | I::FcvtpuScalarRegister => {
-            fp(S::Misc, Size, to_integer(Some(TowardPlusInfinity), true))
-        }
-        I::FcvtpuVectorRegister16 | I::FcvtpuScalarRegister16 => {
-            fp(S::Misc, Half, to_integer(Some(TowardPlusInfinity), true))
-        }
-        I::FcvtzsVectorRegister | I::FcvtzsScalarRegister => {
-            fp(S::Misc, Size, to_integer(Some(TowardZero), false))
-        }
-        I::FcvtzsVectorRegister16 | I::FcvtzsScalarRegister16 => {
-            fp(S::Misc, Half, to_integer(Some(TowardZero), false))
-        }
-        I::FcvtzuVectorRegister | I::FcvtzuScalarRegister => {
-            fp(S::Misc, Size, to_integer(Some(TowardZero), true))
-        }
-        I::FcvtzuVectorRegister16 | I::FcvtzuScalarRegister16 => {
-            fp(S::Misc, Half, to_integer(Some(TowardZero), true))
-        }
-        I::FcvtasVectorRegister | I::FcvtasScalarRegister => {
-            fp(S::Misc, Size, to_integer(Some(TiesAway), false))
-        }
-        I::FcvtasVectorRegister16 | I::FcvtasScalarRegister16 => {
-            fp(S::Misc, Half, to_integer(Some(TiesAway), false))
-        }
-        I::FcvtauVectorRegister | I::FcvtauScalarRegister => {
-            fp(S::Misc, Size, to_integer(Some(TiesAway), true))
-        }
-        I::FcvtauVectorRegister16 | I::FcvtauScalarRegister16 => {
-            fp(S::Misc, Half, to_integer(Some(TiesAway), true))
-        }
-        I::ScvtfVectorRegister | I::ScvtfScalarRegister => fp(S::Misc, Size, from_integer(false)),
-        I::ScvtfVectorRegister16 | I::ScvtfScalarRegister16 => {
-            fp(S::Misc, Half, from_integer(false))
-        }
-        I::UcvtfVectorRegister | I::UcvtfScalarRegister => fp(S::Misc, Size, from_integer(true)),
-        I::UcvtfVectorRegister16 | I::UcvtfScalarRegister16 => {
-            fp(S::Misc, Half, from_integer(true))
-        }
-        I::FcmeqVectorRegisterZero | I::FcmeqScalarRegisterZero => {
-            fp(S::Misc, Size, L::Compare(C::Equal))
-        }
-        I::FcmeqVectorRegisterZero16 | I::FcmeqScalarRegisterZero16 => {
-            fp(S::Misc, Half, L::Compare(C::Equal))
-        }
-        I::FcmgeVectorRegisterZero | I::FcmgeScalarRegisterZero => {
-            fp(S::Misc, Size, L::Compare(C::GreaterOrEqual))
-        }
-        I::FcmgeVectorRegisterZero16 | I::FcmgeScalarRegisterZero16 => {
-            fp(S::Misc, Half, L::Compare(C::GreaterOrEqual))
-        }
-        I::FcmgtVectorRegisterZero | I::FcmgtScalarRegisterZero => {
-            fp(S::Misc, Size, L::Compare(C::Greater))
-        }
-        I::FcmgtVectorRegisterZero16 | I::FcmgtScalarRegisterZero16 => {
-            fp(S::Misc, Half, L::Compare(C::Greater))
-        }
-        I::FcmleVectorRegisterZero | I::FcmleScalarRegisterZero => {
-            fp(S::Misc, Size, L::CompareZeroWith(C::GreaterOrEqual))
-        }
-        I::FcmleVectorRegisterZero16 | I::FcmleScalarRegisterZero16 => {
-            fp(S::Misc, Half, L::CompareZeroWith(C::GreaterOrEqual))
-        }
-        I::FcmltVectorRegisterZero | I::FcmltScalarRegisterZero => {
-            fp(S::Misc, Size, L::CompareZeroWith(C::Greater))
-        }
-        I::FcmltVectorRegisterZero16 | I::FcmltScalarRegisterZero16 => {
-            fp(S::Misc, Half, L::CompareZeroWith(C::Greater))
-        }
-        I::FrecpeVectorRegister | I::FrecpeScalarRegister => {
-            fp(S::Misc, Size, L::ReciprocalEstimate)
-        }
-        I::FrecpeVectorRegister16 | I::FrecpeScalarRegister16 => {
-            fp(S::Misc, Half, L::ReciprocalEstimate)
-        }
-        I::FrsqrteVectorRegister | I::FrsqrteScalarRegister => {
-            fp(S::Misc, Size, L::ReciprocalSquareRootEstimate)
-        }
-        I::FrsqrteVectorRegister16 | I::FrsqrteScalarRegister16 => {
-            fp(S::Misc, Half, L::ReciprocalSquareRootEstimate)
-        }
-        I::FrecpxScalarRegister => fp(S::Misc, Size, L::ReciprocalExponent),
-        I::FrecpxScalarRegister16 => fp(S::Misc, Half, L::ReciprocalExponent),
-        I::FcvtlVector => A::ConvertLonger,
-        I::FcvtnVectorRegister => A::ConvertNarrower { to_odd: false },
-        I::FcvtxnVector | I::FcvtxnScalar => A::ConvertNarrower { to_odd: true },
-        I::FcmlaAsimdsame2C => A::ComplexMultiplyAccumulate { element: false },
-        I::FcmlaAdvsimdElt => A::ComplexMultiplyAccumulate { element: true },
-        I::FcaddAsimdsame2C => A::ComplexAdd,
-        I::BfcvtnVector => A::ConvertToBrainFloat,
-        I::BfdotVector => A::BrainFloatDot { element: false },
-        I::BfdotVectorBF16DOTlane => A::BrainFloatDot { element: true },
-        I::BfmlalAsimdsame2F => A::BrainFloatMultiplyAccumulate { element: false },
-        I::BfmlalAsimdelemF => A::BrainFloatMultiplyAccumulate { element: true },
-        I::BfmmlaVector => A::BrainFloatMatrixMultiply,
-        I::FmlalVector => A::WideningMultiplyAccumulate {
-            subtract: false,
-            upper: false,
-            element: false,
-        },
-        I::FmlslVector => A::WideningMultiplyAccumulate {
-            subtract: true,
-            upper: false,
-            element: false,
-        },
-        I::Fmlal2Vector => A::WideningMultiplyAccumulate {
-            subtract: false,
-            upper: true,
-            element: false,
-        },
-        I::Fmlsl2Vector => A::WideningMultiplyAccumulate {
-            subtract: true,
-            upper: true,
-            element: false,
-        },
-        I::FmlalVectorElement => A::WideningMultiplyAccumulate {
-            subtract: false,
-            upper: false,
-            element: true,
-        },
-        I::FmlslVectorElement => A::WideningMultiplyAccumulate {
-            subtract: true,
-            upper: false,
-            element: true,
-        },
-        I::Fmlal2VectorElement => A::WideningMultiplyAccumulate {
-            subtract: false,
-            upper: true,
-            element: true,
-        },
-        I::Fmlsl2VectorElement => A::WideningMultiplyAccumulate {
-            subtract: true,
-            upper: true,
-            element: true,
-        },
-        _ => return None,
-    })
 }
+
+verus! {
+
+/// FMLA's and FMLS's fused product, the second negated for FMLS.
+pub open spec fn fused(subtract: bool) -> LaneOperation {
+    LaneOperation::Scalar(FloatingPointOperation::MultiplyAdd { negate_product: subtract, negate_addend: false })
+}
+
+/// A floating-point instruction's operation, taking its lanes as the shape says.
+pub open spec fn lanes(
+    shape: FloatingPointShape,
+    precision: PrecisionField,
+    operation: LaneOperation,
+) -> AdvancedSimdOperation {
+    AdvancedSimdOperation::FloatingPoint { shape, precision, operation }
+}
+
+/// The floating-point opcodes of Advanced SIMD three same, 11<15:14> and opcode<13:11>, and of three same (FP16),
+/// opcode<13:11>, by U<29> and a<23>: the shape and the operation of each lane.
+pub open spec fn floating_point_same(u: nat, a: nat, opcode: nat) -> Option<(FloatingPointShape, LaneOperation)> {
+    let same = FloatingPointShape::Same;
+    let pairwise = FloatingPointShape::Pairwise;
+    let scalar = |operation: FloatingPointOperation| LaneOperation::Scalar(operation);
+    if u == 0 && a == 0 {
+        // FMAXNM, FMLA, FADD, FMULX, FCMEQ, -, FMAX, FRECPS.
+        if opcode == 0b000 {
+            Some((same, scalar(FloatingPointOperation::MaximumNumber)))
+        } else if opcode == 0b001 {
+            Some((FloatingPointShape::Accumulating, fused(false)))
+        } else if opcode == 0b010 {
+            Some((same, scalar(FloatingPointOperation::Add)))
+        } else if opcode == 0b011 {
+            Some((same, LaneOperation::MultiplyExtended))
+        } else if opcode == 0b100 {
+            Some((same, LaneOperation::Compare(LaneComparison::Equal)))
+        } else if opcode == 0b110 {
+            Some((same, scalar(FloatingPointOperation::Maximum)))
+        } else if opcode == 0b111 {
+            Some((same, LaneOperation::ReciprocalStep))
+        } else {
+            None
+        }
+    } else if u == 0 {
+        // FMINNM, FMLS, FSUB, -, -, -, FMIN, FRSQRTS.
+        if opcode == 0b000 {
+            Some((same, scalar(FloatingPointOperation::MinimumNumber)))
+        } else if opcode == 0b001 {
+            Some((FloatingPointShape::Accumulating, fused(true)))
+        } else if opcode == 0b010 {
+            Some((same, scalar(FloatingPointOperation::Subtract)))
+        } else if opcode == 0b110 {
+            Some((same, scalar(FloatingPointOperation::Minimum)))
+        } else if opcode == 0b111 {
+            Some((same, LaneOperation::ReciprocalSquareRootStep))
+        } else {
+            None
+        }
+    } else if a == 0 {
+        // FMAXNMP, -, FADDP, FMUL, FCMGE, FACGE, FMAXP, FDIV.
+        if opcode == 0b000 {
+            Some((pairwise, scalar(FloatingPointOperation::MaximumNumber)))
+        } else if opcode == 0b010 {
+            Some((pairwise, scalar(FloatingPointOperation::Add)))
+        } else if opcode == 0b011 {
+            Some((same, scalar(FloatingPointOperation::Multiply)))
+        } else if opcode == 0b100 {
+            Some((same, LaneOperation::Compare(LaneComparison::GreaterOrEqual)))
+        } else if opcode == 0b101 {
+            Some((same, LaneOperation::Compare(LaneComparison::AbsoluteGreaterOrEqual)))
+        } else if opcode == 0b110 {
+            Some((pairwise, scalar(FloatingPointOperation::Maximum)))
+        } else if opcode == 0b111 {
+            Some((same, scalar(FloatingPointOperation::Divide)))
+        } else {
+            None
+        }
+    } else {
+        // FMINNMP, -, FABD, -, FCMGT, FACGT, FMINP, -.
+        if opcode == 0b000 {
+            Some((pairwise, scalar(FloatingPointOperation::MinimumNumber)))
+        } else if opcode == 0b010 {
+            Some((same, LaneOperation::AbsoluteDifference))
+        } else if opcode == 0b100 {
+            Some((same, LaneOperation::Compare(LaneComparison::Greater)))
+        } else if opcode == 0b101 {
+            Some((same, LaneOperation::Compare(LaneComparison::AbsoluteGreater)))
+        } else if opcode == 0b110 {
+            Some((pairwise, scalar(FloatingPointOperation::Minimum)))
+        } else {
+            None
+        }
+    }
+}
+
+/// Whether a floating-point opcode of three same has a scalar form: FMULX, FCMEQ, FRECPS, FRSQRTS, FCMGE, FACGE, FABD,
+/// FCMGT and FACGT.
+pub open spec fn has_scalar_same(u: nat, a: nat, opcode: nat) -> bool {
+    if u == 0 && a == 0 {
+        opcode == 0b011 || opcode == 0b100 || opcode == 0b111
+    } else if u == 0 {
+        opcode == 0b111
+    } else if a == 0 {
+        opcode == 0b100 || opcode == 0b101
+    } else {
+        opcode == 0b010 || opcode == 0b100 || opcode == 0b101
+    }
+}
+
+/// The floating-point opcodes of Advanced SIMD two-register miscellaneous, and of its FP16 and scalar forms, by U<29>,
+/// a<23> and opcode<16:12>: the operation of each lane.
+pub open spec fn floating_point_misc(u: nat, a: nat, opcode: nat) -> Option<LaneOperation> {
+    let unsigned = u == 1;
+    let round = |rounding: Option<Rounding>, exact: bool| LaneOperation::Scalar(
+        FloatingPointOperation::RoundToIntegral { rounding, exact },
+    );
+    let to_integer = |rounding: Rounding| LaneOperation::ToInteger { rounding: Some(rounding), unsigned, fraction_bits: 0 };
+    if a == 0 {
+        // FRINTN and FRINTA, FRINTM and FRINTX, FCVTN<s|u>, FCVTM<s|u>, FCVTA<s|u>, SCVTF and UCVTF, FRINT32Z and
+        // FRINT32X, FRINT64Z and FRINT64X.
+        if opcode == 0b1_1000 {
+            Some(if u == 0 { round(Some(Rounding::TiesToEven), false) } else { round(Some(Rounding::TiesAway), false) })
+        } else if opcode == 0b1_1001 {
+            Some(if u == 0 { round(Some(Rounding::TowardMinusInfinity), false) } else { round(None, true) })
+        } else if opcode == 0b1_1010 {
+            Some(to_integer(Rounding::TiesToEven))
+        } else if opcode == 0b1_1011 {
+            Some(to_integer(Rounding::TowardMinusInfinity))
+        } else if opcode == 0b1_1100 {
+            Some(to_integer(Rounding::TiesAway))
+        } else if opcode == 0b1_1101 {
+            Some(LaneOperation::FromInteger { unsigned, fraction_bits: 0 })
+        } else if opcode == 0b1_1110 || opcode == 0b1_1111 {
+            Some(
+                LaneOperation::Scalar(
+                    FloatingPointOperation::RoundToIntegralWithin {
+                        bits: if opcode == 0b1_1110 { WITHIN_WORD } else { WITHIN_DOUBLEWORD },
+                        rounding: if u == 0 { Some(Rounding::TowardZero) } else { None },
+                    },
+                ),
+            )
+        } else {
+            None
+        }
+    // FCMGT and FCMGE with zero, FCMEQ and FCMLE with zero, FCMLT with zero, FABS and FNEG.
+    } else if opcode == 0b0_1100 {
+        Some(LaneOperation::Compare(if u == 0 { LaneComparison::Greater } else { LaneComparison::GreaterOrEqual }))
+    } else if opcode == 0b0_1101 {
+        Some(
+            if u == 0 {
+                LaneOperation::Compare(LaneComparison::Equal)
+            } else {
+                LaneOperation::CompareZeroWith(LaneComparison::GreaterOrEqual)
+            },
+        )
+    } else if opcode == 0b0_1110 && u == 0 {
+        Some(LaneOperation::CompareZeroWith(LaneComparison::Greater))
+    } else if opcode == 0b0_1111 {
+        Some(LaneOperation::Scalar(if u == 0 { FloatingPointOperation::Absolute } else { FloatingPointOperation::Negate }))
+    // FRINTP, FRINTZ and FRINTI, FCVTP<s|u>, FCVTZ<s|u>, FRECPE and FRSQRTE, FRECPX and FSQRT.
+    } else if opcode == 0b1_1000 && u == 0 {
+        Some(round(Some(Rounding::TowardPlusInfinity), false))
+    } else if opcode == 0b1_1001 {
+        Some(if u == 0 { round(Some(Rounding::TowardZero), false) } else { round(None, false) })
+    } else if opcode == 0b1_1010 {
+        Some(to_integer(Rounding::TowardPlusInfinity))
+    } else if opcode == 0b1_1011 {
+        Some(to_integer(Rounding::TowardZero))
+    } else if opcode == 0b1_1101 {
+        Some(if u == 0 { LaneOperation::ReciprocalEstimate } else { LaneOperation::ReciprocalSquareRootEstimate })
+    } else if opcode == 0b1_1111 {
+        Some(if u == 0 { LaneOperation::ReciprocalExponent } else { LaneOperation::Scalar(FloatingPointOperation::SquareRoot) })
+    } else {
+        None
+    }
+}
+
+/// Whether a floating-point opcode of two-register miscellaneous is allocated in this form: FRECPX only as a scalar;
+/// a scalar only for the conversions with an integer, the compares with zero and the estimates; FP16 without FRINT32
+/// and FRINT64.
+pub open spec fn has_misc(u: nat, a: nat, opcode: nat, scalar: bool, half: bool) -> bool {
+    let reciprocal_exponent = u == 0 && a == 1 && opcode == 0b1_1111;
+    if scalar {
+        reciprocal_exponent || (opcode >= 0b1_1010 && opcode <= 0b1_1100 && (a == 0 || opcode != 0b1_1100)) || (a == 0
+            && opcode == 0b1_1101) || (a == 1 && opcode >= 0b0_1100 && opcode <= 0b0_1110) || (a == 1 && opcode
+            == 0b1_1101)
+    } else {
+        !reciprocal_exponent && !(half && a == 0 && opcode >= 0b1_1110)
+    }
+}
+
+/// The integer opcodes of Advanced SIMD three same, vector and scalar, this module models, by U<29>, size<23:22> and
+/// opcode<15:11>.
+pub open spec fn integer_same(u: nat, size: Option<nat>, opcode: nat, scalar: bool) -> Option<AdvancedSimdOperation> {
+    let unsigned = u == 1;
+    if opcode == 0b0_0001 {
+        Some(AdvancedSimdOperation::Same(SameOperation::SaturatingAdd(unsigned)))
+    } else if opcode == 0b0_0101 {
+        Some(AdvancedSimdOperation::Same(SameOperation::SaturatingSubtract(unsigned)))
+    } else if opcode == 0b0_1001 || opcode == 0b0_1011 {
+        Some(AdvancedSimdOperation::Same(SameOperation::SaturatingShift { unsigned, rounding: opcode == 0b0_1011 }))
+    } else if opcode == 0b1_0110 {
+        Some(AdvancedSimdOperation::Same(SameOperation::DoublingMultiplyHigh { rounding: unsigned }))
+    } else if scalar {
+        None
+    } else if opcode == 0b0_1111 {
+        Some(AdvancedSimdOperation::Same(SameOperation::AbsoluteDifferenceAccumulate(unsigned)))
+    } else if opcode == 0b1_0010 {
+        Some(AdvancedSimdOperation::Same(SameOperation::MultiplyAccumulate { subtract: unsigned }))
+    // BSL, BIT and BIF: U = 1, size 01, 10 and 11.
+    } else if opcode == 0b0_0011 && u == 1 && size == Some(1nat) {
+        Some(AdvancedSimdOperation::Same(SameOperation::BitwiseSelect(Select::ByDestination)))
+    } else if opcode == 0b0_0011 && u == 1 && size == Some(2nat) {
+        Some(AdvancedSimdOperation::Same(SameOperation::BitwiseSelect(Select::WhereSecond)))
+    } else if opcode == 0b0_0011 && u == 1 && size == Some(3nat) {
+        Some(AdvancedSimdOperation::Same(SameOperation::BitwiseSelect(Select::WhereNotSecond)))
+    } else {
+        None
+    }
+}
+
+/// Advanced SIMD three different, opcode<15:12>, by U<29>; the scalar form has only SQDMLAL, SQDMLSL and SQDMULL.
+pub open spec fn different(u: nat, size: Option<nat>, opcode: nat, scalar: bool) -> Option<AdvancedSimdOperation> {
+    let unsigned = u == 1;
+    let multiply_long = |accumulate: Accumulate| Some(
+        AdvancedSimdOperation::Different(DifferentOperation::MultiplyLong { unsigned, accumulate }),
+    );
+    let doubling = |accumulate: Accumulate| if u == 0 {
+        Some(AdvancedSimdOperation::Different(DifferentOperation::SaturatingDoublingMultiplyLong(accumulate)))
+    } else {
+        None
+    };
+    if opcode == 0b1001 {
+        doubling(Accumulate::Add)
+    } else if opcode == 0b1011 {
+        doubling(Accumulate::Subtract)
+    } else if opcode == 0b1101 {
+        doubling(Accumulate::None)
+    } else if scalar {
+        None
+    } else if opcode == 0b0000 {
+        Some(AdvancedSimdOperation::Different(DifferentOperation::AddLong(unsigned)))
+    } else if opcode == 0b0001 {
+        Some(AdvancedSimdOperation::Different(DifferentOperation::AddWide(unsigned)))
+    } else if opcode == 0b0010 {
+        Some(AdvancedSimdOperation::Different(DifferentOperation::SubtractLong(unsigned)))
+    } else if opcode == 0b0011 {
+        Some(AdvancedSimdOperation::Different(DifferentOperation::SubtractWide(unsigned)))
+    } else if opcode == 0b0100 {
+        Some(AdvancedSimdOperation::Different(DifferentOperation::AddHighNarrow { rounding: unsigned }))
+    } else if opcode == 0b0101 || opcode == 0b0111 {
+        Some(
+            AdvancedSimdOperation::Different(
+                DifferentOperation::AbsoluteDifferenceLong { unsigned, accumulate: opcode == 0b0101 },
+            ),
+        )
+    } else if opcode == 0b0110 {
+        Some(AdvancedSimdOperation::Different(DifferentOperation::SubtractHighNarrow { rounding: unsigned }))
+    } else if opcode == 0b1000 {
+        multiply_long(Accumulate::Add)
+    } else if opcode == 0b1010 {
+        multiply_long(Accumulate::Subtract)
+    } else if opcode == 0b1100 {
+        multiply_long(Accumulate::None)
+    // PMULL: U = 0, size 00 or 11.
+    } else if opcode == 0b1110 && u == 0 && size != Some(1nat) && size != Some(2nat) {
+        Some(AdvancedSimdOperation::Different(DifferentOperation::PolynomialMultiplyLong))
+    } else {
+        None
+    }
+}
+
+/// The integer opcodes of Advanced SIMD two-register miscellaneous this module models, by U<29>, size<23:22> and
+/// opcode<16:12>; the scalar form has only SUQADD, USQADD, SQABS, SQNEG and the saturating narrowings.
+pub open spec fn integer_misc(u: nat, a: Option<nat>, size: Option<nat>, opcode: nat, scalar: bool) -> Option<
+    AdvancedSimdOperation,
+> {
+    let unsigned = u == 1;
+    let misc = |operation: MiscOperation| Some(AdvancedSimdOperation::Misc(operation));
+    if opcode == 0b0_0011 {
+        misc(MiscOperation::SaturatingAccumulate(unsigned))
+    } else if opcode == 0b0_0111 {
+        misc(if u == 0 { MiscOperation::SaturatingAbsolute } else { MiscOperation::SaturatingNegate })
+    } else if opcode == 0b1_0010 && u == 1 {
+        misc(MiscOperation::ExtractNarrow(Narrowing::SignedToUnsigned))
+    } else if opcode == 0b1_0100 {
+        misc(MiscOperation::ExtractNarrow(if u == 0 { Narrowing::Signed } else { Narrowing::Unsigned }))
+    } else if scalar {
+        None
+    // REV64 and REV32 (size 0x), REV16 (U = 0, size 00).
+    } else if opcode == 0b0_0000 && u == 0 {
+        misc(MiscOperation::Reverse(64))
+    } else if opcode == 0b0_0000 && a == Some(0nat) {
+        misc(MiscOperation::Reverse(32))
+    } else if opcode == 0b0_0001 && u == 0 && size == Some(0nat) {
+        misc(MiscOperation::Reverse(16))
+    } else if opcode == 0b0_0010 || opcode == 0b0_0110 {
+        misc(MiscOperation::AddPairwiseLong { unsigned, accumulate: opcode == 0b0_0110 })
+    } else if opcode == 0b0_0100 {
+        misc(if u == 0 { MiscOperation::CountLeadingSignBits } else { MiscOperation::CountLeadingZeros })
+    // CNT and NOT (size 00), RBIT (U = 1, size 01).
+    } else if opcode == 0b0_0101 && size == Some(0nat) {
+        misc(if u == 0 { MiscOperation::CountBits } else { MiscOperation::Not })
+    } else if opcode == 0b0_0101 && u == 1 && size == Some(1nat) {
+        misc(MiscOperation::ReverseBits)
+    } else if opcode == 0b1_0010 {
+        misc(MiscOperation::ExtractNarrow(Narrowing::Truncate))
+    } else if opcode == 0b1_0011 && u == 1 {
+        misc(MiscOperation::ShiftLeftLongByElementSize)
+    // URECPE and URSQRTE: size 10.
+    } else if opcode == 0b1_1100 && size == Some(2nat) {
+        misc(if u == 0 { MiscOperation::UnsignedReciprocalEstimate } else { MiscOperation::UnsignedReciprocalSquareRootEstimate })
+    } else {
+        None
+    }
+}
+
+/// The conversions of two-register miscellaneous between precisions, by U<29>, a<23>, size<23:22> and opcode<16:12>:
+/// FCVTN (size 0x) and BFCVTN (size 10), FCVTXN (U = 1, size 01), FCVTL (size 0x); the scalar form has only FCVTXN.
+pub open spec fn conversion_misc(u: nat, a: Option<nat>, size: Option<nat>, opcode: nat, scalar: bool) -> Option<
+    AdvancedSimdOperation,
+> {
+    if opcode == 0b1_0110 && u == 1 && size == Some(1nat) {
+        Some(AdvancedSimdOperation::ConvertNarrower { to_odd: true })
+    } else if scalar {
+        None
+    } else if opcode == 0b1_0110 && u == 0 && a == Some(0nat) {
+        Some(AdvancedSimdOperation::ConvertNarrower { to_odd: false })
+    } else if opcode == 0b1_0110 && u == 0 && size == Some(2nat) {
+        Some(AdvancedSimdOperation::ConvertToBrainFloat)
+    } else if opcode == 0b1_0111 && u == 0 && a == Some(0nat) {
+        Some(AdvancedSimdOperation::ConvertLonger)
+    } else {
+        None
+    }
+}
+
+/// Advanced SIMD across lanes, by U<29>, a<23> and opcode<16:12>: SADDLV and UADDLV, SMAXV and UMAXV, SMINV and UMINV,
+/// ADDV; FMAXNMV, FMINNMV, FMAXV and FMINV, half precision with U = 0 and single with U = 1, sz<22> = 0.
+pub open spec fn across(u: nat, a: Option<nat>, sz: Option<nat>, opcode: nat) -> Option<AdvancedSimdOperation> {
+    let unsigned = u == 1;
+    let precision = if u == 0 { PrecisionField::Half } else { PrecisionField::Size };
+    let floating = |operation: FloatingPointOperation| if sz == Some(0nat) {
+        Some(lanes(FloatingPointShape::Across, precision, LaneOperation::Scalar(operation)))
+    } else {
+        None
+    };
+    if opcode == 0b0_0011 {
+        Some(AdvancedSimdOperation::Across(AcrossOperation::AddLong(unsigned)))
+    } else if opcode == 0b0_1010 {
+        Some(AdvancedSimdOperation::Across(AcrossOperation::Maximum(unsigned)))
+    } else if opcode == 0b1_1010 {
+        Some(AdvancedSimdOperation::Across(AcrossOperation::Minimum(unsigned)))
+    } else if opcode == 0b1_1011 && u == 0 {
+        Some(AdvancedSimdOperation::Across(AcrossOperation::Add))
+    } else if opcode == 0b0_1100 && a is Some {
+        floating(if a == Some(0nat) { FloatingPointOperation::MaximumNumber } else { FloatingPointOperation::MinimumNumber })
+    } else if opcode == 0b0_1111 && a is Some {
+        floating(if a == Some(0nat) { FloatingPointOperation::Maximum } else { FloatingPointOperation::Minimum })
+    } else {
+        None
+    }
+}
+
+/// Advanced SIMD scalar pairwise, by U<29>, a<23> and opcode<16:12>: ADDP (U = 0, size 11); FMAXNMP, FMINNMP, FADDP,
+/// FMAXP and FMINP, half precision with U = 0 (sz<22> = 0), single or double with U = 1.
+pub open spec fn scalar_pairwise(u: nat, a: Option<nat>, size: Option<nat>, sz: Option<nat>, opcode: nat) -> Option<
+    AdvancedSimdOperation,
+> {
+    let floating = |operation: FloatingPointOperation| if u == 1 || sz == Some(0nat) {
+        Some(
+            lanes(
+                FloatingPointShape::ScalarPairwise,
+                if u == 0 { PrecisionField::Half } else { PrecisionField::Size },
+                LaneOperation::Scalar(operation),
+            ),
+        )
+    } else {
+        None
+    };
+    if opcode == 0b1_1011 && u == 0 && size == Some(3nat) {
+        Some(AdvancedSimdOperation::ScalarAddPairwise)
+    } else if opcode == 0b0_1100 && a is Some {
+        floating(if a == Some(0nat) { FloatingPointOperation::MaximumNumber } else { FloatingPointOperation::MinimumNumber })
+    } else if opcode == 0b0_1101 && a == Some(0nat) {
+        floating(FloatingPointOperation::Add)
+    } else if opcode == 0b0_1111 && a is Some {
+        floating(if a == Some(0nat) { FloatingPointOperation::Maximum } else { FloatingPointOperation::Minimum })
+    } else {
+        None
+    }
+}
+
+/// Advanced SIMD three same extra, by U<29>, size<23:22>, Q<30> and opcode<14:11>; the scalar form has only SQRDMLAH
+/// and SQRDMLSH.
+pub open spec fn same_extra(u: nat, size: Option<nat>, q: Option<nat>, opcode: nat, scalar: bool) -> Option<
+    AdvancedSimdOperation,
+> {
+    let unsigned = u == 1;
+    if (opcode == 0b0000 || opcode == 0b0001) && u == 1 {
+        Some(AdvancedSimdOperation::Same(SameOperation::RoundingDoublingMultiplyAccumulate { subtract: opcode == 0b0001 }))
+    } else if scalar {
+        None
+    // SDOT and UDOT, USDOT (U = 0): size 10.
+    } else if opcode == 0b0010 && size == Some(2nat) {
+        Some(AdvancedSimdOperation::Dot { first: unsigned, second: unsigned })
+    } else if opcode == 0b0011 && u == 0 && size == Some(2nat) {
+        Some(AdvancedSimdOperation::Dot { first: true, second: false })
+    // SMMLA and UMMLA, USMMLA (U = 0): size 10, Q = 1.
+    } else if opcode == 0b0100 && size == Some(2nat) && q == Some(1nat) {
+        Some(AdvancedSimdOperation::MatrixMultiply { first: unsigned, second: unsigned })
+    } else if opcode == 0b0101 && u == 0 && size == Some(2nat) && q == Some(1nat) {
+        Some(AdvancedSimdOperation::MatrixMultiply { first: true, second: false })
+    // BFMMLA: U = 1, size 01, Q = 1; BFDOT: U = 1, size 01; BFMLALB and BFMLALT: U = 1, size 11.
+    } else if opcode == 0b1101 && u == 1 && size == Some(1nat) && q == Some(1nat) {
+        Some(AdvancedSimdOperation::BrainFloatMatrixMultiply)
+    } else if opcode == 0b1111 && u == 1 && size == Some(1nat) {
+        Some(AdvancedSimdOperation::BrainFloatDot { element: false })
+    } else if opcode == 0b1111 && u == 1 && size == Some(3nat) {
+        Some(AdvancedSimdOperation::BrainFloatMultiplyAccumulate { element: false })
+    } else {
+        None
+    }
+}
+
+/// Advanced SIMD shift by immediate, by U<29>, immh<22:19> and opcode<15:11>; the scalar form has the shifts of
+/// doublewords (immh<3> = 1), the saturating shifts and narrowings, and the fixed-point conversions.
+pub open spec fn shift(u: nat, doubleword: bool, opcode: nat, scalar: bool) -> Option<AdvancedSimdOperation> {
+    let unsigned = u == 1;
+    let shifts = |operation: ShiftOperation| Some(AdvancedSimdOperation::Shift(operation));
+    let narrow = |rounding: bool, narrowing: Narrowing| shifts(ShiftOperation::ShiftRightNarrow { rounding, narrowing });
+    // Every shift a scalar has of a doubleword only.
+    if scalar && !doubleword && opcode <= 0b0_1010 {
+        None
+    // SSHR and USHR, SSRA and USRA, SRSHR and URSHR, SRSRA and URSRA.
+    } else if opcode == 0b0_0000 || opcode == 0b0_0010 || opcode == 0b0_0100 || opcode == 0b0_0110 {
+        shifts(ShiftOperation::ShiftRight {
+            unsigned,
+            rounding: opcode == 0b0_0100 || opcode == 0b0_0110,
+            accumulate: opcode == 0b0_0010 || opcode == 0b0_0110,
+        })
+    } else if opcode == 0b0_1000 && u == 1 {
+        shifts(ShiftOperation::Insert { left: false })
+    } else if opcode == 0b0_1010 {
+        shifts(if u == 0 { ShiftOperation::ShiftLeft } else { ShiftOperation::Insert { left: true } })
+    } else if opcode == 0b0_1100 && u == 1 {
+        shifts(ShiftOperation::SaturatingShiftLeft { source: false, result: true })
+    } else if opcode == 0b0_1110 {
+        shifts(ShiftOperation::SaturatingShiftLeft { source: unsigned, result: unsigned })
+    // SHRN and SQSHRUN, RSHRN and SQRSHRUN; SHRN and RSHRN have no scalar form.
+    } else if (opcode == 0b1_0000 || opcode == 0b1_0001) && (u == 1 || !scalar) {
+        narrow(opcode == 0b1_0001, if u == 0 { Narrowing::Truncate } else { Narrowing::SignedToUnsigned })
+    // SQSHRN and UQSHRN, SQRSHRN and UQRSHRN.
+    } else if opcode == 0b1_0010 || opcode == 0b1_0011 {
+        narrow(opcode == 0b1_0011, if u == 0 { Narrowing::Signed } else { Narrowing::Unsigned })
+    } else if opcode == 0b1_0100 && !scalar {
+        shifts(ShiftOperation::ShiftLeftLong(unsigned))
+    } else if opcode == 0b1_1100 {
+        shifts(ShiftOperation::FromFixed(unsigned))
+    } else if opcode == 0b1_1111 {
+        shifts(ShiftOperation::ToFixed(unsigned))
+    } else {
+        None
+    }
+}
+
+/// Advanced SIMD vector x indexed element and its scalar form, by U<29>, size<23:22>, its high bit a<23> and
+/// opcode<15:12>.
+pub open spec fn indexed(u: nat, a: Option<nat>, size: Option<nat>, opcode: nat, scalar: bool) -> Option<
+    AdvancedSimdOperation,
+> {
+    let unsigned = u == 1;
+    let element = |operation: ElementOperation| Some(AdvancedSimdOperation::Element(operation));
+    // The floating-point ones: size 00 half precision (FEAT_FP16), 1x single or double; 01 is unallocated.
+    let floating = |accumulating: bool, operation: LaneOperation| if size == Some(0nat) {
+        Some(lanes(FloatingPointShape::Element { accumulating }, PrecisionField::Half, operation))
+    } else if a == Some(1nat) {
+        Some(lanes(FloatingPointShape::Element { accumulating }, PrecisionField::Size, operation))
+    } else {
+        None
+    };
+    let widening = |subtract: bool, upper: bool| if size == Some(2nat) && !scalar {
+        Some(AdvancedSimdOperation::WideningMultiplyAccumulate { subtract, upper, element: true })
+    } else {
+        None
+    };
+    if u == 0 {
+        if opcode == 0b0000 {
+            widening(false, false)
+        } else if opcode == 0b0001 || opcode == 0b0101 {
+            floating(true, fused(opcode == 0b0101))
+        } else if opcode == 0b0011 {
+            element(ElementOperation::SaturatingDoublingMultiplyLong(Accumulate::Add))
+        } else if opcode == 0b0100 {
+            widening(true, false)
+        } else if opcode == 0b0111 {
+            element(ElementOperation::SaturatingDoublingMultiplyLong(Accumulate::Subtract))
+        } else if opcode == 0b1001 {
+            floating(false, LaneOperation::Scalar(FloatingPointOperation::Multiply))
+        } else if opcode == 0b1011 {
+            element(ElementOperation::SaturatingDoublingMultiplyLong(Accumulate::None))
+        } else if opcode == 0b1100 || opcode == 0b1101 {
+            element(ElementOperation::DoublingMultiplyHigh { rounding: opcode == 0b1101 })
+        } else if scalar {
+            None
+        } else if opcode == 0b0010 {
+            element(ElementOperation::MultiplyLong { unsigned, accumulate: Accumulate::Add })
+        } else if opcode == 0b0110 {
+            element(ElementOperation::MultiplyLong { unsigned, accumulate: Accumulate::Subtract })
+        } else if opcode == 0b1000 {
+            element(ElementOperation::Multiply(Accumulate::None))
+        } else if opcode == 0b1010 {
+            element(ElementOperation::MultiplyLong { unsigned, accumulate: Accumulate::None })
+        // SDOT: size 10.
+        } else if opcode == 0b1110 && size == Some(2nat) {
+            element(ElementOperation::Dot { first: false, second: false })
+        // SUDOT (size 00), BFDOT (01), USDOT (10), BFMLALB and BFMLALT (11).
+        } else if opcode == 0b1111 && size == Some(0nat) {
+            element(ElementOperation::Dot { first: false, second: true })
+        } else if opcode == 0b1111 && size == Some(1nat) {
+            Some(AdvancedSimdOperation::BrainFloatDot { element: true })
+        } else if opcode == 0b1111 && size == Some(2nat) {
+            element(ElementOperation::Dot { first: true, second: false })
+        } else if opcode == 0b1111 && size == Some(3nat) {
+            Some(AdvancedSimdOperation::BrainFloatMultiplyAccumulate { element: true })
+        } else {
+            None
+        }
+    } else if opcode == 0b1001 {
+        floating(false, LaneOperation::MultiplyExtended)
+    } else if opcode == 0b1101 || opcode == 0b1111 {
+        element(ElementOperation::RoundingDoublingMultiplyAccumulate { subtract: opcode == 0b1111 })
+    } else if scalar {
+        None
+    } else if opcode == 0b0000 || opcode == 0b0100 {
+        element(ElementOperation::Multiply(if opcode == 0b0000 { Accumulate::Add } else { Accumulate::Subtract }))
+    } else if opcode == 0b0010 {
+        element(ElementOperation::MultiplyLong { unsigned, accumulate: Accumulate::Add })
+    } else if opcode == 0b0110 {
+        element(ElementOperation::MultiplyLong { unsigned, accumulate: Accumulate::Subtract })
+    } else if opcode == 0b1010 {
+        element(ElementOperation::MultiplyLong { unsigned, accumulate: Accumulate::None })
+    // FCMLA: 0<15>, rot<14:13>, 1<12>, size 01 or 10.
+    } else if opcode == 0b1000 || opcode == 0b1100 {
+        widening(opcode == 0b1100, true)
+    // UDOT: size 10.
+    } else if opcode == 0b1110 && size == Some(2nat) {
+        element(ElementOperation::Dot { first: true, second: true })
+    } else {
+        None
+    }
+}
+
+/// Advanced SIMD copy, by Q<30>, op<29> and imm4<14:11>: DUP (element) and DUP (general), SMOV, UMOV, INS (general);
+/// INS (element) with op = 1.
+pub open spec fn copy(fixed: FixedBits, q: Option<nat>, op: nat, imm4: Option<nat>) -> Option<AdvancedSimdOperation> {
+    if op == 1 {
+        if q == Some(1nat) { Some(AdvancedSimdOperation::InsertElement) } else { None }
+    } else if imm4 == Some(0nat) {
+        Some(AdvancedSimdOperation::DuplicateElement)
+    } else if imm4 == Some(1nat) {
+        Some(AdvancedSimdOperation::DuplicateGeneral)
+    } else if imm4 == Some(0b0011nat) && q == Some(1nat) {
+        Some(AdvancedSimdOperation::InsertGeneral)
+    } else if imm4 == Some(0b0101nat) && q is Some {
+        Some(AdvancedSimdOperation::MoveToGeneral { signed: true, doubleword: q == Some(1nat) })
+    // UMOV to a doubleword moves a doubleword: imm5 x1000.
+    } else if imm4 == Some(0b0111nat) && (q == Some(0nat) || (q == Some(1nat) && fixed.holds(19, 16, 0b1000))) {
+        Some(AdvancedSimdOperation::MoveToGeneral { signed: false, doubleword: q == Some(1nat) })
+    } else {
+        None
+    }
+}
+
+/// The operation Arm's decode gives every encoding with these fixed bits, from the
+/// [A64 encoding index](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding)'s Advanced SIMD
+/// classes, vector and scalar; none for an encoding of no operation this module models.
+// VERUS: opaque, so that a proof about the table never unfolds the decode of a symbolic instruction's bits; Verus's
+// interpreter evaluates it all the same.
+#[verifier::opaque]
+pub open spec fn decoded_advanced_simd(fixed: FixedBits) -> Option<AdvancedSimdOperation> {
+    // The encoding index's op0<28:25> = x111; op0<31:28> 0xx0 is a vector class, 01x1 a scalar one.
+    let vector = fixed.holds(31, 31, 0) && fixed.holds(28, 28, 0);
+    let scalar = fixed.holds(31, 30, 0b01) && fixed.holds(28, 28, 1);
+    if !fixed.holds(27, 25, 0b111) || !(vector || scalar) {
+        None
+    } else {
+        match fixed.field(29, 29) {
+            Some(u) => decoded_advanced_simd_class(fixed, u, fixed.field(23, 23), fixed.field(23, 22), scalar),
+            None => None,
+        }
+    }
+}
+
+/// The classes of `decoded_advanced_simd`, with U<29>, a<23>, size<23:22> and whether the class is scalar.
+pub open spec fn decoded_advanced_simd_class(
+    fixed: FixedBits,
+    u: nat,
+    a: Option<nat>,
+    size: Option<nat>,
+    scalar: bool,
+) -> Option<AdvancedSimdOperation> {
+    // sz<22> selects single or double precision.
+    let precision = PrecisionField::Size;
+    // 01110<28:24> for a vector class, 11110 for a scalar one; 01111 and 11111 are by element and by immediate.
+    let register = fixed.holds(27, 24, 0b1110);
+    let sz = fixed.field(22, 22);
+    // Three same: 1<21>, opcode<15:11>, 1<10>.
+    if register && fixed.holds(21, 21, 1) && fixed.holds(10, 10, 1) {
+        match fixed.field(15, 11) {
+            None => None,
+            Some(opcode) => if opcode >= 0b1_1000 && a is Some {
+                let a = a->0;
+                // FMLAL (U = 0, opcode 11101) and FMLAL2 (U = 1, 11001) with size 00, FMLSL and FMLSL2 with 10.
+                if !scalar && (size == Some(0nat) || size == Some(2nat)) && ((u == 0 && opcode == 0b1_1101) || (u == 1
+                    && opcode == 0b1_1001)) {
+                    Some(AdvancedSimdOperation::WideningMultiplyAccumulate {
+                        subtract: size == Some(2nat),
+                        upper: u == 1,
+                        element: false,
+                    })
+                } else {
+                    match floating_point_same(u, a, (opcode - 0b1_1000) as nat) {
+                        Some((shape, operation)) => if !scalar {
+                            Some(lanes(shape, precision, operation))
+                        } else if has_scalar_same(u, a, (opcode - 0b1_1000) as nat) {
+                            Some(lanes(shape, precision, operation))
+                        } else {
+                            None
+                        },
+                        None => None,
+                    }
+                }
+            } else {
+                integer_same(u, size, opcode, scalar)
+            },
+        }
+    // Three same (FP16): 10<22:21>, 00<15:14>, opcode<13:11>, 1<10>.
+    } else if register && fixed.holds(22, 21, 0b10) && fixed.holds(15, 14, 0) && fixed.holds(10, 10, 1) {
+        match (fixed.field(13, 11), a) {
+            (Some(opcode), Some(a)) => match floating_point_same(u, a, opcode) {
+                Some((shape, operation)) => if !scalar || has_scalar_same(u, a, opcode) {
+                    Some(lanes(shape, PrecisionField::Half, operation))
+                } else {
+                    None
+                },
+                None => None,
+            },
+            _ => None,
+        }
+    // Three same extra: 0<21>, 1<15>, opcode<14:11>, 1<10>. FCMLA: U = 1, 10<14:13>, rot<12:11>; FCADD: U = 1,
+    // 11<14:13>, rot<12>, 0<11>; size 00 is unallocated for both.
+    } else if register && fixed.holds(21, 21, 0) && fixed.holds(15, 15, 1) && fixed.holds(10, 10, 1) {
+        if !scalar && u == 1 && size != Some(0nat) && fixed.holds(14, 13, 0b10) {
+            Some(AdvancedSimdOperation::ComplexMultiplyAccumulate { element: false })
+        } else if !scalar && u == 1 && size != Some(0nat) && fixed.holds(14, 13, 0b11) && fixed.holds(11, 11, 0) {
+            Some(AdvancedSimdOperation::ComplexAdd)
+        } else {
+            match fixed.field(14, 11) {
+                Some(opcode) => same_extra(u, size, fixed.field(30, 30), opcode, scalar),
+                None => None,
+            }
+        }
+    // Three different: 1<21>, opcode<15:12>, 00<11:10>.
+    } else if register && fixed.holds(21, 21, 1) && fixed.holds(11, 10, 0) {
+        match fixed.field(15, 12) {
+            Some(opcode) => different(u, size, opcode, scalar),
+            None => None,
+        }
+    // Two-register miscellaneous: 10000<21:17>, opcode<16:12>, 10<11:10>.
+    } else if register && fixed.holds(21, 17, 0b1_0000) && fixed.holds(11, 10, 0b10) {
+        match fixed.field(16, 12) {
+            None => None,
+            Some(opcode) => if opcode >= 0b1_0110 && opcode <= 0b1_0111 {
+                conversion_misc(u, a, size, opcode, scalar)
+            } else if (opcode >= 0b1_1000 || (opcode >= 0b0_1100 && opcode <= 0b0_1111)) && a is Some && !(opcode
+                == 0b1_1100 && a == Some(1nat)) {
+                let a = a->0;
+                match floating_point_misc(u, a, opcode) {
+                    Some(operation) => if has_misc(u, a, opcode, scalar, false) {
+                        Some(lanes(FloatingPointShape::Misc, precision, operation))
+                    } else {
+                        None
+                    },
+                    None => None,
+                }
+            } else {
+                integer_misc(u, a, size, opcode, scalar)
+            },
+        }
+    // Two-register miscellaneous (FP16): 111100<22:17>, opcode<16:12>, 10<11:10>.
+    } else if register && fixed.holds(22, 17, 0b11_1100) && fixed.holds(11, 10, 0b10) {
+        match (fixed.field(16, 12), a) {
+            (Some(opcode), Some(a)) => match floating_point_misc(u, a, opcode) {
+                Some(operation) => if has_misc(u, a, opcode, scalar, true) && opcode >= 0b0_1100 {
+                    Some(lanes(FloatingPointShape::Misc, PrecisionField::Half, operation))
+                } else {
+                    None
+                },
+                None => None,
+            },
+            _ => None,
+        }
+    // Across lanes (vector) and pairwise (scalar): 11000<21:17>, opcode<16:12>, 10<11:10>.
+    } else if register && fixed.holds(21, 17, 0b1_1000) && fixed.holds(11, 10, 0b10) {
+        match fixed.field(16, 12) {
+            Some(opcode) => if scalar {
+                scalar_pairwise(u, a, size, sz, opcode)
+            } else {
+                across(u, a, sz, opcode)
+            },
+            None => None,
+        }
+    // Copy: 0000<23:20> with 1<20>-free imm5<20:16>, 0<15>, imm4<14:11>, 1<10>; the scalar form is DUP (element).
+    } else if register && fixed.holds(23, 21, 0) && fixed.holds(15, 15, 0) && fixed.holds(10, 10, 1) {
+        if scalar {
+            if u == 0 && fixed.holds(14, 11, 0) { Some(AdvancedSimdOperation::DuplicateToScalar) } else { None }
+        } else {
+            copy(fixed, fixed.field(30, 30), u, fixed.field(14, 11))
+        }
+    // Table lookup: U = 0, op2<23:22> = 00, 0<21>, 0<15>, len<14:13>, op<12>, 00<11:10>.
+    } else if register && !scalar && u == 0 && fixed.holds(23, 21, 0) && fixed.holds(15, 15, 0) && fixed.holds(
+        11,
+        10,
+        0,
+    ) {
+        match (fixed.field(14, 13), fixed.field(12, 12)) {
+            (Some(length), Some(op)) => Some(AdvancedSimdOperation::Table { registers: (length + 1) as u32, extension: op == 1 }),
+            _ => None,
+        }
+    // Extract: U = 1, op2<23:22> = 00, 0<21>, 0<15>, imm4<14:11>, 0<10>.
+    } else if register && !scalar && u == 1 && fixed.holds(23, 21, 0) && fixed.holds(15, 15, 0) && fixed.holds(10, 10, 0) {
+        Some(AdvancedSimdOperation::Extract)
+    // Modified immediate: 0111100000<28:19>, cmode<15:12>, o2<11>, 1<10>: every MOVI, MVNI, ORR, BIC and FMOV.
+    } else if !scalar && fixed.holds(28, 19, 0b01_1110_0000) && fixed.holds(10, 10, 1) {
+        // Unallocated: op = 1 with cmode 1111 and Q = 0, and o2 = 1 other than FMOV (half precision), op = 0 with cmode 1111.
+        if (fixed.holds(11, 11, 0) && (u == 0 || !fixed.holds(15, 12, 0b1111) || fixed.holds(30, 30, 1))) || (
+        fixed.holds(11, 11, 1) && u == 0 && fixed.holds(15, 12, 0b1111)) {
+            Some(AdvancedSimdOperation::ModifiedImmediate)
+        } else {
+            None
+        }
+    // Shift by immediate: 011110<28:23> or 111110, immh<22:19> other than 0000, opcode<15:11>, 1<10>.
+    } else if fixed.holds(27, 23, 0b1_1110) && !fixed.holds(22, 19, 0) && fixed.holds(10, 10, 1) {
+        match fixed.field(15, 11) {
+            Some(opcode) => shift(u, fixed.holds(22, 22, 1), opcode, scalar),
+            None => None,
+        }
+    // FCMLA (by element): U = 1, 01111<28:24>, size 01 or 10, 0<15>, rot<14:13>, 1<12>, 0<10>.
+    } else if fixed.holds(27, 24, 0b1111) && fixed.holds(10, 10, 0) && !scalar && u == 1 && fixed.holds(15, 15, 0)
+        && fixed.holds(12, 12, 1) && size != Some(0nat) && size != Some(3nat) {
+        Some(AdvancedSimdOperation::ComplexMultiplyAccumulate { element: true })
+    // Vector x indexed element and its scalar form: 01111<28:24> or 11111, opcode<15:12>, 0<10>.
+    } else if fixed.holds(27, 24, 0b1111) && fixed.holds(10, 10, 0) {
+        match fixed.field(15, 12) {
+            Some(opcode) => indexed(u, a, size, opcode, scalar),
+            None => None,
+        }
+    } else {
+        None
+    }
+}
+
+/// The operation the advanced SIMD table gives the instruction.
+spec fn advanced_simd_family(instruction: Instruction<Infallible>) -> Option<AdvancedSimdOperation> {
+    advanced_simd_table!(instruction)
+}
+
+/// Whether the advanced SIMD table gives the instruction the operation Arm's decode gives its fixed bits.
+spec fn is_advanced_simd_decoded() -> spec_fn(Instruction<Infallible>, FixedBits) -> bool {
+    |instruction: Instruction<Infallible>, fixed: FixedBits| advanced_simd_family(instruction) == decoded_advanced_simd(
+        fixed,
+    )
+}
+
+/// The advanced SIMD table gives every instruction the operation Arm's decode gives its fixed bits: Verus's interpreter
+/// evaluates both for every listed variant with its fixed bits.
+proof fn lemma_advanced_simd_table(instruction: Instruction<Infallible>)
+    ensures
+        advanced_simd_family(instruction) == decoded_advanced_simd(fixed_bits(instruction)),
+{
+    // VERUS: Verus's interpreter gives each evaluation the same time, too little for every listed variant at once, so
+    // each of the list's parts is evaluated alone, revealed only there.
+    assert(holds_of_listed_part_0(is_advanced_simd_decoded())) by {
+        reveal(holds_of_listed_part_0);
+        assert(holds_of_listed_part_0(is_advanced_simd_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_1(is_advanced_simd_decoded())) by {
+        reveal(holds_of_listed_part_1);
+        assert(holds_of_listed_part_1(is_advanced_simd_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_2(is_advanced_simd_decoded())) by {
+        reveal(holds_of_listed_part_2);
+        assert(holds_of_listed_part_2(is_advanced_simd_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_3(is_advanced_simd_decoded())) by {
+        reveal(holds_of_listed_part_3);
+        assert(holds_of_listed_part_3(is_advanced_simd_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_4(is_advanced_simd_decoded())) by {
+        reveal(holds_of_listed_part_4);
+        assert(holds_of_listed_part_4(is_advanced_simd_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_5(is_advanced_simd_decoded())) by {
+        reveal(holds_of_listed_part_5);
+        assert(holds_of_listed_part_5(is_advanced_simd_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_6(is_advanced_simd_decoded())) by {
+        reveal(holds_of_listed_part_6);
+        assert(holds_of_listed_part_6(is_advanced_simd_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_7(is_advanced_simd_decoded())) by {
+        reveal(holds_of_listed_part_7);
+        assert(holds_of_listed_part_7(is_advanced_simd_decoded())) by (compute_only);
+    }
+    assert(is_advanced_simd_decoded()(Instruction::MrsCtrEl0, CACHE_TYPE_READ)) by (compute_only);
+    if instruction is LevelSpecific {
+        assert(decoded_advanced_simd(FixedBits { mask: 0, value: 0 }) is None) by (compute_only);
+    } else {
+        lemma_every_instruction(is_advanced_simd_decoded(), instruction);
+    }
+}
+
+/// The operation of each modeled instruction of this module, none for every other instruction.
+pub const fn to_advanced_simd_operation(instruction: Instruction<Infallible>) -> (operation: Option<
+    AdvancedSimdOperation,
+>)
+    ensures
+        operation == decoded_advanced_simd(fixed_bits(instruction)),
+{
+    proof {
+        lemma_advanced_simd_table(instruction);
+    }
+    advanced_simd_table!(instruction)
+}
+
+} // verus!
 
 impl AdvancedSimdOperation {
     /// Whether the operation reads FPCR.
@@ -3025,9 +4814,9 @@ fn simulate_complex_multiply_accumulate<LevelSpecific>(
                 flags,
             ))
         };
-        let real = fma(element(d, 2 * pair, esize), element2, element1, flags);
+        let real_part = fma(element(d, 2 * pair, esize), element2, element1, flags);
         let imaginary = fma(element(d, 2 * pair + 1, esize), element4, element3, flags);
-        result = with_element(result, 2 * pair, esize, real);
+        result = with_element(result, 2 * pair, esize, real_part);
         result = with_element(result, 2 * pair + 1, esize, imaginary);
     }
     write(processor, decoded.d, result, datasize);
@@ -3074,9 +4863,9 @@ fn simulate_complex_add<LevelSpecific>(
         } else {
             (negate(second_imaginary), second_real)
         };
-        let real = add(element(n, 2 * pair, esize), element1, flags);
+        let real_part = add(element(n, 2 * pair, esize), element1, flags);
         let imaginary = add(element(n, 2 * pair + 1, esize), element3, flags);
-        result = with_element(result, 2 * pair, esize, real);
+        result = with_element(result, 2 * pair, esize, real_part);
         result = with_element(result, 2 * pair + 1, esize, imaginary);
     }
     write(processor, decoded.d, result, datasize);

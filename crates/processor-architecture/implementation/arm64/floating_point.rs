@@ -9,8 +9,19 @@
 
 use core::convert::Infallible;
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 use crate::condition_flags::{CONDITIONS, ConditionFlags, Nzcv};
+#[cfg(verus_keep_ghost)]
+use crate::encoding::{CACHE_TYPE_READ, FixedBits, fixed_bits};
 use crate::integer::low_ones;
+#[cfg(verus_keep_ghost)]
+use crate::listing::{
+    holds_of_listed_part_0, holds_of_listed_part_1, holds_of_listed_part_2, holds_of_listed_part_3,
+    holds_of_listed_part_4, holds_of_listed_part_5, holds_of_listed_part_6, holds_of_listed_part_7,
+    lemma_every_instruction,
+};
 use crate::operand::{Operand, OperandAccess, RegisterThirtyOne, RegisterWidth};
 use crate::registers::{read_register, write_register};
 use crate::{Exception, Instruction, Processor};
@@ -126,6 +137,8 @@ impl Precision {
     }
 }
 
+vstd::prelude::verus! {
+
 /// The rounding modes of the pseudocode, FPCR.RMode's four in their encoding's order and then ties away.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Rounding {
@@ -135,6 +148,8 @@ pub enum Rounding {
     TowardZero,
     TiesAway,
 }
+
+} // verus!
 
 const RMODE_ROUNDINGS: [Rounding; 4] = [
     Rounding::TiesToEven,
@@ -576,6 +591,8 @@ fn round_sum(value: Real, precision: Precision, rounding: Rounding, context: &mu
     round(value, precision, rounding, context)
 }
 
+vstd::prelude::verus! {
+
 /// What one family of floating-point instructions computes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FloatingPointOperation {
@@ -648,6 +665,8 @@ pub enum FloatingPointOperation {
     ConvertToBFloat16,
 }
 
+} // verus!
+
 impl FloatingPointOperation {
     /// Whether the family reads FPCR.
     pub const fn reads_control(self) -> bool {
@@ -670,239 +689,712 @@ impl FloatingPointOperation {
     }
 }
 
-/// The family of each modeled scalar floating-point instruction, none for every other instruction.
-pub const fn to_floating_point_operation(
-    instruction: Instruction<Infallible>,
-) -> Option<FloatingPointOperation> {
-    use FloatingPointOperation as O;
-    use Instruction as I;
-    use Rounding::{TiesAway, TiesToEven, TowardMinusInfinity, TowardPlusInfinity, TowardZero};
-    const fn to_integer(rounding: Rounding, unsigned: bool) -> FloatingPointOperation {
-        FloatingPointOperation::ConvertToInteger {
-            rounding: Some(rounding),
-            unsigned,
-            fixed_point: false,
+/// The family of each modeled scalar floating-point instruction, none for every other instruction: written once, for
+/// `floating_point_family` to state and `to_floating_point_operation` to run.
+macro_rules! floating_point_table {
+    ($instruction:expr) => {
+        match $instruction {
+            Instruction::FmovSingle
+            | Instruction::FmovDouble
+            | Instruction::FmovHalf
+            | Instruction::FmovFixedPointSingleTo32
+            | Instruction::Fmov32ToSingle
+            | Instruction::FmovHalfTo32
+            | Instruction::Fmov32ToHalf
+            | Instruction::FmovDoubleTo64
+            | Instruction::Fmov64ToDouble
+            | Instruction::FmovHalfTo64
+            | Instruction::Fmov64ToHalf => Some(FloatingPointOperation::Move),
+            Instruction::FmovDXHighr => {
+                Some(FloatingPointOperation::MoveUpperDoubleword { to_vector: false })
+            }
+            Instruction::FmovXDHighr => {
+                Some(FloatingPointOperation::MoveUpperDoubleword { to_vector: true })
+            }
+            Instruction::Fjcvtzs => Some(FloatingPointOperation::ConvertToJavaScriptInteger),
+            Instruction::BfcvtSingleToHalf => Some(FloatingPointOperation::ConvertToBFloat16),
+            Instruction::FmovImmediateSingle
+            | Instruction::FmovImmediateDouble
+            | Instruction::FmovImmediateHalf => Some(FloatingPointOperation::MoveImmediate),
+            Instruction::FabsSingle | Instruction::FabsDouble | Instruction::FabsHalf => {
+                Some(FloatingPointOperation::Absolute)
+            }
+            Instruction::FnegSingle | Instruction::FnegDouble | Instruction::FnegHalf => {
+                Some(FloatingPointOperation::Negate)
+            }
+            Instruction::FaddSingle | Instruction::FaddDouble | Instruction::FaddHalf => {
+                Some(FloatingPointOperation::Add)
+            }
+            Instruction::FsubSingle | Instruction::FsubDouble | Instruction::FsubHalf => {
+                Some(FloatingPointOperation::Subtract)
+            }
+            Instruction::FmulSingle | Instruction::FmulDouble | Instruction::FmulHalf => {
+                Some(FloatingPointOperation::Multiply)
+            }
+            Instruction::FnmulSingle | Instruction::FnmulDouble | Instruction::FnmulHalf => {
+                Some(FloatingPointOperation::MultiplyNegated)
+            }
+            Instruction::FdivSingle | Instruction::FdivDouble | Instruction::FdivHalf => {
+                Some(FloatingPointOperation::Divide)
+            }
+            Instruction::FmaxSingle | Instruction::FmaxDouble | Instruction::FmaxHalf => {
+                Some(FloatingPointOperation::Maximum)
+            }
+            Instruction::FminSingle | Instruction::FminDouble | Instruction::FminHalf => {
+                Some(FloatingPointOperation::Minimum)
+            }
+            Instruction::FmaxnmSingle | Instruction::FmaxnmDouble | Instruction::FmaxnmHalf => {
+                Some(FloatingPointOperation::MaximumNumber)
+            }
+            Instruction::FminnmSingle | Instruction::FminnmDouble | Instruction::FminnmHalf => {
+                Some(FloatingPointOperation::MinimumNumber)
+            }
+            Instruction::FsqrtSingle | Instruction::FsqrtDouble | Instruction::FsqrtHalf => {
+                Some(FloatingPointOperation::SquareRoot)
+            }
+            Instruction::FmaddSingle | Instruction::FmaddDouble | Instruction::FmaddHalf => {
+                Some(FloatingPointOperation::MultiplyAdd {
+                    negate_product: false,
+                    negate_addend: false,
+                })
+            }
+            Instruction::FmsubSingle | Instruction::FmsubDouble | Instruction::FmsubHalf => {
+                Some(FloatingPointOperation::MultiplyAdd {
+                    negate_product: true,
+                    negate_addend: false,
+                })
+            }
+            Instruction::FnmaddSingle | Instruction::FnmaddDouble | Instruction::FnmaddHalf => {
+                Some(FloatingPointOperation::MultiplyAdd {
+                    negate_product: true,
+                    negate_addend: true,
+                })
+            }
+            Instruction::FnmsubSingle | Instruction::FnmsubDouble | Instruction::FnmsubHalf => {
+                Some(FloatingPointOperation::MultiplyAdd {
+                    negate_product: false,
+                    negate_addend: true,
+                })
+            }
+            Instruction::FcmpSingle
+            | Instruction::FcmpDouble
+            | Instruction::FcmpHalf
+            | Instruction::FcmpImmediateSingle
+            | Instruction::FcmpImmediateDouble
+            | Instruction::FcmpImmediateHalf => {
+                Some(FloatingPointOperation::Compare { signaling: false })
+            }
+            Instruction::FcmpeSingle
+            | Instruction::FcmpeDouble
+            | Instruction::FcmpeHalf
+            | Instruction::FcmpeImmediateSingle
+            | Instruction::FcmpeImmediateDouble
+            | Instruction::FcmpeImmediateHalf => {
+                Some(FloatingPointOperation::Compare { signaling: true })
+            }
+            Instruction::FccmpSingle | Instruction::FccmpDouble | Instruction::FccmpHalf => {
+                Some(FloatingPointOperation::ConditionalCompare { signaling: false })
+            }
+            Instruction::FccmpeSingle | Instruction::FccmpeDouble | Instruction::FccmpeHalf => {
+                Some(FloatingPointOperation::ConditionalCompare { signaling: true })
+            }
+            Instruction::FcselSingle | Instruction::FcselDouble | Instruction::FcselHalf => {
+                Some(FloatingPointOperation::ConditionalSelect)
+            }
+            Instruction::FrintnSingle | Instruction::FrintnDouble | Instruction::FrintnHalf => {
+                Some(FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TiesToEven),
+                    exact: false,
+                })
+            }
+            Instruction::FrintpSingle | Instruction::FrintpDouble | Instruction::FrintpHalf => {
+                Some(FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TowardPlusInfinity),
+                    exact: false,
+                })
+            }
+            Instruction::FrintmSingle | Instruction::FrintmDouble | Instruction::FrintmHalf => {
+                Some(FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TowardMinusInfinity),
+                    exact: false,
+                })
+            }
+            Instruction::FrintzSingle | Instruction::FrintzDouble | Instruction::FrintzHalf => {
+                Some(FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TowardZero),
+                    exact: false,
+                })
+            }
+            Instruction::FrintaSingle | Instruction::FrintaDouble | Instruction::FrintaHalf => {
+                Some(FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TiesAway),
+                    exact: false,
+                })
+            }
+            Instruction::FrintxSingle | Instruction::FrintxDouble | Instruction::FrintxHalf => {
+                Some(FloatingPointOperation::RoundToIntegral {
+                    rounding: None,
+                    exact: true,
+                })
+            }
+            Instruction::FrintiSingle | Instruction::FrintiDouble | Instruction::FrintiHalf => {
+                Some(FloatingPointOperation::RoundToIntegral {
+                    rounding: None,
+                    exact: false,
+                })
+            }
+            Instruction::Frint32xSingle | Instruction::Frint32xDouble => {
+                Some(FloatingPointOperation::RoundToIntegralWithin {
+                    bits: WITHIN_WORD,
+                    rounding: None,
+                })
+            }
+            Instruction::Frint32zSingle | Instruction::Frint32zDouble => {
+                Some(FloatingPointOperation::RoundToIntegralWithin {
+                    bits: WITHIN_WORD,
+                    rounding: Some(Rounding::TowardZero),
+                })
+            }
+            Instruction::Frint64xSingle | Instruction::Frint64xDouble => {
+                Some(FloatingPointOperation::RoundToIntegralWithin {
+                    bits: WITHIN_DOUBLEWORD,
+                    rounding: None,
+                })
+            }
+            Instruction::Frint64zSingle | Instruction::Frint64zDouble => {
+                Some(FloatingPointOperation::RoundToIntegralWithin {
+                    bits: WITHIN_DOUBLEWORD,
+                    rounding: Some(Rounding::TowardZero),
+                })
+            }
+            Instruction::FcvtSingleToDouble
+            | Instruction::FcvtSingleToHalf
+            | Instruction::FcvtDoubleToSingle
+            | Instruction::FcvtDoubleToHalf
+            | Instruction::FcvtHalfToSingle
+            | Instruction::FcvtHalfToDouble => Some(FloatingPointOperation::ConvertPrecision),
+            Instruction::FcvtasIntegerSingleTo32
+            | Instruction::FcvtasIntegerDoubleTo32
+            | Instruction::FcvtasIntegerHalfTo32
+            | Instruction::FcvtasIntegerSingleTo64
+            | Instruction::FcvtasIntegerDoubleTo64
+            | Instruction::FcvtasIntegerHalfTo64 => {
+                Some(FloatingPointOperation::ConvertToInteger {
+                    rounding: Some(Rounding::TiesAway),
+                    unsigned: false,
+                    fixed_point: false,
+                })
+            }
+            Instruction::FcvtauIntegerSingleTo32
+            | Instruction::FcvtauIntegerDoubleTo32
+            | Instruction::FcvtauIntegerHalfTo32
+            | Instruction::FcvtauIntegerSingleTo64
+            | Instruction::FcvtauIntegerDoubleTo64
+            | Instruction::FcvtauIntegerHalfTo64 => {
+                Some(FloatingPointOperation::ConvertToInteger {
+                    rounding: Some(Rounding::TiesAway),
+                    unsigned: true,
+                    fixed_point: false,
+                })
+            }
+            Instruction::FcvtmsIntegerSingleTo32
+            | Instruction::FcvtmsIntegerDoubleTo32
+            | Instruction::FcvtmsIntegerHalfTo32
+            | Instruction::FcvtmsIntegerSingleTo64
+            | Instruction::FcvtmsIntegerDoubleTo64
+            | Instruction::FcvtmsIntegerHalfTo64 => {
+                Some(FloatingPointOperation::ConvertToInteger {
+                    rounding: Some(Rounding::TowardMinusInfinity),
+                    unsigned: false,
+                    fixed_point: false,
+                })
+            }
+            Instruction::FcvtmuIntegerSingleTo32
+            | Instruction::FcvtmuIntegerDoubleTo32
+            | Instruction::FcvtmuIntegerHalfTo32
+            | Instruction::FcvtmuIntegerSingleTo64
+            | Instruction::FcvtmuIntegerDoubleTo64
+            | Instruction::FcvtmuIntegerHalfTo64 => {
+                Some(FloatingPointOperation::ConvertToInteger {
+                    rounding: Some(Rounding::TowardMinusInfinity),
+                    unsigned: true,
+                    fixed_point: false,
+                })
+            }
+            Instruction::FcvtnsIntegerSingleTo32
+            | Instruction::FcvtnsIntegerDoubleTo32
+            | Instruction::FcvtnsIntegerHalfTo32
+            | Instruction::FcvtnsIntegerSingleTo64
+            | Instruction::FcvtnsIntegerDoubleTo64
+            | Instruction::FcvtnsIntegerHalfTo64 => {
+                Some(FloatingPointOperation::ConvertToInteger {
+                    rounding: Some(Rounding::TiesToEven),
+                    unsigned: false,
+                    fixed_point: false,
+                })
+            }
+            Instruction::FcvtnuIntegerSingleTo32
+            | Instruction::FcvtnuIntegerDoubleTo32
+            | Instruction::FcvtnuIntegerHalfTo32
+            | Instruction::FcvtnuIntegerSingleTo64
+            | Instruction::FcvtnuIntegerDoubleTo64
+            | Instruction::FcvtnuIntegerHalfTo64 => {
+                Some(FloatingPointOperation::ConvertToInteger {
+                    rounding: Some(Rounding::TiesToEven),
+                    unsigned: true,
+                    fixed_point: false,
+                })
+            }
+            Instruction::FcvtpsIntegerSingleTo32
+            | Instruction::FcvtpsIntegerDoubleTo32
+            | Instruction::FcvtpsIntegerHalfTo32
+            | Instruction::FcvtpsIntegerSingleTo64
+            | Instruction::FcvtpsIntegerDoubleTo64
+            | Instruction::FcvtpsIntegerHalfTo64 => {
+                Some(FloatingPointOperation::ConvertToInteger {
+                    rounding: Some(Rounding::TowardPlusInfinity),
+                    unsigned: false,
+                    fixed_point: false,
+                })
+            }
+            Instruction::FcvtpuIntegerSingleTo32
+            | Instruction::FcvtpuIntegerDoubleTo32
+            | Instruction::FcvtpuIntegerHalfTo32
+            | Instruction::FcvtpuIntegerSingleTo64
+            | Instruction::FcvtpuIntegerDoubleTo64
+            | Instruction::FcvtpuIntegerHalfTo64 => {
+                Some(FloatingPointOperation::ConvertToInteger {
+                    rounding: Some(Rounding::TowardPlusInfinity),
+                    unsigned: true,
+                    fixed_point: false,
+                })
+            }
+            Instruction::FcvtzsIntegerSingleTo32
+            | Instruction::FcvtzsIntegerDoubleTo32
+            | Instruction::FcvtzsIntegerHalfTo32
+            | Instruction::FcvtzsIntegerSingleTo64
+            | Instruction::FcvtzsIntegerDoubleTo64
+            | Instruction::FcvtzsIntegerHalfTo64 => {
+                Some(FloatingPointOperation::ConvertToInteger {
+                    rounding: Some(Rounding::TowardZero),
+                    unsigned: false,
+                    fixed_point: false,
+                })
+            }
+            Instruction::FcvtzuIntegerSingleTo32
+            | Instruction::FcvtzuIntegerDoubleTo32
+            | Instruction::FcvtzuIntegerHalfTo32
+            | Instruction::FcvtzuIntegerSingleTo64
+            | Instruction::FcvtzuIntegerDoubleTo64
+            | Instruction::FcvtzuIntegerHalfTo64 => {
+                Some(FloatingPointOperation::ConvertToInteger {
+                    rounding: Some(Rounding::TowardZero),
+                    unsigned: true,
+                    fixed_point: false,
+                })
+            }
+            Instruction::FcvtzsFixedPointImmediateSingleTo32
+            | Instruction::FcvtzsFixedPointImmediateDoubleTo32
+            | Instruction::FcvtzsFixedPointImmediateHalfTo32
+            | Instruction::FcvtzsFixedPointImmediateSingleTo64
+            | Instruction::FcvtzsFixedPointImmediateDoubleTo64
+            | Instruction::FcvtzsFixedPointImmediateHalfTo64 => {
+                Some(FloatingPointOperation::ConvertToInteger {
+                    rounding: Some(Rounding::TowardZero),
+                    unsigned: false,
+                    fixed_point: true,
+                })
+            }
+            Instruction::FcvtzuFixedPointImmediateSingleTo32
+            | Instruction::FcvtzuFixedPointImmediateDoubleTo32
+            | Instruction::FcvtzuFixedPointImmediateHalfTo32
+            | Instruction::FcvtzuFixedPointImmediateSingleTo64
+            | Instruction::FcvtzuFixedPointImmediateDoubleTo64
+            | Instruction::FcvtzuFixedPointImmediateHalfTo64 => {
+                Some(FloatingPointOperation::ConvertToInteger {
+                    rounding: Some(Rounding::TowardZero),
+                    unsigned: true,
+                    fixed_point: true,
+                })
+            }
+            Instruction::ScvtfIntegerImmediate32ToSingle
+            | Instruction::ScvtfIntegerImmediate32ToDouble
+            | Instruction::ScvtfIntegerImmediate32ToHalf
+            | Instruction::ScvtfIntegerImmediate64ToSingle
+            | Instruction::ScvtfIntegerImmediate64ToDouble
+            | Instruction::ScvtfIntegerImmediate64ToHalf => {
+                Some(FloatingPointOperation::ConvertFromInteger {
+                    unsigned: false,
+                    fixed_point: false,
+                })
+            }
+            Instruction::UcvtfIntegerImmediate32ToSingle
+            | Instruction::UcvtfIntegerImmediate32ToDouble
+            | Instruction::UcvtfIntegerImmediate32ToHalf
+            | Instruction::UcvtfIntegerImmediate64ToSingle
+            | Instruction::UcvtfIntegerImmediate64ToDouble
+            | Instruction::UcvtfIntegerImmediate64ToHalf => {
+                Some(FloatingPointOperation::ConvertFromInteger {
+                    unsigned: true,
+                    fixed_point: false,
+                })
+            }
+            Instruction::ScvtfFixedPointImmediate32ToSingle
+            | Instruction::ScvtfFixedPointImmediate32ToDouble
+            | Instruction::ScvtfFixedPointImmediate32ToHalf
+            | Instruction::ScvtfFixedPointImmediate64ToSingle
+            | Instruction::ScvtfFixedPointImmediate64ToDouble
+            | Instruction::ScvtfFixedPointImmediate64ToHalf => {
+                Some(FloatingPointOperation::ConvertFromInteger {
+                    unsigned: false,
+                    fixed_point: true,
+                })
+            }
+            Instruction::UcvtfFixedPointImmediate32ToSingle
+            | Instruction::UcvtfFixedPointImmediate32ToDouble
+            | Instruction::UcvtfFixedPointImmediate32ToHalf
+            | Instruction::UcvtfFixedPointImmediate64ToSingle
+            | Instruction::UcvtfFixedPointImmediate64ToDouble
+            | Instruction::UcvtfFixedPointImmediate64ToHalf => {
+                Some(FloatingPointOperation::ConvertFromInteger {
+                    unsigned: true,
+                    fixed_point: true,
+                })
+            }
+            _ => None,
         }
-    }
-    const fn round_to(rounding: Option<Rounding>, exact: bool) -> FloatingPointOperation {
-        FloatingPointOperation::RoundToIntegral { rounding, exact }
-    }
-    Some(match instruction {
-        I::FmovSingle
-        | I::FmovDouble
-        | I::FmovHalf
-        | I::FmovFixedPointSingleTo32
-        | I::Fmov32ToSingle
-        | I::FmovHalfTo32
-        | I::Fmov32ToHalf
-        | I::FmovDoubleTo64
-        | I::Fmov64ToDouble
-        | I::FmovHalfTo64
-        | I::Fmov64ToHalf => O::Move,
-        I::FmovDXHighr => O::MoveUpperDoubleword { to_vector: false },
-        I::FmovXDHighr => O::MoveUpperDoubleword { to_vector: true },
-        I::Fjcvtzs => O::ConvertToJavaScriptInteger,
-        I::BfcvtSingleToHalf => O::ConvertToBFloat16,
-        I::FmovImmediateSingle | I::FmovImmediateDouble | I::FmovImmediateHalf => O::MoveImmediate,
-        I::FabsSingle | I::FabsDouble | I::FabsHalf => O::Absolute,
-        I::FnegSingle | I::FnegDouble | I::FnegHalf => O::Negate,
-        I::FaddSingle | I::FaddDouble | I::FaddHalf => O::Add,
-        I::FsubSingle | I::FsubDouble | I::FsubHalf => O::Subtract,
-        I::FmulSingle | I::FmulDouble | I::FmulHalf => O::Multiply,
-        I::FnmulSingle | I::FnmulDouble | I::FnmulHalf => O::MultiplyNegated,
-        I::FdivSingle | I::FdivDouble | I::FdivHalf => O::Divide,
-        I::FmaxSingle | I::FmaxDouble | I::FmaxHalf => O::Maximum,
-        I::FminSingle | I::FminDouble | I::FminHalf => O::Minimum,
-        I::FmaxnmSingle | I::FmaxnmDouble | I::FmaxnmHalf => O::MaximumNumber,
-        I::FminnmSingle | I::FminnmDouble | I::FminnmHalf => O::MinimumNumber,
-        I::FsqrtSingle | I::FsqrtDouble | I::FsqrtHalf => O::SquareRoot,
-        I::FmaddSingle | I::FmaddDouble | I::FmaddHalf => O::MultiplyAdd {
-            negate_product: false,
-            negate_addend: false,
-        },
-        I::FmsubSingle | I::FmsubDouble | I::FmsubHalf => O::MultiplyAdd {
-            negate_product: true,
-            negate_addend: false,
-        },
-        I::FnmaddSingle | I::FnmaddDouble | I::FnmaddHalf => O::MultiplyAdd {
-            negate_product: true,
-            negate_addend: true,
-        },
-        I::FnmsubSingle | I::FnmsubDouble | I::FnmsubHalf => O::MultiplyAdd {
-            negate_product: false,
-            negate_addend: true,
-        },
-        I::FcmpSingle
-        | I::FcmpDouble
-        | I::FcmpHalf
-        | I::FcmpImmediateSingle
-        | I::FcmpImmediateDouble
-        | I::FcmpImmediateHalf => O::Compare { signaling: false },
-        I::FcmpeSingle
-        | I::FcmpeDouble
-        | I::FcmpeHalf
-        | I::FcmpeImmediateSingle
-        | I::FcmpeImmediateDouble
-        | I::FcmpeImmediateHalf => O::Compare { signaling: true },
-        I::FccmpSingle | I::FccmpDouble | I::FccmpHalf => {
-            O::ConditionalCompare { signaling: false }
-        }
-        I::FccmpeSingle | I::FccmpeDouble | I::FccmpeHalf => {
-            O::ConditionalCompare { signaling: true }
-        }
-        I::FcselSingle | I::FcselDouble | I::FcselHalf => O::ConditionalSelect,
-        I::FrintnSingle | I::FrintnDouble | I::FrintnHalf => round_to(Some(TiesToEven), false),
-        I::FrintpSingle | I::FrintpDouble | I::FrintpHalf => {
-            round_to(Some(TowardPlusInfinity), false)
-        }
-        I::FrintmSingle | I::FrintmDouble | I::FrintmHalf => {
-            round_to(Some(TowardMinusInfinity), false)
-        }
-        I::FrintzSingle | I::FrintzDouble | I::FrintzHalf => round_to(Some(TowardZero), false),
-        I::FrintaSingle | I::FrintaDouble | I::FrintaHalf => round_to(Some(TiesAway), false),
-        I::FrintxSingle | I::FrintxDouble | I::FrintxHalf => round_to(None, true),
-        I::FrintiSingle | I::FrintiDouble | I::FrintiHalf => round_to(None, false),
-        I::Frint32xSingle | I::Frint32xDouble => O::RoundToIntegralWithin {
-            bits: u32::BITS,
-            rounding: None,
-        },
-        I::Frint32zSingle | I::Frint32zDouble => O::RoundToIntegralWithin {
-            bits: u32::BITS,
-            rounding: Some(TowardZero),
-        },
-        I::Frint64xSingle | I::Frint64xDouble => O::RoundToIntegralWithin {
-            bits: u64::BITS,
-            rounding: None,
-        },
-        I::Frint64zSingle | I::Frint64zDouble => O::RoundToIntegralWithin {
-            bits: u64::BITS,
-            rounding: Some(TowardZero),
-        },
-        I::FcvtSingleToDouble
-        | I::FcvtSingleToHalf
-        | I::FcvtDoubleToSingle
-        | I::FcvtDoubleToHalf
-        | I::FcvtHalfToSingle
-        | I::FcvtHalfToDouble => O::ConvertPrecision,
-        I::FcvtasIntegerSingleTo32
-        | I::FcvtasIntegerDoubleTo32
-        | I::FcvtasIntegerHalfTo32
-        | I::FcvtasIntegerSingleTo64
-        | I::FcvtasIntegerDoubleTo64
-        | I::FcvtasIntegerHalfTo64 => to_integer(TiesAway, false),
-        I::FcvtauIntegerSingleTo32
-        | I::FcvtauIntegerDoubleTo32
-        | I::FcvtauIntegerHalfTo32
-        | I::FcvtauIntegerSingleTo64
-        | I::FcvtauIntegerDoubleTo64
-        | I::FcvtauIntegerHalfTo64 => to_integer(TiesAway, true),
-        I::FcvtmsIntegerSingleTo32
-        | I::FcvtmsIntegerDoubleTo32
-        | I::FcvtmsIntegerHalfTo32
-        | I::FcvtmsIntegerSingleTo64
-        | I::FcvtmsIntegerDoubleTo64
-        | I::FcvtmsIntegerHalfTo64 => to_integer(TowardMinusInfinity, false),
-        I::FcvtmuIntegerSingleTo32
-        | I::FcvtmuIntegerDoubleTo32
-        | I::FcvtmuIntegerHalfTo32
-        | I::FcvtmuIntegerSingleTo64
-        | I::FcvtmuIntegerDoubleTo64
-        | I::FcvtmuIntegerHalfTo64 => to_integer(TowardMinusInfinity, true),
-        I::FcvtnsIntegerSingleTo32
-        | I::FcvtnsIntegerDoubleTo32
-        | I::FcvtnsIntegerHalfTo32
-        | I::FcvtnsIntegerSingleTo64
-        | I::FcvtnsIntegerDoubleTo64
-        | I::FcvtnsIntegerHalfTo64 => to_integer(TiesToEven, false),
-        I::FcvtnuIntegerSingleTo32
-        | I::FcvtnuIntegerDoubleTo32
-        | I::FcvtnuIntegerHalfTo32
-        | I::FcvtnuIntegerSingleTo64
-        | I::FcvtnuIntegerDoubleTo64
-        | I::FcvtnuIntegerHalfTo64 => to_integer(TiesToEven, true),
-        I::FcvtpsIntegerSingleTo32
-        | I::FcvtpsIntegerDoubleTo32
-        | I::FcvtpsIntegerHalfTo32
-        | I::FcvtpsIntegerSingleTo64
-        | I::FcvtpsIntegerDoubleTo64
-        | I::FcvtpsIntegerHalfTo64 => to_integer(TowardPlusInfinity, false),
-        I::FcvtpuIntegerSingleTo32
-        | I::FcvtpuIntegerDoubleTo32
-        | I::FcvtpuIntegerHalfTo32
-        | I::FcvtpuIntegerSingleTo64
-        | I::FcvtpuIntegerDoubleTo64
-        | I::FcvtpuIntegerHalfTo64 => to_integer(TowardPlusInfinity, true),
-        I::FcvtzsIntegerSingleTo32
-        | I::FcvtzsIntegerDoubleTo32
-        | I::FcvtzsIntegerHalfTo32
-        | I::FcvtzsIntegerSingleTo64
-        | I::FcvtzsIntegerDoubleTo64
-        | I::FcvtzsIntegerHalfTo64 => to_integer(TowardZero, false),
-        I::FcvtzuIntegerSingleTo32
-        | I::FcvtzuIntegerDoubleTo32
-        | I::FcvtzuIntegerHalfTo32
-        | I::FcvtzuIntegerSingleTo64
-        | I::FcvtzuIntegerDoubleTo64
-        | I::FcvtzuIntegerHalfTo64 => to_integer(TowardZero, true),
-        I::FcvtzsFixedPointImmediateSingleTo32
-        | I::FcvtzsFixedPointImmediateDoubleTo32
-        | I::FcvtzsFixedPointImmediateHalfTo32
-        | I::FcvtzsFixedPointImmediateSingleTo64
-        | I::FcvtzsFixedPointImmediateDoubleTo64
-        | I::FcvtzsFixedPointImmediateHalfTo64 => O::ConvertToInteger {
-            rounding: Some(TowardZero),
-            unsigned: false,
-            fixed_point: true,
-        },
-        I::FcvtzuFixedPointImmediateSingleTo32
-        | I::FcvtzuFixedPointImmediateDoubleTo32
-        | I::FcvtzuFixedPointImmediateHalfTo32
-        | I::FcvtzuFixedPointImmediateSingleTo64
-        | I::FcvtzuFixedPointImmediateDoubleTo64
-        | I::FcvtzuFixedPointImmediateHalfTo64 => O::ConvertToInteger {
-            rounding: Some(TowardZero),
-            unsigned: true,
-            fixed_point: true,
-        },
-        I::ScvtfIntegerImmediate32ToSingle
-        | I::ScvtfIntegerImmediate32ToDouble
-        | I::ScvtfIntegerImmediate32ToHalf
-        | I::ScvtfIntegerImmediate64ToSingle
-        | I::ScvtfIntegerImmediate64ToDouble
-        | I::ScvtfIntegerImmediate64ToHalf => O::ConvertFromInteger {
-            unsigned: false,
-            fixed_point: false,
-        },
-        I::UcvtfIntegerImmediate32ToSingle
-        | I::UcvtfIntegerImmediate32ToDouble
-        | I::UcvtfIntegerImmediate32ToHalf
-        | I::UcvtfIntegerImmediate64ToSingle
-        | I::UcvtfIntegerImmediate64ToDouble
-        | I::UcvtfIntegerImmediate64ToHalf => O::ConvertFromInteger {
-            unsigned: true,
-            fixed_point: false,
-        },
-        I::ScvtfFixedPointImmediate32ToSingle
-        | I::ScvtfFixedPointImmediate32ToDouble
-        | I::ScvtfFixedPointImmediate32ToHalf
-        | I::ScvtfFixedPointImmediate64ToSingle
-        | I::ScvtfFixedPointImmediate64ToDouble
-        | I::ScvtfFixedPointImmediate64ToHalf => O::ConvertFromInteger {
-            unsigned: false,
-            fixed_point: true,
-        },
-        I::UcvtfFixedPointImmediate32ToSingle
-        | I::UcvtfFixedPointImmediate32ToDouble
-        | I::UcvtfFixedPointImmediate32ToHalf
-        | I::UcvtfFixedPointImmediate64ToSingle
-        | I::UcvtfFixedPointImmediate64ToDouble
-        | I::UcvtfFixedPointImmediate64ToHalf => O::ConvertFromInteger {
-            unsigned: true,
-            fixed_point: true,
-        },
-        _ => return None,
-    })
+    };
 }
+
+vstd::prelude::verus! {
+
+/// The integer ranges FRINT32 and FRINT64 round inside, in bits.
+pub const WITHIN_WORD: u32 = 32;
+pub const WITHIN_DOUBLEWORD: u32 = 64;
+
+/// Whether these fixed bits are of the scalar floating-point space with op1<24> = 0: the encoding index's op0<31:28> =
+/// x0x1 and op0<28:25> = x111, that is bit 30 = 0 and 11110<28:24>, with M<31> = 0 and S<29> = 0, the only values
+/// allocated, and ftype<23:22> one of 00, 01 and 11.
+pub open spec fn is_scalar_floating_point(fixed: FixedBits) -> bool {
+    fixed.holds(31, 24, 0b0001_1110) && is_scalar_floating_point_type(fixed)
+}
+
+/// The rounding of FCVT<r>S and FCVT<r>U to a general-purpose register by rmode<20:19>, with opcode<18:16> 000 or 001:
+/// N, P, M and Z; A is rmode 00 with opcode 100 or 101.
+pub open spec fn integer_rounding(rmode: nat) -> Rounding {
+    if rmode == 0 {
+        Rounding::TiesToEven
+    } else if rmode == 1 {
+        Rounding::TowardPlusInfinity
+    } else if rmode == 2 {
+        Rounding::TowardMinusInfinity
+    } else {
+        Rounding::TowardZero
+    }
+}
+
+/// Conversion between floating-point and integer: sf<31>, 0, S<29> = 0, 11110, ftype<23:22>, 1<21>, rmode<20:19>,
+/// opcode<18:16>, 000000<15:10>, Rn, Rd.
+pub open spec fn decoded_integer_conversion(fixed: FixedBits) -> Option<FloatingPointOperation> {
+    if !(fixed.holds(30, 24, 0b001_1110) && fixed.holds(21, 21, 1) && fixed.holds(15, 10, 0)) {
+        None
+    } else {
+        match (fixed.field(31, 31), fixed.field(23, 22), fixed.field(20, 19), fixed.field(18, 16)) {
+            (Some(sf), Some(ftype), Some(rmode), Some(opcode)) => integer_conversion(sf, ftype, rmode, opcode),
+            _ => None,
+        }
+    }
+}
+
+/// Conversion between floating-point and integer by sf, ftype, rmode and opcode.
+pub open spec fn integer_conversion(sf: nat, ftype: nat, rmode: nat, opcode: nat) -> Option<FloatingPointOperation> {
+    // FMOV (general) of the upper doubleword: sf = 1, ftype = 10, rmode = 01, opcode 110 to a general-purpose register,
+    // 111 to the vector register.
+    if sf == 1 && ftype == 0b10 && rmode == 0b01 && (opcode == 0b110 || opcode == 0b111) {
+        Some(FloatingPointOperation::MoveUpperDoubleword { to_vector: opcode == 0b111 })
+    } else if ftype == 0b10 {
+        None
+    // FCVTNS, FCVTNU, FCVTPS, FCVTPU, FCVTMS, FCVTMU, FCVTZS, FCVTZU: opcode 000 signed, 001 unsigned.
+    } else if opcode == 0b000 || opcode == 0b001 {
+        Some(FloatingPointOperation::ConvertToInteger {
+            rounding: Some(integer_rounding(rmode)),
+            unsigned: opcode == 0b001,
+            fixed_point: false,
+        })
+    // SCVTF (010) and UCVTF (011), rmode 00.
+    } else if rmode == 0 && (opcode == 0b010 || opcode == 0b011) {
+        Some(FloatingPointOperation::ConvertFromInteger { unsigned: opcode == 0b011, fixed_point: false })
+    // FCVTAS (100) and FCVTAU (101), rmode 00.
+    } else if rmode == 0 && (opcode == 0b100 || opcode == 0b101) {
+        Some(FloatingPointOperation::ConvertToInteger {
+            rounding: Some(Rounding::TiesAway),
+            unsigned: opcode == 0b101,
+            fixed_point: false,
+        })
+    // FMOV (general), rmode 00, opcode 110 and 111: a word with single or half precision, a doubleword with double or
+    // half precision.
+    } else if rmode == 0 && (opcode == 0b110 || opcode == 0b111) && (ftype == 0b11 || ftype == sf) {
+        Some(FloatingPointOperation::Move)
+    // FJCVTZS: sf = 0, ftype = 01, rmode = 11, opcode = 110.
+    } else if sf == 0 && ftype == 0b01 && rmode == 0b11 && opcode == 0b110 {
+        Some(FloatingPointOperation::ConvertToJavaScriptInteger)
+    } else {
+        None
+    }
+}
+
+/// Conversion between floating-point and fixed-point: sf<31>, 0, S<29> = 0, 11110, ftype<23:22>, 0<21>, rmode<20:19>,
+/// opcode<18:16>, scale<15:10>, Rn, Rd.
+pub open spec fn decoded_fixed_point_conversion(fixed: FixedBits) -> Option<FloatingPointOperation> {
+    if !(fixed.holds(30, 24, 0b001_1110) && fixed.holds(21, 21, 0) && is_scalar_floating_point_type(fixed)) {
+        None
+    // SCVTF (rmode 00, opcode 010) and UCVTF (opcode 011).
+    } else if fixed.holds(20, 17, 0b0001) {
+        match fixed.field(16, 16) {
+            Some(unsigned) => Some(FloatingPointOperation::ConvertFromInteger { unsigned: unsigned == 1, fixed_point: true }),
+            None => None,
+        }
+    // FCVTZS (rmode 11, opcode 000) and FCVTZU (opcode 001).
+    } else if fixed.holds(20, 17, 0b1100) {
+        match fixed.field(16, 16) {
+            Some(unsigned) => Some(FloatingPointOperation::ConvertToInteger {
+                rounding: Some(Rounding::TowardZero),
+                unsigned: unsigned == 1,
+                fixed_point: true,
+            }),
+            None => None,
+        }
+    } else {
+        None
+    }
+}
+
+/// Whether ftype<23:22> is fixed to 00, 01 or 11, the precisions an arithmetic instruction is allocated for.
+pub open spec fn is_scalar_floating_point_type(fixed: FixedBits) -> bool {
+    fixed.field(23, 22) is Some && !fixed.holds(23, 22, 0b10)
+}
+
+/// The rounding of FRINT<r> by opcode<17:15> of Floating-point data-processing (1 source), 001xxx: N, P, M, Z, A, none
+/// (101 is unallocated), X and I; none for 101.
+pub open spec fn decoded_round_to_integral(low: nat) -> Option<FloatingPointOperation> {
+    if low == 0b000 {
+        Some(FloatingPointOperation::RoundToIntegral { rounding: Some(Rounding::TiesToEven), exact: false })
+    } else if low == 0b001 {
+        Some(FloatingPointOperation::RoundToIntegral { rounding: Some(Rounding::TowardPlusInfinity), exact: false })
+    } else if low == 0b010 {
+        Some(FloatingPointOperation::RoundToIntegral { rounding: Some(Rounding::TowardMinusInfinity), exact: false })
+    } else if low == 0b011 {
+        Some(FloatingPointOperation::RoundToIntegral { rounding: Some(Rounding::TowardZero), exact: false })
+    } else if low == 0b100 {
+        Some(FloatingPointOperation::RoundToIntegral { rounding: Some(Rounding::TiesAway), exact: false })
+    } else if low == 0b110 {
+        Some(FloatingPointOperation::RoundToIntegral { rounding: None, exact: true })
+    } else if low == 0b111 {
+        Some(FloatingPointOperation::RoundToIntegral { rounding: None, exact: false })
+    } else {
+        None
+    }
+}
+
+/// Floating-point data-processing (1 source): M<31> = 0, 0, S<29> = 0, 11110, ftype<23:22>, 1<21>, opcode<20:15>,
+/// 10000<14:10>, Rn, Rd.
+pub open spec fn decoded_one_source(fixed: FixedBits, ftype: nat) -> Option<FloatingPointOperation> {
+    match fixed.field(20, 15) {
+        None => None,
+        Some(opcode) => {
+            if opcode == 0b00_0000 {
+                Some(FloatingPointOperation::Move)
+            } else if opcode == 0b00_0001 {
+                Some(FloatingPointOperation::Absolute)
+            } else if opcode == 0b00_0010 {
+                Some(FloatingPointOperation::Negate)
+            } else if opcode == 0b00_0011 {
+                Some(FloatingPointOperation::SquareRoot)
+            // FCVT to single (opcode 000100), double (000101) and half (000111) precision, from another one.
+            } else if (opcode == 0b00_0100 && ftype != 0b00) || (opcode == 0b00_0101 && ftype != 0b01) || (opcode
+                == 0b00_0111 && ftype != 0b11) {
+                Some(FloatingPointOperation::ConvertPrecision)
+            // BFCVT: ftype 01, opcode 000110.
+            } else if opcode == 0b00_0110 && ftype == 0b01 {
+                Some(FloatingPointOperation::ConvertToBFloat16)
+            } else if opcode >= 0b00_1000 && opcode <= 0b00_1111 {
+                decoded_round_to_integral((opcode - 0b00_1000) as nat)
+            // FRINT32Z (010000), FRINT32X (010001), FRINT64Z (010010), FRINT64X (010011), ftype 00 or 01.
+            } else if opcode >= 0b01_0000 && opcode <= 0b01_0011 && ftype != 0b11 {
+                Some(FloatingPointOperation::RoundToIntegralWithin {
+                    bits: if opcode <= 0b01_0001 { WITHIN_WORD } else { WITHIN_DOUBLEWORD },
+                    rounding: if opcode == 0b01_0000 || opcode == 0b01_0010 { Some(Rounding::TowardZero) } else { None },
+                })
+            } else {
+                None
+            }
+        },
+    }
+}
+
+/// Floating-point data-processing (2 source): M<31> = 0, 0, S<29> = 0, 11110, ftype<23:22>, 1<21>, Rm, opcode<15:12>,
+/// 10<11:10>, Rn, Rd.
+pub open spec fn decoded_two_source(fixed: FixedBits) -> Option<FloatingPointOperation> {
+    match fixed.field(15, 12) {
+        None => None,
+        Some(opcode) => {
+            if opcode == 0b0000 {
+                Some(FloatingPointOperation::Multiply)
+            } else if opcode == 0b0001 {
+                Some(FloatingPointOperation::Divide)
+            } else if opcode == 0b0010 {
+                Some(FloatingPointOperation::Add)
+            } else if opcode == 0b0011 {
+                Some(FloatingPointOperation::Subtract)
+            } else if opcode == 0b0100 {
+                Some(FloatingPointOperation::Maximum)
+            } else if opcode == 0b0101 {
+                Some(FloatingPointOperation::Minimum)
+            } else if opcode == 0b0110 {
+                Some(FloatingPointOperation::MaximumNumber)
+            } else if opcode == 0b0111 {
+                Some(FloatingPointOperation::MinimumNumber)
+            } else if opcode == 0b1000 {
+                Some(FloatingPointOperation::MultiplyNegated)
+            } else {
+                None
+            }
+        },
+    }
+}
+
+/// The scalar floating-point family Arm's decode gives every encoding with these fixed bits, from the
+/// [A64 encoding index](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding)'s classes of Data
+/// Processing -- Scalar Floating-Point and Advanced SIMD with op0<31:28> = x0x1; none for an encoding of no family this
+/// file models.
+// VERUS: opaque, so that a proof about the table never unfolds the decode of a symbolic instruction's bits; Verus's
+// interpreter evaluates it all the same.
+#[verifier::opaque]
+pub open spec fn decoded_floating_point(fixed: FixedBits) -> Option<FloatingPointOperation> {
+    // op0<28:25> = x111 with op0<31:28> = x0x1: bit 30 = 0 and 1111<28:25>.
+    if !(fixed.holds(30, 30, 0) && fixed.holds(28, 25, 0b1111)) {
+        None
+    // Floating-point data-processing (3 source), op1<24> = 1: M<31> = 0, 0, S<29> = 0, 11111<28:24>, ftype, o1<21>,
+    // Rm, o0<15>, Ra, Rn, Rd: FMADD, FMSUB, FNMADD and FNMSUB.
+    } else if fixed.holds(31, 24, 0b0001_1111) {
+        match (fixed.field(21, 21), fixed.field(15, 15)) {
+            (Some(o1), Some(o0)) => if is_scalar_floating_point_type(fixed) {
+                Some(FloatingPointOperation::MultiplyAdd { negate_product: o1 != o0, negate_addend: o1 == 1 })
+            } else {
+                None
+            },
+            _ => None,
+        }
+    // The conversions with an integer or a fixed-point value hold sf<31> and test M and S themselves.
+    } else if fixed.holds(21, 21, 1) && fixed.holds(15, 10, 0) {
+        decoded_integer_conversion(fixed)
+    } else if fixed.holds(21, 21, 0) {
+        decoded_fixed_point_conversion(fixed)
+    } else if !is_scalar_floating_point(fixed) || !fixed.holds(21, 21, 1) {
+        None
+    // Floating-point data-processing (1 source): 10000<14:10>.
+    } else if fixed.holds(14, 10, 0b1_0000) {
+        match fixed.field(23, 22) {
+            Some(ftype) => decoded_one_source(fixed, ftype),
+            None => None,
+        }
+    // Floating-point compare: op<15:14> = 00, 1000<13:10>, opcode2<4:0> 00000 (FCMP), 01000 (FCMP with zero), 10000
+    // (FCMPE) and 11000 (FCMPE with zero).
+    } else if fixed.holds(15, 10, 0b00_1000) && fixed.holds(2, 0, 0) && fixed.field(4, 3) is Some {
+        Some(FloatingPointOperation::Compare { signaling: fixed.holds(4, 4, 1) })
+    // Floating-point immediate: 100<12:10>, imm5<9:5> = 00000.
+    } else if fixed.holds(12, 10, 0b100) && fixed.holds(9, 5, 0) {
+        Some(FloatingPointOperation::MoveImmediate)
+    // Floating-point conditional compare: 01<11:10>, op<4>: FCCMP and FCCMPE.
+    } else if fixed.holds(11, 10, 0b01) {
+        match fixed.field(4, 4) {
+            Some(op) => Some(FloatingPointOperation::ConditionalCompare { signaling: op == 1 }),
+            None => None,
+        }
+    } else if fixed.holds(11, 10, 0b10) {
+        decoded_two_source(fixed)
+    // Floating-point conditional select: 11<11:10>.
+    } else if fixed.holds(11, 10, 0b11) {
+        Some(FloatingPointOperation::ConditionalSelect)
+    } else {
+        None
+    }
+}
+
+/// The family the floating-point table gives the instruction.
+spec fn floating_point_family(instruction: Instruction<Infallible>) -> Option<FloatingPointOperation> {
+    floating_point_table!(instruction)
+}
+
+/// Whether the floating-point table gives the instruction the family Arm's decode gives its fixed bits.
+spec fn is_floating_point_decoded() -> spec_fn(Instruction<Infallible>, FixedBits) -> bool {
+    |instruction: Instruction<Infallible>, fixed: FixedBits| floating_point_family(instruction) == decoded_floating_point(
+        fixed,
+    )
+}
+
+/// The floating-point table gives every instruction the family Arm's decode gives its fixed bits: Verus's interpreter
+/// evaluates both for every listed variant with its fixed bits.
+proof fn lemma_floating_point_table(instruction: Instruction<Infallible>)
+    ensures
+        floating_point_family(instruction) == decoded_floating_point(fixed_bits(instruction)),
+{
+    // VERUS: Verus's interpreter gives each evaluation the same time, too little for every listed variant at once, so
+    // each of the list's parts is evaluated alone, revealed only there.
+    assert(holds_of_listed_part_0(is_floating_point_decoded())) by {
+        reveal(holds_of_listed_part_0);
+        assert(holds_of_listed_part_0(is_floating_point_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_1(is_floating_point_decoded())) by {
+        reveal(holds_of_listed_part_1);
+        assert(holds_of_listed_part_1(is_floating_point_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_2(is_floating_point_decoded())) by {
+        reveal(holds_of_listed_part_2);
+        assert(holds_of_listed_part_2(is_floating_point_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_3(is_floating_point_decoded())) by {
+        reveal(holds_of_listed_part_3);
+        assert(holds_of_listed_part_3(is_floating_point_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_4(is_floating_point_decoded())) by {
+        reveal(holds_of_listed_part_4);
+        assert(holds_of_listed_part_4(is_floating_point_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_5(is_floating_point_decoded())) by {
+        reveal(holds_of_listed_part_5);
+        assert(holds_of_listed_part_5(is_floating_point_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_6(is_floating_point_decoded())) by {
+        reveal(holds_of_listed_part_6);
+        assert(holds_of_listed_part_6(is_floating_point_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_7(is_floating_point_decoded())) by {
+        reveal(holds_of_listed_part_7);
+        assert(holds_of_listed_part_7(is_floating_point_decoded())) by (compute_only);
+    }
+    assert(is_floating_point_decoded()(Instruction::MrsCtrEl0, CACHE_TYPE_READ)) by (compute_only);
+    if instruction is LevelSpecific {
+        assert(decoded_floating_point(FixedBits { mask: 0, value: 0 }) is None) by (compute_only);
+    } else {
+        lemma_every_instruction(is_floating_point_decoded(), instruction);
+    }
+}
+
+/// The family of each modeled scalar floating-point instruction, none for every other instruction.
+pub const fn to_floating_point_operation(instruction: Instruction<Infallible>) -> (operation: Option<
+    FloatingPointOperation,
+>)
+    ensures
+        operation == decoded_floating_point(fixed_bits(instruction)),
+{
+    proof {
+        lemma_floating_point_table(instruction);
+    }
+    floating_point_table!(instruction)
+}
+
+} // verus!
 
 /// One operand as the skeleton reads it.
 #[derive(Clone, Copy)]
@@ -1856,13 +2348,13 @@ fn round_to_integral(
             context.raise(INVALID_OPERATION);
         }
         // The most negative integer of the range, which every format holds exactly.
-        let real = Real {
+        let bound = Real {
             sign: true,
             significand: 1,
             exponent: bits as i32 - 1,
             sticky: false,
         };
-        round(real, precision, Rounding::TowardZero, context)
+        round(bound, precision, Rounding::TowardZero, context)
     };
     match (operand.kind, within_bits) {
         (Kind::QuietNaN | Kind::SignalingNaN | Kind::Infinity, Some(bits)) => {

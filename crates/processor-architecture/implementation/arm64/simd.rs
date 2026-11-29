@@ -3,7 +3,17 @@
 
 use core::convert::Infallible;
 
+use vstd::prelude::*;
+
 use crate::encoding::Field;
+#[cfg(verus_keep_ghost)]
+use crate::encoding::{CACHE_TYPE_READ, FixedBits, fixed_bits};
+#[cfg(verus_keep_ghost)]
+use crate::listing::{
+    holds_of_listed_part_0, holds_of_listed_part_1, holds_of_listed_part_2, holds_of_listed_part_3,
+    holds_of_listed_part_4, holds_of_listed_part_5, holds_of_listed_part_6, holds_of_listed_part_7,
+    lemma_every_instruction,
+};
 use crate::operand::{Operand, OperandAccess, Signedness};
 use crate::{Exception, Instruction, Processor};
 
@@ -13,6 +23,8 @@ const Q: Field = Field::new(30, 1);
 const SIZE: Field = Field::new(22, 2);
 const VECTOR_BITS: u32 = u128::BITS;
 const HALF_VECTOR_BITS: u32 = u64::BITS;
+
+verus! {
 
 /// Which half of the elements a permutation takes, or where it starts.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -79,85 +91,351 @@ pub enum PairwiseOperation {
     Minimum(Signedness),
 }
 
-/// The operation of each modeled instruction of this kind, none for every other instruction.
-pub const fn to_vector_operation(instruction: Instruction<Infallible>) -> Option<VectorOperation> {
-    use Instruction as I;
-    use Signedness::{Signed, Unsigned};
-    use VectorOperation as O;
-    Some(match instruction {
-        I::AddVector => O::Add,
-        I::SubVector => O::Subtract,
-        I::MulVector => O::Multiply,
-        I::PmulVector => O::PolynomialMultiply,
-        I::AndVector => O::And,
-        I::BicVectorRegister8 => O::BitClear,
-        I::OrrVectorRegister8 => O::Or,
-        I::OrnVector => O::OrNot,
-        I::EorVector => O::ExclusiveOr,
-        I::CmeqVector => O::CompareEqual,
-        I::CmgtVector => O::CompareGreater(Signed),
-        I::CmhiVector => O::CompareGreater(Unsigned),
-        I::CmgeVector => O::CompareGreaterOrEqual(Signed),
-        I::CmhsVector => O::CompareGreaterOrEqual(Unsigned),
-        I::CmtstVector => O::TestBits,
-        I::SmaxVector => O::Maximum(Signed),
-        I::UmaxVector => O::Maximum(Unsigned),
-        I::SminVector => O::Minimum(Signed),
-        I::UminVector => O::Minimum(Unsigned),
-        I::SabdVector => O::AbsoluteDifference(Signed),
-        I::UabdVector => O::AbsoluteDifference(Unsigned),
-        I::ShaddVector => O::HalvingAdd(Signed),
-        I::UhaddVector => O::HalvingAdd(Unsigned),
-        I::ShsubVector => O::HalvingSubtract(Signed),
-        I::UhsubVector => O::HalvingSubtract(Unsigned),
-        I::SrhaddVector => O::RoundingHalvingAdd(Signed),
-        I::UrhaddVector => O::RoundingHalvingAdd(Unsigned),
-        I::SshlVector => O::Shift(Signed),
-        I::UshlVector => O::Shift(Unsigned),
-        I::AddpVector => O::Pairwise(PairwiseOperation::Add),
-        I::SmaxpVector => O::Pairwise(PairwiseOperation::Maximum(Signed)),
-        I::UmaxpVector => O::Pairwise(PairwiseOperation::Maximum(Unsigned)),
-        I::SminpVector => O::Pairwise(PairwiseOperation::Minimum(Signed)),
-        I::UminpVector => O::Pairwise(PairwiseOperation::Minimum(Unsigned)),
-        I::Uzp1Vector => O::Unzip(Part::First),
-        I::Uzp2Vector => O::Unzip(Part::Second),
-        I::Trn1Vector => O::Transpose(Part::First),
-        I::Trn2Vector => O::Transpose(Part::Second),
-        I::Zip1Vector => O::Zip(Part::First),
-        I::Zip2Vector => O::Zip(Part::Second),
-        // One register, compared with zero or negated, a missing second operand reading as zero.
-        I::CmgtVectorZero => O::CompareGreater(Signed),
-        I::CmeqVectorZero => O::CompareEqual,
-        I::CmgeVectorZero => O::CompareGreaterOrEqual(Signed),
-        I::CmltVectorZero => O::CompareLess,
-        I::CmleVectorZero => O::CompareLessOrEqual,
-        I::AbsVector => O::Absolute,
-        I::NegVector => O::Negate,
-        I::SrshlVector => O::RoundingShift(Signed),
-        I::UrshlVector => O::RoundingShift(Unsigned),
-        I::CmgtScalarZero => O::CompareGreater(Signed),
-        I::CmeqScalarZero => O::CompareEqual,
-        I::CmgeScalarZero => O::CompareGreaterOrEqual(Signed),
-        I::CmltScalarZero => O::CompareLess,
-        I::CmleScalarZero => O::CompareLessOrEqual,
-        I::AbsScalar => O::Absolute,
-        I::NegScalar => O::Negate,
-        I::SrshlScalar => O::RoundingShift(Signed),
-        I::UrshlScalar => O::RoundingShift(Unsigned),
-        // The scalar forms: one doubleword element of the low 64 bits of each register.
-        I::AddScalar => O::Add,
-        I::SubScalar => O::Subtract,
-        I::CmeqScalar => O::CompareEqual,
-        I::CmgtScalar => O::CompareGreater(Signed),
-        I::CmhiScalar => O::CompareGreater(Unsigned),
-        I::CmgeScalar => O::CompareGreaterOrEqual(Signed),
-        I::CmhsScalar => O::CompareGreaterOrEqual(Unsigned),
-        I::CmtstScalar => O::TestBits,
-        I::SshlScalar => O::Shift(Signed),
-        I::UshlScalar => O::Shift(Unsigned),
-        _ => return None,
-    })
+} // verus!
+
+/// The operation of each modeled instruction of this kind, none for every other instruction: written once, for
+/// `vector_family` to state and `to_vector_operation` to run.
+macro_rules! vector_table {
+    ($instruction:expr) => {
+        match $instruction {
+            Instruction::AddVector => Some(VectorOperation::Add),
+            Instruction::SubVector => Some(VectorOperation::Subtract),
+            Instruction::MulVector => Some(VectorOperation::Multiply),
+            Instruction::PmulVector => Some(VectorOperation::PolynomialMultiply),
+            Instruction::AndVector => Some(VectorOperation::And),
+            Instruction::BicVectorRegister8 => Some(VectorOperation::BitClear),
+            Instruction::OrrVectorRegister8 => Some(VectorOperation::Or),
+            Instruction::OrnVector => Some(VectorOperation::OrNot),
+            Instruction::EorVector => Some(VectorOperation::ExclusiveOr),
+            Instruction::CmeqVector => Some(VectorOperation::CompareEqual),
+            Instruction::CmgtVector => Some(VectorOperation::CompareGreater(Signedness::Signed)),
+            Instruction::CmhiVector => Some(VectorOperation::CompareGreater(Signedness::Unsigned)),
+            Instruction::CmgeVector => Some(VectorOperation::CompareGreaterOrEqual(Signedness::Signed)),
+            Instruction::CmhsVector => Some(VectorOperation::CompareGreaterOrEqual(Signedness::Unsigned)),
+            Instruction::CmtstVector => Some(VectorOperation::TestBits),
+            Instruction::SmaxVector => Some(VectorOperation::Maximum(Signedness::Signed)),
+            Instruction::UmaxVector => Some(VectorOperation::Maximum(Signedness::Unsigned)),
+            Instruction::SminVector => Some(VectorOperation::Minimum(Signedness::Signed)),
+            Instruction::UminVector => Some(VectorOperation::Minimum(Signedness::Unsigned)),
+            Instruction::SabdVector => Some(VectorOperation::AbsoluteDifference(Signedness::Signed)),
+            Instruction::UabdVector => Some(VectorOperation::AbsoluteDifference(Signedness::Unsigned)),
+            Instruction::ShaddVector => Some(VectorOperation::HalvingAdd(Signedness::Signed)),
+            Instruction::UhaddVector => Some(VectorOperation::HalvingAdd(Signedness::Unsigned)),
+            Instruction::ShsubVector => Some(VectorOperation::HalvingSubtract(Signedness::Signed)),
+            Instruction::UhsubVector => Some(VectorOperation::HalvingSubtract(Signedness::Unsigned)),
+            Instruction::SrhaddVector => Some(VectorOperation::RoundingHalvingAdd(Signedness::Signed)),
+            Instruction::UrhaddVector => Some(VectorOperation::RoundingHalvingAdd(Signedness::Unsigned)),
+            Instruction::SshlVector => Some(VectorOperation::Shift(Signedness::Signed)),
+            Instruction::UshlVector => Some(VectorOperation::Shift(Signedness::Unsigned)),
+            Instruction::AddpVector => Some(VectorOperation::Pairwise(PairwiseOperation::Add)),
+            Instruction::SmaxpVector => Some(VectorOperation::Pairwise(PairwiseOperation::Maximum(Signedness::Signed))),
+            Instruction::UmaxpVector => Some(VectorOperation::Pairwise(PairwiseOperation::Maximum(Signedness::Unsigned))),
+            Instruction::SminpVector => Some(VectorOperation::Pairwise(PairwiseOperation::Minimum(Signedness::Signed))),
+            Instruction::UminpVector => Some(VectorOperation::Pairwise(PairwiseOperation::Minimum(Signedness::Unsigned))),
+            Instruction::Uzp1Vector => Some(VectorOperation::Unzip(Part::First)),
+            Instruction::Uzp2Vector => Some(VectorOperation::Unzip(Part::Second)),
+            Instruction::Trn1Vector => Some(VectorOperation::Transpose(Part::First)),
+            Instruction::Trn2Vector => Some(VectorOperation::Transpose(Part::Second)),
+            Instruction::Zip1Vector => Some(VectorOperation::Zip(Part::First)),
+            Instruction::Zip2Vector => Some(VectorOperation::Zip(Part::Second)),
+            // One register, compared with zero or negated, a missing second operand reading as zero.
+            Instruction::CmgtVectorZero => Some(VectorOperation::CompareGreater(Signedness::Signed)),
+            Instruction::CmeqVectorZero => Some(VectorOperation::CompareEqual),
+            Instruction::CmgeVectorZero => Some(VectorOperation::CompareGreaterOrEqual(Signedness::Signed)),
+            Instruction::CmltVectorZero => Some(VectorOperation::CompareLess),
+            Instruction::CmleVectorZero => Some(VectorOperation::CompareLessOrEqual),
+            Instruction::AbsVector => Some(VectorOperation::Absolute),
+            Instruction::NegVector => Some(VectorOperation::Negate),
+            Instruction::SrshlVector => Some(VectorOperation::RoundingShift(Signedness::Signed)),
+            Instruction::UrshlVector => Some(VectorOperation::RoundingShift(Signedness::Unsigned)),
+            Instruction::CmgtScalarZero => Some(VectorOperation::CompareGreater(Signedness::Signed)),
+            Instruction::CmeqScalarZero => Some(VectorOperation::CompareEqual),
+            Instruction::CmgeScalarZero => Some(VectorOperation::CompareGreaterOrEqual(Signedness::Signed)),
+            Instruction::CmltScalarZero => Some(VectorOperation::CompareLess),
+            Instruction::CmleScalarZero => Some(VectorOperation::CompareLessOrEqual),
+            Instruction::AbsScalar => Some(VectorOperation::Absolute),
+            Instruction::NegScalar => Some(VectorOperation::Negate),
+            Instruction::SrshlScalar => Some(VectorOperation::RoundingShift(Signedness::Signed)),
+            Instruction::UrshlScalar => Some(VectorOperation::RoundingShift(Signedness::Unsigned)),
+            // The scalar forms: one doubleword element of the low 64 bits of each register.
+            Instruction::AddScalar => Some(VectorOperation::Add),
+            Instruction::SubScalar => Some(VectorOperation::Subtract),
+            Instruction::CmeqScalar => Some(VectorOperation::CompareEqual),
+            Instruction::CmgtScalar => Some(VectorOperation::CompareGreater(Signedness::Signed)),
+            Instruction::CmhiScalar => Some(VectorOperation::CompareGreater(Signedness::Unsigned)),
+            Instruction::CmgeScalar => Some(VectorOperation::CompareGreaterOrEqual(Signedness::Signed)),
+            Instruction::CmhsScalar => Some(VectorOperation::CompareGreaterOrEqual(Signedness::Unsigned)),
+            Instruction::CmtstScalar => Some(VectorOperation::TestBits),
+            Instruction::SshlScalar => Some(VectorOperation::Shift(Signedness::Signed)),
+            Instruction::UshlScalar => Some(VectorOperation::Shift(Signedness::Unsigned)),
+            _ => None,
+        }
+    };
 }
+
+verus! {
+
+/// The signedness U<29> gives an integer operation: 0 signed, 1 unsigned.
+pub open spec fn signedness(u: nat) -> Signedness {
+    if u == 0 {
+        Signedness::Signed
+    } else {
+        Signedness::Unsigned
+    }
+}
+
+/// Advanced SIMD three same, integer opcodes: 0, Q<30>, U<29>, 01110<28:24>, size<23:22>, 1<21>, Rm, opcode<15:11>,
+/// 1<10>, Rn, Rd.
+pub open spec fn three_same(u: nat, opcode: nat, size: Option<nat>) -> Option<VectorOperation> {
+    let signedness = signedness(u);
+    if opcode == 0b0_0000 {
+        Some(VectorOperation::HalvingAdd(signedness))
+    } else if opcode == 0b0_0010 {
+        Some(VectorOperation::RoundingHalvingAdd(signedness))
+    // The logical operations, by size: AND, BIC, ORR and ORN with U = 0; EOR with U = 1 and size 00.
+    } else if opcode == 0b0_0011 {
+        match size {
+            Some(size) => if u == 0 && size == 0b00 {
+                Some(VectorOperation::And)
+            } else if u == 0 && size == 0b01 {
+                Some(VectorOperation::BitClear)
+            } else if u == 0 && size == 0b10 {
+                Some(VectorOperation::Or)
+            } else if u == 0 && size == 0b11 {
+                Some(VectorOperation::OrNot)
+            } else if u == 1 && size == 0b00 {
+                Some(VectorOperation::ExclusiveOr)
+            } else {
+                None
+            },
+            None => None,
+        }
+    } else if opcode == 0b0_0100 {
+        Some(VectorOperation::HalvingSubtract(signedness))
+    // CMGT and CMHI.
+    } else if opcode == 0b0_0110 {
+        Some(VectorOperation::CompareGreater(signedness))
+    // CMGE and CMHS.
+    } else if opcode == 0b0_0111 {
+        Some(VectorOperation::CompareGreaterOrEqual(signedness))
+    } else if opcode == 0b0_1000 {
+        Some(VectorOperation::Shift(signedness))
+    } else if opcode == 0b0_1010 {
+        Some(VectorOperation::RoundingShift(signedness))
+    } else if opcode == 0b0_1100 {
+        Some(VectorOperation::Maximum(signedness))
+    } else if opcode == 0b0_1101 {
+        Some(VectorOperation::Minimum(signedness))
+    } else if opcode == 0b0_1110 {
+        Some(VectorOperation::AbsoluteDifference(signedness))
+    // ADD and SUB.
+    } else if opcode == 0b1_0000 {
+        Some(if u == 0 { VectorOperation::Add } else { VectorOperation::Subtract })
+    // CMTST and CMEQ.
+    } else if opcode == 0b1_0001 {
+        Some(if u == 0 { VectorOperation::TestBits } else { VectorOperation::CompareEqual })
+    // MUL, and PMUL with size 00.
+    } else if opcode == 0b1_0011 && u == 0 {
+        Some(VectorOperation::Multiply)
+    } else if opcode == 0b1_0011 && size == Some(0nat) {
+        Some(VectorOperation::PolynomialMultiply)
+    } else if opcode == 0b1_0100 {
+        Some(VectorOperation::Pairwise(PairwiseOperation::Maximum(signedness)))
+    } else if opcode == 0b1_0101 {
+        Some(VectorOperation::Pairwise(PairwiseOperation::Minimum(signedness)))
+    // ADDP, U = 0.
+    } else if opcode == 0b1_0111 && u == 0 {
+        Some(VectorOperation::Pairwise(PairwiseOperation::Add))
+    } else {
+        None
+    }
+}
+
+/// Advanced SIMD two-register miscellaneous and its scalar form, the integer compares with zero, ABS and NEG: U<29>,
+/// opcode<16:12>.
+pub open spec fn two_register_miscellaneous(u: nat, opcode: nat) -> Option<VectorOperation> {
+    // CMGT and CMGE with zero.
+    if opcode == 0b0_1000 {
+        Some(
+            if u == 0 {
+                VectorOperation::CompareGreater(Signedness::Signed)
+            } else {
+                VectorOperation::CompareGreaterOrEqual(Signedness::Signed)
+            },
+        )
+    // CMEQ and CMLE with zero.
+    } else if opcode == 0b0_1001 {
+        Some(if u == 0 { VectorOperation::CompareEqual } else { VectorOperation::CompareLessOrEqual })
+    // CMLT with zero, U = 0.
+    } else if opcode == 0b0_1010 && u == 0 {
+        Some(VectorOperation::CompareLess)
+    // ABS and NEG.
+    } else if opcode == 0b0_1011 {
+        Some(if u == 0 { VectorOperation::Absolute } else { VectorOperation::Negate })
+    } else {
+        None
+    }
+}
+
+/// Advanced SIMD scalar three same, integer opcodes with size 11: U<29>, opcode<15:11>.
+pub open spec fn scalar_three_same(u: nat, opcode: nat) -> Option<VectorOperation> {
+    let signedness = signedness(u);
+    if opcode == 0b0_0110 {
+        Some(VectorOperation::CompareGreater(signedness))
+    } else if opcode == 0b0_0111 {
+        Some(VectorOperation::CompareGreaterOrEqual(signedness))
+    } else if opcode == 0b0_1000 {
+        Some(VectorOperation::Shift(signedness))
+    } else if opcode == 0b0_1010 {
+        Some(VectorOperation::RoundingShift(signedness))
+    } else if opcode == 0b1_0000 {
+        Some(if u == 0 { VectorOperation::Add } else { VectorOperation::Subtract })
+    } else if opcode == 0b1_0001 {
+        Some(if u == 0 { VectorOperation::TestBits } else { VectorOperation::CompareEqual })
+    } else {
+        None
+    }
+}
+
+/// Advanced SIMD permute: opcode<14:12> 001 UZP1, 010 TRN1, 011 ZIP1, 101 UZP2, 110 TRN2, 111 ZIP2.
+pub open spec fn permute(opcode: nat) -> Option<VectorOperation> {
+    let part = if opcode < 0b100 { Part::First } else { Part::Second };
+    let low = opcode % 0b100;
+    if low == 0b01 {
+        Some(VectorOperation::Unzip(part))
+    } else if low == 0b10 {
+        Some(VectorOperation::Transpose(part))
+    } else if low == 0b11 {
+        Some(VectorOperation::Zip(part))
+    } else {
+        None
+    }
+}
+
+/// The operation Arm's decode gives every encoding with these fixed bits, from the
+/// [A64 encoding index](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding)'s Advanced SIMD three
+/// same, two-register miscellaneous and permute classes and their scalar forms; none for an encoding of no operation
+/// this file models.
+// VERUS: opaque, so that a proof about the table never unfolds the decode of a symbolic instruction's bits; Verus's
+// interpreter evaluates it all the same.
+#[verifier::opaque]
+pub open spec fn decoded_vector(fixed: FixedBits) -> Option<VectorOperation> {
+    let u = fixed.field(29, 29);
+    // The encoding index's op0<28:25> = x111, Data Processing -- Scalar Floating-Point and Advanced SIMD; its op0<31:28>
+    // 0xx0 is a vector class (01110<28:24>), 01x1 a scalar one (01, U, 11110<28:24>).
+    let vector = fixed.holds(31, 31, 0) && fixed.holds(28, 24, 0b0_1110);
+    let scalar = fixed.holds(31, 30, 0b01) && fixed.holds(28, 24, 0b1_1110);
+    if !fixed.holds(27, 25, 0b111) {
+        None
+    // Advanced SIMD three same: 1<21>, opcode<15:11>, 1<10>.
+    } else if vector && fixed.holds(21, 21, 1) && fixed.holds(10, 10, 1) {
+        match (u, fixed.field(15, 11)) {
+            (Some(u), Some(opcode)) => three_same(u, opcode, fixed.field(23, 22)),
+            _ => None,
+        }
+    // Advanced SIMD two-register miscellaneous: 10000<21:17>, opcode<16:12>, 10<11:10>.
+    } else if vector && fixed.holds(21, 17, 0b1_0000) && fixed.holds(11, 10, 0b10) {
+        match (u, fixed.field(16, 12)) {
+            (Some(u), Some(opcode)) => two_register_miscellaneous(u, opcode),
+            _ => None,
+        }
+    // Advanced SIMD permute: U<29> = 0, 0<21>, 0<15>, opcode<14:12>, 10<11:10>.
+    } else if vector && fixed.holds(29, 29, 0) && fixed.holds(21, 21, 0) && fixed.holds(15, 15, 0) && fixed.holds(
+        11,
+        10,
+        0b10,
+    ) {
+        match fixed.field(14, 12) {
+            Some(opcode) => permute(opcode),
+            None => None,
+        }
+    // Advanced SIMD scalar three same with size<23:22> 11: 1<21>, opcode<15:11>, 1<10>.
+    } else if scalar && fixed.holds(23, 21, 0b111) && fixed.holds(10, 10, 1) {
+        match (u, fixed.field(15, 11)) {
+            (Some(u), Some(opcode)) => scalar_three_same(u, opcode),
+            _ => None,
+        }
+    // Advanced SIMD scalar two-register miscellaneous with size<23:22> 11: 10000<21:17>, opcode<16:12>, 10<11:10>.
+    } else if scalar && fixed.holds(23, 17, 0b11_1_0000) && fixed.holds(11, 10, 0b10) {
+        match (u, fixed.field(16, 12)) {
+            (Some(u), Some(opcode)) => two_register_miscellaneous(u, opcode),
+            _ => None,
+        }
+    } else {
+        None
+    }
+}
+
+/// The operation the vector table gives the instruction.
+spec fn vector_family(instruction: Instruction<Infallible>) -> Option<VectorOperation> {
+    vector_table!(instruction)
+}
+
+/// Whether the vector table gives the instruction the operation Arm's decode gives its fixed bits.
+spec fn is_vector_decoded() -> spec_fn(Instruction<Infallible>, FixedBits) -> bool {
+    |instruction: Instruction<Infallible>, fixed: FixedBits| vector_family(instruction) == decoded_vector(fixed)
+}
+
+/// The vector table gives every instruction the operation Arm's decode gives its fixed bits: Verus's interpreter
+/// evaluates both for every listed variant with its fixed bits.
+proof fn lemma_vector_table(instruction: Instruction<Infallible>)
+    ensures
+        vector_family(instruction) == decoded_vector(fixed_bits(instruction)),
+{
+    // VERUS: Verus's interpreter gives each evaluation the same time, too little for every listed variant at once, so
+    // each of the list's parts is evaluated alone, revealed only there.
+    assert(holds_of_listed_part_0(is_vector_decoded())) by {
+        reveal(holds_of_listed_part_0);
+        assert(holds_of_listed_part_0(is_vector_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_1(is_vector_decoded())) by {
+        reveal(holds_of_listed_part_1);
+        assert(holds_of_listed_part_1(is_vector_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_2(is_vector_decoded())) by {
+        reveal(holds_of_listed_part_2);
+        assert(holds_of_listed_part_2(is_vector_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_3(is_vector_decoded())) by {
+        reveal(holds_of_listed_part_3);
+        assert(holds_of_listed_part_3(is_vector_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_4(is_vector_decoded())) by {
+        reveal(holds_of_listed_part_4);
+        assert(holds_of_listed_part_4(is_vector_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_5(is_vector_decoded())) by {
+        reveal(holds_of_listed_part_5);
+        assert(holds_of_listed_part_5(is_vector_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_6(is_vector_decoded())) by {
+        reveal(holds_of_listed_part_6);
+        assert(holds_of_listed_part_6(is_vector_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_7(is_vector_decoded())) by {
+        reveal(holds_of_listed_part_7);
+        assert(holds_of_listed_part_7(is_vector_decoded())) by (compute_only);
+    }
+    assert(is_vector_decoded()(Instruction::MrsCtrEl0, CACHE_TYPE_READ)) by (compute_only);
+    if instruction is LevelSpecific {
+        assert(decoded_vector(FixedBits { mask: 0, value: 0 }) is None) by (compute_only);
+    } else {
+        lemma_every_instruction(is_vector_decoded(), instruction);
+    }
+}
+
+/// The operation of each modeled instruction of this kind, none for every other instruction.
+pub const fn to_vector_operation(instruction: Instruction<Infallible>) -> (operation: Option<VectorOperation>)
+    ensures
+        operation == decoded_vector(fixed_bits(instruction)),
+{
+    proof {
+        lemma_vector_table(instruction);
+    }
+    vector_table!(instruction)
+}
+
+} // verus!
 
 /// The element of `esize` bits at the index.
 fn element(vector: u128, index: u32, esize: u32) -> u128 {
