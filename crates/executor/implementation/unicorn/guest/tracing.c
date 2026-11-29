@@ -2,7 +2,8 @@
 // stop at each signal and how a wait and SIGCHLD report it, PTRACE_CONT, PTRACE_KILL and
 // PTRACE_DETACH with and without a signal (real-time ones too), PEEK and POKE (a word across a
 // mapping's end too), GETSIGINFO and SETSIGINFO, the refusals, /proc's TracerPid and state, a
-// traced child's own child, and a tracer that ends. Only the parent prints; children write what
+// real-time signal's stop, a traced child's own children (forked and vforked), and a tracer that
+// ends. Only the parent prints; children write what
 // they saw into a pipe the parent prints after them. Numbers that change from run to run (process
 // ids) are printed as who they name.
 #define _GNU_SOURCE
@@ -353,6 +354,26 @@ static void real_time(void) {
         pt(DETACH, child, 0, 0);
     wait_for("end", child, 0);
     print_pipe(pipe_fds[0]);
+
+    // A real-time signal sent to a traced child stops it like any other; given back, its handler
+    // runs.
+    pipe(pipe_fds);
+    child = fork_flushed();
+    if (child == 0) {
+        close(pipe_fds[0]);
+        handled = 0;
+        on(40, record);
+        pt(TRACEME, 0, 0, 0);
+        kill(getpid(), 40);
+        dprintf(pipe_fds[1], "child: handled %d after signal 40, code %d\n", handled,
+                handled_code);
+        _exit(0);
+    }
+    close(pipe_fds[1]);
+    wait_for("signal 40", child, 0);
+    pt(CONT, child, 0, 40);
+    wait_for("end", child, 0);
+    print_pipe(pipe_fds[0]);
 }
 
 // The tracer /proc names for the calling thread.
@@ -432,10 +453,22 @@ static void traced_childs_child(void) {
             dprintf(pipe_fds[1], "child: its child exited %d\n",
                     WIFEXITED(status) ? WEXITSTATUS(status) : -1);
         }
+        // A vfork child is no more traced than a fork child; it writes with no library state.
+        pid_t borrower = vfork();
+        if (borrower == 0) {
+            char text[64];
+            int length = snprintf(text, sizeof text, "vfork child: TracerPid %d\n", own_tracer());
+            write(pipe_fds[1], text, length);
+            _exit(5);
+        }
+        status = 0;
+        waitpid(borrower, &status, 0);
+        dprintf(pipe_fds[1], "child: its vfork child exited %d\n",
+                WIFEXITED(status) ? WEXITSTATUS(status) : -1);
         _exit(0);
     }
     close(pipe_fds[1]);
-    for (int stops = 0; stops < 4; stops++) {
+    for (int stops = 0; stops < 6; stops++) {
         int status = 0;
         if (waitpid(child, &status, 0) != child)
             break;
