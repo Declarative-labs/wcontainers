@@ -1322,6 +1322,53 @@ fn a_preempted_restartable_sequence_under_lazy_memory_matches_reference() {
     }
 }
 
+/// Runs guest program `name` under lazy memory as the reference runs it.
+///
+/// Its pages are filled inside the hook and between steps; the output must be the reference's,
+/// and nothing may be written past a watch.
+fn lazy_guest_as_the_reference(name: &str) {
+    let program = wcontainers_executor_unicorn::guest::build(name, &[], &out());
+    let theirs = reference::run(&program, &[]);
+    let theirs = String::from_utf8_lossy(&theirs.stdout).into_owned();
+    for seed in wcontainers_executor_unicorn::schedule_seeds() {
+        for later in [false, true] {
+            let lazy = Lazy {
+                later,
+                ..Lazy::default()
+            };
+            let (filled, written_past) = (lazy.filled.clone(), lazy.written_past.clone());
+            let run = try_guest(name, &[], Some(Box::new(lazy)), seed, None)
+                .expect("an outcome on our kernel");
+            let label = format!("{name}, seed {seed}, later {later}");
+            assert_eq!(stdout(&run), theirs, "{label}");
+            assert!(*filled.lock().unwrap() > 0, "{label}: nothing was filled");
+            assert!(
+                written_past.lock().unwrap().is_empty(),
+                "{label}: written past the watch: {:x?}",
+                written_past.lock().unwrap()
+            );
+        }
+    }
+}
+
+/// A handler's frame written on watched pages meets their watches first, as frameread shows.
+#[test]
+fn signal_frames_under_lazy_memory_match_reference() {
+    lazy_guest_as_the_reference("frameread");
+}
+
+/// A restartable sequence's area and descriptor on watched pages meet their watches first.
+#[test]
+fn restartable_sequences_under_lazy_memory_match_reference() {
+    lazy_guest_as_the_reference("rseqabort");
+}
+
+/// Frames read back and fatal signals' ends under lazy memory match the reference.
+#[test]
+fn returns_from_changed_frames_under_lazy_memory_match_reference() {
+    lazy_guest_as_the_reference("sigreturns");
+}
+
 /// With `kill`, sends SIGKILL to a process as SIGABRT is delivered to it; the kernel sends it when
 /// it next settles, which, while the process's core dump waits on the backend, falls in the dump.
 struct DumpKiller {
