@@ -977,6 +977,87 @@ pub fn resumes_where_a_run_of_the_mapping_ended_with_the_frame_it_left(linux: im
     );
 }
 
+#[cfg(target_arch = "aarch64")]
+const REMAPPED_SEARCH_START: usize = SEARCH_START * 25;
+#[cfg(target_arch = "aarch64")]
+const FAULTED_SEARCH_START: usize = SEARCH_START * 27;
+/// Eight instructions that do nothing (`nop`), then the branch to the exit.
+#[cfg(target_arch = "aarch64")]
+const NOTHING_THEN_EXIT: [u32; 10] = [
+    NOTHING, NOTHING, NOTHING, NOTHING, NOTHING, NOTHING, NOTHING, NOTHING, TO_EXIT[0], TO_EXIT[1],
+];
+#[cfg(target_arch = "aarch64")]
+const NOTHING: u32 = 0xd503_201f;
+/// A window that holds none of [`CODE_STACK`].
+#[cfg(target_arch = "aarch64")]
+const OTHER_WINDOW: core::ops::Range<u64> = 0x40_0000..0x80_0000;
+
+/// A resume goes on only in the mapping whose run stopped: not in another mapped at the same address after that one
+/// was dropped, which is refused, changing nothing, as a start with that stack pointer is.
+#[cfg(target_arch = "aarch64")]
+pub fn refuses_a_resume_in_another_mapping_at_the_same_address(linux: impl LinuxProcess) {
+    use wcontainers_linux_process::RunEnd;
+    let (pc, first) = code_of(&linux, REMAPPED_SEARCH_START, &NOTHING_THEN_EXIT);
+    let mut thread = linux.prepare_run_thread().expect("the thread is prepared");
+    let mut frame = frame_at(pc, 0, CODE_STACK);
+    assert_eq!(
+        linux.run_instructions(&mut thread, &first, Entry::Start, &mut frame),
+        RunEnd::Exit(pc + EXIT_AT as u64)
+    );
+    drop(first);
+    let (again_at, other) = mapped_in(&linux, pc as usize, &[], OTHER_WINDOW, false);
+    assert_eq!(again_at, pc, "the other mapping is at the same address");
+    let mut fresh = frame_at(pc, 0, CODE_STACK);
+    let before = fresh.clone();
+    assert_eq!(
+        linux.run_instructions(&mut thread, &other, Entry::Start, &mut fresh),
+        RunEnd::Refused,
+        "a start with this stack pointer"
+    );
+    assert_eq!(
+        linux.run_instructions(&mut thread, &other, Entry::Resume, &mut fresh),
+        RunEnd::Refused,
+        "a resume of a mapping that never ran"
+    );
+    assert_eq!(fresh, before);
+}
+
+/// A resume after a run that faulted is refused, changing nothing: the run went on from an exit, then faulted.
+#[cfg(target_arch = "aarch64")]
+pub fn refuses_a_resume_after_a_fault(linux: impl LinuxProcess) {
+    use wcontainers_linux_process::RunEnd;
+    let page = rustix::param::page_size();
+    let (unmapped, held) = fixed_pages(&linux, FAULTED_SEARCH_START, 1);
+    drop(held);
+    let unmapped = unmapped as u64;
+    let (pc, code) = code_of(
+        &linux,
+        FAULTED_SEARCH_START + CODE_PAGES * page,
+        &[TO_EXIT[0], TO_EXIT[1], LOAD_THROUGH_X1],
+    );
+    let mut thread = linux.prepare_run_thread().expect("the thread is prepared");
+    let mut frame = frame_at(pc, unmapped, CODE_STACK);
+    assert_eq!(
+        linux.run_instructions(&mut thread, &code, Entry::Start, &mut frame),
+        RunEnd::Exit(pc + EXIT_AT as u64)
+    );
+    assert_eq!(
+        linux.run_instructions(&mut thread, &code, Entry::Resume, &mut frame),
+        RunEnd::Fault {
+            address: unmapped,
+            write: false,
+            alignment: false,
+        }
+    );
+    let faulted = frame.clone();
+    assert_eq!(
+        linux.run_instructions(&mut thread, &code, Entry::Resume, &mut frame),
+        RunEnd::Refused,
+        "after a run that faulted"
+    );
+    assert_eq!(frame, faulted);
+}
+
 /// `instructions` mapped displaced at the first of `CODE_PAGES` free pages at or above `from`, their exit at
 /// [`EXIT_AT`].
 #[cfg(target_arch = "aarch64")]
@@ -1623,6 +1704,18 @@ macro_rules! tests {
         #[test]
         fn resumes_where_a_run_of_the_mapping_ended_with_the_frame_it_left() {
             $crate::resumes_where_a_run_of_the_mapping_ended_with_the_frame_it_left($value);
+        }
+
+        #[cfg(target_arch = "aarch64")]
+        #[test]
+        fn refuses_a_resume_in_another_mapping_at_the_same_address() {
+            $crate::refuses_a_resume_in_another_mapping_at_the_same_address($value);
+        }
+
+        #[cfg(target_arch = "aarch64")]
+        #[test]
+        fn refuses_a_resume_after_a_fault() {
+            $crate::refuses_a_resume_after_a_fault($value);
         }
 
         #[cfg(target_arch = "aarch64")]

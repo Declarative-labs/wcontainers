@@ -8,9 +8,10 @@ use core::ffi::c_void;
 use core::marker::PhantomData;
 use std::ops::Range;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
-#[cfg(target_arch = "aarch64")]
-use std::sync::OnceLock;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, AtomicU64};
+#[cfg(target_arch = "aarch64")]
+use std::sync::{OnceLock, Weak};
 
 use rustix::fs::{MemfdFlags, SealFlags};
 use rustix::mm::{MapFlags, MprotectFlags};
@@ -21,6 +22,9 @@ use wcontainers_linux_process::{
     WINDOW_BASE_REGISTER,
 };
 use wcontainers_linux_process::{Errno, LinuxProcess, Pid, ProtFlags, Signal};
+
+#[cfg(all(test, target_arch = "aarch64"))]
+mod tests;
 
 /// The link register, x30.
 #[cfg(target_arch = "aarch64")]
@@ -230,6 +234,13 @@ pub struct DirectInstructionMapping {
         expect(dead_code, reason = "read by a run, which only ARM64 has")
     )]
     displaced: bool,
+    /// What a thread that ran the mapping knows it by: while a thread keeps it, no mapping made later holds the same,
+    /// wherever it is mapped.
+    #[cfg_attr(
+        not(target_arch = "aarch64"),
+        expect(dead_code, reason = "read by a run, which only ARM64 has")
+    )]
+    identity: Arc<()>,
 }
 
 /// A thread prepared to run instructions: its signal stack, and the stack and mask it had before.
@@ -240,9 +251,9 @@ pub struct DirectRunThread {
     /// The earlier signal stack's bottom, flags and size.
     earlier_stack: (usize, c_int, usize),
     earlier_mask: u64,
-    /// The frame the last run that ran left where it ended at an exit or a stop, and its mapping's first address: what
-    /// a resume goes on from.
-    stopped: Option<(u64, Box<RunFrame>)>,
+    /// The frame the last run that ran left where it ended at an exit or a stop, and its mapping's identity: what a
+    /// resume of that mapping goes on from.
+    stopped: Option<(Weak<()>, Box<RunFrame>)>,
     /// Below the stack, a page nothing may touch; then the record, then the stack.
     _stack: DirectFixedMapping,
     /// The signal stack and the mask are this thread's alone: the handle never moves to another.
@@ -478,6 +489,7 @@ impl LinuxProcess for DirectLinuxProcess {
                 mapping,
                 window,
                 displaced,
+                identity: Arc::default(),
             })
         } else {
             Err(Errno::NOSYS)
@@ -650,18 +662,19 @@ impl LinuxProcess for DirectLinuxProcess {
         entry: Entry,
         frame: &mut RunFrame,
     ) -> RunEnd {
-        let first = instructions.mapping.address as u64;
         let resuming = match entry {
             Entry::Start => {
                 let stack = frame.registers.sp & UNTAGGED;
                 if !(instructions.displaced || instructions.window.contains(&stack)) {
                     return RunEnd::Refused;
                 }
-                frame.registers.pc = first;
+                frame.registers.pc = instructions.mapping.address as u64;
                 false
             }
             Entry::Resume => match &thread.stopped {
-                Some((at, stopped)) if *at == first => {
+                Some((of, stopped))
+                    if core::ptr::eq(Weak::as_ptr(of), Arc::as_ptr(&instructions.identity)) =>
+                {
                     frame.clone_from(stopped);
                     true
                 }
@@ -681,10 +694,11 @@ impl LinuxProcess for DirectLinuxProcess {
                     }
                     None => Box::new(frame.clone()),
                 };
-                thread.stopped = Some((first, kept));
+                thread.stopped = Some((Arc::downgrade(&instructions.identity), kept));
             }
             RunEnd::NotEntered => {}
-            RunEnd::Refused | RunEnd::Fault { .. } | RunEnd::Raised(_) => thread.stopped = None,
+            // A fault or a raised signal: nothing goes on from it.
+            _ => thread.stopped = None,
         }
         end
     }
@@ -772,9 +786,9 @@ impl LinuxProcess for DirectLinuxProcess {
     fn dc_cvau(&self, address: usize) {
         #[expect(
             unsafe_code,
-            reason = "asm `dc cvau`: sound because cleaning a line changes no memory's value and no register, and at an address not mapped it faults as a read does"
+            reason = "asm `dc cvau`: sound because cleaning a line changes no memory's value and no register"
         )]
-        // SAFETY: cleaning a line changes no memory's value; at an address not mapped it faults as an access does.
+        // SAFETY: cleaning a line changes no memory's value.
         unsafe {
             core::arch::asm!("dc cvau, {}", in(reg) address, options(nostack, preserves_flags));
         }
@@ -784,9 +798,9 @@ impl LinuxProcess for DirectLinuxProcess {
     fn ic_ivau(&self, address: usize) {
         #[expect(
             unsafe_code,
-            reason = "asm `ic ivau`: sound because invalidating instruction lines changes no memory's value and no register, and at an address not mapped it faults as a read does"
+            reason = "asm `ic ivau`: sound because invalidating instruction lines changes no memory's value and no register"
         )]
-        // SAFETY: invalidating instruction lines changes no memory's value; at an address not mapped it faults.
+        // SAFETY: invalidating instruction lines changes no memory's value.
         unsafe {
             core::arch::asm!("ic ivau, {}", in(reg) address, options(nostack, preserves_flags));
         }
@@ -1223,7 +1237,7 @@ impl Drop for DirectRunThread {
 #[cfg(target_arch = "aarch64")]
 #[expect(
     unsafe_code,
-    reason = "UNSOUND: the naked run, behind the safe LinuxProcess::run_instructions, which enters only at the mapping's first instruction or where the thread's last run of it stopped with the frame that run left, refuses a start's stack pointer outside the window of instructions not displaced, and sets x24 and x28; still, only the caller's keeping the mapped bytes to what run_instructions says (the translator's instructions for that window: its mappings and the frame's words alone, its own stack, no system call, only the registers named there changed, x28 the frame) keeps this process's memory as Rust holds it, since map_instructions takes any bytes until the translator's TranslatedInstructions is a type this crate can name"
+    reason = "UNSOUND: the naked run, behind the safe LinuxProcess::run_instructions, which enters only at the mapping's first instruction or where the thread's last run of that same mapping (known by an identity no later mapping repeats, not by its address) ended at an exit or a stop, with the frame that run left, refuses a start's stack pointer outside the window of instructions not displaced, and sets x24 and x28; still, only the caller's keeping the mapped bytes to what run_instructions says (the translator's instructions for that window: its mappings and the frame's words alone, its own stack, no system call, only the registers named there changed, x28 the frame) keeps this process's memory as Rust holds it, since map_instructions takes any bytes until the translator's TranslatedInstructions is a type this crate can name"
 )]
 mod entering {
     use super::{

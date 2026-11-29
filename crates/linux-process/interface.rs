@@ -74,8 +74,9 @@ pub const RUN_STOP_SIGNAL: Signal = Signal::USR1;
 pub enum Entry {
     /// At the mapping's first instruction, with the frame's registers.
     Start,
-    /// Where the thread's last run that ran ended, when that run was of the same mapping and ended at an exit or a
-    /// stop: with the whole frame, registers and words, as that run left it, whatever the frame holds now.
+    /// Where the thread's last run that ran ended, when that run was of this same mapping (not of one mapped at its
+    /// address since) and ended at an exit or a stop: with the whole frame, registers and words, as that run left it,
+    /// whatever the frame holds now.
     Resume,
 }
 
@@ -264,12 +265,12 @@ pub trait LinuxProcess {
     fn read_ctr_el0(&self) -> u64;
 
     /// Cleans [the data cache line](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/DC--Data-Cache-operation--an-alias-of-SYS-)
-    /// at the address to the point of unification; an address this process has not mapped is a fault.
+    /// at the address to the point of unification.
     #[cfg(target_arch = "aarch64")]
     fn dc_cvau(&self, address: usize);
 
     /// Invalidates [the instruction cache line](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/IC--Instruction-Cache-operation--an-alias-of-SYS-)
-    /// at the address to the point of unification; an address this process has not mapped is a fault.
+    /// at the address to the point of unification.
     #[cfg(target_arch = "aarch64")]
     fn ic_ivau(&self, address: usize);
 
