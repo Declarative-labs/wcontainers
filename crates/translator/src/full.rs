@@ -3184,9 +3184,10 @@ impl<G: Guest> Emitter<G> for FullEmitter<'_, G> {
         self.write_back_registers();
         let block = self.fixed(G_THREAD_BLOCK);
         crate::code::save_passed_in_only::<G>(&mut self.sink(), block);
-        // A return looks before the caller carries on, with every register and the flags still at hand to save.
+        // A return looks before the caller carries on, with every register and the flags still at hand to save; a stop
+        // that carries on changed none of them, and no kept page is used after a return.
         if !self.omit.stop {
-            self.stop_check(Pc::Local(target), AfterStop::Reload(Registers::NONE));
+            self.stop_check(Pc::Local(target), AfterStop::Continue);
         }
         // The flags go back only when the caller asks for them.
         let flags = self.at.flags;

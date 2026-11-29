@@ -56,6 +56,22 @@ const PUSH_PAIR: u32 = 0xA9BF_7BFD;
 const POP_PAIR: u32 = 0xA8C1_7BFD;
 /// CBZ X0 two instructions on (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/CBZ--Compare-and-branch-on-zero->).
 const SKIP_ONE_IF_ZERO: u32 = 0xB400_0040;
+/// CMP X0, #0 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/CMP--immediate---Compare-immediate--an-alias-of-SUBS--immediate-->).
+const COMPARE_WITH_ZERO: u32 = 0xF100_001F;
+/// B.HI six instructions on (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/B-cond--Branch-conditionally->).
+const SKIP_SIX_IF_HIGHER: u32 = 0x5400_00C8;
+/// ADR X1 six instructions on (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/ADR--Form-PC-relative-address->).
+const TABLE_ADDRESS_SIX_ON: u32 = 0x1000_00C1;
+/// ADR X2 one instruction back (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/ADR--Form-PC-relative-address->).
+const BASE_ADDRESS_ONE_BACK: u32 = 0x10FF_FFE2;
+/// LDRB W3, [X1, X0] (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDRB--register---Load-register-byte--register-->).
+const LOAD_TABLE_BYTE: u32 = 0x3860_6823;
+/// ADD X2, X2, X3, LSL #2 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/ADD--shifted-register---Add-optionally-shifted-register->).
+const ADD_CASE_INSTRUCTIONS: u32 = 0x8B03_0842;
+/// BR X2 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/BR--Branch-to-register->).
+const BRANCH_TO_X2: u32 = 0xD61F_0040;
+/// The register a switch's case address is built in.
+const CASE_ADDRESS: usize = 2;
 /// How deep the recursion goes: far more frames than the engine's stack holds without leaving to the bottom loop.
 const RECURSION_DEPTH: u64 = 1 << 16;
 /// The bytes of one frame of the recursion: the pair it pushes.
@@ -466,4 +482,44 @@ fn a_recursion_deeper_than_the_engine_stack_returns_through_every_frame() {
         ),
         "the pc, the stack pointer, the count and the end"
     );
+}
+
+/// A switch of one case whose case is the start of the jump's own block: `cmp x0, #0; b.hi; adr x1, table;
+/// adr x2, case; ldrb w3, [x1, x0]; add x2, x2, x3, lsl #2; br x2` with x0 zero and the table's one entry zero, so
+/// every turn jumps back through the table to the `adr x2`. The jump back looks, with pc at the case.
+#[test]
+fn a_switch_that_jumps_back_into_its_own_block_stops_for_an_interrupt() {
+    let case = at(2);
+    let code = [
+        COMPARE_WITH_ZERO,
+        SKIP_SIX_IF_HIGHER,
+        TABLE_ADDRESS_SIX_ON,
+        BASE_ADDRESS_ONE_BACK,
+        LOAD_TABLE_BYTE,
+        ADD_CASE_INSTRUCTIONS,
+        BRANCH_TO_X2,
+        BREAKPOINT,
+        // The table: one byte, zero, in a word of its own.
+        u32::MIN,
+    ];
+    for look_ahead in LOOK_AHEADS {
+        let (stopped, interrupts) = run_interrupted(&code, u64::MIN, look_ahead);
+        // With no look-ahead every instruction is a piece of its own that looks at its entry.
+        let stopped_at = match look_ahead {
+            LookAhead::None => (at(2)..=at(6))
+                .contains(&stopped.program_counter)
+                .then_some(case),
+            _ => Some(stopped.program_counter),
+        };
+        assert_eq!(
+            (
+                stopped_at,
+                stopped.general_purpose_registers[CASE_ADDRESS],
+                stopped.exception,
+                interrupts
+            ),
+            (Some(case), case, None, 1),
+            "{look_ahead:?}: where the interrupted run stopped, the case address, the end and the interrupts asked"
+        );
+    }
 }
