@@ -736,3 +736,59 @@ MEASURED on the Graviton4 at pushed 9ae6853be (job x3r/20261129-012401):
   fresh copy (equivalent). Plant lists and runners: none in the repository; runner in
   wcontainers-scratch/executor-restart/x3-run37/evidence/mutants-all.sh.
 - X3 is NOT reached: hackbench01 and shm_test01 over 900 s alone; the full LTP was not rerun this run.
+
+## X3 run 41: the check's three plants, the system hook bound soundly, the helper at EL1 (2026-11-29)
+
+- His main 4406c0201 merged (02c9e47d9). Every `crates/*/interface.rs` on his main (33) and every data file beside them
+  is byte-identical on the branch; the four interface files his main lacks (unicorn's, kvm, linux-socket-options,
+  wasmtime) come from tracks' crates.
+- The check's plants of run 37 now fail committed tests, each stating the right outcome (the check's own test code):
+  - the TLB flush at a random-number read: `a_store_after_a_random_number_read_never_lands_through_an_earlier_translation`
+    (a store after the read, to a page an earlier block of the run already stored to, leaves 0 there);
+  - the once-only save: `a_second_random_number_read_in_the_block_keeps_the_stop_at_the_first` (pc at the first read,
+    X2 0);
+  - P15: `a_turn_loads_and_gives_back_every_predicate_register` (16 distinct values in, PFALSE P15 gives back P15 0
+    and every other register as given).
+  - The third plant (`self.stale = true` after a read) was shown to change nothing and is removed: a probe printed every
+    TLB fill; unicorn asks the TLB hook again for a page an access was refused at (the refusal is never kept), so the
+    turn after a read refills it with or without the line.
+- THE HOOK BINDING (the unicorn API's `direct` crate, two marked lines): unicorn-engine 2.1.5's
+  `add_insn_sys_hook_arm64` hands unicorn a function answering `bool` where unicorn reads `uint32_t` (arm64.h:373).
+  `direct` now adds the system instruction hook itself through `uc_hook_add`, with an `extern "C"` function answering
+  `u32`, and deletes it through `uc_hook_del`; its box lives in `DirectUnicorn::system_hooks` until then. The `ARCH`
+  refusal on other hosts is gone, the trait promises "skipped when the hook returns true, and runs when it returns false,
+  on every host", and the random-number trap and its test now run on every host. New suite test
+  `a_removed_system_instruction_hook_is_not_called`.
+- The predicate helper runs at EL1 (PSTATE M 0b0101), whose translations unicorn keeps apart from EL0's, instead of
+  flushing the TLB before and after it: a turn with predicates costs 4.0 us instead of 6.5 us (bench below), and test
+  `the_helper_pages_stay_hidden_from_turns_that_pass_predicates` checks a guest's loads and stores at the helper's pages
+  fault turn after turn.
+- `forget_lent` (direct) cuts every record that starts before the addresses end, with no boundary filter; the three
+  page-run copies are one `copy_pages`; SCTLR_EL1's user value clears both bit sets before adding the bits to set. Each
+  removes a mutant that no value could tell apart.
+
+MEASURED on the Graviton4 (logs and runners in wcontainers-scratch/executor-restart/x3-run41/{logs,evidence}; nothing of
+them in the repository):
+- At pushed bd30a2007 (jobs x41f/20261129-092242, x41f/20261129-093028): rustfmt check 0, clippy -D warnings 0 for the
+  API crates and the stand-in; API suites 25 each (direct, recording, hostile); stand-in unit 73, standin 7, volatile
+  bytes 14; the stand-in's executor suite in release 30 of 30 (1,121 s); harness lib test of a copy's refusals 1 of 1;
+  harness quick tests 14 of 14 (processes 8/8, sharedmap 143 s with its build, memory 18 s).
+- The check's plants against the unit tests (job x41/20261129-060625): P1 (no flush), P2 (`if true`), P5 and P6 (P15
+  skipped), P13, P14 each fail a test; P3 passes everything and is removed (above). Plants on the hook binding: an answer
+  always 0 fails the suite's skip test; always 1 fails the skip test, the save test, the counter-read test and the
+  random-number test. Plants on the EL1 helper (job x41/20261129-0750): helper left at EL0, guest left at EL1, flags
+  not rebuilt each fail `the_helper_pages_stay_hidden_from_turns_that_pass_predicates`.
+- cargo-mutants 25.3.1 (installed on the machine only): memory.rs and standin.rs at bfb00bd5a, 834 mutants: 573
+  caught, 221 unviable, 37 timeouts (hangs of the unit tests), 3 missed. The three are gone: SCTLR's `|` as `^` and
+  `SharedPages::copy`'s `run.start * PAGE_SIZE` as `/` (both only gave the same bytes) by the rewrites above, and
+  `refused_in_a_copy` is caught by the harness lib test (job x41a/20261129-091140). The lines changed after that, at
+  325e95588 and bd30a2007: 4 and 77 mutants, 0 missed. The direct crate at the tip's text: 83 mutants, 67 caught, 15
+  unviable, 1 timeout (`answer` as `()`: no stop is ever asked, so the run hangs), 0 missed.
+  Four of the 37 timeouts (TouchedPages::list `+` as `-` and `/` as `%`, `unshare` `>` as `==` and `>=`) pass the
+  executor suite in release; only the unit tests' hang shows them.
+- Turn cost (in-process, 20,000 turns of 8 stores each): with predicates 131 and 150 ms before, 81 and 77 ms after;
+  without predicates 40 ms both.
+- shm_test01 and hackbench01 alone, before (bfb00bd5a) and after (the EL1 helper): all four time out at 1,800 s. A
+  profile (perf, 240 s each): shm_test01's time is in the kernel's exit and futex paths and the channel round trips to
+  the engine thread, with the predicate helper at 17 % (now cheaper); hackbench01's is in the kernel's ppoll and
+  `settle` and its guest memory reads through the engine thread. X3 is NOT reached.
