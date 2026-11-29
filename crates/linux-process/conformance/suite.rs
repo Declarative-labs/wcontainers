@@ -52,12 +52,15 @@ const NO_WINDOW: core::ops::Range<u64> = 0..0;
 const RUN_WINDOW: core::ops::Range<u64> = 0x8_0000..0x40_0000;
 #[cfg(target_arch = "aarch64")]
 const WINDOW_BASE: usize = wcontainers_linux_process::WINDOW_BASE_REGISTER as usize;
-/// A tag in an address's top byte, which the chip ignores in a data address at EL0, and the whole top byte.
+/// A tag in an address's top byte, which the chip ignores in a data address at EL0, the whole top byte, and the highest
+/// bit below it.
+///
+/// [TCR_EL1.TBI0](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/TCR-EL1--Translation-Control-Register--EL1-),
+/// which Linux sets ([tagged addresses](https://docs.kernel.org/arch/arm64/tagged-pointers.html)).
 #[cfg(target_arch = "aarch64")]
 const TAG: u64 = 0x5a << 56;
 #[cfg(target_arch = "aarch64")]
 const EVERY_TAG_BIT: u64 = 0xff << 56;
-/// The highest bit of an address below its tag.
 #[cfg(target_arch = "aarch64")]
 const HIGHEST_ADDRESS_BIT: u64 = 1 << 55;
 /// Instructions that change the thread pointer, the rounding mode, the stack pointer, d8 and x19, then exits (Arm ARM, C6.2):
@@ -177,7 +180,8 @@ const HEXADECIMAL: u32 = 16;
 /// FPCR's rounding mode toward zero (RMode, bits 23 and 22).
 #[cfg(target_arch = "aarch64")]
 const ROUND_TOWARD_ZERO: u64 = 0b11 << 22;
-/// Every flag of NZCV (bits 31 to 28), and FPSR's QC and IOC.
+/// Every flag of [NZCV](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/NZCV--Condition-Flags)
+/// (bits 31 to 28), and FPSR's QC and IOC.
 #[cfg(target_arch = "aarch64")]
 const FLAGS: u64 = 0xf000_0000;
 #[cfg(target_arch = "aarch64")]
@@ -458,9 +462,10 @@ pub fn refuses_pages_outside_a_fixed_mapping_or_executable(linux: impl LinuxProc
     }
 }
 
-/// The words written here are the file's bytes, which another holder can neither shrink nor seal further
-/// ([fcntl(2)](https://man7.org/linux/man-pages/man2/fcntl.2.html): `F_SEAL_SEAL`, then `EPERM`), and which is closed
-/// on exec.
+/// The words written here are the file's bytes, which another holder can neither shrink nor seal further.
+///
+/// Further seals give `EPERM` after `F_SEAL_SEAL` ([fcntl(2)](https://man7.org/linux/man-pages/man2/fcntl.2.html)); the
+/// file is closed on exec.
 pub fn shares_words_through_a_file_that_cannot_shrink(linux: impl LinuxProcess) {
     let words = linux
         .create_shared_words("wcontainers conformance", SHARED_BYTES)
@@ -1263,13 +1268,16 @@ pub fn cleans_and_invalidates_the_lines_of_a_buffer(linux: impl LinuxProcess) {
     assert!(held.iter().all(|word| *word == WORD));
 }
 
-/// The bytes of the longest predicate register: one bit for each byte of the longest vector SVE allows, 2048 bits
+/// The bytes of the longest predicate register.
+///
+/// One bit for each byte of the longest vector SVE allows, 2048 bits
 /// ([Arm ARM, A1.3.2 and the ZCR_ELx LEN field](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/ZCR-EL1--SVE-Control-Register--EL1-)).
 #[cfg(target_arch = "aarch64")]
 const LONGEST_PREDICATE_BYTES: usize = 2048 / 8 / 8;
 
-/// On a host with SVE, a system call leaves p0 and FFR zero, as Linux's arm64 ABI says; each is given whole, as long as
-/// the longest predicate register.
+/// On a host with SVE, a system call leaves p0 and FFR zero, as Linux's arm64 ABI says.
+///
+/// Each is given whole, as long as the longest predicate register.
 #[cfg(target_arch = "aarch64")]
 pub fn finds_the_predicates_a_system_call_leaves(linux: impl LinuxProcess) {
     let found = linux.predicates_after_system_call();

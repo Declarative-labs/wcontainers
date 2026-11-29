@@ -716,9 +716,10 @@ fn page_cover(range: &Range<u64>) -> Range<u64> {
     range.start & !(GUEST_PAGE - 1)..range.end.next_multiple_of(GUEST_PAGE)
 }
 
-/// Reads all of `into` from the file at `offset`, in as many reads as the host takes for it: Linux moves at most
-/// 0x7ffff000 bytes in one ([read(2)](https://man7.org/linux/man-pages/man2/read.2.html)); a memory file below its end
-/// reads whole, so a refusal, or a read of nothing (the file's end), is the host's failure.
+/// Reads all of `into` from the file at `offset`, in as many reads as the host takes for it.
+///
+/// Linux moves at most 0x7ffff000 bytes in one ([read(2)](https://man7.org/linux/man-pages/man2/read.2.html)); a memory
+/// file below its end reads whole, so a refusal, or a read of nothing (the file's end), is the host's failure.
 fn read_whole(file: BorrowedFd<'_>, into: &mut [u8], offset: u64) {
     let mut done = 0;
     while done < into.len() {

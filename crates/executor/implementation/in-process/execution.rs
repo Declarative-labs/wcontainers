@@ -933,8 +933,9 @@ mod tests {
     const PLACE: u64 = 0x1000;
     const AREA_END: u64 = 4 * PLACE;
 
-    /// The instruction area ends where the displaced code's slot table starts, which stays unmapped: no piece reaches
-    /// into it, and none of the area below it is left out.
+    /// The instruction area ends where the displaced code's slot table starts.
+    ///
+    /// That table stays unmapped: no piece reaches into it, and none of the area below it is left out.
     #[test]
     fn the_instruction_area_ends_at_the_displaced_slot_table() {
         assert_eq!(INSTRUCTION_AREA_END, DISPLACED_SLOTS);

@@ -138,9 +138,9 @@ const TOP_ENTRY_AT: usize = core::mem::offset_of!(SignalStackRecord, entry_first
 const TOP_EXIT_AT: usize = core::mem::offset_of!(SignalStackRecord, exit_first);
 #[cfg(target_arch = "aarch64")]
 const TOP_LABELS_AT: usize = core::mem::offset_of!(SignalStackRecord, abort);
-/// How many signal frames of the size Linux says one may take
-/// ([AT_MINSIGSTKSZ](https://docs.kernel.org/arch/arm64/elf_hwcaps.html)) a signal stack holds, as
-/// [`LinuxProcess::prepare_run_thread`] states.
+/// How many signal frames a signal stack holds, as [`LinuxProcess::prepare_run_thread`] states.
+///
+/// Each of the size Linux says one may take ([AT_MINSIGSTKSZ](https://docs.kernel.org/arch/arm64/elf_hwcaps.html)).
 #[cfg(target_arch = "aarch64")]
 const SIGNAL_FRAMES: usize = 8;
 /// The signals of a run, each a fault an instruction raises but the last, [`RUN_STOP_SIGNAL`].

@@ -294,15 +294,18 @@ fn zero_clears_only_its_addresses() {
     assert_eq!(window_bytes(&memory, DATA..DATA + length), expected);
 }
 
-/// The links `/proc/self/fd` gives form I's memory files, and the bit of `/proc/self/fdinfo`'s octal flags that closes
-/// a file on exec ([open(2)](https://man7.org/linux/man-pages/man2/open.2.html), `O_CLOEXEC`, 02000000 on ARM64).
+/// How `/proc/self/fd` links form I's memory files, and the flag that closes a file on exec.
+///
+/// The flag as `/proc/self/fdinfo` writes it, in octal: [open(2)](https://man7.org/linux/man-pages/man2/open.2.html)'s
+/// `O_CLOEXEC`, 02000000 on ARM64.
 const MEMORY_FILE_LINK: &str = "/memfd:wcontainers in-process";
 const FLAGS_LINE: &str = "flags:";
 const CLOSE_ON_EXEC: u32 = 0o2_000_000;
 const OCTAL: u32 = 8;
 
-/// Whether each memory file of form I this process holds is closed on exec, by its descriptor; descriptors that close
-/// while they are read are left out.
+/// Whether each memory file of form I this process holds is closed on exec, by its link.
+///
+/// Descriptors that close while they are read are left out.
 fn memory_files_closed_on_exec() -> Vec<(String, bool)> {
     std::fs::read_dir("/proc/self/fd")
         .expect("this process's descriptors")
@@ -325,8 +328,9 @@ fn memory_files_closed_on_exec() -> Vec<(String, bool)> {
         .collect()
 }
 
-/// A memory's own file and a shared block's are closed on exec, so that no program this process starts holds a
-/// guest's bytes.
+/// A memory's own file and a shared block's are closed on exec.
+///
+/// So no program this process starts holds a guest's bytes.
 #[test]
 fn every_memory_file_is_closed_on_exec() {
     let pool = pool();

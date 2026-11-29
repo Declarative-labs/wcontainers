@@ -271,8 +271,9 @@ fn call_at(exit: u64) -> Exit {
 mod tests {
     use super::*;
 
-    /// The address of a `blr` into the floor, the address after it, which it links, the exit it calls, and that exit's
-    /// code; each A64 instruction is four bytes
+    /// The address of a `blr` into the floor, the address after it, the exit it calls, and that exit's code.
+    ///
+    /// The `blr` links the address after it, each A64 instruction being four bytes
     /// ([Arm ARM, C6.2 BLR](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/BLR--Branch-with-link-to-register-)).
     const BRANCH: u64 = 0x4_0010;
     const AFTER_BRANCH: u64 = 0x4_0014;

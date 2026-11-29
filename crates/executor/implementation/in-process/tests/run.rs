@@ -25,8 +25,7 @@ use wcontainers_processor_architecture_arm64::{
 };
 use wcontainers_volatile_bytes::VolatileBytes;
 
-/// Where the guest's instructions are, its data page, a page it may only read, one it may only write, and its stack's
-/// page.
+/// Where the guest's instructions, data, read-only page, write-only page and stack page are.
 const CODE: u64 = 0x4_0000;
 const DATA: u64 = 0x10_0000;
 const READ_ONLY: u64 = 0x11_0000;
@@ -1112,8 +1111,9 @@ fn an_access_through_a_misaligned_stack_pointer_is_a_stack_pointer_alignment_fau
     );
 }
 
-/// A tagged address that faults, at a page's start and one byte in: the handler is given it without its top byte,
-/// which the chip ignores, and the abort the execution ends at keeps it, every other bit as it was.
+/// A tagged fault reaches the handler without its top byte, and the abort keeps it.
+///
+/// At a page's start and one byte in: the chip ignores the top byte, and every other bit stays as it was.
 #[test]
 fn a_tagged_fault_reaches_the_handler_untagged_and_the_abort_tagged() {
     let mut executor = executor();

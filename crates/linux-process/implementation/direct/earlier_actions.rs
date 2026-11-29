@@ -1,7 +1,7 @@
-//! What a library set before main meets: the actions this process had before a run's that are not handlers of three
-//! arguments, the room a handler has on a prepared thread's signal stack, and the rounding the thread runs with.
+//! What a library that sets things before main meets in a run's handlers and on a prepared thread.
 //!
-//! A default action is given back, so that the signal then does what it did before, and a handler of one argument is
+//! The actions this process had before a run's that are not handlers of three arguments, the room a handler has on a
+//! prepared thread's signal stack, and the rounding the thread runs with. A default action is given back, so that the signal then does what it did before, and a handler of one argument is
 //! called; each in a child process of this test, which a variable tells which it is, preloading preloaded.c.
 #![cfg(all(target_os = "linux", target_arch = "aarch64"))]
 
@@ -33,12 +33,14 @@ const FAULTED_TWICE_EXIT: i32 = 72;
 const SIGNALS: usize = 2;
 /// The words preloaded.c's handler of SIGBUS writes before its signal stack's size and AT_MINSIGSTKSZ.
 const STACK_LINE: &str = "signal stack ";
-/// The frames of [AT_MINSIGSTKSZ](https://docs.kernel.org/arch/arm64/elf_hwcaps.html) bytes a prepared thread's
-/// signal stack holds, as [`LinuxProcess::prepare_run_thread`] states.
+/// The frames a prepared thread's signal stack holds, as [`LinuxProcess::prepare_run_thread`] states.
+///
+/// Each of [AT_MINSIGSTKSZ](https://docs.kernel.org/arch/arm64/elf_hwcaps.html) bytes.
 const RUN_SIGNAL_FRAMES: usize = 8;
-/// The variable that makes preloaded.c set rounding toward zero, and FPCR's rounding field
-/// ([RMode](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/FPCR--Floating-point-Control-Register)),
-/// which toward zero sets whole.
+/// The variable that makes preloaded.c set rounding toward zero, and FPCR's rounding field.
+///
+/// Toward zero sets the whole field
+/// ([RMode](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/FPCR--Floating-point-Control-Register)).
 const ROUND_TOWARD_ZERO_VARIABLE: &str = "WCONTAINERS_ROUND_TOWARD_ZERO";
 const ROUNDING_MODE: u64 = 0b11 << 22;
 /// The variable that makes preloaded.c ignore SIGILL.
@@ -57,9 +59,11 @@ fn child(part: &str, preloaded: bool, variables: &[(&str, &str)]) -> Output {
     command.output().expect("the child runs")
 }
 
-/// In a child only. A run's handlers are installed by a thread prepared and dropped, which leaves them installed; then
-/// this thread, never prepared, signals itself twice. A deep handler's child instead signals itself once while this
-/// thread is prepared; a rounding child reads FPCR.
+/// In a child only: the signals, the deep handler or the rounding its variable names.
+///
+/// A run's handlers are installed by a thread prepared and dropped, which leaves them installed; then this thread,
+/// never prepared, signals itself twice. A deep handler's child instead signals itself once while this thread is
+/// prepared; a rounding child reads FPCR.
 #[test]
 fn a_child_s_signals() {
     let Ok(part) = std::env::var(CHILD) else {
@@ -141,16 +145,18 @@ fn a_stop_with_no_handler_before_does_nothing() {
     assert!(child(NO_STOP_HANDLER, false, &[]).status.success());
 }
 
-/// A fault inside an earlier handler of a fault is delivered to it again, never fatal for being blocked: a run's
-/// handler of a fault defers nothing (`SA_NODEFER`, [sigaction(2)](https://man7.org/linux/man-pages/man2/sigaction.2.html)).
+/// A fault inside an earlier handler of a fault is delivered to it again, never fatal for being blocked.
+///
+/// A run's handler of a fault defers nothing (`SA_NODEFER`, [sigaction(2)](https://man7.org/linux/man-pages/man2/sigaction.2.html)).
 #[test]
 fn a_fault_in_an_earlier_handler_of_a_fault_reaches_it_again() {
     let status = child(FAULT_IN_A_HANDLER, true, &[]).status;
     assert_eq!(status.code(), Some(FAULTED_TWICE_EXIT));
 }
 
-/// On a prepared thread, the signal stack an earlier handler runs on is eight frames of AT_MINSIGSTKSZ bytes, whole
-/// pages, and a handler that uses all but one of them returns.
+/// On a prepared thread, an earlier handler's signal stack holds eight frames, and a handler using seven returns.
+///
+/// Each frame of AT_MINSIGSTKSZ bytes, the whole in pages.
 #[test]
 fn a_prepared_thread_s_signal_stack_holds_eight_frames() {
     let output = child(DEEP_HANDLER, true, &[]);
@@ -169,8 +175,9 @@ fn a_prepared_thread_s_signal_stack_holds_eight_frames() {
     assert_eq!(sizes, [stack, frame]);
 }
 
-/// FPCR reads as the thread has it: rounding toward zero where a library set it so before main, which a new thread
-/// takes from the one that made it.
+/// FPCR reads as the thread has it: rounding toward zero where a library set it so before main.
+///
+/// A new thread takes the rounding from the one that made it.
 #[test]
 fn reads_the_rounding_a_library_set() {
     let output = child(ROUNDING, true, &[(ROUND_TOWARD_ZERO_VARIABLE, "1")]);
