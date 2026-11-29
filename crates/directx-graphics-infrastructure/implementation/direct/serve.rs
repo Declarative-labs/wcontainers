@@ -26,7 +26,7 @@ use wcontainers_component_object_model::structures::Foreign;
 use wcontainers_component_object_model::structures::Guid;
 use wcontainers_component_object_model_direct::{
     ForeignUnknown, Found, IID_IUNKNOWN, Interfaces, Lendings, MOST_TEXT_UNITS, Raw, Recorded,
-    Shadow, Table, counted, guarded, made_by_of, object, query, read_bytes, read_only_at,
+    Shadow, Shield, Table, counted, guarded, made_by_of, object, query, read_bytes, read_only_at,
     read_text, record, record_related, relate, relate_at, related, related_at, related_of, serve,
     status, unknown_table, writable_at, write_bytes,
 };
@@ -1976,11 +1976,12 @@ pub unsafe extern "system" fn adapter_enum_outputs<V: directx_graphics_infrastru
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let output = output;
             let output__value = found.value().enum_outputs(output)?;
+            let output__value = Shield::new(output__value);
             let this_weak = found.weak();
             drop(found);
             let output__record =
                 this_weak.map_or_else(record, |weak| record_related("Adapter", weak));
-            let output__served = serve(KEY, output__value, output__record, output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?;
+            let output__served = serve(KEY, output__value.take(), output__record, output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?;
             Ok(((if output_.is_null() {
                 0
             } else {
@@ -2931,11 +2932,12 @@ pub unsafe extern "system" fn device_get_adapter<V: directx_graphics_infrastruct
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let adapter_value = found.value().get_adapter()?;
+            let adapter_value = Shield::new(adapter_value);
             let this_weak = found.weak();
             drop(found);
             let adapter_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
-            let adapter_served = serve(KEY, adapter_value, adapter_record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
+            let adapter_served = serve(KEY, adapter_value.take(), adapter_record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
             Ok(((if adapter.is_null() {
                 0
             } else {
@@ -3019,6 +3021,7 @@ pub unsafe extern "system" fn device_create_surface<V: directx_graphics_infrastr
                 usage,
                 shared_resource.as_ref(),
             )?;
+            let surface_value: Vec<_> = surface_value.into_iter().map(Shield::new).collect();
             drop(found);
             let mut surface_value = surface_value;
             let surface_room = if surface.is_null() {
@@ -3028,7 +3031,7 @@ pub unsafe extern "system" fn device_create_surface<V: directx_graphics_infrastr
             };
             if surface_value.len() > surface_room {
                 for extra in surface_value.drain(surface_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut surface_bytes = vec![u8::MIN; surface_length];
@@ -3039,7 +3042,7 @@ pub unsafe extern "system" fn device_create_surface<V: directx_graphics_infrastr
                         .0
                         .iter_mut(),
                 ) {
-                    let address = value.and_then(|value| serve(KEY, value, record(), surface_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface>)).map_or(0, |served| served.into_address().get());
+                    let address = value.take().and_then(|value| serve(KEY, value, record(), surface_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface>)).map_or(0, |served| served.into_address().get());
                     put_usize(bytes, usize::MIN, address);
                 }
             }
@@ -3587,8 +3590,9 @@ pub unsafe extern "system" fn device_sub_object_get_device<
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let device_value = found.value().get_device(&riid)?;
+            let device_value = Shield::new(device_value);
             drop(found);
-            let device_answer = match device_value {
+            let device_answer = match device_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?
@@ -3755,11 +3759,12 @@ pub unsafe extern "system" fn factory_enum_adapters<V: directx_graphics_infrastr
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let adapter = adapter;
             let adapter__value = found.value().enum_adapters(adapter)?;
+            let adapter__value = Shield::new(adapter__value);
             let this_weak = found.weak();
             drop(found);
             let adapter__record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
-            let adapter__served = serve(KEY, adapter__value, adapter__record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
+            let adapter__served = serve(KEY, adapter__value.take(), adapter__record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
             Ok(((if adapter_.is_null() {
                 0
             } else {
@@ -3899,11 +3904,12 @@ pub unsafe extern "system" fn factory_create_swap_chain<
                 .then(|| decode_windows_win32_graphics_dxgi_dxgi_swap_chain_desc(&desc_bytes));
             let desc = desc.ok_or(E_INVALIDARG)?;
             let swap_chain_value = found.value().create_swap_chain(device_found.get(), &desc)?;
+            let swap_chain_value = Shield::new(swap_chain_value);
             let this_weak = found.weak();
             drop(found);
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
-            let swap_chain_served = serve(KEY, swap_chain_value, swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
+            let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
             Ok(((if swap_chain.is_null() {
                 0
             } else {
@@ -3950,11 +3956,12 @@ pub unsafe extern "system" fn factory_create_software_adapter<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let module = component_object_model::structures::Hmodule(module);
             let adapter_value = found.value().create_software_adapter(module)?;
+            let adapter_value = Shield::new(adapter_value);
             let this_weak = found.weak();
             drop(found);
             let adapter_record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
-            let adapter_served = serve(KEY, adapter_value, adapter_record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
+            let adapter_served = serve(KEY, adapter_value.take(), adapter_record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
             Ok(((if adapter.is_null() {
                 0
             } else {
@@ -4001,11 +4008,12 @@ pub unsafe extern "system" fn factory1_enum_adapters1<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let adapter = adapter;
             let adapter__value = found.value().enum_adapters1(adapter)?;
+            let adapter__value = Shield::new(adapter__value);
             let this_weak = found.weak();
             drop(found);
             let adapter__record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
-            let adapter__served = serve(KEY, adapter__value, adapter__record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
+            let adapter__served = serve(KEY, adapter__value.take(), adapter__record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
             Ok(((if adapter_.is_null() {
                 0
             } else {
@@ -4154,11 +4162,12 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_hwnd<
                 fullscreen_desc.as_ref(),
                 restrict_to_output_found.as_ref().map(|held| held.value()),
             )?;
+            let swap_chain_value = Shield::new(swap_chain_value);
             let this_weak = found.weak();
             drop(found);
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
-            let swap_chain_served = serve(KEY, swap_chain_value, swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
+            let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
             Ok(((if swap_chain.is_null() {
                 0
             } else {
@@ -4243,11 +4252,12 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_core_window<
                 &desc,
                 restrict_to_output_found.as_ref().map(|held| held.value()),
             )?;
+            let swap_chain_value = Shield::new(swap_chain_value);
             let this_weak = found.weak();
             drop(found);
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
-            let swap_chain_served = serve(KEY, swap_chain_value, swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
+            let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
             Ok(((if swap_chain.is_null() {
                 0
             } else {
@@ -4607,11 +4617,12 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_composition<
                 &desc,
                 restrict_to_output_found.as_ref().map(|held| held.value()),
             )?;
+            let swap_chain_value = Shield::new(swap_chain_value);
             let this_weak = found.weak();
             drop(found);
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
-            let swap_chain_served = serve(KEY, swap_chain_value, swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
+            let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
             Ok(((if swap_chain.is_null() {
                 0
             } else {
@@ -4693,8 +4704,9 @@ pub unsafe extern "system" fn factory4_enum_warp_adapter<
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let ppv_adapter_value = found.value().enum_warp_adapter(&riid)?;
+            let ppv_adapter_value = Shield::new(ppv_adapter_value);
             drop(found);
-            let ppv_adapter_answer = match ppv_adapter_value {
+            let ppv_adapter_answer = match ppv_adapter_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?
@@ -4894,8 +4906,9 @@ pub unsafe extern "system" fn factory6_enum_adapter_by_gpu_preference<
                 found
                     .value()
                     .enum_adapter_by_gpu_preference(adapter, gpu_preference, &riid)?;
+            let ppv_adapter_value = Shield::new(ppv_adapter_value);
             drop(found);
-            let ppv_adapter_answer = match ppv_adapter_value {
+            let ppv_adapter_answer = match ppv_adapter_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?
@@ -5116,11 +5129,12 @@ pub(crate) unsafe extern "system" fn factory_media_create_swap_chain_for_composi
                     &desc,
                     restrict_to_output_found.as_ref().map(|held| held.value()),
                 )?;
+            let swap_chain_value = Shield::new(swap_chain_value);
             let this_weak = found.weak();
             drop(found);
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("FactoryMedia", weak));
-            let swap_chain_served = serve(KEY, swap_chain_value, swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
+            let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
             Ok(((if swap_chain.is_null() {
                 0
             } else {
@@ -5205,11 +5219,12 @@ pub(crate) unsafe extern "system" fn factory_media_create_decode_swap_chain_for_
                     yuv_decode_buffers_found.value(),
                     restrict_to_output_found.as_ref().map(|held| held.value()),
                 )?;
+            let swap_chain_value = Shield::new(swap_chain_value);
             let this_weak = found.weak();
             drop(found);
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("FactoryMedia", weak));
-            let swap_chain_served = serve(KEY, swap_chain_value, swap_chain_record, decode_swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::DecodeSwapChain>).ok_or(E_OUTOFMEMORY)?;
+            let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, decode_swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::DecodeSwapChain>).ok_or(E_OUTOFMEMORY)?;
             Ok(((if swap_chain.is_null() {
                 0
             } else {
@@ -6422,8 +6437,9 @@ pub unsafe extern "system" fn object_get_parent<V: directx_graphics_infrastructu
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let parent_value = found.value().get_parent(&riid)?;
+            let parent_value = Shield::new(parent_value);
             drop(found);
-            let parent_answer = match parent_value {
+            let parent_answer = match parent_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?
@@ -7268,11 +7284,12 @@ pub unsafe extern "system" fn output1_duplicate_output<
             let device_found = unsafe { UnknownFound::<V::Api>::find(device) };
             let device_found = device_found.ok_or(E_INVALIDARG)?;
             let output_duplication_value = found.value().duplicate_output(device_found.get())?;
+            let output_duplication_value = Shield::new(output_duplication_value);
             let this_weak = found.weak();
             drop(found);
             let output_duplication_record =
                 this_weak.map_or_else(record, |weak| record_related("Output", weak));
-            let output_duplication_served = serve(KEY, output_duplication_value, output_duplication_record, output_duplication_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::OutputDuplication>).ok_or(E_OUTOFMEMORY)?;
+            let output_duplication_served = serve(KEY, output_duplication_value.take(), output_duplication_record, output_duplication_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::OutputDuplication>).ok_or(E_OUTOFMEMORY)?;
             Ok(((if output_duplication.is_null() {
                 0
             } else {
@@ -7500,11 +7517,12 @@ pub unsafe extern "system" fn output5_duplicate_output1<
                 found
                     .value()
                     .duplicate_output1(device_found.get(), flags, &supported_formats)?;
+            let output_duplication_value = Shield::new(output_duplication_value);
             let this_weak = found.weak();
             drop(found);
             let output_duplication_record =
                 this_weak.map_or_else(record, |weak| record_related("Output", weak));
-            let output_duplication_served = serve(KEY, output_duplication_value, output_duplication_record, output_duplication_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::OutputDuplication>).ok_or(E_OUTOFMEMORY)?;
+            let output_duplication_served = serve(KEY, output_duplication_value.take(), output_duplication_record, output_duplication_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::OutputDuplication>).ok_or(E_OUTOFMEMORY)?;
             Ok(((if output_duplication.is_null() {
                 0
             } else {
@@ -7679,6 +7697,7 @@ pub(crate) unsafe extern "system" fn output_duplication_acquire_next_frame<
             let timeout_in_milliseconds = timeout_in_milliseconds;
             let (frame_info_value, desktop_resource_value) =
                 found.value().acquire_next_frame(timeout_in_milliseconds)?;
+            let desktop_resource_value = Shield::new(desktop_resource_value);
             let this_weak = found.weak();
             drop(found);
             let mut frame_info_bytes =
@@ -7689,7 +7708,7 @@ pub(crate) unsafe extern "system" fn output_duplication_acquire_next_frame<
             );
             let desktop_resource_record =
                 this_weak.map_or_else(record, |weak| record_related("OutputDuplication", weak));
-            let desktop_resource_served = serve(KEY, desktop_resource_value, desktop_resource_record, resource_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>).ok_or(E_OUTOFMEMORY)?;
+            let desktop_resource_served = serve(KEY, desktop_resource_value.take(), desktop_resource_record, resource_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>).ok_or(E_OUTOFMEMORY)?;
             Ok((
                 frame_info_bytes,
                 (if desktop_resource.is_null() {
@@ -8201,11 +8220,12 @@ pub unsafe extern "system" fn resource1_create_subresource_surface<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let index = index;
             let surface_value = found.value().create_subresource_surface(index)?;
+            let surface_value = Shield::new(surface_value);
             let this_weak = found.weak();
             drop(found);
             let surface_record =
                 this_weak.map_or_else(record, |weak| record_related("Resource", weak));
-            let surface_served = serve(KEY, surface_value, surface_record, surface_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface>).ok_or(E_OUTOFMEMORY)?;
+            let surface_served = serve(KEY, surface_value.take(), surface_record, surface_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface>).ok_or(E_OUTOFMEMORY)?;
             Ok(((if surface.is_null() {
                 0
             } else {
@@ -8453,8 +8473,9 @@ pub unsafe extern "system" fn surface2_get_resource<
             let riid = riid.ok_or(E_INVALIDARG)?;
             let (parent_resource_value, subresource_index_value) =
                 found.value().get_resource(&riid)?;
+            let parent_resource_value = Shield::new(parent_resource_value);
             drop(found);
-            let parent_resource_answer = match parent_resource_value {
+            let parent_resource_answer = match parent_resource_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?
@@ -8638,13 +8659,14 @@ pub unsafe extern "system" fn swap_chain_get_buffer<
                 return Ok((answered.into_address().get().to_ne_bytes(),));
             }
             let surface_value = found.value().get_buffer(buffer)?;
+            let surface_value = Shield::new(surface_value);
             drop(found);
             let surface_interfaces = bound_buffer::<
                 <V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Buffer,
             >()
             .ok_or(E_NOINTERFACE)?;
-            let surface_served =
-                serve(KEY, surface_value, record(), surface_interfaces).ok_or(E_OUTOFMEMORY)?;
+            let surface_served = serve(KEY, surface_value.take(), record(), surface_interfaces)
+                .ok_or(E_OUTOFMEMORY)?;
             relate_at::<V>(KEY, this.addr(), "Buffer", buffer, surface_served.weak());
             let surface_answer = query::<
                 <V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Buffer,
@@ -8728,6 +8750,7 @@ pub unsafe extern "system" fn swap_chain_get_fullscreen_state<
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let (fullscreen_value, target_value) = found.value().get_fullscreen_state()?;
+            let target_value = Shield::new(target_value);
             let this_weak = found.weak();
             drop(found);
             let mut fullscreen_bytes = [u8::MIN; 4];
@@ -8738,7 +8761,7 @@ pub unsafe extern "system" fn swap_chain_get_fullscreen_state<
             );
             let target_record =
                 this_weak.map_or_else(record, |weak| record_related("SwapChain", weak));
-            let target_served = serve(KEY, target_value, target_record, output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?;
+            let target_served = serve(KEY, target_value.take(), target_record, output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?;
             Ok((
                 fullscreen_bytes,
                 (if target.is_null() {
@@ -8930,11 +8953,12 @@ pub unsafe extern "system" fn swap_chain_get_containing_output<
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let output_value = found.value().get_containing_output()?;
+            let output_value = Shield::new(output_value);
             let this_weak = found.weak();
             drop(found);
             let output_record =
                 this_weak.map_or_else(record, |weak| record_related("SwapChain", weak));
-            let output_served = serve(KEY, output_value, output_record, output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?;
+            let output_served = serve(KEY, output_value.take(), output_record, output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?;
             Ok(((if output.is_null() {
                 0
             } else {
@@ -9214,8 +9238,9 @@ pub unsafe extern "system" fn swap_chain1_get_core_window<
             let refiid = refiid_read.then(|| decode_guid(&refiid_bytes));
             let refiid = refiid.ok_or(E_INVALIDARG)?;
             let unk_value = found.value().get_core_window(&refiid)?;
+            let unk_value = Shield::new(unk_value);
             drop(found);
-            let unk_answer = match unk_value {
+            let unk_answer = match unk_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &refiid).ok_or(E_NOINTERFACE)?
@@ -9354,8 +9379,9 @@ pub unsafe extern "system" fn swap_chain1_get_restrict_to_output<
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let restrict_to_output_value = found.value().get_restrict_to_output()?;
+            let restrict_to_output_value = Shield::new(restrict_to_output_value);
             drop(found);
-            let restrict_to_output_served = match restrict_to_output_value { Some(value) => Some(serve(KEY, value, record(), output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?), None => None };
+            let restrict_to_output_served = match restrict_to_output_value.take() { Some(value) => Some(serve(KEY, value, record(), output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?), None => None };
             Ok(((if restrict_to_output.is_null() {
                 0
             } else {
@@ -10227,8 +10253,9 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory<
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let factory_value = found.create_dxgi_factory(&riid)?;
+            let factory_value = Shield::new(factory_value);
             drop(found);
-            let factory_answer = match factory_value {
+            let factory_answer = match factory_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?
@@ -10348,8 +10375,9 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory1<
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let factory_value = found.create_dxgi_factory1(&riid)?;
+            let factory_value = Shield::new(factory_value);
             drop(found);
-            let factory_answer = match factory_value {
+            let factory_answer = match factory_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?
@@ -10471,8 +10499,9 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory2<
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let factory_value = found.create_dxgi_factory2(flags, &riid)?;
+            let factory_value = Shield::new(factory_value);
             drop(found);
-            let factory_answer = match factory_value {
+            let factory_answer = match factory_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?
@@ -10642,8 +10671,9 @@ pub(crate) unsafe extern "system" fn export_dxgi_get_debug_interface1<
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let debug_value = found.dxgi_get_debug_interface1(flags, &riid)?;
+            let debug_value = Shield::new(debug_value);
             drop(found);
-            let debug_answer = match debug_value {
+            let debug_answer = match debug_value.take() {
                 directx_graphics_infrastructure::UnknownObject::Adapter(object) => {
                     let served = serve(KEY, object, record(), adapter_interfaces::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
                     query::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>(KEY, served.address(), &riid).ok_or(E_NOINTERFACE)?

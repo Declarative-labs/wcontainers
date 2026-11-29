@@ -27,7 +27,7 @@ use wcontainers_component_object_model::structures::Foreign;
 use wcontainers_component_object_model::structures::Guid;
 use wcontainers_component_object_model_direct::{
     ForeignUnknown, Found, IID_IUNKNOWN, Interfaces, Lendings, MOST_TEXT_UNITS, Raw, Recorded,
-    Shadow, Table, counted, guarded, made_by_of, object, query, read_bytes, read_only_at,
+    Shadow, Shield, Table, counted, guarded, made_by_of, object, query, read_bytes, read_only_at,
     read_text, record, record_related, relate, relate_at, related, related_at, related_of, serve,
     status, unknown_table, writable_at, write_bytes,
 };
@@ -1163,8 +1163,9 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let command_queue_value = found.value().create_command_queue(&desc, &riid)?;
+            let command_queue_value = Shield::new(command_queue_value);
             drop(found);
-            let command_queue_answer = match command_queue_value {
+            let command_queue_answer = match command_queue_value.take() {
                 direct3d_12::UnknownObject::CommandAllocator(object) => {
                     let served = serve(
                         KEY,
@@ -1387,8 +1388,9 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let command_allocator_value = found.value().create_command_allocator(type_, &riid)?;
+            let command_allocator_value = Shield::new(command_allocator_value);
             drop(found);
-            let command_allocator_answer = match command_allocator_value {
+            let command_allocator_answer = match command_allocator_value.take() {
                 direct3d_12::UnknownObject::CommandAllocator(object) => {
                     let served = serve(
                         KEY,
@@ -1636,8 +1638,9 @@ pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::
                 initial_state_found.as_ref().map(|held| held.value()),
                 &riid,
             )?;
+            let command_list_value = Shield::new(command_list_value);
             drop(found);
-            let command_list_answer = match command_list_value {
+            let command_list_answer = match command_list_value.take() {
                 direct3d_12::UnknownObject::CommandAllocator(object) => {
                     let served = serve(
                         KEY,
@@ -1877,8 +1880,9 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
             let ppv_heap_value = found
                 .value()
                 .create_descriptor_heap(&descriptor_heap_desc, &riid)?;
+            let ppv_heap_value = Shield::new(ppv_heap_value);
             drop(found);
-            let ppv_heap_answer = match ppv_heap_value {
+            let ppv_heap_answer = match ppv_heap_value.take() {
                 direct3d_12::UnknownObject::CommandAllocator(object) => {
                     let served = serve(
                         KEY,
@@ -2159,8 +2163,9 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
                 found
                     .value()
                     .create_root_signature(node_mask, &blob_with_root_signature, &riid)?;
+            let ppv_root_signature_value = Shield::new(ppv_root_signature_value);
             drop(found);
-            let ppv_root_signature_answer = match ppv_root_signature_value {
+            let ppv_root_signature_answer = match ppv_root_signature_value.take() {
                 direct3d_12::UnknownObject::CommandAllocator(object) => {
                     let served = serve(
                         KEY,
@@ -2441,8 +2446,9 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
                 optimized_clear_value.as_ref(),
                 &riid_resource,
             )?;
+            let ppv_resource_value = Shield::new(ppv_resource_value);
             drop(found);
-            let ppv_resource_answer = match ppv_resource_value {
+            let ppv_resource_answer = match ppv_resource_value.take() {
                 direct3d_12::UnknownObject::CommandAllocator(object) => {
                     let served = serve(
                         KEY,
@@ -2667,8 +2673,9 @@ pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let fence_value = found.value().create_fence(initial_value, flags, &riid)?;
+            let fence_value = Shield::new(fence_value);
             drop(found);
-            let fence_answer = match fence_value {
+            let fence_answer = match fence_value.take() {
                 direct3d_12::UnknownObject::CommandAllocator(object) => {
                     let served = serve(
                         KEY,
@@ -3043,8 +3050,9 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
             let ppv_heap_value = found.value().create_query_heap(&desc, &riid)?;
+            let ppv_heap_value = Shield::new(ppv_heap_value);
             drop(found);
-            let ppv_heap_answer = match ppv_heap_value {
+            let ppv_heap_answer = match ppv_heap_value.take() {
                 direct3d_12::UnknownObject::CommandAllocator(object) => {
                     let served = serve(
                         KEY,
@@ -5035,8 +5043,9 @@ pub(crate) unsafe extern "system" fn export_d_3d12_create_device<M: direct3d_12:
                 minimum_feature_level,
                 &riid,
             )?;
+            let device_value = Shield::new(device_value);
             drop(found);
-            let device_answer = match device_value {
+            let device_answer = match device_value.take() {
                 direct3d_12::UnknownObject::CommandAllocator(object) => {
                     let served = serve(
                         KEY,

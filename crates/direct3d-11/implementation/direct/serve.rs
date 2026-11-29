@@ -30,7 +30,7 @@ use wcontainers_component_object_model::structures::Foreign;
 use wcontainers_component_object_model::structures::Guid;
 use wcontainers_component_object_model_direct::{
     ForeignUnknown, Found, IID_IUNKNOWN, Interfaces, Lendings, MOST_TEXT_UNITS, Raw, Recorded,
-    Shadow, Table, counted, guarded, made_by_of, object, query, read_bytes, read_only_at,
+    Shadow, Shield, Table, counted, guarded, made_by_of, object, query, read_bytes, read_only_at,
     read_text, record, record_related, relate, relate_at, related, related_at, related_of, serve,
     status, unknown_table, writable_at, write_bytes,
 };
@@ -6088,13 +6088,14 @@ pub(crate) unsafe extern "system" fn class_linkage_get_class_instance<
             let instance_value = found
                 .value()
                 .get_class_instance(&class_instance_name, instance_index)?;
+            let instance_value = Shield::new(instance_value);
             let this_weak = found.weak();
             drop(found);
             let instance_record =
                 this_weak.map_or_else(record, |weak| record_related("ClassLinkage", weak));
             let instance_served = serve(
                 KEY,
-                instance_value,
+                instance_value.take(),
                 instance_record,
                 class_instance_interfaces::<<V::Api as direct3d_11::Direct3D11>::ClassInstance>,
             )
@@ -6168,13 +6169,14 @@ pub(crate) unsafe extern "system" fn class_linkage_create_class_instance<
                 texture_offset,
                 sampler_offset,
             )?;
+            let instance_value = Shield::new(instance_value);
             let this_weak = found.weak();
             drop(found);
             let instance_record =
                 this_weak.map_or_else(record, |weak| record_related("ClassLinkage", weak));
             let instance_served = serve(
                 KEY,
-                instance_value,
+                instance_value.take(),
                 instance_record,
                 class_instance_interfaces::<<V::Api as direct3d_11::Direct3D11>::ClassInstance>,
             )
@@ -6629,8 +6631,9 @@ pub(crate) unsafe extern "system" fn debug_get_swap_chain<V: direct3d_11::Debug>
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let swap_chain_value = found.value().get_swap_chain()?;
+            let swap_chain_value = Shield::new(swap_chain_value);
             drop(found);
-            let swap_chain_served = match swap_chain_value { Some(value) => Some(serve(KEY, value, record(), directx_graphics_infrastructure_direct::swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?), None => None };
+            let swap_chain_served = match swap_chain_value.take() { Some(value) => Some(serve(KEY, value, record(), directx_graphics_infrastructure_direct::swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?), None => None };
             Ok(((if swap_chain.is_null() {
                 0
             } else {
@@ -6899,6 +6902,7 @@ pub unsafe extern "system" fn device_create_buffer<V: direct3d_11::Device>(
             let buffer_value = found
                 .value()
                 .create_buffer(&desc, initial_data_records.first())?;
+            let buffer_value = Shield::new(buffer_value);
             let this_weak = found.weak();
             drop(found);
             let mut buffer_record =
@@ -6908,7 +6912,7 @@ pub unsafe extern "system" fn device_create_buffer<V: direct3d_11::Device>(
             }
             let buffer_served = serve(
                 KEY,
-                buffer_value,
+                buffer_value.take(),
                 buffer_record,
                 buffer_interfaces::<<V::Api as direct3d_11::Direct3D11>::Buffer>,
             )
@@ -7014,6 +7018,7 @@ pub unsafe extern "system" fn device_create_texture_1d<V: direct3d_11::Device>(
             let texture_1d_value = found
                 .value()
                 .create_texture_1d(&desc, &initial_data_records)?;
+            let texture_1d_value = Shield::new(texture_1d_value);
             let this_weak = found.weak();
             drop(found);
             let mut texture_1d_record =
@@ -7023,7 +7028,7 @@ pub unsafe extern "system" fn device_create_texture_1d<V: direct3d_11::Device>(
             }
             let texture_1d_served = serve(
                 KEY,
-                texture_1d_value,
+                texture_1d_value.take(),
                 texture_1d_record,
                 texture_1d_interfaces::<<V::Api as direct3d_11::Direct3D11>::Texture1D>,
             )
@@ -7129,6 +7134,7 @@ pub unsafe extern "system" fn device_create_texture_2d<V: direct3d_11::Device>(
             let texture_2d_value = found
                 .value()
                 .create_texture_2d(&desc, &initial_data_records)?;
+            let texture_2d_value = Shield::new(texture_2d_value);
             let this_weak = found.weak();
             drop(found);
             let mut texture_2d_record =
@@ -7141,7 +7147,7 @@ pub unsafe extern "system" fn device_create_texture_2d<V: direct3d_11::Device>(
             }
             let texture_2d_served = serve(
                 KEY,
-                texture_2d_value,
+                texture_2d_value.take(),
                 texture_2d_record,
                 texture_2d_interfaces::<<V::Api as direct3d_11::Direct3D11>::Texture2D>,
             )
@@ -7247,6 +7253,7 @@ pub unsafe extern "system" fn device_create_texture_3d<V: direct3d_11::Device>(
             let texture_3d_value = found
                 .value()
                 .create_texture_3d(&desc, &initial_data_records)?;
+            let texture_3d_value = Shield::new(texture_3d_value);
             let this_weak = found.weak();
             drop(found);
             let mut texture_3d_record =
@@ -7256,7 +7263,7 @@ pub unsafe extern "system" fn device_create_texture_3d<V: direct3d_11::Device>(
             }
             let texture_3d_served = serve(
                 KEY,
-                texture_3d_value,
+                texture_3d_value.take(),
                 texture_3d_record,
                 texture_3d_interfaces::<<V::Api as direct3d_11::Direct3D11>::Texture3D>,
             )
@@ -7323,13 +7330,14 @@ pub unsafe extern "system" fn device_create_shader_resource_view<V: direct3d_11:
             let sr_view_value = found
                 .value()
                 .create_shader_resource_view(resource_found.get(), desc.as_ref())?;
+            let sr_view_value = Shield::new(sr_view_value);
             let this_weak = found.weak();
             drop(found);
             let sr_view_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let sr_view_served = serve(
                 KEY,
-                sr_view_value,
+                sr_view_value.take(),
                 sr_view_record,
                 shader_resource_view_interfaces::<
                     <V::Api as direct3d_11::Direct3D11>::ShaderResourceView,
@@ -7398,13 +7406,14 @@ pub unsafe extern "system" fn device_create_unordered_access_view<V: direct3d_11
             let ua_view_value = found
                 .value()
                 .create_unordered_access_view(resource_found.get(), desc.as_ref())?;
+            let ua_view_value = Shield::new(ua_view_value);
             let this_weak = found.weak();
             drop(found);
             let ua_view_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let ua_view_served = serve(
                 KEY,
-                ua_view_value,
+                ua_view_value.take(),
                 ua_view_record,
                 unordered_access_view_interfaces::<
                     <V::Api as direct3d_11::Direct3D11>::UnorderedAccessView,
@@ -7473,13 +7482,14 @@ pub unsafe extern "system" fn device_create_render_target_view<V: direct3d_11::D
             let rt_view_value = found
                 .value()
                 .create_render_target_view(resource_found.get(), desc.as_ref())?;
+            let rt_view_value = Shield::new(rt_view_value);
             let this_weak = found.weak();
             drop(found);
             let rt_view_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let rt_view_served = serve(
                 KEY,
-                rt_view_value,
+                rt_view_value.take(),
                 rt_view_record,
                 render_target_view_interfaces::<
                     <V::Api as direct3d_11::Direct3D11>::RenderTargetView,
@@ -7548,13 +7558,14 @@ pub unsafe extern "system" fn device_create_depth_stencil_view<V: direct3d_11::D
             let depth_stencil_view_value = found
                 .value()
                 .create_depth_stencil_view(resource_found.get(), desc.as_ref())?;
+            let depth_stencil_view_value = Shield::new(depth_stencil_view_value);
             let this_weak = found.weak();
             drop(found);
             let depth_stencil_view_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let depth_stencil_view_served = serve(
                 KEY,
-                depth_stencil_view_value,
+                depth_stencil_view_value.take(),
                 depth_stencil_view_record,
                 depth_stencil_view_interfaces::<
                     <V::Api as direct3d_11::Direct3D11>::DepthStencilView,
@@ -7674,13 +7685,14 @@ pub unsafe extern "system" fn device_create_input_layout<V: direct3d_11::Device>
             let input_layout_value = found
                 .value()
                 .create_input_layout(&input_element_descs, &shader_bytecode_with_input_signature)?;
+            let input_layout_value = Shield::new(input_layout_value);
             let this_weak = found.weak();
             drop(found);
             let input_layout_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let input_layout_served = serve(
                 KEY,
-                input_layout_value,
+                input_layout_value.take(),
                 input_layout_record,
                 input_layout_interfaces::<<V::Api as direct3d_11::Direct3D11>::InputLayout>,
             )
@@ -7763,13 +7775,14 @@ pub unsafe extern "system" fn device_create_vertex_shader<V: direct3d_11::Device
                 &shader_bytecode,
                 class_linkage_found.as_ref().map(|held| held.value()),
             )?;
+            let vertex_shader_value = Shield::new(vertex_shader_value);
             let this_weak = found.weak();
             drop(found);
             let vertex_shader_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let vertex_shader_served = serve(
                 KEY,
-                vertex_shader_value,
+                vertex_shader_value.take(),
                 vertex_shader_record,
                 vertex_shader_interfaces::<<V::Api as direct3d_11::Direct3D11>::VertexShader>,
             )
@@ -7852,13 +7865,14 @@ pub unsafe extern "system" fn device_create_geometry_shader<V: direct3d_11::Devi
                 &shader_bytecode,
                 class_linkage_found.as_ref().map(|held| held.value()),
             )?;
+            let geometry_shader_value = Shield::new(geometry_shader_value);
             let this_weak = found.weak();
             drop(found);
             let geometry_shader_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let geometry_shader_served = serve(
                 KEY,
-                geometry_shader_value,
+                geometry_shader_value.take(),
                 geometry_shader_record,
                 geometry_shader_interfaces::<<V::Api as direct3d_11::Direct3D11>::GeometryShader>,
             )
@@ -8015,13 +8029,14 @@ pub unsafe extern "system" fn device_create_geometry_shader_with_stream_output<
                 rasterized_stream,
                 class_linkage_found.as_ref().map(|held| held.value()),
             )?;
+            let geometry_shader_value = Shield::new(geometry_shader_value);
             let this_weak = found.weak();
             drop(found);
             let geometry_shader_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let geometry_shader_served = serve(
                 KEY,
-                geometry_shader_value,
+                geometry_shader_value.take(),
                 geometry_shader_record,
                 geometry_shader_interfaces::<<V::Api as direct3d_11::Direct3D11>::GeometryShader>,
             )
@@ -8104,13 +8119,14 @@ pub unsafe extern "system" fn device_create_pixel_shader<V: direct3d_11::Device>
                 &shader_bytecode,
                 class_linkage_found.as_ref().map(|held| held.value()),
             )?;
+            let pixel_shader_value = Shield::new(pixel_shader_value);
             let this_weak = found.weak();
             drop(found);
             let pixel_shader_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let pixel_shader_served = serve(
                 KEY,
-                pixel_shader_value,
+                pixel_shader_value.take(),
                 pixel_shader_record,
                 pixel_shader_interfaces::<<V::Api as direct3d_11::Direct3D11>::PixelShader>,
             )
@@ -8193,13 +8209,14 @@ pub unsafe extern "system" fn device_create_hull_shader<V: direct3d_11::Device>(
                 &shader_bytecode,
                 class_linkage_found.as_ref().map(|held| held.value()),
             )?;
+            let hull_shader_value = Shield::new(hull_shader_value);
             let this_weak = found.weak();
             drop(found);
             let hull_shader_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let hull_shader_served = serve(
                 KEY,
-                hull_shader_value,
+                hull_shader_value.take(),
                 hull_shader_record,
                 hull_shader_interfaces::<<V::Api as direct3d_11::Direct3D11>::HullShader>,
             )
@@ -8282,13 +8299,14 @@ pub unsafe extern "system" fn device_create_domain_shader<V: direct3d_11::Device
                 &shader_bytecode,
                 class_linkage_found.as_ref().map(|held| held.value()),
             )?;
+            let domain_shader_value = Shield::new(domain_shader_value);
             let this_weak = found.weak();
             drop(found);
             let domain_shader_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let domain_shader_served = serve(
                 KEY,
-                domain_shader_value,
+                domain_shader_value.take(),
                 domain_shader_record,
                 domain_shader_interfaces::<<V::Api as direct3d_11::Direct3D11>::DomainShader>,
             )
@@ -8371,13 +8389,14 @@ pub unsafe extern "system" fn device_create_compute_shader<V: direct3d_11::Devic
                 &shader_bytecode,
                 class_linkage_found.as_ref().map(|held| held.value()),
             )?;
+            let compute_shader_value = Shield::new(compute_shader_value);
             let this_weak = found.weak();
             drop(found);
             let compute_shader_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let compute_shader_served = serve(
                 KEY,
-                compute_shader_value,
+                compute_shader_value.take(),
                 compute_shader_record,
                 compute_shader_interfaces::<<V::Api as direct3d_11::Direct3D11>::ComputeShader>,
             )
@@ -8424,13 +8443,14 @@ pub unsafe extern "system" fn device_create_class_linkage<V: direct3d_11::Device
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let linkage_value = found.value().create_class_linkage()?;
+            let linkage_value = Shield::new(linkage_value);
             let this_weak = found.weak();
             drop(found);
             let linkage_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let linkage_served = serve(
                 KEY,
-                linkage_value,
+                linkage_value.take(),
                 linkage_record,
                 class_linkage_interfaces::<<V::Api as direct3d_11::Direct3D11>::ClassLinkage>,
             )
@@ -8489,13 +8509,14 @@ pub unsafe extern "system" fn device_create_blend_state<V: direct3d_11::Device>(
             });
             let blend_state_desc = blend_state_desc.ok_or(E_INVALIDARG)?;
             let blend_state_value = found.value().create_blend_state(&blend_state_desc)?;
+            let blend_state_value = Shield::new(blend_state_value);
             let this_weak = found.weak();
             drop(found);
             let blend_state_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let blend_state_served = serve(
                 KEY,
-                blend_state_value,
+                blend_state_value.take(),
                 blend_state_record,
                 blend_state_interfaces::<<V::Api as direct3d_11::Direct3D11>::BlendState>,
             )
@@ -8558,13 +8579,14 @@ pub unsafe extern "system" fn device_create_depth_stencil_state<V: direct3d_11::
             let depth_stencil_state_value = found
                 .value()
                 .create_depth_stencil_state(&depth_stencil_desc)?;
+            let depth_stencil_state_value = Shield::new(depth_stencil_state_value);
             let this_weak = found.weak();
             drop(found);
             let depth_stencil_state_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let depth_stencil_state_served = serve(
                 KEY,
-                depth_stencil_state_value,
+                depth_stencil_state_value.take(),
                 depth_stencil_state_record,
                 depth_stencil_state_interfaces::<
                     <V::Api as direct3d_11::Direct3D11>::DepthStencilState,
@@ -8632,13 +8654,14 @@ pub unsafe extern "system" fn device_create_rasterizer_state<V: direct3d_11::Dev
             });
             let rasterizer_desc = rasterizer_desc.ok_or(E_INVALIDARG)?;
             let rasterizer_state_value = found.value().create_rasterizer_state(&rasterizer_desc)?;
+            let rasterizer_state_value = Shield::new(rasterizer_state_value);
             let this_weak = found.weak();
             drop(found);
             let rasterizer_state_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let rasterizer_state_served = serve(
                 KEY,
-                rasterizer_state_value,
+                rasterizer_state_value.take(),
                 rasterizer_state_record,
                 rasterizer_state_interfaces::<<V::Api as direct3d_11::Direct3D11>::RasterizerState>,
             )
@@ -8696,13 +8719,14 @@ pub unsafe extern "system" fn device_create_sampler_state<V: direct3d_11::Device
             });
             let sampler_desc = sampler_desc.ok_or(E_INVALIDARG)?;
             let sampler_state_value = found.value().create_sampler_state(&sampler_desc)?;
+            let sampler_state_value = Shield::new(sampler_state_value);
             let this_weak = found.weak();
             drop(found);
             let sampler_state_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let sampler_state_served = serve(
                 KEY,
-                sampler_state_value,
+                sampler_state_value.take(),
                 sampler_state_record,
                 sampler_state_interfaces::<<V::Api as direct3d_11::Direct3D11>::SamplerState>,
             )
@@ -8760,9 +8784,10 @@ pub unsafe extern "system" fn device_create_query<V: direct3d_11::Device>(
             });
             let query_desc = query_desc.ok_or(E_INVALIDARG)?;
             let query_value = found.value().create_query(&query_desc)?;
+            let query_value = Shield::new(query_value);
             let this_weak = found.weak();
             drop(found);
-            let query_served = match query_value {
+            let query_served = match query_value.take() {
                 direct3d_11::QueryObject::Predicate(value) => {
                     let mut query_record =
                         this_weak.map_or_else(record, |weak| record_related("Device", weak));
@@ -8846,6 +8871,7 @@ pub unsafe extern "system" fn device_create_predicate<V: direct3d_11::Device>(
             });
             let predicate_desc = predicate_desc.ok_or(E_INVALIDARG)?;
             let predicate_value = found.value().create_predicate(&predicate_desc)?;
+            let predicate_value = Shield::new(predicate_value);
             let this_weak = found.weak();
             drop(found);
             let mut predicate_record =
@@ -8855,7 +8881,7 @@ pub unsafe extern "system" fn device_create_predicate<V: direct3d_11::Device>(
             }
             let predicate_served = serve(
                 KEY,
-                predicate_value,
+                predicate_value.take(),
                 predicate_record,
                 predicate_interfaces::<<V::Api as direct3d_11::Direct3D11>::Predicate>,
             )
@@ -8913,13 +8939,14 @@ pub unsafe extern "system" fn device_create_counter<V: direct3d_11::Device>(
             });
             let counter_desc = counter_desc.ok_or(E_INVALIDARG)?;
             let counter_value = found.value().create_counter(&counter_desc)?;
+            let counter_value = Shield::new(counter_value);
             let this_weak = found.weak();
             drop(found);
             let counter_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let counter_served = serve(
                 KEY,
-                counter_value,
+                counter_value.take(),
                 counter_record,
                 counter_interfaces::<<V::Api as direct3d_11::Direct3D11>::Counter>,
             )
@@ -8965,13 +8992,14 @@ pub unsafe extern "system" fn device_create_deferred_context<V: direct3d_11::Dev
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let context_flags = context_flags;
             let deferred_context_value = found.value().create_deferred_context(context_flags)?;
+            let deferred_context_value = Shield::new(deferred_context_value);
             let this_weak = found.weak();
             drop(found);
             let deferred_context_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let deferred_context_served = serve(
                 KEY,
-                deferred_context_value,
+                deferred_context_value.take(),
                 deferred_context_record,
                 device_context_interfaces::<<V::Api as direct3d_11::Direct3D11>::DeviceContext>,
             )
@@ -9032,8 +9060,9 @@ pub unsafe extern "system" fn device_open_shared_resource<V: direct3d_11::Device
             let resource_value = found
                 .value()
                 .open_shared_resource(h_resource, &returned_interface)?;
+            let resource_value = Shield::new(resource_value);
             drop(found);
-            let resource_answer = match resource_value {
+            let resource_answer = match resource_value.take() {
                 direct3d_11::UnknownObject::AuthenticatedChannel(object) => {
                     let served = serve(
                         KEY,
@@ -10456,13 +10485,14 @@ pub unsafe extern "system" fn device1_create_deferred_context1<V: direct3d_11::D
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let context_flags = context_flags;
             let deferred_context_value = found.value().create_deferred_context1(context_flags)?;
+            let deferred_context_value = Shield::new(deferred_context_value);
             let this_weak = found.weak();
             drop(found);
             let deferred_context_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let deferred_context_served = serve(
                 KEY,
-                deferred_context_value,
+                deferred_context_value.take(),
                 deferred_context_record,
                 device_context_interfaces::<<V::Api as direct3d_11::Direct3D11>::DeviceContext>,
             )
@@ -10523,13 +10553,14 @@ pub unsafe extern "system" fn device1_create_blend_state1<V: direct3d_11::Device
             });
             let blend_state_desc = blend_state_desc.ok_or(E_INVALIDARG)?;
             let blend_state_value = found.value().create_blend_state1(&blend_state_desc)?;
+            let blend_state_value = Shield::new(blend_state_value);
             let this_weak = found.weak();
             drop(found);
             let blend_state_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let blend_state_served = serve(
                 KEY,
-                blend_state_value,
+                blend_state_value.take(),
                 blend_state_record,
                 blend_state_interfaces::<<V::Api as direct3d_11::Direct3D11>::BlendState>,
             )
@@ -10591,13 +10622,14 @@ pub unsafe extern "system" fn device1_create_rasterizer_state1<V: direct3d_11::D
             let rasterizer_desc = rasterizer_desc.ok_or(E_INVALIDARG)?;
             let rasterizer_state_value =
                 found.value().create_rasterizer_state1(&rasterizer_desc)?;
+            let rasterizer_state_value = Shield::new(rasterizer_state_value);
             let this_weak = found.weak();
             drop(found);
             let rasterizer_state_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let rasterizer_state_served = serve(
                 KEY,
-                rasterizer_state_value,
+                rasterizer_state_value.take(),
                 rasterizer_state_record,
                 rasterizer_state_interfaces::<<V::Api as direct3d_11::Direct3D11>::RasterizerState>,
             )
@@ -10692,6 +10724,7 @@ pub unsafe extern "system" fn device1_create_device_context_state<V: direct3d_11
                     sdk_version,
                     &emulated_interface,
                 )?;
+            let context_state_value = Shield::new(context_state_value);
             drop(found);
             let mut chosen_feature_level_bytes = [u8::MIN; 4];
             put_i32(
@@ -10699,7 +10732,7 @@ pub unsafe extern "system" fn device1_create_device_context_state<V: direct3d_11
                 usize::MIN,
                 chosen_feature_level_value.0,
             );
-            let context_state_served = match context_state_value {
+            let context_state_served = match context_state_value.take() {
                 Some(value) => Some(
                     serve(
                         KEY,
@@ -10790,8 +10823,9 @@ pub unsafe extern "system" fn device1_open_shared_resource1<V: direct3d_11::Devi
             let resource_value = found
                 .value()
                 .open_shared_resource1(h_resource, &returned_interface)?;
+            let resource_value = Shield::new(resource_value);
             drop(found);
-            let resource_answer = match resource_value {
+            let resource_answer = match resource_value.take() {
                 direct3d_11::UnknownObject::AuthenticatedChannel(object) => {
                     let served = serve(
                         KEY,
@@ -11674,8 +11708,9 @@ pub unsafe extern "system" fn device1_open_shared_resource_by_name<V: direct3d_1
                 dw_desired_access,
                 &returned_interface,
             )?;
+            let resource_value = Shield::new(resource_value);
             drop(found);
-            let resource_answer = match resource_value {
+            let resource_answer = match resource_value.take() {
                 direct3d_11::UnknownObject::AuthenticatedChannel(object) => {
                     let served = serve(
                         KEY,
@@ -12587,13 +12622,14 @@ pub unsafe extern "system" fn device2_create_deferred_context2<V: direct3d_11::D
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let context_flags = context_flags;
             let deferred_context_value = found.value().create_deferred_context2(context_flags)?;
+            let deferred_context_value = Shield::new(deferred_context_value);
             let this_weak = found.weak();
             drop(found);
             let deferred_context_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let deferred_context_served = serve(
                 KEY,
-                deferred_context_value,
+                deferred_context_value.take(),
                 deferred_context_record,
                 device_context_interfaces::<<V::Api as direct3d_11::Direct3D11>::DeviceContext>,
             )
@@ -12749,13 +12785,14 @@ pub unsafe extern "system" fn device3_create_rasterizer_state2<V: direct3d_11::D
             let rasterizer_desc = rasterizer_desc.ok_or(E_INVALIDARG)?;
             let rasterizer_state_value =
                 found.value().create_rasterizer_state2(&rasterizer_desc)?;
+            let rasterizer_state_value = Shield::new(rasterizer_state_value);
             let this_weak = found.weak();
             drop(found);
             let rasterizer_state_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let rasterizer_state_served = serve(
                 KEY,
-                rasterizer_state_value,
+                rasterizer_state_value.take(),
                 rasterizer_state_record,
                 rasterizer_state_interfaces::<<V::Api as direct3d_11::Direct3D11>::RasterizerState>,
             )
@@ -12822,13 +12859,14 @@ pub unsafe extern "system" fn device3_create_shader_resource_view1<V: direct3d_1
             let sr_view1_value = found
                 .value()
                 .create_shader_resource_view1(resource_found.get(), desc1.as_ref())?;
+            let sr_view1_value = Shield::new(sr_view1_value);
             let this_weak = found.weak();
             drop(found);
             let sr_view1_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let sr_view1_served = serve(
                 KEY,
-                sr_view1_value,
+                sr_view1_value.take(),
                 sr_view1_record,
                 shader_resource_view_interfaces::<
                     <V::Api as direct3d_11::Direct3D11>::ShaderResourceView,
@@ -12897,13 +12935,14 @@ pub unsafe extern "system" fn device3_create_unordered_access_view1<V: direct3d_
             let ua_view1_value = found
                 .value()
                 .create_unordered_access_view1(resource_found.get(), desc1.as_ref())?;
+            let ua_view1_value = Shield::new(ua_view1_value);
             let this_weak = found.weak();
             drop(found);
             let ua_view1_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let ua_view1_served = serve(
                 KEY,
-                ua_view1_value,
+                ua_view1_value.take(),
                 ua_view1_record,
                 unordered_access_view_interfaces::<
                     <V::Api as direct3d_11::Direct3D11>::UnorderedAccessView,
@@ -12972,13 +13011,14 @@ pub unsafe extern "system" fn device3_create_render_target_view1<V: direct3d_11:
             let rt_view1_value = found
                 .value()
                 .create_render_target_view1(resource_found.get(), desc1.as_ref())?;
+            let rt_view1_value = Shield::new(rt_view1_value);
             let this_weak = found.weak();
             drop(found);
             let rt_view1_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let rt_view1_served = serve(
                 KEY,
-                rt_view1_value,
+                rt_view1_value.take(),
                 rt_view1_record,
                 render_target_view_interfaces::<
                     <V::Api as direct3d_11::Direct3D11>::RenderTargetView,
@@ -13038,13 +13078,14 @@ pub unsafe extern "system" fn device3_create_query1<V: direct3d_11::Device3>(
             });
             let query_desc1 = query_desc1.ok_or(E_INVALIDARG)?;
             let query1_value = found.value().create_query1(&query_desc1)?;
+            let query1_value = Shield::new(query1_value);
             let this_weak = found.weak();
             drop(found);
             let query1_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let query1_served = serve(
                 KEY,
-                query1_value,
+                query1_value.take(),
                 query1_record,
                 query_interfaces::<<V::Api as direct3d_11::Direct3D11>::Query>,
             )
@@ -13154,13 +13195,14 @@ pub unsafe extern "system" fn device3_create_deferred_context3<V: direct3d_11::D
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let context_flags = context_flags;
             let deferred_context_value = found.value().create_deferred_context3(context_flags)?;
+            let deferred_context_value = Shield::new(deferred_context_value);
             let this_weak = found.weak();
             drop(found);
             let deferred_context_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let deferred_context_served = serve(
                 KEY,
-                deferred_context_value,
+                deferred_context_value.take(),
                 deferred_context_record,
                 device_context_interfaces::<<V::Api as direct3d_11::Direct3D11>::DeviceContext>,
             )
@@ -13369,8 +13411,9 @@ pub(crate) unsafe extern "system" fn device5_open_shared_fence<V: direct3d_11::D
             let fence_value = found
                 .value()
                 .open_shared_fence(h_fence, &returned_interface)?;
+            let fence_value = Shield::new(fence_value);
             drop(found);
-            let fence_answer = match fence_value {
+            let fence_answer = match fence_value.take() {
                 direct3d_11::UnknownObject::AuthenticatedChannel(object) => {
                     let served = serve(
                         KEY,
@@ -14236,8 +14279,9 @@ pub(crate) unsafe extern "system" fn device5_create_fence<V: direct3d_11::Device
                 found
                     .value()
                     .create_fence(initial_value, flags, &returned_interface)?;
+            let fence_value = Shield::new(fence_value);
             drop(found);
-            let fence_answer = match fence_value {
+            let fence_answer = match fence_value.take() {
                 direct3d_11::UnknownObject::AuthenticatedChannel(object) => {
                     let served = serve(
                         KEY,
@@ -15698,16 +15742,17 @@ pub unsafe extern "system" fn device_context_map<V: direct3d_11::DeviceContext>(
                 found
                     .value()
                     .map(resource_found.get(), subresource, map_type, map_flags)?;
+            let mapped_resource_value = Shield::new(mapped_resource_value);
             let lent_length = mapped_length_found(
                 &resource_found,
                 subresource,
-                mapped_resource_value.row_pitch,
-                mapped_resource_value.depth_pitch,
+                mapped_resource_value.get().row_pitch,
+                mapped_resource_value.get().depth_pitch,
             );
             // The memory lent is the glue's own: whole rows and slices at the pitches the C side is told (bounded by the
             // description, lengths.rs `within_served_bound_*`); the implementation's bytes fill its start, the rest cleared.
             let implementation_length =
-                wcontainers_volatile_bytes::VolatileBytes::len(&mapped_resource_value.data);
+                wcontainers_volatile_bytes::VolatileBytes::len(&mapped_resource_value.get().data);
             let past_implementation = lent_length.is_some_and(|length| {
                 u64::try_from(length).unwrap_or(u64::MAX) > implementation_length
             });
@@ -15720,15 +15765,19 @@ pub unsafe extern "system" fn device_context_map<V: direct3d_11::DeviceContext>(
                 shadow.clear();
             }
             if map_type.0 != 4 {
-                shadow.fill_from(&mapped_resource_value.data);
+                shadow.fill_from(&mapped_resource_value.get().data);
             }
             let written_back = map_type.0 != 1;
             let mapped_resource_record = direct3d_11::structures::MappedSubresource::<usize> {
                 data: shadow.address(),
-                row_pitch: mapped_resource_value.row_pitch,
-                depth_pitch: mapped_resource_value.depth_pitch,
+                row_pitch: mapped_resource_value.get().row_pitch,
+                depth_pitch: mapped_resource_value.get().depth_pitch,
             };
-            reservation.settle(Box::new((shadow, mapped_resource_value.data, written_back)));
+            reservation.settle(Box::new((
+                shadow,
+                mapped_resource_value.take().data,
+                written_back,
+            )));
             let mut mapped_resource_bytes =
                 [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d11D3d11MappedSubresourceLayout>()];
             encode_windows_win32_graphics_direct_3d11_d_3d11_mapped_subresource(
@@ -18970,6 +19019,10 @@ pub unsafe extern "system" fn device_context_vs_get_constant_buffers<
             let constant_buffers_value = found
                 .value()
                 .vs_get_constant_buffers(start_slot, num_buffers);
+            let constant_buffers_value: Vec<_> = constant_buffers_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut constant_buffers_value = constant_buffers_value;
             let constant_buffers_room = if constant_buffers.is_null() {
@@ -18979,7 +19032,7 @@ pub unsafe extern "system" fn device_context_vs_get_constant_buffers<
             };
             if constant_buffers_value.len() > constant_buffers_room {
                 for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
@@ -18991,6 +19044,7 @@ pub unsafe extern "system" fn device_context_vs_get_constant_buffers<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -19051,6 +19105,10 @@ pub unsafe extern "system" fn device_context_ps_get_shader_resources<
             let num_views = num_views;
             let shader_resource_views_value =
                 found.value().ps_get_shader_resources(start_slot, num_views);
+            let shader_resource_views_value: Vec<_> = shader_resource_views_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut shader_resource_views_value = shader_resource_views_value;
             let shader_resource_views_room = if shader_resource_views.is_null() {
@@ -19060,7 +19118,7 @@ pub unsafe extern "system" fn device_context_ps_get_shader_resources<
             };
             if shader_resource_views_value.len() > shader_resource_views_room {
                 for extra in shader_resource_views_value.drain(shader_resource_views_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut shader_resource_views_bytes = vec![u8::MIN; shader_resource_views_length];
@@ -19072,6 +19130,7 @@ pub unsafe extern "system" fn device_context_ps_get_shader_resources<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -19135,6 +19194,7 @@ pub unsafe extern "system" fn device_context_ps_get_samplers<V: direct3d_11::Dev
             let start_slot = start_slot;
             let num_samplers = num_samplers;
             let samplers_value = found.value().ps_get_samplers(start_slot, num_samplers);
+            let samplers_value: Vec<_> = samplers_value.into_iter().map(Shield::new).collect();
             drop(found);
             let mut samplers_value = samplers_value;
             let samplers_room = if samplers.is_null() {
@@ -19144,7 +19204,7 @@ pub unsafe extern "system" fn device_context_ps_get_samplers<V: direct3d_11::Dev
             };
             if samplers_value.len() > samplers_room {
                 for extra in samplers_value.drain(samplers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut samplers_bytes = vec![u8::MIN; samplers_length];
@@ -19156,6 +19216,7 @@ pub unsafe extern "system" fn device_context_ps_get_samplers<V: direct3d_11::Dev
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -19218,6 +19279,10 @@ pub unsafe extern "system" fn device_context_ps_get_constant_buffers<
             let constant_buffers_value = found
                 .value()
                 .ps_get_constant_buffers(start_slot, num_buffers);
+            let constant_buffers_value: Vec<_> = constant_buffers_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut constant_buffers_value = constant_buffers_value;
             let constant_buffers_room = if constant_buffers.is_null() {
@@ -19227,7 +19292,7 @@ pub unsafe extern "system" fn device_context_ps_get_constant_buffers<
             };
             if constant_buffers_value.len() > constant_buffers_room {
                 for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
@@ -19239,6 +19304,7 @@ pub unsafe extern "system" fn device_context_ps_get_constant_buffers<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -19375,6 +19441,8 @@ pub unsafe extern "system" fn device_context_ia_get_vertex_buffers<
             let num_buffers = num_buffers;
             let (vertex_buffers_value, strides_value, offsets_value) =
                 found.value().ia_get_vertex_buffers(start_slot, num_buffers);
+            let vertex_buffers_value: Vec<_> =
+                vertex_buffers_value.into_iter().map(Shield::new).collect();
             drop(found);
             let mut vertex_buffers_value = vertex_buffers_value;
             let vertex_buffers_room = if vertex_buffers.is_null() {
@@ -19384,7 +19452,7 @@ pub unsafe extern "system" fn device_context_ia_get_vertex_buffers<
             };
             if vertex_buffers_value.len() > vertex_buffers_room {
                 for extra in vertex_buffers_value.drain(vertex_buffers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut vertex_buffers_bytes = vec![u8::MIN; vertex_buffers_length];
@@ -19396,6 +19464,7 @@ pub unsafe extern "system" fn device_context_ia_get_vertex_buffers<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -19482,8 +19551,9 @@ pub unsafe extern "system" fn device_context_ia_get_index_buffer<V: direct3d_11:
             let found = object::<V>(KEY, this.addr())?;
             let (index_buffer_value, format_value, offset_value) =
                 found.value().ia_get_index_buffer();
+            let index_buffer_value = Shield::new(index_buffer_value);
             drop(found);
-            let index_buffer_served = match index_buffer_value {
+            let index_buffer_served = match index_buffer_value.take() {
                 Some(value) => Some(serve(
                     KEY,
                     value,
@@ -19572,6 +19642,10 @@ pub unsafe extern "system" fn device_context_gs_get_constant_buffers<
             let constant_buffers_value = found
                 .value()
                 .gs_get_constant_buffers(start_slot, num_buffers);
+            let constant_buffers_value: Vec<_> = constant_buffers_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut constant_buffers_value = constant_buffers_value;
             let constant_buffers_room = if constant_buffers.is_null() {
@@ -19581,7 +19655,7 @@ pub unsafe extern "system" fn device_context_gs_get_constant_buffers<
             };
             if constant_buffers_value.len() > constant_buffers_room {
                 for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
@@ -19593,6 +19667,7 @@ pub unsafe extern "system" fn device_context_gs_get_constant_buffers<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -19692,6 +19767,10 @@ pub unsafe extern "system" fn device_context_vs_get_shader_resources<
             let num_views = num_views;
             let shader_resource_views_value =
                 found.value().vs_get_shader_resources(start_slot, num_views);
+            let shader_resource_views_value: Vec<_> = shader_resource_views_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut shader_resource_views_value = shader_resource_views_value;
             let shader_resource_views_room = if shader_resource_views.is_null() {
@@ -19701,7 +19780,7 @@ pub unsafe extern "system" fn device_context_vs_get_shader_resources<
             };
             if shader_resource_views_value.len() > shader_resource_views_room {
                 for extra in shader_resource_views_value.drain(shader_resource_views_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut shader_resource_views_bytes = vec![u8::MIN; shader_resource_views_length];
@@ -19713,6 +19792,7 @@ pub unsafe extern "system" fn device_context_vs_get_shader_resources<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -19776,6 +19856,7 @@ pub unsafe extern "system" fn device_context_vs_get_samplers<V: direct3d_11::Dev
             let start_slot = start_slot;
             let num_samplers = num_samplers;
             let samplers_value = found.value().vs_get_samplers(start_slot, num_samplers);
+            let samplers_value: Vec<_> = samplers_value.into_iter().map(Shield::new).collect();
             drop(found);
             let mut samplers_value = samplers_value;
             let samplers_room = if samplers.is_null() {
@@ -19785,7 +19866,7 @@ pub unsafe extern "system" fn device_context_vs_get_samplers<V: direct3d_11::Dev
             };
             if samplers_value.len() > samplers_room {
                 for extra in samplers_value.drain(samplers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut samplers_bytes = vec![u8::MIN; samplers_length];
@@ -19797,6 +19878,7 @@ pub unsafe extern "system" fn device_context_vs_get_samplers<V: direct3d_11::Dev
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -19847,8 +19929,9 @@ pub unsafe extern "system" fn device_context_get_predication<V: direct3d_11::Dev
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let (predicate_value, predicate_value_value) = found.value().get_predication();
+            let predicate_value = Shield::new(predicate_value);
             drop(found);
-            let predicate_served = match predicate_value {
+            let predicate_served = match predicate_value.take() {
                 Some(value) => Some(serve(
                     KEY,
                     value,
@@ -19927,6 +20010,10 @@ pub unsafe extern "system" fn device_context_gs_get_shader_resources<
             let num_views = num_views;
             let shader_resource_views_value =
                 found.value().gs_get_shader_resources(start_slot, num_views);
+            let shader_resource_views_value: Vec<_> = shader_resource_views_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut shader_resource_views_value = shader_resource_views_value;
             let shader_resource_views_room = if shader_resource_views.is_null() {
@@ -19936,7 +20023,7 @@ pub unsafe extern "system" fn device_context_gs_get_shader_resources<
             };
             if shader_resource_views_value.len() > shader_resource_views_room {
                 for extra in shader_resource_views_value.drain(shader_resource_views_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut shader_resource_views_bytes = vec![u8::MIN; shader_resource_views_length];
@@ -19948,6 +20035,7 @@ pub unsafe extern "system" fn device_context_gs_get_shader_resources<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -20011,6 +20099,7 @@ pub unsafe extern "system" fn device_context_gs_get_samplers<V: direct3d_11::Dev
             let start_slot = start_slot;
             let num_samplers = num_samplers;
             let samplers_value = found.value().gs_get_samplers(start_slot, num_samplers);
+            let samplers_value: Vec<_> = samplers_value.into_iter().map(Shield::new).collect();
             drop(found);
             let mut samplers_value = samplers_value;
             let samplers_room = if samplers.is_null() {
@@ -20020,7 +20109,7 @@ pub unsafe extern "system" fn device_context_gs_get_samplers<V: direct3d_11::Dev
             };
             if samplers_value.len() > samplers_room {
                 for extra in samplers_value.drain(samplers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut samplers_bytes = vec![u8::MIN; samplers_length];
@@ -20032,6 +20121,7 @@ pub unsafe extern "system" fn device_context_gs_get_samplers<V: direct3d_11::Dev
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -20092,6 +20182,11 @@ pub unsafe extern "system" fn device_context_om_get_render_targets<
             let num_views = num_views;
             let (render_target_views_value, depth_stencil_view_value) =
                 found.value().om_get_render_targets(num_views);
+            let render_target_views_value: Vec<_> = render_target_views_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
+            let depth_stencil_view_value = Shield::new(depth_stencil_view_value);
             drop(found);
             let mut render_target_views_value = render_target_views_value;
             let render_target_views_room = if render_target_views.is_null() {
@@ -20101,7 +20196,7 @@ pub unsafe extern "system" fn device_context_om_get_render_targets<
             };
             if render_target_views_value.len() > render_target_views_room {
                 for extra in render_target_views_value.drain(render_target_views_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut render_target_views_bytes = vec![u8::MIN; render_target_views_length];
@@ -20113,6 +20208,7 @@ pub unsafe extern "system" fn device_context_om_get_render_targets<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -20127,7 +20223,7 @@ pub unsafe extern "system" fn device_context_om_get_render_targets<
                     put_usize(bytes, usize::MIN, address);
                 }
             }
-            let depth_stencil_view_served = match depth_stencil_view_value {
+            let depth_stencil_view_served = match depth_stencil_view_value.take() {
                 Some(value) => Some(serve(
                     KEY,
                     value,
@@ -20224,6 +20320,15 @@ pub unsafe extern "system" fn device_context_om_get_render_targets_and_unordered
                         uav_start_slot,
                         num_ua_vs,
                     );
+            let render_target_views_value: Vec<_> = render_target_views_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
+            let depth_stencil_view_value = Shield::new(depth_stencil_view_value);
+            let unordered_access_views_value: Vec<_> = unordered_access_views_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut render_target_views_value = render_target_views_value;
             let render_target_views_room = if render_target_views.is_null() {
@@ -20233,7 +20338,7 @@ pub unsafe extern "system" fn device_context_om_get_render_targets_and_unordered
             };
             if render_target_views_value.len() > render_target_views_room {
                 for extra in render_target_views_value.drain(render_target_views_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut unordered_access_views_value = unordered_access_views_value;
@@ -20244,7 +20349,7 @@ pub unsafe extern "system" fn device_context_om_get_render_targets_and_unordered
             };
             if unordered_access_views_value.len() > unordered_access_views_room {
                 for extra in unordered_access_views_value.drain(unordered_access_views_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut render_target_views_bytes = vec![u8::MIN; render_target_views_length];
@@ -20256,6 +20361,7 @@ pub unsafe extern "system" fn device_context_om_get_render_targets_and_unordered
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -20270,7 +20376,7 @@ pub unsafe extern "system" fn device_context_om_get_render_targets_and_unordered
                     put_usize(bytes, usize::MIN, address);
                 }
             }
-            let depth_stencil_view_served = match depth_stencil_view_value {
+            let depth_stencil_view_served = match depth_stencil_view_value.take() {
                 Some(value) => Some(serve(
                     KEY,
                     value,
@@ -20290,6 +20396,7 @@ pub unsafe extern "system" fn device_context_om_get_render_targets_and_unordered
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -20383,8 +20490,9 @@ pub unsafe extern "system" fn device_context_om_get_blend_state<V: direct3d_11::
             let found = object::<V>(KEY, this.addr())?;
             let (blend_state_value, blend_factor_value, sample_mask_value) =
                 found.value().om_get_blend_state();
+            let blend_state_value = Shield::new(blend_state_value);
             drop(found);
-            let blend_state_served = match blend_state_value {
+            let blend_state_served = match blend_state_value.take() {
                 Some(value) => Some(serve(
                     KEY,
                     value,
@@ -20469,8 +20577,9 @@ pub unsafe extern "system" fn device_context_om_get_depth_stencil_state<
             let found = object::<V>(KEY, this.addr())?;
             let (depth_stencil_state_value, stencil_ref_value) =
                 found.value().om_get_depth_stencil_state();
+            let depth_stencil_state_value = Shield::new(depth_stencil_state_value);
             drop(found);
-            let depth_stencil_state_served = match depth_stencil_state_value {
+            let depth_stencil_state_served = match depth_stencil_state_value.take() {
                 Some(value) => Some(serve(
                     KEY,
                     value,
@@ -20547,6 +20656,7 @@ pub unsafe extern "system" fn device_context_so_get_targets<V: direct3d_11::Devi
             let found = object::<V>(KEY, this.addr())?;
             let num_buffers = num_buffers;
             let so_targets_value = found.value().so_get_targets(num_buffers);
+            let so_targets_value: Vec<_> = so_targets_value.into_iter().map(Shield::new).collect();
             drop(found);
             let mut so_targets_value = so_targets_value;
             let so_targets_room = if so_targets.is_null() {
@@ -20556,7 +20666,7 @@ pub unsafe extern "system" fn device_context_so_get_targets<V: direct3d_11::Devi
             };
             if so_targets_value.len() > so_targets_room {
                 for extra in so_targets_value.drain(so_targets_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut so_targets_bytes = vec![u8::MIN; so_targets_length];
@@ -20568,6 +20678,7 @@ pub unsafe extern "system" fn device_context_so_get_targets<V: direct3d_11::Devi
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -20849,6 +20960,10 @@ pub unsafe extern "system" fn device_context_hs_get_shader_resources<
             let num_views = num_views;
             let shader_resource_views_value =
                 found.value().hs_get_shader_resources(start_slot, num_views);
+            let shader_resource_views_value: Vec<_> = shader_resource_views_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut shader_resource_views_value = shader_resource_views_value;
             let shader_resource_views_room = if shader_resource_views.is_null() {
@@ -20858,7 +20973,7 @@ pub unsafe extern "system" fn device_context_hs_get_shader_resources<
             };
             if shader_resource_views_value.len() > shader_resource_views_room {
                 for extra in shader_resource_views_value.drain(shader_resource_views_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut shader_resource_views_bytes = vec![u8::MIN; shader_resource_views_length];
@@ -20870,6 +20985,7 @@ pub unsafe extern "system" fn device_context_hs_get_shader_resources<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -20933,6 +21049,7 @@ pub unsafe extern "system" fn device_context_hs_get_samplers<V: direct3d_11::Dev
             let start_slot = start_slot;
             let num_samplers = num_samplers;
             let samplers_value = found.value().hs_get_samplers(start_slot, num_samplers);
+            let samplers_value: Vec<_> = samplers_value.into_iter().map(Shield::new).collect();
             drop(found);
             let mut samplers_value = samplers_value;
             let samplers_room = if samplers.is_null() {
@@ -20942,7 +21059,7 @@ pub unsafe extern "system" fn device_context_hs_get_samplers<V: direct3d_11::Dev
             };
             if samplers_value.len() > samplers_room {
                 for extra in samplers_value.drain(samplers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut samplers_bytes = vec![u8::MIN; samplers_length];
@@ -20954,6 +21071,7 @@ pub unsafe extern "system" fn device_context_hs_get_samplers<V: direct3d_11::Dev
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -21016,6 +21134,10 @@ pub unsafe extern "system" fn device_context_hs_get_constant_buffers<
             let constant_buffers_value = found
                 .value()
                 .hs_get_constant_buffers(start_slot, num_buffers);
+            let constant_buffers_value: Vec<_> = constant_buffers_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut constant_buffers_value = constant_buffers_value;
             let constant_buffers_room = if constant_buffers.is_null() {
@@ -21025,7 +21147,7 @@ pub unsafe extern "system" fn device_context_hs_get_constant_buffers<
             };
             if constant_buffers_value.len() > constant_buffers_room {
                 for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
@@ -21037,6 +21159,7 @@ pub unsafe extern "system" fn device_context_hs_get_constant_buffers<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -21097,6 +21220,10 @@ pub unsafe extern "system" fn device_context_ds_get_shader_resources<
             let num_views = num_views;
             let shader_resource_views_value =
                 found.value().ds_get_shader_resources(start_slot, num_views);
+            let shader_resource_views_value: Vec<_> = shader_resource_views_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut shader_resource_views_value = shader_resource_views_value;
             let shader_resource_views_room = if shader_resource_views.is_null() {
@@ -21106,7 +21233,7 @@ pub unsafe extern "system" fn device_context_ds_get_shader_resources<
             };
             if shader_resource_views_value.len() > shader_resource_views_room {
                 for extra in shader_resource_views_value.drain(shader_resource_views_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut shader_resource_views_bytes = vec![u8::MIN; shader_resource_views_length];
@@ -21118,6 +21245,7 @@ pub unsafe extern "system" fn device_context_ds_get_shader_resources<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -21181,6 +21309,7 @@ pub unsafe extern "system" fn device_context_ds_get_samplers<V: direct3d_11::Dev
             let start_slot = start_slot;
             let num_samplers = num_samplers;
             let samplers_value = found.value().ds_get_samplers(start_slot, num_samplers);
+            let samplers_value: Vec<_> = samplers_value.into_iter().map(Shield::new).collect();
             drop(found);
             let mut samplers_value = samplers_value;
             let samplers_room = if samplers.is_null() {
@@ -21190,7 +21319,7 @@ pub unsafe extern "system" fn device_context_ds_get_samplers<V: direct3d_11::Dev
             };
             if samplers_value.len() > samplers_room {
                 for extra in samplers_value.drain(samplers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut samplers_bytes = vec![u8::MIN; samplers_length];
@@ -21202,6 +21331,7 @@ pub unsafe extern "system" fn device_context_ds_get_samplers<V: direct3d_11::Dev
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -21264,6 +21394,10 @@ pub unsafe extern "system" fn device_context_ds_get_constant_buffers<
             let constant_buffers_value = found
                 .value()
                 .ds_get_constant_buffers(start_slot, num_buffers);
+            let constant_buffers_value: Vec<_> = constant_buffers_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut constant_buffers_value = constant_buffers_value;
             let constant_buffers_room = if constant_buffers.is_null() {
@@ -21273,7 +21407,7 @@ pub unsafe extern "system" fn device_context_ds_get_constant_buffers<
             };
             if constant_buffers_value.len() > constant_buffers_room {
                 for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
@@ -21285,6 +21419,7 @@ pub unsafe extern "system" fn device_context_ds_get_constant_buffers<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -21345,6 +21480,10 @@ pub unsafe extern "system" fn device_context_cs_get_shader_resources<
             let num_views = num_views;
             let shader_resource_views_value =
                 found.value().cs_get_shader_resources(start_slot, num_views);
+            let shader_resource_views_value: Vec<_> = shader_resource_views_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut shader_resource_views_value = shader_resource_views_value;
             let shader_resource_views_room = if shader_resource_views.is_null() {
@@ -21354,7 +21493,7 @@ pub unsafe extern "system" fn device_context_cs_get_shader_resources<
             };
             if shader_resource_views_value.len() > shader_resource_views_room {
                 for extra in shader_resource_views_value.drain(shader_resource_views_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut shader_resource_views_bytes = vec![u8::MIN; shader_resource_views_length];
@@ -21366,6 +21505,7 @@ pub unsafe extern "system" fn device_context_cs_get_shader_resources<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -21433,6 +21573,10 @@ pub unsafe extern "system" fn device_context_cs_get_unordered_access_views<
             let unordered_access_views_value = found
                 .value()
                 .cs_get_unordered_access_views(start_slot, num_ua_vs);
+            let unordered_access_views_value: Vec<_> = unordered_access_views_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut unordered_access_views_value = unordered_access_views_value;
             let unordered_access_views_room = if unordered_access_views.is_null() {
@@ -21442,7 +21586,7 @@ pub unsafe extern "system" fn device_context_cs_get_unordered_access_views<
             };
             if unordered_access_views_value.len() > unordered_access_views_room {
                 for extra in unordered_access_views_value.drain(unordered_access_views_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut unordered_access_views_bytes = vec![u8::MIN; unordered_access_views_length];
@@ -21454,6 +21598,7 @@ pub unsafe extern "system" fn device_context_cs_get_unordered_access_views<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -21517,6 +21662,7 @@ pub unsafe extern "system" fn device_context_cs_get_samplers<V: direct3d_11::Dev
             let start_slot = start_slot;
             let num_samplers = num_samplers;
             let samplers_value = found.value().cs_get_samplers(start_slot, num_samplers);
+            let samplers_value: Vec<_> = samplers_value.into_iter().map(Shield::new).collect();
             drop(found);
             let mut samplers_value = samplers_value;
             let samplers_room = if samplers.is_null() {
@@ -21526,7 +21672,7 @@ pub unsafe extern "system" fn device_context_cs_get_samplers<V: direct3d_11::Dev
             };
             if samplers_value.len() > samplers_room {
                 for extra in samplers_value.drain(samplers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut samplers_bytes = vec![u8::MIN; samplers_length];
@@ -21538,6 +21684,7 @@ pub unsafe extern "system" fn device_context_cs_get_samplers<V: direct3d_11::Dev
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -21600,6 +21747,10 @@ pub unsafe extern "system" fn device_context_cs_get_constant_buffers<
             let constant_buffers_value = found
                 .value()
                 .cs_get_constant_buffers(start_slot, num_buffers);
+            let constant_buffers_value: Vec<_> = constant_buffers_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut constant_buffers_value = constant_buffers_value;
             let constant_buffers_room = if constant_buffers.is_null() {
@@ -21609,7 +21760,7 @@ pub unsafe extern "system" fn device_context_cs_get_constant_buffers<
             };
             if constant_buffers_value.len() > constant_buffers_room {
                 for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
@@ -21621,6 +21772,7 @@ pub unsafe extern "system" fn device_context_cs_get_constant_buffers<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -21765,13 +21917,14 @@ pub unsafe extern "system" fn device_context_finish_command_list<V: direct3d_11:
             let command_list_value = found
                 .value()
                 .finish_command_list(restore_deferred_context_state)?;
+            let command_list_value = Shield::new(command_list_value);
             let this_weak = found.weak();
             drop(found);
             let command_list_record =
                 this_weak.map_or_else(record, |weak| record_related("DeviceContext", weak));
             let command_list_served = serve(
                 KEY,
-                command_list_value,
+                command_list_value.take(),
                 command_list_record,
                 command_list_interfaces::<<V::Api as direct3d_11::Direct3D11>::CommandList>,
             )
@@ -22885,6 +23038,10 @@ pub unsafe extern "system" fn device_context1_vs_get_constant_buffers1<
             let (constant_buffers_value, first_constant_value, num_constants_value) = found
                 .value()
                 .vs_get_constant_buffers1(start_slot, num_buffers);
+            let constant_buffers_value: Vec<_> = constant_buffers_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut constant_buffers_value = constant_buffers_value;
             let constant_buffers_room = if constant_buffers.is_null() {
@@ -22894,7 +23051,7 @@ pub unsafe extern "system" fn device_context1_vs_get_constant_buffers1<
             };
             if constant_buffers_value.len() > constant_buffers_room {
                 for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
@@ -22906,6 +23063,7 @@ pub unsafe extern "system" fn device_context1_vs_get_constant_buffers1<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -23019,6 +23177,10 @@ pub unsafe extern "system" fn device_context1_hs_get_constant_buffers1<
             let (constant_buffers_value, first_constant_value, num_constants_value) = found
                 .value()
                 .hs_get_constant_buffers1(start_slot, num_buffers);
+            let constant_buffers_value: Vec<_> = constant_buffers_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut constant_buffers_value = constant_buffers_value;
             let constant_buffers_room = if constant_buffers.is_null() {
@@ -23028,7 +23190,7 @@ pub unsafe extern "system" fn device_context1_hs_get_constant_buffers1<
             };
             if constant_buffers_value.len() > constant_buffers_room {
                 for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
@@ -23040,6 +23202,7 @@ pub unsafe extern "system" fn device_context1_hs_get_constant_buffers1<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -23153,6 +23316,10 @@ pub unsafe extern "system" fn device_context1_ds_get_constant_buffers1<
             let (constant_buffers_value, first_constant_value, num_constants_value) = found
                 .value()
                 .ds_get_constant_buffers1(start_slot, num_buffers);
+            let constant_buffers_value: Vec<_> = constant_buffers_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut constant_buffers_value = constant_buffers_value;
             let constant_buffers_room = if constant_buffers.is_null() {
@@ -23162,7 +23329,7 @@ pub unsafe extern "system" fn device_context1_ds_get_constant_buffers1<
             };
             if constant_buffers_value.len() > constant_buffers_room {
                 for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
@@ -23174,6 +23341,7 @@ pub unsafe extern "system" fn device_context1_ds_get_constant_buffers1<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -23287,6 +23455,10 @@ pub unsafe extern "system" fn device_context1_gs_get_constant_buffers1<
             let (constant_buffers_value, first_constant_value, num_constants_value) = found
                 .value()
                 .gs_get_constant_buffers1(start_slot, num_buffers);
+            let constant_buffers_value: Vec<_> = constant_buffers_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut constant_buffers_value = constant_buffers_value;
             let constant_buffers_room = if constant_buffers.is_null() {
@@ -23296,7 +23468,7 @@ pub unsafe extern "system" fn device_context1_gs_get_constant_buffers1<
             };
             if constant_buffers_value.len() > constant_buffers_room {
                 for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
@@ -23308,6 +23480,7 @@ pub unsafe extern "system" fn device_context1_gs_get_constant_buffers1<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -23421,6 +23594,10 @@ pub unsafe extern "system" fn device_context1_ps_get_constant_buffers1<
             let (constant_buffers_value, first_constant_value, num_constants_value) = found
                 .value()
                 .ps_get_constant_buffers1(start_slot, num_buffers);
+            let constant_buffers_value: Vec<_> = constant_buffers_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut constant_buffers_value = constant_buffers_value;
             let constant_buffers_room = if constant_buffers.is_null() {
@@ -23430,7 +23607,7 @@ pub unsafe extern "system" fn device_context1_ps_get_constant_buffers1<
             };
             if constant_buffers_value.len() > constant_buffers_room {
                 for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
@@ -23442,6 +23619,7 @@ pub unsafe extern "system" fn device_context1_ps_get_constant_buffers1<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -23555,6 +23733,10 @@ pub unsafe extern "system" fn device_context1_cs_get_constant_buffers1<
             let (constant_buffers_value, first_constant_value, num_constants_value) = found
                 .value()
                 .cs_get_constant_buffers1(start_slot, num_buffers);
+            let constant_buffers_value: Vec<_> = constant_buffers_value
+                .into_iter()
+                .map(Shield::new)
+                .collect();
             drop(found);
             let mut constant_buffers_value = constant_buffers_value;
             let constant_buffers_room = if constant_buffers.is_null() {
@@ -23564,7 +23746,7 @@ pub unsafe extern "system" fn device_context1_cs_get_constant_buffers1<
             };
             if constant_buffers_value.len() > constant_buffers_room {
                 for extra in constant_buffers_value.drain(constant_buffers_room..) {
-                    guarded((), move || drop(extra));
+                    drop(extra);
                 }
             }
             let mut constant_buffers_bytes = vec![u8::MIN; constant_buffers_length];
@@ -23576,6 +23758,7 @@ pub unsafe extern "system" fn device_context1_cs_get_constant_buffers1<
                         .iter_mut(),
                 ) {
                     let address = value
+                        .take()
                         .and_then(|value| {
                             serve(
                                 KEY,
@@ -26651,13 +26834,14 @@ pub(crate) unsafe extern "system" fn shader_trace_factory_create_shader_trace<
             let shader_trace_value = found
                 .value()
                 .create_shader_trace(shader_found.get(), &trace_desc)?;
+            let shader_trace_value = Shield::new(shader_trace_value);
             let this_weak = found.weak();
             drop(found);
             let shader_trace_record =
                 this_weak.map_or_else(record, |weak| record_related("ShaderTraceFactory", weak));
             let shader_trace_served = serve(
                 KEY,
-                shader_trace_value,
+                shader_trace_value.take(),
                 shader_trace_record,
                 shader_trace_interfaces::<<V::Api as direct3d_11::Direct3D11>::ShaderTrace>,
             )
@@ -31394,13 +31578,14 @@ pub unsafe extern "system" fn video_device_create_video_decoder<V: direct3d_11::
             });
             let config = config.ok_or(E_INVALIDARG)?;
             let decoder_value = found.value().create_video_decoder(&video_desc, &config)?;
+            let decoder_value = Shield::new(decoder_value);
             let this_weak = found.weak();
             drop(found);
             let decoder_record =
                 this_weak.map_or_else(record, |weak| record_related("VideoDevice", weak));
             let decoder_served = serve(
                 KEY,
-                decoder_value,
+                decoder_value.take(),
                 decoder_record,
                 video_decoder_interfaces::<<V::Api as direct3d_11::Direct3D11>::VideoDecoder>,
             )
@@ -31458,13 +31643,14 @@ pub unsafe extern "system" fn video_device_create_video_processor<V: direct3d_11
             let video_processor_value = found
                 .value()
                 .create_video_processor(enum__found.value(), rate_conversion_index)?;
+            let video_processor_value = Shield::new(video_processor_value);
             let this_weak = found.weak();
             drop(found);
             let video_processor_record =
                 this_weak.map_or_else(record, |weak| record_related("VideoDevice", weak));
             let video_processor_served = serve(
                 KEY,
-                video_processor_value,
+                video_processor_value.take(),
                 video_processor_record,
                 video_processor_interfaces::<<V::Api as direct3d_11::Direct3D11>::VideoProcessor>,
             )
@@ -31516,13 +31702,14 @@ pub unsafe extern "system" fn video_device_create_authenticated_channel<
             let channel_type = direct3d_11::enumerations::AuthenticatedChannelType(channel_type);
             let authenticated_channel_value =
                 found.value().create_authenticated_channel(channel_type)?;
+            let authenticated_channel_value = Shield::new(authenticated_channel_value);
             let this_weak = found.weak();
             drop(found);
             let authenticated_channel_record =
                 this_weak.map_or_else(record, |weak| record_related("VideoDevice", weak));
             let authenticated_channel_served = serve(
                 KEY,
-                authenticated_channel_value,
+                authenticated_channel_value.take(),
                 authenticated_channel_record,
                 authenticated_channel_interfaces::<
                     <V::Api as direct3d_11::Direct3D11>::AuthenticatedChannel,
@@ -31618,13 +31805,14 @@ pub unsafe extern "system" fn video_device_create_crypto_session<V: direct3d_11:
                 decoder_profile.as_ref(),
                 &key_exchange_type,
             )?;
+            let crypto_session_value = Shield::new(crypto_session_value);
             let this_weak = found.weak();
             drop(found);
             let crypto_session_record =
                 this_weak.map_or_else(record, |weak| record_related("VideoDevice", weak));
             let crypto_session_served = serve(
                 KEY,
-                crypto_session_value,
+                crypto_session_value.take(),
                 crypto_session_record,
                 crypto_session_interfaces::<<V::Api as direct3d_11::Direct3D11>::CryptoSession>,
             )
@@ -31691,13 +31879,14 @@ pub unsafe extern "system" fn video_device_create_video_decoder_output_view<
             let vdov_view_value = found
                 .value()
                 .create_video_decoder_output_view(resource_found.get(), &desc)?;
+            let vdov_view_value = Shield::new(vdov_view_value);
             let this_weak = found.weak();
             drop(found);
             let vdov_view_record =
                 this_weak.map_or_else(record, |weak| record_related("VideoDevice", weak));
             let vdov_view_served = serve(
                 KEY,
-                vdov_view_value,
+                vdov_view_value.take(),
                 vdov_view_record,
                 video_decoder_output_view_interfaces::<
                     <V::Api as direct3d_11::Direct3D11>::VideoDecoderOutputView,
@@ -31775,13 +31964,14 @@ pub unsafe extern "system" fn video_device_create_video_processor_input_view<
                 enum__found.value(),
                 &desc,
             )?;
+            let vpi_view_value = Shield::new(vpi_view_value);
             let this_weak = found.weak();
             drop(found);
             let vpi_view_record =
                 this_weak.map_or_else(record, |weak| record_related("VideoDevice", weak));
             let vpi_view_served = serve(
                 KEY,
-                vpi_view_value,
+                vpi_view_value.take(),
                 vpi_view_record,
                 video_processor_input_view_interfaces::<
                     <V::Api as direct3d_11::Direct3D11>::VideoProcessorInputView,
@@ -31859,13 +32049,14 @@ pub unsafe extern "system" fn video_device_create_video_processor_output_view<
                 enum__found.value(),
                 &desc,
             )?;
+            let vpo_view_value = Shield::new(vpo_view_value);
             let this_weak = found.weak();
             drop(found);
             let vpo_view_record =
                 this_weak.map_or_else(record, |weak| record_related("VideoDevice", weak));
             let vpo_view_served = serve(
                 KEY,
-                vpo_view_value,
+                vpo_view_value.take(),
                 vpo_view_record,
                 video_processor_output_view_interfaces::<
                     <V::Api as direct3d_11::Direct3D11>::VideoProcessorOutputView,
@@ -31932,13 +32123,14 @@ pub unsafe extern "system" fn video_device_create_video_processor_enumerator<
             });
             let desc = desc.ok_or(E_INVALIDARG)?;
             let enum__value = found.value().create_video_processor_enumerator(&desc)?;
+            let enum__value = Shield::new(enum__value);
             let this_weak = found.weak();
             drop(found);
             let enum__record =
                 this_weak.map_or_else(record, |weak| record_related("VideoDevice", weak));
             let enum__served = serve(
                 KEY,
-                enum__value,
+                enum__value.take(),
                 enum__record,
                 video_processor_enumerator_interfaces::<
                     <V::Api as direct3d_11::Direct3D11>::VideoProcessorEnumerator,
@@ -33762,6 +33954,8 @@ pub(crate) unsafe extern "system" fn export_d_3d11_create_device<M: direct3d_11:
                     &feature_levels,
                     sdk_version,
                 )?;
+            let device_value = Shield::new(device_value);
+            let immediate_context_value = Shield::new(immediate_context_value);
             let one_of = if feature_levels.is_empty() {
                 [0xb000, 0xa100, 0xa000, 0x9300, 0x9200, 0x9100].contains(&feature_level_value.0)
             } else {
@@ -33774,7 +33968,7 @@ pub(crate) unsafe extern "system" fn export_d_3d11_create_device<M: direct3d_11:
             let device_record = record();
             let device_served = serve(
                 KEY,
-                device_value,
+                device_value.take(),
                 device_record,
                 device_interfaces::<<M as direct3d_11::Direct3D11>::Device>,
             )
@@ -33784,7 +33978,7 @@ pub(crate) unsafe extern "system" fn export_d_3d11_create_device<M: direct3d_11:
             let immediate_context_record = record();
             let immediate_context_served = serve(
                 KEY,
-                immediate_context_value,
+                immediate_context_value.take(),
                 immediate_context_record,
                 device_context_interfaces::<<M as direct3d_11::Direct3D11>::DeviceContext>,
             )
@@ -33950,6 +34144,9 @@ pub(crate) unsafe extern "system" fn export_d_3d11_create_device_and_swap_chain<
                     sdk_version,
                     swap_chain_desc.as_ref(),
                 )?;
+            let swap_chain_value = Shield::new(swap_chain_value);
+            let device_value = Shield::new(device_value);
+            let immediate_context_value = Shield::new(immediate_context_value);
             let one_of = if feature_levels.is_empty() {
                 [0xb000, 0xa100, 0xa000, 0x9300, 0x9200, 0x9100].contains(&feature_level_value.0)
             } else {
@@ -33963,11 +34160,11 @@ pub(crate) unsafe extern "system" fn export_d_3d11_create_device_and_swap_chain<
             if let Some(value) = swap_chain_desc {
                 swap_chain_record.push(Box::new(Recorded(value)));
             }
-            let swap_chain_served = serve(KEY, swap_chain_value, swap_chain_record, directx_graphics_infrastructure_direct::swap_chain_interfaces::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
+            let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, directx_graphics_infrastructure_direct::swap_chain_interfaces::<<M as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
             let device_record = record();
             let device_served = serve(
                 KEY,
-                device_value,
+                device_value.take(),
                 device_record,
                 device_interfaces::<<M as direct3d_11::Direct3D11>::Device>,
             )
@@ -33977,7 +34174,7 @@ pub(crate) unsafe extern "system" fn export_d_3d11_create_device_and_swap_chain<
             let immediate_context_record = record();
             let immediate_context_served = serve(
                 KEY,
-                immediate_context_value,
+                immediate_context_value.take(),
                 immediate_context_record,
                 device_context_interfaces::<<M as direct3d_11::Direct3D11>::DeviceContext>,
             )

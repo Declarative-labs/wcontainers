@@ -640,6 +640,21 @@ impl Writer<'_, '_> {
                 }
             }
             let _ = writeln!(inner, "            let {pattern} = {call}{};", if status { "?" } else { "" });
+            // Every value of the implementation's the call hands over (its objects, and memory it lends) is shielded at
+            // once: a check below may return before it is served, and the values left would then drop one after another
+            // while the first one's panicking `Drop` unwinds, a second panic aborting the process (the C caller's fuzzing
+            // abort, seed 13). A shielded value drops alone and caught; an array's elements each alone.
+            for (name, part, _) in &outs {
+                match part {
+                    Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::LentOut { .. } => {
+                        let _ = writeln!(inner, "            let {name}_value = Shield::new({name}_value);");
+                    }
+                    Part::ObjectsOut { .. } => {
+                        let _ = writeln!(inner, "            let {name}_value: Vec<_> = {name}_value.into_iter().map(Shield::new).collect();");
+                    }
+                    _ => {}
+                }
+            }
             // A value the implementation returns that must be one of a list the caller passed (an exception line).
             for exception in self.g.exceptions() {
                 if let Exception::OneOf { method: m, value, list, default } = exception
@@ -663,11 +678,11 @@ impl Writer<'_, '_> {
                         _ => None,
                     }).unwrap_or_default();
                     let expression = coded.path.replace('<', "::<");
-                    let _ = writeln!(inner, "            let lent_length = mapped_length_found(&{resource}_found, {subresource}, {name}_value.{row}, {name}_value.{depth});");
+                    let _ = writeln!(inner, "            let lent_length = mapped_length_found(&{resource}_found, {subresource}, {name}_value.get().{row}, {name}_value.get().{depth});");
                     let _ = writeln!(inner, "            // The memory lent is the glue's own: whole rows and slices at the pitches the C side is told (bounded by the");
                     let _ = writeln!(inner, "            // description, lengths.rs `within_served_bound_*`); the implementation's bytes fill its start, the rest cleared.");
                     let mapped = format!("the Mapped `{name}` the implementation's {method_name} returned");
-                    let length = model.ask(&mapped, "mapped", "len", format!("wcontainers_volatile_bytes::VolatileBytes::len(&{name}_value.{data})"));
+                    let length = model.ask(&mapped, "mapped", "len", format!("wcontainers_volatile_bytes::VolatileBytes::len(&{name}_value.get().{data})"));
                     let _ = writeln!(inner, "            let implementation_length = {length};");
                     let _ = writeln!(inner, "            let past_implementation = lent_length.is_some_and(|length| u64::try_from(length).unwrap_or(u64::MAX) > implementation_length);");
                     let _ = writeln!(inner, "            let Some(shadow) = lent_length.and_then(Shadow::allocate) else {{");
@@ -678,12 +693,12 @@ impl Writer<'_, '_> {
                         _ => None,
                     }).unwrap_or_default();
                     let _ = writeln!(inner, "            // Contents the API leaves undefined are cleared, not read; memory lent for reading only is not written back (an exception line of src/api.rs).");
-                    let fill = model.ask(&mapped, "mapped", "read_to", format!("shadow.fill_from(&{name}_value.{data});"));
+                    let fill = model.ask(&mapped, "mapped", "read_to", format!("shadow.fill_from(&{name}_value.get().{data});"));
                     let _ = writeln!(inner, "            if {how}.0 == {discard} || past_implementation {{ shadow.clear(); }}");
                     let _ = writeln!(inner, "            if {how}.0 != {discard} {{ {fill} }}");
                     let _ = writeln!(inner, "            let written_back = {how}.0 != {read_only};");
-                    let _ = writeln!(inner, "            let {name}_record = {expression} {{ {data}: shadow.address(), {row}: {name}_value.{row}, {depth}: {name}_value.{depth} }};");
-                    let _ = writeln!(inner, "            reservation.settle(Box::new((shadow, {name}_value.{data}, written_back)));");
+                    let _ = writeln!(inner, "            let {name}_record = {expression} {{ {data}: shadow.address(), {row}: {name}_value.get().{row}, {depth}: {name}_value.get().{depth} }};");
+                    let _ = writeln!(inner, "            reservation.settle(Box::new((shadow, {name}_value.take().{data}, written_back)));");
                     let _ = writeln!(inner, "            let mut {name}_bytes = [u8::MIN; size_of::<{}>()];", coded.mirror);
                     let _ = writeln!(inner, "            encode_{}(&{name}_record, &mut {name}_bytes);", coded.ident);
                     written.push(format!("{name}_bytes"));
@@ -701,7 +716,7 @@ impl Writer<'_, '_> {
             for (name, part, _) in &outs {
                 if let Part::ObjectsOut { .. } = part {
                     let _ = writeln!(inner, "            let mut {name}_value = {name}_value;\n            let {name}_room = if {name}.is_null() {{ usize::MIN }} else {{ {name}_length / size_of::<usize>() }};");
-                    let _ = writeln!(inner, "            if {name}_value.len() > {name}_room {{\n                for extra in {name}_value.drain({name}_room..) {{\n                    guarded((), move || drop(extra));\n                }}\n            }}");
+                    let _ = writeln!(inner, "            if {name}_value.len() > {name}_room {{\n                for extra in {name}_value.drain({name}_room..) {{\n                    drop(extra);\n                }}\n            }}");
                 }
             }
             for (name, part, _) in &outs {
@@ -712,7 +727,7 @@ impl Writer<'_, '_> {
                         let index = bound_index.clone().unwrap_or_default();
                         let riid = riid.clone().unwrap_or_default();
                         let _ = writeln!(inner, "            let {name}_interfaces = {};", fail(&format!("bound_{}::<{bound_type}>()", snake(bound_name)), "E_NOINTERFACE"));
-                        let _ = writeln!(inner, "            let {name}_served = {};", fail(&format!("serve(KEY, {name}_value, record(), {name}_interfaces)"), "E_OUTOFMEMORY"));
+                        let _ = writeln!(inner, "            let {name}_served = {};", fail(&format!("serve(KEY, {name}_value.take(), record(), {name}_interfaces)"), "E_OUTOFMEMORY"));
                         let _ = writeln!(inner, "            relate_at::<V>(KEY, this.addr(), \"{bound_name}\", {index}, {name}_served.weak());");
                         let _ = writeln!(inner, "            let {name}_answer = {};", fail(&format!("query::<{bound_type}>(KEY, {name}_served.address(), &{riid})"), "E_NOINTERFACE"));
                         written.push(format!("{name}_answer"));
@@ -732,7 +747,7 @@ impl Writer<'_, '_> {
                             arms.push(format!("{}::UnknownObject::{}(object) => {{ let served = {served}; {answer} }}", alias(self.g.apis[api_of]), self.g.kinds[kind].name));
                         }
                         arms.push(format!("{}::UnknownObject::Unknown(_) => {{ {refused} }}", alias(self.g.apis[api_of])));
-                        let _ = writeln!(inner, "            let {name}_answer = match {name}_value {{ {} }};", arms.join(", "));
+                        let _ = writeln!(inner, "            let {name}_answer = match {name}_value.take() {{ {} }};", arms.join(", "));
                         written.push(format!("{name}_answer"));
                     }
                     Part::ObjectOut { kinds, made, .. } => {
@@ -788,7 +803,7 @@ impl Writer<'_, '_> {
                                 }
                                 let made_type = self.kind_type(made_kind, api_type);
                                 let made_interfaces = self.interfaces_fn(made_kind, self.current.get());
-                                let serve_value = if kinds.len() > 1 { "value".to_string() } else { format!("{name}_value") };
+                                let serve_value = if kinds.len() > 1 { "value".to_string() } else { format!("{name}_value.take()") };
                                 let _ = writeln!(arm, "            {}", fail(&format!("serve(KEY, {serve_value}, {name}_record, {made_interfaces}::<{made_type}>)"), "E_OUTOFMEMORY"));
                                 arms.push(arm);
                             }
@@ -796,7 +811,7 @@ impl Writer<'_, '_> {
                                 let interface_key = self.out_interface(&method.params[glued.parts.iter().position(|(n, _)| n == name).unwrap_or(0)]).unwrap_or_default();
                                 let owner = self.g.interface_api.get(&interface_key).copied().unwrap_or(self.current.get());
                                 let enum_path = format!("{}::{}Object", alias(self.g.apis[owner]), self.g.trait_names[&interface_key]);
-                                let _ = writeln!(inner, "            let {name}_served = match {name}_value {{");
+                                let _ = writeln!(inner, "            let {name}_served = match {name}_value.take() {{");
                                 for (&made_kind, arm) in kinds.iter().zip(&arms) {
                                     let _ = writeln!(inner, "            {enum_path}::{}(value) => {{\n{arm}            }}", self.g.kinds[made_kind].name);
                                 }
@@ -810,7 +825,7 @@ impl Writer<'_, '_> {
                             }
                             written.push(format!("{name}_served"));
                         } else {
-                            let _ = writeln!(inner, "            let {name}_served = match {name}_value {{ Some(value) => Some({}), None => None }};", fail(&format!("serve(KEY, value, record(), {interfaces}::<{kind_type}>)"), "E_OUTOFMEMORY"));
+                            let _ = writeln!(inner, "            let {name}_served = match {name}_value.take() {{ Some(value) => Some({}), None => None }};", fail(&format!("serve(KEY, value, record(), {interfaces}::<{kind_type}>)"), "E_OUTOFMEMORY"));
                             written.push(format!("{name}_served"));
                         }
                     }
@@ -852,7 +867,7 @@ impl Writer<'_, '_> {
                         let _ = writeln!(inner, "            let mut {name}_bytes = vec![u8::MIN; {name}_length];");
                         let _ = writeln!(inner, "            if !{name}.is_null() {{");
                         let _ = writeln!(inner, "                for (value, bytes) in {name}_value.into_iter().zip({name}_bytes.as_chunks_mut::<{{ size_of::<usize>() }}>().0.iter_mut()) {{");
-                        let _ = writeln!(inner, "                    let address = value.and_then(|value| serve(KEY, value, record(), {interfaces}::<{kind_type}>)).map_or(0, |served| served.into_address().get());");
+                        let _ = writeln!(inner, "                    let address = value.take().and_then(|value| serve(KEY, value, record(), {interfaces}::<{kind_type}>)).map_or(0, |served| served.into_address().get());");
                         let _ = writeln!(inner, "                    put_usize(bytes, usize::MIN, address);\n                }}\n            }}");
                         written.push(format!("{name}_bytes"));
                     }
@@ -1365,7 +1380,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     serving.push_str(STATUS_IMPORTS);
     serving.push('\n');
     let _ = writeln!(serving, "use wcontainers_component_object_model::structures::Foreign;");
-    let _ = writeln!(serving, "use wcontainers_component_object_model_direct::{{IID_IUNKNOWN, MOST_TEXT_UNITS, ForeignUnknown, Found, Interfaces, Lendings, Raw, Recorded, Shadow, Table, counted, guarded, object, query, read_bytes, read_only_at, read_text, record, record_related, made_by_of, related_of, relate, relate_at, related, related_at, serve, status, unknown_table, writable_at, write_bytes}};\n");
+    let _ = writeln!(serving, "use wcontainers_component_object_model_direct::{{IID_IUNKNOWN, MOST_TEXT_UNITS, ForeignUnknown, Found, Interfaces, Lendings, Raw, Recorded, Shadow, Shield, Table, counted, guarded, object, query, read_bytes, read_only_at, read_text, record, record_related, made_by_of, related_of, relate, relate_at, related, related_at, serve, status, unknown_table, writable_at, write_bytes}};\n");
     let _ = writeln!(serving, "use crate::KEY;\nuse crate::abi::*;\nuse crate::data::*;\n");
     let _ = writeln!(serving, "/// The tables of this API's interfaces, for objects of type `V`.\npub struct Tables<V>(PhantomData<V>);\n");
     serving.push_str(&tables);
@@ -1464,7 +1479,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     if all.contains("VolatileBytes") {
         let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
     }
-    manifest.push_str("\n# A C boundary: it denies unsafe code, so that each use is marked with its reason.\n[lints.rust]\nunsafe_code = \"deny\"\nunsafe_op_in_unsafe_fn = \"deny\"\n\n[lints.clippy]\ntype_complexity = \"allow\"\n");
+    manifest.push_str("\n# A C boundary: its own table only so that unsafe code is denied, not forbidden, each use marked with its reason;\n# every other line is the workspace's ([workspace.lints] of the root manifest).\n[lints.rust]\nunsafe_code = \"deny\"\nunsafe_op_in_unsafe_fn = \"deny\"\n\n[lints.clippy]\ntype_complexity = \"allow\"\n");
     std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())?;
     let _ = writeln!(report, "DIRECT {}: {} interfaces with tables", spec.folder, interfaces.len());
     Ok(report)
