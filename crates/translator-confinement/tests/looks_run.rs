@@ -340,3 +340,167 @@ fn every_loop_of_every_way_holds_one_look_and_leaves_there_once_the_flag_is_set(
         }
     }
 }
+
+/// The bytes the memory holds at `at`: the last value written to each.
+fn bytes_at<const N: usize>(memory: &[MemoryDelta<'static, Arm64<User>>], at: u64) -> [u8; N] {
+    let mut bytes = [0u8; N];
+    for delta in memory {
+        if let MemoryDelta::ValueAssignment {
+            start,
+            bytes: value,
+        } = delta
+        {
+            for (k, byte) in bytes.iter_mut().enumerate() {
+                let address = at + k as u64;
+                if (*start..*start + value.len() as u64).contains(&address) {
+                    *byte = value[(address - start) as usize];
+                }
+            }
+        }
+    }
+    bytes
+}
+
+/// A page the guest reads and writes, at `at`.
+fn data_page(at: u64) -> [MemoryDelta<'static, Arm64<User>>; 2] {
+    [
+        MemoryDelta::PermissionAssignment {
+            addresses: at..at + PAGE_BYTES,
+            permission: PagePermission::Mapped {
+                data_access: DataAccess::ReadWrite,
+                instruction_fetch: InstructionFetch::Forbidden,
+            },
+        },
+        MemoryDelta::ValueAssignment {
+            start: at,
+            bytes: Cow::Owned(vec![0; PAGE_BYTES as usize]),
+        },
+    ]
+}
+
+/// Runs the piece the window way makes of `code` on the model from the guest registers `x` (x8 and x1 naming data),
+/// to its exit, and the guest's own words on the same model, at their guest addresses, up to the first time they reach
+/// the guest address that exit names (a reference that shares no code with the translator); the general registers the
+/// window way leaves where the guest has them (all but x15, x18, x23, x24 and x28, way.rs `withheld`, `CHECK`, `BASE`)
+/// and the data page must agree.
+fn runs_as_the_guest(what: &str, code: &[u32], look_ahead: LookAhead, x: [u64; 31]) {
+    let way = WAYS[0].1;
+    let window = (SLOT as u64) << SLOT_BITS;
+    let words = translated(code, look_ahead, &way);
+    let guest_words: Vec<u8> = code.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let chip = chip();
+    const DATA: u64 = 0x3000;
+    let mut memory = memory_of(&words);
+    memory.extend(data_page(window + DATA));
+    let mut processor = Processor {
+        program_counter: CODE,
+        stack_pointer: window + 0x8000,
+        ..ZERO_PROCESSOR
+    };
+    processor.general_purpose_registers = x;
+    processor.general_purpose_registers[24] = window;
+    processor.general_purpose_registers[28] = FLAG_PAGE;
+    let mut left = None;
+    for _ in 0..50_000 {
+        if let Some(raised) = step(&chip, &mut processor, &mut memory) {
+            left = Some(raised);
+            break;
+        }
+    }
+    let Some(Exception::InstructionAbort { address, .. }) = left else {
+        panic!("{what}: left with {left:?}");
+    };
+    let table = WAYS[0].2;
+    assert!(address >= table, "{what}: left at {address:#x}");
+    let to = (address - table) >> 2;
+    let mut reference = vec![
+        MemoryDelta::PermissionAssignment {
+            addresses: GUEST..GUEST + PAGE_BYTES * 4,
+            permission: PagePermission::Mapped {
+                data_access: DataAccess::ReadOnly,
+                instruction_fetch: InstructionFetch::Allowed,
+            },
+        },
+        MemoryDelta::ValueAssignment {
+            start: GUEST,
+            bytes: Cow::Owned(guest_words),
+        },
+    ];
+    reference.extend(data_page(DATA));
+    let mut guest = Processor {
+        program_counter: GUEST,
+        stack_pointer: 0x8000,
+        ..ZERO_PROCESSOR
+    };
+    guest.general_purpose_registers = x;
+    let mut ran = 0;
+    while guest.program_counter != to {
+        let raised = guest_step(&chip, &mut guest, &mut reference);
+        assert_eq!(raised, None, "{what}: the guest's words run");
+        ran += 1;
+        assert!(ran < 50_000, "{what}: the guest reaches {to:#x}");
+    }
+    for r in (0..31).filter(|r| ![15, 18, 23, 24, 28].contains(r)) {
+        assert_eq!(
+            processor.general_purpose_registers[r], guest.general_purpose_registers[r],
+            "{what}: x{r}, to {to:#x}"
+        );
+    }
+    assert_eq!(
+        bytes_at::<4096>(&memory, window + DATA),
+        bytes_at::<4096>(&reference, DATA),
+        "{what}: the data page"
+    );
+}
+
+/// A part that branches into a loop written for another way enters the loop through the words that move u and the
+/// base there (native.rs, a part of another way entered through an exit; carry.rs `enter_at`). The piece's other parts
+/// name every general register the guest may, so they keep a stand-in for the base (way.rs `for_parts`), and the loop
+/// `add x24, x24, #1; ldrb w3, [x1], #1; subs x0, x0, #1; b.ne` names few, so it moves the base to a free register;
+/// `cbz x2` jumps over the other parts into the loop. With x2 zero (the branch) and not (the fall-through), and with
+/// look-ahead bounded and full, the piece runs as the guest's words.
+#[test]
+fn a_branch_into_a_loop_of_another_way_runs_as_the_guest_code() {
+    let named: Vec<u32> = (4..31).filter(|r| ![18, 23, 28].contains(r)).collect();
+    let mut code = vec![0xb400_0002 | ((1 + named.len() as u32) << 5)]; // cbz x2, the loop
+    // add xN, xN, #1 for each named register.
+    code.extend(named.iter().map(|&r| 0x9100_0400 | (r << 5) | r));
+    code.extend([
+        0x9100_0718, // add x24, x24, #1
+        0x3840_1423, // ldrb w3, [x1], #1
+        0xf100_0400, // subs x0, x0, #1
+        0x54ff_ffa1, // b.ne .-12
+    ]);
+    for look_ahead in [LookAhead::Bounded(64), LookAhead::Full] {
+        for x2 in [0u64, 1] {
+            let mut x: [u64; 31] = core::array::from_fn(|r| 0x100 * r as u64);
+            x[0] = 3;
+            x[1] = 0x3000;
+            x[2] = x2;
+            runs_as_the_guest(&format!("x2 {x2} {look_ahead:?}"), &code, look_ahead, x);
+        }
+    }
+}
+
+/// [`step`] for the guest's own words at their guest addresses.
+fn guest_step(
+    chip: &Chip,
+    processor: &mut Processor<()>,
+    memory: &mut Vec<MemoryDelta<'static, Arm64<User>>>,
+) -> Option<Exception> {
+    let at = processor.program_counter;
+    let word = u32::from_le_bytes(bytes_at::<4>(memory, at));
+    let precise = chip
+        .iter()
+        .find(|(mask, value, _)| word & mask == *value)
+        .and_then(|(.., first)| *first)
+        .unwrap_or_else(|| panic!("the model knows a behavior of {word:#010x} at {at:#x}"));
+    let mut changes: Vec<MemoryDelta<'_, Arm64<User>>> = Vec::new();
+    let snapshot = MemorySnapshot {
+        mutations: memory.as_slice(),
+    };
+    let Ok(after) = precise.simulate(processor, snapshot, &mut changes);
+    *processor = after.processor;
+    memory.extend(changes.into_iter().map(MemoryDelta::into_owned));
+    processor.exception.take()
+}
