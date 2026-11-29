@@ -26,6 +26,8 @@ use super::branch::*;
 
 verus! {
 
+broadcast use super::meaning::lemma_branch_to_low;
+
 /// `ubfx xc, xN, #32, #24`, `cbnz xc, .+by`, `cbz xc, .+by`, `b .-by`.
 pub open spec fn check_c(n: u32, c: int) -> u32 {
     (0xd360_dc00u32 | (n << 5u32) | (c as u32)) as u32

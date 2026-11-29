@@ -9,9 +9,10 @@
 //! from the Arm ARM's encoding diagram (the model takes it from its generated list, which is outside `verus!`).
 //!
 //! WHAT BINDING FOUND: the model's branches go through BranchAddr, which clears an address's top byte when its bit 55
-//! is clear (TBI0 at EL0). The hand-written meanings ([`jumps`], [`branches`], [`goes_either`]) send the run to the
-//! address itself; the two agree exactly for addresses whose top byte is zero or whose bit 55 is set
-//! ([`lemma_branch_address_keeps`]), which every target the pieces compute is (below 2^47).
+//! is clear (TBI0 at EL0). The hand-written meanings ([`jumps`], [`branches`], [`goes_either`], `branches_if`,
+//! `floor_means`) now go through their own BranchAddr too (meaning.rs `branch_to`, from the Arm ARM's text), proven the
+//! model's for every address ([`lemma_branch_to_is_the_models`]) and checked at and above 2^56
+//! ([`branch_to_at_and_above_2_56`]); every target the pieces compute is below 2^47, which both keep.
 
 use super::*;
 use super::meaning::*;
@@ -35,6 +36,8 @@ use wcontainers_processor_architecture_arm64::operand::{
 };
 
 verus! {
+
+broadcast use super::meaning::lemma_branch_to_low;
 
 /// Arm's decode of the word itself: every bit fixed.
 pub open spec fn word_bits(word: u32) -> FixedBits {
@@ -122,6 +125,46 @@ pub proof fn lemma_branch_address_keeps(v: u64)
     vstd::arithmetic::power2::lemma2_to64_rest();
     assert(pow2(56) - 1 == 0xff_ffff_ffff_ffff);
     assert(v >> 56u64 == 0u64 ==> v & 0xff_ffff_ffff_ffffu64 == v) by (bit_vector);
+}
+
+/// THE HAND-WRITTEN BRANCH TARGET IS THE MODEL'S, for every address (meaning.rs `branch_to`, in whole numbers from the
+/// Arm ARM's BranchAddr; the model's `branch_address`, in bits).
+pub proof fn lemma_branch_to_is_the_models(v: u64)
+    ensures
+        branch_to(v) == branch_address(v),
+{
+    lemma_branch_to(v);
+    vstd::arithmetic::power2::lemma2_to64();
+    vstd::arithmetic::power2::lemma2_to64_rest();
+    vstd::bits::lemma_u64_shr_is_div(v, 55);
+    let top = v >> 55u64;
+    vstd::bits::lemma_u64_low_bits_mask_is_mod(top, 1);
+    vstd::bits::lemma_u64_low_bits_mask_is_mod(v, 56);
+    vstd::bits::lemma_low_bits_mask_values();
+    assert(top & 1u64 == top % 2u64);
+    assert(v & 0xff_ffff_ffff_ffffu64 == v % 0x100_0000_0000_0000u64);
+}
+
+/// The two BranchAddrs at and above 2^56: an address whose bit 55 is clear loses its top byte, one whose bit 55 is set
+/// keeps it, and one whose top byte is zero is kept.
+proof fn branch_to_at_and_above_2_56() {
+    lemma_branch_to(0x100_0000_0000_0000);
+    assert(branch_to(0x100_0000_0000_0000) == 0);
+    lemma_branch_to(0x100_0000_0040_1004);
+    assert(branch_to(0x100_0000_0040_1004) == 0x40_1004);
+    lemma_branch_to(0xff7f_ffff_ffff_fffc);
+    assert(branch_to(0xff7f_ffff_ffff_fffc) == 0x7f_ffff_ffff_fffc);
+    lemma_branch_to(0x180_0000_0000_0000);
+    assert(branch_to(0x180_0000_0000_0000) == 0x180_0000_0000_0000);
+    lemma_branch_to(0xff_ffff_ffff_fffc);
+    assert(branch_to(0xff_ffff_ffff_fffc) == 0xff_ffff_ffff_fffc);
+    lemma_branch_to(0xff_0000_0000_0000);
+    assert(branch_to(0xff_0000_0000_0000) == 0xff_0000_0000_0000);
+    lemma_branch_to(0x7f_ffff_ffff_fffc);
+    assert(branch_to(0x7f_ffff_ffff_fffc) == 0x7f_ffff_ffff_fffc);
+    lemma_branch_to_is_the_models(0x100_0000_0000_0000);
+    lemma_branch_to_is_the_models(0x180_0000_0000_0000);
+    assert(branch_address(0x100_0000_0000_0000) == 0);
 }
 
 /// What the model's `br` with Rn x`n` gives from any processor: the register's value through BranchAddr, no write;

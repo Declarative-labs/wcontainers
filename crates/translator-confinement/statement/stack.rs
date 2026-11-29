@@ -17,6 +17,8 @@ use super::copy::*;
 
 verus! {
 
+broadcast use super::meaning::lemma_branch_to_low;
+
 /// What an access through the stack pointer does (Arm ARM): it touches `bytes` bytes from the stack pointer plus
 /// `off` (a fault ends the run), writes up to two registers (`rt`, `rt2`; 31 for none) and maybe the stack pointer
 /// (written back), and nothing else.

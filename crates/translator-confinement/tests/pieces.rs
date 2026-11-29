@@ -151,10 +151,6 @@ fn guest_of(pin: &Pin) -> (u32, u16, u64, bool) {
         }
         "jump" => return (0xd61f_0000 | word(&a[0]) << 5, 3, GUEST, false),
         "displaced_jump" => return (0xd61f_0000 | word(&a[0]) << 5, 3, GUEST, true),
-        "self_loop_at" => {
-            let (slot, guest, displaced) = at(0);
-            return (branch(guest, guest), slot, guest, displaced);
-        }
         "unaligned_access_at" => {
             let (slot, guest, displaced) = at(4);
             let instruction =
@@ -455,11 +451,14 @@ fn jump(n: u32) -> Vec<u32> {
     .concat()
 }
 
-/// branch.rs `self_loop` (`b .`: the count and `b .-4`, then what the link left of the exit) and `displaced_jump`.
+/// The piece of `b .` (native.rs `heads`, carry.rs `look`): the look in the code (`ldr x23, [x28, #248]`,
+/// `cbnz x23` to word 7), the count, `b .-12` back onto the look, what the link left of the exit, and the look's own
+/// exit to the instruction's slot out of line; and branch.rs `displaced_jump`.
 fn self_loop(slot: u64) -> Vec<u32> {
     [
-        vec![0x9100_0652, 0x17ff_ffff],
+        vec![0xf940_7f97, 0xb500_00d7, 0x9100_0652, 0x17ff_fffd],
         exit_words(slot)[1..].to_vec(),
+        exit_words(slot),
     ]
     .concat()
 }
@@ -599,7 +598,6 @@ fn shape_of(pin: &Pin) -> Vec<u32> {
         "system_call_at" => system_call(exit),
         "jump" => jump(word(&a[0])),
         "displaced_jump" => displaced_jump(word(&a[0])),
-        "self_loop_at" => self_loop(exit_slot(slot, guest, displaced)),
         "unaligned_access_at" => {
             unaligned_access(word(&a[0]), word(&a[1]), flag(&a[2]), number(&a[3]), exit)
         }
@@ -653,13 +651,7 @@ fn every_pin_of_the_proofs_is_what_the_translator_emits() {
             &["stepped_up_at"; 2],
             &["stack_pair_at"; 3],
             &["exit_words_at"; 2],
-            &[
-                "system_call_at",
-                "self_loop_at",
-                "self_loop_at",
-                "displaced_jump",
-                "jump"
-            ],
+            &["system_call_at", "displaced_jump", "jump"],
             &["displaced_stack_at"; 2],
             &["register_byte_at", "register_wide_at", "register_wide_at"],
             &["literal_at"; 2],
@@ -885,8 +877,8 @@ fn a_stack_step_past_0xf000_is_checked_and_cut_not_the_proof_s_stepped_piece() {
 fn branches_system_calls_and_jumps_are_the_proofs_pieces() {
     for slot in [1, 3, 2047] {
         for displaced in [false, true] {
-            // A branch back counts first (the progress count, x18). A branch to itself is linked inside the piece
-            // (`b .-4` back to the count), a piece not proven yet.
+            // A branch back counts first (the progress count, x18). A branch to itself is linked inside the piece,
+            // back onto the look in the code that starts it.
             for by in [-0x40_0000i64, -4, 4, 8, 0x100_0000] {
                 let target = GUEST.wrapping_add_signed(by);
                 let count = if by < 0 { vec![0x9100_0652] } else { vec![] };

@@ -18,6 +18,8 @@ use super::access::*;
 
 verus! {
 
+broadcast use super::meaning::lemma_branch_to_low;
+
 /// The byte piece by register offset: 11 words.
 pub open spec fn register_byte(address: u32, t: u32, store: bool, slot: u64) -> Seq<u32> {
     seq![address] + byte_access(23, t, store, slot)

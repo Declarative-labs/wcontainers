@@ -1174,6 +1174,39 @@ fn pinned() -> Vec<(&'static str, Vec<u32>, LookAhead, bool)> {
     let tested = |a: u32| vec![a, 0xf100_0400, 0x54ff_ffc1, 0xd61f_03c0];
     let line = |a: u32| vec![a, 0xd61f_03c0];
     vec![
+        ("self_branch", vec![0x1400_0000], LookAhead::None, false),
+        (
+            "self_branch_displaced",
+            vec![0x1400_0000],
+            LookAhead::None,
+            true,
+        ),
+        // look_ahead.rs's loops before the look in the code: `add x1, x1, #1; subs x0, x0, #1; b.ne .-8; br x30` and
+        // `ldr x2, [x1]; subs x0, x0, #1; b.ne .-8; br x30`.
+        (
+            "counted_loop",
+            vec![0x9100_0421, 0xf100_0400, 0x54ff_ffc1, 0xd61f_03c0],
+            LookAhead::Full,
+            false,
+        ),
+        (
+            "counted_loop_displaced",
+            vec![0x9100_0421, 0xf100_0400, 0x54ff_ffc1, 0xd61f_03c0],
+            LookAhead::Full,
+            true,
+        ),
+        (
+            "tested_loop",
+            vec![0xf940_0022, 0xf100_0400, 0x54ff_ffc1, 0xd61f_03c0],
+            LookAhead::Full,
+            false,
+        ),
+        (
+            "tested_loop_displaced",
+            vec![0xf940_0022, 0xf100_0400, 0x54ff_ffc1, 0xd61f_03c0],
+            LookAhead::Full,
+            true,
+        ),
         (
             "store_tested_loop",
             tested(0xf900_0022),
@@ -1476,6 +1509,34 @@ fn the_word_builders_are_the_arm_encodings() {
 }
 
 /// Hand-written pieces and whether they are described: each block kind's refusal.
+/// The executor goes on from the floor's entries 3, 4 and 8 (FloatBefore, FloatAfter, LastTarget: IN_PROCESS_ENTRIES
+/// is the floor page plus 16), so exactly those calls are a Resume that goes on to the next word; every other is a
+/// Call that leaves the piece, so the exit after it is never reached.
+#[test]
+fn a_floor_call_is_resumed_exactly_at_entries_3_4_and_8() {
+    let exit = exit_words(table(false) + (GUEST + 4) * 4);
+    for code in 0..256i64 {
+        let words = [&floor_call(code as u64)[..], &exit[..]].concat();
+        let want = if [3, 4, 8].contains(&code) {
+            vec![
+                Desc::Resume {
+                    j: 0,
+                    code,
+                    bb: 24,
+                    cut: 31,
+                },
+                Desc::Exit {
+                    j: 5,
+                    guest: GUEST as i64,
+                },
+            ]
+        } else {
+            vec![Desc::Call { j: 0, code }]
+        };
+        assert_eq!(describe(&words, false), Ok(want), "entry {code}");
+    }
+}
+
 #[test]
 fn describe_refuses_what_compose_refuses() {
     let exit = exit_words(table(false) + (GUEST + 4) * 4);
@@ -1897,6 +1958,16 @@ fn each_condition_of_compose_is_refused() {
         "Resume: accepts(j + 5, bb, after_cut(cut, 30)): the base kept",
         &cat(&[&[AWAY], &floor_call(8), &[BACK]]),
         true,
+    );
+    w(
+        "Resume: accepts(j + 5, bb, after_cut(cut, 30)): a cut in x30, no call",
+        &[0x8b21_431e, 0xf940_03c0],
+        true,
+    );
+    w(
+        "Resume: accepts(j + 5, bb, after_cut(cut, 30)): a cut in x30 lost",
+        &cat(&[&[0x8b21_431e], &floor_call(8), &[0xf940_03c0]]),
+        false,
     );
     w(
         "Resume: bb != 30",
@@ -2461,6 +2532,12 @@ fn each_condition_of_compose_is_refused() {
     whole("Call: described", floor_call(0).to_vec(), false, true);
     whole("Resume: j + 5 < len", floor_call(8).to_vec(), false, false);
     whole("Call: !resumes(code)", floor_call(3).to_vec(), false, false);
+    whole(
+        "Call: !resumes(code), FloatAfter",
+        floor_call(4).to_vec(),
+        false,
+        false,
+    );
     whole(
         "Call: code < 256, at the edge",
         floor_call(255).to_vec(),
@@ -3337,12 +3414,34 @@ fn goes(d: &Desc) -> Vec<(i64, Vec<i64>)> {
 /// interrupt.rs `ranked`: a rank below `len` for each word that every move inside the piece raises (the order in
 /// which a depth-first walk leaves the words, reversed); else a word of a loop.
 fn rank(descs: &[Desc], len: usize) -> Result<Vec<i64>, usize> {
+    rank_looking(descs, len, &[])
+}
+
+/// statement.rs `look_load`: `ldr x23, [x28, #248]`.
+const LOOK: u32 = 0xf940_7f97;
+
+/// statement.rs `looks_at`: the words where a look in the code starts, its load and then `cbnz x23`.
+fn looks(words: &[u32]) -> Vec<bool> {
+    (0..words.len())
+        .map(|i| {
+            words[i] == LOOK
+                && words
+                    .get(i + 1)
+                    .is_some_and(|&w| w & 0xff00_001f == 0xb500_0017)
+        })
+        .collect()
+}
+
+/// interrupt.rs `ranked_looking`: [`rank`] where a move onto a word of `looks` need not raise the rank, and those
+/// words rank -1.
+fn rank_looking(descs: &[Desc], len: usize, looks: &[bool]) -> Result<Vec<i64>, usize> {
+    let look = |t: usize| looks.get(t).copied().unwrap_or(false);
     let mut next: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); len];
     for d in descs {
         for (i, ts) in goes(d) {
             for t in ts
                 .into_iter()
-                .filter_map(|t| usize::try_from(t).ok().filter(|&t| t < len))
+                .filter_map(|t| usize::try_from(t).ok().filter(|&t| t < len && !look(t)))
             {
                 next[usize::try_from(i).expect("a block's word is in the piece")].insert(t);
             }
@@ -3375,7 +3474,7 @@ fn rank(descs: &[Desc], len: usize) -> Result<Vec<i64>, usize> {
     }
     let mut ranks = vec![0i64; len];
     for (r, &i) in left.iter().rev().enumerate() {
-        ranks[i] = r as i64;
+        ranks[i] = if look(i) { -1 } else { r as i64 };
     }
     Ok(ranks)
 }
@@ -3400,12 +3499,14 @@ fn longest(descs: &[Desc], len: usize, ranks: &[i64]) -> usize {
     far.into_iter().max().unwrap_or(0)
 }
 
-/// A pin line of interrupt.rs.
+/// A pin line of interrupt.rs: `ranked`, or `ranked_looking` where a look in the code ranks -1.
 fn rank_pin(name: &str, descs: &[Desc], ranks: &[i64]) -> String {
+    let looking = ranks.iter().any(|&r| r < 0);
     let descs: Vec<String> = descs.iter().map(Desc::verus).collect();
     let ranks: Vec<String> = ranks.iter().map(i64::to_string).collect();
     format!(
-        "proof fn pin_ranked_{name}() {{ assert(ranked(seq![{}], seq![{}], {})) by (compute); }}",
+        "proof fn pin_ranked_{name}() {{ assert({}(seq![{}], seq![{}], {})) by (compute); }}",
+        if looking { "ranked_looking" } else { "ranked" },
         descs.join(", "),
         ranks.join(", "),
         ranks.len()
@@ -3507,10 +3608,11 @@ fn a_rank_exists_exactly_where_the_moves_make_no_loop() {
     assert_eq!(goes(&table).last(), Some(&(6, vec![])));
 }
 
-/// The guest branches to themselves are loops inside one piece even with no look-ahead: the in-process executor's
-/// pieces have no look inside, so between two of its looks such a piece runs its one guest instruction without end.
+/// The guest branches to themselves are loops inside one piece even with no look-ahead, and so is a countdown with
+/// look-ahead: each is a part a branch inside the piece goes back to, which starts with the look in the code (native.rs
+/// `heads`), so the loop has no rank but passes the look, and has a rank looking (interrupt.rs `ranked_looking`).
 #[test]
-fn a_branch_to_itself_is_the_only_loop_of_look_ahead_none() {
+fn every_loop_passes_a_look() {
     for (name, code, looped) in [
         ("b .", vec![0x1400_0000u32], true),
         ("cbnz x0, .", vec![0xb500_0000], true),
@@ -3528,14 +3630,35 @@ fn a_branch_to_itself_is_the_only_loop_of_look_ahead_none() {
         for displaced in [false, true] {
             let words = translated(&code, LookAhead::None, displaced).expect(name);
             let descs = describe(&words, displaced).expect(name);
+            let at = looks(&words);
             assert_eq!(rank(&descs, words.len()).is_err(), looped, "{name}");
+            // The look starts the piece, where the loop's part starts; a piece with no loop has none.
+            let want: Vec<usize> = if looped { vec![0] } else { vec![] };
+            let got: Vec<usize> = (0..words.len()).filter(|&i| at[i]).collect();
+            assert_eq!(got, want, "{name}");
+            let ranks = rank_looking(&descs, words.len(), &at).expect(name);
+            assert_eq!(
+                ranks.iter().filter(|&&r| r < 0).count(),
+                want.len(),
+                "{name}"
+            );
         }
     }
-    // With look-ahead, the countdown's loop is inside one piece too.
-    let words =
-        translated(&[0xf100_0400, 0x54ff_ffe1], LookAhead::Bounded(16), false).expect("countdown");
-    let descs = describe(&words, false).expect("countdown");
-    assert!(rank(&descs, words.len()).is_err());
+    // With look-ahead, the countdown's loop is inside one piece too, and passes its look.
+    for displaced in [false, true] {
+        let words = translated(
+            &[0xf100_0400, 0x54ff_ffe1],
+            LookAhead::Bounded(16),
+            displaced,
+        )
+        .expect("countdown");
+        let descs = describe(&words, displaced).expect("countdown");
+        assert!(rank(&descs, words.len()).is_err());
+        let at = looks(&words);
+        assert_eq!(at.iter().filter(|&&l| l).count(), 1);
+        assert!(at[0]);
+        assert!(rank_looking(&descs, words.len(), &at).is_ok());
+    }
 }
 
 #[test]
@@ -3549,7 +3672,7 @@ fn every_rank_pin_of_the_interrupt_bound_is_what_the_translator_emits_ranked() {
         .filter_map(|(name, code, look_ahead, displaced)| {
             let words = translated(code, *look_ahead, *displaced)?;
             let descs = describe(&words, *displaced).ok()?;
-            let ranks = rank(&descs, words.len()).ok()?;
+            let ranks = rank_looking(&descs, words.len(), &looks(&words)).ok()?;
             Some(rank_pin(name, &descs, &ranks))
         })
         .collect();

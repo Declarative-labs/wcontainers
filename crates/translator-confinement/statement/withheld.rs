@@ -18,6 +18,8 @@ use super::branch::*;
 
 verus! {
 
+broadcast use super::meaning::lemma_branch_to_low;
+
 /// A word around the instruction: a frame access (the register it loads, 31 for a store; the offset from x28) or a
 /// move between registers (`mov xT, xN`: T; N as `off`).
 pub struct FrameAccess {

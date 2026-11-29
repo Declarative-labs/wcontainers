@@ -17,6 +17,8 @@ use super::compose::index;
 
 verus! {
 
+broadcast use super::meaning::lemma_branch_to_low;
+
 /// The floor's first entry in a host process (way.rs `PROCESS_ENTRIES`), each entry 16 bytes.
 pub const PROCESS_ENTRIES: u64 = 0x2000_0000_0010;
 /// The process way's slot table: four bytes for each guest address below 2^44 (way.rs `PROCESS_REACH_BITS`).

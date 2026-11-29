@@ -18,6 +18,8 @@ use super::copy::*;
 
 verus! {
 
+broadcast use super::meaning::lemma_branch_to_low;
+
 pub open spec fn two_to_64() -> int {
     0x1_0000_0000_0000_0000
 }

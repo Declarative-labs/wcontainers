@@ -22,6 +22,8 @@ use super::displaced::*;
 
 verus! {
 
+broadcast use super::meaning::lemma_branch_to_low;
+
 /// `b .-48`, the load's way back to the post-indexed pair's access.
 pub const B_BACK_48: u32 = 0x17ff_fff4;
 

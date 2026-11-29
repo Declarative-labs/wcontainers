@@ -15,7 +15,8 @@
 //! ([`is_chained`]), and [`compose::whole_run_is_confined`] proves, by induction over the steps, every step of a
 //! [`whole_run`] of such pieces confined; what it still takes on trust is listed there. [`interrupt`] proves the
 //! interrupt bound for described pieces that hold no loop, in steps ([`looks_within`]) and, for pieces of one guest
-//! instruction, in guest instructions with N = 1 ([`guest_looks_within`]).
+//! instruction, in guest instructions with N = 1 ([`guest_looks_within`]); and for pieces whose every loop passes a
+//! look in the code ([`looks_at`]), N = the most guest instructions a piece translates.
 
 #![no_std]
 
@@ -194,14 +195,37 @@ pub open spec fn is_chained(step: spec_fn(Machine, u32) -> Stepped, instructions
     }
 }
 
-/// A piece of a program: its instructions, where they run, how many guest instructions it translates, and the words
+/// A piece of a program: its instructions, where they run, how many guest instructions it translates, the words
 /// other than its first where an execution of one of them begins (the translator's own position map: each word's
-/// guest instruction, and where the translator enters each one).
+/// guest instruction, and where the translator enters each one), and the words where its code looks at the interrupt
+/// flag ([`looks_at`]).
 pub struct Piece {
     pub instructions: Seq<u32>,
     pub a: Allowed,
     pub guest: nat,
     pub begins: Seq<bool>,
+    pub looks: Seq<bool>,
+}
+
+/// THE LOOK IN THE CODE (arm64 way.rs `LOOK_AT`, carry.rs `look`): `ldr x23, [x28, #248]`, the frame's last word,
+/// which the executor sets once the run's interrupter is used, and then `cbnz x23` to an exit, so that a run leaves the
+/// piece there for the executor's own look once the flag is set. The translator starts with one every part a branch
+/// inside its piece goes back to.
+pub open spec fn look_load() -> u32 {
+    0xf9407f97
+}
+
+/// `cbnz x23` (Arm ARM, CBNZ: sf 1, op 1, Rt 23), to any offset.
+pub open spec fn is_look_test(word: u32) -> bool {
+    (word & 0xff00_001fu32) == 0xb500_0017u32
+}
+
+/// Word `i` of the piece starts a look in the code: one the piece marks, whose two words are the look's.
+pub open spec fn looks_at(p: Piece, i: int) -> bool {
+    &&& 0 <= i < p.looks.len() && p.looks[i]
+    &&& i + 1 < p.instructions.len()
+    &&& p.instructions[i] == look_load()
+    &&& is_look_test(p.instructions[i + 1])
 }
 
 /// An execution of a guest instruction begins at word `i` of the piece: its first word, or one it marks.
@@ -274,8 +298,8 @@ pub open spec fn whole_run(
 
 /// THE LOOK at the stop flag: the executor's, before it enters a piece (in-process execution.rs:493, its
 /// `interruption.requested.swap` before `enter` at :517). In a whole run that is its start and each re-entry after a
-/// step into the slot table; the translated code itself looks at nothing (ARM64 writes no stop check: guest-cpu
-/// native.rs:125). The steps of a whole run since its last look, every step counted once it is made.
+/// step into the slot table. The steps of a whole run since the executor's last look, every step counted once it is
+/// made (the looks in the code are counted in guest instructions only: [`guest_since_look`]).
 pub open spec fn since_look(
     step: spec_fn(Machine, u32) -> Stepped,
     pieces: Seq<Piece>,
@@ -316,8 +340,10 @@ pub open spec fn looks_within(
     }
 }
 
-/// THE GUEST INSTRUCTIONS a whole run has begun since its last look: one where the look let it enter its piece, and
-/// one more at every step onto a word of the piece where an execution of a guest instruction begins ([`begins_at`]).
+/// THE GUEST INSTRUCTIONS a whole run has begun since its last look: one where the executor's look let it enter its
+/// piece or where a step reaches a look in the code ([`looks_at`], which runs before the guest instruction its word
+/// begins), and one more at every other step onto a word of the piece where an execution of a guest instruction begins
+/// ([`begins_at`]).
 pub open spec fn guest_since_look(
     step: spec_fn(Machine, u32) -> Stepped,
     pieces: Seq<Piece>,
@@ -335,6 +361,8 @@ pub open spec fn guest_since_look(
         let p = pieces[before.0];
         let after = step(before.1, word_at(p.instructions, p.a, before.1.pc)).after;
         if runs(p.a, before.1) && !after.ended && in_table(p.a, after.pc) {
+            1
+        } else if runs(p.a, before.1) && runs(p.a, after) && looks_at(p, (after.pc as int - p.a.code) / 4) {
             1
         } else if runs(p.a, before.1) && runs(p.a, after) && begins_at(p, (after.pc as int - p.a.code) / 4) {
             guest_since_look(step, pieces, reenter, k, m, (n - 1) as nat) + 1

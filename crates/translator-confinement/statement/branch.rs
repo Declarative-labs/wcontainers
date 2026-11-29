@@ -20,6 +20,8 @@ use super::access::*;
 
 verus! {
 
+broadcast use super::meaning::lemma_branch_to_low;
+
 /// `movz x30, #half, lsl #16*k`, `movk x30, ...`, `blr x30`, and the frame's word that keeps the guest's x30 meanwhile.
 pub open spec fn movz_x30(half: u64, k: u64) -> u32 {
     (0xd280_001eu32 | ((k as u32) << 21u32) | ((half as u32) << 5u32)) as u32
@@ -58,7 +60,7 @@ pub open spec fn floor_means(step: spec_fn(Machine, u32) -> Stepped) -> bool {
         system_call: false,
     }
     &&& forall|m: Machine| !resumes_at(m.x[30]) ==> #[trigger] step(m, BLR_X30) == Stepped {
-        after: Machine { x: m.x.update(30, (m.pc + 4) as u64), pc: m.x[30], ..m },
+        after: Machine { x: m.x.update(30, (m.pc + 4) as u64), pc: branch_to(m.x[30]), ..m },
         accesses: Seq::empty(),
         system_call: false,
     }
@@ -101,7 +103,7 @@ pub open spec fn floor_toy_step(m: Machine, w: u32) -> Stepped {
         if resumes_at(m.x[30]) {
             Stepped { after: Machine { x: m.x.update(30, (m.pc + 4) as u64), pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
         } else {
-            Stepped { after: Machine { x: m.x.update(30, (m.pc + 4) as u64), pc: m.x[30], ..m }, accesses: Seq::empty(), system_call: false }
+            Stepped { after: Machine { x: m.x.update(30, (m.pc + 4) as u64), pc: branch_to(m.x[30]), ..m }, accesses: Seq::empty(), system_call: false }
         }
     } else if k < 3 && w == movz_x30(half, k) {
         Stepped { after: Machine { x: m.x.update(30, (half << ((16 * k) as u64)) as u64), pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
@@ -462,43 +464,6 @@ pub proof fn jump_is_confined(step: spec_fn(Machine, u32) -> Stepped, n: u32, a:
     lemma_invariant_confines(step, instructions, a, inv);
 }
 
-/// `b .-4`: a branch to itself, linked inside its piece (the exit's first move overwritten by it).
-pub const B_BACK_4: u32 = 0x17ff_ffff;
-
-/// The piece of `b .` (a branch to itself): the progress count, the branch back to it, and what the link left of the
-/// exit to the instruction's own slot (never reached).
-pub open spec fn self_loop(slot: u64) -> Seq<u32> {
-    seq![COUNT_UP, B_BACK_4] + exit_words(slot).subrange(1, 4)
-}
-
-/// THE BRANCH TO ITSELF IS CONFINED: the count and the branch back, for ever.
-pub proof fn self_loop_is_confined(step: spec_fn(Machine, u32) -> Stepped, a: Allowed, guest: int)
-    requires
-        writes(step, COUNT_UP, 18, |m: Machine| ((m.x[18] + 1) % two_to_64()) as u64),
-        branches(step, B_BACK_4, -4),
-        in_reach(a, guest),
-        a.length == 20,
-    ensures
-        is_confined(step, self_loop(exit_slot(a, guest) as u64), a),
-{
-    let slot = exit_slot(a, guest) as u64;
-    let instructions = self_loop(slot);
-    let inv = |m: Machine| kept(a, m) && m.pc - a.code < 8;
-    assert(instructions.len() == 5);
-    assert forall|m: Machine| #[trigger] inv(m) && runs(a, m) implies {
-        let s = step(m, word_at(instructions, a, m.pc));
-        &&& confined_step(a, m, s)
-        &&& runs(a, s.after) ==> inv(s.after)
-    } by {
-        if m.pc - a.code == 0 {
-            assert(word_at(instructions, a, m.pc) == COUNT_UP);
-        } else {
-            assert(word_at(instructions, a, m.pc) == B_BACK_4);
-        }
-    }
-    lemma_invariant_confines(step, instructions, a, inv);
-}
-
 /// `ubfiz x23, xN, #2, #32`: the displaced jump's entry slot, four times the low word of xN.
 pub open spec fn ubfiz_x23(n: u32) -> u32 {
     (0xd37e_7c17u32 | (n << 5u32)) as u32
@@ -604,11 +569,8 @@ pub proof fn displaced_jump_is_confined(step: spec_fn(Machine, u32) -> Stepped, 
     lemma_invariant_confines(step, instructions, a, inv);
 }
 
-/// The pins (see copy.rs): one line each, the piece's function and its arguments, the words.
-pub open spec fn self_loop_at(base: int, guest: int, displaced: bool) -> Seq<u32> {
-    self_loop(exit_slot(Allowed { base, below: 0, frame: 0, code: 0, length: 0, displaced }, guest) as u64)
-}
-
+/// The pins (see copy.rs): one line each, the piece's function and its arguments, the words. (The piece of `b .`
+/// starts with the look in the code; the general theorem proves it at compose.rs's pin `self_branch`.)
 pub open spec fn exit_words_at(target: int, base: int, displaced: bool) -> Seq<u32> {
     exit_words(exit_slot(Allowed { base, below: 0, frame: 0, code: 0, length: 0, displaced }, target) as u64)
 }
@@ -620,8 +582,6 @@ pub open spec fn system_call_at(base: int, guest: int, displaced: bool) -> Seq<u
 proof fn pin_branch_forward() { assert(exit_words_at(0x40_1008int, 0x6_0000_0000int, false) =~= seq![0xd288_0417u32, 0xf2a0_2017u32, 0xf2c8_0317u32, 0xd61f_02e0u32]) by (compute); }
 proof fn pin_branch_displaced() { assert(exit_words_at(0x40_1008int, 0x6_0000_0000int, true) =~= seq![0xd288_0417u32, 0xf2a0_2017u32, 0xf2c8_0017u32, 0xd61f_02e0u32]) by (compute); }
 proof fn pin_system_call() { assert(system_call_at(0x6_0000_0000int, 0x40_1000int, false) =~= seq![0x1400_0005u32, 0xd288_0217u32, 0xf2a0_2017u32, 0xf2c8_0317u32, 0xd61f_02e0u32, 0xf900_2f9eu32, 0xd280_041eu32, 0xf2a0_001eu32, 0xf2c4_003eu32, 0xd63f_03c0u32, 0xf940_2f9eu32, 0x17ff_fff6u32]) by (compute); }
-proof fn pin_self_loop() { assert(self_loop_at(0x6_0000_0000int, 0x40_1000int, false) =~= seq![0x9100_0652u32, 0x17ff_ffffu32, 0xf2a0_2017u32, 0xf2c8_0317u32, 0xd61f_02e0u32]) by (compute); }
-proof fn pin_self_loop_displaced() { assert(self_loop_at(0x6_0000_0000int, 0x40_1000int, true) =~= seq![0x9100_0652u32, 0x17ff_ffffu32, 0xf2a0_2017u32, 0xf2c8_0017u32, 0xd61f_02e0u32]) by (compute); }
 proof fn pin_displaced_jump_x0() { assert(displaced_jump(0u32) =~= seq![0x9100_0652u32, 0xd360_dc17u32, 0xb500_00b7u32, 0xd37e_7c17u32, 0xb342_0ef7u32, 0xd252_02f7u32, 0xd61f_02e0u32, 0x1400_0001u32, 0xf900_2f9eu32, 0xd280_0e1eu32, 0xf2a0_001eu32, 0xf2c4_003eu32, 0xd63f_03c0u32, 0xf940_2f9eu32, 0x17ff_fffau32]) by (compute); }
 proof fn pin_jump_x1() { assert(jump(1u32) =~= seq![0x9100_0652u32, 0xd360_dc37u32, 0xb500_00d7u32, 0x8b21_4317u32, 0xd37e_aef7u32, 0xb342_0ef7u32, 0xd252_02f7u32, 0xd61f_02e0u32, 0x1400_0001u32, 0xf900_2f9eu32, 0xd280_0e1eu32, 0xf2a0_001eu32, 0xf2c4_003eu32, 0xd63f_03c0u32, 0xf940_2f9eu32, 0x17ff_fffau32]) by (compute); }
 

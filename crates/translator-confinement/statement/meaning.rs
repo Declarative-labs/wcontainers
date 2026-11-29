@@ -20,12 +20,43 @@ pub open spec fn writes(step: spec_fn(Machine, u32) -> Stepped, word: u32, rd: i
     forall|m: Machine| m.x.len() == 31 ==> #[trigger] step(m, word) == wrote(m, rd, value(m))
 }
 
+/// Where a branch to `target` goes (Arm ARM, AArch64.BranchAddr, at EL0 with TBI0 on and TBI1 off as Linux sets them):
+/// AddrTop is bit 55 for an address whose bit 55 is clear, whose top byte BranchAddr then clears, and bit 63 for one whose
+/// bit 55 is set, which it keeps whole. Every target a placed piece names is below 2^47, which it keeps.
+pub closed spec fn branch_to(target: u64) -> u64 {
+    if (target as int / 0x80_0000_0000_0000) % 2 == 1 {
+        target
+    } else {
+        (target as int % 0x100_0000_0000_0000) as u64
+    }
+}
+
+/// [`branch_to`] as written, for the binding to the model (model.rs).
+pub proof fn lemma_branch_to(target: u64)
+    ensures
+        branch_to(target) == if (target as int / 0x80_0000_0000_0000) % 2 == 1 {
+            target
+        } else {
+            (target as int % 0x100_0000_0000_0000) as u64
+        },
+{
+}
+
+/// A target whose top byte is zero is where the branch goes: every proof takes this in (`broadcast use`).
+pub broadcast proof fn lemma_branch_to_low(target: u64)
+    requires
+        target < 0x100_0000_0000_0000,
+    ensures
+        #[trigger] branch_to(target) == target,
+{
+}
+
 /// `word` goes `by` bytes from itself when `x[rt]` is non-zero (`cbnz`, `nonzero`) or zero (`cbz`), else to the next
 /// word; it changes nothing else.
 pub open spec fn branches_if(step: spec_fn(Machine, u32) -> Stepped, word: u32, rt: int, by: int, nonzero: bool) -> bool {
     forall|m: Machine| m.x.len() == 31 ==> #[trigger] step(m, word) == Stepped {
         after: Machine {
-            pc: if (m.x[rt] != 0) == nonzero { (m.pc + by) as u64 } else { (m.pc + 4) as u64 },
+            pc: if (m.x[rt] != 0) == nonzero { branch_to((m.pc + by) as u64) } else { (m.pc + 4) as u64 },
             ..m
         },
         accesses: Seq::empty(),
@@ -36,7 +67,7 @@ pub open spec fn branches_if(step: spec_fn(Machine, u32) -> Stepped, word: u32, 
 /// `word` goes `by` bytes from itself (`b`).
 pub open spec fn branches(step: spec_fn(Machine, u32) -> Stepped, word: u32, by: int) -> bool {
     forall|m: Machine| #[trigger] step(m, word) == Stepped {
-        after: Machine { pc: (m.pc + by) as u64, ..m },
+        after: Machine { pc: branch_to((m.pc + by) as u64), ..m },
         accesses: Seq::empty(),
         system_call: false,
     }
@@ -45,7 +76,7 @@ pub open spec fn branches(step: spec_fn(Machine, u32) -> Stepped, word: u32, by:
 /// `word` goes to the address in `x[rn]` (`br`).
 pub open spec fn jumps(step: spec_fn(Machine, u32) -> Stepped, word: u32, rn: int) -> bool {
     forall|m: Machine| #[trigger] step(m, word) == Stepped {
-        after: Machine { pc: m.x[rn], ..m },
+        after: Machine { pc: branch_to(m.x[rn]), ..m },
         accesses: Seq::empty(),
         system_call: false,
     }

@@ -16,6 +16,8 @@ use super::access::*;
 
 verus! {
 
+broadcast use super::meaning::lemma_branch_to_low;
+
 /// The 9-bit field of an immediate from -256 to 255.
 pub open spec fn imm9(imm: int) -> u32 {
     (if imm < 0 { imm + 512 } else { imm }) as u32

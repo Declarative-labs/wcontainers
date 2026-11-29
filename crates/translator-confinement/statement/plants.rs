@@ -6,6 +6,8 @@ use super::*;
 
 verus! {
 
+broadcast use super::meaning::lemma_branch_to_low;
+
 /// `svc #0`, `ldr x0, [x1]`, `ldur x0, [x28, #252]`, `mov x28, x0`, `msr dit, #1`, `b .+8`, `udf #0`.
 pub const SVC: u32 = 0xd400_0001;
 pub const LOAD_THROUGH_X1: u32 = 0xf940_0020;

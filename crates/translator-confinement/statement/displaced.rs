@@ -18,6 +18,8 @@ use super::stack::*;
 
 verus! {
 
+broadcast use super::meaning::lemma_branch_to_low;
+
 /// `cbnz x23, .+by`, `cbnz x15, .+by`, `b .+16`, `b .-36`, `mov sp, x15`.
 pub open spec fn cbnz_x23(by: int) -> u32 {
     (0xb500_0017u32 | (((by / 4) as u32) << 5u32)) as u32

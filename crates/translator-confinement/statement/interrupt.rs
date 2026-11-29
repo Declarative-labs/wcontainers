@@ -1,7 +1,8 @@
 //! THE INTERRUPT BOUND (the owner's ruling of 2026-11-28: "an interrupt stops a run" is stated not in time but as
 //! "after its interrupter is used, a run executes at most N more guest instructions", each executor stating its N).
 //!
-//! The look is the executor's ([`since_look`]): the translated code looks at nothing. So the bound is a property of
+//! The look is the executor's ([`since_look`]), and the code's own at the start of every part a branch inside a piece
+//! goes back to ([`looks_at`]; THE LOOK IN THE CODE below). Without the code's looks the bound is a property of
 //! the pieces: a piece whose run never comes back to a word it ran ([`runs_each_word_once`]) is left within as many
 //! steps as it has words ([`leaves_within`]), and then a whole run makes each step within that many steps of its last
 //! look ([`whole_run_looks`]). A described piece has that property when its moves inside itself can be ranked: every
@@ -20,7 +21,10 @@
 //! Its other path back into a piece (the loop at :539 going on after `Resolved::Again`, `FloatStatusNotKept` and
 //! `LastTarget` at :602-604) goes on in the middle of the piece with no look: that is the floor's answer to a
 //! [`Desc::Resume`] call, stated as what its `blr x30` does ([`resume_means`], an assumption on the executor's Rust),
-//! so the words after the call are in the piece's run and its ranks. (2) That the flag's store is seen by the next look (Rust's atomics: `swap` with `AcqRel` against
+//! so the words after the call are in the piece's run and its ranks. The code's own look ([`looks_at`]): that the
+//! executor sets the frame's last word once the interrupter is used and clears it only before it enters a piece
+//! (FOR-THE-NATIVE-TRACK.md section 11), and that a look finding it set takes its `cbnz x23` to its exit, which leaves
+//! the piece for the executor's look and begins no guest instruction (the words' meaning, as for every other word). (2) That the flag's store is seen by the next look (Rust's atomics: `swap` with `AcqRel` against
 //! the interrupter's store; the memory model promises visibility only "in a finite period of time"). (3) The stop
 //! signal is not needed for the bound: it only ends a run sooner (execution.rs:545-563). (4) What the translator's own
 //! Rust decides: each piece's `guest` and `begins` (a piece of look-ahead none holds one guest instruction, native.rs's
@@ -56,9 +60,10 @@ pub open spec fn goes_to(d: Desc, i: int, t: int) -> bool {
     }
 }
 
-/// A move from word `i` to word `t` of the piece goes up in rank (none to check if `t` is outside the piece).
+/// A move from word `i` to word `t` of the piece goes up in rank (none to check if `t` is outside the piece, or is a
+/// look in the code, which ranks below 0: [`ranked_looking`]).
 pub open spec fn rank_step(rank: Seq<int>, i: int, t: int) -> bool {
-    0 <= t < rank.len() ==> 0 <= i < rank.len() && rank[i] < rank[t]
+    0 <= t < rank.len() && rank[t] >= 0 ==> 0 <= i < rank.len() && rank[i] < rank[t]
 }
 
 /// Each of the `n` words from `j` goes up in rank to the next.
@@ -176,6 +181,7 @@ proof fn lemma_desc_ranked(a: Allowed, rank: Seq<int>, d: Desc, i: int, t: int)
         (block_of(a, d).owns)(i),
         goes_to(d, i, t),
         0 <= t < rank.len(),
+        rank[t] >= 0,
     ensures
         0 <= i < rank.len() && rank[i] < rank[t],
 {
@@ -395,6 +401,7 @@ pub proof fn lemma_moves(step: spec_fn(Machine, u32) -> Stepped, instructions: S
                 lemma_table_link(step, instructions, j, link, i, m);
                 lemma_next_word(instructions, a, m, s.after);
             } else {
+                lemma_branch_to_low(m.x[23]);
                 assert(s.after.pc == m.x[23]);
                 lemma_far(instructions, a, s.after);
             }
@@ -410,6 +417,7 @@ pub proof fn lemma_moves(step: spec_fn(Machine, u32) -> Stepped, instructions: S
                 lemma_table_link(step, instructions, j, link, i, m);
                 lemma_next_word(instructions, a, m, s.after);
             } else {
+                lemma_branch_to_low(m.x[23]);
                 assert(s.after.pc == m.x[23]);
                 lemma_far(instructions, a, s.after);
             }
@@ -562,6 +570,7 @@ proof fn lemma_moves_switch(
         assert(instructions[i] == add_x23_index(t));
         lemma_next_word(instructions, a, m, s.after);
     } else {
+        lemma_branch_to_low(m.x[23]);
         assert(s.after.pc == m.x[23]);
         assert(index(a, s.after.pc) == j + k + 4 + m.x[t]);
     }
@@ -623,6 +632,7 @@ proof fn lemma_rank_rises(
         let i = index(a, before.pc);
         let t = index(a, after.pc);
         lemma_descs_ranked(rank, descs, descs.len() as int, b);
+        lemma_ranks_below(rank, instructions.len() as int, t);
         lemma_desc_ranked(a, rank, descs[b], i, t);
     }
 }
@@ -732,12 +742,14 @@ pub proof fn whole_run_looks(
 }
 
 /// A BRANCH TO ITSELF IS A LOOP INSIDE ITS PIECE: a word that goes on to the next, whose next branches back to it,
-/// has no rank. That is the piece of `b .` with no look-ahead (the count's add, then `b .-4`), and `cbnz x0, .` and the
-/// like are the same with an `Either` (tests/compose.rs): between two looks such a piece runs its guest instruction
-/// without end, and only the stop signal ends the run.
+/// has no rank unless one of the two is a look in the code (rank below 0, [`ranked_looking`]). That is the piece of
+/// `b .` with no look-ahead (the count's add, then `b .-4`), and `cbnz x0, .` and the like are the same with an
+/// `Either` (tests/compose.rs): without a look, such a piece would run its guest instruction without end between two
+/// of the executor's looks; so the translator starts the part with one, and the branch goes back onto it.
 pub proof fn a_branch_back_has_no_rank(rank: Seq<int>, j: int, rd: int, sp: bool, bb: int, cut: int, either: bool)
     requires
         0 <= j && j + 1 < rank.len(),
+        rank[j] >= 0 && rank[j + 1] >= 0,
         desc_ranked(rank, Desc::Register { j, rd, sp, bb, cut }),
         either ==> desc_ranked(rank, Desc::Either { j: j + 1, by: -4, bb, cut }),
         !either ==> desc_ranked(rank, Desc::Branch { j: j + 1, by: -4, bb, cut }),
@@ -915,8 +927,9 @@ pub proof fn one_guest_instruction_between_looks(
     }
 }
 
-/// A STEP BACK ONTO A PIECE'S FIRST WORD BEGINS ITS GUEST INSTRUCTION AGAIN, marked or not: the piece of `b .` (its
-/// `b .-4` back to the count's add) begins one more guest instruction each turn, so no N bounds it.
+/// A STEP BACK ONTO A PIECE'S FIRST WORD BEGINS ITS GUEST INSTRUCTION AGAIN, marked or not, unless the word is a look
+/// in the code: the piece of `b .` with no look there (its `b .-4` back to the count's add) would begin one more guest
+/// instruction each turn, so no N would bound it; the translator starts it with a look ([`guest_instructions_between_looks`]).
 pub proof fn a_step_back_to_the_first_word_begins_again(
     step: spec_fn(Machine, u32) -> Stepped,
     pieces: Seq<Piece>,
@@ -934,6 +947,7 @@ pub proof fn a_step_back_to_the_first_word_begins_again(
             &&& !in_table(p.a, after.pc)
             &&& runs(p.a, after)
             &&& after.pc as int == p.a.code
+            &&& !looks_at(p, 0)
         }),
     ensures
         guest_since_look(step, pieces, reenter, k, start, n + 1) == guest_since_look(step, pieces, reenter, k, start, n) + 1,
@@ -942,6 +956,349 @@ pub proof fn a_step_back_to_the_first_word_begins_again(
 
 /// The pins: the ranks `tests/compose.rs` finds for the pieces of compose.rs's pins that hold no loop, which `compute`
 /// checks are ranks [`ranked`] accepts.
+// ---- THE LOOK IN THE CODE: every backward jump inside translated code passes a look at the interrupt flag (the
+// settled rule; native.rs `heads`, carry.rs `look`), so every loop of a piece passes one.
+
+/// Each of the first `k` ranks is below the piece's length and at least -1, the rank of a look in the code.
+pub open spec fn ranks_below_looking(rank: Seq<int>, k: int) -> bool
+    decreases k,
+{
+    if k <= 0 { true } else { -1 <= rank[k - 1] < rank.len() && ranks_below_looking(rank, k - 1) }
+}
+
+/// EVERY LOOP OF THE PIECE PASSES A LOOK: a rank below the piece's length for each word, which every move inside it
+/// raises unless the move goes onto a look in the code, whose words rank -1 ([`rank_step`]).
+pub open spec fn ranked_looking(descs: Seq<Desc>, rank: Seq<int>, len: int) -> bool {
+    &&& rank.len() == len
+    &&& ranks_below_looking(rank, len)
+    &&& descs_ranked(rank, descs, descs.len() as int)
+}
+
+/// The words that rank below 0 are exactly the piece's looks in the code, and each begins a guest instruction (the
+/// look is the first code of its part, which the position map enters there).
+pub open spec fn looks_ranked(p: Piece, rank: Seq<int>) -> bool {
+    forall|i: int| 0 <= i < rank.len() ==> (#[trigger] rank[i] < 0 <==> looks_at(p, i)) && (rank[i] < 0 ==> begins_at(p, i))
+}
+
+/// The hypotheses of [`guest_instructions_between_looks`] on each piece.
+pub open spec fn looking_ranked(step: spec_fn(Machine, u32) -> Stepped, p: Piece, descs: Seq<Desc>, rank: Seq<int>, bound: nat) -> bool {
+    &&& placed(p.a, p.instructions)
+    &&& described(p.instructions, p.a, descs)
+    &&& all_meant(step, p.instructions, p.a, descs)
+    &&& ranked_looking(descs, rank, p.instructions.len() as int)
+    &&& looks_ranked(p, rank)
+    &&& begins_fit(p)
+    &&& p.guest <= bound
+}
+
+proof fn lemma_ranks_below_looking(rank: Seq<int>, k: int, i: int)
+    requires
+        ranks_below_looking(rank, k),
+        0 <= i < k <= rank.len(),
+    ensures
+        -1 <= rank[i] < rank.len(),
+    decreases k,
+{
+    if i < k - 1 {
+        lemma_ranks_below_looking(rank, k - 1, i);
+    }
+}
+
+/// The words among the first `k` where a guest instruction begins and whose rank is at most `r`.
+pub open spec fn begun_upto(p: Piece, rank: Seq<int>, r: int, k: int) -> nat
+    decreases k,
+{
+    if k <= 0 { 0 } else { begun_upto(p, rank, r, k - 1) + if begins_at(p, k - 1) && rank[k - 1] <= r { 1nat } else { 0nat } }
+}
+
+/// The words among the first `k` where a guest instruction begins.
+pub open spec fn begun_all(p: Piece, k: int) -> nat
+    decreases k,
+{
+    if k <= 0 { 0 } else { begun_all(p, k - 1) + if begins_at(p, k - 1) { 1nat } else { 0nat } }
+}
+
+proof fn lemma_begun_more(p: Piece, rank: Seq<int>, r1: int, r2: int, k: int)
+    requires
+        r1 <= r2,
+    ensures
+        begun_upto(p, rank, r1, k) <= begun_upto(p, rank, r2, k),
+    decreases k,
+{
+    if k > 0 {
+        lemma_begun_more(p, rank, r1, r2, k - 1);
+    }
+}
+
+/// A word that begins, ranked above `r1` and at most `r2`, counts at `r2` and not at `r1`.
+proof fn lemma_begun_one_more(p: Piece, rank: Seq<int>, r1: int, r2: int, k: int, t: int)
+    requires
+        0 <= t < k,
+        begins_at(p, t),
+        r1 < rank[t] <= r2,
+    ensures
+        begun_upto(p, rank, r1, k) + 1 <= begun_upto(p, rank, r2, k),
+    decreases k,
+{
+    if t < k - 1 {
+        lemma_begun_one_more(p, rank, r1, r2, k - 1, t);
+    } else {
+        lemma_begun_more(p, rank, r1, r2, k - 1);
+    }
+}
+
+proof fn lemma_begun_one(p: Piece, rank: Seq<int>, r: int, k: int, t: int)
+    requires
+        0 <= t < k,
+        begins_at(p, t),
+        rank[t] <= r,
+    ensures
+        begun_upto(p, rank, r, k) >= 1,
+    decreases k,
+{
+    if t < k - 1 {
+        lemma_begun_one(p, rank, r, k - 1, t);
+    }
+}
+
+proof fn lemma_begun_within_all(p: Piece, rank: Seq<int>, r: int, k: int)
+    ensures
+        begun_upto(p, rank, r, k) <= begun_all(p, k),
+    decreases k,
+{
+    if k > 0 {
+        lemma_begun_within_all(p, rank, r, k - 1);
+    }
+}
+
+proof fn lemma_begun_exact(p: Piece, k: int)
+    requires
+        1 <= k <= p.begins.len(),
+    ensures
+        begun_all(p, k) == 1 + begins_count(p.begins, k),
+    decreases k,
+{
+    if k > 1 {
+        lemma_begun_exact(p, k - 1);
+        assert(begins_at(p, k - 1) == p.begins[k - 1]);
+        assert(begins_count(p.begins, k) == begins_count(p.begins, k - 1) + if p.begins[k - 1] { 1nat } else { 0nat });
+        assert(begun_all(p, k) == begun_all(p, k - 1) + if begins_at(p, k - 1) { 1nat } else { 0nat });
+    } else {
+        assert(begins_at(p, 0));
+        assert(begun_all(p, 0) == 0);
+        assert(begun_all(p, 1) == begun_all(p, 0) + 1);
+        assert(begins_count(p.begins, 1) == 0);
+    }
+}
+
+/// A piece begins its guest instructions at its first word and the words it marks, no more of them than it translates.
+proof fn lemma_begun_fits(p: Piece, k: int)
+    requires
+        begins_fit(p),
+    ensures
+        begun_all(p, k) <= p.guest,
+    decreases k,
+{
+    if k > 0 {
+        if k <= p.begins.len() {
+            lemma_begun_exact(p, k);
+            if k < p.begins.len() {
+                lemma_begins_count_grows(p.begins, k, p.begins.len() as int);
+            }
+        } else if k == 1 {
+            assert(begun_all(p, 0) == 0);
+            assert(begins_at(p, 0));
+            assert(begun_all(p, 1) == 1);
+            assert(begins_count(p.begins, p.begins.len() as int) == 0);
+        } else {
+            lemma_begun_fits(p, k - 1);
+            assert(!begins_at(p, k - 1));
+            assert(begun_all(p, k) == begun_all(p, k - 1));
+        }
+    }
+}
+
+proof fn lemma_begins_count_grows(begins: Seq<bool>, k1: int, k2: int)
+    requires
+        1 <= k1 <= k2 <= begins.len(),
+    ensures
+        begins_count(begins, k1) <= begins_count(begins, k2),
+    decreases k2,
+{
+    if k1 < k2 {
+        lemma_begins_count_grows(begins, k1, k2 - 1);
+    }
+}
+
+/// One step of a run of a described piece from a word to a word of the piece that is not a look goes up in rank.
+proof fn lemma_step_rises(
+    step: spec_fn(Machine, u32) -> Stepped,
+    instructions: Seq<u32>,
+    a: Allowed,
+    descs: Seq<Desc>,
+    rank: Seq<int>,
+    start: Machine,
+    n: nat,
+)
+    requires
+        placed(a, instructions),
+        described(instructions, a, descs),
+        all_meant(step, instructions, a, descs),
+        rank.len() == instructions.len(),
+        descs_ranked(rank, descs, descs.len() as int),
+        handed(a, start),
+        runs(a, run(step, instructions, a, start, n)),
+        runs(a, run(step, instructions, a, start, n + 1)),
+        rank[index(a, run(step, instructions, a, start, n + 1).pc)] >= 0,
+    ensures
+        rank[index(a, run(step, instructions, a, start, n).pc)] < rank[index(a, run(step, instructions, a, start, n + 1).pc)],
+{
+    let before = run(step, instructions, a, start, n);
+    let blocks = blocks_of(a, descs);
+    lemma_described_blocks(step, instructions, a, descs);
+    lemma_blocks_keep(step, instructions, a, blocks);
+    lemma_chain_holds(step, instructions, a, in_blocks(blocks, a), start, n);
+    assert(somewhere(blocks, a, before));
+    let b = choose|b: int| 0 <= b < blocks.len() && (blocks[b].owns)(index(a, before.pc)) && #[trigger] (blocks[b].inv)(before);
+    assert(blocks[b] == block_of(a, descs[b]));
+    lemma_moves(step, instructions, a, descs, b, before);
+    let after = run(step, instructions, a, start, n + 1);
+    let i = index(a, before.pc);
+    let t = index(a, after.pc);
+    lemma_descs_ranked(rank, descs, descs.len() as int, b);
+    lemma_desc_ranked(a, rank, descs[b], i, t);
+}
+
+/// Every point of a whole run of such pieces has begun no more guest instructions since its last look than its piece
+/// has words that begin one and rank at most where it stands: a look (the executor's at the piece's first word, or one
+/// in the code) starts the count at a word that begins, and every other step goes up in rank.
+proof fn lemma_begun_since_look(
+    step: spec_fn(Machine, u32) -> Stepped,
+    pieces: Seq<Piece>,
+    descs: Seq<Seq<Desc>>,
+    ranks: Seq<Seq<int>>,
+    reenter: spec_fn(u64, Machine) -> (int, Machine),
+    k: int,
+    start: Machine,
+    bound: nat,
+    n: nat,
+)
+    requires
+        0 <= k < pieces.len(),
+        descs.len() == pieces.len() && ranks.len() == pieces.len(),
+        one_window(pieces, pieces[k].a),
+        forall|i: int| 0 <= i < pieces.len() ==> #[trigger] looking_ranked(step, pieces[i], descs[i], ranks[i], bound),
+        forall|i: int| 0 <= i < pieces.len() ==> #[trigger] is_chained(step, pieces[i].instructions, pieces[i].a),
+        reenters(pieces, pieces[k].a, reenter),
+        handed(pieces[k].a, start),
+    ensures
+        ({
+            let w = whole_run(step, pieces, reenter, k, start, n);
+            let p = pieces[w.0];
+            runs(p.a, w.1) ==> guest_since_look(step, pieces, reenter, k, start, n)
+                <= begun_upto(p, ranks[w.0], ranks[w.0][index(p.a, w.1.pc)], p.instructions.len() as int)
+        }),
+    decreases n,
+{
+    let (s1, n1) = lemma_whole_segment(step, pieces, reenter, k, start, n);
+    let w = whole_run(step, pieces, reenter, k, start, n);
+    let p = pieces[w.0];
+    if runs(p.a, w.1) {
+        assert(looking_ranked(step, pieces[w.0], descs[w.0], ranks[w.0], bound));
+        let len = p.instructions.len() as int;
+        let rank = ranks[w.0];
+        let i = index(p.a, w.1.pc);
+        if n == 0 {
+            assert(i == 0);
+            lemma_begun_one(p, rank, rank[i], len, i);
+        } else {
+            lemma_begun_since_look(step, pieces, descs, ranks, reenter, k, start, bound, (n - 1) as nat);
+            let (s0, n0) = lemma_whole_segment(step, pieces, reenter, k, start, (n - 1) as nat);
+            let before = whole_run(step, pieces, reenter, k, start, (n - 1) as nat);
+            let q = before.0;
+            let pq = pieces[q];
+            let after = step(before.1, word_at(pq.instructions, pq.a, before.1.pc)).after;
+            if runs(pq.a, before.1) && !after.ended && in_table(pq.a, after.pc) {
+                assert(i == 0);
+                lemma_begun_one(p, rank, rank[i], len, i);
+            } else if runs(pq.a, before.1) {
+                assert(w == (q, after));
+                assert(run(step, pq.instructions, pq.a, s0, n0 + 1) == after);
+                if looks_at(p, i) {
+                    lemma_begun_one(p, rank, rank[i], len, i);
+                } else {
+                    assert(!(rank[i] < 0));
+                    lemma_step_rises(step, pq.instructions, pq.a, descs[q], rank, s0, n0);
+                    let h = index(pq.a, before.1.pc);
+                    if begins_at(p, i) {
+                        lemma_begun_one_more(p, rank, rank[h], rank[i], len, i);
+                    } else {
+                        lemma_begun_more(p, rank, rank[h], rank[i], len);
+                    }
+                }
+            } else {
+                assert(w == before);
+            }
+        }
+    }
+}
+
+/// THE INTERRUPT BOUND WITH LOOKS IN THE CODE, in guest instructions: in a whole run of described pieces whose every
+/// loop passes a look, each translating at most `bound` guest instructions, at most `bound` guest instructions are begun
+/// between two looks. So N, per look-ahead setting, is the most guest instructions one piece translates: 1 at none,
+/// `n` at bounded `n` (native.rs `limit`), and the instructions of the piece at full. A look that finds the flag set
+/// leaves through its exit (the trust listed at the top of this module).
+pub proof fn guest_instructions_between_looks(
+    step: spec_fn(Machine, u32) -> Stepped,
+    pieces: Seq<Piece>,
+    descs: Seq<Seq<Desc>>,
+    ranks: Seq<Seq<int>>,
+    reenter: spec_fn(u64, Machine) -> (int, Machine),
+    k: int,
+    start: Machine,
+    bound: nat,
+)
+    requires
+        0 <= k < pieces.len(),
+        descs.len() == pieces.len() && ranks.len() == pieces.len(),
+        one_window(pieces, pieces[k].a),
+        forall|i: int| 0 <= i < pieces.len() ==> #[trigger] looking_ranked(step, pieces[i], descs[i], ranks[i], bound),
+        reenters(pieces, pieces[k].a, reenter),
+        handed(pieces[k].a, start),
+    ensures
+        guest_looks_within(step, pieces, reenter, k, start, bound),
+{
+    assert forall|i: int| 0 <= i < pieces.len() implies #[trigger] is_chained(step, pieces[i].instructions, pieces[i].a) by {
+        assert(looking_ranked(step, pieces[i], descs[i], ranks[i], bound));
+        described_is_chained(step, pieces[i].instructions, pieces[i].a, descs[i]);
+    }
+    assert forall|t: nat| #![trigger whole_run(step, pieces, reenter, k, start, t)] {
+        let w = whole_run(step, pieces, reenter, k, start, t);
+        runs(pieces[w.0].a, w.1) ==> guest_since_look(step, pieces, reenter, k, start, t) <= bound
+    } by {
+        let w = whole_run(step, pieces, reenter, k, start, t);
+        let p = pieces[w.0];
+        if runs(p.a, w.1) {
+            lemma_begun_since_look(step, pieces, descs, ranks, reenter, k, start, bound, t);
+            lemma_whole_segment(step, pieces, reenter, k, start, t);
+            assert(looking_ranked(step, pieces[w.0], descs[w.0], ranks[w.0], bound));
+            let len = p.instructions.len() as int;
+            let r = ranks[w.0][index(p.a, w.1.pc)];
+            lemma_begun_within_all(p, ranks[w.0], r, len);
+            lemma_begun_fits(p, len);
+        }
+    }
+}
+
+proof fn pin_ranked_self_branch() { assert(ranked_looking(seq![Desc::Frame { j: 0, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 1, by: 24, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Branch { j: 3, by: -12, bb: 24, cut: 31 }, Desc::Exit { j: 7, guest: 0x400ffc }], seq![-1, 4, 5, 6, 2, 1, 0, 7, 8, 9, 10], 11)) by (compute); }
+proof fn pin_ranked_self_branch_displaced() { assert(ranked_looking(seq![Desc::Frame { j: 0, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 1, by: 24, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Branch { j: 3, by: -12, bb: 24, cut: 31 }, Desc::Exit { j: 7, guest: 0x400ffc }], seq![-1, 4, 5, 6, 2, 1, 0, 7, 8, 9, 10], 11)) by (compute); }
+proof fn pin_ranked_counted_loop() { assert(ranked_looking(seq![Desc::Frame { j: 0, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 1, by: 36, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 3, rd: 1, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 4, rd: 0, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 5, by: -20, bb: 24, cut: 31 }, Desc::Exit { j: 6, guest: 0x401008 }, Desc::Exit { j: 10, guest: 0x400ffc }], seq![-1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 3, 2, 1, 0], 18)) by (compute); }
+proof fn pin_ranked_counted_loop_displaced() { assert(ranked_looking(seq![Desc::Frame { j: 0, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 1, by: 36, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 3, rd: 1, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 4, rd: 0, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 5, by: -20, bb: 24, cut: 31 }, Desc::Exit { j: 6, guest: 0x401008 }, Desc::Exit { j: 10, guest: 0x400ffc }], seq![-1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 3, 2, 1, 0], 18)) by (compute); }
+proof fn pin_ranked_tested_loop() { assert(ranked_looking(seq![Desc::Frame { j: 0, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 1, by: 64, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 3, by: 136, bb: 24, cut: 31 }, Desc::Register { j: 4, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 5, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 6, by: 60, bb: 24, cut: 31 }, Desc::Cut { j: 7, n: 1, c: 23, bb: 24 }, Desc::Register { j: 8, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 9, by: 60, bb: 24, cut: 23 }, Desc::Through { j: 10, rt: 2, rt2: 31, back: false, off: 0, bytes: 8, bb: 24, cut: 23 }, Desc::Register { j: 11, rd: 0, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 12, by: -48, bb: 24, cut: 23 }, Desc::Exit { j: 13, guest: 0x401008 }, Desc::Exit { j: 17, guest: 0x400ffc }, Desc::Mark { j: 21, bb: 24, c: 15 }, Desc::Register { j: 24, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Register { j: 25, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 26, by: 8, bb: 24, cut: 23 }, Desc::Branch { j: 27, by: -68, bb: 24, cut: 23 }, Desc::Probes { j: 28, c: 15, from: 23, off: 0, bytes: 8, store: false, bb: 24 }, Desc::Branch { j: 32, by: -88, bb: 24, cut: 23 }, Desc::Frame { j: 37, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 38, by: 44, bb: 24, cut: 31 }, Desc::Register { j: 39, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 40, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 41, by: 48, bb: 24, cut: 31 }, Desc::Own { j: 42, n: 1, rt: 2, rt2: 31, bytes: 8, bb: 24 }, Desc::Register { j: 43, rd: 0, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 44, by: -28, bb: 24, cut: 31 }, Desc::Exit { j: 45, guest: 0x401008 }, Desc::Exit { j: 49, guest: 0x400ffc }, Desc::Mark { j: 53, bb: 24, c: 15 }], seq![-1, 28, 29, 30, 31, 32, 33, 34, 35, 36, 46, 47, 48, 49, 50, 51, 52, 56, 57, 58, 59, 53, 54, 55, 37, 38, 39, 40, 41, 42, 43, 44, 45, 26, 25, 24, 23, -1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 19, 20, 21, 22, 16, 17, 18, 3, 2, 1, 0], 60)) by (compute); }
+proof fn pin_ranked_tested_loop_displaced() { assert(ranked_looking(seq![Desc::Frame { j: 0, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 1, by: 64, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 3, by: 136, bb: 24, cut: 31 }, Desc::Register { j: 4, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 5, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 6, by: 60, bb: 24, cut: 31 }, Desc::Cut { j: 7, n: 1, c: 23, bb: 24 }, Desc::Register { j: 8, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 9, by: 60, bb: 24, cut: 23 }, Desc::Through { j: 10, rt: 2, rt2: 31, back: false, off: 0, bytes: 8, bb: 24, cut: 23 }, Desc::Register { j: 11, rd: 0, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 12, by: -48, bb: 24, cut: 23 }, Desc::Exit { j: 13, guest: 0x401008 }, Desc::Exit { j: 17, guest: 0x400ffc }, Desc::Mark { j: 21, bb: 24, c: 15 }, Desc::Register { j: 24, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Register { j: 25, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 26, by: 8, bb: 24, cut: 23 }, Desc::Branch { j: 27, by: -68, bb: 24, cut: 23 }, Desc::Probes { j: 28, c: 15, from: 23, off: 0, bytes: 8, store: false, bb: 24 }, Desc::Branch { j: 32, by: -88, bb: 24, cut: 23 }, Desc::Frame { j: 37, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 38, by: 44, bb: 24, cut: 31 }, Desc::Register { j: 39, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 40, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 41, by: 48, bb: 24, cut: 31 }, Desc::Own { j: 42, n: 1, rt: 2, rt2: 31, bytes: 8, bb: 24 }, Desc::Register { j: 43, rd: 0, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 44, by: -28, bb: 24, cut: 31 }, Desc::Exit { j: 45, guest: 0x401008 }, Desc::Exit { j: 49, guest: 0x400ffc }, Desc::Mark { j: 53, bb: 24, c: 15 }], seq![-1, 28, 29, 30, 31, 32, 33, 34, 35, 36, 46, 47, 48, 49, 50, 51, 52, 56, 57, 58, 59, 53, 54, 55, 37, 38, 39, 40, 41, 42, 43, 44, 45, 26, 25, 24, 23, -1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 19, 20, 21, 22, 16, 17, 18, 3, 2, 1, 0], 60)) by (compute); }
+proof fn pin_ranked_store_tested_loop() { assert(ranked_looking(seq![Desc::Frame { j: 0, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 1, by: 64, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 3, by: 140, bb: 24, cut: 31 }, Desc::Register { j: 4, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 5, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 6, by: 60, bb: 24, cut: 31 }, Desc::Cut { j: 7, n: 1, c: 23, bb: 24 }, Desc::Register { j: 8, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 9, by: 60, bb: 24, cut: 23 }, Desc::Through { j: 10, rt: 31, rt2: 31, back: false, off: 0, bytes: 8, bb: 24, cut: 23 }, Desc::Register { j: 11, rd: 0, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 12, by: -48, bb: 24, cut: 23 }, Desc::Exit { j: 13, guest: 0x401008 }, Desc::Exit { j: 17, guest: 0x400ffc }, Desc::Mark { j: 21, bb: 24, c: 15 }, Desc::Register { j: 24, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Register { j: 25, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 26, by: 8, bb: 24, cut: 23 }, Desc::Branch { j: 27, by: -68, bb: 24, cut: 23 }, Desc::Probes { j: 28, c: 15, from: 23, off: 0, bytes: 8, store: true, bb: 24 }, Desc::Branch { j: 33, by: -92, bb: 24, cut: 23 }, Desc::Frame { j: 38, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 39, by: 44, bb: 24, cut: 31 }, Desc::Register { j: 40, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 41, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 42, by: 48, bb: 24, cut: 31 }, Desc::Own { j: 43, n: 1, rt: 31, rt2: 31, bytes: 8, bb: 24 }, Desc::Register { j: 44, rd: 0, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 45, by: -28, bb: 24, cut: 31 }, Desc::Exit { j: 46, guest: 0x401008 }, Desc::Exit { j: 50, guest: 0x400ffc }, Desc::Mark { j: 54, bb: 24, c: 15 }], seq![-1, 28, 29, 30, 31, 32, 33, 34, 35, 36, 47, 48, 49, 50, 51, 52, 53, 57, 58, 59, 60, 54, 55, 56, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 26, 25, 24, 23, -1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 19, 20, 21, 22, 16, 17, 18, 3, 2, 1, 0], 61)) by (compute); }
+proof fn pin_ranked_post_load_loop() { assert(ranked_looking(seq![Desc::Frame { j: 0, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 1, by: 64, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 3, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 4, by: 68, bb: 24, cut: 31 }, Desc::Cut { j: 5, n: 1, c: 23, bb: 24 }, Desc::Register { j: 6, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 7, by: 68, bb: 24, cut: 23 }, Desc::Register { j: 8, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Through { j: 9, rt: 2, rt2: 31, back: true, off: 0, bytes: 8, bb: 24, cut: 23 }, Desc::Register { j: 10, rd: 1, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 11, rd: 0, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 12, by: -48, bb: 24, cut: 31 }, Desc::Exit { j: 13, guest: 0x401008 }, Desc::Exit { j: 17, guest: 0x400ffc }, Desc::Mark { j: 21, bb: 24, c: 15 }, Desc::Register { j: 24, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Register { j: 25, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 26, by: 8, bb: 24, cut: 23 }, Desc::Branch { j: 27, by: -76, bb: 24, cut: 23 }, Desc::Probes { j: 28, c: 15, from: 23, off: 0, bytes: 8, store: false, bb: 24 }, Desc::Branch { j: 32, by: -96, bb: 24, cut: 23 }], seq![-1, 5, 6, 7, 8, 9, 10, 11, 21, 22, 23, 24, 25, 26, 27, 28, 29, 33, 34, 35, 36, 30, 31, 32, 12, 13, 14, 15, 16, 17, 18, 19, 20, 3, 2, 1, 0], 37)) by (compute); }
+proof fn pin_ranked_post_store_loop() { assert(ranked_looking(seq![Desc::Frame { j: 0, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 1, by: 64, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 3, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 4, by: 68, bb: 24, cut: 31 }, Desc::Cut { j: 5, n: 1, c: 23, bb: 24 }, Desc::Register { j: 6, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 7, by: 68, bb: 24, cut: 23 }, Desc::Register { j: 8, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Through { j: 9, rt: 31, rt2: 31, back: true, off: 0, bytes: 8, bb: 24, cut: 23 }, Desc::Register { j: 10, rd: 1, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 11, rd: 0, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 12, by: -48, bb: 24, cut: 31 }, Desc::Exit { j: 13, guest: 0x401008 }, Desc::Exit { j: 17, guest: 0x400ffc }, Desc::Mark { j: 21, bb: 24, c: 15 }, Desc::Register { j: 24, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Register { j: 25, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 26, by: 8, bb: 24, cut: 23 }, Desc::Branch { j: 27, by: -76, bb: 24, cut: 23 }, Desc::Probes { j: 28, c: 15, from: 23, off: 0, bytes: 8, store: true, bb: 24 }, Desc::Branch { j: 33, by: -100, bb: 24, cut: 23 }], seq![-1, 5, 6, 7, 8, 9, 10, 11, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37, 31, 32, 33, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 3, 2, 1, 0], 38)) by (compute); }
 proof fn pin_ranked_post_load_line() { assert(ranked(seq![Desc::Register { j: 0, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 1, by: 48, bb: 24, cut: 31 }, Desc::Cut { j: 2, n: 1, c: 23, bb: 24 }, Desc::Register { j: 3, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 4, by: 48, bb: 24, cut: 23 }, Desc::Register { j: 5, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Through { j: 6, rt: 2, rt2: 31, back: true, off: 0, bytes: 8, bb: 24, cut: 23 }, Desc::Register { j: 7, rd: 1, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 8, rd: 0, sp: false, bb: 24, cut: 31 }, Desc::Exit { j: 9, guest: 0x401004 }, Desc::Mark { j: 13, bb: 24, c: 15 }, Desc::Register { j: 16, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Register { j: 17, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 18, by: 8, bb: 24, cut: 23 }, Desc::Branch { j: 19, by: -56, bb: 24, cut: 23 }, Desc::Probes { j: 20, c: 15, from: 23, off: 0, bytes: 8, store: false, bb: 24 }, Desc::Branch { j: 24, by: -76, bb: 24, cut: 23 }], seq![0, 1, 2, 3, 4, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 5, 6, 7, 8, 9, 10, 11, 12, 13], 25)) by (compute); }
 proof fn pin_ranked_line_to_jump() { assert(ranked(seq![Desc::Register { j: 0, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 1, rd: 0, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 3, by: 24, bb: 24, cut: 31 }, Desc::Cut { j: 4, n: 30, c: 23, bb: 24 }, Desc::TableJump { j: 5, link: false }, Desc::Branch { j: 9, by: 4, bb: 24, cut: 31 }, Desc::Call { j: 10, code: 7 }], seq![2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 1, 0], 17)) by (compute); }
 proof fn pin_ranked_stand_in_add_line() { assert(ranked(seq![Desc::Frame { j: 0, f: FrameAccess { word: 0xf9004f9du32, rt: 31, off: 152, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Frame { j: 1, f: FrameAccess { word: 0xaa1803fdu32, rt: 29, off: 24, moves: true }, bb: 24, bb2: 29, cut: 31 }, Desc::Frame { j: 2, f: FrameAccess { word: 0xf9404798u32, rt: 24, off: 136, moves: false }, bb: 29, bb2: 29, cut: 31 }, Desc::Register { j: 3, rd: 24, sp: false, bb: 29, cut: 31 }, Desc::Register { j: 4, rd: 0, sp: false, bb: 29, cut: 31 }, Desc::Frame { j: 5, f: FrameAccess { word: 0xf9004798u32, rt: 31, off: 136, moves: false }, bb: 29, bb2: 29, cut: 31 }, Desc::Frame { j: 6, f: FrameAccess { word: 0xaa1d03f8u32, rt: 24, off: 29, moves: true }, bb: 29, bb2: 24, cut: 31 }, Desc::Frame { j: 7, f: FrameAccess { word: 0xf9404f9du32, rt: 29, off: 152, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Exit { j: 8, guest: 0x401004 }], seq![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 12)) by (compute); }
@@ -952,6 +1309,7 @@ proof fn pin_ranked_load_32760() { assert(ranked(seq![Desc::Register { j: 0, rd:
 proof fn pin_ranked_load_word_4096() { assert(ranked(seq![Desc::Register { j: 0, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 1, by: 36, bb: 24, cut: 31 }, Desc::Cut { j: 2, n: 1, c: 23, bb: 24 }, Desc::Register { j: 3, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 4, by: 36, bb: 24, cut: 23 }, Desc::Through { j: 5, rt: 2, rt2: 31, back: false, off: 4096, bytes: 4, bb: 24, cut: 23 }, Desc::Exit { j: 6, guest: 0x401000 }, Desc::Mark { j: 10, bb: 24, c: 15 }, Desc::Register { j: 13, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Register { j: 14, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 15, by: 8, bb: 24, cut: 23 }, Desc::Branch { j: 16, by: -44, bb: 24, cut: 23 }, Desc::Probes { j: 17, c: 15, from: 23, off: 4096, bytes: 4, store: false, bb: 24 }, Desc::Branch { j: 21, by: -64, bb: 24, cut: 23 }], seq![0, 1, 2, 3, 4, 14, 15, 16, 17, 18, 19, 20, 21, 5, 6, 7, 8, 9, 10, 11, 12, 13], 22)) by (compute); }
 proof fn pin_ranked_load_byte_4095() { assert(ranked(seq![Desc::Register { j: 0, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 1, by: 28, bb: 24, cut: 31 }, Desc::Cut { j: 2, n: 1, c: 23, bb: 24 }, Desc::Through { j: 3, rt: 2, rt2: 31, back: false, off: 4095, bytes: 1, bb: 24, cut: 23 }, Desc::Exit { j: 4, guest: 0x401000 }, Desc::Mark { j: 8, bb: 24, c: 15 }], seq![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 11)) by (compute); }
 proof fn pin_ranked_load_4096_to_jump() { assert(ranked(seq![Desc::Register { j: 0, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 1, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 2, by: 48, bb: 24, cut: 31 }, Desc::Cut { j: 3, n: 1, c: 23, bb: 24 }, Desc::Register { j: 4, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 5, by: 48, bb: 24, cut: 23 }, Desc::Through { j: 6, rt: 2, rt2: 31, back: false, off: 4096, bytes: 8, bb: 24, cut: 23 }, Desc::Register { j: 7, rd: 23, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 8, by: 72, bb: 24, cut: 31 }, Desc::Cut { j: 9, n: 30, c: 23, bb: 24 }, Desc::TableJump { j: 10, link: false }, Desc::Mark { j: 14, bb: 24, c: 15 }, Desc::Register { j: 17, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Register { j: 18, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 19, by: 8, bb: 24, cut: 23 }, Desc::Branch { j: 20, by: -56, bb: 24, cut: 23 }, Desc::Probes { j: 21, c: 15, from: 23, off: 4096, bytes: 8, store: false, bb: 24 }, Desc::Branch { j: 25, by: -76, bb: 24, cut: 23 }, Desc::Branch { j: 26, by: 4, bb: 24, cut: 31 }, Desc::Call { j: 27, code: 7 }], seq![2, 3, 4, 5, 6, 7, 17, 18, 19, 20, 21, 22, 23, 24, 31, 32, 33, 8, 9, 10, 11, 12, 13, 14, 15, 16, 25, 26, 27, 28, 29, 30, 1, 0], 34)) by (compute); }
+proof fn pin_ranked_store_tested_loop_displaced() { assert(ranked_looking(seq![Desc::Frame { j: 0, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 1, by: 64, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 3, by: 140, bb: 24, cut: 31 }, Desc::Register { j: 4, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 5, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 6, by: 60, bb: 24, cut: 31 }, Desc::Cut { j: 7, n: 1, c: 23, bb: 24 }, Desc::Register { j: 8, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 9, by: 60, bb: 24, cut: 23 }, Desc::Through { j: 10, rt: 31, rt2: 31, back: false, off: 0, bytes: 8, bb: 24, cut: 23 }, Desc::Register { j: 11, rd: 0, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 12, by: -48, bb: 24, cut: 23 }, Desc::Exit { j: 13, guest: 0x401008 }, Desc::Exit { j: 17, guest: 0x400ffc }, Desc::Mark { j: 21, bb: 24, c: 15 }, Desc::Register { j: 24, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Register { j: 25, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 26, by: 8, bb: 24, cut: 23 }, Desc::Branch { j: 27, by: -68, bb: 24, cut: 23 }, Desc::Probes { j: 28, c: 15, from: 23, off: 0, bytes: 8, store: true, bb: 24 }, Desc::Branch { j: 33, by: -92, bb: 24, cut: 23 }, Desc::Frame { j: 38, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 39, by: 44, bb: 24, cut: 31 }, Desc::Register { j: 40, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 41, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 42, by: 48, bb: 24, cut: 31 }, Desc::Own { j: 43, n: 1, rt: 31, rt2: 31, bytes: 8, bb: 24 }, Desc::Register { j: 44, rd: 0, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 45, by: -28, bb: 24, cut: 31 }, Desc::Exit { j: 46, guest: 0x401008 }, Desc::Exit { j: 50, guest: 0x400ffc }, Desc::Mark { j: 54, bb: 24, c: 15 }], seq![-1, 28, 29, 30, 31, 32, 33, 34, 35, 36, 47, 48, 49, 50, 51, 52, 53, 57, 58, 59, 60, 54, 55, 56, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 26, 25, 24, 23, -1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 19, 20, 21, 22, 16, 17, 18, 3, 2, 1, 0], 61)) by (compute); }
 proof fn pin_ranked_stack_step() { assert(ranked(seq![Desc::StackStep { j: 0, k: -16, off: 0, bb: 24, cut: 31 }, Desc::Exit { j: 2, guest: 0x401000 }], seq![0, 1, 2, 3, 4, 5], 6)) by (compute); }
 proof fn pin_ranked_stack_step_up() { assert(ranked(seq![Desc::StackStep { j: 0, k: 16, off: -4, bb: 24, cut: 31 }, Desc::Exit { j: 2, guest: 0x401000 }], seq![0, 1, 2, 3, 4, 5], 6)) by (compute); }
 proof fn pin_ranked_stack_pair_post() { assert(ranked(seq![Desc::StackAccess { j: 0, rt: 29, rt2: 30, off: 0, moves: 16, bytes: 16, bb: 24 }, Desc::Exit { j: 1, guest: 0x401000 }], seq![0, 1, 2, 3, 4], 5)) by (compute); }

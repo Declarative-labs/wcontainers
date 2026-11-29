@@ -11,6 +11,8 @@ use super::meaning::*;
 
 verus! {
 
+broadcast use super::meaning::lemma_branch_to_low;
+
 /// `movz x23, #half, lsl #16*k` and `movk x23, #half, lsl #16*k`, and `br x23`.
 pub open spec fn movz_x23(half: u64, k: u64) -> u32 {
     (0xd280_0000u32 | ((k as u32) << 21u32) | ((half as u32) << 5u32) | 23u32) as u32

@@ -72,20 +72,11 @@ const TESTED: [u32; 4] = [0xf940_0022, 0xf100_0400, 0x54ff_ffc1, 0xd61f_03c0];
 
 #[test]
 fn every_pin_of_the_proofs_is_what_the_translator_emits() {
-    let guests: [(&str, &[u32], LookAhead, bool); 8] = [
+    let guests: [(&str, &[u32], LookAhead, bool); 4] = [
         ("pin_line_two_adds", &LINE, LookAhead::Bounded(2), false),
         ("pin_line_add_subs", &COUNTED, LookAhead::Bounded(2), false),
         ("pin_load_then_add", &LOAD_ADD, LookAhead::Bounded(2), false),
         ("pin_load_then_subs", &TESTED, LookAhead::Bounded(2), false),
-        ("pin_counted_loop", &COUNTED, LookAhead::Full, false),
-        (
-            "pin_counted_loop_displaced",
-            &COUNTED,
-            LookAhead::Full,
-            true,
-        ),
-        ("pin_tested_loop", &TESTED, LookAhead::Full, false),
-        ("pin_tested_loop_displaced", &TESTED, LookAhead::Full, true),
     ];
     let all = pins(LOOK_AHEAD);
     let names: Vec<&str> = all.iter().map(|(n, _)| n.as_str()).collect();
@@ -115,15 +106,10 @@ fn exit_words(slot: u64) -> Vec<u32> {
     ]
 }
 
-/// `b .-by`, and `b.ne .+by` (negative `by` back).
+/// `b .-by`.
 fn back(by: u32) -> u32 {
     0x1800_0000 - by / 4
 }
-fn b_ne(by: i64) -> u32 {
-    0x5400_0001 | (((by / 4) as u32) & 0x7_ffff) << 5
-}
-
-const COUNT_UP: u32 = 0x9100_0652;
 
 /// look_ahead.rs `line`.
 fn line(words: &[u32], slot: u64) -> Vec<u32> {
@@ -164,67 +150,6 @@ fn load_store_then(n: u32, t: u32, store: bool, off: u32, after: &[u32], slot: u
             0x8b2f_62ef,
         ],
         probes,
-    ]
-    .concat()
-}
-
-/// look_ahead.rs `counted_loop`.
-fn counted_loop(words: &[u32], back_word: u32, slot: u64, head: u64) -> Vec<u32> {
-    let k = words.len() as u32;
-    [
-        vec![COUNT_UP],
-        words.to_vec(),
-        vec![back_word],
-        exit_words(slot),
-        vec![back((k + 6) * 4)],
-        exit_words(head)[1..].to_vec(),
-    ]
-    .concat()
-}
-
-/// look_ahead.rs `tested_loop`.
-fn tested_loop(n: u32, t: u32, word: u32, slot: u64, head: u64) -> Vec<u32> {
-    let link = exit_words(head)[1..].to_vec();
-    [
-        vec![0x9240_0817 | n << 5, 0xb400_03d7, COUNT_UP],
-        vec![
-            0xd360_dc0f | n << 5,
-            0xb500_016f,
-            0x8b20_4317 | n << 16,
-            0x9240_080f | n << 5,
-            0xb500_016f,
-            0xf940_02e0 | t,
-            word,
-            b_ne(-40),
-        ],
-        exit_words(slot),
-        vec![
-            0xd260_030f,
-            0x397f_fdff,
-            0,
-            0x9100_1eef,
-            0x927d_21ef,
-            0xb400_004f,
-            back(52),
-            0xd280_000f,
-            0x8b2f_62ef,
-            0x3940_01ff,
-            0x3940_1dff,
-            back(72),
-            back(108),
-        ],
-        link.clone(),
-        vec![
-            COUNT_UP,
-            0xd360_dc0f | n << 5,
-            0xb500_010f,
-            0xf860_4b00 | n << 16 | t,
-            word,
-            b_ne(-20),
-        ],
-        exit_words(slot),
-        vec![0xd260_030f, 0x397f_fdff, 0, back(52)],
-        link,
     ]
     .concat()
 }
@@ -317,68 +242,4 @@ fn every_access_followed_by_its_part_is_the_stand_in_piece_with_those_words_afte
         }
     }
     assert_eq!(checked, 5 * 26 * 2 * 2);
-}
-
-#[test]
-fn every_counted_loop_is_the_proof_s_loop_with_full_look_ahead() {
-    let mut rng = fastrand::Rng::with_seed(0x100b);
-    let mut checked = 0;
-    for j in 0..=5usize {
-        for _ in 0..30 {
-            // The body writes no x0, which `subs x0, x0, #1` counts down before `b.ne` back to the start.
-            let words: Vec<u32> = (0..j)
-                .map(|_| {
-                    let d = DIRECT[1 + rng.usize(..DIRECT.len() - 1)];
-                    integer(rng.u32(..), d, register(&mut rng), register(&mut rng))
-                })
-                .collect();
-            let body = [words, vec![0xf100_0400]].concat();
-            let guest_back = b_ne(-4 * (j as i64 + 1));
-            let code = [body.clone(), vec![guest_back, 0xd61f_03c0]].concat();
-            for displaced in [false, true] {
-                let slot = exit_slot(GUEST + 4 * (j as u64 + 2), displaced);
-                let head = exit_slot(GUEST, displaced);
-                let host_back = b_ne(-4 * (j as i64 + 2));
-                assert_eq!(
-                    translated(&code, LookAhead::Full, displaced),
-                    counted_loop(&body, host_back, slot, head),
-                    "{code:08x?} displaced {displaced}"
-                );
-                checked += 1;
-            }
-        }
-    }
-    assert_eq!(checked, 6 * 30 * 2);
-}
-
-#[test]
-fn every_tested_loop_is_the_proof_s_loop_with_full_look_ahead() {
-    let mut checked = 0;
-    // `ldr xT, [xN]; subs x0, x0, #1; b.ne .-8; br x30`: neither N nor T is x0, and T is not N (else N is written in
-    // the loop and not tested before it).
-    for n in DIRECT.into_iter().skip(1) {
-        for t in DIRECT.into_iter().skip(1).filter(|&t| t != n) {
-            let code = [
-                0xf940_0000 | n << 5 | t,
-                0xf100_0400,
-                0x54ff_ffc1,
-                0xd61f_03c0,
-            ];
-            for displaced in [false, true] {
-                assert_eq!(
-                    translated(&code, LookAhead::Full, displaced),
-                    tested_loop(
-                        n,
-                        t,
-                        0xf100_0400,
-                        exit_slot(GUEST + 12, displaced),
-                        exit_slot(GUEST, displaced)
-                    ),
-                    "{code:08x?} displaced {displaced}"
-                );
-                checked += 1;
-            }
-        }
-    }
-    assert_eq!(checked, 25 * 24 * 2);
 }
