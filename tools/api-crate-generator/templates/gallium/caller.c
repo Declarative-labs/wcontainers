@@ -211,6 +211,12 @@ int wc_caller_case(uintptr_t address, int which)
     struct pipe_context *ctx = screen->context_create(screen, (void *)(uintptr_t)0x5a5a, PIPE_CONTEXT_ROBUST_BUFFER_ACCESS);
     if (!ctx)
         return 2;
+    /* p_context.h: the context made holds its screen and the private pointer it was made with. */
+    if (ctx->screen != screen || ctx->priv != (void *)(uintptr_t)0x5a5a) {
+        ctx->destroy(ctx);
+        screen->destroy(screen);
+        return 3;
+    }
     const int status = cases[which](ctx);
     ctx->destroy(ctx);
     screen->destroy(screen);
