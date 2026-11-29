@@ -11,6 +11,76 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## U. Run of 2026-11-28 afternoon: every never-run row run at the tip, the check's blocking list (logs d3d/run-1128b/)
+
+His main (FETCH_HEAD of his checkout) is still b9cab24fe, inside this branch: nothing to merge. Every job ran on the
+ARM64 machine (the x86-64 one could not be reached all run). The plant lists, their runner and every script of this run
+are in wcontainers-scratch/graphics-api-crates/d3d/evidence/ (copied from the clone's untracked `.gacd/ev/`); nothing of
+them is in the repository.
+
+### U.1 The check's blocking list, fixed
+- **The serving glue's paths the calling glue never takes** (the rows 2830, 2831, 2872, 2873, 2942, 2947, 2948 and DXGI
+  840, 841 survived): tests/exact calls each from C on our implementation through the serving glue and states what the
+  recorder receives: DiscardResource and DiscardView of the object a CopyResource or ClearRenderTargetView of the same
+  object names, DiscardView1's rectangle, SetUseRef TRUE and FALSE, ReleaseDecoderBuffer's decoder and type, GetDC's
+  flag and HDC and ReleaseDC's rectangle or none, CopySubresourceRegion1's D3D11_COPY_DISCARD, SetMultithreadProtected
+  FALSE and TRUE, CreateDeviceContextState's single-threaded flag.
+- **VideoDevice2's feature and key exchange flags** (2359, 2363): harness/whole/hostile.rs passes 1 for each and states
+  the recorder receives 1.
+- **The check's own plants**: (a) a system answering Map with S_OK and a null pData: tests/exact over exact.c's stand-in
+  (which can now answer so) states E_FAIL and the glue's own Unmap; (b) the calling glue's IASetVertexBuffers slot bound:
+  over the stand-in (through both glues the serving glue's bound hides it); (c) the serving glue's 16-level bound and (d)
+  its check of the level made against the defaults: tests/exact calls the serving export from C with 17 and 16 levels,
+  and with none over the hostile implementation, which now answers 11_0 and 11_1 in turn to an empty list (src/
+  glue_record.rs), so 11_1 is refused as E_FAIL and nothing crosses; (e) Release's count and (f) the generation a
+  reference of the glue is tied to: COM's objects_tests.rs (Release answers 1 then 0; two stale references of an
+  over-released object dropped after its word holds a later object give back nothing of it); (g) the unreachable branch
+  after `UnknownFound::find` is removed from the generator (in all three APIs).
+- **Second objects of every kind**: a creation named Create or Enum, or an export named Create, makes a second object
+  too; the DXGI suite now holds a second object of each of its 16 kinds, and so do the Direct3D 11 suite's DXGI kinds.
+- **Row 2870** (and 2679) did not compile: a fixed array built by `from_fn`, whose length only the call gives, is planted
+  as the array read with each element defaulted (or none of the call's own type).
+
+### U.2 The non-blocking list
+- The C tests link on aarch64 Linux: build.rs names the C library and libgcc again after the archive, and reruns when
+  CFLAGS changes. The exact tests take a lock, so the default thread count is safe.
+- DXGIDisableVBlankVirtualization, which MinGW's dxgi.a lacks, is looked up in the loaded dxgi.dll at each call and
+  called when it is there (E_NOTIMPL only when it is not): 4 marked lines of the DXGI direct crate, type-checked for
+  windows-gnu and -msvc; it runs only on Windows (AC9).
+- The plant runner judges CAUGHT only when a test program failed, and runs again a plant whose build the machine broke
+  (a full disk, a killed link): the ARM machine's disk filled twice this run, and an earlier runner would have counted
+  such a build as caught (none of this run's or the last run's CAUGHT verdicts was: each names a failing test).
+- Not done: tools/api-crate-generator/plant-khronos.py is the Khronos half's (orchestrator's ruling); the interface gap
+  of a Direct3D 11 resource passed as DXGI's Resource needs a design ruling.
+
+### U.3 The bar at the tip (07ee66ec3, then 09a61633a which adds one test; logs d3d/run-1128b/)
+The lists at the tip equal the last run's final lists row for row except rows 2679, 2719, 2721, 2723 and 2870 (the plant
+tool's new form for `from_fn` arrays), which are run again. A row counts as carried only when an earlier run caught the
+same text and only tests were added since; every other row ran at the tip (job gacd8/20261128-201125-3368637, 12
+copies, no incremental builds).
+
+| List | Rows | Carried caught | Run at the tip | Caught | Survived | Hung | Invalid | Never run |
+|---|---|---|---|---|---|---|---|---|
+| Direct3D 11 | 3,201 | 2,953 | 248 | 248 | 0 | 0 | 0 | 0 |
+| DXGI | 866 | 866 (837 by the last runs, 29 by this run's earlier trees) | 0 | - | 0 | 0 | 0 | 0 |
+| Direct3D 12 | 249 | 0 | 249 | 249 | 0 | 0 | 0 | 0 |
+| Length rules | 39 | 0 | 39 | 39 | 0 | 0 | 0 | 0 |
+| The check's ten plants | 10 | 0 | 10 | 9 | 0 | 0 | 0 | 0 (1 not found: the branch it planted is removed) |
+
+Of the earlier survivors, each was run again after its test landed and caught: 2359, 2363 (the video device test), 840,
+841 (the serving test of GetDC and ReleaseDC), the check's plants 2, 3, 4, 5 (job gacd9); the other survivors of this
+run (2830, 2831, 2872, 2873, 2942, 2947, 2948) are among the 248 caught at the tip.
+
+At 09a61633a (job gacd9/20261128-225809-3547168, ARM64, MEASURED): generated twice IDENTICAL; check, clippy -D warnings,
+tests 0; exact default 0 and under AddressSanitizer 0 (0 reports); every test of the five APIs under AddressSanitizer 0
+reports; the C caller honest 0, under AddressSanitizer 0, cases 753 of 755 (the 2 listed); hostile fuzz seeds 11, 12, 13
+x 10M calls 0 reports each (1,909 s, 1,837 s, 1,873 s); C caller fuzz seeds 11, 12, 13 x 10M 0 reports each. Earlier this
+run (gacd8): windows-gnu and windows-msvc type-checks 0. The C caller under AddressSanitizer first failed to link
+(`undefined reference to 'no symbol'` in caller.o): zig's shared cache held objects written while the disk was full;
+with a cache of the job's own it links and passes (MEASURED, gacd8/20261128-204951-1447550).
+
+Next: D3, the rest of Direct3D 12, from the (heap, index) descriptor line (T.5). Not started this run.
+
 ## T. Run of 2026-11-28 morning: every plant run, two objects of a kind, the constructors from outside (logs d3d/run-1128/)
 
 His main b9cab24fe merged with a normal merge (b979c7660; only Cargo.lock conflicted, both sides kept). Its change of
