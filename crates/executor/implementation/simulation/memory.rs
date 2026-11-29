@@ -505,11 +505,11 @@ fn to_permissions(permission: PagePermission) -> Permissions {
             let data = match data_access {
                 DataAccess::Forbidden => Permissions::empty(),
                 DataAccess::ReadOnly => Permissions::READ,
-                DataAccess::ReadWrite => Permissions::READ | Permissions::WRITE,
+                DataAccess::ReadWrite => Permissions::READ.union(Permissions::WRITE),
             };
             match instruction_fetch {
                 InstructionFetch::Forbidden => data,
-                InstructionFetch::Allowed => data | Permissions::EXECUTE,
+                InstructionFetch::Allowed => data.union(Permissions::EXECUTE),
             }
         }
     }

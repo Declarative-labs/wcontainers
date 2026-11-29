@@ -380,6 +380,66 @@ fn run_to_the_end(
     }
 }
 
+/// A copy of a space gives each page's permission over exactly that page, the architecture's for what it allows.
+#[test]
+fn a_copy_gives_each_page_its_own_permission() {
+    use wcontainers_processor_architecture_arm64::{DataAccess, InstructionFetch, PagePermission};
+    let (memory, mut table) = create_space();
+    let page = LOWEST_ADDRESS + PAGE_SIZE;
+    table
+        .set_permissions(
+            page..page + PAGE_SIZE,
+            Permissions::READ | Permissions::EXECUTE,
+        )
+        .expect("a page allowed");
+    let mut copy = SpaceCopy::default();
+    refresh(&memory, &mut copy);
+    let assigned: Vec<_> = copy
+        .deltas()
+        .iter()
+        .filter_map(|delta| match delta {
+            MemoryDelta::PermissionAssignment {
+                addresses,
+                permission,
+            } => Some((addresses.clone(), *permission)),
+            MemoryDelta::ValueAssignment { .. } => None,
+        })
+        .collect();
+    assert_eq!(
+        assigned,
+        vec![(
+            page..page + PAGE_SIZE,
+            PagePermission::Mapped {
+                data_access: DataAccess::ReadOnly,
+                instruction_fetch: InstructionFetch::Allowed,
+            }
+        )]
+    );
+}
+
+/// A copy between two spaces high in their addresses takes the other space's pages from the same high start.
+#[test]
+fn a_copy_high_in_the_space_takes_the_other_spaces_pages() {
+    let (memory, mut table) = create_space();
+    let (other, other_table) = create_space();
+    let high = 1 << 47;
+    let written = u64::MAX.to_le_bytes();
+    other
+        .borrow(high..high + WORD)
+        .expect("inside the space")
+        .write(&written);
+    assert_eq!(
+        table.copy_from(high..high + PAGE_SIZE, &other_table, high),
+        Ok(())
+    );
+    let mut read = [u8::MIN; WORD as usize];
+    memory
+        .borrow(high..high + WORD)
+        .expect("inside the space")
+        .read(&mut read);
+    assert_eq!(read, written);
+}
+
 /// The volatile bytes suite on the bytes a space lends across the boundary between two pages.
 mod volatile_bytes {
     use wcontainers_abi::{LOWEST_ADDRESS, PAGE_SIZE};

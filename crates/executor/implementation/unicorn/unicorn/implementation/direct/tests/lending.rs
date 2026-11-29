@@ -89,3 +89,13 @@ fn a_view_reads_and_writes_at_offsets_from_its_own_start() {
     assert_eq!(view.read_at(16, &mut read), 0);
     assert_eq!(view.write_at(16, &[1]), 0);
 }
+
+/// A view of no bytes at any offset inside the memory, its end among them, is a view of length zero.
+#[test]
+fn an_empty_view_is_a_view_of_nothing() {
+    let memory = Direct::new_host_memory(PAGE).expect("host memory");
+    for at in [0, 8, PAGE] {
+        let view = Direct::host_memory_bytes(&memory, at..at).expect("an empty view");
+        assert_eq!(view.len(), 0);
+    }
+}
