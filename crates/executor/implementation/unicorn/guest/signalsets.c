@@ -1,7 +1,8 @@
 // The signal sets Linux fixes: SIGKILL and SIGSTOP stay out of every mask (sigprocmask, an
 // action's mask, the mask while its handler runs, rt_sigsuspend's); a stop signal drops a pending
-// SIGCONT and SIGCONT drops every pending stop signal, SIGSTOP sent to a stopped process too; and
-// the signals a fault raises are taken first, lowest number first, then the others.
+// SIGCONT and SIGCONT drops every pending stop signal, SIGSTOP sent to a stopped process too; the
+// signals a fault raises are taken first, lowest number first, then the others; and a standard
+// signal is queued once, a real-time one as often as it is sent.
 #define _GNU_SOURCE
 #include <signal.h>
 #include <stdio.h>
@@ -149,10 +150,45 @@ static void fault_signals_first(void) {
         signal(signals[i], SIG_DFL);
 }
 
+// The kernel's sigaction, for signals the C library keeps for itself (32 to 34).
+struct kernel_sigaction {
+    void (*handler)(int);
+    unsigned long flags;
+    void (*restorer)(void);
+    unsigned long mask;
+};
+
+static volatile int counts[65];
+static void count_each(int signal) { counts[signal]++; }
+
+// A standard signal sent twice while blocked arrives once; a real-time one, the lowest (32) and
+// the highest (64) too, arrives as often as it was sent.
+static void queued(void) {
+    static const int signals[] = {SIGUSR1, 32, 64};
+    unsigned long blocked = 0;
+    for (int i = 0; i < 3; i++) {
+        struct kernel_sigaction action = {count_each, 0, 0, 0};
+        syscall(SYS_rt_sigaction, signals[i], &action, 0, 8);
+        blocked |= 1UL << (signals[i] - 1);
+    }
+    syscall(SYS_rt_sigprocmask, SIG_BLOCK, &blocked, 0, 8);
+    for (int i = 0; i < 3; i++) {
+        syscall(SYS_kill, getpid(), signals[i]);
+        syscall(SYS_kill, getpid(), signals[i]);
+    }
+    syscall(SYS_rt_sigprocmask, SIG_UNBLOCK, &blocked, 0, 8);
+    for (int i = 0; i < 3; i++) {
+        printf("signal %d sent twice while blocked: taken %d\n", signals[i], counts[signals[i]]);
+        struct kernel_sigaction reset = {SIG_DFL, 0, 0, 0};
+        syscall(SYS_rt_sigaction, signals[i], &reset, 0, 8);
+    }
+}
+
 int main(void) {
     setvbuf(stdout, 0, _IOLBF, 0);
     masks();
     stops_and_continues();
     fault_signals_first();
+    queued();
     return 0;
 }
