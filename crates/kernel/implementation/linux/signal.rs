@@ -418,24 +418,23 @@ impl Kernel {
                 .any(|user| *user == credentials.suid || *user == credentials.uid)
     }
 
-    /// Sends a signal to every live process of a group; false if it has none.
+    /// Sends a signal to every live process of a group.
     pub(crate) fn send_to_group<S: crate::System, C: Executor + 'static>(
         &mut self,
         cx: &mut Context<'_, S, C>,
         group: Pid,
         signal: u32,
         info: [u8; 128],
-    ) -> bool {
+    ) {
         let members: alloc::vec::Vec<Pid> = self
             .processes
             .values()
             .filter(|process| process.group == group && process.ended.is_none())
             .map(|process| process.pid)
             .collect();
-        for pid in &members {
-            self.send_to_process(cx, *pid, signal, info);
+        for pid in members {
+            self.send_to_process(cx, pid, signal, info);
         }
-        !members.is_empty()
     }
 
     /// Linux's `send_signal_locked`: the side effects of stopping and continuing, dropping what is
