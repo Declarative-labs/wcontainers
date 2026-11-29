@@ -3,6 +3,7 @@
 
 use wasmparser::{ElementItems, ElementKind, Parser, Payload, TypeRef};
 use wcontainers_arm64::{Arm64, Host, Offer};
+use wcontainers_guest_cpu::Reason;
 use wcontainers_translator::{LookAhead, Optimise, ProgressCount, Translation, translate};
 
 /// A host that needs no fix-up.
@@ -171,6 +172,173 @@ fn the_bytes_read_are_the_instructions_decoded_and_the_tables() {
             translated_code(&SWITCH, SWITCH.len() - 1, look_ahead, Optimise::Speed).read,
             one(0..table_byte.end),
             "{look_ahead:?}: the switch's bytes read"
+        );
+    }
+}
+
+/// SUB SP, SP, #16 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SUB--immediate---Subtract-immediate-value->).
+const STACK_DOWN_16: u32 = 0xD100_43FF;
+/// SUB SP, SP, #32.
+const STACK_DOWN_32: u32 = 0xD100_83FF;
+/// ADD SP, SP, #16 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/ADD--immediate---Add-immediate-value->).
+const STACK_UP_16: u32 = 0x9100_43FF;
+/// ADD SP, SP, #32.
+const STACK_UP_32: u32 = 0x9100_83FF;
+/// STR X0, [SP] (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/STR--immediate---Store-register--immediate-->).
+const STORE_X0_AT_SP: u32 = 0xF900_03E0;
+/// STR X1, [SP, #8].
+const STORE_X1_AT_SP_8: u32 = 0xF900_07E1;
+/// LDR X1, [SP, #16] (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDR--immediate---Load-register--immediate-->).
+const LOAD_X1_AT_SP_16: u32 = 0xF940_0BE1;
+/// LDR X2, [SP, #24].
+const LOAD_X2_AT_SP_24: u32 = 0xF940_0FE2;
+/// LDR X1, [X0].
+const LOAD_X1_AT_X0: u32 = 0xF940_0001;
+/// LDR X2, [X0].
+const LOAD_X2_AT_X0: u32 = 0xF940_0002;
+/// LDR X2, [X0, #8].
+const LOAD_X2_AT_X0_8: u32 = 0xF940_0402;
+/// LDR X3, [X0, #16].
+const LOAD_X3_AT_X0_16: u32 = 0xF940_0803;
+/// LDR X2, [X0, #4088]: the last word of the page from X0.
+const LOAD_X2_AT_X0_4088: u32 = 0xF947_FC02;
+/// LDR X2, [X0, #4096]: the first word past the page from X0.
+const LOAD_X2_AT_X0_4096: u32 = 0xF948_0002;
+/// STR X1, [X0, #24].
+const STORE_X1_AT_X0_24: u32 = 0xF900_0C01;
+/// LDR X1, [X0], #8: post-index, X0 moves on 8 after the load.
+const LOAD_X1_AT_X0_THEN_8: u32 = 0xF840_8401;
+/// LDR X1, [X0, #8]!: pre-index, X0 moves on 8 before the load.
+const LOAD_X1_AT_X0_8_FIRST: u32 = 0xF840_8C01;
+/// ADD X0, X0, #8.
+const ADD_8_TO_X0: u32 = 0x9100_2000;
+/// SVC #0 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SVC--Supervisor-call->).
+const SYSTEM_CALL: u32 = 0xD400_0001;
+
+/// The places a translation of the words at full look-ahead checks memory: the accesses it checks by
+/// themselves, which fault when refused, and the checks of a frame or of a group of accesses, each of which
+/// leaves to code that checks every access when it fails.
+fn checked(words: &[u32]) -> (u64, u64) {
+    let translation = translated(words, LookAhead::Full, Optimise::Speed);
+    let sites = translation.modules[0].sites;
+    (
+        sites[Reason::MemoryFault as usize],
+        sites[Reason::LeftToAddress as usize],
+    )
+}
+
+/// A move of the stack pointer down checks the frame it opens once, and the accesses inside it need no check
+/// of their own; one past it does. Moves down that follow with nothing between that calls or makes a system
+/// call share the first one's check.
+#[test]
+fn a_frame_is_checked_once_for_the_accesses_inside_it() {
+    let cases: [(&str, &[u32], (u64, u64)); 4] = [
+        (
+            "three accesses inside the frame",
+            &[
+                STACK_DOWN_32,
+                STORE_X0_AT_SP,
+                STORE_X1_AT_SP_8,
+                LOAD_X2_AT_SP_24,
+                STACK_UP_32,
+                RETURN,
+            ],
+            (0, 1),
+        ),
+        (
+            "one access inside, one past the frame",
+            &[
+                STACK_DOWN_16,
+                STORE_X0_AT_SP,
+                LOAD_X1_AT_SP_16,
+                STACK_UP_16,
+                RETURN,
+            ],
+            (1, 1),
+        ),
+        (
+            "two moves down in a row",
+            &[
+                STACK_DOWN_16,
+                STACK_DOWN_16,
+                STORE_X0_AT_SP,
+                LOAD_X2_AT_SP_24,
+                STACK_UP_32,
+                RETURN,
+            ],
+            (0, 1),
+        ),
+        (
+            "two moves down a system call apart",
+            &[
+                STACK_DOWN_16,
+                SYSTEM_CALL,
+                STACK_DOWN_16,
+                STORE_X0_AT_SP,
+                LOAD_X2_AT_SP_24,
+                STACK_UP_32,
+                RETURN,
+            ],
+            (0, 2),
+        ),
+    ];
+    for (case, words, expected) in cases {
+        assert_eq!(
+            checked(words),
+            expected,
+            "{case}: the accesses checked and the frame checks"
+        );
+    }
+}
+
+/// Plain accesses through one base register that is not the stack pointer, all reads or all writes, within
+/// one page of each other, are checked once as a group, and a lone access by itself; writing the base
+/// otherwise than by the access's own write back starts a new group, and the base moved by a write back counts.
+#[test]
+fn accesses_through_one_base_within_a_page_are_checked_once() {
+    let cases: [(&str, &[u32], (u64, u64)); 6] = [
+        (
+            "three reads and a write",
+            &[
+                LOAD_X1_AT_X0,
+                LOAD_X2_AT_X0_8,
+                LOAD_X3_AT_X0_16,
+                STORE_X1_AT_X0_24,
+                RETURN,
+            ],
+            (1, 1),
+        ),
+        (
+            "the base written between",
+            &[LOAD_X1_AT_X0, ADD_8_TO_X0, LOAD_X2_AT_X0, RETURN],
+            (2, 0),
+        ),
+        (
+            "a page apart, end to end",
+            &[LOAD_X1_AT_X0, LOAD_X2_AT_X0_4088, RETURN],
+            (0, 1),
+        ),
+        (
+            "past a page",
+            &[LOAD_X1_AT_X0, LOAD_X2_AT_X0_4096, RETURN],
+            (2, 0),
+        ),
+        (
+            "after a post-index write back",
+            &[LOAD_X1_AT_X0_THEN_8, LOAD_X2_AT_X0, RETURN],
+            (0, 1),
+        ),
+        (
+            "after a pre-index write back",
+            &[LOAD_X1_AT_X0_8_FIRST, LOAD_X2_AT_X0, RETURN],
+            (0, 1),
+        ),
+    ];
+    for (case, words, expected) in cases {
+        assert_eq!(
+            checked(words),
+            expected,
+            "{case}: the accesses checked alone and the group checks"
         );
     }
 }
