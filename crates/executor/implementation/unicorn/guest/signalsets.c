@@ -2,7 +2,8 @@
 // action's mask, the mask while its handler runs, rt_sigsuspend's); a stop signal drops a pending
 // SIGCONT and SIGCONT drops every pending stop signal, SIGSTOP sent to a stopped process too; the
 // signals a fault raises are taken first, lowest number first, then the others; a standard signal
-// is queued once, a real-time one as often as it is sent; and SIG_IGN drops a pending signal.
+// is queued once, a real-time one as often as it is sent; SIG_IGN drops a pending signal; and
+// SA_RESETHAND resets its own action only.
 #define _GNU_SOURCE
 #include <signal.h>
 #include <stdio.h>
@@ -207,9 +208,33 @@ static void ignored_drops_pending(void) {
     }
 }
 
+// SA_RESETHAND: the action goes back to the default once its handler is called; another
+// signal's action stays.
+static void reset_once(void) {
+    struct sigaction once = {0}, other = {0}, now;
+    once.sa_handler = record_mask;
+    once.sa_flags = SA_RESETHAND;
+    other.sa_handler = record_mask;
+    sigaction(SIGUSR1, &once, 0);
+    sigaction(SIGUSR2, &other, 0);
+    sigaction(SIGPWR, &other, 0);
+    raise(SIGUSR1);
+    sigaction(SIGUSR1, 0, &now);
+    int usr1_default = now.sa_handler == SIG_DFL;
+    sigaction(SIGUSR2, 0, &now);
+    int usr2_kept = now.sa_handler == record_mask;
+    sigaction(SIGPWR, 0, &now);
+    int pwr_kept = now.sa_handler == record_mask;
+    printf("SA_RESETHAND: SIGUSR1 default %d, SIGUSR2 kept %d, SIGPWR kept %d\n", usr1_default,
+           usr2_kept, pwr_kept);
+    signal(SIGUSR2, SIG_DFL);
+    signal(SIGPWR, SIG_DFL);
+}
+
 int main(void) {
     setvbuf(stdout, 0, _IOLBF, 0);
     masks();
+    reset_once();
     ignored_drops_pending();
     stops_and_continues();
     fault_signals_first();

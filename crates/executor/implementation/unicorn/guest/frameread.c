@@ -4,7 +4,8 @@
 // fault's address, its ESR record's class and the end of the records (records of features the
 // described machine lacks left out); the frame record (x29, x30) the handler's caller frame
 // points at; where a handler returns, with and without SA_RESTORER; a plain handler's x1 and x2;
-// and a fault's forced signal no longer forced once taken.
+// a fault's forced signal no longer forced once taken; and the condition flags after a handler,
+// kept or set by it.
 #define _GNU_SOURCE
 #include <signal.h>
 #include <stdint.h>
@@ -42,10 +43,15 @@ static volatile long info_below_record;
 // The alternate stack's flags as the handler sees them.
 static volatile int altstack_flags_inside;
 
+// Whether the handler gives the interrupted code new condition flags (N and V).
+static volatile int handler_sets_flags;
+
 static void take(int signal, siginfo_t *info, void *context) {
     (void)signal;
     ucontext_t *uc = context;
     memcpy(&seen, uc, sizeof seen);
+    if (handler_sets_flags)
+        uc->uc_mcontext.pstate = (uc->uc_mcontext.pstate & ~0xf0000000ULL) | 0x90000000ULL;
     stack_t now;
     sigaltstack(0, &now);
     altstack_flags_inside = now.ss_flags;
@@ -86,10 +92,13 @@ static void take(int signal, siginfo_t *info, void *context) {
     }
 }
 
-// Sends SIGUSR1 to itself with x19 to x21 and d8 holding known values and fpcr's FZ bit set; the
-// handler records the frame. Returns the address after the svc.
+// The condition flags once the handler has returned, read right after the svc.
+static uint64_t flags_after;
+
+// Sends SIGUSR1 to itself with x19 to x21 and d8 holding known values, fpcr's FZ bit set and the
+// condition flags Z and C; the handler records the frame. Returns the address after the svc.
 static uint64_t raise_known(void) {
-    uint64_t after;
+    uint64_t after, flags;
     __asm__ volatile("mrs x9, fpcr\n"
                      "orr x10, x9, #(1 << 24)\n"
                      "msr fpcr, x10\n"
@@ -101,12 +110,17 @@ static uint64_t raise_known(void) {
                      "mov x8, %[kill]\n"
                      "mov x0, %[pid]\n"
                      "mov x1, %[signal]\n"
+                     "mov x11, #0x60000000\n"
+                     "msr nzcv, x11\n"
                      "svc #0\n"
                      "1: adr %[after], 1b\n"
+                     "mrs %[flags], nzcv\n"
                      "msr fpcr, x9\n"
-                     : [after] "=r"(after)
+                     : [after] "=&r"(after), [flags] "=&r"(flags)
                      : [kill] "i"(SYS_kill), [pid] "r"((long)getpid()), [signal] "i"(SIGUSR1)
-                     : "x0", "x1", "x8", "x9", "x10", "x19", "x20", "x21", "d8", "memory");
+                     : "x0", "x1", "x8", "x9", "x10", "x11", "x19", "x20", "x21", "d8", "cc",
+                       "memory");
+    flags_after = flags;
     return after;
 }
 
@@ -120,6 +134,7 @@ static void report(const char *label, uint64_t after) {
            (unsigned long long)seen.uc_mcontext.regs[21], seen.uc_mcontext.pc == after,
            (seen.uc_mcontext.sp & 15) == 0, (unsigned long long)(seen.uc_mcontext.pstate >> 28));
     printf("  sigaltstack inside the handler: flags %x\n", altstack_flags_inside);
+    printf("  condition flags after the handler %llx\n", (unsigned long long)(flags_after >> 28));
     printf("  mask has SIGUSR2 %d, SIGUSR1 %d\n", sigismember(&seen.uc_sigmask, SIGUSR2),
            sigismember(&seen.uc_sigmask, SIGUSR1));
     printf("  fpsimd %d size %u fpsr %x fpcr FZ %d d8 %llx\n", records_ok, fpsimd_size, fpsr_seen,
@@ -217,6 +232,11 @@ int main(void) {
 
     uint64_t after = raise_known();
     report("no alternate stack", after);
+    handler_sets_flags = 1;
+    raise_known();
+    handler_sets_flags = 0;
+    printf("a handler that sets N and V: condition flags after it %llx\n",
+           (unsigned long long)(flags_after >> 28));
     sigprocmask(SIG_UNBLOCK, &usr2, 0);
     restorers();
     sigprocmask(SIG_BLOCK, &usr2, 0);
