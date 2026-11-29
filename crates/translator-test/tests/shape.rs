@@ -3,6 +3,7 @@
 
 use wasmparser::{ElementItems, ElementKind, Parser, Payload, TypeRef};
 use wcontainers_arm64::{Arm64, Host, Offer};
+use wcontainers_guest_cpu::Guest;
 use wcontainers_guest_cpu::Reason;
 use wcontainers_translator::{
     FUNCTION_BLOCKS, LookAhead, Means, Omit, Optimise, ProgressCount, Translation, translate,
@@ -1231,4 +1232,88 @@ fn overlapping_instructions_join_a_block_only_where_one_stream_reaches_x86_64() 
         1,
         "one block more: the entries made by cutting"
     );
+}
+
+/// MSR NZCV, X0 (<https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/NZCV--Condition-Flags>):
+/// the flags set from a register, so they are kept in the flags' own locals, in no shape.
+const FLAGS_FROM_X0: u32 = 0xD51B_4200;
+
+/// How many calls a module's code makes to the functions in `functions`, by index.
+fn calls_to(wasm: &[u8], functions: std::ops::Range<u32>) -> usize {
+    let mut calls = 0;
+    for payload in Parser::new(0).parse_all(wasm) {
+        if let Payload::CodeSectionEntry(body) = payload.expect("a module the parser reads") {
+            let mut operators = body.get_operators_reader().expect("a body");
+            while !operators.eof() {
+                if let wasmparser::Operator::Call { function_index } =
+                    operators.read().expect("an operator")
+                    && functions.contains(&function_index)
+                {
+                    calls += 1;
+                }
+            }
+        }
+    }
+    calls
+}
+
+/// The index of the first piece of the lookup table, as its element segment names it.
+fn first_piece(wasm: &[u8]) -> u32 {
+    let mut first = None;
+    for payload in Parser::new(0).parse_all(wasm) {
+        if let Payload::ElementSection(section) = payload.expect("a module the parser reads") {
+            for element in section {
+                let ElementItems::Expressions(_, items) =
+                    element.expect("an element segment").items
+                else {
+                    panic!("the lookup table holds references")
+                };
+                let item = items
+                    .into_iter()
+                    .next()
+                    .expect("a piece")
+                    .expect("a reference");
+                if let wasmparser::Operator::RefFunc { function_index } =
+                    item.get_operators_reader().read().expect("an operator")
+                {
+                    first = Some(function_index);
+                }
+            }
+        }
+    }
+    first.expect("a lookup table segment")
+}
+
+/// Translated for size, a way out to the runner (a memory fault) works out the flags word with the module's function
+/// for where the flags are (the one for the flags' own locals, or the one for their shape) and saves the registers
+/// with the module's function; for speed both are done in place. The depth check at the piece's entry saves through
+/// the module's function either way, as it leaves. The module's own functions come just before its
+/// pieces: the save function, the permission test, then the flags word functions, one for the flags' own locals and
+/// one for each of the guest's shapes.
+#[test]
+fn for_size_a_way_out_works_out_the_flags_and_saves_through_the_modules_functions() {
+    let flags_words = 1 + Arm64::SHAPES.len() as u32;
+    for (case, setter) in [
+        ("a comparison", COMPARE_WITH_ZERO),
+        ("the flags from a register", FLAGS_FROM_X0),
+    ] {
+        for (optimise, expected) in [(Optimise::Size, (1, 2)), (Optimise::Speed, (0, 1))] {
+            let translation = translated(
+                &[setter, LOAD_X1_AT_X0_X2, RETURN],
+                LookAhead::Full,
+                optimise,
+            );
+            let wasm = &translation.modules[0].wasm;
+            let flags_word = first_piece(wasm) - flags_words;
+            let save = flags_word - 2;
+            assert_eq!(
+                (
+                    calls_to(wasm, flags_word..flags_word + flags_words),
+                    calls_to(wasm, save..save + 1)
+                ),
+                expected,
+                "{case}, {optimise:?}: the calls of the flags word functions and of the save function"
+            );
+        }
+    }
 }
