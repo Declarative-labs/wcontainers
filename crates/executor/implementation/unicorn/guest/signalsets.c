@@ -1,8 +1,8 @@
 // The signal sets Linux fixes: SIGKILL and SIGSTOP stay out of every mask (sigprocmask, an
 // action's mask, the mask while its handler runs, rt_sigsuspend's); a stop signal drops a pending
 // SIGCONT and SIGCONT drops every pending stop signal, SIGSTOP sent to a stopped process too; the
-// signals a fault raises are taken first, lowest number first, then the others; and a standard
-// signal is queued once, a real-time one as often as it is sent.
+// signals a fault raises are taken first, lowest number first, then the others; a standard signal
+// is queued once, a real-time one as often as it is sent; and SIG_IGN drops a pending signal.
 #define _GNU_SOURCE
 #include <signal.h>
 #include <stdio.h>
@@ -184,9 +184,33 @@ static void queued(void) {
     }
 }
 
+// Setting SIG_IGN drops a pending signal, standard or real-time; setting a handler does not.
+static void ignored_drops_pending(void) {
+    static const int signals[] = {SIGUSR2, 40};
+    for (int i = 0; i < 2; i++) {
+        unsigned long blocked = 1UL << (signals[i] - 1);
+        struct kernel_sigaction handled = {count_each, 0, 0, 0};
+        syscall(SYS_rt_sigaction, signals[i], &handled, 0, 8);
+        syscall(SYS_rt_sigprocmask, SIG_BLOCK, &blocked, 0, 8);
+        syscall(SYS_kill, getpid(), signals[i]);
+        syscall(SYS_rt_sigaction, signals[i], &handled, 0, 8);
+        int kept = (pending_now() & blocked) != 0;
+        struct kernel_sigaction ignored = {SIG_IGN, 0, 0, 0};
+        syscall(SYS_rt_sigaction, signals[i], &ignored, 0, 8);
+        int after_ignore = (pending_now() & blocked) != 0;
+        syscall(SYS_rt_sigaction, signals[i], &handled, 0, 8);
+        syscall(SYS_rt_sigprocmask, SIG_UNBLOCK, &blocked, 0, 8);
+        printf("signal %d pending: with a new handler %d, once ignored %d; taken %d\n", signals[i],
+               kept, after_ignore, counts[signals[i]]);
+        struct kernel_sigaction reset = {SIG_DFL, 0, 0, 0};
+        syscall(SYS_rt_sigaction, signals[i], &reset, 0, 8);
+    }
+}
+
 int main(void) {
     setvbuf(stdout, 0, _IOLBF, 0);
     masks();
+    ignored_drops_pending();
     stops_and_continues();
     fault_signals_first();
     queued();
