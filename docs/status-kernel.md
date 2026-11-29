@@ -813,3 +813,151 @@ his main does not have).
   crates/volatile-bytes/implementation/{pointer,shared-mapping} (implementation.rs, README.md),
   not the kernel's files; `VolatileBytes` gains the required `read_at` and `write_at`, which every
   implementation must add. The next run starts with that merge.
+
+## 2026-11-28, run 34: the check's ptrace plants, his main `b9cab24fe`, the mutation passes
+
+### Merge
+- `da4f3c69c`: normal merge of his main `b9cab24fe` (14 commits past `ac696ea19`). Conflicts in
+  Cargo.lock and crates/volatile-bytes/implementation/{pointer,shared-mapping} (implementation.rs,
+  README.md), the native track's files: his side taken for all four; Cargo.lock re-resolved by
+  cargo on the ARM64 machine (`aedf4d38c`; his lock still listed `vstd` under wcontainers-kernel,
+  whose manifest does not name it). Every owner `crates/*/interface.rs` and every file beside it is
+  byte-identical to `b9cab24fe` (MEASURED, git diff per file).
+- `VolatileBytes` now asks `read_at`/`write_at`: the kernel's `Absent` (executing.rs) has them
+  (`96f25beff`); the stand-in's `UnicornBytes` (space.rs, the executor track's file) takes that
+  track's own change from `273ff83b9` on executor-wasmtime unchanged (`abf3325d2`), without which
+  nothing of the harness builds.
+- Not buildable at this tip, not this track's: the `runtime` feature (WebAssembly executor) stops at
+  crates/wasmtime/implementation/direct (`DirectBytes` lacks `read_at`/`write_at`; `PointerBytes::part`
+  is gone from his pointer crate). executor-wasmtime has the fix (`273ff83b9`); it comes with the
+  orchestrator's merge of that branch.
+
+### The check's four surviving ptrace plants, each now caught (MEASURED, plants at `83b92933c`)
+- tracer_end_delivers: guest/tracing.c's "a tracer that ends": a traced child stopped for SIGUSR1
+  when its tracer ends goes on without it and runs to its end (exit 9, handled 0, as the
+  reference); planted, ours exits 7. Our resumed tracee does run on (the check's inference that it
+  did not was the guest's: its old tracee slept in pause).
+- peek_short_ok and poke_short_ok: a word across a mapping's end: PEEKDATA and POKEDATA answer EIO,
+  POKE having written the first half (as `access_process_vm`), equal to the reference.
+- fork_inherits_trace: FOUND a bug: a traced process's fork child was traced (make_child kept
+  `trace`; only make_thread reset it). Fixed (`98aff4008`); the test makes a thread and a child
+  while traced: /proc's TracerPid 0 and their signals reach their handlers, as on Linux.
+- resume_signal_nsig_off: CONT with signal 64 and DETACH with 35 deliver them, as the reference.
+
+### The nonblocking list
+- signal.rs:630 (`!self.dropped` in `complete`): MEASURED on the reference: SIGTERM sent to the
+  first process while its first thread blocks it and a second does not ENDS it (status 143). Our
+  kernel spared it: fixed (`fb037c27f`), test processes::a_signal_the_first_process_blocks_... .
+- The dead `queued.signal != SIGKILL` in `deliver`: removed (SIGKILL is never dequeued there:
+  `complete` drops it and ends the process as it is sent; no fault forces it).
+- cpuinfo with one processor: identity::every_processor_shows_the_same_features runs the guest
+  on 2 and 5 processors (one block each, all Features lines equal); the check's plant is caught.
+- Interface files: equal to his main at this merge (above).
+- The load failures: the reference's 8192-byte pipes (all containers run as root on a host whose
+  `pipe-user-pages-soft` other jobs exhaust) fail processes_match_reference, fifo, rwmodes, saving
+  and the embedder's a_task_taken_in_its_call_... under load; each passes alone (below).
+
+### Tests added this run (each against the reference, or a documented value)
+tracing.c: real-time signals on CONT/DETACH, a word across a mapping's end, a traced child's
+thread and child, a tracer that ends with its child stopped. processes.rs: firstblocked,
+firstunblocked (a SIGTERM the first process blocked is dropped when unblocked; its own fault ends
+it), sigwaitwake (a sigwaitinfo for a blocked signal wakes for it, not another), framefails (a
+frame that cannot be written resets the shared SIGSEGV action, others kept), cloneedges (clone's
+EINVAL combinations, unconfined; each namespace flag alone EPERM; a fork child's own handlers; fork
+returning while its child runs; a child-tid address without CLONE_CHILD_CLEARTID; a CLONE_VM
+child's alternate stack; a thread's descriptor table; a child's SEM_UNDO), spinstop (one CPU: a
+spinning child sent SIGSTOP stops before it runs more), suspendstop (sigsuspend stopped and
+continued puts its mask back first). embedder.rs: a vfork with no number fails EAGAIN and its
+caller goes on. identity.rs: cpuinfo on several processors.
+
+### Bugs found and fixed by those tests
+- A fork child of a traced process was traced (`98aff4008`).
+- The first process was spared a signal its first thread blocked (`fb037c27f`).
+- clone with a namespace flag and no CAP_SYS_ADMIN made a plain child; Linux answers EPERM
+  (`copy_namespaces`): fixed (`46354990d`). Namespaces themselves stay unbuilt (gap): with the power,
+  or with CLONE_NEWUSER, a plain child is still made.
+- The resume a restartable sequence's abort set was redundant (a turn loads the registers whatever
+  it resumes with): removed (`5fccfde32`).
+
+### The mutation bar (cargo-mutants 27.1.0, ARM64 machine only, never in a lock file)
+What: trace.rs and syscall/ptrace.rs whole; in signal.rs and syscall/clone.rs the functions this run
+changed (Kernel::complete, Kernel::deliver, make_child, make_thread, then rseq_preempted); the
+stand-in's read_at/write_at. NOT whole files: signal.rs (713 mutants) and clone.rs (331) would take
+days at this machine's load (a whole-file pass is about 1,100 mutants at 2 to 15 minutes each).
+Plant lists and runners are in SCRATCH/kernel-port/evidence/r34 (none is in the repository).
+- Pass 1 (254 mutants, test set: units, processes, procsignals, threads, tracing): 87+7 caught,
+  57 timeouts, 26 unviable on their own, 28 unviable only because the machine's disk filled, 49
+  missed. Its stand-in part (6 mutants) all unviable (disk full).
+- Passes 3 and 5 (the missed, the disk's, and every catch that rested only on the two tests
+  whose reference gives 8192-byte pipes, which pass 5 skips; test set adds away, deadlines,
+  edges, embedder, faults, orphans, outside, pidfd, pollmask, rseqabort, round_trips, seccomp,
+  signalfd, sigio, sysvsem, taskend, transfer, turns, userlimits, zombie). Results below.
+- Pass 4 (the namespace check's lines, 10): 5 caught, 5 timeouts, 0 missed. Pass 6 (the rseq
+  change's lines, 5): 3 caught, 1 timeout, 1 unviable, 0 missed.
+- Pass 5 at `46354990d` (128 mutants, clone.rs names matched at any line): 102 caught, 3
+  timeouts, 7 unviable, 16 missed. Seven of the 16 were make_thread's child-tid clear and set and
+  its alternate stack: the clone test now covers them (`bab526dc7`), and pass 7 at `bab526dc7`
+  catches all 9 mutants of those three lines.
+- Left alive at the tip, 8, each with its reason:
+  - signal.rs `complete`, the push of a thread waiting its turn (647:34, 647:63, `&&` to `||`):
+    INFERRED equivalent: each only adds pushes of a thread the line's consumer skips (one in a
+    call: `call.wait.is_some()`) or of the running thread, whose second pass acts on no signal.
+  - signal.rs `deliver` 749:17, 749:20: the restartable sequence's wait on a watch; no test
+    preempts an rseq thread whose area lies in watched memory (needs an embedder test).
+  - signal.rs `deliver` 823:46 (two): the program counter a core dump shows for an interrupted
+    call; only a core file shows it, and core_dumps_match_reference is on the known failing list.
+  - clone.rs make_child 280:34 (two, line 281 at the tip; `vfork_parent` for every fork child):
+    INFERRED equivalent: it
+    only wakes `Channel::Vfork(child)`, on which no fork parent waits (vfork_wait reads it only for
+    a parent re-running a CLONE_VFORK call).
+- signal.rs 755:46 (pass 5's ninth): the code it mutated is removed (`5fccfde32`).
+- Not covered: the rest of signal.rs and clone.rs (above), and the stand-in's read_at/write_at
+  (their 6 mutants were unviable on the full disk; the executor track's file).
+
+### KS, measured
+- Merge tip `abf3325d2` (job kp34-ks/20261128-121835-1955281, 12:18 to 14:41 UTC, load 65 to
+  180): clippy `--all-targets -D warnings` 0, fmt 0, units 35, kernel conformance 22; 116
+  targets: 92 pass, 24 fail; tests 380 passed, 35 failed, 8 ignored; the failing names are exactly
+  fails16's 35. node, python (6,107 s), identity, embedder 39 of 39, tracing pass. x86-64 (job
+  kp34-x86/20261128-121924-3035736): clippy all targets and lib 0, units 35.
+- Tip `e6bfbe143` (job kp34-ks/20261128-222912-3596209, 22:29 to 00:30 UTC, load 30 to 200): 116
+  targets: 87 pass, 26 fail, 3 at the 2,400 s bound (inet, rootbackend, splice); tests 359 passed,
+  34 failed, 8 ignored. Not on fails16: four tests, every one on the reference's 8192-byte pipes
+  (embedder a_task_taken_in_its_call_..., fifo named_pipes, rwmodes modes, saving
+  saved_and_brought_back). On fails16 but not failing: five, all in the three bounded targets.
+- Alone at `46354990d` (job kp34-ks/20261129-003124-4042499, load 38 to 54): processes 15 of 15,
+  fifo, rwmodes, saving, embedder 40 of 40, tracing, identity 2 of 2, splice 2 of 2 pass; inet
+  fails exactly proc_net, route_questions, socket_edges; rootbackend exactly core_dumps,
+  root_files (all on fails16). So the suite fails exactly fails16's 35.
+- Final tip `1d0fddcfd` (job kp34-ks/20261129-012932-978671): clippy all targets and lib 0, fmt 0,
+  units 35, processes 15 of 15, embedder 40 of 40; at `5fccfde32` (job
+  kp34-ks/20261129-011323-753176): conformance 22, rseqabort 2, tracing, identity 2, threads 12
+  (proc_task on fails16), signalfd, away 12, procsignals 4, fifo, rwmodes.
+- LTP, full set: at `abf3325d2` (15,054 s, load to 400) 4,165 of 4,226 match (8 ipsec tests
+  "crash" because the backend's container did not serve while the machine was at load 400); at
+  `e33fe760a` (kernel code as at `fb037c27f`; 11,999 s) 4,172 of 4,226 match, 54 differ: 10
+  timeouts at 900 s (mtest05, shm_test01, hackbench01, dio30, fsx22, creat05, open04 and others),
+  timer tests failing "slept too long" (clock_gettime04, clock_nanosleep02, epoll_pwait03,
+  futex_wait05, poll02, prctl09, pselect01, pselect01_64, select02), and the not-built list.
+  ptrace01, 02, 03, 05, 06, 11 pass as the reference.
+- The `runtime` feature (WebAssembly executor) does not build at these tips (above).
+
+### Plants (SCRATCH/kernel-port/evidence/r34/plants.py and run-plants.sh)
+20 plants: the check's four and the run's own. 16 run at `5fccfde32` are caught with their
+deciding lines (plants-5fccfde32.log); the three thread plants at `bab526dc7` and its working tree
+are caught (plants-threads.log, plants-settid.log); thread_limit_inverted at `aaf0237cc` hangs its
+tests to the 2,400 s bound.
+
+### Linter (reviewable-rust da55b9d7, no key) on this run's added lines
+6 findings at `5fccfde32`; 4 changed in `1d0fddcfd`, not recounted (three test summaries, the namespace list's
+link). Left: two on space.rs:390, the executor track's text taken unchanged.
+
+### Not done this run
+- KP2 and KF, by the task's word. `Hooks` and `DigestMemories` as before.
+- x86-64 at the later tips: not measured; the x86-64 machine could not be reached from 22:30 UTC on.
+
+### Next
+- KP2 and KF wait on the owner's Linux kernel crate (his ruling: no structural investment in
+  crates/kernel's generic traits); the runtime feature's containers wait on the orchestrator's
+  merge of executor-wasmtime; the 8 survivors above wait on a ruling on equivalent mutants and on
+  an rseq-under-watch embedder test and a passing core dump test.
