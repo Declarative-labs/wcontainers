@@ -3,7 +3,8 @@
 // (BUS_ADRALN) and for a load past a file mapping's end (BUS_ADRERR): the code, the address, the
 // frame's fault address and its syndrome's class. Each case runs in a child of its own. (A
 // misaligned stack pointer is left out: the stand-in does not fault on one.) A read and a write
-// past a read-only file mapping's end: SIGBUS and SIGSEGV, with the syndrome's write bit.
+// past a read-only file mapping's end: SIGBUS and SIGSEGV, with the syndrome's write bit; and the
+// syndrome's status for a write to a read-only page and a read of one that allows nothing.
 #define _GNU_SOURCE
 #include <signal.h>
 #include <fcntl.h>
@@ -132,7 +133,7 @@ static void bus_case(const char *label, int past_end) {
 
 // A write to a read-only file mapping past the file's end: the access is not allowed, so it is
 // SIGSEGV (SEGV_ACCERR), not SIGBUS. A read there is SIGBUS. Each reports the syndrome's write bit.
-static volatile int segv_signal, segv_code, write_bit;
+static volatile int segv_signal, segv_code, write_bit, status_bits;
 static void on_segv(int signal, siginfo_t *info, void *context) {
     ucontext_t *uc = context;
     segv_signal = signal;
@@ -143,8 +144,10 @@ static void on_segv(int signal, siginfo_t *info, void *context) {
         struct record_head *head = (struct record_head *)at;
         if (head->magic == 0 || head->size == 0)
             break;
-        if (head->magic == ESR_MAGIC)
+        if (head->magic == ESR_MAGIC) {
             write_bit = (int)((*(uint64_t *)(at + 8) >> 6) & 1);
+            status_bits = (int)(*(uint64_t *)(at + 8) & 0x3f);
+        }
         at += head->size;
     }
     uc->uc_mcontext.pc += 4;
@@ -176,6 +179,37 @@ static void past_end_case(const char *label, int write_it) {
     waitpid(child, 0, 0);
 }
 
+// A write to a read-only page already read, and a read of a page that allows nothing beside a
+// touched one: the syndrome's status (a permission fault and a translation fault, each at the
+// last level of the tables).
+static void status_case(const char *label, int none) {
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+        struct sigaction action = {0};
+        action.sa_sigaction = on_segv;
+        action.sa_flags = SA_SIGINFO;
+        sigaction(SIGSEGV, &action, 0);
+        volatile char *two = mmap(0, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        two[0] = 1;
+        two[4096] = 1;
+        if (none) {
+            mprotect((void *)(two + 4096), 4096, PROT_NONE);
+            (void)two[4096];
+        } else {
+            mprotect((void *)two, 4096, PROT_READ);
+            (void)two[0];
+            two[0] = 2;
+        }
+        char text[96];
+        int length = snprintf(text, sizeof text, "%s: signal %d code %d, status %x\n", label,
+                              segv_signal, segv_code, status_bits);
+        write(1, text, length);
+        _exit(0);
+    }
+    waitpid(child, 0, 0);
+}
+
 int main(void) {
     setvbuf(stdout, 0, _IOLBF, 0);
     segv_case("a fault with a handler", 0);
@@ -185,5 +219,7 @@ int main(void) {
     bus_case("a load past a file mapping's end", 1);
     past_end_case("a read past a read-only file mapping's end", 0);
     past_end_case("a write past a read-only file mapping's end", 1);
+    status_case("a write to a read-only page", 0);
+    status_case("a read of a page that allows nothing", 1);
     return 0;
 }
