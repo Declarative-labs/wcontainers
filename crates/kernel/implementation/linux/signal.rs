@@ -1216,7 +1216,7 @@ impl Kernel {
         let limit = frame::RESERVED + frame::RESERVED_SIZE;
         let mut fpsimd = None;
         loop {
-            if offset >= limit || !offset.is_multiple_of(16) {
+            if offset >= limit || !offset.is_multiple_of(RECORD_ALIGNMENT) {
                 return Err(());
             }
             let magic = half(offset);
@@ -1771,6 +1771,9 @@ fn frame_bounds(alternate_stack: (u64, u64, i32), flags: u64, sp: u64) -> (u64, 
 
 /// What ARM64 keeps its stack pointer a multiple of (`sp_el0` alignment checking).
 pub(crate) use wcontainers_abi::STACK_ALIGNMENT;
+
+/// What the records of a frame start at a multiple of (`parse_user_sigframe`).
+const RECORD_ALIGNMENT: u64 = 16;
 
 /// The most bytes one ARM64 instruction accesses: four vector registers (`st4`, `ld4`).
 const LARGEST_ACCESS: u64 = 4 * size_of::<u128>() as u64;
