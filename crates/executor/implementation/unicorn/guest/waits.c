@@ -1,0 +1,73 @@
+// Waits: waitpid(INT_MIN) is ESRCH; a stopped child is reported only with WUNTRACED, a continued
+// one only with WCONTINUED; the resource use wait4 reports for a child that touched 64 MiB and
+// spun on the CPU: its peak in KiB within bounds, and user time at least what the child counted
+// for itself.
+#define _GNU_SOURCE
+#include <errno.h>
+#include <limits.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+int main(void) {
+    setvbuf(stdout, 0, _IOLBF, 0);
+    errno = 0;
+    printf("waitpid(INT_MIN): %d %s\n", waitpid(INT_MIN, 0, WNOHANG), strerror(errno));
+
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+        for (;;)
+            pause();
+    }
+    kill(child, SIGSTOP);
+    usleep(100000);
+    int status = 0;
+    printf("a stopped child, WNOHANG alone: %d\n", waitpid(child, &status, WNOHANG));
+    pid_t got = waitpid(child, &status, WNOHANG | WUNTRACED);
+    printf("with WUNTRACED: it %d, stopped %d by %d\n", got == child, WIFSTOPPED(status),
+           WSTOPSIG(status));
+    kill(child, SIGCONT);
+    usleep(100000);
+    printf("continued, WNOHANG alone: %d\n", waitpid(child, &status, WNOHANG));
+    got = waitpid(child, &status, WNOHANG | WCONTINUED);
+    printf("with WCONTINUED: it %d, continued %d\n", got == child, WIFCONTINUED(status));
+    kill(child, SIGKILL);
+    waitpid(child, &status, 0);
+
+    int report[2];
+    pipe(report);
+    fflush(stdout);
+    child = fork();
+    if (child == 0) {
+        size_t size = 64 << 20;
+        char *touched = mmap(0, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        for (size_t at = 0; at < size; at += 4096)
+            touched[at] = 1;
+        volatile unsigned long spin = 0;
+        for (unsigned long i = 0; i < 20000000; i++)
+            spin += i;
+        struct rusage own;
+        getrusage(RUSAGE_SELF, &own);
+        long micros = own.ru_utime.tv_sec * 1000000L + own.ru_utime.tv_usec;
+        write(report[1], &micros, sizeof micros);
+        _exit(0);
+    }
+    long own_micros = 0;
+    read(report[0], &own_micros, sizeof own_micros);
+    struct rusage usage;
+    wait4(child, &status, 0, &usage);
+    long reported = usage.ru_utime.tv_sec * 1000000L + usage.ru_utime.tv_usec;
+    printf("wait4's peak between 32 and 1024 MiB: %d\n",
+           usage.ru_maxrss >= 32 * 1024 && usage.ru_maxrss < 1024 * 1024);
+    printf("wait4's user time at least the child's own: %d, the child counted some %d\n",
+           reported >= own_micros, own_micros > 0);
+    printf("wait4's user time no more than its own plus 0.1 s: %d\n",
+           reported <= own_micros + 100000);
+    return 0;
+}

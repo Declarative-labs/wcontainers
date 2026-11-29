@@ -88,6 +88,14 @@ fn mappings_marked_for_fork_match_reference() {
     assert_same_output(&out, "forkmaps", &[]);
 }
 
+/// Waits for odd numbers, stopped and continued children, and the resource use wait4 reports
+/// match the reference.
+#[test]
+fn waits_and_their_reports_match_reference() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "waits", &[]);
+}
+
 /// A wait in sigwaitinfo for a blocked signal ends when that signal comes, not another.
 #[test]
 fn a_wait_for_a_blocked_signal_wakes_for_it_as_on_linux() {
