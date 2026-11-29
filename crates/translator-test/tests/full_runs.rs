@@ -657,3 +657,159 @@ fn a_condition_reads_the_flags_of_the_way_taken() {
         }
     }
 }
+
+/// A frame of 16 bytes is checked; the stack pointer then moves down by more than one frame check reaches, which no
+/// check covers, then by 16 more, which a check covers: a store 8 KiB above the stack pointer, on a page that allows
+/// nothing and that no check tested, faults for writing there, as a store to a page without write permission does, for
+/// speed and for size, at full as at none.
+#[test]
+fn a_frame_far_above_the_stack_pointer_covers_none_of_the_bytes_below_it() {
+    let code = assembled(|ops| {
+        dynasm!(ops ; .arch aarch64
+            ; sub sp, sp, #16
+            ; sub sp, sp, #0x11, lsl #12
+            ; sub sp, sp, #16
+            ; str x0, [sp, #0x2000]
+        )
+    });
+    let stack_pointer = STACK - 16 - 0x11000 - 16;
+    let writable = [page(-1), page(-18)];
+    let expected = Stopped::Exit(Exit::MemoryFault {
+        address: stack_pointer + 0x2000,
+        access: Access::Write,
+    });
+    for look_ahead in [LookAhead::None, LookAhead::Full] {
+        for optimise in [Optimise::Speed, Optimise::Size] {
+            let setup = Setup {
+                look_ahead,
+                optimise,
+                writable: &writable,
+                count: false,
+            };
+            let (stopped, _, _) = run(&code, &setup, 0);
+            assert_eq!(stopped, expected, "{look_ahead:?} {optimise:?}: the stop");
+        }
+    }
+}
+
+/// `mov eax, [rsi]; add [rsi + 8], eax; int3` (<https://www.felixcloutier.com/x86/add>).
+const A_READ_THEN_A_READ_WRITE_X86_64: [u8; 6] = [0x8B, 0x06, 0x01, 0x46, 0x08, 0xCC];
+
+/// With rsi on a page that allows only reading, the read passes and the add, which reads and writes, faults for
+/// writing at rsi + 8, at full look-ahead as at none: an access that reads and writes is checked for writing.
+#[test]
+fn a_read_write_after_a_read_on_a_read_only_page_faults_for_writing_x86_64() {
+    const READ_ONLY: u64 = 0x30000;
+    let stop = |look_ahead| {
+        let slots = (PAGE_SIZE / X86_64::ALIGN) as u32;
+        let mut machine = Machine::<X86_64>::new(MEMORY_BYTES, LOAD, slots, Syscalls::StandIn);
+        machine.set_permissions(
+            LOAD..LOAD + PAGE_SIZE,
+            Permissions::READ | Permissions::EXECUTE,
+        );
+        machine.set_permissions(READ_ONLY..READ_ONLY + PAGE_SIZE, Permissions::READ);
+        let code = &A_READ_THEN_A_READ_WRITE_X86_64;
+        machine.load(code, 0..code.len() as u64, (LOAD, None), &[0], look_ahead);
+        let mut block = X86_64::initial_block(LOAD, STACK);
+        // rsi is general register 6 (<https://www.felixcloutier.com/x86/add>, the ModR/M table).
+        block.gpr[6] = READ_ONLY;
+        machine.set_registers(&block);
+        machine.run().0
+    };
+    let expected = Stopped::Exit(Exit::MemoryFault {
+        address: READ_ONLY + 8,
+        access: Access::Write,
+    });
+    for look_ahead in [LookAhead::None, LookAhead::Full] {
+        assert_eq!(stop(look_ahead), expected, "{look_ahead:?}: the stop");
+    }
+}
+
+/// A loop whose one access, through x4, would be proven allowed before it runs, but whose jump back is a switch's
+/// (`br x2` through a table of halfword entries from the loop's top): case 1 goes back to the top while x5 counts down
+/// from 3, case 0 leaves. Returns the code and the bytes of it that are instructions; the table follows them.
+fn a_loop_with_a_switch_back() -> (Vec<u8>, u64) {
+    let mut ops = Ops::new(0);
+    let (top, table, out) = (
+        ops.new_dynamic_label(),
+        ops.new_dynamic_label(),
+        ops.new_dynamic_label(),
+    );
+    dynasm!(ops ; .arch aarch64 ; movz x5, #3 ; =>top);
+    let top_at = ops.offset().0;
+    dynasm!(ops ; .arch aarch64
+        ; ldr x6, [x4]
+        ; subs x5, x5, #1
+        ; cset x0, ne
+        ; cmp x0, #1
+        ; b.hi =>out
+        ; adr x1, =>table
+        ; ldrh w3, [x1, x0, lsl #1]
+        ; adr x2, =>top
+        ; add x2, x2, x3, lsl #2
+        ; br x2
+        ; =>out
+    );
+    let out_at = ops.offset().0;
+    exit(&mut ops);
+    let code = ops.offset().0 as u64;
+    let to_out = ((out_at - top_at) as u64 / INSTRUCTION_BYTES) as u16;
+    dynasm!(ops ; .arch aarch64 ; =>table ; .u16 to_out ; .u16 0);
+    (ops.finalize().expect("labels resolve"), code)
+}
+
+/// A stop at a switch's jump back, while the page the loop reads is made to allow nothing, carries on where nothing
+/// is taken as proven: a loop with such a jump back has its accesses checked as they run, so the next access faults
+/// exactly, for speed and for size.
+#[test]
+fn a_stop_at_a_switchs_jump_back_leaves_no_access_unchecked() {
+    let data = page(-1);
+    let header = LOAD + INSTRUCTION_BYTES;
+    let (code, instructions) = a_loop_with_a_switch_back();
+    for optimise in [Optimise::Speed, Optimise::Size] {
+        let slots = (PAGE_SIZE / Arm64::ALIGN) as u32;
+        let mut machine = Machine::<Arm64>::new(MEMORY_BYTES, LOAD, slots, Syscalls::StandIn);
+        machine.optimise_for(optimise);
+        machine.set_permissions(
+            LOAD..LOAD + PAGE_SIZE,
+            Permissions::READ | Permissions::EXECUTE,
+        );
+        machine.set_permissions(data.clone(), Permissions::READ | Permissions::WRITE);
+        machine.load(&code, 0..instructions, (LOAD, None), &[0], LookAhead::Full);
+        let mut x = [0; 31];
+        x[4] = data.start;
+        machine.set_registers(&RegisterBlock {
+            x,
+            pc: LOAD,
+            sp: STACK,
+            ..RegisterBlock::ZERO
+        });
+        let mut after_the_change = None;
+        let revoked = data.clone();
+        machine.on_pause(
+            move |_: Pause, paused: &mut Paused<'_, '_, Arm64>| match after_the_change.as_mut() {
+                None if paused.pc() == header => {
+                    paused.set_permissions(revoked.clone(), Permissions::empty());
+                    after_the_change = Some(0);
+                }
+                None => {}
+                Some(pauses) => {
+                    *pauses += 1;
+                    if *pauses > PAUSES_AFTER_THE_CHANGE {
+                        paused.end_run();
+                    }
+                }
+            },
+        );
+        machine.stop_at_every_check();
+        let (stopped, _) = machine.run();
+        assert_eq!(
+            stopped,
+            Stopped::Exit(Exit::MemoryFault {
+                address: data.start,
+                access: Access::Read
+            }),
+            "{optimise:?}: the stop"
+        );
+    }
+}
