@@ -1,10 +1,10 @@
 // clone's refusals and what a child process gets: the flag combinations Linux refuses with EINVAL
 // (each asked with a stack of its own, so that a child a wrong kernel makes ends at once), a
 // child's own copy of the signal handlers, a fork that returns while its child still runs, a
-// process on the caller's memory given a child-tid address without CLONE_CHILD_CLEARTID, and that
-// process's alternate signal stack, a thread made without CLONE_PIDFD (no descriptor for it), and
-// a child's own semaphore adjustments, undone when it ends. Run without the seccomp filter, which would refuse the
-// namespace flags first.
+// process on the caller's memory and a thread given a child-tid address without
+// CLONE_CHILD_CLEARTID, the alternate signal stacks of that process and of a new thread, a thread
+// made without CLONE_PIDFD (no descriptor for it), and a child's own semaphore adjustments, undone
+// when it ends. Run without the seccomp filter, which would refuse the namespace flags first.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -74,6 +74,21 @@ static void refused(const char *label, long flags) {
 static void handler(int signal) { (void)signal; }
 
 static void *nothing(void *unused) { return unused; }
+
+static volatile int thread_disabled = -1, thread_tid_word, thread_done;
+
+// Records whether a new thread's alternate signal stack is disabled, as Linux leaves it.
+static void *thread_alternate_stack(void *unused) {
+    stack_t old;
+    sigaltstack(0, &old);
+    thread_disabled = (old.ss_flags & SS_DISABLE) != 0;
+    return unused;
+}
+
+static int thread_ends(void) {
+    thread_done = 1;
+    return 0;
+}
 
 // Records whether its alternate signal stack is disabled, as Linux leaves a process on the
 // caller's memory that is not a vfork child.
@@ -147,6 +162,21 @@ int main(void) {
     waitpid(sharer, 0, 0);
     printf("child tid word after it ended: %d\n", child_tid);
     printf("its alternate stack disabled: %d\n", disabled);
+
+    // A new thread has no alternate stack either.
+    pthread_t stacked;
+    pthread_create(&stacked, 0, thread_alternate_stack, 0);
+    pthread_join(stacked, 0);
+    printf("a new thread's alternate stack disabled: %d\n", thread_disabled);
+
+    // A thread given a child-tid address without CLONE_CHILD_CLEARTID leaves it as it was.
+    thread_tid_word = 7;
+    raw_clone(CLONE_VM | CLONE_SIGHAND | CLONE_THREAD | CLONE_FS | CLONE_FILES | CLONE_SYSVSEM,
+              stack + sizeof stack, 0, &thread_tid_word, thread_ends);
+    while (!thread_done)
+        usleep(1000);
+    usleep(100000);
+    printf("a thread's child tid word after it ended: %d\n", thread_tid_word);
     stack_t off = {.ss_flags = SS_DISABLE};
     sigaltstack(&off, 0);
 
