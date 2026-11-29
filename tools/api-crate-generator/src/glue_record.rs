@@ -171,6 +171,8 @@ thread_local! {
     static NEXT_LENT: core::cell::RefCell<Option<Vec<u8>>> = const { core::cell::RefCell::new(None) };
     /// The bytes the last Map on this thread lent, which a test reads after its Unmap.
     static LAST_LENT: core::cell::RefCell<Option<RecordedBytes>> = const { core::cell::RefCell::new(None) };
+    /// The row and depth pitches the next Map on this thread answers, when a test chose them.
+    static NEXT_PITCHES: core::cell::Cell<Option<(u32, u32)>> = const { core::cell::Cell::new(None) };
 }
 
 impl RecordedBytes {
@@ -187,6 +189,16 @@ impl RecordedBytes {
     /// Returns what the bytes the last Map on this thread lent hold now, none before any Map.
     pub fn last_lent() -> Option<Vec<u8>> {
         LAST_LENT.with(|last| last.borrow().as_ref().map(|bytes| bytes.0.lock().unwrap_or_else(PoisonError::into_inner).clone()))
+    }
+
+    /// Has the next Map on this thread answer these row and depth pitches, in place of the recorder's own.
+    pub fn pitches_next(row_pitch: u32, depth_pitch: u32) {
+        NEXT_PITCHES.with(|next| next.set(Some((row_pitch, depth_pitch))));
+    }
+
+    /// The pitches a Map answers: the ones a test chose for it, else the recorder's own.
+    fn pitches() -> (u32, u32) {
+        NEXT_PITCHES.with(|next| next.take()).unwrap_or((MAPPED_ROW_PITCH, MAPPED_DEPTH_PITCH))
     }
 
     /// The bytes a Map lends: the ones a test chose for it, else new zero bytes; kept as the last lent.
@@ -508,7 +520,7 @@ impl Writer<'_, '_> {
                     if self.hostile.get() {
                         answers.push(format!("{path} {{ {data}: RecordedBytes::new(), {row}: lying_pitch(MAPPED_ROW_PITCH), {depth}: lying_pitch(MAPPED_DEPTH_PITCH) }}"));
                     } else {
-                        answers.push(format!("{path} {{ {data}: RecordedBytes::lent(), {row}: MAPPED_ROW_PITCH, {depth}: MAPPED_DEPTH_PITCH }}"));
+                        answers.push(format!("{{ let (row, depth) = RecordedBytes::pitches(); {path} {{ {data}: RecordedBytes::lent(), {row}: row, {depth}: depth }} }}"));
                     }
                 }
                 Part::FixedOut { element, .. } => {

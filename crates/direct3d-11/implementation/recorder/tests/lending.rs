@@ -15,11 +15,13 @@
 use wcontainers_component_object_model::constants::E_INVALIDARG;
 use wcontainers_component_object_model::structures::Hmodule;
 use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, Map, Usage};
-use wcontainers_direct3d_11::structures::BufferDesc;
+use wcontainers_direct3d_11::structures::{BufferDesc, Texture2DDesc};
 use wcontainers_direct3d_11::{Device as _, DeviceContext as _, Direct3D11, ResourceRef};
 use wcontainers_direct3d_11_direct::{SystemDevice, SystemDeviceContext, SystemDirect3D11, served};
 use wcontainers_direct3d_11_recorder::{self as recorder, RecordedBytes, Recorder};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
+use wcontainers_directx_graphics_infrastructure::enumerations::Format;
+use wcontainers_directx_graphics_infrastructure::structures::SampleDesc;
 use wcontainers_volatile_bytes::VolatileBytes;
 
 /// D3D11_MAP's five kinds.
@@ -210,4 +212,63 @@ fn a_kind_d3d11_map_does_not_declare_never_reaches_the_implementation() {
         recorder::calls("ID3D11DeviceContext::Map").len(),
         before + 2
     );
+}
+
+/// A Map whose pitches the serving glue cannot lend (a row pitch of u32::MAX, past any resource's bytes) is refused with
+/// E_FAIL, and the implementation's mapping is given back by an Unmap of the same texture and subresource: subresource 1
+/// of a 2D texture of two levels, so that neither the resource nor the subresource can be another's.
+#[test]
+fn a_mapping_whose_pitches_cannot_be_lent_is_unmapped_as_mapped() {
+    let (device, context) = device();
+    let desc = Texture2DDesc {
+        width: 16,
+        height: 16,
+        mip_levels: 2,
+        array_size: 1,
+        format: Format(28),
+        sample_desc: SampleDesc {
+            count: 1,
+            quality: 0,
+        },
+        usage: Usage(0),
+        bind_flags: 0x8,
+        cpu_access_flags: 0,
+        misc_flags: 0,
+    };
+    let others = [
+        device.create_texture_2d(&desc, &[]).expect("a texture"),
+        device.create_texture_2d(&desc, &[]).expect("a texture"),
+    ];
+    let texture = device.create_texture_2d(&desc, &[]).expect("a texture");
+    let from = recorder::arguments_logged();
+    RecordedBytes::pitches_next(u32::MAX, u32::MAX);
+    assert_eq!(
+        context
+            .map(ResourceRef::Texture2D(&texture), 1, WRITE, 0)
+            .err(),
+        Some(wcontainers_component_object_model::constants::E_FAIL)
+    );
+    let received = recorder::arguments_since(from);
+    let map = received
+        .iter()
+        .find(|line| line.starts_with("ID3D11DeviceContext::Map("))
+        .expect("the Map reached the implementation");
+    let mapped = map
+        .split("resource=")
+        .nth(1)
+        .and_then(|rest| rest.split(", ").next())
+        .expect("the resource mapped")
+        .to_string();
+    let unmaps: Vec<&String> = received
+        .iter()
+        .filter(|line| line.starts_with("ID3D11DeviceContext::Unmap("))
+        .collect();
+    assert_eq!(
+        unmaps,
+        [&format!(
+            "ID3D11DeviceContext::Unmap(resource={mapped}, subresource=1)"
+        )],
+        "the implementation's mapping given back as it was made"
+    );
+    drop(others);
 }
