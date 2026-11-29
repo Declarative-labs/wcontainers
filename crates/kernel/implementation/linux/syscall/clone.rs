@@ -45,9 +45,13 @@ pub(super) fn clone<S: crate::System, C: Executor + 'static>(
     ) {
         Ok(child) => {
             // A vfork child keeps its parent waiting until it lets go of the memory; it is the only
-            // task that names a vfork parent, so a release wakes only a parent that waits.
+            // task that names a vfork parent, so a release wakes only a parent that waits. The
+            // parent's call, if run again, waits on.
             if flags & CLONE_VFORK != 0 {
                 kernel.thread_mut(child).vfork_parent = Some(tid);
+                let call = &mut kernel.thread_mut(tid).call;
+                call.started = true;
+                call.progress = child as u64;
             }
             // The parent's copy of the child's number, written after the child exists and
             // before the embedder hears of it.
@@ -65,13 +69,8 @@ pub(super) fn clone<S: crate::System, C: Executor + 'static>(
                     system.on_process_starting(process)
                 });
             }
-            if flags & CLONE_VFORK != 0 {
-                let call = &mut kernel.thread_mut(tid).call;
-                call.started = true;
-                call.progress = child as u64;
-                return vfork_wait(kernel, tid, child);
-            }
-            Outcome::Return(child as u64)
+            // Only a vfork parent waits; any other caller has its child's number at once.
+            vfork_wait(kernel, tid, child)
         }
         Err(error) => Err(error).into(),
     }
