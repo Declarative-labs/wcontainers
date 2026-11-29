@@ -1,7 +1,7 @@
-// Waits: waitpid(INT_MIN) is ESRCH; a stopped child is reported only with WUNTRACED, a continued
-// one only with WCONTINUED; the resource use wait4 reports for a child that touched 64 MiB and
-// spun on the CPU: its peak in KiB within bounds, and user time at least what the child counted
-// for itself.
+// Waits: waitpid(INT_MIN) is ESRCH, waitid for process 0 or a negative group EINVAL; a stopped
+// child is reported only with WUNTRACED, a continued one only with WCONTINUED; the resource use
+// wait4 reports for a child that touched 64 MiB and spun on the CPU: its peak in KiB within
+// bounds, and user time at least what the child counted for itself.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <limits.h>
@@ -18,6 +18,13 @@ int main(void) {
     setvbuf(stdout, 0, _IOLBF, 0);
     errno = 0;
     printf("waitpid(INT_MIN): %d %s\n", waitpid(INT_MIN, 0, WNOHANG), strerror(errno));
+    siginfo_t info;
+    errno = 0;
+    printf("waitid(P_PID, 0): %d %s\n", waitid(P_PID, 0, &info, WEXITED | WNOHANG),
+           strerror(errno));
+    errno = 0;
+    printf("waitid(P_PGID, -1): %d %s\n", waitid(P_PGID, (id_t)-1, &info, WEXITED | WNOHANG),
+           strerror(errno));
 
     fflush(stdout);
     pid_t child = fork();
