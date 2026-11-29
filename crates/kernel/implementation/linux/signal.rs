@@ -644,7 +644,16 @@ impl Kernel {
             )
         }) {
             self.wake_thread(tid);
-        } else if wait.is_none() && self.running != Some(tid) && !self.signalled.contains(&tid) {
+        } else if wait.is_none() {
+            // No thread is running: a signal is sent only after the running thread's exit is
+            // handed back (`Kernel::exit` takes `running` first).
+            self.line_up_for_signals(tid);
+        }
+    }
+
+    /// Puts thread `tid` once in the line of threads that act on their signals before they run.
+    fn line_up_for_signals(&mut self, tid: Tid) {
+        if !self.signalled.contains(&tid) {
             self.signalled.push_back(tid);
         }
     }
@@ -1008,9 +1017,7 @@ impl Kernel {
         for tid in process.threads.clone() {
             if self.threads[&tid].call.wait.is_none() {
                 runs = true;
-                if !self.signalled.contains(&tid) {
-                    self.signalled.push_back(tid);
-                }
+                self.line_up_for_signals(tid);
             }
         }
         if runs {
