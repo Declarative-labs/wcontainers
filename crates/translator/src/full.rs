@@ -68,7 +68,7 @@ pub(crate) fn plan<'a, G: Guest>(
     let entries: BTreeSet<u64> = functions.iter().map(|f| f.entry).collect();
     let plans: Vec<Plan<G>> = functions
         .par_iter()
-        .map(|f| Plan::new(f, &finder.decoded, Seed::NOTHING))
+        .map(|f| Plan::of_function(f, &finder.decoded, Seed::NOTHING))
         .collect();
 
     // Loop pieces, by the function they come from; with no stop checks nothing enters them. Translated for
@@ -102,7 +102,7 @@ pub(crate) fn plan<'a, G: Guest>(
                         frame: plan.frame_in[*h],
                         aligned: plan.aligned_in[*h],
                     };
-                    let plan = Plan::new(&piece, &finder.decoded, seed);
+                    let plan = Plan::of_function(&piece, &finder.decoded, seed);
                     Some((piece, plan))
                 })
                 .collect()
@@ -181,17 +181,16 @@ impl<G: Guest> Planned<'_, G> {
                     Some(whole) => whole.clone(),
                     None => Whole::stretch(function, code),
                 };
-                let emit = |function, plan, own| {
+                let emit = |function, plan| {
                     let how = (self.omit, self.optimise, code);
-                    let pieces = (&index, loops, own);
+                    let pieces = (&index, loops);
                     FullEmitter::piece(function, &whole, plan, decoded, pieces, how)
                 };
-                let (piece, mut locals, mut sites) =
-                    emit(function, &self.plans[i], index[&function.entry]);
+                let (piece, mut locals, mut sites) = emit(function, &self.plans[i]);
                 let others = self.loops[i]
                     .iter()
                     .map(|(piece, plan)| {
-                        let (f, n, more) = emit(piece, plan, loops[&piece.entry]);
+                        let (f, n, more) = emit(piece, plan);
                         locals = locals.max(n);
                         add_sites(&mut sites, &more);
                         f
@@ -1001,7 +1000,7 @@ impl Seed {
 }
 
 impl<G: Guest> Plan<G> {
-    fn new(function: &Function, decoded: &Decodes<G>, seed: Seed) -> Plan<G> {
+    fn of_function(function: &Function, decoded: &Decodes<G>, seed: Seed) -> Plan<G> {
         let blocks = &function.blocks;
         let n = blocks.len();
         let (graph, rank) = ranks(function);
@@ -1107,10 +1106,9 @@ impl<G: Guest> Plan<G> {
                 state
             }
         };
+        // A call is counted as any instruction is: what it writes may be dirty after it.
         let dirty_after = |d: &Decoded<G>, dirty: Registers| -> Registers {
-            if d.effects.calls {
-                Registers::NONE
-            } else if d.effects.syscall {
+            if d.effects.syscall {
                 dirty_after_syscall::<G>()
             } else {
                 dirty.union(d.effects.defs.intersect(tracked::<G>()))
@@ -1247,12 +1245,12 @@ impl<G: Guest> Plan<G> {
                 for o in instructions(b).collect::<Vec<_>>().into_iter().rev() {
                     let d = &decoded[&o];
                     live_after.insert(o, live);
-                    live = if d.effects.calls {
-                        d.effects.uses
-                    } else {
-                        live.minus(d.effects.defs).union(d.effects.uses)
-                    }
-                    .intersect(tracked::<G>());
+                    // A call is counted as any instruction is: what it reads, and what is needed after it that
+                    // it does not write.
+                    live = live
+                        .minus(d.effects.defs)
+                        .union(d.effects.uses)
+                        .intersect(tracked::<G>());
                 }
                 live = live.union(dirty_in[b]);
                 if live != live_in_blocks[b] {
@@ -1643,11 +1641,11 @@ fn frame_checked<G: Guest>(
         }
     }
     let low = descent - red_zone;
-    // A frame known before a move down reaches from the red zone's bottom or below to above it (what a move up leaves
-    // below the red zone is dropped), so it meets what this check covers and the two make one.
+    // A frame known before joins this check only where the two meet: a frame far above the stack pointer (left by a
+    // move down too large to check) leaves bytes between that neither tested.
     let checked = match frame {
-        Some((lo, hi)) => (lo.min(low), hi.max(high)),
-        None => (low, high),
+        Some((lo, hi)) if lo <= high && hi >= low => (lo.min(low), hi.max(high)),
+        _ => (low, high),
     };
     (Some((low, (high - low) as u32)), Some(checked))
 }
@@ -1683,11 +1681,11 @@ enum AfterStop {
     /// Go on with every local as it is: the hook changes nothing when it says carry on. Used at the entry,
     /// before any register but the passed ones is in a local.
     Continue,
-    /// Load back the tracked registers in the set, and the passed ones, and go on.
-    Reload(Registers),
-    /// Load back the tracked registers in the set and make the proof of the loop at this header again: the
-    /// stop may have changed what it proved.
-    Reprove(Registers, usize),
+    /// Forget the kept runs of pages, which the stop may have changed, and go on: the registers are as they were.
+    Forget,
+    /// Forget the kept runs of pages and make the proof of the loop at this header again: the stop may have changed
+    /// what it proved.
+    Reprove(usize),
 }
 
 /// What a stop check or write back sets `pc` to.
@@ -1727,8 +1725,6 @@ struct FullEmitter<'a, G: Guest> {
     at: At,
     /// Locals the immutable imported globals (by index) are copied into at the entry, once used.
     fixed: [Option<u32>; IMPORTED_VALUES],
-    /// The piece's own function index.
-    own: u32,
     /// For each number in [`Plan::kept`], the i64 locals holding the run of pages last found allowed: its
     /// first address and how far past it an access may start (0 when nothing is kept).
     kept_pages: Vec<(u32, u32)>,
@@ -1755,7 +1751,7 @@ impl<'a, G: Guest> FullEmitter<'a, G> {
         whole: &'a Whole,
         plan: &'a Plan<G>,
         decoded: &'a Decodes<G>,
-        (index, loops, own): (&'a BTreeMap<u64, u32>, &'a FxHashMap<u64, u32>, u32),
+        (index, loops): (&'a BTreeMap<u64, u32>, &'a FxHashMap<u64, u32>),
         (omit, optimise, code): (Omit, Optimise, &'a Code<'a, G>),
     ) -> (wasm_encoder::Function, usize, Sites) {
         let mut e = FullEmitter {
@@ -1788,7 +1784,6 @@ impl<'a, G: Guest> FullEmitter<'a, G> {
                 float_mode: false,
             },
             fixed: [None; IMPORTED_VALUES],
-            own,
             kept_pages: Vec::new(),
             unchecked: Vec::new(),
             entry_check: !omit.stop,
@@ -2111,12 +2106,9 @@ impl<'a, G: Guest> FullEmitter<'a, G> {
                 {
                     let start = self.function.blocks[to].start;
                     let after = match self.loops.get(&start) {
-                        _ if to == 0 => AfterStop::Hand(self.own),
                         Some(&f) => AfterStop::Hand(f),
-                        None if self.unchecked.contains(&to) => {
-                            AfterStop::Reprove(self.plan.live_in[to], to)
-                        }
-                        None => AfterStop::Reload(self.plan.live_in[to]),
+                        None if self.unchecked.contains(&to) => AfterStop::Reprove(to),
+                        None => AfterStop::Forget,
                     };
                     self.stop_check(Pc::Offset(start), after);
                 }
@@ -2383,15 +2375,13 @@ impl<'a, G: Guest> FullEmitter<'a, G> {
         let released = self.taken.swap_remove(at);
         self.free.push(released);
         match after {
-            AfterStop::Reload(live) => {
-                self.reload(live, None);
+            AfterStop::Forget => {
                 // The table may have changed during the stop.
                 for (_, room) in self.kept_pages.clone() {
                     self.sink().i64_const(0).local_set(room);
                 }
             }
-            AfterStop::Reprove(live, header) => {
-                self.reload(live, None);
+            AfterStop::Reprove(header) => {
                 for (_, room) in self.kept_pages.clone() {
                     self.sink().i64_const(0).local_set(room);
                 }
@@ -2402,26 +2392,6 @@ impl<'a, G: Guest> FullEmitter<'a, G> {
             AfterStop::Continue | AfterStop::Hand(_) => {}
         }
         self.sink().end();
-    }
-
-    /// Load registers from the thread block: the tracked ones in `live`, the passed ones but the parameter
-    /// `skip`, and the progress count, so none of them is live across the call that left.
-    fn reload(&mut self, live: Registers, skip: Option<u32>) {
-        let block = self.fixed(G_THREAD_BLOCK);
-        for bit in live.intersect(tracked::<G>()).bits() {
-            let local = self.register(bit);
-            Slot::of_bit::<G>(bit).load_into(&mut self.sink(), block, local);
-        }
-        let count = self.count;
-        let mut s = self.sink();
-        for (i, slot) in passed_slots::<G>().enumerate() {
-            if skip != Some(i as u32) {
-                slot.load_into(&mut s, block, i as u32);
-            }
-        }
-        if let Some(count) = count {
-            load_count::<G>(&mut s, block, count);
-        }
     }
 
     /// Carry on at an instruction from code translated from there, which checks every access exactly.
@@ -2570,12 +2540,13 @@ impl<'a, G: Guest> FullEmitter<'a, G> {
             .iter()
             .filter_map(|c| self.function.at.get(c).map(|&b| (*c, b)))
             .collect();
-        // Cases outside this piece (in another part of a function cut in parts, or another function's entry): a jump
-        // to one is a tail call through the lookup, and no slow path, as the case is known.
+        // Cases outside this piece that start pieces of the lookup table (another part of a function cut in parts, or
+        // another function's entry): a jump to one is a tail call. A case the table holds no piece for (another loop's
+        // header, seen from a loop piece) takes the slow path, counted, as any jump inside the function would.
         let elsewhere: Vec<u64> = cases
             .iter()
             .copied()
-            .filter(|c| !self.function.at.contains_key(c))
+            .filter(|c| !self.function.at.contains_key(c) && self.index.contains_key(c))
             .collect();
         let known = || present.iter().map(|c| c.0).chain(elsewhere.iter().copied());
         let (Some(lo), Some(hi)) = (known().min(), known().max()) else {
@@ -2593,10 +2564,7 @@ impl<'a, G: Guest> FullEmitter<'a, G> {
                 .iter()
                 .any(|&(_, b)| self.plan.rank[b] <= self.plan.rank[self.at.block])
         {
-            let live = present
-                .iter()
-                .fold(Registers::NONE, |l, &(_, b)| l.union(self.plan.live_in[b]));
-            self.stop_check(Pc::Local(target), AfterStop::Reload(live));
+            self.stop_check(Pc::Local(target), AfterStop::Forget);
         }
         let index = self.temporary(ValType::I64);
         let at = self.at;
@@ -3260,13 +3228,8 @@ impl<G: Guest> Emitter<G> for FullEmitter<'_, G> {
         let local = self.register(result);
         self.sink().local_set(local);
         self.at.dirty = dirty_after_syscall::<G>();
-        let live = self.plan.live_after[&self.at.offset];
-        self.reload(
-            live.minus(Registers::of_bits(&[result])),
-            Layout::<G>::passed(result),
-        );
         // The kernel raises the flag during the call when the thread must not carry on.
-        self.stop_check(Pc::Offset(next), AfterStop::Reload(live));
+        self.stop_check(Pc::Offset(next), AfterStop::Forget);
     }
 
     fn trap(&mut self, trap: G::Trap) {
@@ -3296,8 +3259,7 @@ impl<G: Guest> Emitter<G> for FullEmitter<'_, G> {
         // The stop hook runs before the next instruction when this one raised the flag.
         if self.raised_stop {
             self.raised_stop = false;
-            let live = self.plan.live_after[&self.at.offset];
-            self.stop_check(Pc::Offset(next), AfterStop::Reload(live));
+            self.stop_check(Pc::Offset(next), AfterStop::Forget);
         }
         if self.at.offset != self.function.last(self.at.block) {
             return;

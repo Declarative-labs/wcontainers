@@ -1565,12 +1565,6 @@ pub(crate) fn store_count<G: Guest>(s: &mut InstructionSink<'_>, block: Fixed, l
     ));
 }
 
-/// Load the progress count from the thread block into i64 local `local`.
-pub(crate) fn load_count<G: Guest>(s: &mut InstructionSink<'_>, block: Fixed, local: u32) {
-    push_count::<G>(s, block);
-    s.local_set(local);
-}
-
 /// Push the progress count from the thread block.
 pub(crate) fn push_count<G: Guest>(s: &mut InstructionSink<'_>, block: Fixed) {
     block.push(s);
