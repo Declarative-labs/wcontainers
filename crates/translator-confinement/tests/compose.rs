@@ -3674,6 +3674,19 @@ fn every_loop_passes_a_look() {
         assert!(rank(&descs, words.len()).is_err());
         assert!(rank_looking(&descs, words.len(), &at).is_ok());
     }
+    // A call back into the middle of a part has no entry there: its exit leaves the piece, which holds no loop and
+    // no look.
+    for displaced in [false, true] {
+        let words = translated(
+            &[0x9100_0400, 0x9100_0400, 0x97ff_ffff],
+            LookAhead::Full,
+            displaced,
+        )
+        .expect("call back mid-part");
+        assert!(looks(&words).iter().all(|&l| !l), "{words:08x?}");
+        let descs = describe(&words, displaced).expect("call back mid-part");
+        assert!(rank(&descs, words.len()).is_ok());
+    }
     // With look-ahead, the countdown's loop is inside one piece too, and passes its look.
     for displaced in [false, true] {
         let words = translated(
@@ -3689,6 +3702,158 @@ fn every_loop_passes_a_look() {
         assert!(at[0]);
         assert!(rank_looking(&descs, words.len(), &at).is_ok());
     }
+}
+
+/// interrupt.rs `begins` marks words, so each guest instruction begins at a word of its own (`HostCode::begins`): `nop`,
+/// which needs no code, gets a host `nop`; a piece of `nop; nop; add x0, x0, #1; ret` begins its four instructions at
+/// four words, in order, the first at word 0, the two `nop`s as two host `nop`s.
+#[test]
+fn every_guest_instruction_begins_at_a_word_of_its_own() {
+    const NOP: u32 = 0xd503_201f;
+    let request = |look_ahead| NativeRequest {
+        look_ahead,
+        exact_replay: true,
+        stop: false,
+        step: false,
+    };
+    for displaced in [false, true] {
+        let way = Way::InProcess {
+            slot: SLOT,
+            displaced,
+            kept: Kept::USUAL,
+        };
+        let one = translate_instructions::<Arm64>(
+            &NOP.to_le_bytes(),
+            GUEST,
+            &request(LookAhead::None),
+            &way,
+            &(),
+        )
+        .expect("nop");
+        assert_eq!(one.code().begins, vec![0]);
+        assert_eq!(one.bytes()[..4], NOP.to_le_bytes());
+        let code = [NOP, NOP, 0x9100_0400, 0xd65f_03c0];
+        let bytes: Vec<u8> = code.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let four = translate_instructions::<Arm64>(
+            &bytes,
+            GUEST,
+            &request(LookAhead::Bounded(16)),
+            &way,
+            &(),
+        )
+        .expect("four");
+        let begins = &four.code().begins;
+        assert_eq!(begins.len(), 4, "{begins:?}");
+        assert_eq!(begins[0], 0);
+        assert!(begins.windows(2).all(|w| w[0] < w[1]), "{begins:?}");
+        // The two `nop`s are two host `nop`s (the first after the count's add, which begins the piece).
+        let nops = four
+            .bytes()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|w| u32::from_le_bytes(**w) == NOP)
+            .count();
+        assert_eq!(nops, 2);
+    }
+}
+
+/// A loop head whose part is entered with words before its look (the window way keeps u and the base elsewhere here,
+/// float_status.c's loop at 0x10135ec, with look-ahead 16) begins at its look, not at those words: the first guest
+/// instruction's begin is the look's word, and no begin is before it.
+#[test]
+fn a_loop_head_entered_with_words_before_its_look_begins_at_the_look() {
+    let code: [u32; 10] = [
+        0x9bcf_7d4b,
+        0xf100_255f,
+        0xd100_0529,
+        0xd343_fd6b,
+        0x1b0d_a96c,
+        0xaa0b_03ea,
+        0x321c_058c,
+        0x381f_ff8c,
+        0x54ff_ff08,
+        0x1400_0003,
+    ];
+    let words = translated(&code, LookAhead::Bounded(16), false).expect("the loop");
+    let at: Vec<usize> = looks(&words)
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &l)| l.then_some(i))
+        .collect();
+    assert_eq!(at.len(), 1, "{words:08x?}");
+    assert!(at[0] > 0, "words enter the part before its look");
+    let bytes: Vec<u8> = code.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let request = NativeRequest {
+        look_ahead: LookAhead::Bounded(16),
+        exact_replay: true,
+        stop: false,
+        step: false,
+    };
+    let way = Way::InProcess {
+        slot: SLOT,
+        displaced: false,
+        kept: Kept::USUAL,
+    };
+    let out = translate_instructions::<Arm64>(&bytes, GUEST, &request, &way, &()).expect("the loop");
+    assert_eq!(out.code().begins.first(), Some(&(4 * at[0] as u32)));
+}
+
+/// interrupt.rs `looks_ranked` asks of each word ranked below 0 that it is a look and begins a guest instruction: for
+/// every pin, the words its rank line ranks -1 are the looks in its words, and each is one where the translator's
+/// position map begins a guest instruction (`HostCode::begins`, interrupt.rs `begins_at`).
+#[test]
+fn every_look_of_a_pin_is_ranked_below_0_and_begins_a_guest_instruction() {
+    let mut looked = 0;
+    for (name, code, look_ahead, displaced) in pinned() {
+        let request = NativeRequest {
+            look_ahead,
+            exact_replay: true,
+            stop: false,
+            step: false,
+        };
+        let way = Way::InProcess {
+            slot: SLOT,
+            displaced,
+            kept: Kept::USUAL,
+        };
+        let bytes: Vec<u8> = code.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let out = translate_instructions::<Arm64>(&bytes, GUEST, &request, &way, &()).expect(name);
+        let words: Vec<u32> = out
+            .bytes()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|w| u32::from_le_bytes(*w))
+            .collect();
+        let at: Vec<usize> = looks(&words)
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &l)| l.then_some(i))
+            .collect();
+        let begins: BTreeSet<usize> = out.code().begins.iter().map(|&b| b as usize / 4).collect();
+        assert!(
+            at.iter().all(|i| begins.contains(i)),
+            "{name}: looks {at:?}, begins {begins:?}"
+        );
+        let Some(line) = INTERRUPT
+            .lines()
+            .find(|l| l.starts_with(&format!("proof fn pin_ranked_{name}()")))
+        else {
+            continue;
+        };
+        let ranks = &line[line.rfind("seq![").expect("a rank") + 5..];
+        let ranks: Vec<i64> = ranks[..ranks.find(']').expect("a rank's end")]
+            .split(", ")
+            .map(|r| r.parse().expect("a rank"))
+            .collect();
+        let below: Vec<usize> = (0..ranks.len()).filter(|&i| ranks[i] < 0).collect();
+        assert_eq!(below, at, "{name}");
+        looked += at.len();
+    }
+    // The loop pins: the self branches 1 each, the counted loops 1 each, the tested loops 2 each (the loop and its
+    // copy), the post-load and post-store loops 1 each.
+    assert_eq!(looked, 2 + 2 + 2 * 4 + 2);
 }
 
 #[test]

@@ -12,6 +12,9 @@ use crate::instruction::{Address, Instruction as I, Reg, SystemRegister};
 use crate::meaning::{Control, Hook};
 use crate::{Arm64, Way};
 
+/// `nop` (Arm ARM, NOP: HINT #0).
+const NOP: u32 = 0xd503_201f;
+
 /// The operand the float hook is given for a read of the float status while it is not kept.
 fn read_status() -> i64 {
     Operation::ReadStatus.encode(0).into()
@@ -232,11 +235,16 @@ impl Native for Arm64 {
         invariant: &AlignedBases,
         code: &mut HostCode,
     ) {
-        if carry::known_jump(*way, before, i, address, code) {
-            return;
+        let at = code.offset();
+        if !carry::known_jump(*way, before, i, address, code) {
+            let word = u32::from_le_bytes(bytes.try_into().expect("an instruction is one word"));
+            carry::carry(*way, i, word, address, invariant, code);
         }
-        let word = u32::from_le_bytes(bytes.try_into().expect("an instruction is one word"));
-        carry::carry(*way, i, word, address, invariant, code);
+        // Each guest instruction begins at a word of its own (`HostCode::begins`): one that needs no code, as `nop`,
+        // gets a host `nop`.
+        if code.offset() == at {
+            code.push(&NOP.to_le_bytes());
+        }
     }
 
     fn count(code: &mut HostCode, events: u32) {

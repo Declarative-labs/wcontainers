@@ -90,11 +90,8 @@ fn process_call(code: &mut HostCode, call: InsideCall, entries: u64) {
         code.push(&load_page(LINK, LINK_SLOT).to_le_bytes());
         code.restore(state);
         let to_back = back as i64 - code.offset() as i64;
-        code.push(
-            &encode::branch(false, to_back)
-                .expect("a piece is short")
-                .to_le_bytes(),
-        );
+        let word = reaching(code, encode::branch(false, to_back));
+        code.push(&word.to_le_bytes());
         code.restore(after);
     });
 }
@@ -190,11 +187,8 @@ pub(crate) fn enter_at(way: Way, code: &mut HostCode, to: usize) -> bool {
     }
     enter(way, code);
     let back = to as i64 - code.offset() as i64;
-    code.push(
-        &encode::branch(false, back)
-            .expect("a piece is short")
-            .to_le_bytes(),
-    );
+    let word = reaching(code, encode::branch(false, back));
+    code.push(&word.to_le_bytes());
     true
 }
 
@@ -441,8 +435,17 @@ fn land(code: &mut HostCode, from: usize) {
     let here = code.offset();
     let bytes = &code.bytes[from..from + INSTRUCTION as usize];
     let word = u32::from_le_bytes(bytes.try_into().expect("a word"));
-    let moved = encode::retarget(word, here as i64 - from as i64).expect("a piece is short");
+    let moved = reaching(code, encode::retarget(word, here as i64 - from as i64));
     code.patch(from, &moved.to_le_bytes());
+}
+
+/// The branch word that reaches its place, or, where it does not, a word that faults (`udf #0`), with the piece
+/// noted too long ([`HostCode::too_far`]): the translator then makes it again shorter, so no such word is returned.
+fn reaching(code: &mut HostCode, word: Result<u32, encode::DoesNotFit>) -> u32 {
+    word.unwrap_or_else(|_| {
+        code.too_far();
+        0
+    })
 }
 
 impl Tail {
@@ -459,7 +462,8 @@ impl Tail {
         for (k, w) in self.words.into_iter().enumerate() {
             let w = if self.back_from.contains(&k) {
                 let back = self.back.expect("a branch back has a place to go");
-                encode::retarget(w, back as i64 - code.offset() as i64).expect("a piece is short")
+                let to_back = back as i64 - code.offset() as i64;
+                reaching(code, encode::retarget(w, to_back))
             } else {
                 w
             };
@@ -470,7 +474,7 @@ impl Tail {
         }
         if let Some(back) = self.back {
             let here = code.offset() as i64;
-            let word = encode::branch(false, back as i64 - here).expect("a piece is short");
+            let word = reaching(code, encode::branch(false, back as i64 - here));
             code.push(&word.to_le_bytes());
         }
         code.restore(after);
@@ -1678,6 +1682,7 @@ pub(crate) fn look(way: Way, code: &mut HostCode) {
     if way == Way::Machine {
         return;
     }
+    code.begin_here();
     code.push(&load_page(SCRATCH, LOOK_AT).to_le_bytes());
     let from = code.offset();
     let test = encode::compare_branch(true, SCRATCH, 0).expect("a branch");

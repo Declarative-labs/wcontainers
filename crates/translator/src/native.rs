@@ -162,12 +162,42 @@ pub fn translate_native_request<G: Native>(
     } = request;
     assert!(!step || G::steps(way), "this way steps on the hardware");
     assert!(!stop || exact_replay, "a stop point needs the count");
-    let limit = match look_ahead {
+    let mut limit = match look_ahead {
         _ if step => 1,
         LookAhead::None => 1,
         LookAhead::Bounded(n) => usize::try_from(n).unwrap_or(usize::MAX).max(1),
         LookAhead::Full => usize::MAX,
     };
+    loop {
+        let (out, held) = piece::<G>(code, address, request, way, target, limit)?;
+        if out.reaches() {
+            return Some(out);
+        }
+        // A branch inside the piece did not reach its place: the piece again, of half as many instructions.
+        assert!(
+            held > 1,
+            "a piece of one instruction reaches its own branches"
+        );
+        limit = held / 2;
+    }
+}
+
+/// The piece of at most `limit` instructions that [`translate_native_request`] makes, and how many it holds; its
+/// code notes whether every branch inside it reached ([`HostCode::reaches`]).
+fn piece<G: Native>(
+    code: &[u8],
+    address: u64,
+    request: &NativeRequest,
+    way: &G::Way,
+    target: &G::Target,
+    limit: usize,
+) -> Option<(HostCode, usize)> {
+    let &NativeRequest {
+        exact_replay,
+        stop,
+        step,
+        ..
+    } = request;
     let held = reach::<G>(code, address, limit, way, target);
     if held.is_empty() {
         return None;
@@ -513,7 +543,7 @@ pub fn translate_native_request<G: Native>(
         }
         out.exits.push(exit);
     }
-    Some(out)
+    Some((out, held.len()))
 }
 
 /// Each part's add and how far the count is ahead where the part is entered, given the parts each goes on to

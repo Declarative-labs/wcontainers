@@ -188,6 +188,13 @@ pub struct HostCode {
     /// Whether this is a stepping piece: one instruction whose every way on goes into the inside with
     /// [`InsideCall::Step`], none linked.
     pub stepping: bool,
+    /// Whether a branch inside the piece could not reach its place: the piece is too long, and is made again
+    /// shorter.
+    too_far: bool,
+    /// Where an execution of a guest instruction begins, by host offset, in the order they were written: each
+    /// instruction's first word, in the main line and in a loop's copy, but at its look where its code starts with
+    /// one (the words before only enter its part).
+    pub begins: Vec<u32>,
 }
 
 /// A state of [`HostCode`] to come back to: the current instruction's span, whether its event is owed, and the
@@ -213,6 +220,16 @@ impl HostCode {
         Self::default()
     }
 
+    /// Notes that a branch inside the piece could not reach its place.
+    pub fn too_far(&mut self) {
+        self.too_far = true;
+    }
+
+    /// Whether every branch inside the piece reached its place.
+    pub fn reaches(&self) -> bool {
+        !self.too_far
+    }
+
     /// Starts the guest instruction at `address`, `counted` when it is one of the count's events, with what a
     /// stop in it needs to know of it. The count's lead carries over from what came before: an add placed
     /// earlier in the run may be this one's.
@@ -231,6 +248,13 @@ impl HostCode {
         });
         self.owed = counted;
         self.begun = u32::try_from(self.bytes.len()).expect("host code fits in u32 offsets");
+        self.begins.push(self.begun);
+    }
+
+    /// The current guest instruction begins at the next word instead: its code starts there with a look.
+    pub fn begin_here(&mut self) {
+        let here = u32::try_from(self.bytes.len()).expect("host code fits in u32 offsets");
+        *self.begins.last_mut().expect("an instruction was started") = here;
     }
 
     fn state(&mut self) -> &mut Span {

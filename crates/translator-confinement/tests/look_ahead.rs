@@ -243,3 +243,44 @@ fn every_access_followed_by_its_part_is_the_stand_in_piece_with_those_words_afte
     }
     assert_eq!(checked, 5 * 26 * 2 * 2);
 }
+
+/// A piece whose branch inside it cannot reach its place is made again of half as many instructions, until every
+/// branch reaches (native.rs `translate_native_request`): `tbz x0, #0` over 8000 loads to a `ret`, with full
+/// look-ahead. The host `tbz` reaches 32 KiB; each load is more than one host word, so the whole piece (8002
+/// instructions), and its halves of 4001 and 2000 (whose `tbz` goes to an exit after them) are too long, and the
+/// piece of 1000 is made.
+#[test]
+fn a_piece_too_long_for_its_branches_is_made_shorter() {
+    let mut code = vec![0x3600_0000 | (8001 << 5)];
+    code.extend([0xf940_0022u32; 8000]);
+    code.push(0xd65f_03c0);
+    for displaced in [false, true] {
+        let request = NativeRequest {
+            look_ahead: LookAhead::Full,
+            exact_replay: true,
+            stop: false,
+            step: false,
+        };
+        let way = Way::InProcess {
+            slot: SLOT,
+            displaced,
+            kept: Kept::USUAL,
+        };
+        let bytes: Vec<u8> = code.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let out = translate_instructions::<Arm64>(&bytes, GUEST, &request, &way, &())
+            .expect("the piece is made");
+        let guests: std::collections::BTreeSet<u64> =
+            out.code().spans.iter().map(|s| s.guest).collect();
+        assert_eq!(guests.len(), 1000, "displaced {displaced}");
+        assert_eq!(guests.first(), Some(&GUEST));
+        assert_eq!(guests.last(), Some(&(GUEST + 4 * 999)));
+        // It is the piece of look-ahead bounded at 1000, word for word.
+        let bounded = NativeRequest {
+            look_ahead: LookAhead::Bounded(1000),
+            ..request
+        };
+        let shorter = translate_instructions::<Arm64>(&bytes, GUEST, &bounded, &way, &())
+            .expect("the piece of 1000 is made");
+        assert_eq!(out.bytes(), shorter.bytes(), "displaced {displaced}");
+    }
+}
