@@ -60,12 +60,24 @@ added a provisional `address()` that nothing here calls (MEASURED, `git grep`). 
 WebAssembly executor's crates lacked `read_at` and `write_at` (MEASURED, E0046 in crates/wasmtime direct). So a9e13fda7
 merges origin/executor-wasmtime 7d3575f97, which already holds his main b9cab24fe and follows the new contract (29 files;
 one conflict, Cargo.lock, this side kept; then cargo's own update in a6555c4e5). After the merges every top-level file of
-his interface folders that exists on his main is byte-identical to it, except crates/linux-socket-options/interface.rs and
-options.table (MEASURED, `git diff --quiet FETCH_HEAD HEAD` per file). His main now holds that crate at 3caf049bc, older
-than the host-sockets track's four later commits this branch carries; with his two files restored the socket options
-direct crate does not compile (MEASURED, job rt4-sock/20261128-121757-1901313: generated.rs:315 E0053
-`set_ipv6_flowlabel_mgr` "types differ in mutability"), so they stay as the host-sockets track has them (one line for the
-owner below).
+his interface folders that exists on his main is byte-identical to it (MEASURED, `git diff --quiet FETCH_HEAD HEAD` per
+file).
+
+CORRECTION (2026-11-29): this paragraph said before that his main held crates/linux-socket-options/interface.rs and
+options.table at 3caf049bc and that they differed here, and it put a question to him about them (owner line 3). That was
+false. His main has no crates/linux-socket-options at all (MEASURED: `git ls-tree FETCH_HEAD crates/linux-socket-options`
+gives 0 entries at b9cab24fe and at 4406c0201), and 3caf049bc is not an ancestor of his main (`git merge-base
+--is-ancestor` fails); it is on track branches only. The copy I compared with was taken from 3caf049bc, not from his main.
+So there was nothing for him to rule on: owner line 3 is withdrawn, and the experiment that restored "his" two files tested
+nothing of his.
+
+2026-11-29: his main FETCH_HEAD 4406c0201 (the first form of crates/guest-executor, kernel-core and memory-capability-table
+changes) merged in e6f262cb3 without conflict; it touches no crate this track builds (MEASURED, `git diff --stat`: Cargo.lock,
+crates/guest-executor, crates/kernel-core, crates/memory-capability-table, reviewable-answers.toml). After it, every
+top-level file of every crate folder on his main is byte-identical here except seven that are no interface (translator-test
+scripts and Cargo.toml, translator/Cargo.toml, x86/Cargo.toml, none changed by this track); his main has 33 `interface.rs`
+files, all identical, and the branch has three more that his main does not have at all (crates/kvm, crates/linux-socket-options,
+crates/wasmtime, from merged track branches) (MEASURED, `git diff --quiet FETCH_HEAD HEAD` per file).
 
 ## RT0: done (results in SCRATCH/runtime-restart/results-main, results-agents)
 
@@ -589,6 +601,120 @@ UTC at load 63-815; the build folder with its translations 2.4 GB):
 The look-ahead switch (tools/runtime-modes/la-switch.sh) left the repository in bfa8cc200, by the owner's rule that only
 source goes there; it is kept at SCRATCH/runtime-restart/rt4/evidence/runners/la-switch.sh.
 
+### The check's three survivors, two false statements, and the dead patterns (2026-11-29)
+
+The check of 19da880f4 did not hold. What was wrong, plainly:
+- K05: the idle-poll warning could send the growth since the last warning instead of the running total, and every test
+  passed, because no test had two warned runs. `Warning::count` is "How many times it has happened so far" (READ,
+  crates/abi/host.rs:26).
+- K02 and K22: the idle wait had no tested upper bound. An idle runner given a time within the idle poll could sleep twice
+  that time, or a quarter longer, and every test passed: the tests checked only that it waited at least its time.
+- False to the owner: owner line 3 and the 2026-11-28 branch paragraph said his main held crates/linux-socket-options; it
+  does not (correction under "Branch"). Owner line 3 is withdrawn.
+- False to the orchestrator: the report said the whole NONBLOCKING list was fixed, but item 6's two dead patterns,
+  `Some(StopReason::Interrupted) | None` in `run` and `None | Some(StopReason::Interrupted)` in `Signals::stop`, were still
+  there (the check's plants K16 and K17 survived). Only a finish or a panic is ever passed to `stop` (READ, `drive`), so
+  neither pattern could match.
+
+What changed (210e20ac4):
+- `Signals::pause` (new, split out of `wait`) is the pause an idle runner takes at a given time; three tests state its exact
+  value from `wait`'s documentation ("until `until` ... at most the idle poll"): a time within the poll gives exactly the
+  time left (300 ms, and the poll itself), a passed time gives zero, no time or a time one nanosecond past the poll gives
+  the poll and counts one idle poll each. `an_idle_runner_is_run_again_no_later_than_the_time_it_was_given` runs the whole
+  wait: given 1.2 s with an idle poll of an hour, the run takes at least 1.2 s and less than 1.8 s.
+- `the_idle_polls_are_told_as_a_running_count_and_only_when_they_grew`: three interrupted runs with 0, 1 and 1 idle polls,
+  then a finish; the warnings are counts 1 then 2, and nothing more.
+- The dead patterns are gone: `run` clears the interrupt and returns the kept stop or `Interrupted`; `stop` outranks only
+  `None` and a kept finish.
+- The check's weak spot K15: `a_suspended_runner_is_run_again_at_once` now uses the hour-long idle poll and expects no
+  warning, so a `Suspended` that waits the poll runs past the test's bound. The choice stays as made in 2026-11-28: no
+  kernel returns `Suspended` and the interface says nothing of it, so it is run again as an interrupt is; a kernel that kept
+  returning it would spin, as it would with `Interrupted`.
+- K08 (`resume` only after an interrupted run) stays as it is: after a finish or a panic the container never runs its
+  executors again (READ, container.rs:258-268), so no caller can tell the two apart.
+
+Plants (MEASURED, ARM64 job rt5/20261129-061027-1371282 at 210e20ac4, load 101-209; each an exact-string replacement that
+matched once, then `cargo test --lib runners`): 17 of 17 exit 101, 0 survivors. K05: the running-count test. K02: the
+exact-pause test and the no-later test. K22: the exact-pause test. K15: the suspended test. W (the wait sleeps twice its
+pause): the no-later test. I (the interrupt not cleared after a run): the interrupt-again and told tests. P11, P09, P01,
+P02, A, B, F, O, M, Q and R of the earlier rounds each fail their tests again. The plant list and its runner are in
+SCRATCH/runtime-restart/rt5/evidence/scripts/plants.py, not in the repository.
+
+cargo-mutants 27.1.0 over runners.rs (MEASURED, same job; installed on the machine only): "22 mutants tested in 8m: 15
+caught, 7 unviable", 0 missed, 0 timeouts, MUTANTS=0.
+
+Bar at 210e20ac4 (MEASURED, ARM64 only: the x86-64 machine cannot be reached today, `x86-run: ... cannot be reached`;
+same job, 06:25 to 07:12 UTC, load 109-226; the quick part also in job rt5/20261129-055924-913484):
+
+| | ARM64 |
+|---|---|
+| `cargo metadata --locked`; rustfmt `--check`, three packages | 0; 0 |
+| check and clippy `-D warnings --all-targets`: single-kernel, the runtime suite | 0, 0; 0, 0 |
+| clippy single-kernel `--no-default-features` | 0 |
+| single-kernel unit tests | 37 of 37 |
+| the 23 double-kernel tests, three rounds | 23 of 23 each |
+| runtime suite on the stand-in, 1 runner and 4, three rounds each | 10 of 10 every time (0.8 to 1.2 s) |
+| runtime suite on wasmtime, 1 runner and 4, three rounds each | 10 of 10 every time (363 to 371 s; 569 to 571 s) |
+| seeded-test-policy: `--lib` check; all targets | 0; 101 (crates/system/conformance/suite.rs:155 E0046, streams track, orchestrator line 12) |
+
+The interrupt test (`while :; do :; done` ended by `Interrupter::interrupt`) is among the 10 on both executors in each of
+those 12 runs.
+
+Linter (reviewable-rust da55b9d7, no model key; MEASURED, ARM64 job rt5l/20261129-064423-2490914): in this runners.rs the
+same three findings as before, `public_outside_interface` (`RunInterrupter`, line 38) and `conformance_not_run` ×2 (lines
+146, 157); the fourth hit of the file filter is unicorn's tests/runners.rs (summary_not_one_line), the kernel track's.
+
+### RT2 closed: every difference written down with its owner and the failing test that names it (2026-11-29)
+
+The orchestrator ruled (2026-11-29) that the differences owned by the kernel harness and the executor track do not block
+RT2 when each is written down with the owning track and a failing test that names it; they go to those tracks through the
+orchestrator. The runtime's own part of the bar holds (above: suite at 1 and 4 runners on both executors, the interrupt test
+on both executors, 17 of 17 plants, 0 cargo-mutants survivors). x86-64 could not be reached today; its last suite runs at 1
+and 4 runners (10 of 10, three rounds each) were at 49e9881ce, before this run's change to `run`, `stop` and `wait`
+(INFERRED unchanged there: the change removes two patterns that cannot match and moves the pause into a function; to rerun
+when the machine is back).
+
+The kernel harness with `--features runtime` at 210e20ac4, every target alone, at full, none and bounded side by side
+(MEASURED, ARM64 job rt5h/20261129-061254-1484154, 06:13 to 11:25 UTC, load 57-226; each target bounded at 1800 s; results
+SCRATCH/runtime-restart/rt5/harness/{full,none,bounded}, compared with SCRATCH/runtime-restart/harness/compare.py and j5f's
+v-*.txt). Exit statuses: full 76 pass / 36 fail / 2 timeout; none 75 / 34 / 5; bounded 76 / 36 / 2. Every target equals j5f's
+list but these, each failing test named:
+
+| Failing test(s) | full | none | bounded | Cause | Owner |
+|---|---|---|---|---|---|
+| away (12), edges (7), taskend (7), outside `a_look_hears_a_reset_the_system_has_not_told_yet` | fail | fail | fail | driver.rs:492 "this host's kernel runs on the stand-in": the test needs the host kernel on the stand-in | kernel track (harness) |
+| embedder (36), round_trips (6), repeats (5) | no build | no build | no build | E0308 `ExecutionConfig<WasmtimeExecutor>` against `StandIn`; E0432 `wcontainers_executor_wasmtime::reason` | kernel track (harness tests) |
+| cpulimit (2), turns (2) | timeout | timeout | timeout | the harness's repeatable clock moves by `last_instructions`, 0 on wasmtime, so a computing guest uses no CPU time | kernel track (harness clock) with executor track (an instruction count) |
+| sharedviews `code_written_through_one_view_runs_through_the_other` | fail | fail | fail | code written through one shared view runs stale through the other | executor track (wasmtime translations) |
+| rseqabort `preempted_sections_match_reference` | fail | fail | fail | restartable sequences preempted at other places than the stand-in's slice | executor track |
+| deadlines `deadlines_end_waits_while_others_compute` | fail | timeout | fail | "child done" before "parent woke": wake order under computing threads | kernel track (time model, brief question 3) |
+| threads, deadlines at none | | timeout | | look-ahead none translates one instruction per piece (slowness, no verdict) | executor/translator tracks |
+| java `start_up_matches_reference`, `threads_and_collections_match_reference`; python `system_test_modules_match_reference` | | fail | | the 4 GiB address ceiling (brief question 5); j5f had the same at full | owner question 5, kernel track |
+| posixmq `message_queues_match_reference` | | fail | | the reference made 3 default queues, ours 6, before EMFILE; alone it passes twice (MEASURED, job rt5h/20261129-120744-925998: 1 of 1 each). INFERRED the reference's per-user queue limit, shared by every root container on the machine, as with the pipe capacity | kernel track (harness reference) |
+| layer1 (3), at every mode | timeout alone | timeout | timeout | takes about 1,630 to 1,790 s against the 1,800 s bound (last run, and at full in this run: 3 failed in 1,684 s, as j5f's 3); alone at load 136-189 all three modes passed the bound (same rerun job). No verdict change | executor/translator tracks (speed) |
+| turns at bounded | | | no build | the machine's disk was full while it linked ("No space left on device"); alone it builds and runs past 1,800 s as at full and none (same rerun job): the cpulimit and turns row | as that row |
+
+Better than j5f: counterclock 2 of 2 (j5f ignored one), standin 7 of 7 (j5f 6), outside `a_full_connection_hears_a_reset`
+passes at bounded; go, node pass at none (j5f did not run them).
+
+LTP on wasmtime at full, the 19 tests that differed from j5f's stand-in at the last whole run, alone together (MEASURED, same
+job, `LTP_JOBS=4 LTP_LIMIT=600`, load 79-105; SCRATCH/runtime-restart/rt5/harness/ltp19.tsv): every verdict equals the last
+whole run's except fsx22 (timeout at 600 s; alone at 900 s it passes in 503 s, as last run's 484 s: MEASURED, rerun job
+rt5h/20261129-120744-925998). Named, each with its
+failing test:
+
+| Failing LTP test(s) | Ours | Stand-in | Cause | Owner |
+|---|---|---|---|---|
+| math float_bessel, float_exp_log, float_iperb, float_power, float_trigo | timeout | pass | floating point about 10 times slower on wasmtime at full | translator and executor tracks |
+| syscalls clock_gettime04, epoll_wait04, timerfd01, getrusage04 | fail | pass | the guest's clock runs on while compiling and paused (brief question 4) | kernel track (time model) |
+| fs read_all_dev | broken | pass | "restarts take >3 s": process start on wasmtime | executor track |
+| syscalls fcntl14, fcntl14_64 | timeout | pass | about 680 s since the 2026-11-28 merges (354 s before) | executor track (wasmtime) |
+| sched sched_football | timeout | broken | broken at 900 s as the stand-in and the reference | none (same verdict given time) |
+
+Better than the stand-in: dio30, ADSP037, ADSP038, ADSP073, ADSP074 pass where it timed out.
+
+So RT2's bar holds by this track's measurement, on these named differences; RT2's independent check is next.
+
 ### RT2's remainder, measured (2026-11-27)
 
 The look-ahead switch is committed: tools/runtime-modes/la-switch.sh (852859ad5). In a throwaway copy it makes the harness's
@@ -681,7 +807,12 @@ with the reference too (INFERRED: the same cause).
   `Interruptible` executor wrapper and the kernel construction in container.rs; on the core they become a loop over
   `prepare_execution`, `Execution::run` and its `Interrupter`, and the double's tests carry over as statements of the
   container's run (a finish ends every execution, a panic outranks a finish, an interrupt ends a run that can run again).
-- RT3: waits on KP2 and X4.
+- 2026-11-29: the check's three survivors (K05, K02, K22) are tested to their exact values, its weak spot K15 too, and the two
+  dead patterns are gone; 17 of 17 plants, 0 cargo-mutants survivors at 210e20ac4. The false owner line 3 is withdrawn.
+  RT2 is closed by this track's measurement on the named differences (section "RT2 closed"); next is RT2's independent check,
+  at the tip, and the x86-64 suite runs again when that machine is back.
+- RT3: waits on KP2 and X4, and with his main's direction (crates/kernel to be removed) on the Linux kernel crate's
+  executor interface; this track makes no structural investment in crates/kernel's traits meanwhile.
 
 ## For the orchestrator (one line each)
 
@@ -730,6 +861,11 @@ with the reference too (INFERRED: the same cause).
 13. Executor track (wasmtime): LTP fcntl14 and fcntl14_64 took 354 s at 455d9d2cf and take 682 s and 684 s at 2a1fb52af,
    after merging executor-wasmtime 7d3575f97 and his main b9cab24fe, alone at load under 60 (section "The check's two
    surviving plants"), so both time out at the 600 s limit.
+14. Kernel track (harness reference): posixmq `message_queues_match_reference` at none failed once because the reference
+   made 3 queues before EMFILE (ours 6) and passed alone twice; like the pipe capacity, the reference's per-user limits are
+   shared by every root container on the machine (INFERRED), so a reference under other agents' load can differ.
+15. Executor and translator tracks: the harness's layer1 takes 1,630 to 1,790 s under `runtime`, against the 1,800 s bound,
+   so it times out at moderate load (no verdict change: 3 failed at full, as j5f).
 
 For the owner (his files unchanged):
 1. A system has no constructor. Before (crates/system/interface.rs:26):
@@ -760,10 +896,9 @@ For the owner (his files unchanged):
    Minimal reproduction: SCRATCH/runtime/linter-faults/return-type-notation (with-notation and without-notation:
    reviewable-rust's own examples/conforming plus one async trait; MEASURED: the finding with the notation, none
    without). Seeded-test-policy implementation.rs:336 and the kernel's own `System` need the notation.
-3. Your main holds crates/linux-socket-options/interface.rs and options.table at 3caf049bc; the host-sockets track's four
-   later commits (8ac0c13ce, 73a3e6da2, 8ba636218, 572e37e70) change both, and the direct crate built from them does not
-   compile against yours (generated.rs:315, `set_ipv6_flowlabel_mgr`: "types differ in mutability"), so this branch keeps
-   theirs until you take them or say otherwise.
+
+(Line 3 of 2026-11-28, about crates/linux-socket-options, is withdrawn: it rested on a false reading of his main; see the
+correction under "Branch".)
 
 ## SECURITY
 
@@ -777,6 +912,9 @@ For the owner (his files unchanged):
   2026-11-28 (later), 4e86e4b7e -> 2a1fb52af: single-kernel 0 -> 0, runtime suite 0 -> 0, seeded-test-policy 0 -> 0
   (MEASURED, same command, comment lines left out). No Cargo.toml of this track changed; the lock file's new entries
   (vstd and the verus crates, the four kernel core crates) come with his main.
+  2026-11-29, 19da880f4 -> 210e20ac4: single-kernel 0 -> 0, runtime suite 0 -> 0, seeded-test-policy 0 -> 0 (MEASURED, same
+  command). Only runners.rs and this file changed; no Cargo.toml of this track; the lock file's new entries (crates/guest-executor)
+  come with his main 4406c0201. cargo-mutants ran from a folder on the machine and is in no lock file.
 - New dependencies: none from outside the workspace. Single-kernel adds workspace crates behavior-source and
   processor-architecture (for `Interruptible`) and, as dev-dependencies, the runtime suite and the unicorn stand-in
   (GPL-2.0-only, test-only, `publish = false`, without its harness), and since 4d868b54c the WebAssembly executor
