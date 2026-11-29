@@ -6,11 +6,20 @@
 use alloc::vec::Vec;
 use core::convert::Infallible;
 
+use vstd::prelude::*;
 use wcontainers_processor_architecture::{MemoryDelta, MemorySink, ProcessorArchitecture};
 
 use crate::behavior::{FaultAddressTag, MisalignedStackPointer, StoreAcrossFault};
 use crate::branch::to_untagged_address;
+#[cfg(verus_keep_ghost)]
+use crate::encoding::{CACHE_TYPE_READ, FixedBits, fixed_bits};
 use crate::encoding::{Field, RD, RM, RN, RT, RT2};
+#[cfg(verus_keep_ghost)]
+use crate::listing::{
+    holds_of_listed_part_0, holds_of_listed_part_1, holds_of_listed_part_2, holds_of_listed_part_3,
+    holds_of_listed_part_4, holds_of_listed_part_5, holds_of_listed_part_6, holds_of_listed_part_7,
+    lemma_every_instruction,
+};
 use crate::load_store::{AccessLayout, find_fault, store, to_fault_address};
 use crate::operand::RegisterThirtyOne;
 use crate::registers::{read_register, write_register};
@@ -35,6 +44,8 @@ const PAIR_OFFSET: Field = Field::new(15, 7);
 /// The alignment [CheckSPAlignment](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/aarch64-functions-memory#impl-aarch64.CheckSPAlignment.0) requires.
 const STACK_POINTER_ALIGNMENT: u64 = 16;
 
+vstd::prelude::verus! {
+
 /// What one memory tagging instruction that reaches no memory computes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum TagOperation {
@@ -49,20 +60,121 @@ pub enum TagOperation {
     SubtractPointer { sets_flags: bool },
 }
 
+} // verus!
+
 /// The operation of each memory tagging instruction that reaches no memory, none for every other instruction.
-pub const fn to_tag_operation(instruction: Instruction<Infallible>) -> Option<TagOperation> {
-    use Instruction as I;
-    use TagOperation as O;
-    Some(match instruction {
-        I::Addg => O::AddWithTag { subtract: false },
-        I::Subg => O::AddWithTag { subtract: true },
-        I::Irg => O::InsertRandomTag,
-        I::Gmi => O::TagMaskInsert,
-        I::Subp64 => O::SubtractPointer { sets_flags: false },
-        I::Subps => O::SubtractPointer { sets_flags: true },
-        _ => return None,
-    })
+macro_rules! tag_operation_table {
+    ($instruction:expr) => {
+        match $instruction {
+            Instruction::Addg => Some(TagOperation::AddWithTag { subtract: false }),
+            Instruction::Subg => Some(TagOperation::AddWithTag { subtract: true }),
+            Instruction::Irg => Some(TagOperation::InsertRandomTag),
+            Instruction::Gmi => Some(TagOperation::TagMaskInsert),
+            Instruction::Subp64 => Some(TagOperation::SubtractPointer { sets_flags: false }),
+            Instruction::Subps => Some(TagOperation::SubtractPointer { sets_flags: true }),
+            _ => None,
+        }
+    };
 }
+
+verus! {
+
+/// The operation Arm's decode gives every encoding with these fixed bits, from the
+/// [A64 encoding index](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding): add/subtract
+/// (immediate, with tags), sf 1<31>, op<30>, S 0<29>, 100011<28:23>, 0<22>: ADDG (op 0) and SUBG (op 1); data-processing
+/// (2 source), sf 1<31>, 0<30>, S<29>, 11010110<28:21>, opcode<15:10>: IRG (S 0, 000100), GMI (S 0, 000101), SUBP (S 0,
+/// 000000) and SUBPS (S 1, 000000); none for an encoding of no operation this module models.
+// VERUS: opaque, so that a proof about the table never unfolds the decode of a symbolic instruction's bits; Verus's
+// interpreter evaluates it all the same.
+#[verifier::opaque]
+pub open spec fn decoded_tag_operation(fixed: FixedBits) -> Option<TagOperation> {
+    if fixed.holds(31, 31, 1) && fixed.holds(29, 22, 0b0_1000_110) {
+        match fixed.field(30, 30) {
+            Some(op) => Some(TagOperation::AddWithTag { subtract: op == 1 }),
+            None => None,
+        }
+    } else if fixed.holds(31, 29, 0b100) && fixed.holds(28, 21, 0b1101_0110) {
+        if fixed.holds(15, 10, 0b000100) {
+            Some(TagOperation::InsertRandomTag)
+        } else if fixed.holds(15, 10, 0b000101) {
+            Some(TagOperation::TagMaskInsert)
+        } else if fixed.holds(15, 10, 0b000000) {
+            Some(TagOperation::SubtractPointer { sets_flags: false })
+        } else {
+            None
+        }
+    } else if fixed.holds(31, 29, 0b101) && fixed.holds(28, 21, 0b1101_0110) && fixed.holds(15, 10, 0b000000) {
+        Some(TagOperation::SubtractPointer { sets_flags: true })
+    } else {
+        None
+    }
+}
+
+/// Whether the table gives the instruction what Arm's decode gives its fixed bits.
+spec fn is_tag_operation_decoded() -> spec_fn(Instruction<Infallible>, FixedBits) -> bool {
+    |instruction: Instruction<Infallible>, fixed: FixedBits| tag_operation_table!(instruction) == decoded_tag_operation(fixed)
+}
+
+/// The table gives every instruction what Arm's decode gives its fixed bits: Verus's interpreter evaluates both for
+/// every listed variant with its fixed bits.
+proof fn lemma_tag_operation_table(instruction: Instruction<Infallible>)
+    ensures
+        tag_operation_table!(instruction) == decoded_tag_operation(fixed_bits(instruction)),
+{
+    // VERUS: Verus's interpreter gives each evaluation the same time, too little for every listed variant at once, so
+    // each of the list's parts is evaluated alone, revealed only there.
+    assert(holds_of_listed_part_0(is_tag_operation_decoded())) by {
+        reveal(holds_of_listed_part_0);
+        assert(holds_of_listed_part_0(is_tag_operation_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_1(is_tag_operation_decoded())) by {
+        reveal(holds_of_listed_part_1);
+        assert(holds_of_listed_part_1(is_tag_operation_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_2(is_tag_operation_decoded())) by {
+        reveal(holds_of_listed_part_2);
+        assert(holds_of_listed_part_2(is_tag_operation_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_3(is_tag_operation_decoded())) by {
+        reveal(holds_of_listed_part_3);
+        assert(holds_of_listed_part_3(is_tag_operation_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_4(is_tag_operation_decoded())) by {
+        reveal(holds_of_listed_part_4);
+        assert(holds_of_listed_part_4(is_tag_operation_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_5(is_tag_operation_decoded())) by {
+        reveal(holds_of_listed_part_5);
+        assert(holds_of_listed_part_5(is_tag_operation_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_6(is_tag_operation_decoded())) by {
+        reveal(holds_of_listed_part_6);
+        assert(holds_of_listed_part_6(is_tag_operation_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_7(is_tag_operation_decoded())) by {
+        reveal(holds_of_listed_part_7);
+        assert(holds_of_listed_part_7(is_tag_operation_decoded())) by (compute_only);
+    }
+    assert(is_tag_operation_decoded()(Instruction::MrsCtrEl0, CACHE_TYPE_READ)) by (compute_only);
+    if instruction is LevelSpecific {
+        assert(decoded_tag_operation(FixedBits { mask: 0, value: 0 }) is None) by (compute_only);
+    } else {
+        lemma_every_instruction(is_tag_operation_decoded(), instruction);
+    }
+}
+
+/// The operation of each memory tagging instruction that reaches no memory, none for every other instruction.
+pub const fn to_tag_operation(instruction: Instruction<Infallible>) -> (operation: Option<TagOperation>)
+    ensures
+        operation == decoded_tag_operation(fixed_bits(instruction)),
+{
+    proof {
+        lemma_tag_operation_table(instruction);
+    }
+    tag_operation_table!(instruction)
+}
+
+} // verus!
 
 const fn with_tag_zero(address: u64) -> u64 {
     address & !TAG_BITS
@@ -156,6 +268,8 @@ pub struct TagAccessChoices {
     pub fault_address_tag: FaultAddressTag,
 }
 
+vstd::prelude::verus! {
+
 /// What a tag load or store moves.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum TagAccess {
@@ -174,6 +288,217 @@ enum Indexing {
     PostIndex,
 }
 
+} // verus!
+
+/// What each tag load or store moves and how it indexes, none for every other instruction.
+macro_rules! tag_access_table {
+    ($instruction:expr) => {
+        match $instruction {
+            Instruction::Ldg => Some((TagAccess::Load, Indexing::Offset)),
+            Instruction::StgPostIndex64 => Some((
+                TagAccess::Store {
+                    granules: 1,
+                    zeroes: false,
+                },
+                Indexing::PostIndex,
+            )),
+            Instruction::StgImmediate64 => Some((
+                TagAccess::Store {
+                    granules: 1,
+                    zeroes: false,
+                },
+                Indexing::Offset,
+            )),
+            Instruction::StgPreIndex64 => Some((
+                TagAccess::Store {
+                    granules: 1,
+                    zeroes: false,
+                },
+                Indexing::PreIndex,
+            )),
+            Instruction::StzgPostIndex64 => Some((
+                TagAccess::Store {
+                    granules: 1,
+                    zeroes: true,
+                },
+                Indexing::PostIndex,
+            )),
+            Instruction::StzgImmediate64 => Some((
+                TagAccess::Store {
+                    granules: 1,
+                    zeroes: true,
+                },
+                Indexing::Offset,
+            )),
+            Instruction::StzgPreIndex64 => Some((
+                TagAccess::Store {
+                    granules: 1,
+                    zeroes: true,
+                },
+                Indexing::PreIndex,
+            )),
+            Instruction::St2gPostIndex64 => Some((
+                TagAccess::Store {
+                    granules: 2,
+                    zeroes: false,
+                },
+                Indexing::PostIndex,
+            )),
+            Instruction::St2gImmediate64 => Some((
+                TagAccess::Store {
+                    granules: 2,
+                    zeroes: false,
+                },
+                Indexing::Offset,
+            )),
+            Instruction::St2gPreIndex64 => Some((
+                TagAccess::Store {
+                    granules: 2,
+                    zeroes: false,
+                },
+                Indexing::PreIndex,
+            )),
+            Instruction::Stz2gPostIndex64 => Some((
+                TagAccess::Store {
+                    granules: 2,
+                    zeroes: true,
+                },
+                Indexing::PostIndex,
+            )),
+            Instruction::Stz2gImmediate64 => Some((
+                TagAccess::Store {
+                    granules: 2,
+                    zeroes: true,
+                },
+                Indexing::Offset,
+            )),
+            Instruction::Stz2gPreIndex64 => Some((
+                TagAccess::Store {
+                    granules: 2,
+                    zeroes: true,
+                },
+                Indexing::PreIndex,
+            )),
+            Instruction::StgpPostIndex64 => Some((TagAccess::StorePair, Indexing::PostIndex)),
+            Instruction::StgpSignedOffset64 => Some((TagAccess::StorePair, Indexing::Offset)),
+            Instruction::StgpPreIndex64 => Some((TagAccess::StorePair, Indexing::PreIndex)),
+            _ => None,
+        }
+    };
+}
+
+verus! {
+
+/// The indexing of op2<11:10> of a tag store, or of bits<25:23> of STGP: post-index (01, 001), signed offset (10, 010),
+/// pre-index (11, 011).
+spec fn tag_indexing(bits: Option<nat>) -> Option<Indexing> {
+    if bits == Some(1nat) {
+        Some(Indexing::PostIndex)
+    } else if bits == Some(2nat) {
+        Some(Indexing::Offset)
+    } else if bits == Some(3nat) {
+        Some(Indexing::PreIndex)
+    } else {
+        None
+    }
+}
+
+/// What Arm's decode gives every encoding with these fixed bits, from the
+/// [A64 encoding index](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding): load/store memory
+/// tags, 11011001<31:24>, opc<23:22>, 1<21>, op2<11:10>: LDG (opc 01, op2 00) and, by op2 01 to 11, STG (opc 00), STZG
+/// (01), ST2G (10) and STZ2G (11); load/store register pair, opc 01<31:30>, 101<29:27>, V 0<26>, L 0<22>: STGP by
+/// bits<25:23>; none for an encoding of no instruction this module models.
+// VERUS: opaque, so that a proof about the table never unfolds the decode of a symbolic instruction's bits; Verus's
+// interpreter evaluates it all the same.
+#[verifier::opaque]
+spec fn decoded_tag_access(fixed: FixedBits) -> Option<(TagAccess, Indexing)> {
+    if fixed.holds(31, 24, 0b1101_1001) && fixed.holds(21, 21, 1) {
+        if fixed.holds(23, 22, 0b01) && fixed.holds(11, 10, 0b00) {
+            Some((TagAccess::Load, Indexing::Offset))
+        } else {
+            match (fixed.field(23, 23), fixed.field(22, 22), tag_indexing(fixed.field(11, 10))) {
+                (Some(two), Some(zeroes), Some(indexing)) => Some(
+                    (TagAccess::Store { granules: if two == 1 { 2u64 } else { 1u64 }, zeroes: zeroes == 1 }, indexing),
+                ),
+                _ => None,
+            }
+        }
+    } else if fixed.holds(31, 26, 0b01_101_0) && fixed.holds(22, 22, 0) {
+        match tag_indexing(fixed.field(25, 23)) {
+            Some(indexing) => Some((TagAccess::StorePair, indexing)),
+            None => None,
+        }
+    } else {
+        None
+    }
+}
+
+/// Whether the table gives the instruction what Arm's decode gives its fixed bits.
+spec fn is_tag_access_decoded() -> spec_fn(Instruction<Infallible>, FixedBits) -> bool {
+    |instruction: Instruction<Infallible>, fixed: FixedBits| tag_access_table!(instruction) == decoded_tag_access(fixed)
+}
+
+/// The table gives every instruction what Arm's decode gives its fixed bits: Verus's interpreter evaluates both for
+/// every listed variant with its fixed bits.
+proof fn lemma_tag_access_table(instruction: Instruction<Infallible>)
+    ensures
+        tag_access_table!(instruction) == decoded_tag_access(fixed_bits(instruction)),
+{
+    // VERUS: Verus's interpreter gives each evaluation the same time, too little for every listed variant at once, so
+    // each of the list's parts is evaluated alone, revealed only there.
+    assert(holds_of_listed_part_0(is_tag_access_decoded())) by {
+        reveal(holds_of_listed_part_0);
+        assert(holds_of_listed_part_0(is_tag_access_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_1(is_tag_access_decoded())) by {
+        reveal(holds_of_listed_part_1);
+        assert(holds_of_listed_part_1(is_tag_access_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_2(is_tag_access_decoded())) by {
+        reveal(holds_of_listed_part_2);
+        assert(holds_of_listed_part_2(is_tag_access_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_3(is_tag_access_decoded())) by {
+        reveal(holds_of_listed_part_3);
+        assert(holds_of_listed_part_3(is_tag_access_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_4(is_tag_access_decoded())) by {
+        reveal(holds_of_listed_part_4);
+        assert(holds_of_listed_part_4(is_tag_access_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_5(is_tag_access_decoded())) by {
+        reveal(holds_of_listed_part_5);
+        assert(holds_of_listed_part_5(is_tag_access_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_6(is_tag_access_decoded())) by {
+        reveal(holds_of_listed_part_6);
+        assert(holds_of_listed_part_6(is_tag_access_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_7(is_tag_access_decoded())) by {
+        reveal(holds_of_listed_part_7);
+        assert(holds_of_listed_part_7(is_tag_access_decoded())) by (compute_only);
+    }
+    assert(is_tag_access_decoded()(Instruction::MrsCtrEl0, CACHE_TYPE_READ)) by (compute_only);
+    if instruction is LevelSpecific {
+        assert(decoded_tag_access(FixedBits { mask: 0, value: 0 }) is None) by (compute_only);
+    } else {
+        lemma_every_instruction(is_tag_access_decoded(), instruction);
+    }
+}
+
+/// What each tag load or store moves and how it indexes, none for every other instruction.
+const fn to_tag_access(instruction: Instruction<Infallible>) -> (access: Option<(TagAccess, Indexing)>)
+    ensures
+        access == decoded_tag_access(fixed_bits(instruction)),
+{
+    proof {
+        lemma_tag_access_table(instruction);
+    }
+    tag_access_table!(instruction)
+}
+
+} // verus!
+
 impl TagAccessInstruction {
     pub const fn new(instruction: Instruction<Infallible>) -> Option<Self> {
         match Self(instruction).to_access() {
@@ -187,30 +512,7 @@ impl TagAccessInstruction {
     }
 
     const fn to_access(self) -> Option<(TagAccess, Indexing)> {
-        use Indexing::{Offset, PostIndex, PreIndex};
-        use Instruction as I;
-        const fn store(granules: u64, zeroes: bool) -> TagAccess {
-            TagAccess::Store { granules, zeroes }
-        }
-        Some(match self.0 {
-            I::Ldg => (TagAccess::Load, Offset),
-            I::StgPostIndex64 => (store(1, false), PostIndex),
-            I::StgImmediate64 => (store(1, false), Offset),
-            I::StgPreIndex64 => (store(1, false), PreIndex),
-            I::StzgPostIndex64 => (store(1, true), PostIndex),
-            I::StzgImmediate64 => (store(1, true), Offset),
-            I::StzgPreIndex64 => (store(1, true), PreIndex),
-            I::St2gPostIndex64 => (store(2, false), PostIndex),
-            I::St2gImmediate64 => (store(2, false), Offset),
-            I::St2gPreIndex64 => (store(2, false), PreIndex),
-            I::Stz2gPostIndex64 => (store(2, true), PostIndex),
-            I::Stz2gImmediate64 => (store(2, true), Offset),
-            I::Stz2gPreIndex64 => (store(2, true), PreIndex),
-            I::StgpPostIndex64 => (TagAccess::StorePair, PostIndex),
-            I::StgpSignedOffset64 => (TagAccess::StorePair, Offset),
-            I::StgpPreIndex64 => (TagAccess::StorePair, PreIndex),
-            _ => return None,
-        })
+        to_tag_access(self.0)
     }
 
     fn to_parts(self) -> (TagAccess, Indexing) {
