@@ -70,6 +70,8 @@ const LOAD_TABLE_BYTE: u32 = 0x3860_6823;
 const ADD_CASE_INSTRUCTIONS: u32 = 0x8B03_0842;
 /// BR X2 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/BR--Branch-to-register->).
 const BRANCH_TO_X2: u32 = 0xD61F_0040;
+/// CBNZ X0 to itself (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/CBNZ--Compare-and-branch-on-nonzero->).
+const BRANCH_TO_ITSELF_UNLESS_ZERO: u32 = 0xB500_0000;
 /// The register a switch's case address is built in.
 const CASE_ADDRESS: usize = 2;
 /// How deep the recursion goes: far more frames than the engine's stack holds without leaving to the bottom loop.
@@ -520,6 +522,47 @@ fn a_switch_that_jumps_back_into_its_own_block_stops_at_its_look() {
             (stopped.exception, interrupts),
             (None, 1),
             "{look_ahead:?}: the end of the interrupted run and the interrupts asked"
+        );
+    }
+}
+
+/// A `cbnz x0, .` not taken, which is an event of the progress count taken or not, then three bounds of additions
+/// and a breakpoint. With a slice of that one event the run stops at the first look after it: at the next
+/// instruction's entry with no look-ahead, at the next stretch's entry with a bounded one (a stretch is BOUND
+/// instructions from its start, so after BOUND - 1 additions), and with full look-ahead not before the breakpoint.
+#[test]
+fn a_bounded_stretch_runs_at_most_its_bound_of_instructions() {
+    let bound = BOUND as usize;
+    let additions = 3 * bound;
+    let mut code = vec![BRANCH_TO_ITSELF_UNLESS_ZERO];
+    code.extend(vec![ADD_ONE; additions]);
+    code.push(BREAKPOINT);
+    for (look_ahead, expected) in [
+        (LookAhead::None, (at(1), 0, None, 1)),
+        (
+            LookAhead::Bounded(BOUND),
+            (at(bound), bound as u64 - 1, None, 1),
+        ),
+        (
+            LookAhead::Full,
+            (
+                at(additions + 1),
+                additions as u64,
+                Some(Exception::Breakpoint { comment: 0 }),
+                0,
+            ),
+        ),
+    ] {
+        let (stopped, interrupts) = run_sliced(&code, u64::MIN, look_ahead, 1);
+        assert_eq!(
+            (
+                stopped.program_counter,
+                stopped.general_purpose_registers[COUNTED],
+                stopped.exception,
+                interrupts
+            ),
+            expected,
+            "{look_ahead:?}: the pc, the additions, the end and the interrupts"
         );
     }
 }
