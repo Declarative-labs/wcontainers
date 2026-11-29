@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use wcontainers_linux_process::{LinuxProcess, RUN_STOP_SIGNAL, RunEnd, RunFrame, Signal};
+use wcontainers_linux_process::{Entry, LinuxProcess, RUN_STOP_SIGNAL, RunEnd, RunFrame, Signal};
 use wcontainers_linux_process_direct::DirectLinuxProcess;
 
 /// Where the instructions are mapped: far above any heap or library of a test process.
@@ -47,8 +47,8 @@ fn a_signal_outside_a_run_goes_to_the_handler_before_and_a_run_s_handler_stays()
             let mut frame = RunFrame::default();
             frame.registers.pc = INSTRUCTIONS_AT as u64;
             // The stop that reached this prepared thread between runs ends the next before it starts.
-            let first = linux.run_instructions(&mut thread, mapping, &mut frame);
-            let second = linux.run_instructions(&mut thread, mapping, &mut frame);
+            let first = linux.run_instructions(&mut thread, mapping, Entry::Start, &mut frame);
+            let second = linux.run_instructions(&mut thread, mapping, Entry::Start, &mut frame);
             (first, second)
         });
         let runner_thread = prepared.recv().expect("the runner is prepared");

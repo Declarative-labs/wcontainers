@@ -8,6 +8,8 @@ use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 
 use nix::sys::signal::Signal as NixSignal;
+#[cfg(target_arch = "aarch64")]
+use wcontainers_linux_process::Entry;
 use wcontainers_linux_process::{Errno, LinuxProcess, Pid, ProtFlags, Signal};
 
 /// Where the fixed page search starts: far above any heap or library a test process holds.
@@ -625,7 +627,7 @@ where
         (linux.read_fpcr(), float_behavior()),
         (0, DEFAULT_FLOAT_BEHAVIOR)
     );
-    let exit = linux.run_instructions(&mut thread, &mapping, &mut frame);
+    let exit = linux.run_instructions(&mut thread, &mapping, Entry::Start, &mut frame);
     assert_eq!(THREAD_OWN.get(), WORD, "the thread's own thread-local");
     assert_eq!(
         (linux.read_fpcr(), float_behavior()),
@@ -665,7 +667,7 @@ where
                     };
                     let mut thread = linux.prepare_run_thread().expect("the thread is prepared");
                     (
-                        linux.run_instructions(&mut thread, mapping, &mut frame),
+                        linux.run_instructions(&mut thread, mapping, Entry::Start, &mut frame),
                         frame.registers.sp,
                     )
                 })
@@ -764,7 +766,7 @@ pub fn takes_every_register_in_and_gives_every_register_back(linux: impl LinuxPr
     let mut thread = linux.prepare_run_thread().expect("the thread is prepared");
     let exit_at = pc + EXIT_AT as u64;
     assert_eq!(
-        linux.run_instructions(&mut thread, &mapping, &mut frame),
+        linux.run_instructions(&mut thread, &mapping, Entry::Start, &mut frame),
         RunEnd::Exit(exit_at)
     );
     let mut wanted = before;
@@ -796,11 +798,13 @@ pub fn takes_every_register_in_and_gives_every_register_back(linux: impl LinuxPr
     assert_eq!(left, wanted);
 }
 
-/// Refuses, running nothing and changing no register, a `pc` before, after or not at an instruction of the mapping,
-/// and a stack pointer outside the window of instructions that are not displaced; takes a stack pointer inside it
-/// whatever its top byte, and any stack pointer for displaced instructions.
+/// Refuses, running nothing and changing no register, a start whose stack pointer is outside the window of instructions
+/// that are not displaced; takes a stack pointer inside it whatever its top byte, and any stack pointer for displaced
+/// instructions; and starts at the mapping's first instruction whatever `pc` the frame holds.
 #[cfg(target_arch = "aarch64")]
-pub fn refuses_a_pc_outside_the_mapping_and_a_stack_outside_the_window(linux: impl LinuxProcess) {
+pub fn refuses_a_stack_outside_the_window_and_starts_at_the_first_instruction(
+    linux: impl LinuxProcess,
+) {
     use wcontainers_linux_process::RunEnd;
     let page = rustix::param::page_size() as u64;
     let (pc, inside) = mapped_in(
@@ -820,51 +824,139 @@ pub fn refuses_a_pc_outside_the_mapping_and_a_stack_outside_the_window(linux: im
     let mut thread = linux.prepare_run_thread().expect("the thread is prepared");
     let in_window = RUN_WINDOW.start + page;
     let refused = [
-        (pc - size_of::<u32>() as u64, in_window),
-        (pc + page, in_window),
-        (pc + 1, in_window),
-        (displaced_pc, in_window),
-        (0, in_window),
-        (pc, RUN_WINDOW.start - 1),
-        (pc, RUN_WINDOW.end),
-        (pc, RUN_WINDOW.end | TAG),
-        (pc, in_window | HIGHEST_ADDRESS_BIT),
-        (pc, 0),
+        RUN_WINDOW.start - 1,
+        RUN_WINDOW.end,
+        RUN_WINDOW.end | TAG,
+        in_window | HIGHEST_ADDRESS_BIT,
+        0,
     ];
-    for (start, stack) in refused {
-        let mut frame = frame_at(start, 0, stack);
+    for stack in refused {
+        let mut frame = frame_at(pc, 0, stack);
         let before = frame.clone();
         assert_eq!(
-            linux.run_instructions(&mut thread, &inside, &mut frame),
+            linux.run_instructions(&mut thread, &inside, Entry::Start, &mut frame),
             RunEnd::Refused,
-            "pc {start:#x}, stack pointer {stack:#x}"
+            "stack pointer {stack:#x}"
         );
-        assert_eq!(frame, before, "pc {start:#x}, stack pointer {stack:#x}");
+        assert_eq!(frame, before, "stack pointer {stack:#x}");
     }
     let last = pc + page - size_of::<u32>() as u64;
-    for (start, stack, exit) in [
-        (pc, RUN_WINDOW.start, Some(pc + EXIT_AT as u64)),
-        (pc, RUN_WINDOW.end - 1, Some(pc + EXIT_AT as u64)),
-        (pc, in_window | TAG, Some(pc + EXIT_AT as u64)),
-        (pc, in_window | EVERY_TAG_BIT, Some(pc + EXIT_AT as u64)),
-        // The page's last word is zero, an undefined instruction: entered, and raised there.
-        (last, in_window, None),
-    ] {
+    let elsewhere = [
+        pc,
+        pc - size_of::<u32>() as u64,
+        pc + page,
+        pc + 1,
+        displaced_pc,
+        0,
+        last,
+    ];
+    for (start, stack) in elsewhere
+        .into_iter()
+        .map(|start| (start, in_window))
+        .chain([
+            (pc, RUN_WINDOW.start),
+            (pc, RUN_WINDOW.end - 1),
+            (pc, in_window | TAG),
+            (pc, in_window | EVERY_TAG_BIT),
+        ])
+    {
         let mut frame = frame_at(start, 0, stack);
-        let end = linux.run_instructions(&mut thread, &inside, &mut frame);
-        let wanted = exit.map_or(RunEnd::Raised(Signal::ILL), RunEnd::Exit);
-        assert_eq!(end, wanted, "pc {start:#x}, stack pointer {stack:#x}");
+        let end = linux.run_instructions(&mut thread, &inside, Entry::Start, &mut frame);
+        assert_eq!(
+            end,
+            RunEnd::Exit(pc + EXIT_AT as u64),
+            "pc {start:#x}, stack pointer {stack:#x}"
+        );
         assert_eq!(frame.registers.x[WINDOW_BASE], RUN_WINDOW.start);
     }
     for stack in [0, RUN_WINDOW.end, u64::MAX] {
         let mut frame = frame_at(displaced_pc, 0, stack);
         assert_eq!(
-            linux.run_instructions(&mut thread, &displaced, &mut frame),
+            linux.run_instructions(&mut thread, &displaced, Entry::Start, &mut frame),
             RunEnd::Exit(displaced_pc + EXIT_AT as u64),
             "displaced, stack pointer {stack:#x}"
         );
         assert_eq!(frame.registers.sp, stack);
     }
+}
+
+/// The instructions of the resume test: from x23 the first address, the exit's, a branch to it; then x0 plus one and
+/// the branch again; then an undefined instruction.
+#[cfg(target_arch = "aarch64")]
+const RESUMED: [u32; 4] = [TO_EXIT[0], TO_EXIT[1], ADD_ONE, TO_EXIT[1]];
+#[cfg(target_arch = "aarch64")]
+const RESUME_SEARCH_START: usize = SEARCH_START * 23;
+
+/// A resume goes on from where the thread's last run of the mapping ended at an exit or a stop, with the whole frame
+/// that run left, x23 among its registers, whatever the frame holds now; a stop before it starts leaves it to go on
+/// later. A resume with no such run, after one of another mapping or after a run that ended otherwise, is refused,
+/// changing nothing.
+#[cfg(target_arch = "aarch64")]
+pub fn resumes_where_a_run_of_the_mapping_ended_with_the_frame_it_left(linux: impl LinuxProcess) {
+    use wcontainers_linux_process::{RUN_STOP_SIGNAL, RunEnd};
+    let page = rustix::param::page_size();
+    let (pc, code) = code_of(&linux, RESUME_SEARCH_START, &RESUMED);
+    let (_, other) = code_of(&linux, RESUME_SEARCH_START + CODE_PAGES * page, &TO_EXIT);
+    let exit_at = pc + EXIT_AT as u64;
+    let after = |instructions: usize| pc + (instructions * size_of::<u32>()) as u64;
+    let mut thread = linux.prepare_run_thread().expect("the thread is prepared");
+    let mut frame = frame_at(pc, 0, CODE_STACK);
+    frame.words = [WORD; wcontainers_linux_process::RUN_FRAME_WORDS];
+    let before = frame.clone();
+    assert_eq!(
+        linux.run_instructions(&mut thread, &code, Entry::Resume, &mut frame),
+        RunEnd::Refused,
+        "no run yet"
+    );
+    assert_eq!(frame, before);
+    assert_eq!(
+        linux.run_instructions(&mut thread, &code, Entry::Start, &mut frame),
+        RunEnd::Exit(exit_at)
+    );
+    let first = frame.clone();
+    assert_eq!(first.registers.x[EXIT_SCRATCH], exit_at);
+    assert_eq!(first.registers.x[LINK], after(2));
+    assert_eq!(
+        linux.run_instructions(&mut thread, &other, Entry::Resume, &mut frame),
+        RunEnd::Refused,
+        "another mapping"
+    );
+    // Nothing the frame holds now is read: every register and word is another's.
+    frame.registers = wcontainers_linux_process::Arm64Registers::default();
+    frame.words = [u64::MIN; wcontainers_linux_process::RUN_FRAME_WORDS];
+    linux
+        .tgkill(own_process(), own_thread(), RUN_STOP_SIGNAL)
+        .expect("this thread is signalled");
+    assert_eq!(
+        linux.run_instructions(&mut thread, &code, Entry::Resume, &mut frame),
+        RunEnd::NotEntered
+    );
+    assert_eq!(
+        frame.registers, first.registers,
+        "as the resume would start"
+    );
+    assert_eq!(
+        linux.run_instructions(&mut thread, &code, Entry::Resume, &mut frame),
+        RunEnd::Exit(exit_at)
+    );
+    let mut wanted = first.registers;
+    wanted.x[0] = first.registers.x[0].wrapping_add(1);
+    wanted.x[LINK] = after(RESUMED.len());
+    wanted.pc = wanted.x[LINK];
+    assert_eq!(frame.registers, wanted);
+    assert_eq!(frame.words, first.words);
+    let end = linux.run_instructions(&mut thread, &code, Entry::Resume, &mut frame);
+    assert_eq!(
+        (end, frame.registers.pc),
+        (RunEnd::Raised(Signal::ILL), after(RESUMED.len()))
+    );
+    let raised = frame.clone();
+    assert_eq!(
+        linux.run_instructions(&mut thread, &code, Entry::Resume, &mut frame),
+        RunEnd::Refused,
+        "after a run that raised a signal"
+    );
+    assert_eq!(frame, raised);
 }
 
 /// `instructions` mapped displaced at the first of `CODE_PAGES` free pages at or above `from`, their exit at
@@ -990,7 +1082,7 @@ pub fn ends_a_run_at_a_fault_of_its_instructions(linux: impl LinuxProcess) {
         let mut frame = frame_at(pc, address, stack);
         let before = frame.registers;
         THREAD_OWN.set(WORD);
-        let end = linux.run_instructions(&mut thread, &code, &mut frame);
+        let end = linux.run_instructions(&mut thread, &code, Entry::Start, &mut frame);
         assert_eq!(end, wanted, "the instruction {instruction:#010x}");
         let mut at_fault = before;
         at_fault.x[EXIT_SCRATCH] = pc;
@@ -1030,7 +1122,7 @@ where
                 THREAD_OWN.set(WORD);
                 let mut frame = frame_at(pc, 0, stack);
                 let end = loop {
-                    match linux.run_instructions(&mut thread, code, &mut frame) {
+                    match linux.run_instructions(&mut thread, code, Entry::Start, &mut frame) {
                         RunEnd::NotEntered => {}
                         end => break end,
                     }
@@ -1078,12 +1170,12 @@ pub fn ends_a_run_before_its_instructions_at_a_stop_that_came_before(linux: impl
     let mut before = frame.registers;
     before.x[WINDOW_BASE] = NO_WINDOW.start;
     assert_eq!(
-        linux.run_instructions(&mut thread, &code, &mut frame),
+        linux.run_instructions(&mut thread, &code, Entry::Start, &mut frame),
         RunEnd::NotEntered
     );
     assert_eq!(frame.registers, before);
     assert_eq!(
-        linux.run_instructions(&mut thread, &code, &mut frame),
+        linux.run_instructions(&mut thread, &code, Entry::Start, &mut frame),
         RunEnd::Exit(pc + EXIT_AT as u64)
     );
 }
@@ -1104,11 +1196,10 @@ const LONGEST_PAUSE: u32 = 20_000;
 #[cfg(target_arch = "aarch64")]
 const STOP_STORM_SEARCH_START: usize = SEARCH_START * 19;
 
-/// Stops that land anywhere, in the run's own entry and exit instructions too, end a run only at an instruction of
-/// the mapping with the registers the instructions had there, or before it starts with the frame as it would start;
-/// and a run that exits leaves every register as the instructions alone leave it. A run stopped starts again from the
-/// first instruction, as the executor does (x23 is the first address at every start, so the instructions' own use of
-/// it does not go on from a stop).
+/// Stops that land anywhere, in the run's own entry, resume and exit instructions too, end a run only at an
+/// instruction of the mapping with the registers the instructions had there, or before it starts with the frame as it
+/// would start; a run stopped is resumed, as often as it is stopped; and a run that exits leaves every register as the
+/// instructions alone leave it, x23 too, which they set before a stop and use after it.
 #[cfg(target_arch = "aarch64")]
 pub fn keeps_every_register_through_stops_that_land_anywhere<L: LinuxProcess + Sync>(linux: L)
 where
@@ -1140,8 +1231,9 @@ where
                 run += 1;
                 let mut frame = fresh();
                 let start = frame.registers;
+                let mut entry = Entry::Start;
                 let end = loop {
-                    match linux.run_instructions(&mut thread, code, &mut frame) {
+                    match linux.run_instructions(&mut thread, code, entry, &mut frame) {
                         RunEnd::NotEntered => stops += 1,
                         RunEnd::Stopped => {
                             stops += 1;
@@ -1154,7 +1246,9 @@ where
                             if !inside || !kept || at.sp != start.sp || at.nzcv != start.nzcv {
                                 wrong.push((run, RunEnd::Stopped, at.pc));
                             }
+                            // Whatever the frame holds, the resume goes on from where the run stopped.
                             frame = fresh();
+                            entry = Entry::Resume;
                         }
                         end => break end,
                     }
@@ -1332,7 +1426,7 @@ pub fn keeps_the_floats_a_call_keeps(linux: impl LinuxProcess) {
         frame.registers.pc = address;
         frame.registers.v = [u128::MAX; wcontainers_linux_process::VECTOR_REGISTERS];
         assert_eq!(
-            linux.run_instructions(&mut thread, &mapping, &mut frame),
+            linux.run_instructions(&mut thread, &mapping, Entry::Start, &mut frame),
             RunEnd::Exit(address + EXIT_AT as u64)
         );
         assert_eq!(
@@ -1491,8 +1585,13 @@ macro_rules! tests {
 
         #[cfg(target_arch = "aarch64")]
         #[test]
-        fn refuses_a_pc_outside_the_mapping_and_a_stack_outside_the_window() {
-            $crate::refuses_a_pc_outside_the_mapping_and_a_stack_outside_the_window($value);
+        fn refuses_a_stack_outside_the_window_and_starts_at_the_first_instruction() {
+            $crate::refuses_a_stack_outside_the_window_and_starts_at_the_first_instruction($value);
+        }
+
+        #[test]
+        fn resumes_where_a_run_of_the_mapping_ended_with_the_frame_it_left() {
+            $crate::resumes_where_a_run_of_the_mapping_ended_with_the_frame_it_left($value);
         }
 
         #[cfg(target_arch = "aarch64")]

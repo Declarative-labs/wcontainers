@@ -25,8 +25,8 @@ pub struct PredicatesAfterSystemCall {
 /// The general register that holds a run's [`RunFrame`] while its instructions run: x28.
 #[cfg(target_arch = "aarch64")]
 pub const FRAME_REGISTER: u8 = 28;
-/// The general register that holds the address of a run's first instruction as it starts, and that an exit keeps in
-/// the frame before it uses it: x23.
+/// The general register that holds the address of a run's first instruction as an [`Entry::Start`] starts, and that an
+/// exit keeps in the frame before it uses it: x23.
 #[cfg(target_arch = "aarch64")]
 pub const EXIT_SCRATCH_REGISTER: u8 = 23;
 /// The general register a run sets to the first address of its mapping's window: x24.
@@ -68,17 +68,28 @@ pub struct Arm64Registers {
 #[cfg(target_arch = "aarch64")]
 pub const RUN_STOP_SIGNAL: Signal = Signal::USR1;
 
+/// Where a run of instructions enters them, as [`LinuxProcess::run_instructions`] takes it.
+#[cfg(target_arch = "aarch64")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Entry {
+    /// At the mapping's first instruction, with the frame's registers.
+    Start,
+    /// Where the thread's last run that ran ended, when that run was of the same mapping and ended at an exit or a
+    /// stop: with the whole frame, registers and words, as that run left it, whatever the frame holds now.
+    Resume,
+}
+
 /// How a run of instructions ended, as [`LinuxProcess::run_instructions`] returns it.
 #[cfg(target_arch = "aarch64")]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunEnd {
     /// The instructions branched with link to the exit at this address.
     Exit(u64),
-    /// Nothing ran: the frame's `pc` is not an instruction of the mapping, or its stack pointer is outside the
-    /// mapping's window for instructions that are not displaced.
+    /// Nothing ran: a start's stack pointer is outside the mapping's window for instructions that are not displaced,
+    /// or a resume has no run of the mapping to go on from.
     Refused,
     /// [`RUN_STOP_SIGNAL`] came before the instructions started: the frame's registers are those they would have
-    /// started with.
+    /// started with, and a resume can go on from where it would have.
     NotEntered,
     /// [`RUN_STOP_SIGNAL`] came while the instructions ran: the frame holds their registers, `pc` the instruction not
     /// yet run.
@@ -106,10 +117,10 @@ pub struct RunFrame {
     /// The run's own words: what an exit found in [`EXIT_SCRATCH_REGISTER`] and x30, where the exits go, the stack and
     /// the signal stack of the thread that runs, and how the run ended. Nothing they hold before a run means anything.
     pub exit: [u64; RUN_EXIT_WORDS],
-    /// The registers the instructions start with, but [`EXIT_SCRATCH_REGISTER`] (the first one's address, `pc`),
-    /// [`WINDOW_BASE_REGISTER`] (the window's first address) and [`FRAME_REGISTER`] (this frame's address); then the
-    /// registers they left at their exit, `pc` and x30 the address after their branch to the exit, x28 this frame's
-    /// address.
+    /// The registers the instructions start with at an [`Entry::Start`], but `pc` and [`EXIT_SCRATCH_REGISTER`] (the
+    /// mapping's first address), [`WINDOW_BASE_REGISTER`] (the window's first address) and [`FRAME_REGISTER`] (this
+    /// frame's address); then the registers they left at their exit, `pc` and x30 the address after their branch to
+    /// the exit, x28 this frame's address.
     pub registers: Arm64Registers,
 }
 
@@ -205,24 +216,26 @@ pub trait LinuxProcess {
     #[cfg(target_arch = "aarch64")]
     fn prepare_run_thread(&self) -> Result<Self::RunThread, Errno>;
 
-    /// Runs the mapping's instructions from the frame's `registers.pc` on the prepared thread, with every register from
-    /// the frame as [`RunFrame::registers`] says, [`WINDOW_BASE_REGISTER`] the window's first address, until they
-    /// branch with link to an exit ([`Self::exit_instructions`]), fault, raise a signal or are stopped; then the frame
-    /// holds the registers they left, and the thread's own are as before. Refuses (`RunEnd::Refused`, nothing run) a
-    /// `pc` that is not an instruction of the mapping, and a stack pointer outside the window (its top byte ignored, as
-    /// the chip ignores it) for instructions that are not displaced.
+    /// Runs the mapping's instructions on the prepared thread from the `entry`: at a start, from the mapping's first
+    /// instruction with every register from the frame as [`RunFrame::registers`] says; at a resume, from where the
+    /// thread's last run of it stopped, every register as that run left it; [`WINDOW_BASE_REGISTER`] the window's
+    /// first address; until they branch with link to an exit ([`Self::exit_instructions`]), fault, raise a signal or
+    /// are stopped; then the frame holds the registers they left, and the thread's own are as before. Refuses
+    /// (`RunEnd::Refused`, nothing run) a start's stack pointer outside the window (its top byte ignored, as the chip
+    /// ignores it) for instructions that are not displaced, and a resume with nothing to go on from.
     ///
     /// The caller keeps the instructions to this, which no type here can check yet: they are the translator's for
-    /// the mapping's window, entered at a piece's first instruction or where a run of it stopped; so they read and
-    /// write no memory but the mappings made for them and the frame's [`RunFrame::words`]; their stack is their own,
-    /// whatever their stack pointer holds; they make no system call; they may change the general and vector registers,
-    /// NZCV, FPSR, FPCR and TPIDR_EL0, and no other register user space can write (TPIDR2_EL0, SVCR, DIT, SSBS, TCO,
-    /// the SVE bits above each vector's 128); and [`FRAME_REGISTER`] holds the frame's address at each of them.
+    /// the mapping's window; so they read and write no memory but the mappings made for them and the frame's
+    /// [`RunFrame::words`]; their stack is their own, whatever their stack pointer holds; they make no system call;
+    /// they may change the general and vector registers, NZCV, FPSR, FPCR and TPIDR_EL0, and no other register user
+    /// space can write (TPIDR2_EL0, SVCR, DIT, SSBS, TCO, the SVE bits above each vector's 128); and
+    /// [`FRAME_REGISTER`] holds the frame's address at each of them.
     #[cfg(target_arch = "aarch64")]
     fn run_instructions(
         &self,
         thread: &mut Self::RunThread,
         instructions: &Self::InstructionMapping,
+        entry: Entry,
         frame: &mut RunFrame,
     ) -> RunEnd;
 

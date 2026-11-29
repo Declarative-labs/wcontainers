@@ -16,7 +16,7 @@ use rustix::fs::{MemfdFlags, SealFlags};
 use rustix::mm::{MapFlags, MprotectFlags};
 #[cfg(target_arch = "aarch64")]
 use wcontainers_linux_process::{
-    Arm64Registers, EXIT_BYTES, EXIT_SCRATCH_REGISTER, FRAME_REGISTER, GENERAL_REGISTERS,
+    Arm64Registers, EXIT_BYTES, EXIT_SCRATCH_REGISTER, Entry, FRAME_REGISTER, GENERAL_REGISTERS,
     LARGEST_PREDICATE_BYTES, PredicatesAfterSystemCall, RUN_STOP_SIGNAL, RunEnd, RunFrame,
     WINDOW_BASE_REGISTER,
 };
@@ -44,9 +44,6 @@ const BASE_SHIFT: u32 = 5;
 const PAIR_OFFSET_SHIFT: u32 = 15;
 #[cfg(target_arch = "aarch64")]
 const LOAD_OFFSET_SHIFT: u32 = 10;
-/// The bytes of an ARM64 instruction, which lies at an address they divide.
-#[cfg(target_arch = "aarch64")]
-const INSTRUCTION_BYTES: u64 = 4;
 /// The bits of an address below its top byte, which the chip ignores in a data address at EL0
 /// ([TCR_EL1.TBI0](https://docs.kernel.org/arch/arm64/tagged-pointers.html), as Linux sets it).
 #[cfg(target_arch = "aarch64")]
@@ -138,6 +135,8 @@ const TOP_ENTRY_AT: usize = core::mem::offset_of!(SignalStackRecord, entry_first
 const TOP_EXIT_AT: usize = core::mem::offset_of!(SignalStackRecord, exit_first);
 #[cfg(target_arch = "aarch64")]
 const TOP_LABELS_AT: usize = core::mem::offset_of!(SignalStackRecord, abort);
+#[cfg(target_arch = "aarch64")]
+const TOP_RESUME_AT: usize = core::mem::offset_of!(SignalStackRecord, resume);
 /// How many signal frames a signal stack holds, as [`LinuxProcess::prepare_run_thread`] states.
 ///
 /// Each of the size Linux says one may take ([AT_MINSIGSTKSZ](https://docs.kernel.org/arch/arm64/elf_hwcaps.html)).
@@ -241,6 +240,9 @@ pub struct DirectRunThread {
     /// The earlier signal stack's bottom, flags and size.
     earlier_stack: (usize, c_int, usize),
     earlier_mask: u64,
+    /// The frame the last run that ran left where it ended at an exit or a stop, and its mapping's first address: what
+    /// a resume goes on from.
+    stopped: Option<(u64, Box<RunFrame>)>,
     /// Below the stack, a page nothing may touch; then the record, then the stack.
     _stack: DirectFixedMapping,
     /// The signal stack and the mask are this thread's alone: the handle never moves to another.
@@ -257,14 +259,16 @@ struct SignalStackRecord {
     own: u64,
     running: u64,
     pending: u64,
-    /// The run's first instruction and its branch to the instructions; its first instruction after them and the end of
-    /// its instructions; where a run stopped before its instructions goes, and where a handler that ends one sends it.
+    /// The run's first instruction and its breakpoint that resumes; its first instruction after them and the end of
+    /// its instructions; where a run stopped before its instructions goes, and where a handler that ends one sends it;
+    /// the breakpoint, whose handler loads every register of a resume from the frame.
     entry_first: u64,
     entry_last: u64,
     exit_first: u64,
     exit_end: u64,
     abort: u64,
     saved: u64,
+    resume: u64,
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -571,6 +575,7 @@ impl LinuxProcess for DirectLinuxProcess {
                     exit_end: 0,
                     abort: 0,
                     saved: 0,
+                    resume: 0,
                 },
             );
         }
@@ -633,6 +638,7 @@ impl LinuxProcess for DirectLinuxProcess {
                 earlier_stack.ss_size,
             ),
             earlier_mask,
+            stopped: None,
             _stack: mapping,
             _one_thread: PhantomData,
         })
@@ -643,39 +649,43 @@ impl LinuxProcess for DirectLinuxProcess {
         &self,
         thread: &mut DirectRunThread,
         instructions: &DirectInstructionMapping,
+        entry: Entry,
         frame: &mut RunFrame,
     ) -> RunEnd {
-        let registers = &mut frame.registers;
         let first = instructions.mapping.address as u64;
-        let inside = registers
-            .pc
-            .checked_sub(first)
-            .is_some_and(|offset| offset < instructions.mapping.length as u64)
-            && registers.pc.is_multiple_of(INSTRUCTION_BYTES);
-        let stack = registers.sp & UNTAGGED;
-        if !inside || !(instructions.displaced || instructions.window.contains(&stack)) {
-            return RunEnd::Refused;
-        }
-        registers.x[usize::from(WINDOW_BASE_REGISTER)] = instructions.window.start;
-        frame.exit[SIGNAL_STACK] = thread.record as u64;
-        entering::run(core::ptr::from_mut(frame), u64::MAX);
-        let [.., end, address, detail] = frame.exit;
-        match i32::try_from(end).unwrap_or_default() {
-            0 => RunEnd::Exit(address),
-            libc::SIGSEGV | libc::SIGBUS => RunEnd::Fault {
-                address,
-                write: detail & WRITE != 0,
-                alignment: detail & ALIGNMENT != 0,
-            },
-            stop if stop == RUN_STOP_SIGNAL.as_raw() => {
-                if detail & NOT_ENTERED != 0 {
-                    RunEnd::NotEntered
-                } else {
-                    RunEnd::Stopped
+        let resuming = match entry {
+            Entry::Start => {
+                let stack = frame.registers.sp & UNTAGGED;
+                if !(instructions.displaced || instructions.window.contains(&stack)) {
+                    return RunEnd::Refused;
                 }
+                frame.registers.pc = first;
+                false
             }
-            raised => RunEnd::Raised(Signal::from_named_raw(raised).unwrap_or(Signal::ILL)),
+            Entry::Resume => match &thread.stopped {
+                Some((at, stopped)) if *at == first => {
+                    frame.clone_from(stopped);
+                    true
+                }
+                _ => return RunEnd::Refused,
+            },
+        };
+        frame.registers.x[usize::from(WINDOW_BASE_REGISTER)] = instructions.window.start;
+        frame.exit[SIGNAL_STACK] = thread.record as u64;
+        entering::run(core::ptr::from_mut(frame), u64::MAX, u64::from(resuming));
+        let end = ended(frame);
+        match end {
+            RunEnd::Exit(_) | RunEnd::Stopped => match &mut thread.stopped {
+                Some((at, stopped)) => {
+                    *at = first;
+                    RunFrame::clone_from(stopped, frame);
+                }
+                None => thread.stopped = Some((first, Box::new(frame.clone()))),
+            },
+            RunEnd::NotEntered => {}
+            RunEnd::Refused | RunEnd::Fault { .. } | RunEnd::Raised(_) => thread.stopped = None,
         }
+        end
     }
 
     fn create_shared_words(&self, name: &str, length: usize) -> Result<DirectSharedWords, Errno> {
@@ -885,6 +895,28 @@ fn set_action(signal: c_int, action: &KernelAction) -> Result<KernelAction, Errn
     if set { Ok(before) } else { Err(last_error()) }
 }
 
+/// How the run the frame holds ended, as its run words say.
+#[cfg(target_arch = "aarch64")]
+fn ended(frame: &RunFrame) -> RunEnd {
+    let [.., end, address, detail] = frame.exit;
+    match i32::try_from(end).unwrap_or_default() {
+        0 => RunEnd::Exit(address),
+        libc::SIGSEGV | libc::SIGBUS => RunEnd::Fault {
+            address,
+            write: detail & WRITE != 0,
+            alignment: detail & ALIGNMENT != 0,
+        },
+        stop if stop == RUN_STOP_SIGNAL.as_raw() => {
+            if detail & NOT_ENTERED != 0 {
+                RunEnd::NotEntered
+            } else {
+                RunEnd::Stopped
+            }
+        }
+        raised => RunEnd::Raised(Signal::from_named_raw(raised).unwrap_or(Signal::ILL)),
+    }
+}
+
 /// Installs the handler of a run for each of [`RUN_SIGNALS`], once in this process, keeping the handlers before it.
 #[cfg(target_arch = "aarch64")]
 fn install_run_handlers() -> Result<(), Errno> {
@@ -926,6 +958,8 @@ enum Handling {
     Abort,
     /// The run ends here, with what more its end says.
     End { address: u64, detail: u64 },
+    /// The run's breakpoint that resumes: every register from the frame.
+    Resume,
 }
 
 /// What a handler of a run does with `signal`, which came at `pc` with x23 holding `scratch`, given the record at the
@@ -948,6 +982,9 @@ fn handling(
         } else {
             Handling::Earlier
         };
+    }
+    if signal == libc::SIGTRAP && pc == record.resume {
+        return Handling::Resume;
     }
     let in_entry = (record.entry_first..=record.entry_last).contains(&pc);
     // From an exit's load of where exits go to the run's last instruction, the instructions' registers are being saved; a
@@ -1068,7 +1105,7 @@ extern "C" fn on_run_signal(signal: c_int, info: *mut libc::siginfo_t, context: 
             registers.regs[usize::from(FRAME_REGISTER)] = record.running;
             registers.pc = record.abort;
         }
-        (Handling::End { address, detail }, Some(record)) => {
+        (handled @ (Handling::End { .. } | Handling::Resume), Some(record)) => {
             #[expect(
                 unsafe_code,
                 reason = "dereferences the running frame mutably: sound because while a run is on the record holds its frame's address, which the run borrows mutably and does not touch until this handler returns"
@@ -1076,16 +1113,27 @@ extern "C" fn on_run_signal(signal: c_int, info: *mut libc::siginfo_t, context: 
             // SAFETY: while a run is on, the record holds its frame's address, which the run borrows mutably and does
             // not touch until this handler returns.
             let frame = unsafe { &mut *(record.running as *mut RunFrame) };
-            let into = &mut frame.registers;
-            into.x.copy_from_slice(&registers.regs[..GENERAL_REGISTERS]);
-            into.sp = registers.sp;
-            into.pc = registers.pc;
-            into.nzcv = registers.pstate & NZCV;
-            frame.exit[END] = signal as u64;
-            frame.exit[END_ADDRESS] = address;
-            frame.exit[END_DETAIL] = detail;
-            registers.regs[usize::from(FRAME_REGISTER)] = record.running;
-            registers.pc = record.saved;
+            if let Handling::End { address, detail } = handled {
+                let into = &mut frame.registers;
+                into.x.copy_from_slice(&registers.regs[..GENERAL_REGISTERS]);
+                into.sp = registers.sp;
+                into.pc = registers.pc;
+                into.nzcv = registers.pstate & NZCV;
+                frame.exit[END] = signal as u64;
+                frame.exit[END_ADDRESS] = address;
+                frame.exit[END_DETAIL] = detail;
+                registers.regs[usize::from(FRAME_REGISTER)] = record.running;
+                registers.pc = record.saved;
+            } else {
+                // The vector, float and system registers are the frame's already: the run loaded them before its
+                // breakpoint, and the return from this handler gives them back as they were.
+                let from = &frame.registers;
+                registers.regs[..GENERAL_REGISTERS].copy_from_slice(&from.x);
+                registers.regs[usize::from(FRAME_REGISTER)] = record.running;
+                registers.sp = from.sp;
+                registers.pc = from.pc;
+                registers.pstate = registers.pstate & !NZCV | from.nzcv & NZCV;
+            }
         }
         (Handling::Earlier, _) | (_, None) => on_signal_elsewhere(signal, info_at, context_at),
     }
@@ -1177,23 +1225,25 @@ impl Drop for DirectRunThread {
 #[cfg(target_arch = "aarch64")]
 #[expect(
     unsafe_code,
-    reason = "UNSOUND: the naked run, behind the safe LinuxProcess::run_instructions, which refuses a pc outside the mapping and a stack pointer outside the window of instructions not displaced, and sets x24 and x28; still, only the caller's keeping the mapped bytes to what run_instructions says (the translator's instructions for that window, entered at a piece's first instruction or where a run stopped: its mappings and the frame's words alone, its own stack, no system call, only the registers named there changed, x28 the frame) keeps this process's memory as Rust holds it, since map_instructions takes any bytes until the translator's TranslatedInstructions is a type this crate can name"
+    reason = "UNSOUND: the naked run, behind the safe LinuxProcess::run_instructions, which enters only at the mapping's first instruction or where the thread's last run of it stopped with the frame that run left, refuses a start's stack pointer outside the window of instructions not displaced, and sets x24 and x28; still, only the caller's keeping the mapped bytes to what run_instructions says (the translator's instructions for that window: its mappings and the frame's words alone, its own stack, no system call, only the registers named there changed, x28 the frame) keeps this process's memory as Rust holds it, since map_instructions takes any bytes until the translator's TranslatedInstructions is a type this crate can name"
 )]
 mod entering {
     use super::{
         END_AT, END_DETAIL_AT, EXIT_AT, EXIT_LINKED, EXITS_GO_AT, FPCR_AT, FPSR_AT, KEPT_BYTES,
         KEPT_D_AT, KEPT_SYSTEM_AT, NOT_ENTERED, NZCV, NZCV_AT, PC_AT, REGISTERS_AT,
         RUN_STOP_SIGNAL, RunFrame, SIGNAL_STACK_AT, SP_AT, THREAD_STACK_AT, TOP_ENTRY_AT,
-        TOP_EXIT_AT, TOP_LABELS_AT, TOP_PENDING_AT, TOP_RUNNING_AT, TPIDR_AT, V_AT, X_AT,
+        TOP_EXIT_AT, TOP_LABELS_AT, TOP_PENDING_AT, TOP_RESUME_AT, TOP_RUNNING_AT, TPIDR_AT, V_AT,
+        X_AT,
     };
 
     /// Runs the frame's instructions until they branch with link to an exit, fault or are stopped, as
     /// [`LinuxProcess::run_instructions`] says; the frame's run words say how it ended.
     ///
     /// `every_bit` is all ones: the register FPCR is read into holds it until then, so that a read left out would
-    /// put back a control no thread runs with.
+    /// put back a control no thread runs with. `resuming` is not zero for a resume, which goes on from the frame's
+    /// `pc` through the run's breakpoint, whose handler loads every general register, x23 too.
     #[unsafe(naked)]
-    pub(super) extern "C" fn run(frame: *mut RunFrame, every_bit: u64) {
+    pub(super) extern "C" fn run(frame: *mut RunFrame, every_bit: u64, resuming: u64) {
         core::arch::naked_asm!(
             // The thread's own: the registers a call keeps, FPCR and TPIDR_EL0, on its stack, whose top the frame keeps.
             "0:",
@@ -1219,8 +1269,9 @@ mod entering {
             // came before ends it now.
             "ldr x11, [x0, #{signal_stack}]",
             "adr x9, 0b",
-            "adr x10, 3f",
+            "adr x10, 8f",
             "stp x9, x10, [x11, #{top_entry}]",
+            "str x10, [x11, #{top_resume}]",
             "adr x9, 2f",
             "adr x10, 5f",
             "stp x9, x10, [x11, #{top_exit}]",
@@ -1230,7 +1281,8 @@ mod entering {
             "str x0, [x11, #{top_running}]",
             "ldr x9, [x11, #{top_pending}]",
             "cbnz x9, 6f",
-            // The instructions': every register from the frame, x28 the frame, x23 the first one's address.
+            // The instructions': every register from the frame, x28 the frame, x23 the first one's address; a resume's
+            // x23 the breakpoint.
             "mov x28, x0",
             "add x9, x28, #{registers}",
             "ldp q0, q1, [x9, #{v} + 0]",
@@ -1261,6 +1313,9 @@ mod entering {
             "ldr x10, [x9, #{sp}]",
             "mov sp, x10",
             "ldr x23, [x9, #{pc}]",
+            "cbz x2, 9f",
+            "adr x23, 8f",
+            "9:",
             "add x9, x9, #{x}",
             "ldp x0, x1, [x9, #0]",
             "ldp x2, x3, [x9, #16]",
@@ -1281,6 +1336,9 @@ mod entering {
             "ldr x9, [x9, #72]",
             "3:",
             "br x23",
+            "8:",
+            // Its comment says nothing: the handler knows it by its address.
+            "brk #0",
             // An exit: the instructions' x23 and x30 in the frame's words, x30 the address after the exit's branch.
             "2:",
             "add x23, x28, #{registers} + {x}",
@@ -1382,6 +1440,7 @@ mod entering {
             top_labels = const TOP_LABELS_AT,
             top_running = const TOP_RUNNING_AT,
             top_pending = const TOP_PENDING_AT,
+            top_resume = const TOP_RESUME_AT,
             stop = const RUN_STOP_SIGNAL.as_raw(),
             not_entered = const NOT_ENTERED,
             registers = const REGISTERS_AT,
