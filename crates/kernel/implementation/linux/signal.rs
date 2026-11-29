@@ -752,9 +752,9 @@ impl Kernel {
                 return None;
             }
             self.thread_mut(tid).rseq_event = false;
-            if self.rseq_preempted(cx, tid)? == Resume::FromRegisters {
-                resume = Resume::FromRegisters;
-            }
+            // A turn loads the thread's registers whatever it resumes with, so a move to the abort
+            // handler needs no other resume.
+            self.rseq_preempted(cx, tid)?;
         }
         let mut handled = false;
         loop {
@@ -888,15 +888,15 @@ impl Kernel {
     }
 
     /// A thread taken off the CPU while it ran its own code (`rseq_sched_switch_event`): inside its
-    /// restartable sequence it continues at the abort handler. Returns how it continues, or none if
-    /// a bad area killed its process.
-    pub(crate) fn rseq_preempted<S: crate::System, C: Executor + 'static>(
+    /// restartable sequence it continues at the abort handler. Returns none if a bad area killed its
+    /// process.
+    fn rseq_preempted<S: crate::System, C: Executor + 'static>(
         &mut self,
         cx: &mut Context<'_, S, C>,
         tid: Tid,
-    ) -> Option<Resume> {
+    ) -> Option<()> {
         if self.threads[&tid].rseq.is_none() {
-            return Some(Resume::Continue);
+            return Some(());
         }
         let mut registers = RegisterBlock::ZERO;
         cx.cpu
@@ -906,11 +906,10 @@ impl Kernel {
             self.die_with(cx, tid, SIGSEGV, kernel_info(SIGSEGV));
             return None;
         }
-        if registers.pc == before {
-            return Some(Resume::Continue);
+        if registers.pc != before {
+            cx.cpu.set_registers(self.threads[&tid].cpu, &registers);
         }
-        cx.cpu.set_registers(self.threads[&tid].cpu, &registers);
-        Some(Resume::FromRegisters)
+        Some(())
     }
 
     /// Linux's `rseq_ip_fixup` before a handler runs: a thread inside its registered restartable
