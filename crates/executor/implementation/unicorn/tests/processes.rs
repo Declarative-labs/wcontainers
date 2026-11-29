@@ -6,7 +6,9 @@ use std::path::Path;
 use wcontainers_executor_unicorn::reference::docker;
 use wcontainers_executor_unicorn::{assert_same_output, assert_same_output_with};
 use wcontainers_kernel_linux::linux::general::{CAP_SYS_ADMIN, CAP_SYS_RESOURCE};
-use wcontainers_kernel_linux::{CapabilitySets, DOCKER_CAPABILITIES, Seccomp, StartOptions};
+use wcontainers_kernel_linux::{
+    CapabilitySets, DOCKER_CAPABILITIES, Seccomp, StartOptions, reason,
+};
 
 #[test]
 fn processes_match_reference() {
@@ -44,11 +46,18 @@ fn signal_sets_match_reference() {
 /// What a handler's frame holds, field by field, matches the reference.
 ///
 /// The context's stack, registers, mask and records, a fault's address and syndrome class, and the
-/// frame record, on an alternate stack and with none.
+/// frame record, on an alternate stack and with none. The one memory fault's syndrome, whose page
+/// table status is not kept here, is counted as approximated, once.
 #[test]
 fn a_handlers_frame_fields_match_reference() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
-    assert_same_output(&out, "frameread", &[]);
+    let ours = assert_same_output(&out, "frameread", &[]);
+    let approximated: Vec<_> = ours
+        .warnings
+        .iter()
+        .filter(|warned| warned.reason == reason::FAULT_SYNDROME_APPROXIMATED)
+        .collect();
+    assert_eq!(approximated.len(), 1, "{:?}", ours.warnings);
 }
 
 /// A wait in sigwaitinfo for a blocked signal ends when that signal comes, not another.
