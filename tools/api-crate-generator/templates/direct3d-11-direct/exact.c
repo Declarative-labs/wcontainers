@@ -124,6 +124,24 @@ HRESULT exact_map_read(void *context, void *resource, uint32_t subresource, int3
 
 uint32_t exact_release(void *object) { return SLOT(object, 2, CountFunction)(object); }
 
+/* Maps through the serving glue as `map_type` and leaves the subresource mapped: writes `fill` over the first `count`
+   bytes lent, writes where Map lent (what Map wrote: null when refused), and returns Map's status. */
+HRESULT exact_map_held(void *context, void *resource, uint32_t subresource, int32_t map_type, uint8_t fill,
+                       uint64_t count, void **data) {
+    MAPPED_SUBRESOURCE mapped = {(void *)1, 1, 1};
+    HRESULT status = SLOT(context, 14, MapFunction)(context, resource, subresource, map_type, 0, &mapped);
+    *data = mapped.pData;
+    if (status < 0) return status;
+    volatile uint8_t *bytes = mapped.pData;
+    for (uint64_t at = 0; at < count; at++) bytes[at] = fill;
+    return status;
+}
+
+/* Unmaps through the serving glue. */
+void exact_unmap(void *context, void *resource, uint32_t subresource) {
+    SLOT(context, 15, UnmapFunction)(context, resource, subresource);
+}
+
 /* The values the calling glue's pins never pass, handed to the serving glue directly: it passes them on (the pins are
    the calling glue's, for the system). Slots: ID3D11Device SetExceptionMode 41; ID3D11InfoQueue SetBreakOnCategory 30,
    SetBreakOnSeverity 31, SetBreakOnID 32; ID3D11Device OpenSharedResource 28. */
@@ -147,6 +165,20 @@ HRESULT exact_set_break(void *queue, uint32_t slot, int32_t value, int32_t enabl
 /* QueryInterface (slot 0) of `object` for the interface whose 16 bytes `iid` holds. */
 typedef HRESULT (*QueryFunction)(void *, const void *, void **);
 HRESULT exact_query(void *object, const void *iid, void **out) { return SLOT(object, 0, QueryFunction)(object, iid, out); }
+
+/* The entries of `object`'s own table called with `this` in its place (a C program's wrong pointer): IUnknown's
+   QueryInterface, AddRef and Release, and, for a context's table, Map of `resource` (writing where Map lent). */
+HRESULT exact_query_as(void *object, void *this, const void *iid, void **out) {
+    return SLOT(object, 0, QueryFunction)(this, iid, out);
+}
+uint32_t exact_add_ref_as(void *object, void *this) { return SLOT(object, 1, CountFunction)(this); }
+uint32_t exact_release_as(void *object, void *this) { return SLOT(object, 2, CountFunction)(this); }
+HRESULT exact_map_as(void *context, void *this, void *resource, uint32_t subresource, int32_t map_type, void **data) {
+    MAPPED_SUBRESOURCE mapped = {(void *)1, 1, 1};
+    HRESULT status = SLOT(context, 14, MapFunction)(this, resource, subresource, map_type, 0, &mapped);
+    *data = mapped.pData;
+    return status;
+}
 
 /* DXGI's calls whose values the calling glue never passes (pinned: never called, or a module), handed to the serving
    glue directly: IDXGIDevice2 OfferResources 14 and ReclaimResources 15, IDXGIDevice4 OfferResources1 18 and

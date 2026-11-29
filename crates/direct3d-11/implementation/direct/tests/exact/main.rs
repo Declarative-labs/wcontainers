@@ -81,6 +81,27 @@ unsafe extern "C" {
         read: *mut u64,
     ) -> i32;
     fn exact_release(object: usize) -> u32;
+    fn exact_map_held(
+        context: usize,
+        resource: usize,
+        subresource: u32,
+        map_type: i32,
+        fill: u8,
+        count: u64,
+        data: *mut usize,
+    ) -> i32;
+    fn exact_unmap(context: usize, resource: usize, subresource: u32);
+    fn exact_query_as(object: usize, this: usize, iid: *const u8, out: *mut usize) -> i32;
+    fn exact_add_ref_as(object: usize, this: usize) -> u32;
+    fn exact_release_as(object: usize, this: usize) -> u32;
+    fn exact_map_as(
+        context: usize,
+        this: usize,
+        resource: usize,
+        subresource: u32,
+        map_type: i32,
+        data: *mut usize,
+    ) -> i32;
     fn exact_set_exception_mode(device: usize, flags: u32) -> i32;
     fn exact_open_shared(device: usize, handle: usize, iid: *const u8, out: *mut usize) -> i32;
     fn exact_set_break(queue: usize, slot: u32, value: i32, enable: i32) -> i32;
@@ -1883,6 +1904,51 @@ fn the_serving_glue_bounds_the_levels_and_checks_the_level_made_against_the_defa
             (0, LEVELS[0].0, true)
         ]
     );
+    // Every `Drop` of the hostile implementation's objects panics: the device and the immediate context of the refused
+    // 11_1 drop one at a time, each caught (were the second dropped while the first one's panic unwinds, the process
+    // would abort), the call answers E_FAIL, and every object made dies.
+    let live = wcontainers_direct3d_11_hostile::live();
+    wcontainers_direct3d_11_hostile::plan(Some(wcontainers_direct3d_11_hostile::Lie {
+        site: wcontainers_direct3d_11_hostile::Site::Drop,
+        way: wcontainers_direct3d_11_hostile::Way::Panic,
+        when: wcontainers_direct3d_11_hostile::When::Every(1),
+    }));
+    let mut statuses = Vec::new();
+    for _ in 0..2 {
+        let (mut level, mut device, mut context) = (0_i32, 0_usize, 0_usize);
+        #[expect(
+            unsafe_code,
+            reason = "exact.c's caller, given the serving glue's own D3D11CreateDevice"
+        )]
+        // SAFETY: as above, over the hostile implementation.
+        let status = unsafe {
+            exact_create_device_levels(
+                hostile.d_3d11_create_device as usize,
+                0,
+                &mut level,
+                &mut device,
+                &mut context,
+            )
+        };
+        statuses.push(status);
+        if status >= 0 {
+            #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+            // SAFETY: references the serving glue handed out, each released once.
+            let _ = unsafe { (exact_release(context), exact_release(device)) };
+        }
+    }
+    wcontainers_direct3d_11_hostile::plan(None);
+    statuses.sort_unstable();
+    assert_eq!(
+        statuses,
+        [wcontainers_component_object_model::constants::E_FAIL.0, 0],
+        "11_1 refused, 11_0 made, with every drop panicking"
+    );
+    assert_eq!(
+        wcontainers_direct3d_11_hostile::live(),
+        live,
+        "every object made died"
+    );
 }
 
 /// A system that answers S_OK to Map with a null pData lends nothing (d3d11.h: pData is the memory lent): the calling
@@ -2123,4 +2189,356 @@ fn a_subresource_mapped_twice_never_reaches_the_system() {
         (before[2] + 2, before[3] + 2),
         "two Maps, each unmapped"
     );
+}
+
+/// The serving glue's own device, immediate context and a staging buffer of 256 bytes (no initial data), made by C.
+fn served_buffer(library: &Library) -> (usize, usize, usize) {
+    let (mut device, mut context) = (0_usize, 0_usize);
+    #[expect(
+        unsafe_code,
+        reason = "exact.c's caller, given the serving glue's own D3D11CreateDevice"
+    )]
+    // SAFETY: `create` is the serving glue's export, which takes what d3d11.h declares; the two outs are ours.
+    let status = unsafe {
+        exact_create_device(
+            library.d_3d11_create_device as usize,
+            &mut device,
+            &mut context,
+        )
+    };
+    assert!(
+        status >= 0 && device != 0 && context != 0,
+        "a device through the serving glue: {status:#x}"
+    );
+    let (kind, desc) = described(Resource::Buffer(256));
+    let mut buffer = 0_usize;
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `device` is the serving glue's device; `desc` holds the description's bytes; no initial data (`count` 0).
+    let status = unsafe {
+        exact_create(
+            device,
+            kind,
+            desc.as_ptr(),
+            0,
+            core::ptr::null(),
+            core::ptr::null(),
+            core::ptr::null(),
+            &mut buffer,
+        )
+    };
+    assert!(
+        status >= 0 && buffer != 0,
+        "a buffer through the serving glue: {status:#x}"
+    );
+    (device, context, buffer)
+}
+
+/// How many calls of `place` the recorder behind the serving glue received.
+fn received(place: &str) -> usize {
+    wcontainers_direct3d_11_recorder::calls(place).len()
+}
+
+/// E_INVALIDARG as C reads an HRESULT.
+const E_INVALIDARG: i32 = wcontainers_component_object_model::constants::E_INVALIDARG.0;
+
+/// A C program maps a subresource twice, and unmaps one never mapped and one already unmapped, through the serving glue
+/// over the recorder. The second Map is refused with E_INVALIDARG, writes a null pointer and never reaches the
+/// implementation; the first lending stays: what C wrote through it is written back at the one Unmap, which reaches the
+/// implementation once. An Unmap with nothing lent (before any Map, and again after the Unmap) never reaches it. After
+/// its Unmap the subresource maps again.
+#[test]
+fn the_serving_glue_lends_a_subresource_once_and_ends_only_what_it_lent() {
+    const WRITE: i32 = 2;
+    const FIRST: u8 = 0x6b;
+    const WRITTEN: usize = 64;
+    let _serial = serial();
+    let library = exports(Recorder);
+    let (device, context, buffer) = served_buffer(&library);
+    let (maps, unmaps) = (
+        received("ID3D11DeviceContext::Map"),
+        received("ID3D11DeviceContext::Unmap"),
+    );
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `context` and `buffer` are the serving glue's.
+    unsafe {
+        exact_unmap(context, buffer, 0)
+    };
+    assert_eq!(
+        received("ID3D11DeviceContext::Unmap"),
+        unmaps,
+        "an Unmap of a subresource never mapped never reaches the implementation"
+    );
+    let mut first = 0_usize;
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `context` and `buffer` are the serving glue's; C writes 64 bytes of the 256 or more the glue lends.
+    let status = unsafe {
+        exact_map_held(
+            context,
+            buffer,
+            0,
+            WRITE,
+            FIRST,
+            u64::try_from(WRITTEN).unwrap_or(0),
+            &mut first,
+        )
+    };
+    assert!(status == 0 && first != 0, "the first Map: {status:#x}");
+    assert_eq!(
+        received("ID3D11DeviceContext::Map"),
+        maps + 1,
+        "the first Map reaches the implementation"
+    );
+    let mut second = 1_usize;
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `context` and `buffer` are the serving glue's; C writes nothing through a refused Map.
+    let status = unsafe { exact_map_held(context, buffer, 0, WRITE, 0, 0, &mut second) };
+    assert_eq!(
+        (status, second),
+        (E_INVALIDARG, 0),
+        "a second Map of a mapped subresource is refused with a null pointer"
+    );
+    assert_eq!(
+        received("ID3D11DeviceContext::Map"),
+        maps + 1,
+        "the second Map never reaches the implementation"
+    );
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `context` and `buffer` are the serving glue's.
+    unsafe {
+        exact_unmap(context, buffer, 0)
+    };
+    assert_eq!(
+        received("ID3D11DeviceContext::Unmap"),
+        unmaps + 1,
+        "the Unmap of the lending reaches the implementation once"
+    );
+    let lent = wcontainers_direct3d_11_recorder::RecordedBytes::last_lent()
+        .expect("the bytes the first Map lent");
+    assert_eq!(
+        lent.get(..WRITTEN),
+        Some(&[FIRST; WRITTEN][..]),
+        "what C wrote through the first lending is written back at its Unmap"
+    );
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `context` and `buffer` are the serving glue's.
+    unsafe {
+        exact_unmap(context, buffer, 0)
+    };
+    assert_eq!(
+        received("ID3D11DeviceContext::Unmap"),
+        unmaps + 1,
+        "a second Unmap never reaches the implementation"
+    );
+    let mut again = 0_usize;
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `context` and `buffer` are the serving glue's; C writes nothing.
+    let status = unsafe { exact_map_held(context, buffer, 0, WRITE, 0, 0, &mut again) };
+    assert!(
+        status == 0 && again != 0,
+        "mapped again after its Unmap: {status:#x}"
+    );
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `context` and `buffer` are the serving glue's.
+    unsafe {
+        exact_unmap(context, buffer, 0)
+    };
+    assert_eq!(
+        (
+            received("ID3D11DeviceContext::Map"),
+            received("ID3D11DeviceContext::Unmap")
+        ),
+        (maps + 2, unmaps + 2),
+        "two Maps, each unmapped once"
+    );
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: references the serving glue handed out, each released once.
+    let _ = unsafe {
+        (
+            exact_release(buffer),
+            exact_release(context),
+            exact_release(device),
+        )
+    };
+}
+
+/// What AddRef and then Release answer of `object`, called through its own table as itself.
+#[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+fn counts_of(object: usize) -> (u32, u32) {
+    // SAFETY: `object` is a reference the serving glue handed out: one reference added, then given back.
+    unsafe {
+        (
+            exact_add_ref_as(object, object),
+            exact_release_as(object, object),
+        )
+    }
+}
+
+/// A C program passes an address 1 to 7 bytes inside one of our objects, in place of the object, to the serving glue:
+/// as `this` of IUnknown's three entries and of Map (through the object's own table), and as Map's resource. Each is
+/// refused as no object of ours: QueryInterface answers a failure and a null pointer, AddRef and Release 0, Map a failure,
+/// a null pointer and no call of the implementation; the objects' counts are unchanged.
+#[test]
+fn an_address_inside_one_of_our_objects_is_refused_at_every_entry() {
+    const WRITE: i32 = 2;
+    let _serial = serial();
+    let library = exports(Recorder);
+    let (device, context, buffer) = served_buffer(&library);
+    let iid = id_bytes(&[IID_IUNKNOWN]);
+    let maps = received("ID3D11DeviceContext::Map");
+    let counts = || [device, context, buffer].map(counts_of);
+    let before = counts();
+    assert!(
+        before
+            .iter()
+            .all(|(added, left)| *added == left + 1 && *left > 0),
+        "AddRef and Release at the objects' own addresses: {before:?}"
+    );
+    for inside in 1..size_of::<usize>() {
+        for object in [device, context, buffer] {
+            let mut out = 1_usize;
+            #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+            // SAFETY: `object` is the serving glue's, whose table C calls with another address as `this`; `iid` holds 16 bytes.
+            let status = unsafe { exact_query_as(object, object + inside, iid.as_ptr(), &mut out) };
+            assert!(
+                status < 0 && out == 0,
+                "QueryInterface of {inside} bytes inside an object: {status:#x}, {out:#x}"
+            );
+            #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+            // SAFETY: as above.
+            let counts = unsafe {
+                (
+                    exact_add_ref_as(object, object + inside),
+                    exact_release_as(object, object + inside),
+                )
+            };
+            assert_eq!(
+                counts,
+                (0, 0),
+                "AddRef and Release of {inside} bytes inside an object"
+            );
+        }
+        let mut data = 1_usize;
+        #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+        // SAFETY: `context` is the serving glue's, whose table C calls with another address as `this`.
+        let status =
+            unsafe { exact_map_as(context, context + inside, buffer, 0, WRITE, &mut data) };
+        assert!(
+            status < 0 && data == 0,
+            "Map with `this` {inside} bytes inside the context: {status:#x}"
+        );
+        #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+        // SAFETY: as above, with the context itself as `this` and an address inside the buffer as the resource.
+        let status =
+            unsafe { exact_map_as(context, context, buffer + inside, 0, WRITE, &mut data) };
+        assert_eq!(
+            (status, data),
+            (E_INVALIDARG, 0),
+            "Map of {inside} bytes inside the buffer"
+        );
+    }
+    assert_eq!(
+        received("ID3D11DeviceContext::Map"),
+        maps,
+        "no Map reached the implementation"
+    );
+    assert_eq!(
+        counts(),
+        before,
+        "the objects' counts are unchanged by the refused calls"
+    );
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: references the serving glue handed out, each released once.
+    let _ = unsafe {
+        (
+            exact_release(buffer),
+            exact_release(context),
+            exact_release(device),
+        )
+    };
+}
+
+/// Each subresource is lent on its own: over a staging 2D texture of two mip levels made by C through the serving glue,
+/// with subresource 0 mapped, an Unmap of subresource 1 never reaches the implementation and leaves subresource 0 lent
+/// (a second Map of it is refused); subresource 1 maps (it is not busy) and unmaps; then subresource 0's one Unmap
+/// reaches the implementation.
+#[test]
+fn each_subresource_is_lent_and_ended_on_its_own() {
+    const WRITE: i32 = 2;
+    let _serial = serial();
+    let library = exports(Recorder);
+    let (device, context, buffer) = served_buffer(&library);
+    let (kind, desc) = described(Resource::Texture2D {
+        width: 9,
+        height: 5,
+        mips: 2,
+        array: 1,
+        format: 28,
+    });
+    let mut texture = 0_usize;
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `device` is the serving glue's device; `desc` holds the description's bytes; no initial data (`count` 0).
+    let status = unsafe {
+        exact_create(
+            device,
+            kind,
+            desc.as_ptr(),
+            0,
+            core::ptr::null(),
+            core::ptr::null(),
+            core::ptr::null(),
+            &mut texture,
+        )
+    };
+    assert!(
+        status >= 0 && texture != 0,
+        "a texture through the serving glue: {status:#x}"
+    );
+    let map = |subresource: u32| {
+        let mut data = 1_usize;
+        #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+        // SAFETY: `context` and `texture` are the serving glue's; C writes nothing.
+        let status =
+            unsafe { exact_map_held(context, texture, subresource, WRITE, 0, 0, &mut data) };
+        (status, data != 0)
+    };
+    let unmap = |subresource: u32| {
+        #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+        // SAFETY: `context` and `texture` are the serving glue's.
+        unsafe {
+            exact_unmap(context, texture, subresource)
+        };
+    };
+    let (maps, unmaps) = (
+        received("ID3D11DeviceContext::Map"),
+        received("ID3D11DeviceContext::Unmap"),
+    );
+    assert_eq!(map(0), (0, true), "subresource 0 maps");
+    unmap(1);
+    assert_eq!(
+        received("ID3D11DeviceContext::Unmap"),
+        unmaps,
+        "an Unmap of subresource 1, never mapped, never reaches the implementation"
+    );
+    assert_eq!(map(0), (E_INVALIDARG, false), "subresource 0 is still lent");
+    assert_eq!(map(1), (0, true), "subresource 1 is not busy");
+    unmap(1);
+    unmap(0);
+    assert_eq!(
+        (
+            received("ID3D11DeviceContext::Map"),
+            received("ID3D11DeviceContext::Unmap")
+        ),
+        (maps + 2, unmaps + 2),
+        "two Maps, each unmapped once"
+    );
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: references the serving glue handed out, each released once.
+    let _ = unsafe {
+        (
+            exact_release(texture),
+            exact_release(buffer),
+            exact_release(context),
+            exact_release(device),
+        )
+    };
 }
