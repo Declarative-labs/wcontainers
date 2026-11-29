@@ -161,14 +161,19 @@ fn make_child<S: crate::System, C: Executor + 'static>(
         .get_mut(&pid)
         .expect("process exists")
         .nproc_exceeded = false;
+    // A new user namespace is the first thing `copy_creds` makes, and the reference's container may
+    // not make one whatever its powers (MEASURED: EACCES, with CAP_SYS_ADMIN too, and with or
+    // without another namespace flag).
+    if flags & CLONE_NEWUSER != 0 {
+        return Err(Errno::EACCES);
+    }
     // No more threads than `kernel.threads-max`, whoever asks.
     if kernel.threads.len() as u64 >= kernel.machine.threads_max() {
         return Err(Errno::EAGAIN);
     }
-    // A new namespace needs CAP_SYS_ADMIN unless a new user namespace comes with it
-    // (`copy_namespaces`). None is built: one the caller may make is not made (a written gap).
+    // A new namespace needs CAP_SYS_ADMIN (`copy_namespaces`). None is built: one the caller may
+    // make is not made (a written gap).
     if NAMESPACES.iter().any(|namespace| flags & namespace != 0)
-        && flags & CLONE_NEWUSER == 0
         && !kernel.task_credentials(pid).has(CAP_SYS_ADMIN)
     {
         return Err(Errno::EPERM);
