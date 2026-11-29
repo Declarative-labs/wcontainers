@@ -80,6 +80,14 @@ fn forced_and_alignment_faults_match_reference() {
     assert_same_output(&out, "faultsforced", &[]);
 }
 
+/// What a fork child gets of mappings marked MADV_DONTFORK or MADV_WIPEONFORK, guard pages in
+/// them too, as on Linux.
+#[test]
+fn mappings_marked_for_fork_match_reference() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "forkmaps", &[]);
+}
+
 /// A wait in sigwaitinfo for a blocked signal ends when that signal comes, not another.
 #[test]
 fn a_wait_for_a_blocked_signal_wakes_for_it_as_on_linux() {
