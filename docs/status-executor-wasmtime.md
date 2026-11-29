@@ -8,7 +8,40 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-11-28: every path reaches a look for an interrupt within a stated bound (newest)
+## X2, 2026-11-29: the mutation bar over translator full.rs (newest)
+
+His main `4406c0201` merged (`63ec51f52`, no conflict); all 90 files beside each `crates/*/interface.rs` of his main are
+byte-identical at the tip (MEASURED, `git diff --quiet` per file). The merge changed nothing under translator, translator-test
+or executor (MEASURED). Commits `046713798` .. `c0332948a`, all pushed.
+
+- Code: the return's look carries on in place (`AfterStop::Continue`, full.rs `ret`), the check's plant c05: after a return
+  no register is reloaded and no kept page is used, so the reload had no effect (READ).
+- New tests, each stating the documented value, each with its plants caught (MEASURED, ARM64; runner and lists in
+  scratch `evidence/run20/`):
+  - interrupt_bound: a switch that jumps back into its own block stops at its look with pc at the case (plant c11
+    caught: "did not stop within 10s"); a bounded stretch runs at most BOUND instructions before it looks (plant c08,
+    stretches of 4 x the bound, caught: (68612, 768, Breakpoint) against (66560, 255, None)).
+  - translator-test `shape.rs`: loop pieces only for speed; the bytes read; frame, group and lone check counts; entries
+    of calls and built addresses; where a function of too many blocks is cut, and cut again (31 plants, all caught).
+  - executor `stack_pointer.rs`: an access through a stack pointer off its alignment faults; a frame covers nothing once
+    the stack pointer is set (6 plants caught).
+- cargo-mutants 27.1.0 over the whole of full.rs, ARM64 only, never in a lock file:
+
+| Pass | Commit | Tests | Tested | Caught | Missed | Timeout | Unviable |
+|---|---|---|---|---|---|---|---|
+| 21 | 210f307d2 | translator, executor, direct | 610 | 183 | 327 | 25 | 75 |
+| 25 (`--iterate` on 21) | c0332948a | + translator-test shape, smoke, test_guest, lookaheads, omit, threads; executor's other targets | 285 left | 98 | 138 | 26 | 23 |
+
+  THE BAR IS NOT MET: 138 survivors remain in full.rs (list: scratch `fetched/mutants-run25/missed.txt`), most in
+  table_jump (15), leaves_piece (13), checks and frame_checked (22), piece, copies, stop_check_or_deep, node. None is on a
+  line this run's code changed. 26 timeouts are mutants under which a test hangs past 180 s.
+- Bar at `c0332948a` (MEASURED, ARM64, job xw-bar/20261129-095357-3380871): fmt 0 (translator, translator-test,
+  executor); clippy -D warnings 0; TRANS 0; translator-test shape 6, smoke 14, omit 1, lookaheads 2, test_guest 16,
+  changes 6, threads 1 (TT 0); executor suite 23, interrupt_bound 9, space_changes 26, stack_pointer 3, windows 21,
+  slice 1, time_slice 4, volatile_bytes 14, direct 6 (SUITE 0). Call cost 14.51 ns per call and return (14.32 before).
+  The full behavior list (`agrees`) was not rerun; x86 unreachable all run.
+
+## X2, 2026-11-28: every path reaches a look for an interrupt within a stated bound
 
 His main is still `b9cab24fe` (MEASURED: `git fetch <his checkout> main`, FETCH_HEAD is an ancestor of the tip, nothing to
 merge); no owner interface file is touched by this run. Commits: `ca1d5e25d` .. `d2dc7a2e2`, all pushed.
