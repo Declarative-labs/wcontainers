@@ -825,6 +825,10 @@ pub fn egl_handles_are_the_librarys_own<E: Egl, G: OnEgl<E>>(folder: Option<&Pat
     assert!(binds(&surface, &read_surface), "a context of two live surfaces of its display binds");
     assert!(!binds(&surface, &second_surface), "a context reading another library's surface beside a live draw surface binds");
     assert!(!binds(&second_surface, &surface), "a context drawing to another library's surface beside a live read surface binds");
+    // The context and the display are checked too, beside live surfaces of the display: another library's context is
+    // never handed to this library, nor this context on another library's display.
+    assert!(G::new(egl, display, &second_context, Some(&surface), Some(&read_surface)).is_none(), "another library's context beside live surfaces of this display binds");
+    assert!(G::new(egl, &second_display, &made.context, Some(&surface), Some(&read_surface)).is_none(), "a context on another library's display binds");
     assert!(egl.destroy_surface(display, &read_surface));
     assert!(!binds(&surface, &read_surface), "a context reading a destroyed surface beside a live draw surface binds");
     assert!(!binds(&read_surface, &surface), "a context drawing to a destroyed surface beside a live read surface binds");

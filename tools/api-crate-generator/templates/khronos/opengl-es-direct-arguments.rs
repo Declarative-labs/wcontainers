@@ -267,7 +267,9 @@ fn every_argument_reaches_the_library() {
     let folder = PathBuf::from(std::env::var_os(FOLDER_VARIABLE).expect("the stand-in's folder named"));
     let library = Library::load(Some(&folder)).expect("the stand-in loads");
     let mut calls = Calls { log, read: 0, checked: 0, given_back: 0, after: Vec::new(), failures: Vec::new() };
-    every_egl_method(&library, &mut calls);
+    let other = Library::load(Some(&folder)).expect("the stand-in loads as another library");
+    every_egl_method(&library, &other, &mut calls);
+    drop(other);
     let gl = bound(library);
     // A buffer bound at each target a method takes an offset into (an offset with none bound is refused).
     let mut names = [0_u32; 2];
@@ -302,8 +304,9 @@ fn every_argument_reaches_the_library() {
 
 /// Every EGL method with handles of its own (two contexts, one sharing the other's objects; a surface to draw and
 /// another to read), its line and what it gave back checked; then each refused by the library, and each handle
-/// destroyed then refused by the glue before the library.
-fn every_egl_method(library: &Library, calls: &mut Calls) {
+/// destroyed then refused by the glue before the library. `other` is the same library loaded again: a library of its own,
+/// whose handles are refused with this one's.
+fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
     let display = library.get_display();
     calls.expect("eglGetDisplay", "eglGetDisplay null");
     let shown = calls.returned_handle("eglGetDisplay", display.is_some());
@@ -412,7 +415,24 @@ fn every_egl_method(library: &Library, calls: &mut Calls) {
     let foreign = foreign.expect("a surface of the second display");
     bind_refused(library, &display, &first, [&draw, &foreign], "a read surface of another display beside a live draw surface", calls);
     bind_refused(library, &display, &first, [&foreign, &draw], "a draw surface of another display beside a live read surface", calls);
-    bind_made(library, &display, &first, [&draw, &read], calls);
+    // A context of the second display beside live surfaces of the first is refused, and so is the first's context on
+    // the second display: no context of another display reaches eglMakeCurrent.
+    let foreign_context = library.create_context(&second, &second_config, None, &[egl::NONE]).expect("a context of the second display");
+    bind_refused(library, &display, &foreign_context, [&draw, &read], "a context of another display beside live surfaces of the display", calls);
+    bind_refused(library, &second, &first, [&draw, &read], "a context and surfaces of the first display on the second", calls);
+    // A context of another library (the same library loaded again, its display the same address) beside live surfaces
+    // of this one's display is refused, and so is this context on the other library's display.
+    let other_display = other.get_display().expect("the other library's display");
+    other.initialize(&other_display).expect("the other library's display initializes");
+    let mut other_configs = vec![None; 1];
+    other.choose_config(&other_display, &[egl::NONE], &mut other_configs).expect("a configuration of the other library");
+    let other_config = other_configs[0].clone().expect("a configuration of the other library");
+    let other_context = other.create_context(&other_display, &other_config, None, &[egl::NONE]).expect("a context of the other library");
+    calls.read = calls.lines().len();
+    bind_refused(library, &display, &other_context, [&draw, &read], "a context of another library beside live surfaces of the display", calls);
+    bind_refused(library, &other_display, &first, [&draw, &read], "a context and surfaces of this library on another library's display", calls);
+    // Of live handles of its display, each surface reaches eglMakeCurrent in its own place when the context is entered.
+    bind_made(library, &display, &first, [&draw, &read], [&shown, &draw_shown, &read_shown, &first_shown], calls);
 
     // Configurations the library wrote but did not count, or wrote null, are none.
     for (way, given) in [(NULL_CONFIG, [true, false, true]), (FEWER_FOUND, [true, true, false])] {
@@ -495,7 +515,7 @@ fn every_egl_method(library: &Library, calls: &mut Calls) {
         if surface == &read {
             bind_refused(library, &display, &first, [&draw, &read], "a destroyed read surface beside a live draw surface", calls);
             bind_refused(library, &display, &first, [&read, &draw], "a destroyed draw surface beside a live read surface", calls);
-            bind_made(library, &display, &first, [&draw, &draw], calls);
+            bind_made(library, &display, &first, [&draw, &draw], [&shown, &draw_shown, &draw_shown, &first_shown], calls);
         }
     }
     for (context, context_shown) in [(&shared, &shared_shown), (&first, &first_shown)] {
@@ -514,11 +534,21 @@ fn bind_refused(library: &Library, display: &<Library as Egl>::Display, context:
     }
 }
 
-/// The glue's way to an OpenGL ES context of `context` on `display`, drawing to and reading `[draw, read]`: made.
-fn bind_made(library: &Library, display: &<Library as Egl>::Display, context: &<Library as Egl>::Context, [draw, read]: [&<Library as Egl>::Surface; 2], calls: &mut Calls) {
-    if <OpenGlEsContext as OnEgl<Library>>::new(library, display, context, Some(draw), Some(read)).is_none() {
+/// The glue's way to an OpenGL ES context of `context` on `display`, drawing to and reading `[draw, read]`: made, and
+/// its first call makes it current with the display, the draw surface, the read surface and the context the log names
+/// `shown`, in that order; then no context is current.
+fn bind_made(library: &Library, display: &<Library as Egl>::Display, context: &<Library as Egl>::Context, [draw, read]: [&<Library as Egl>::Surface; 2], shown: [&str; 4], calls: &mut Calls) {
+    let Some(gl) = <OpenGlEsContext as OnEgl<Library>>::new(library, display, context, Some(draw), Some(read)) else {
         calls.failed("a context of live surfaces of its display was refused");
-    }
+        return;
+    };
+    calls.read = calls.lines().len();
+    gl.flush();
+    let [display_shown, draw_shown, read_shown, context_shown] = shown;
+    calls.expect("eglMakeCurrent", &format!("eglMakeCurrent {display_shown} {draw_shown} {read_shown} {context_shown}"));
+    drop(gl);
+    let _ = library.make_current(display, None, None, None);
+    calls.read = calls.lines().len();
 }
 
 /// glBufferData's check that the bytes given hold `size`, at its edge: bytes exactly as many as the size and more than
