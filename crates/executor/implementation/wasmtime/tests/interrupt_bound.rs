@@ -486,9 +486,10 @@ fn a_recursion_deeper_than_the_engine_stack_returns_through_every_frame() {
 
 /// A switch of one case whose case is the start of the jump's own block: `cmp x0, #0; b.hi; adr x1, table;
 /// adr x2, case; ldrb w3, [x1, x0]; add x2, x2, x3, lsl #2; br x2` with x0 zero and the table's one entry zero, so
-/// every turn jumps back through the table to the `adr x2`. The jump back looks, with pc at the case.
+/// every turn jumps back through the table to the `adr x2`. The `br` is the slice's one event and its jump back
+/// looks, so the run stops with pc at the case; interrupted, it stops too.
 #[test]
-fn a_switch_that_jumps_back_into_its_own_block_stops_for_an_interrupt() {
+fn a_switch_that_jumps_back_into_its_own_block_stops_at_its_look() {
     let case = at(2);
     let code = [
         COMPARE_WITH_ZERO,
@@ -503,23 +504,22 @@ fn a_switch_that_jumps_back_into_its_own_block_stops_for_an_interrupt() {
         u32::MIN,
     ];
     for look_ahead in LOOK_AHEADS {
-        let (stopped, interrupts) = run_interrupted(&code, u64::MIN, look_ahead);
-        // With no look-ahead every instruction is a piece of its own that looks at its entry.
-        let stopped_at = match look_ahead {
-            LookAhead::None => (at(2)..=at(6))
-                .contains(&stopped.program_counter)
-                .then_some(case),
-            _ => Some(stopped.program_counter),
-        };
+        let (stopped, interrupts) = run_sliced(&code, u64::MIN, look_ahead, 1);
         assert_eq!(
             (
-                stopped_at,
+                stopped.program_counter,
                 stopped.general_purpose_registers[CASE_ADDRESS],
                 stopped.exception,
                 interrupts
             ),
-            (Some(case), case, None, 1),
-            "{look_ahead:?}: where the interrupted run stopped, the case address, the end and the interrupts asked"
+            (case, case, None, 1),
+            "{look_ahead:?}: where the sliced run stopped, the case address, the end and the interrupts asked"
+        );
+        let (stopped, interrupts) = run_interrupted(&code, u64::MIN, look_ahead);
+        assert_eq!(
+            (stopped.exception, interrupts),
+            (None, 1),
+            "{look_ahead:?}: the end of the interrupted run and the interrupts asked"
         );
     }
 }
