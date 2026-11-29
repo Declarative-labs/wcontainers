@@ -47,16 +47,12 @@ pub open spec fn at(p: Processor<Infallible>, m: Machine) -> bool {
     p.general_purpose_registers@ == m.x && p.stack_pointer == m.sp && p.program_counter == m.pc
 }
 
-/// The machine after a register write of the model: x0 to x30, or with 31 the stack pointer where the operand names it.
+/// The machine after a register write of the model: x0 to x30.
 pub open spec fn written(m: Machine, write: Option<(u32, u64, RegisterThirtyOne)>) -> Machine {
     match write {
-        Some((number, value, thirty_one)) => if number < 31 {
-            Machine { x: m.x.update(number as int, value), ..m }
-        } else if thirty_one == RegisterThirtyOne::StackPointer {
-            Machine { sp: value, ..m }
-        } else {
-            m
-        },
+        // No bound word writes register 31 (`b`, `cbz`, `cbnz` and `br` write none, `blr` x30), so the stack pointer's
+        // write is not modelled here.
+        Some((number, value, _)) => if number < 31 { Machine { x: m.x.update(number as int, value), ..m } } else { m },
         None => m,
     }
 }

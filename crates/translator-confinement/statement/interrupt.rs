@@ -273,19 +273,11 @@ pub proof fn lemma_moves(step: spec_fn(Machine, u32) -> Stepped, instructions: S
         Desc::Cut { .. } => {
             lemma_next_word(instructions, a, m, s.after);
         },
-        Desc::Either { j, by, .. } => {
-            super::model::lemma_either_near(step, instructions[j], by);
-            assert(0 <= m.pc + by < 0x100_0000_0000_0000);
-            if s.after.pc == (m.pc + 4) as u64 {
-                lemma_next_word(instructions, a, m, s.after);
-            } else {
-                lemma_by_word(instructions, a, m, s.after, j, by);
-            }
+        Desc::Either { .. } => {
+            lemma_moves_branch(step, instructions, a, descs, b, m);
         },
-        Desc::Branch { j, by, .. } => {
-            super::model::lemma_branch_near(step, instructions[j], by);
-            assert(0 <= m.pc + by < 0x100_0000_0000_0000);
-            lemma_by_word(instructions, a, m, s.after, j, by);
+        Desc::Branch { .. } => {
+            lemma_moves_branch(step, instructions, a, descs, b, m);
         },
         Desc::Through { .. } => {
             if !s.after.ended {
@@ -434,6 +426,46 @@ pub proof fn lemma_moves(step: spec_fn(Machine, u32) -> Stepped, instructions: S
 }
 
 /// [`lemma_moves`] for the byte switch.
+/// [`lemma_moves`] for a branch, `b` or one that may go on: its meaning written by hand or bound to the model.
+proof fn lemma_moves_branch(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u32>, a: Allowed, descs: Seq<Desc>, b: int, m: Machine)
+    requires
+        placed(a, instructions),
+        0 <= b < descs.len() && (descs[b] is Either || descs[b] is Branch),
+        shape_ok(instructions, a, descs, descs[b]),
+        meant(step, instructions, a, descs[b]),
+        runs(a, m),
+        (block_of(a, descs[b]).owns)(index(a, m.pc)),
+        (block_of(a, descs[b]).inv)(m),
+    ensures
+        ({
+            let s = step(m, word_at(instructions, a, m.pc));
+            runs(a, s.after) ==> goes_to(descs[b], index(a, m.pc), index(a, s.after.pc))
+        }),
+{
+    let i = index(a, m.pc);
+    assert(m.pc as int == a.code + 4 * i);
+    assert(word_at(instructions, a, m.pc) == instructions[i]);
+    let s = step(m, instructions[i]);
+    assert(m.x.len() == 31);
+    match descs[b] {
+        Desc::Either { j, by, .. } => {
+            super::model::lemma_either_near(step, instructions[j], by);
+            assert(0 <= m.pc + by < 0x100_0000_0000_0000);
+            if s.after.pc == (m.pc + 4) as u64 {
+                lemma_next_word(instructions, a, m, s.after);
+            } else {
+                lemma_by_word(instructions, a, m, s.after, j, by);
+            }
+        },
+        Desc::Branch { j, by, .. } => {
+            super::model::lemma_branch_near(step, instructions[j], by);
+            assert(0 <= m.pc + by < 0x100_0000_0000_0000);
+            lemma_by_word(instructions, a, m, s.after, j, by);
+        },
+        _ => {},
+    }
+}
+
 /// [`lemma_moves`] for a resumed floor call: each of its words goes on to the next, the last one by the floor's answer.
 proof fn lemma_moves_resume(
     step: spec_fn(Machine, u32) -> Stepped,

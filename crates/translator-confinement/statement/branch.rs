@@ -90,6 +90,81 @@ pub open spec fn resume_means(step: spec_fn(Machine, u32) -> Stepped) -> bool {
     }
 }
 
+/// A step meeting both [`floor_means`] and [`resume_means`]: the floor call's words as the Arm ARM has them, and a
+/// `blr x30` into one of the three resumed entries returning as the floor's answer does; any other word ends the run.
+pub open spec fn floor_toy_step(m: Machine, w: u32) -> Stepped {
+    let half = ((w >> 5u32) & 0xffff) as u64;
+    let k = ((w >> 21u32) & 3) as u64;
+    if w == STR_X30_FRAME {
+        Stepped { after: Machine { pc: (m.pc + 4) as u64, ..m }, accesses: seq![((m.x[28] + 88) % two_to_64(), 8nat)], system_call: false }
+    } else if w == BLR_X30 {
+        if resumes_at(m.x[30]) {
+            Stepped { after: Machine { x: m.x.update(30, (m.pc + 4) as u64), pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
+        } else {
+            Stepped { after: Machine { x: m.x.update(30, (m.pc + 4) as u64), pc: m.x[30], ..m }, accesses: Seq::empty(), system_call: false }
+        }
+    } else if k < 3 && w == movz_x30(half, k) {
+        Stepped { after: Machine { x: m.x.update(30, (half << ((16 * k) as u64)) as u64), pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
+    } else if k < 3 && w == movk_x30(half, k) {
+        Stepped { after: Machine { x: m.x.update(30, kept_half(m.x[30], half, k)), pc: (m.pc + 4) as u64, ..m }, accesses: Seq::empty(), system_call: false }
+    } else {
+        Stepped { after: Machine { ended: true, ..m }, accesses: Seq::empty(), system_call: false }
+    }
+}
+
+pub open spec fn floor_toy() -> spec_fn(Machine, u32) -> Stepped {
+    |m: Machine, w: u32| floor_toy_step(m, w)
+}
+
+/// A move's word gives back its half and shift, and is neither the frame's store, `blr x30` nor the other move.
+proof fn lemma_move_words(half: u64, k: u64)
+    requires
+        half < 0x1_0000,
+        k < 3,
+    ensures
+        ((movz_x30(half, k) >> 5u32) & 0xffff) as u64 == half && ((movz_x30(half, k) >> 21u32) & 3) as u64 == k,
+        ((movk_x30(half, k) >> 5u32) & 0xffff) as u64 == half && ((movk_x30(half, k) >> 21u32) & 3) as u64 == k,
+        movz_x30(half, k) != STR_X30_FRAME && movz_x30(half, k) != BLR_X30,
+        movk_x30(half, k) != STR_X30_FRAME && movk_x30(half, k) != BLR_X30 && movk_x30(half, k) != movz_x30(half, k),
+{
+    let h = half as u32;
+    let kk = k as u32;
+    assert(h < 0x1_0000u32 && kk < 3u32 ==> {
+        let z = 0xd280_001eu32 | (kk << 21u32) | (h << 5u32);
+        let o = 0xf280_001eu32 | (kk << 21u32) | (h << 5u32);
+        &&& (z >> 5u32) & 0xffffu32 == h && (z >> 21u32) & 3u32 == kk
+        &&& (o >> 5u32) & 0xffffu32 == h && (o >> 21u32) & 3u32 == kk
+        &&& z != 0xf900_2f9eu32 && z != 0xd63f_03c0u32
+        &&& o != 0xf900_2f9eu32 && o != 0xd63f_03c0u32 && o != z
+    }) by (bit_vector);
+}
+
+/// THE TWO FLOOR MEANINGS CAN HOLD AT ONCE: [`floor_toy`] meets both, so a piece holding a resumed call and another
+/// call does not make its hypotheses contradictory (without `floor_means`'s guard on the resumed entries they would be).
+proof fn floor_and_resume_meanings_can_hold()
+    ensures
+        floor_means(floor_toy()),
+        resume_means(floor_toy()),
+{
+    let step = floor_toy();
+    assert forall|m: Machine, half: u64, k: u64| k < 3 && half < 0x1_0000 implies #[trigger] step(m, movz_x30(half, k)) == (Stepped {
+        after: Machine { x: m.x.update(30, (half << ((16 * k) as u64)) as u64), pc: (m.pc + 4) as u64, ..m },
+        accesses: Seq::empty(),
+        system_call: false,
+    }) by {
+        lemma_move_words(half, k);
+    }
+    assert forall|m: Machine, half: u64, k: u64| k < 3 && half < 0x1_0000 implies #[trigger] step(m, movk_x30(half, k)) == (Stepped {
+        after: Machine { x: m.x.update(30, kept_half(m.x[30], half, k)), pc: (m.pc + 4) as u64, ..m },
+        accesses: Seq::empty(),
+        system_call: false,
+    }) by {
+        lemma_move_words(half, k);
+        assert(!(k < 3 && movk_x30(half, k) == movz_x30(half, k)));
+    }
+    assert(accesses(step, STR_X30_FRAME, 31, |m: Machine| (m.x[28] + 88) % two_to_64(), 8));
+}
+
 /// Where the run stands at word `k` (0 to 4) of a floor call to `entry`.
 pub open spec fn at_floor_call(m: Machine, entry: u64, k: int) -> bool {
     &&& k == 2 ==> m.x[30] == (entry & 0xffff) << 0u64
