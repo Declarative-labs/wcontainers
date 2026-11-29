@@ -62,11 +62,11 @@ STRUCTURE wc_glsl_names: 2 fields
 STRUCTURE wc_glsl_program: 3 fields
 STRUCTURE wc_nearest_sampler: 6 fields
 STRUCTURE wc_position_transform: 4 fields
-STRUCTURE wc_prepared_form: 18 fields
+STRUCTURE wc_prepared_form: 17 fields
 STRUCTURE wc_slot_range: 2 fields
 STRUCTURE wc_spirv_common_form: 3 fields
 STRUCTURE wc_squares: 4 fields
-STRUCTURE wc_stream_output: 6 fields
+STRUCTURE wc_stream_output: 5 fields
 STRUCTURE wc_texture_swizzle: 2 fields
 STRUCTURE wc_variant_form: 4 fields
 STRUCTURE wc_variant_settings: 8 fields
