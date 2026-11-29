@@ -696,3 +696,43 @@ MEASURED on the Graviton4 (all at pushed commits; details in the run's report):
   engine thread's channel round trips and the kernel's own paths), the branch at the top of the address space, the
   cargo-mutants run over memory.rs (started twice on the x86 machine, which was taken away both times), and the full
   LTP at load under about 60.
+
+## X3 run 37: his main merged, the random-number leak closed, the predicates, the mutation bar (2026-11-28)
+
+- His main b9cab24fe merged (57af35664); the volatile-bytes pointer and shared-mapping conflicts taken as his. Every
+  `crates/*/interface.rs` (33) and every data file beside them is byte-identical to it. `VolatileBytes` now needs
+  `read_at`/`write_at`: the stand-in's `UnicornBytes`, the simulation's `SimulatedBytes` and the unicorn API's
+  `DirectBytes` (a window of the whole host memory, since `PointerBytes::part` is gone) implement them, and the
+  volatile-bytes suite (14) runs on each.
+- THE LEAK (RNDR, RNDRRS): QEMU's max model answers them from a generator of the host thread every space of the stand-in
+  shares. A system-instruction hook now makes each read undefined (an illegal instruction at the read, as on a chip
+  without FEAT_RNG, which the kernel presents): it skips the read, saves the CPU state through the hook, and the TLB
+  refuses every access until unicorn stops at the block's end, after which the state at the read is put back. Turns
+  without a slice stay uncounted (counting every turn made the harness's sharedmap 1 s -> 177 s, memory 8 s -> 261 s).
+  Test `a_random_number_read_is_undefined_in_every_run` (two spaces, both registers, three slice kinds, the rest of
+  the block's store not landing).
+- ONE LINE FOR THE OWNER: unicorn-engine 2.1.5's `add_insn_sys_hook_arm64` hands the hook's `bool` back where unicorn
+  reads a `uint32_t` (arm64.h:373); on x86-64 an answer of false skipped the MRS (MEASURED). The direct crate refuses
+  the hook (`ARCH`) on hosts other than aarch64, so on x86 hosts the leak stays; a sound fix needs a marked `unsafe`
+  hook binding in `direct`, which I did not add.
+- Predicates and FFR: each execution turn loads them and reads them back through helper code on two hidden pages
+  mapped where the space's own pages end, translated only while the helper runs (TLB flushed before and after); the
+  single-instruction path uses the same helper, so the scratch page is gone.
+- Unicorn exits are enabled, so a branch to 0xffff_ffff_ffff_ffff no longer stops as at a WFI: suite 30 of 30 again.
+- Code removed as unreached or indistinguishable: the SCR_EL3 write, the prefetch-abort fix-up, the memory digests of
+  the `StandIn` (no caller of `DigestMemories` in the workspace), `code_changed`'s translation drop (the stand-in sees
+  every change itself), the gap between mapped blocks, the early return in `remap`.
+
+MEASURED on the Graviton4 at pushed 9ae6853be (job x3r/20261129-012401):
+- Executor suite on the stand-in, release: 30 of 30 (1,245 s), unit 68, volatile bytes 14. Simulation suite 30 of 30.
+  API suites 24 each (direct, recording, hostile). Harness's quick tests 14 of 14 (processes 8/8, sharedmap 4.6 s,
+  memory 16.6 s); the harness lib test of a copy's refusals passes.
+- Alone: mtest05 pass 31.5 s; shm_test01 pass 1,071 s (over 900); hackbench01 timeout at 1,800 s.
+- Mutation bar (cargo-mutants 25.3.1, a build folder per mutant; stages: unit, volatile-bytes, standin and the light
+  suite tests in debug, then the heavier suite tests in release, then the harness): memory.rs, standin.rs, space.rs
+  954 -> 910 mutants after removals; left: 1, SCTLR_EL1's `| SET` as `^ SET` (equivalent: the three bits are clear in
+  QEMU's reset value). API files 203: left 2, the equivalents of run 33 (`forget_lent` `>=`, the hostile CHUNK `+`).
+  Simulation memory.rs 248: left 5, all in `shows_elsewhere`, an optimization guard whose answer true only takes a
+  fresh copy (equivalent). Plant lists and runners: none in the repository; runner in
+  wcontainers-scratch/executor-restart/x3-run37/evidence/mutants-all.sh.
+- X3 is NOT reached: hackbench01 and shm_test01 over 900 s alone; the full LTP was not rerun this run.
