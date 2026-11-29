@@ -1083,22 +1083,17 @@ void main() {
 }
 ";
 
-/// Whether a draw by the program `fragment` into a 1 by 1 target of `format` reads back as `judge` wants. True where
-/// `format` is no target (nothing to judge).
-fn draw_keeps<O: OpenGlEs>(
-    gpu: &mut Gl<O>,
-    format: Format,
-    fragment: &str,
-    judge: impl Fn(&[u8]) -> bool,
-) -> bool {
+/// What a draw by the program `fragment` into a 1 by 1 target of `format` reads back, or None where `format` is
+/// no target or the program does not link (a lost device says why).
+fn draw_reads<O: OpenGlEs>(gpu: &mut Gl<O>, format: Format, fragment: &str) -> Option<Vec<u8>> {
     if !gpu.caps.formats.uses[format as usize].contains(FormatUse::RENDER) {
-        return true;
+        return None;
     }
     let program = match depth::link(&gpu.gl, fragment) {
         Ok(program) => program,
         Err(log) => {
             own_program_failed(gpu, format!("webgl: the special float probe: {log}"));
-            return true;
+            return None;
         }
     };
     let made = make_texture(
@@ -1137,35 +1132,42 @@ fn draw_keeps<O: OpenGlEs>(
         destroy_held(gpu, Held::Texture(texture));
     }
     gpu.gl.delete_program(program);
-    judge(&got)
+    Some(got)
 }
 
 /// Takes drawing (and so blending, resolving and every sample count but one) from the float target formats
 /// whose draws lose infinities or NaNs, as `FormatUse::RENDER` promises Direct3D's and Vulkan's float
 /// conversions: ANGLE on SwiftShader writes a NaN for an infinity into 16-bit and small floats, and 0 for a
-/// NaN into small floats. Judged by a draw of the special values into `rgba16float` (each half exact) and into
-/// `rg11b10float` (an infinity, any NaN, and 1).
+/// NaN into small floats. Judged by [`lossy_float_targets`] from draws of the special values.
 fn withdraw_lossy_float_targets<O: OpenGlEs>(gpu: &mut Gl<O>) {
-    let halves = draw_keeps(gpu, Format::Rgba16Float, HALF_SPECIALS, |got| {
-        got == [0x00, 0x7c, 0x00, 0xfc, 0xff, 0x7b, 0xff, 0xfb]
-    });
-    let small = draw_keeps(gpu, Format::Rg11b10Float, SMALL_SPECIALS, |got| {
+    let halves = draw_reads(gpu, Format::Rgba16Float, HALF_SPECIALS);
+    let small = draw_reads(gpu, Format::Rg11b10Float, SMALL_SPECIALS);
+    for format in lossy_float_targets(halves.as_deref(), small.as_deref()) {
+        let at = format as usize;
+        gpu.caps.formats.uses[at] -= FormatUse::RENDER | FormatUse::BLEND | FormatUse::RESOLVE;
+        gpu.caps.formats.samples[at] = 1;
+    }
+}
+
+/// The float target formats whose draws lose special values, from what a draw of [`HALF_SPECIALS`] into
+/// `rgba16float` read back (`halves`: each half exact) and of [`SMALL_SPECIALS`] into `rg11b10float`
+/// (`small`: an infinity, any NaN, and 1); None where that draw did not run (nothing to judge).
+fn lossy_float_targets(halves: Option<&[u8]>, small: Option<&[u8]>) -> Vec<Format> {
+    let halves_kept =
+        halves.is_none_or(|got| got == [0x00, 0x7c, 0x00, 0xfc, 0xff, 0x7b, 0xff, 0xfb]);
+    let small_kept = small.is_none_or(|got| {
         let word = u32::from_le_bytes([got[0], got[1], got[2], got[3]]);
         let green = word >> 11 & 0x7ff;
         word & 0x7ff == 0x7c0 && green & 0x7c0 == 0x7c0 && green & 0x3f != 0 && word >> 22 == 0x1e0
     });
     let mut lossy = Vec::new();
-    if !halves {
+    if !halves_kept {
         lossy.extend([Format::R16Float, Format::Rg16Float, Format::Rgba16Float]);
     }
-    if !small {
+    if !small_kept {
         lossy.push(Format::Rg11b10Float);
     }
-    for format in lossy {
-        let at = format as usize;
-        gpu.caps.formats.uses[at] -= FormatUse::RENDER | FormatUse::BLEND | FormatUse::RESOLVE;
-        gpu.caps.formats.samples[at] = 1;
-    }
+    lossy
 }
 
 /// Whether `bytes`, one row of `format`, come back the same after a blit into a second texture.
@@ -6674,5 +6676,152 @@ fn destroy_held<O: OpenGlEs>(gpu: &mut Gl<O>, object: Held) {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `rgba16float` as a draw of [`HALF_SPECIALS`] keeps it: +inf, -inf, 65504 and -65504.
+    const HALVES: [u8; 8] = [0x00, 0x7c, 0x00, 0xfc, 0xff, 0x7b, 0xff, 0xfb];
+
+    /// An `rg11b10float` word of its red, green and blue fields.
+    fn small(red: u32, green: u32, blue: u32) -> [u8; 4] {
+        (red | green << 11 | blue << 22).to_le_bytes()
+    }
+
+    /// A draw of [`SMALL_SPECIALS`] kept: red +inf, green a NaN, blue 1.
+    const SMALL_KEPT: (u32, u32, u32) = (0x7c0, 0x7e0, 0x1e0);
+
+    fn kept_small() -> [u8; 4] {
+        small(SMALL_KEPT.0, SMALL_KEPT.1, SMALL_KEPT.2)
+    }
+
+    const NONE: [Format; 0] = [];
+
+    const SIXTEEN: [Format; 3] = [Format::R16Float, Format::Rg16Float, Format::Rgba16Float];
+
+    /// A device whose draws keep every special value reports every float target's drawing.
+    #[test]
+    fn a_device_keeping_special_values_keeps_every_float_target() {
+        assert_eq!(
+            lossy_float_targets(Some(&HALVES), Some(&kept_small())),
+            NONE
+        );
+        // Any NaN of green is kept.
+        let other_nan = small(0x7c0, 0x7c1, 0x1e0);
+        assert_eq!(lossy_float_targets(Some(&HALVES), Some(&other_nan)), NONE);
+    }
+
+    /// A format that is no target was not drawn, so nothing is judged from it.
+    #[test]
+    fn a_format_not_drawn_is_judged_kept() {
+        assert_eq!(lossy_float_targets(None, None), NONE);
+        assert_eq!(lossy_float_targets(None, Some(&kept_small())), NONE);
+        assert_eq!(lossy_float_targets(Some(&HALVES), None), NONE);
+    }
+
+    /// Each half read back wrong (ANGLE on SwiftShader writes a NaN, 0x7e00, for an infinity) takes drawing
+    /// from the three 16-bit float formats alone.
+    #[test]
+    fn a_lost_half_withdraws_the_16_bit_float_targets() {
+        for at in 0..4 {
+            let mut got = HALVES;
+            got[2 * at] = 0x00;
+            got[2 * at + 1] = 0x7e;
+            assert_eq!(
+                lossy_float_targets(Some(&got), Some(&kept_small())),
+                SIXTEEN,
+                "half {at}"
+            );
+            let mut got = HALVES;
+            got[2 * at] ^= 1;
+            assert_eq!(
+                lossy_float_targets(Some(&got), Some(&kept_small())),
+                SIXTEEN,
+                "half {at}"
+            );
+        }
+    }
+
+    /// Each small float read back wrong takes drawing from `rg11b10float` alone: an infinity written as a
+    /// NaN, a NaN written as 0 (ANGLE on SwiftShader) or as an infinity, and 1 written otherwise.
+    #[test]
+    fn a_lost_small_float_withdraws_rg11b10float() {
+        let (r, g, b) = SMALL_KEPT;
+        for (got, what) in [
+            (small(0x7c1, g, b), "red a NaN"),
+            (small(0x7bf, g, b), "red the largest finite"),
+            (small(r, 0, b), "green 0"),
+            (small(r, 0x7c0, b), "green an infinity"),
+            (small(r, 0x3e0, b), "green's exponent not all ones"),
+            (small(r, g, 0x1e1), "blue past 1"),
+            (small(r, g, 0x3e0), "blue a NaN"),
+        ] {
+            assert_eq!(
+                lossy_float_targets(Some(&HALVES), Some(&got)),
+                [Format::Rg11b10Float],
+                "{what}"
+            );
+        }
+        let mut lost = HALVES;
+        lost[1] = 0x7e;
+        let mut both = SIXTEEN.to_vec();
+        both.push(Format::Rg11b10Float);
+        assert_eq!(
+            lossy_float_targets(Some(&lost), Some(&small(r, 0, b))),
+            both
+        );
+    }
+
+    /// A signed normalised texel's bits are recovered from any sampled reading within half a step of the
+    /// stored integer k, as copies by a draw recover them ([`convert::snorm_bits`]): readings 0.4 of a step
+    /// below and above k (k / (2^(b - 1) - 1)) give k, on the system's OpenGL ES 3 context (Mesa's).
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn signed_normalised_readings_take_the_nearest_integer() {
+        let mut gpu =
+            <Gl<wcontainers_opengl_es_direct::OpenGlEsContext> as StandaloneGpu>::new(GlConfig {
+                egl: None,
+                off: Vec::new(),
+            })
+            .expect("an OpenGL ES 3.0 context from the system's EGL library");
+        for width in [8u32, 16] {
+            let one = (1i64 << (width - 1)) - 1;
+            let mask = (1u64 << width) - 1;
+            let ks = [-one, -one + 1, -2, -1, 0, 1, 2, one / 2, one - 1, one];
+            let mut cases = Vec::new();
+            for k in ks {
+                for off in [-0.4f64, 0.4] {
+                    let at = k as f64 + off;
+                    if at.abs() <= one as f64 {
+                        cases.push((k, (at / one as f64) as f32));
+                    }
+                }
+            }
+            for four in cases.chunks(4) {
+                let bits: Vec<String> = (0..4)
+                    .map(|i| format!("{}u", four[i % four.len()].1.to_bits()))
+                    .collect();
+                let fragment = format!(
+                    "#version 300 es\nprecision highp float;\nout highp uvec4 o;\nvoid main() {{\n    \
+                     highp vec4 v = uintBitsToFloat(uvec4({}));\n    o = {};\n}}\n",
+                    bits.join(", "),
+                    convert::snorm_bits(width)
+                );
+                let got = draw_reads(&mut gpu, Format::Rgba32Uint, &fragment).expect("drawn");
+                for i in 0..4 {
+                    let (k, reading) = four[i % four.len()];
+                    let word = u32::from_le_bytes(got[4 * i..4 * i + 4].try_into().unwrap());
+                    assert_eq!(
+                        u64::from(word),
+                        k as u64 & mask,
+                        "{width}-bit k {k} read as {reading}"
+                    );
+                }
+            }
+        }
+        assert_eq!(gpu.status(), DeviceStatus::Ok, "{}", gpu.last_log());
     }
 }

@@ -69,6 +69,17 @@ const SRGB_BITS: &str = "uvec4(vec4(srgb_encode(v.rgb), v.a) * 255.0 + 0.5)";
 /// The linear value an 8-bit sRGB target encodes as the bits `r`.
 const SRGB_VALUE: &str = "vec4(srgb_decode(vec3(r.rgb) / 255.0), float(r.a) / 255.0)";
 
+/// The bits of a signed normalised texel `v` of `width`-bit components, sampled as its value: the nearest
+/// stored integer (a device may sample k as a float a little off k / (2^(width - 1) - 1)), in two's
+/// complement.
+pub(crate) fn snorm_bits(width: u32) -> String {
+    format!(
+        "uvec4(ivec4(round(v * {}.0))) & {}",
+        (1u64 << (width - 1)) - 1,
+        uvec([width; 4], |w| (1u64 << w) - 1)
+    )
+}
+
 /// The GLSL vector of `w`'s values as unsigned integers.
 fn uvec(w: [u32; 4], f: impl Fn(u32) -> u64) -> String {
     let c: Vec<String> = w.iter().map(|w| format!("{}u", f(*w))).collect();
@@ -156,10 +167,7 @@ pub(crate) fn program(src: Format, dst: Format, sampler: &str) -> Option<String>
             .into(),
         Kind::Uint => "v".into(),
         Kind::Sint => format!("uvec4(v) & {max}"),
-        Kind::Snorm => format!(
-            "uvec4(ivec4(round(v * {}.0))) & {max}",
-            (1u64 << (wf[0] - 1)) - 1
-        ),
+        Kind::Snorm => snorm_bits(wf[0]),
     };
     let unhalf = |c: &str| format!("unpackHalf2x16(r.{c}).x");
     let shift = uvec(wt, |w| u64::from(32 - w));
