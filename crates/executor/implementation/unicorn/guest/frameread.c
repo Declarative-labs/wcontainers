@@ -46,10 +46,14 @@ static volatile int altstack_flags_inside;
 // Whether the handler gives the interrupted code new condition flags (N and V).
 static volatile int handler_sets_flags;
 
+// Whether the handler's frame lies on the alternate stack.
+static volatile int frame_on_alternate;
+
 static void take(int signal, siginfo_t *info, void *context) {
     (void)signal;
     ucontext_t *uc = context;
     memcpy(&seen, uc, sizeof seen);
+    frame_on_alternate = (char *)uc >= alternate && (char *)uc < alternate + sizeof alternate;
     if (handler_sets_flags)
         uc->uc_mcontext.pstate = (uc->uc_mcontext.pstate & ~0xf0000000ULL) | 0x90000000ULL;
     stack_t now;
@@ -133,7 +137,8 @@ static void report(const char *label, uint64_t after) {
            (unsigned long long)seen.uc_mcontext.regs[20],
            (unsigned long long)seen.uc_mcontext.regs[21], seen.uc_mcontext.pc == after,
            (seen.uc_mcontext.sp & 15) == 0, (unsigned long long)(seen.uc_mcontext.pstate >> 28));
-    printf("  sigaltstack inside the handler: flags %x\n", altstack_flags_inside);
+    printf("  sigaltstack inside the handler: flags %x, the frame on it %d\n",
+           altstack_flags_inside, frame_on_alternate);
     printf("  condition flags after the handler %llx\n", (unsigned long long)(flags_after >> 28));
     printf("  mask has SIGUSR2 %d, SIGUSR1 %d\n", sigismember(&seen.uc_sigmask, SIGUSR2),
            sigismember(&seen.uc_sigmask, SIGUSR1));
@@ -243,6 +248,8 @@ int main(void) {
 
     stack_t given = {.ss_sp = alternate, .ss_size = sizeof alternate, .ss_flags = 0};
     sigaltstack(&given, 0);
+    after = raise_known();
+    report("an alternate stack, the handler without SA_ONSTACK", after);
     action.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigaction(SIGUSR1, &action, 0);
     after = raise_known();
