@@ -1,7 +1,8 @@
 /* What the earlier-action test's children preload, set before main: handlers of one argument, each ending the process
    with a status of its own (for SIGTRAP at once; for SIGSEGV after faulting inside itself once), one for SIGBUS that
    uses all but one of a run signal stack's frames, and, where a variable asks for each, rounding toward zero and SIGILL
-   ignored. */
+   ignored, with a handler of SIGWINCH that runs an undefined instruction and a check at the process's end that SIGILL
+   is still ignored. */
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -9,7 +10,7 @@
 #include <sys/auxv.h>
 #include <unistd.h>
 
-enum { ONE_ARGUMENT_EXIT = 71, FAULTED_TWICE_EXIT = 72, NEVER_FAULTED_EXIT = 73 };
+enum { ONE_ARGUMENT_EXIT = 71, FAULTED_TWICE_EXIT = 72, NEVER_FAULTED_EXIT = 73, NOT_IGNORED_EXIT = 74 };
 
 /* The frames of AT_MINSIGSTKSZ bytes a prepared thread's signal stack holds, as the Linux process interface states, and
    the stride at which the SIGBUS handler touches what it uses, below a page. */
@@ -60,6 +61,13 @@ static void deep(int signal) {
     area[0] = 1;
 }
 
+/* Runs an undefined instruction (UDF #0, https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/UDF--Permanently-undefined-),
+   which raises SIGILL. */
+static void undefined(int signal) {
+    (void)signal;
+    __asm__ volatile(".inst 0x00000000");
+}
+
 static void install_one(int signal, void (*handler)(int)) {
     struct sigaction action = {0};
     action.sa_handler = handler;
@@ -73,10 +81,19 @@ __attribute__((constructor)) static void install(void) {
     install_one(SIGBUS, deep);
     if (getenv(IGNORE_ILLEGAL_VARIABLE)) {
         signal(SIGILL, SIG_IGN);
+        install_one(SIGWINCH, undefined);
     }
     if (getenv(ROUND_TOWARD_ZERO_VARIABLE)) {
         uint64_t control;
         __asm__ volatile("mrs %0, fpcr" : "=r"(control));
         __asm__ volatile("msr fpcr, %0" : : "r"(control | ROUND_TOWARD_ZERO));
+    }
+}
+
+/* Ends the process with its own status where SIGILL was ignored before main and is not at its end. */
+__attribute__((destructor)) static void check_ignored(void) {
+    struct sigaction action = {0};
+    if (getenv(IGNORE_ILLEGAL_VARIABLE) && sigaction(SIGILL, 0, &action) == 0 && action.sa_handler != SIG_IGN) {
+        _exit(NOT_IGNORED_EXIT);
     }
 }

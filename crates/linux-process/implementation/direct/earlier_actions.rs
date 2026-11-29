@@ -2,11 +2,13 @@
 //!
 //! The actions this process had before a run's that are not handlers of three arguments, the room a handler has on a
 //! prepared thread's signal stack, and the rounding the thread runs with. A default action is given back, so that the signal then does what it did before, and a handler of one argument is
-//! called; each in a child process of this test, which a variable tells which it is, preloading preloaded.c.
+//! called; an ignored one stays ignored, also for a fault an instruction raises; each in a child process of this test,
+//! which a variable tells which it is, preloading preloaded.c.
 #![cfg(all(target_os = "linux", target_arch = "aarch64"))]
 
 use std::os::unix::process::ExitStatusExt;
-use std::process::{Command, Output};
+use std::process::{Command, ExitStatus, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use rustix::process::{Resource, Rlimit, setrlimit};
 use wcontainers_linux_process::{LinuxProcess, RUN_STOP_SIGNAL, Signal};
@@ -16,6 +18,7 @@ use wcontainers_linux_process_direct::DirectLinuxProcess;
 const CHILD: &str = "WCONTAINERS_EARLIER_ACTION";
 const DEFAULT_ACTION: &str = "default";
 const IGNORED_ACTION: &str = "ignored";
+const IGNORED_FAULT: &str = "ignored-fault";
 const NO_STOP_HANDLER: &str = "no-stop-handler";
 const FAULT_IN_A_HANDLER: &str = "fault-in-a-handler";
 const ONE_ARGUMENT: &str = "one-argument";
@@ -43,11 +46,15 @@ const RUN_SIGNAL_FRAMES: usize = 8;
 /// ([RMode](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/FPCR--Floating-point-Control-Register)).
 const ROUND_TOWARD_ZERO_VARIABLE: &str = "WCONTAINERS_ROUND_TOWARD_ZERO";
 const ROUNDING_MODE: u64 = 0b11 << 22;
-/// The variable that makes preloaded.c ignore SIGILL.
+/// The variable that makes preloaded.c ignore SIGILL, and run an undefined instruction in its handler of SIGWINCH.
 const IGNORE_ILLEGAL_VARIABLE: &str = "WCONTAINERS_IGNORE_ILLEGAL";
+/// How long a child that ends at once may take before it is taken for one that runs a faulting instruction for ever,
+/// and how often it is looked at until then.
+const CHILD_LIMIT: Duration = Duration::from_secs(60);
+const CHILD_POLL: Duration = Duration::from_millis(50);
 
-/// Runs this test's binary as the child `part`, with preloaded.c loaded before it when `preloaded`, and the variables.
-fn child(part: &str, preloaded: bool, variables: &[(&str, &str)]) -> Output {
+/// This test's binary as the child `part`, with preloaded.c loaded before it when `preloaded`, and the variables.
+fn child_command(part: &str, preloaded: bool, variables: &[(&str, &str)]) -> Command {
     let mut command = Command::new(std::env::current_exe().expect("this test's binary"));
     command
         .args(["--exact", CHILD_TEST, "--test-threads=1"])
@@ -56,7 +63,36 @@ fn child(part: &str, preloaded: bool, variables: &[(&str, &str)]) -> Output {
     if preloaded {
         command.env(PRELOAD, PRELOADED);
     }
-    command.output().expect("the child runs")
+    command
+}
+
+/// Runs the child `part` as [`child_command`] makes it, to its end.
+fn child(part: &str, preloaded: bool, variables: &[(&str, &str)]) -> Output {
+    child_command(part, preloaded, variables)
+        .output()
+        .expect("the child runs")
+}
+
+/// Runs the child `part` as [`child_command`] makes it, and gives how it ended; panics, having killed it, when it has
+/// not ended within [`CHILD_LIMIT`].
+fn child_status_within_limit(part: &str, variables: &[(&str, &str)]) -> ExitStatus {
+    let mut running = child_command(part, true, variables)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the child runs");
+    let deadline = Instant::now() + CHILD_LIMIT;
+    loop {
+        if let Some(status) = running.try_wait().expect("the child is waited for") {
+            return status;
+        }
+        if Instant::now() > deadline {
+            running.kill().expect("the child is killed");
+            running.wait().expect("the child is waited for");
+            panic!("the child {part} did not end within {CHILD_LIMIT:?}");
+        }
+        std::thread::sleep(CHILD_POLL);
+    }
 }
 
 /// In a child only: the signals, the deep handler or the rounding its variable names.
@@ -89,6 +125,7 @@ fn a_child_s_signals() {
     }
     let signal = match part.as_str() {
         DEFAULT_ACTION | IGNORED_ACTION => Signal::ILL,
+        IGNORED_FAULT => Signal::WINCH,
         NO_STOP_HANDLER => RUN_STOP_SIGNAL,
         FAULT_IN_A_HANDLER => Signal::SEGV,
         _ => Signal::TRAP,
@@ -124,11 +161,24 @@ fn an_earlier_default_action_is_given_back() {
     );
 }
 
-/// A process that ignored the undefined-instruction signal before a run's handler goes on ignoring it, each time.
+/// A process that ignored the undefined-instruction signal before a run's handler goes on ignoring it, each time,
+/// and holds it ignored at its end, which preloaded.c reads.
 #[test]
 fn an_earlier_ignored_signal_stays_ignored() {
     let output = child(IGNORED_ACTION, true, &[(IGNORE_ILLEGAL_VARIABLE, "1")]);
     assert!(output.status.success(), "{output:?}");
+}
+
+/// A process that ignored the undefined-instruction signal before a run's handler ends at an undefined instruction,
+/// as it would have without a run's handler.
+///
+/// Linux delivers a fault an instruction raises whose signal is ignored with its action made the default
+/// (`force_sig_info_to_task`, [kernel/signal.c](https://github.com/torvalds/linux/blob/master/kernel/signal.c)), and
+/// SIGILL's default ends the process ([signal(7)](https://man7.org/linux/man-pages/man7/signal.7.html)).
+#[test]
+fn an_undefined_instruction_ends_a_process_that_ignored_it() {
+    let status = child_status_within_limit(IGNORED_FAULT, &[(IGNORE_ILLEGAL_VARIABLE, "1")]);
+    assert_eq!(status.signal(), Some(Signal::ILL.as_raw()), "{status:?}");
 }
 
 /// A handler of one argument this process had for the breakpoint signal before a run's is called.
