@@ -16,6 +16,7 @@ fn directory() -> PathBuf {
             guest::build("rootfiles", &[], &out);
             guest::build("coredump", &[], &out);
             guest::build("rootdirs", &[], &out);
+            guest::build("rootmaps", &[], &out);
             out
         })
         .clone()
@@ -52,4 +53,11 @@ fn core_dumps_match_reference() {
 fn directories_still_used_match_reference() {
     let saves = runtimes::Saves { count: 0, gap: 40 };
     runtimes::assert_same(IMAGE, &directory(), &["/wc/rootdirs"], saves);
+}
+
+/// A root file mapped before anything reads it shows the file's bytes, as on the reference.
+#[test]
+fn mapped_root_files_match_reference() {
+    let saves = runtimes::Saves { count: 0, gap: 40 };
+    runtimes::assert_same(IMAGE, &directory(), &["/wc/rootmaps"], saves);
 }
