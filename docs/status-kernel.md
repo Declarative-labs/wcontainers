@@ -961,3 +961,90 @@ link). Left: two on space.rs:390, the executor track's text taken unchanged.
   crates/kernel's generic traits); the runtime feature's containers wait on the orchestrator's
   merge of executor-wasmtime; the 8 survivors above wait on a ruling on equivalent mutants and on
   an rseq-under-watch embedder test and a passing core dump test.
+
+## 2026-11-29, run 38: the check's surviving plants, whole-file mutation, the bugs it found
+
+His main is still `4406c0201` (fetched again at the start and the end): already merged at `5efbe2869`;
+every owner file beside an `interface.rs` (90) and the root files are byte-identical to it.
+
+### The check's four survivors, each now caught by a test against the reference
+- vfork_child_traced: tracing.c makes a vfork child while traced (TracerPid 0 on the reference).
+- ns_cap_ignored, ns_wrong_cap: clonepowers.c runs every namespace flag, alone, with
+  CLONE_NEWUSER and with an invalid combination, from a root without CAP_SYS_ADMIN, with it, and
+  under Docker's profile (processes::clone_namespace_flags_*).
+- ns_newuser_exempt_gone: FOUND a bug: clone with CLONE_NEWUSER made a plain child where the
+  reference answers EACCES, with or without the power. Fixed (`39363cd7b`).
+- traced_rt_not_stopped (the check's nonblocking one): tracing.c sends a traced child signal 40.
+
+### Bugs and dead code the whole-file mutation found (each with a test against the reference)
+- Linux 7.0 checks of a restartable sequence's descriptor only the abort address's signature: a
+  version past 0, an end that overflows or lies past the address limit, an abort address inside the
+  section were all refused here (SIGSEGV) and are used as given there. Fixed (`ca4c6a62a`).
+- rt_sigreturn took a record off a 16 byte boundary; Linux refuses it (`parse_user_sigframe`).
+  Fixed (`b9907acb9`); the size checks that check made redundant are gone.
+- Decisions that decided nothing, removed: the running-thread test before lining a signalled
+  thread up (no thread runs while a signal is sent), send_to_group's answer (no caller read it),
+  stopping a process taking its threads out of the signalled line (the line passes over a stopped
+  process), send_io_signal's guard (a file has its descriptor exactly while FASYNC is set; owner 0
+  names no task), force_fault's BUS_ADRALN guard (the stand-in's only SIGBUS), the second vfork
+  test in clone (vfork_wait returns at once for a child that names no parent), wait4's `pid < 0`
+  guard (now a range: zero has its own arm).
+- vfork_parent is set only for a vfork child, where the parent goes on to wait (`90b754d3f`).
+- Found and left for a later run (written here, not fixed): a core dump does not meet the
+  embedder's watches on the memory it reads (lazy memory would dump the cleared stand-ins); the
+  fix was tried (`a28c4e7c5`) and taken back (`f8b6212ec`), as it brings coredump.rs into the
+  mutation bar and its content tests are blocked by the chip gap below. Docker's profile with
+  CAP_SYS_ADMIN added lets clone's namespace flags through; ours still refuses them (MEASURED by
+  a probe). The stand-in does not fault on a load through a misaligned stack pointer (the
+  reference gives SIGBUS, BUS_ADRALN, class 0x26): the executor track's.
+
+### Tests added (guests and the targets that run them)
+processes: signalsets, clonepowers (3 runs), nproccaps (2), usercounts (3), filesizesignal,
+endedtimer, corepc, frameread, sigreturns, faultsforced, forkmaps, waits, endstore; cloneedges
+grew exit signals, thread pointer, child-tid word, parent-tid word, SCHED_RESET_ON_FORK, group
+waits and CLONE_PARENT. tracing: vfork child, real-time stop. sigio: iosignals. terminal:
+groupsignal. pidfd: mrelease. loaderrors: fatalcore and the unwritten-core count. rootbackend:
+rootmaps. embedder: dumpkill (on a backend volume), a preempted sequence, frameread, rseqabort,
+sigreturns, pagecross and endstore under lazy memory, rseqwatched.
+
+### The mutation bar (cargo-mutants 27.1.0, ARM64 only, never in a lock file)
+Every function of signal.rs and syscall/clone.rs (the two hand-written Rust files of this run;
+coredump.rs is back as it was). Passes: phase 1 at `93b462333` (413 of signal.rs, stopped);
+pass 2 at `c1aebecab` (930); pass 3 at `c66502830` (749: every function with a survivor or a
+change); pass 4 at `28b3f2e31` (pass 3's 47 survivors that are not `|` to `^`, with the backend
+target too); pass 4b at `28b3f2e31` (the 29 whole-body replacements of pass 3's functions).
+Merged per mutant, at the tip: 969 mutants, 853 caught (timeouts counted caught), 55 unviable,
+61 missed. Of the 61:
+- 40 replace `|` by `^` between disjoint single bits (signal sets, poll bands, flag masks,
+  syndrome fields): the same value by arithmetic.
+- 1 is caught since pass 4 by rootmaps (memory_fault's page index; plant
+  backend_page_index_wrong).
+- 20 left, each judged equivalent or unreachable, for the check to agree or not:
+  - die_when_met's guard `self.current != Some(tid)`: making the current thread runnable too only
+    lines it up in a process that ends at its next return.
+  - frame_touched 1379:17 (`&&` to `||`) and 1387:38: a wider walk meets watches on memory the
+    kernel then does not write (an embedder sees an extra watch met; the guest nothing).
+  - rseq_touched 1425:47: both forms answer true.
+  - embedder_fault (11) and LARGEST_ACCESS: the page-crossing path, for an executor that names a
+    crossing access's first byte. The stand-in names the faulting page (MEASURED: of 14 hook
+    addresses in pagecross, the 5 second faults are page starts); no other executor builds in
+    this branch. The executor interface does not say which byte it names (for the owner).
+  - memory_fault 1562, 1586, 1590 (4): the size of the readahead and refresh windows about a
+    backend file's fault; every window holds the faulting page.
+The per-function table is in SCRATCH/kernel-port/evidence/r38/table-final.txt.
+
+### Plants (SCRATCH/kernel-port/evidence/r38/plants.py, run-plants.sh; none in the repository)
+180 plants: every capability check and clone-flag branch of clone.rs and seccomp.rs' clone rule,
+and the run's own. The full list at `c66502830` (165): 164 caught, 1 survived
+(rusage_utime_with_system), since caught 3 of 3 at `191e8ccf0`; the 15 added later each caught at
+the tip they came with.
+
+### KS at `15e222b8f` (job kp38w/20261129-201048-2450015, 20:10 to 21:55 UTC, load 30 to 170)
+clippy all targets 0, fmt 0, kernel units 35, kernel conformance 22; 116 targets: 92 pass, 24
+fail; tests 419 passed, 35 failed, 8 ignored; the failing names are exactly fails16's 35. node
+126 s, python 5,130 s, embedder 48 of 48, tracing, identity 2. The runtime feature (WebAssembly
+executor) still does not build here (executor-wasmtime's fix not merged).
+
+### Next
+KP2 and KF wait on the owner's Linux kernel crate. The owner question on the fault address. The
+three gaps above. x86-64: not measured (the machine could not be reached).
