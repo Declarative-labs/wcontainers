@@ -261,7 +261,7 @@ struct SignalStackRecord {
     pending: u64,
     /// The run's first instruction and its breakpoint that resumes; its first instruction after them and the end of
     /// its instructions; where a run stopped before its instructions goes, and where a handler that ends one sends it;
-    /// the breakpoint, whose handler loads every register of a resume from the frame.
+    /// the breakpoint, whose handler loads a resume's x23 and pc from the frame.
     entry_first: u64,
     entry_last: u64,
     exit_first: u64,
@@ -958,7 +958,7 @@ enum Handling {
     Abort,
     /// The run ends here, with what more its end says.
     End { address: u64, detail: u64 },
-    /// The run's breakpoint that resumes: every register from the frame.
+    /// The run's breakpoint that resumes: x23 and the pc from the frame.
     Resume,
 }
 
@@ -1125,14 +1125,11 @@ extern "C" fn on_run_signal(signal: c_int, info: *mut libc::siginfo_t, context: 
                 registers.regs[usize::from(FRAME_REGISTER)] = record.running;
                 registers.pc = record.saved;
             } else {
-                // The vector, float and system registers are the frame's already: the run loaded them before its
+                // Every other register is the frame's already, x28 the frame: the run loaded them before its
                 // breakpoint, and the return from this handler gives them back as they were.
-                let from = &frame.registers;
-                registers.regs[..GENERAL_REGISTERS].copy_from_slice(&from.x);
-                registers.regs[usize::from(FRAME_REGISTER)] = record.running;
-                registers.sp = from.sp;
-                registers.pc = from.pc;
-                registers.pstate = registers.pstate & !NZCV | from.nzcv & NZCV;
+                let scratch = usize::from(EXIT_SCRATCH_REGISTER);
+                registers.regs[scratch] = frame.registers.x[scratch];
+                registers.pc = frame.registers.pc;
             }
         }
         (Handling::Earlier, _) | (_, None) => on_signal_elsewhere(signal, info_at, context_at),
@@ -1241,7 +1238,7 @@ mod entering {
     ///
     /// `every_bit` is all ones: the register FPCR is read into holds it until then, so that a read left out would
     /// put back a control no thread runs with. `resuming` is not zero for a resume, which goes on from the frame's
-    /// `pc` through the run's breakpoint, whose handler loads every general register, x23 too.
+    /// `pc` through the run's breakpoint, whose handler loads the frame's x23 and pc.
     #[unsafe(naked)]
     pub(super) extern "C" fn run(frame: *mut RunFrame, every_bit: u64, resuming: u64) {
         core::arch::naked_asm!(
