@@ -11,13 +11,12 @@ use crate::advanced_simd::{
 };
 #[cfg(verus_keep_ghost)]
 use crate::branch::decoded_branch;
-use crate::branch::{BranchOperation, simulate_branch, to_branch_operation};
+use crate::branch::{BranchOperation, to_branch_operation};
 #[cfg(verus_keep_ghost)]
 use crate::cryptography::decoded_cryptography;
 use crate::cryptography::{
     CryptographyOperation, simulate_cryptography, to_cryptography_operation,
 };
-use crate::encoding::IMM16;
 #[cfg(verus_keep_ghost)]
 use crate::encoding::{CACHE_TYPE_READ, FixedBits, fixed_bits};
 #[cfg(verus_keep_ghost)]
@@ -27,7 +26,7 @@ use crate::floating_point::{
 };
 #[cfg(verus_keep_ghost)]
 use crate::integer::decoded_integer;
-use crate::integer::{ImplicitInputs, IntegerOperation, simulate_integer, to_integer_operation};
+use crate::integer::{ImplicitInputs, IntegerOperation, to_integer_operation};
 #[cfg(verus_keep_ghost)]
 use crate::listing::{
     holds_of_listed_part_0, holds_of_listed_part_1, holds_of_listed_part_2, holds_of_listed_part_3,
@@ -40,8 +39,7 @@ use crate::memory_tagging::{TagOperation, simulate_tag_operation, to_tag_operati
 #[cfg(verus_keep_ghost)]
 use crate::pointer_authentication::decoded_pointer_authentication;
 use crate::pointer_authentication::{
-    PointerAuthenticationOperation, simulate_pointer_authentication,
-    to_pointer_authentication_operation,
+    PointerAuthenticationOperation, to_pointer_authentication_operation,
 };
 #[cfg(verus_keep_ghost)]
 use crate::scalable::decoded_scalable;
@@ -49,10 +47,15 @@ use crate::scalable::{ScalableOperation, simulate_scalable, to_scalable_operatio
 #[cfg(verus_keep_ghost)]
 use crate::simd::decoded_vector;
 use crate::simd::{VectorOperation, simulate_vector, to_vector_operation};
+use crate::step::simulate_stated;
 #[cfg(verus_keep_ghost)]
 use crate::sve_remaining::decoded_remaining;
 use crate::sve_remaining::{RemainingOperation, simulate_remaining, to_remaining_operation};
-use crate::{Exception, ExclusiveMonitor, Instruction, Processor};
+#[cfg(verus_keep_ghost)]
+use crate::sve_remaining_floating_point::decoded_remaining_floating_point;
+#[cfg(verus_keep_ghost)]
+use crate::sve_remaining_integer::decoded_remaining_integer;
+use crate::{Exception, Instruction, Processor};
 
 /// An instruction whose manual leaves no choice, so its documented behavior is its only one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -304,6 +307,86 @@ pub open spec fn decoded_documented(fixed: FixedBits) -> Option<DocumentedOperat
     }
 }
 
+/// One where the family's decode gives these fixed bits an operation, else none.
+pub open spec fn decides(operation_given: bool) -> nat {
+    if operation_given { 1 } else { 0 }
+}
+
+/// How many of the eleven families' decodes give these fixed bits an operation.
+pub open spec fn deciding_families(fixed: FixedBits) -> nat {
+    decides(decoded_integer(fixed) is Some) + decides(decoded_branch(fixed) is Some)
+        + decides(decoded_floating_point(fixed) is Some) + decides(decoded_vector(fixed) is Some)
+        + decides(decoded_pointer_authentication(fixed) is Some) + decides(decoded_advanced_simd(fixed) is Some)
+        + decides(decoded_scalable(fixed) is Some) + decides(decoded_remaining(fixed) is Some)
+        + decides(decoded_cryptography(fixed) is Some) + decides(decoded_tag_operation(fixed) is Some)
+        + decides(decoded_system(fixed) is Some)
+}
+
+/// Whether at most one family's decode gives the fixed bits an operation.
+spec fn is_decided_by_at_most_one_family() -> spec_fn(Instruction<Infallible>, FixedBits) -> bool {
+    |instruction: Instruction<Infallible>, fixed: FixedBits| deciding_families(fixed) <= 1
+}
+
+/// The families are disjoint: at most one family's decode gives an instruction's fixed bits an operation, so the order in
+/// which `decoded_documented` asks them decides nothing. Verus's interpreter evaluates every family for every listed
+/// variant.
+pub proof fn lemma_families_are_disjoint(instruction: Instruction<Infallible>)
+    ensures
+        deciding_families(fixed_bits(instruction)) <= 1,
+{
+    // VERUS: each family's decode is opaque, so that no other proof unfolds it; this one evaluates them all.
+    reveal(decoded_integer);
+    reveal(decoded_branch);
+    reveal(decoded_floating_point);
+    reveal(decoded_vector);
+    reveal(decoded_pointer_authentication);
+    reveal(decoded_advanced_simd);
+    reveal(decoded_scalable);
+    reveal(decoded_remaining_integer);
+    reveal(decoded_remaining_floating_point);
+    reveal(decoded_cryptography);
+    reveal(decoded_tag_operation);
+    reveal(decoded_system);
+    assert(holds_of_listed_part_0(is_decided_by_at_most_one_family())) by {
+        reveal(holds_of_listed_part_0);
+        assert(holds_of_listed_part_0(is_decided_by_at_most_one_family())) by (compute_only);
+    }
+    assert(holds_of_listed_part_1(is_decided_by_at_most_one_family())) by {
+        reveal(holds_of_listed_part_1);
+        assert(holds_of_listed_part_1(is_decided_by_at_most_one_family())) by (compute_only);
+    }
+    assert(holds_of_listed_part_2(is_decided_by_at_most_one_family())) by {
+        reveal(holds_of_listed_part_2);
+        assert(holds_of_listed_part_2(is_decided_by_at_most_one_family())) by (compute_only);
+    }
+    assert(holds_of_listed_part_3(is_decided_by_at_most_one_family())) by {
+        reveal(holds_of_listed_part_3);
+        assert(holds_of_listed_part_3(is_decided_by_at_most_one_family())) by (compute_only);
+    }
+    assert(holds_of_listed_part_4(is_decided_by_at_most_one_family())) by {
+        reveal(holds_of_listed_part_4);
+        assert(holds_of_listed_part_4(is_decided_by_at_most_one_family())) by (compute_only);
+    }
+    assert(holds_of_listed_part_5(is_decided_by_at_most_one_family())) by {
+        reveal(holds_of_listed_part_5);
+        assert(holds_of_listed_part_5(is_decided_by_at_most_one_family())) by (compute_only);
+    }
+    assert(holds_of_listed_part_6(is_decided_by_at_most_one_family())) by {
+        reveal(holds_of_listed_part_6);
+        assert(holds_of_listed_part_6(is_decided_by_at_most_one_family())) by (compute_only);
+    }
+    assert(holds_of_listed_part_7(is_decided_by_at_most_one_family())) by {
+        reveal(holds_of_listed_part_7);
+        assert(holds_of_listed_part_7(is_decided_by_at_most_one_family())) by (compute_only);
+    }
+    assert(is_decided_by_at_most_one_family()(Instruction::MrsCtrEl0, CACHE_TYPE_READ)) by (compute_only);
+    if instruction is LevelSpecific {
+        assert(deciding_families(FixedBits { mask: 0, value: 0 }) <= 1) by (compute_only);
+    } else {
+        lemma_every_instruction(is_decided_by_at_most_one_family(), instruction);
+    }
+}
+
 /// The operation of each modeled instruction whose manual leaves no choice, none for every other instruction.
 pub const fn to_documented_operation(instruction: Instruction<Infallible>) -> (operation: Option<DocumentedOperation>)
     ensures
@@ -443,25 +526,19 @@ impl DocumentedInstruction {
         processor: &mut Processor<LevelSpecific>,
         word: u32,
     ) -> Result<Option<u64>, Exception> {
+        if let Some(outcome) = simulate_stated(self.0, processor, word) {
+            return outcome;
+        }
         let (Some(operation), Some(record)) = (to_documented_operation(self.0), self.0.to_record())
         else {
             unreachable!("`new` makes only listed instructions with an operation");
         };
         match operation {
-            DocumentedOperation::Integer(operation) => {
-                simulate_integer(processor, word, record.operands, operation).map(|()| None)
-            }
-            DocumentedOperation::Branch(operation) => {
-                simulate_branch(processor, word, record.operands, operation)
-            }
             DocumentedOperation::FloatingPoint(operation) => {
                 simulate_floating_point(processor, word, record.operands, operation).map(|()| None)
             }
             DocumentedOperation::Vector(operation) => {
                 simulate_vector(processor, word, record.operands, operation).map(|()| None)
-            }
-            DocumentedOperation::PointerAuthentication(operation) => {
-                simulate_pointer_authentication(processor, word, operation).map(|()| None)
             }
             DocumentedOperation::AdvancedSimd(operation) => {
                 simulate_advanced_simd(processor, word, operation).map(|()| None)
@@ -478,55 +555,16 @@ impl DocumentedInstruction {
             DocumentedOperation::MemoryTagging(operation) => {
                 simulate_tag_operation(processor, word, operation).map(|()| None)
             }
-            DocumentedOperation::NoOperation if crate::planted::is(257) => {
-                Err(Exception::UndefinedInstruction)
+            DocumentedOperation::Integer(_)
+            | DocumentedOperation::Branch(_)
+            | DocumentedOperation::PointerAuthentication(_)
+            | DocumentedOperation::NoOperation
+            | DocumentedOperation::Undefined
+            | DocumentedOperation::SupervisorCall => {
+                unreachable!(
+                    "`simulate_stated` simulates every operation whose simulation is proven"
+                )
             }
-            DocumentedOperation::NoOperation if crate::planted::is(260) => {
-                Err(Exception::WaitTrapped(crate::WaitInstruction::WaitForEvent))
-            }
-            DocumentedOperation::NoOperation => {
-                const X16: usize = 16;
-                if self.0 == Instruction::Clrex {
-                    processor.exclusive_monitor = ExclusiveMonitor::Open;
-                }
-                if crate::planted::is(32) && self.0 == Instruction::Chkfeat {
-                    processor.general_purpose_registers[X16] &= !1;
-                }
-                if crate::planted::is(59) && self.0 == Instruction::Rprfm {
-                    let base = crate::registers::read_register(
-                        processor,
-                        crate::encoding::RN.read(word),
-                        crate::operand::RegisterThirtyOne::StackPointer,
-                    );
-                    if crate::branch::is_outside_lower_addresses(base) {
-                        return Err(Exception::DataAbort {
-                            status: crate::FaultStatus::TranslationFaultLevel0,
-                            access: crate::AccessDirection::Read,
-                            address: base,
-                        });
-                    }
-                }
-                Ok(None)
-            }
-            DocumentedOperation::Undefined if crate::planted::is(254) => {
-                Err(Exception::SupervisorCall {
-                    immediate: IMM16.read(word) as u16,
-                })
-            }
-            DocumentedOperation::Undefined
-                if crate::planted::is(255) || crate::planted::is(258) =>
-            {
-                Ok(None)
-            }
-            DocumentedOperation::Undefined if crate::planted::is(432) => {
-                Err(Exception::Breakpoint {
-                    comment: IMM16.read(word) as u16,
-                })
-            }
-            DocumentedOperation::Undefined => Err(Exception::UndefinedInstruction),
-            DocumentedOperation::SupervisorCall => Err(Exception::SupervisorCall {
-                immediate: IMM16.read(word) as u16,
-            }),
         }
     }
 }

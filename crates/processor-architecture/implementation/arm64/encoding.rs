@@ -287,6 +287,12 @@ impl FixedBits {
     }
 }
 
+/// The first register an instruction reads, Rn<9:5>.
+pub const RN: Field = Field { lowest_bit: 5, width: 5 };
+
+/// The comment of a breakpoint and the immediate of a supervisor call.
+pub const IMM16: Field = Field { lowest_bit: 5, width: 16 };
+
 /// The register an instruction writes, Rd<4:0>.
 pub const RD: Field = Field { lowest_bit: 0, width: 5 };
 
@@ -344,10 +350,6 @@ pub const RT: Field = Field {
     lowest_bit: 0,
     width: 5,
 };
-pub const RN: Field = Field {
-    lowest_bit: 5,
-    width: 5,
-};
 pub const RT2: Field = Field {
     lowest_bit: 10,
     width: 5,
@@ -384,11 +386,6 @@ pub const IMM9: Field = Field {
 pub const IMM7: Field = Field {
     lowest_bit: 15,
     width: 7,
-};
-/// The comment of a breakpoint.
-pub const IMM16: Field = Field {
-    lowest_bit: 5,
-    width: 16,
 };
 /// The signed multiple of the vector length RDVL reads.
 pub const RDVL_IMM6: Field = Field {

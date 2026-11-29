@@ -48,6 +48,7 @@ pub mod scalable_floating_point;
 pub mod scalable_integer;
 pub mod simd;
 mod simulation;
+pub mod step;
 mod structure;
 pub mod sve;
 mod sve_count;

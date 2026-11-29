@@ -10,16 +10,6 @@ use wcontainers_processor_architecture::{apply, assignments, memory_of, zeroed};
 
 use crate::PagePermission;
 
-// VERUS: no specification of `core::array::from_fn`, so this reader of a whole array, which only the fetch calls, stays
-// outside `verus!`; each byte it reads is `read_byte`'s.
-/// Reads bytes as the memory holds them, whatever its permissions.
-pub fn read_bytes<Architecture: ProcessorArchitecture, const LENGTH: usize>(
-    memory: &[MemoryDelta<'_, Architecture>],
-    start: u64,
-) -> [u8; LENGTH] {
-    core::array::from_fn(|offset| read_byte(memory, start.wrapping_add(offset as u64)))
-}
-
 verus! {
 
 /// The memory a list of changes leaves is its last change applied to what the others leave.
@@ -100,7 +90,7 @@ pub fn read_byte_sequence<Architecture: ProcessorArchitecture>(
 }
 
 /// The byte the memory holds at the address, whatever its permissions.
-fn read_byte<Architecture: ProcessorArchitecture>(
+pub(crate) fn read_byte<Architecture: ProcessorArchitecture>(
     memory: &[MemoryDelta<'_, Architecture>],
     address: u64,
 ) -> (byte: u8)

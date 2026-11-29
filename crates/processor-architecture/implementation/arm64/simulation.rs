@@ -7,21 +7,20 @@ use wcontainers_processor_architecture::{
     MemoryDelta, MemorySink, MemorySnapshot, ProcessorArchitecture, Simulator,
 };
 
-use crate::branch::is_outside_lower_addresses;
 use crate::encoding::{IMM16, RD, RDVL_IMM6, RT};
 use crate::load_store::scalable_access::{simulate_scalable_access, to_scalable_access};
 use crate::load_store::scalable_element_access::{
     simulate_element_access, to_element_access, to_suppressible_load,
 };
-use crate::memory::{read_bytes, read_permission};
 use crate::operand::RegisterThirtyOne;
 use crate::registers::write_register;
+use crate::step::fetch;
 use crate::sve::simulate_scalable;
 use crate::system_register::{simulate_system_register_move, to_undecided_registers};
 use crate::{
-    AccessDirection, Arm64, ConditionFlags, Exception, FaultStatus, INSTRUCTION_SIZE, Instruction,
-    InstructionFetch, PagePermission, PreciseInstruction, Processor, ProcessorExpectation, User,
-    VectorLengthReading, WaitForInterruptBehavior, WaitInstruction,
+    AccessDirection, Arm64, ConditionFlags, Exception, INSTRUCTION_SIZE, Instruction,
+    PagePermission, PreciseInstruction, Processor, ProcessorExpectation, User, VectorLengthReading,
+    WaitForInterruptBehavior, WaitInstruction,
 };
 
 impl<Level: PrivilegeLevel> Simulator<Arm64<Level>>
@@ -302,33 +301,4 @@ impl Simulator<Arm64<User>> for Infallible {
     ) -> Result<ProcessorExpectation<()>, Infallible> {
         match *self {}
     }
-}
-
-// Each formula below changes the processor's registers only when it returns Ok. Those that read memory take any
-// architecture whose pages have ARM64's permissions, which every `Arm64<Level>` is.
-
-/// Reads the instruction's word, or faults where its address is misaligned or its page forbids fetching it.
-fn fetch<Architecture: ProcessorArchitecture<PagePermission = PagePermission>>(
-    memory: &[MemoryDelta<'_, Architecture>],
-    address: u64,
-) -> Result<u32, Exception> {
-    if !address.is_multiple_of(INSTRUCTION_SIZE) {
-        return Err(Exception::ProgramCounterAlignmentFault { address });
-    }
-    if is_outside_lower_addresses(address) {
-        let status = FaultStatus::TranslationFaultLevel0;
-        return Err(Exception::InstructionAbort { status, address });
-    }
-    let status = match read_permission(memory, address) {
-        PagePermission::Mapped {
-            instruction_fetch: InstructionFetch::Allowed,
-            ..
-        } => return Ok(u32::from_le_bytes(read_bytes(memory, address))),
-        PagePermission::Mapped {
-            instruction_fetch: InstructionFetch::Forbidden,
-            ..
-        } => FaultStatus::PermissionFaultLevel3,
-        PagePermission::Unmapped => FaultStatus::TranslationFaultLevel3,
-    };
-    Err(Exception::InstructionAbort { status, address })
 }
