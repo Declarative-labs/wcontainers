@@ -1940,6 +1940,41 @@ no xfb_offset of gl_PerVertex's members, and lowers every initialiser); bridge-c
 steps of NIR forms only the OpenGL driver's own NIR has (counted emits, a pass-through of indirect writes, blocks
 reached by index).
 
+## The check of 1e3646c7d fixed: reach before removing, invariance declared, a test per process (2026-11-29; logs wcontainers-scratch/graphics-api-crates/r23/)
+
+- **Reached, kept and tested.** `Flat.initialisers`: a SPIR-V compute program of a workgroup variable initialised by
+  OpConstantNull flattens to `initialisers [0, 0]` (its two words) and that variable's `initialised` 0
+  (`initialisers_reach_the_flat_form`). The prepare step of the blocks' words (bridge.c's refused path after
+  `wc_nir_uniform_blocks_as_words`): reached by a GLSL program reaching no block, whose preparation runs the step; each
+  allocation of it refused gives back no prepared program. The two refused steps only the OpenGL driver's own NIR
+  takes (squares of counted emits, a pass-through of an output written at a run-time offset): built in NIR by
+  operations.c and stated (`refusals_are_right`: no program given back, no memory left).
+- **Reached by nothing, removed** (the worker's and the check's probes, GLSL four ways each, and SPIR-V, which has no
+  way into a preparation): `wc_stream_output.position` and `wc_prepared_form.streams_elsewhere`, with the branch that
+  set them. Mesa's GLSL front streams no built-in; each output streamed is a generic one.
+- **Invariance is the declaration's.** flat.h's `invariant` was taken from how the stored value was made, which read
+  a plain copy, a loop's value and a value chosen in a branch as invariant. It is now whether the program declares the
+  output invariant (GLSL's `invariant`, SPIR-V's Invariant): the output's own variable, which the lowering of IO leaves
+  behind, is kept by the bridge's removals of dead variables (`wc_removable_variable`) and read by flat.c
+  (`declared_invariant`, by location and blend source). `precise` is not part of it: NIR keeps no record of it on a
+  variable. Tests: `invariance_right` (GLSL: three outputs not declared, made without reorderable arithmetic, 0; two
+  declared, one a plain copy, 1) and `invariance_reaches_the_flat_form` (SPIR-V: the position decorated, an output
+  not; of two blend sources at one location, the decorated one).
+- **Every Mesa test in a process of its own** (`in_own_process` in the conformance crate, used by its `tests!` macro
+  and by operations_run.rs): a test that ends the process (a C assertion) or leaves memory LeakSanitizer reports at
+  exit fails by its own name.
+- **Refusals stated.** `refusals_are_right` states that a count k refuses exactly the k-th allocation; the GLSL front's
+  own allocations are refused one at a time (each fails the compile).
+- **EGL enter compares every current handle.** The shortcut took any binding of the current context as current. It
+  now takes one only when its context, draw surface and read surface are the ones current (eglGetCurrentSurface, of
+  each; a context is current with its own display only), and every handle's liveness is checked first, current or
+  not. `Binding::context_identity`, called by nothing, is gone. Tests: bindings of one context with other surfaces and
+  of another context with the same surfaces each make their own current; a binding whose surface is destroyed while it
+  is current is refused; two surfaces the library gave one handle are each destroyed.
+- **AC8 step 2 started**: five setters of numbers served (`set_sample_mask`, `set_patch_vertices`,
+  `set_active_query_state`, `texture_barrier`, `memory_barrier`; a `bool` crosses the table as a byte, so no value C
+  passes is an invalid `bool` in Rust); `GALLIUM SERVED: 29 pointers of the slice (of 100 planned)`.
+
 ## The merge of graphics-layout (asked for AC4): stopped
 
 2026-11-26: the nine interface files are written for the orchestrator, one diff each with three lines of context, in

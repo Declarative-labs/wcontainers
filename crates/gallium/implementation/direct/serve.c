@@ -58,6 +58,11 @@ struct wc_table {
     uint8_t (*set_polygon_stipple)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_poly_stipple state);
     uint8_t (*set_scissor_states)(uintptr_t screen, uintptr_t context, uint32_t start_slot, struct wc_scissor_list list);
     uint8_t (*set_viewport_states)(uintptr_t screen, uintptr_t context, uint32_t start_slot, struct wc_viewport_list list);
+    uint8_t (*set_sample_mask)(uintptr_t screen, uintptr_t context, uint32_t sample_mask);
+    uint8_t (*set_patch_vertices)(uintptr_t screen, uintptr_t context, uint8_t patch_vertices);
+    uint8_t (*set_active_query_state)(uintptr_t screen, uintptr_t context, uint8_t enable);
+    uint8_t (*texture_barrier)(uintptr_t screen, uintptr_t context, uint32_t flags);
+    uint8_t (*memory_barrier)(uintptr_t screen, uintptr_t context, uint32_t flags);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
     struct wc_flat_pipe_compute_caps (*compute_caps)(uintptr_t screen, uintptr_t context);
@@ -298,6 +303,36 @@ static void wc_set_viewport_states(struct pipe_context *pipe, unsigned start_slo
     c->screen->table->set_viewport_states(c->screen->key, c->key, start_slot, list);
 }
 
+static void wc_set_sample_mask(struct pipe_context *pipe, unsigned sample_mask)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->set_sample_mask(c->screen->key, c->key, (uint32_t)sample_mask);
+}
+
+static void wc_set_patch_vertices(struct pipe_context *pipe, uint8_t patch_vertices)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->set_patch_vertices(c->screen->key, c->key, (uint8_t)patch_vertices);
+}
+
+static void wc_set_active_query_state(struct pipe_context *pipe, bool enable)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->set_active_query_state(c->screen->key, c->key, (uint8_t)enable);
+}
+
+static void wc_texture_barrier(struct pipe_context *pipe, unsigned flags)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->texture_barrier(c->screen->key, c->key, (uint32_t)flags);
+}
+
+static void wc_memory_barrier(struct pipe_context *pipe, unsigned flags)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->memory_barrier(c->screen->key, c->key, (uint32_t)flags);
+}
+
 static void wc_context_pointers(struct pipe_context *pipe)
 {
     pipe->destroy = wc_context_destroy;
@@ -322,6 +357,11 @@ static void wc_context_pointers(struct pipe_context *pipe)
     pipe->set_polygon_stipple = wc_set_polygon_stipple;
     pipe->set_scissor_states = wc_set_scissor_states;
     pipe->set_viewport_states = wc_set_viewport_states;
+    pipe->set_sample_mask = wc_set_sample_mask;
+    pipe->set_patch_vertices = wc_set_patch_vertices;
+    pipe->set_active_query_state = wc_set_active_query_state;
+    pipe->texture_barrier = wc_texture_barrier;
+    pipe->memory_barrier = wc_memory_barrier;
 }
 
 uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)

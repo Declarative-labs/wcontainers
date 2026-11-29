@@ -54,6 +54,12 @@ const EXPECTED: &[&[&str]] = &[
         "set_polygon_stipple",
         "set_scissor_states",
         "set_viewport_states",
+        "set_sample_mask",
+        "set_patch_vertices",
+        "set_active_query_state",
+        "set_active_query_state",
+        "texture_barrier",
+        "memory_barrier",
         "destroy",
         "destroy",
     ],
@@ -85,7 +91,8 @@ const CONTEXT_CREATED: &str = "context_create priv_ 23130 flags 4";
 
 /// The first case's whole log, as the implementation must receive it: each state as caller.c filled it (`FILLED`),
 /// each object the recording made (numbered in the order made) bound, unbound and given back, the samplers bound at the
-/// geometry stage (MESA_SHADER_GEOMETRY, 3) from slot 3, then each value set as caller.c filled it.
+/// geometry stage (MESA_SHADER_GEOMETRY, 3) from slot 3, then each value set as caller.c filled it and each number as
+/// it set it.
 fn first_case() -> Vec<String> {
     let object = |kind: &str, number: u32| format!("Object {{ kind: {kind:?}, number: {number} }}");
     // The screen made: each stage's capabilities, then the screen's and the compute ones, each as Mesa's defaults (the
@@ -111,6 +118,8 @@ fn first_case() -> Vec<String> {
     log.push(format!("bind_vertex_elements_state arg1 Some({})", object("VertexElements", 5)));
     log.push(format!("delete_vertex_elements_state arg1 {}", object("VertexElements", 5)));
     log.extend(FILLED[6..].iter().map(|line| (*line).to_string()));
+    // Each number as caller.c set it (0x5a5a1234, 7, on then off, 0x31, 0x47).
+    log.extend(["set_sample_mask sample_mask 1515852340", "set_patch_vertices patch_vertices 7", "set_active_query_state enable true", "set_active_query_state enable false", "texture_barrier flags 49", "memory_barrier flags 71"].map(str::to_string));
     log.push("destroy".to_string());
     log.push("destroy".to_string());
     log

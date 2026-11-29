@@ -1,5 +1,5 @@
 // Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.
-//! The serving glue's first slice: the screen's and the context's life, the five states and the setters of plain values. Each entry of
+//! The serving glue's first slice: the screen's and the context's life, the five states, the setters of plain values and of numbers. Each entry of
 //! `Table` is called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,
 //! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.
 
@@ -107,6 +107,16 @@ pub struct Table {
     set_scissor_states: extern "C" fn(usize, usize, u32, ScissorList) -> u8,
     /// `pipe_context.set_viewport_states`.
     set_viewport_states: extern "C" fn(usize, usize, u32, ViewportList) -> u8,
+    /// `pipe_context.set_sample_mask`.
+    set_sample_mask: extern "C" fn(usize, usize, u32) -> u8,
+    /// `pipe_context.set_patch_vertices`.
+    set_patch_vertices: extern "C" fn(usize, usize, u8) -> u8,
+    /// `pipe_context.set_active_query_state`.
+    set_active_query_state: extern "C" fn(usize, usize, u8) -> u8,
+    /// `pipe_context.texture_barrier`.
+    texture_barrier: extern "C" fn(usize, usize, u32) -> u8,
+    /// `pipe_context.memory_barrier`.
+    memory_barrier: extern "C" fn(usize, usize, u32) -> u8,
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -171,6 +181,11 @@ impl<G: Servable> Served<G> {
             set_polygon_stipple: set_polygon_stipple::<G>,
             set_scissor_states: set_scissor_states::<G>,
             set_viewport_states: set_viewport_states::<G>,
+            set_sample_mask: set_sample_mask::<G>,
+            set_patch_vertices: set_patch_vertices::<G>,
+            set_active_query_state: set_active_query_state::<G>,
+            texture_barrier: texture_barrier::<G>,
+            memory_barrier: memory_barrier::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
@@ -440,6 +455,46 @@ extern "C" fn set_viewport_states<G: Servable>(screen: usize, context: usize, st
     let Some(elements) = list.elements.get(..usize::try_from(list.count).unwrap_or(usize::MAX)) else { return 0 };
     let Some(owned) = elements.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else { return 0 };
     context.set_viewport_states(start_slot, &owned);
+    1
+}
+
+/// Mesa's `pipe_context.set_sample_mask`, from its trampoline in serve.c.
+extern "C" fn set_sample_mask<G: Servable>(screen: usize, context: usize, sample_mask: u32) -> u8 {
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+    let Some(context) = served.contexts.get(context) else { return 0 };
+    context.set_sample_mask(sample_mask);
+    1
+}
+
+/// Mesa's `pipe_context.set_patch_vertices`, from its trampoline in serve.c.
+extern "C" fn set_patch_vertices<G: Servable>(screen: usize, context: usize, patch_vertices: u8) -> u8 {
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+    let Some(context) = served.contexts.get(context) else { return 0 };
+    context.set_patch_vertices(patch_vertices);
+    1
+}
+
+/// Mesa's `pipe_context.set_active_query_state`, from its trampoline in serve.c.
+extern "C" fn set_active_query_state<G: Servable>(screen: usize, context: usize, enable: u8) -> u8 {
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+    let Some(context) = served.contexts.get(context) else { return 0 };
+    context.set_active_query_state(enable != 0);
+    1
+}
+
+/// Mesa's `pipe_context.texture_barrier`, from its trampoline in serve.c.
+extern "C" fn texture_barrier<G: Servable>(screen: usize, context: usize, flags: u32) -> u8 {
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+    let Some(context) = served.contexts.get(context) else { return 0 };
+    context.texture_barrier(flags);
+    1
+}
+
+/// Mesa's `pipe_context.memory_barrier`, from its trampoline in serve.c.
+extern "C" fn memory_barrier<G: Servable>(screen: usize, context: usize, flags: u32) -> u8 {
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+    let Some(context) = served.contexts.get(context) else { return 0 };
+    context.memory_barrier(flags);
     1
 }
 

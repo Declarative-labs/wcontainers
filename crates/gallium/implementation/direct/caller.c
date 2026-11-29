@@ -489,6 +489,13 @@ static int states(struct pipe_context *ctx)
     struct pipe_viewport_state viewports[2];
     filled_viewports(viewports);
     ctx->set_viewport_states(ctx, 6, 2, viewports);
+    /* Each number set, no two alike; the query state on, then off. */
+    ctx->set_sample_mask(ctx, 0x5a5a1234u);
+    ctx->set_patch_vertices(ctx, 7);
+    ctx->set_active_query_state(ctx, true);
+    ctx->set_active_query_state(ctx, false);
+    ctx->texture_barrier(ctx, 0x31u);
+    ctx->memory_barrier(ctx, 0x47u);
     return 0;
 }
 
