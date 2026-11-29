@@ -17,19 +17,20 @@ use kvm_bindings::{
     KVM_CAP_MEMORY_ATTRIBUTES, KVM_CAP_PRE_FAULT_MEMORY, KVM_CAP_USER_MEMORY, KVM_CAP_USER_MEMORY2,
     KVM_DEV_ARM_VGIC_CTRL_INIT, KVM_DEV_ARM_VGIC_GRP_ADDR, KVM_DEV_ARM_VGIC_GRP_CTRL,
     KVM_DEV_ARM_VGIC_GRP_DIST_REGS, KVM_DIRTY_LOG_MANUAL_PROTECT_ENABLE, KVM_EXIT_DEBUG,
-    KVM_EXIT_MMIO, KVM_GUESTDBG_ENABLE, KVM_GUESTDBG_SINGLESTEP, KVM_IRQFD_FLAG_DEASSIGN,
-    KVM_IRQFD_FLAG_RESAMPLE, KVM_MEM_LOG_DIRTY_PAGES, KVM_MP_STATE_STOPPED, KVM_REG_ARM_CORE,
-    KVM_REG_ARM64, KVM_REG_SIZE_U64, KVM_VGIC_V2_ADDR_TYPE_DIST, KVM_VGIC_V3_ADDR_TYPE_DIST,
-    KVM_VGIC_V3_ADDR_TYPE_REDIST, PSR_A_BIT, PSR_D_BIT, PSR_F_BIT, PSR_I_BIT, PSR_MODE_EL1h,
+    KVM_EXIT_MMIO, KVM_GUESTDBG_ENABLE, KVM_GUESTDBG_SINGLESTEP, KVM_IRQ_ROUTING_IRQCHIP,
+    KVM_IRQFD_FLAG_DEASSIGN, KVM_IRQFD_FLAG_RESAMPLE, KVM_MEM_LOG_DIRTY_PAGES,
+    KVM_MP_STATE_STOPPED, KVM_REG_ARM_CORE, KVM_REG_ARM64, KVM_REG_SIZE_U64,
+    KVM_VGIC_V2_ADDR_TYPE_DIST, KVM_VGIC_V3_ADDR_TYPE_DIST, KVM_VGIC_V3_ADDR_TYPE_REDIST,
+    PSR_A_BIT, PSR_D_BIT, PSR_F_BIT, PSR_I_BIT, PSR_MODE_EL1h,
     kvm_device_type_KVM_DEV_TYPE_ARM_VGIC_V3, kvm_dirty_gfn, kvm_ioeventfd_flag_nr_datamatch,
-    kvm_ioeventfd_flag_nr_deassign, kvm_regs, kvm_run, kvm_run__bindgen_ty_1__bindgen_ty_6,
-    kvm_smccc_filter, kvm_smccc_filter_action_KVM_SMCCC_FILTER_FWD_TO_USER, kvm_stats_header,
-    user_pt_regs,
+    kvm_ioeventfd_flag_nr_deassign, kvm_irq_routing_entry__bindgen_ty_1, kvm_irq_routing_irqchip,
+    kvm_regs, kvm_run, kvm_run__bindgen_ty_1__bindgen_ty_6, kvm_smccc_filter,
+    kvm_smccc_filter_action_KVM_SMCCC_FILTER_FWD_TO_USER, kvm_stats_header, user_pt_regs,
 };
 use rustix::event::{EventfdFlags, eventfd};
 use wcontainers_kvm::{
-    CreateGuestMemfd, EnableCap, Errno, GuestDebug, Kvm, MTE_GRANULE_BYTES, MemoryAttributes,
-    MpState, Msi, PreFaultMemory,
+    CreateGuestMemfd, EnableCap, Errno, GuestDebug, IrqRoutingEntry, Kvm, MTE_GRANULE_BYTES,
+    MemoryAttributes, MpState, Msi, PreFaultMemory,
 };
 use wcontainers_volatile_bytes::VolatileBytes;
 
@@ -131,8 +132,18 @@ const FIRST_SHARED_INTERRUPT: u32 = 32;
 /// https://docs.kernel.org/virt/kvm/devices/arm-vgic-v3.html#:~:text=KVM_DEV_ARM_VGIC_GRP_DIST_REGS
 const SHARED_PENDING_REGISTER: u64 = 0x0204;
 const SHARED_CONFIGURATION_REGISTER: u64 = 0x0c08;
-const BOTH_EDGE_TRIGGERED: u32 = 0b1010;
+const ALL_EDGE_TRIGGERED: u32 = 0xaaaa_aaaa;
 const BOTH_PENDING: u32 = 0b11;
+/// A gsi the default routes take to the shared interrupt of its number (pin `gsi`, interrupt 32 + `gsi`), and one a
+/// route set takes to another pin.
+///
+/// https://docs.kernel.org/virt/kvm/api.html#kvm-irqfd
+const DEFAULT_ROUTED_GSI: u32 = 2;
+const ROUTED_GSI: u32 = 5;
+const ROUTED_PIN: u32 = 4;
+/// How often, and how far apart, a test looks for an interrupt an event file raises, which KVM may raise later.
+const POLLS: usize = 100;
+const POLL: std::time::Duration = std::time::Duration::from_millis(10);
 
 /// The pages of the large slot, two words of the dirty log.
 ///
@@ -471,12 +482,12 @@ pub fn sets_up_the_interrupt_controller_and_its_interrupts<K: Kvm>(kvm: K) {
     let init = u64::from(KVM_DEV_ARM_VGIC_CTRL_INIT);
     kvm.set_device_attr(&gic, KVM_DEV_ARM_VGIC_GRP_CTRL, init, &[])
         .expect("the GIC is set up");
-    // Both edge-triggered, which a GIC's shared interrupts need not be at reset: a rising edge makes each pending.
+    // Edge-triggered, which a GIC's shared interrupts need not be at reset: a rising edge makes each pending.
     kvm.set_device_attr(
         &gic,
         KVM_DEV_ARM_VGIC_GRP_DIST_REGS,
         SHARED_CONFIGURATION_REGISTER,
-        &BOTH_EDGE_TRIGGERED.to_le_bytes(),
+        &ALL_EDGE_TRIGGERED.to_le_bytes(),
     )
     .expect("edge-triggered");
     let pending = || {
@@ -488,7 +499,16 @@ pub fn sets_up_the_interrupt_controller_and_its_interrupts<K: Kvm>(kvm: K) {
             &mut word,
         )
         .expect("the pending bits");
-        u32::from_le_bytes(word) & BOTH_PENDING
+        u32::from_le_bytes(word)
+    };
+    let becomes_pending = |bit: u32| {
+        (0..POLLS).any(|_| {
+            let set = pending() & bit != 0;
+            if !set {
+                thread::sleep(POLL);
+            }
+            set
+        })
     };
     assert_eq!(pending(), 0, "nothing raised yet");
     let line = KVM_ARM_IRQ_TYPE_SPI << KVM_ARM_IRQ_TYPE_SHIFT | FIRST_SHARED_INTERRUPT;
@@ -499,6 +519,54 @@ pub fn sets_up_the_interrupt_controller_and_its_interrupts<K: Kvm>(kvm: K) {
         "the status KVM writes back"
     );
     assert_eq!(pending(), BOTH_PENDING, "the second raised too");
+    // With the default routes gsi n is the shared interrupt n; a route set takes it elsewhere.
+    let raised = eventfd(u32::MIN, EventfdFlags::CLOEXEC).expect("an event file");
+    let signal = || {
+        assert_eq!(
+            rustix::io::write(&raised, &1_u64.to_le_bytes()),
+            Ok(size_of::<u64>())
+        );
+    };
+    kvm.irqfd(&vm, raised.as_fd(), DEFAULT_ROUTED_GSI, u32::MIN, None)
+        .expect("tied");
+    signal();
+    assert!(
+        becomes_pending(1 << DEFAULT_ROUTED_GSI),
+        "the event's shared interrupt"
+    );
+    kvm.irqfd(
+        &vm,
+        raised.as_fd(),
+        DEFAULT_ROUTED_GSI,
+        KVM_IRQFD_FLAG_DEASSIGN,
+        None,
+    )
+    .expect("untied");
+    let route = IrqRoutingEntry {
+        gsi: ROUTED_GSI,
+        type_: KVM_IRQ_ROUTING_IRQCHIP,
+        flags: u32::MIN,
+        pad: u32::MIN,
+        u: kvm_irq_routing_entry__bindgen_ty_1 {
+            irqchip: kvm_irq_routing_irqchip {
+                irqchip: u32::MIN,
+                pin: ROUTED_PIN,
+            },
+        },
+    };
+    kvm.set_gsi_routing(&vm, &[route]).expect("one route");
+    kvm.irqfd(&vm, raised.as_fd(), ROUTED_GSI, u32::MIN, None)
+        .expect("tied");
+    signal();
+    assert!(becomes_pending(1 << ROUTED_PIN), "the routed interrupt");
+    kvm.irqfd(
+        &vm,
+        raised.as_fd(),
+        ROUTED_GSI,
+        KVM_IRQFD_FLAG_DEASSIGN,
+        None,
+    )
+    .expect("untied");
     let event = eventfd(u32::MIN, EventfdFlags::CLOEXEC).expect("an event file");
     let gsi = u32::MIN;
     kvm.irqfd(&vm, event.as_fd(), gsi, u32::MIN, None)
