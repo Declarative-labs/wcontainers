@@ -15,6 +15,7 @@ unsafe extern "C" {
     fn wc_caller_caps(address: usize) -> i32;
     fn wc_caller_two_screens(first: usize, second: usize) -> i32;
     fn wc_caller_caps_filled(address: usize, seed: i32) -> i32;
+    fn wc_caller_refused_context(address: usize) -> i32;
 }
 
 /// The environment variable naming the one case a child process runs.
@@ -198,6 +199,22 @@ fn screens_are_kept_apart() {
     let names = |calls: Vec<String>| calls.into_iter().filter(|call| !call.contains("caps")).map(|call| call.split(' ').next().unwrap_or_default().to_string()).collect::<Vec<_>>();
     assert_eq!(names(second_log.calls()), ["destroy"], "the second screen's implementation: its destroy alone");
     assert_eq!(names(first_log.calls()), ["context_create", "destroy", "destroy"], "the first screen's implementation: the context and both destroys");
+}
+
+/// A context the implementation refuses: C is given none, the implementation received the call as C made it and then
+/// the screen's destroy, and nothing serve.c allocated for the context is left (run under AddressSanitizer's leak
+/// detector, as the bar runs it, a context's C half not freed is reported at the process's end).
+#[test]
+fn a_refused_context_is_none() {
+    let recording = Recording::refusing_contexts();
+    let log = Arc::clone(&recording.log);
+    let address = wcontainers_gallium_direct::serve::serve(recording).expect("the screen is served");
+    #[expect(unsafe_code, reason = "caller.c: wc_caller_refused_context takes the address serve returned (serve.c's live struct pipe_screen), asks a context of it and destroys it")]
+    // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
+    let status = unsafe { wc_caller_refused_context(address) };
+    assert_eq!(status, 0, "C was given a context the implementation refused");
+    let calls = log.calls();
+    assert_eq!(calls.get(SCREEN_MADE.len()..), Some(&[CONTEXT_CREATED.to_string(), "destroy".to_string()][..]), "after the screen was made: {calls:?}");
 }
 
 /// Every case, each alone in a process of its own (this test binary run again for one case).

@@ -18,6 +18,7 @@ int wc_caller_cases(void);
 int wc_caller_case(uintptr_t address, int which);
 int wc_caller_caps(uintptr_t address);
 int wc_caller_two_screens(uintptr_t first, uintptr_t second);
+int wc_caller_refused_context(uintptr_t address);
 int drmGetCap(int fd, uint64_t capability, uint64_t *value);
 
 /* Every field the trait carries of each served state set to a value of its own (written by the generator, which
@@ -582,6 +583,16 @@ int wc_caller_case(uintptr_t address, int which)
     ctx->destroy(ctx);
     screen->destroy(screen);
     return status;
+}
+
+/* A context the implementation refuses: C is given none, and frees the half of it C made first (a leak detector run
+ * over the process holds that). 0 when no context was given; the screen is destroyed. */
+int wc_caller_refused_context(uintptr_t address)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    struct pipe_context *ctx = screen->context_create(screen, (void *)(uintptr_t)0x5a5a, PIPE_CONTEXT_ROBUST_BUFFER_ACCESS);
+    screen->destroy(screen);
+    return ctx ? 2 : 0;
 }
 
 /* u_init_pipe_screen_caps's one call into libdrm, made only through a screen's get_screen_fd, which neither the served

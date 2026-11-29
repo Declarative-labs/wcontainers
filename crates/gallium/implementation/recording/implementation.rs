@@ -51,6 +51,8 @@ pub struct Recording {
     pub log: Arc<Log>,
     /// The seed of the capabilities it sets (`filled_caps` and the others), or none: Mesa's defaults kept.
     pub caps_seed: Option<usize>,
+    /// Whether it refuses every context asked of it (`context_create` answers None).
+    pub refuses_contexts: bool,
 }
 
 impl Recording {
@@ -61,7 +63,12 @@ impl Recording {
 
     /// A screen recording into a new log, setting every field of every capability to the seed's own value.
     pub fn filling_caps(seed: usize) -> Recording {
-        Recording { log: Arc::default(), caps_seed: Some(seed) }
+        Recording { log: Arc::default(), caps_seed: Some(seed), refuses_contexts: false }
+    }
+
+    /// A screen recording into a new log that refuses every context asked of it.
+    pub fn refusing_contexts() -> Recording {
+        Recording { log: Arc::default(), caps_seed: None, refuses_contexts: true }
     }
 }
 
@@ -97,7 +104,7 @@ impl Gallium for Recording {
 
     fn context_create(&self, priv_: u64, flags: u32) -> Option<Self::Context> {
         self.log.record(format!("context_create priv_ {priv_:?} flags {flags:?}"));
-        Some(RecordingContext { log: Arc::clone(&self.log) })
+        (!self.refuses_contexts).then(|| RecordingContext { log: Arc::clone(&self.log) })
     }
 
     fn destroy(&self) {
