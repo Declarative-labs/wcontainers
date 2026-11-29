@@ -453,7 +453,8 @@ pub fn refuses_pages_outside_a_fixed_mapping_or_executable(linux: impl LinuxProc
     }
 }
 
-/// The words written here are the file's bytes, which another holder cannot shrink.
+/// The words written here are the file's bytes, which another holder can neither shrink nor seal further
+/// ([fcntl(2)](https://man7.org/linux/man-pages/man2/fcntl.2.html): `F_SEAL_SEAL`, then `EPERM`).
 pub fn shares_words_through_a_file_that_cannot_shrink(linux: impl LinuxProcess) {
     let words = linux
         .create_shared_words("wcontainers conformance", SHARED_BYTES)
@@ -482,6 +483,10 @@ pub fn shares_words_through_a_file_that_cannot_shrink(linux: impl LinuxProcess) 
     assert_eq!(
         rustix::fs::fstat(file).expect("the file's size").st_size,
         i64::try_from(SHARED_BYTES).expect("fits")
+    );
+    assert_eq!(
+        rustix::fs::fcntl_add_seals(file, rustix::fs::SealFlags::FUTURE_WRITE),
+        Err(Errno::PERM)
     );
 }
 
