@@ -117,19 +117,12 @@ impl InProcessThread {
         })
     }
 
-    /// Makes the thread go on from the guest's `state` at the host address `at`, a piece's first instruction for
-    /// `way`; its vector registers and thread pointer stay as they are.
-    pub fn enter(
-        &mut self,
-        way: Way,
-        state: &GuestState,
-        page: RegisterPage,
-        float: &FloatStatus,
-        at: u64,
-    ) {
+    /// Makes the thread go on from the guest's `state` for `way`, at the first instruction of the piece it next starts;
+    /// its vector registers and thread pointer stay as they are.
+    pub fn enter(&mut self, way: Way, state: &GuestState, page: RegisterPage, float: &FloatStatus) {
         let (hardware, page, after) =
             in_process::rejoin(way, state, page, float, FRAME_SET_BY_THE_RUN);
-        self.set_hardware(&Interrupted { pc: at, ..hardware });
+        self.set_hardware(&hardware);
         self.set_page(&page);
         self.frame.words[AFTER_PAGE_AT..AFTER_PAGE_AT + AFTER_PAGE_WORDS].copy_from_slice(&after);
     }

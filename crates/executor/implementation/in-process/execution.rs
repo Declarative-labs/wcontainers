@@ -513,7 +513,7 @@ impl<'run> Run<'run> {
                 interruption.traps.fetch_add(1, Ordering::AcqRel);
             }
             self.thread
-                .enter(way, &self.state, self.page.clone(), &self.float, piece.at);
+                .enter(way, &self.state, self.page.clone(), &self.float);
             match self.run_piece(way, &piece, interruption) {
                 // A landing is no trap: an execution goes on from it, uncounted by the slicer.
                 Some(Trap::Landed) if !alone => {}
@@ -990,7 +990,7 @@ mod tests {
             tracking: false,
         };
         let mut resumed = |stopped: bool| {
-            thread.enter(way, &state, RegisterPage::default(), &float, piece.at);
+            thread.enter(way, &state, RegisterPage::default(), &float);
             assert!(
                 matches!(thread.run(&piece.mapping, Entry::Start), Exit::Call(_)),
                 "the breakpoint's call"
@@ -1013,8 +1013,7 @@ mod tests {
 
     /// A piece entered as after a slot-table fault runs with x28 its frame and x24 its window's base.
     ///
-    /// Whatever the guest's x24 and x28 held; it starts at its first instruction whatever pc it was entered with, and a
-    /// stack pointer outside the window of a piece not displaced is refused.
+    /// Whatever the guest's x24 and x28 held; a stack pointer outside the window of a piece not displaced is refused.
     #[test]
     fn a_reentry_after_a_slot_fault_sets_the_frame_and_the_base() {
         let mut executor =
@@ -1042,24 +1041,18 @@ mod tests {
         };
         let page = RegisterPage::default();
         state.sp = OUTSIDE_THE_WINDOW;
-        thread.enter(way, &state, page.clone(), &float, piece.at);
+        thread.enter(way, &state, page.clone(), &float);
         assert_eq!(
             thread.run(&piece.mapping, Entry::Start),
             Exit::Refused,
             "a stack outside"
         );
         state.sp = STACK;
-        for at in [
-            piece.at - INSTRUCTION_SIZE,
-            piece.at + INSTRUCTION_SIZE / 2,
-            piece.at,
-        ] {
-            thread.enter(way, &state, page.clone(), &float, at);
-            assert!(
-                matches!(thread.run(&piece.mapping, Entry::Start), Exit::Call(_)),
-                "the breakpoint's call, entered at {at:#x}"
-            );
-        }
+        thread.enter(way, &state, page, &float);
+        assert!(
+            matches!(thread.run(&piece.mapping, Entry::Start), Exit::Call(_)),
+            "the breakpoint's call"
+        );
         let hardware = thread.hardware();
         assert_eq!(hardware.x[usize::from(BASE)], way.window_base());
         assert_eq!(hardware.x[usize::from(PAGE)], thread.frame_address());
