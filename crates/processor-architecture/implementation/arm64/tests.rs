@@ -2357,3 +2357,70 @@ fn sve_fcadd_by_90_degrees_adds_the_second_turned_a_quarter_to_each_active_pair(
         to_singles([-5.0, 7.0, -5.0, 11.0])
     );
 }
+
+// The AES values below are FIPS 197 Appendix B's first round: the input block and the cipher key, the state after
+// SubBytes and ShiftRows, and after MixColumns; https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.197-upd1.pdf. Byte 0 of a
+// block is bits 7:0 of its register, as a load of 16 bytes places it.
+const FIPS_197_INPUT: [u8; 16] = [
+    0x32, 0x43, 0xf6, 0xa8, 0x88, 0x5a, 0x30, 0x8d, 0x31, 0x31, 0x98, 0xa2, 0xe0, 0x37, 0x07, 0x34,
+];
+const FIPS_197_KEY: [u8; 16] = [
+    0x2b, 0x7e, 0x15, 0x16, 0x28, 0xae, 0xd2, 0xa6, 0xab, 0xf7, 0x15, 0x88, 0x09, 0xcf, 0x4f, 0x3c,
+];
+const FIPS_197_ADDED_ROUND_KEY: [u8; 16] = [
+    0x19, 0x3d, 0xe3, 0xbe, 0xa0, 0xf4, 0xe2, 0x2b, 0x9a, 0xc6, 0x8d, 0x2a, 0xe9, 0xf8, 0x48, 0x08,
+];
+const FIPS_197_SHIFTED_ROWS: [u8; 16] = [
+    0xd4, 0xbf, 0x5d, 0x30, 0xe0, 0xb4, 0x52, 0xae, 0xb8, 0x41, 0x11, 0xf1, 0x1e, 0x27, 0x98, 0xe5,
+];
+const FIPS_197_MIXED_COLUMNS: [u8; 16] = [
+    0x04, 0x66, 0x81, 0xe5, 0xe0, 0xcb, 0x19, 0x9a, 0x48, 0xf8, 0xd3, 0x7a, 0x28, 0x06, 0x26, 0x4c,
+];
+
+/// Runs the AES instruction with Vd V0 and Vn V1 holding the blocks, and gives V0 after it.
+fn run_aes(instruction: Instruction<Infallible>, first: [u8; 16], second: [u8; 16]) -> [u8; 16] {
+    let word = encode(instruction, &[(RD, 0), (RN, 1)]);
+    let mut before = to_state(word, READ_WRITE, READ_WRITE);
+    before.processor.vector_registers[0] = u128::from_le_bytes(first);
+    before.processor.vector_registers[1] = u128::from_le_bytes(second);
+    let processor = before.processor.clone();
+    let (after, _) = run(to_documented(instruction), before);
+    assert_completed(&processor, &after);
+    after.vector_registers[0].to_le_bytes()
+}
+
+#[test]
+fn aese_of_the_fips_197_block_and_key_is_its_first_round_after_shift_rows() {
+    // AESE: SubBytes and ShiftRows of Vd XOR Vn.
+    assert_eq!(
+        run_aes(Instruction::AeseVectorRr, FIPS_197_INPUT, FIPS_197_KEY),
+        FIPS_197_SHIFTED_ROWS
+    );
+}
+
+#[test]
+fn aesd_with_a_zero_key_undoes_shift_rows_and_sub_bytes() {
+    // AESD: InvSubBytes of InvShiftRows of Vd XOR Vn.
+    assert_eq!(
+        run_aes(Instruction::AesdVectorRr, FIPS_197_SHIFTED_ROWS, [0; 16]),
+        FIPS_197_ADDED_ROUND_KEY
+    );
+}
+
+#[test]
+fn aesmc_of_the_fips_197_first_round_is_its_mix_columns() {
+    // AESMC: MixColumns of Vn.
+    assert_eq!(
+        run_aes(Instruction::AesmcVectorRr, [0; 16], FIPS_197_SHIFTED_ROWS),
+        FIPS_197_MIXED_COLUMNS
+    );
+}
+
+#[test]
+fn aesimc_undoes_the_fips_197_mix_columns() {
+    // AESIMC: InvMixColumns of Vn.
+    assert_eq!(
+        run_aes(Instruction::AesimcVectorRr, [0; 16], FIPS_197_MIXED_COLUMNS),
+        FIPS_197_SHIFTED_ROWS
+    );
+}
