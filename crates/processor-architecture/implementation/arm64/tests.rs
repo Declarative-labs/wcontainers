@@ -2154,3 +2154,68 @@ fn an_exclusive_atomic_or_pair_access_moves_the_bytes_of_its_data_registers_alon
         assert_eq!(layout.offset, 0, "{instruction:?}");
     }
 }
+
+/// Four singles in a vector register, the first in the lowest bits.
+fn to_singles(values: [f32; 4]) -> u128 {
+    values.iter().enumerate().fold(0, |vector, (lane, value)| {
+        vector | u128::from(value.to_bits()) << (32 * lane)
+    })
+}
+
+/// Q<30> = 1 and size<23:22> = 10: four singles.
+const FOUR_SINGLES: [(Field, u32); 2] = [(Field::new(30, 1), 1), (Field::new(22, 2), 0b10)];
+
+#[test]
+fn fcmla_by_0_degrees_adds_the_first_real_part_times_each_part_of_the_second() {
+    // FCMLA with rot 0: Vd.re += Vn.re * Vm.re and Vd.im += Vn.re * Vm.im, pair by pair:
+    // https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCMLA--Floating-point-complex-multiply-accumulate-
+    let word = encode(
+        Instruction::FcmlaAsimdsame2C,
+        &[
+            (RD, 0),
+            (RN, 1),
+            (RM, 2),
+            (Field::new(11, 2), 0),
+            FOUR_SINGLES[0],
+            FOUR_SINGLES[1],
+        ],
+    );
+    let mut before = to_state(word, READ_WRITE, READ_WRITE);
+    before.processor.vector_registers[0] = to_singles([10.0, 20.0, 30.0, 40.0]);
+    before.processor.vector_registers[1] = to_singles([1.0, 2.0, 3.0, 4.0]);
+    before.processor.vector_registers[2] = to_singles([5.0, 6.0, 7.0, 8.0]);
+    let processor = before.processor.clone();
+    let (after, _) = run(to_documented(Instruction::FcmlaAsimdsame2C), before);
+    assert_completed(&processor, &after);
+    assert_eq!(
+        after.vector_registers[0],
+        to_singles([15.0, 26.0, 51.0, 64.0])
+    );
+}
+
+#[test]
+fn fcadd_by_90_degrees_adds_the_second_turned_a_quarter() {
+    // FCADD with rot 90: Vd.re = Vn.re - Vm.im and Vd.im = Vn.im + Vm.re, pair by pair:
+    // https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/FCADD--Floating-point-complex-add-
+    let word = encode(
+        Instruction::FcaddAsimdsame2C,
+        &[
+            (RD, 0),
+            (RN, 1),
+            (RM, 2),
+            (Field::new(12, 1), 0),
+            FOUR_SINGLES[0],
+            FOUR_SINGLES[1],
+        ],
+    );
+    let mut before = to_state(word, READ_WRITE, READ_WRITE);
+    before.processor.vector_registers[1] = to_singles([1.0, 2.0, 3.0, 4.0]);
+    before.processor.vector_registers[2] = to_singles([5.0, 6.0, 7.0, 8.0]);
+    let processor = before.processor.clone();
+    let (after, _) = run(to_documented(Instruction::FcaddAsimdsame2C), before);
+    assert_completed(&processor, &after);
+    assert_eq!(
+        after.vector_registers[0],
+        to_singles([-5.0, 7.0, -5.0, 11.0])
+    );
+}
