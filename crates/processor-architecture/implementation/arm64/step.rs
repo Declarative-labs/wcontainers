@@ -515,10 +515,6 @@ pub proof fn lemma_guest_step_is_a_listed_instruction<L>(
                 #[trigger] stated_effect(instruction, before, word) is Some || matches_any(listed_reserved(instruction), word)),
 {
     reveal(is_applied);
-    if let Ok(word) = fetched(memory, before.program_counter) {
-        let instruction = choose|instruction: Instruction<Infallible>| #[trigger] decodes_as(word, instruction)
-            && is_applied(instruction, before, word, after);
-    }
 }
 
 /// A reference run allowed one step took one guest instruction, or none and changed nothing.
@@ -534,12 +530,7 @@ pub fn step_reference_counted<L, Architecture: ProcessorArchitecture<PagePermiss
         count == 1 ==> is_guest_step(*old(processor), memory_of(memory@), *final(processor), memory_of(memory@)),
         count == 0 ==> *final(processor) == *old(processor),
 {
-    let ghost before = *processor;
     let (count, _) = run_reference(processor, memory, table, 1);
-    proof {
-        let states = choose|states: Seq<Processor<L>>| #[trigger] is_run(states, memory_of(memory@))
-            && states.len() == count + 1 && states[0] == before && states.last() == *processor;
-    }
     count
 }
 
