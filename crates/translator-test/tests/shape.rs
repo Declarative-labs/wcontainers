@@ -573,8 +573,12 @@ fn without_entry_stop_checks_only_pieces_that_call_or_leave_check_the_stack() {
 
 /// ADD SP, SP, #0: a move of the stack pointer by nothing.
 const STACK_BY_NOTHING: u32 = 0x9100_03FF;
-/// SUB SP, SP, #8, LSL #12: half the bytes one frame check may cover.
-const STACK_DOWN_HALF_THE_MOST: u32 = 0xD140_23FF;
+/// SUB SP, SP, #15, LSL #12: a page less than one frame check may cover.
+const STACK_DOWN_15_PAGES: u32 = 0xD140_3FFF;
+/// SUB SP, SP, #1, LSL #12: a page.
+const STACK_DOWN_A_PAGE: u32 = 0xD140_07FF;
+/// SUB SP, SP, #100.
+const STACK_DOWN_100: u32 = 0xD101_93FF;
 
 /// The pages one frame check of the most bytes it covers checks, each a place that may leave to code that checks
 /// every access.
@@ -582,7 +586,8 @@ const PAGES_OF_THE_MOST: u64 =
     wcontainers_translator::contract::FRAME_CHECK_BYTES / wcontainers_abi::PAGE_SIZE;
 
 /// The moves down one frame check covers: those that follow with only plain code between, a move by nothing among
-/// them, up to [`wcontainers_translator::contract::FRAME_CHECK_BYTES`] in all; each page it checks may leave.
+/// them, up to [`wcontainers_translator::contract::FRAME_CHECK_BYTES`] in all; each page it checks may leave, so 15
+/// pages and 100 bytes, then a page and 100 bytes, check 16 and 2 pages, where one check of them all would check 17.
 #[test]
 fn a_frame_check_covers_the_moves_down_that_follow_up_to_its_most() {
     let cases: [(&str, &[u32], (u64, u64)); 3] = [
@@ -613,14 +618,15 @@ fn a_frame_check_covers_the_moves_down_that_follow_up_to_its_most() {
             (0, 1),
         ),
         (
-            "moves down past the most one check covers",
+            "moves down past the most one check covers, each check a page and a little",
             &[
-                STACK_DOWN_HALF_THE_MOST,
-                STACK_DOWN_HALF_THE_MOST,
-                STACK_DOWN_16,
+                STACK_DOWN_15_PAGES,
+                STACK_DOWN_100,
+                STACK_DOWN_A_PAGE,
+                STACK_DOWN_100,
                 RETURN,
             ],
-            (0, PAGES_OF_THE_MOST + 1),
+            (0, PAGES_OF_THE_MOST + 2),
         ),
     ];
     for (case, words, expected) in cases {
