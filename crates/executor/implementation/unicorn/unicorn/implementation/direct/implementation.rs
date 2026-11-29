@@ -8,6 +8,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use memmap2::MmapMut;
+use unicorn_engine::hook::sys;
 use unicorn_engine::{Context, UcHookId};
 use wcontainers_unicorn::{
     Arch, Arm64Insn, HookType, MemRegion, MemType, Mode, Prot, RegisterARM64, RegisterARM64CP,
@@ -21,13 +22,56 @@ const PAGE: u64 = 4096;
 
 /// An engine of this process's unicorn and the host memory each of its mappings holds.
 ///
-/// The fields drop in order: the engine first, which closes it as nothing else holds its handle, then what it mapped.
+/// The fields drop in order: the engine, then the system instruction hooks, whose copies of the engine are the last
+/// that hold its handle, which closes it, and only then what it mapped.
 pub struct DirectUnicorn<Data: 'static> {
     engine: unicorn_engine::Unicorn<'static, Data>,
+    /// The system instruction hooks added through this type's own binding, by unicorn's handle of each.
+    system_hooks: Vec<(sys::uc_hook, Box<SystemHook<Data>>)>,
     /// The addresses mapped from host memory, by their start, each with its end and the memory it shows.
     lent: BTreeMap<u64, (u64, DirectHostMemory)>,
     /// The CPU state the last hook that asked saved, which every hook shares.
     hook_context: Rc<RefCell<Option<Context>>>,
+}
+
+/// A hook added to a [`DirectUnicorn`]: one of unicorn-engine's, or a system instruction hook of this type's binding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DirectHookId {
+    Library(UcHookId),
+    System(sys::uc_hook),
+}
+
+/// What unicorn hands a system instruction hook of this type's binding: the hook, a copy of the engine for what the
+/// hook requests, and where a saved state goes.
+struct SystemHook<Data: 'static> {
+    hook: RefCell<SystemHookFunction<Data>>,
+    engine: unicorn_engine::Unicorn<'static, Data>,
+    saved: Rc<RefCell<Option<Context>>>,
+}
+
+/// A system instruction hook as the unicorn trait takes it.
+type SystemHookFunction<Data> =
+    Box<dyn FnMut(&mut Data, &mut Requests, RegisterARM64, &RegisterARM64CP) -> bool>;
+
+/// Calls the hook for unicorn as `uc_cb_insn_sys_t` (include/unicorn/arm64.h:373), whose answer is a `uint32_t`:
+/// unicorn-engine 2.1.5's own binding answers a `bool`, whose upper bits unicorn reads on x86-64, where an answer of
+/// false skipped the instruction (MEASURED).
+extern "C" fn call_system_hook<Data: 'static>(
+    _engine: *mut sys::uc_engine,
+    register: RegisterARM64,
+    system_register: &RegisterARM64CP,
+    hook: &SystemHook<Data>,
+) -> u32 {
+    let mut engine = hook.engine.clone();
+    let mut requests = Requests::default();
+    let skip = (hook.hook.borrow_mut())(
+        engine.get_data_mut(),
+        &mut requests,
+        register,
+        system_register,
+    );
+    answer(&mut engine, requests, &hook.saved);
+    u32::from(skip)
 }
 
 /// Host memory: an anonymous mapping of this process, which no one reaches but through its pointer.
@@ -116,11 +160,12 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
     type HostMemory = DirectHostMemory;
     type Bytes = DirectBytes;
     type Context = Context;
-    type HookId = UcHookId;
+    type HookId = DirectHookId;
 
     fn new(arch: Arch, mode: Mode, data: Data) -> Result<Self, uc_error> {
         Ok(Self {
             engine: unicorn_engine::Unicorn::new_with_data(arch, mode, data)?,
+            system_hooks: Vec::new(),
             lent: BTreeMap::new(),
             hook_context: Rc::default(),
         })
@@ -217,16 +262,18 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
         self.engine.mem_regions()
     }
 
-    fn add_intr_hook<Hook>(&mut self, mut hook: Hook) -> Result<UcHookId, uc_error>
+    fn add_intr_hook<Hook>(&mut self, mut hook: Hook) -> Result<DirectHookId, uc_error>
     where
         Hook: FnMut(&mut Data, &mut Requests, u32) + 'static,
     {
         let saved = Rc::clone(&self.hook_context);
-        self.engine.add_intr_hook(move |engine, exception| {
-            let mut requests = Requests::default();
-            hook(engine.get_data_mut(), &mut requests, exception);
-            answer(engine, requests, &saved);
-        })
+        self.engine
+            .add_intr_hook(move |engine, exception| {
+                let mut requests = Requests::default();
+                hook(engine.get_data_mut(), &mut requests, exception);
+                answer(engine, requests, &saved);
+            })
+            .map(DirectHookId::Library)
     }
 
     fn add_block_hook<Hook>(
@@ -234,7 +281,7 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
         begin: u64,
         end: u64,
         mut hook: Hook,
-    ) -> Result<UcHookId, uc_error>
+    ) -> Result<DirectHookId, uc_error>
     where
         Hook: FnMut(&mut Data, &mut Requests, u64, u32) + 'static,
     {
@@ -245,6 +292,7 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
                 hook(engine.get_data_mut(), &mut requests, address, size);
                 answer(engine, requests, &saved);
             })
+            .map(DirectHookId::Library)
     }
 
     fn add_mem_hook<Hook>(
@@ -253,29 +301,31 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
         begin: u64,
         end: u64,
         mut hook: Hook,
-    ) -> Result<UcHookId, uc_error>
+    ) -> Result<DirectHookId, uc_error>
     where
         Hook: FnMut(&mut Data, &mut Requests, MemType, u64, usize, i64) -> bool + 'static,
     {
         let saved = Rc::clone(&self.hook_context);
-        self.engine.add_mem_hook(
-            hook_type,
-            begin,
-            end,
-            move |engine, kind, address, size, value| {
-                let mut requests = Requests::default();
-                let handled = hook(
-                    engine.get_data_mut(),
-                    &mut requests,
-                    kind,
-                    address,
-                    size,
-                    value,
-                );
-                answer(engine, requests, &saved);
-                handled
-            },
-        )
+        self.engine
+            .add_mem_hook(
+                hook_type,
+                begin,
+                end,
+                move |engine, kind, address, size, value| {
+                    let mut requests = Requests::default();
+                    let handled = hook(
+                        engine.get_data_mut(),
+                        &mut requests,
+                        kind,
+                        address,
+                        size,
+                        value,
+                    );
+                    answer(engine, requests, &saved);
+                    handled
+                },
+            )
+            .map(DirectHookId::Library)
     }
 
     fn add_tlb_hook<Hook>(
@@ -283,7 +333,7 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
         begin: u64,
         end: u64,
         mut hook: Hook,
-    ) -> Result<UcHookId, uc_error>
+    ) -> Result<DirectHookId, uc_error>
     where
         Hook: FnMut(&mut Data, &mut Requests, u64, MemType) -> Option<TlbEntry> + 'static,
     {
@@ -295,6 +345,7 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
                 answer(engine, requests, &saved);
                 entry
             })
+            .map(DirectHookId::Library)
     }
 
     fn add_insn_sys_hook_arm64<Hook>(
@@ -302,38 +353,78 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
         insn_type: Arm64Insn,
         begin: u64,
         end: u64,
-        mut hook: Hook,
-    ) -> Result<UcHookId, uc_error>
+        hook: Hook,
+    ) -> Result<DirectHookId, uc_error>
     where
         Hook: FnMut(&mut Data, &mut Requests, RegisterARM64, &RegisterARM64CP) -> bool + 'static,
     {
-        // unicorn-engine 2.1.5 gives the hook's answer back as a `bool` where unicorn reads a `uint32_t`
-        // (`uc_cb_insn_sys_t`, include/unicorn/arm64.h:373), whose upper bits only an aarch64 host clears: on x86-64 an
-        // answer of false skipped the instruction (MEASURED).
-        if !cfg!(target_arch = "aarch64") {
-            return Err(uc_error::ARCH);
-        }
-        let saved = Rc::clone(&self.hook_context);
-        self.engine.add_insn_sys_hook_arm64(
-            insn_type,
-            begin,
-            end,
-            move |engine, register, system_register| {
-                let mut requests = Requests::default();
-                let skip = hook(
-                    engine.get_data_mut(),
-                    &mut requests,
-                    register,
-                    system_register,
-                );
-                answer(engine, requests, &saved);
-                skip
-            },
-        )
+        let hook = Box::new(SystemHook {
+            hook: RefCell::new(Box::new(hook)),
+            engine: self.engine.clone(),
+            saved: Rc::clone(&self.hook_context),
+        });
+        let callback: extern "C" fn(
+            *mut sys::uc_engine,
+            RegisterARM64,
+            &RegisterARM64CP,
+            &SystemHook<Data>,
+        ) -> u32 = call_system_hook::<Data>;
+        let mut handle: sys::uc_hook = 0;
+        #[expect(
+            unsafe_code,
+            reason = "adds `call_system_hook` as unicorn's `uc_cb_insn_sys_t` (include/unicorn/arm64.h:373) for \
+                      `UC_HOOK_INSN`, the instruction the one variadic argument, as unicorn-engine's own binding does: \
+                      the function takes the engine, a register number, a pointer to the system register and the user \
+                      data and answers a `uint32_t`, as the type says; unicorn calls it only in a run, on the engine's \
+                      own thread, with a system register that lives for the call, so its reference is valid; the user \
+                      data is the boxed `SystemHook`, which `system_hooks` keeps at the same address until `remove_hook` \
+                      has deleted the hook in unicorn or the engine is closed, and which is only read through a shared \
+                      reference, its hook behind a `RefCell`"
+        )]
+        // SAFETY: as the reason says.
+        let added = unsafe {
+            sys::uc_hook_add(
+                self.engine.get_handle(),
+                &raw mut handle,
+                HookType::INSN.0 as i32,
+                callback as *mut c_void,
+                std::ptr::from_ref::<SystemHook<Data>>(&hook)
+                    .cast_mut()
+                    .cast(),
+                begin,
+                end,
+                insn_type,
+            )
+        };
+        Result::<(), uc_error>::from(added)?;
+        self.system_hooks.push((handle, hook));
+        Ok(DirectHookId::System(handle))
     }
 
-    fn remove_hook(&mut self, hook: UcHookId) -> Result<(), uc_error> {
-        self.engine.remove_hook(hook)
+    fn remove_hook(&mut self, hook: DirectHookId) -> Result<(), uc_error> {
+        let handle = match hook {
+            DirectHookId::Library(hook) => return self.engine.remove_hook(hook),
+            DirectHookId::System(handle) => handle,
+        };
+        // A hook this engine does not hold is none to delete, as unicorn answers it.
+        let Some(place) = self
+            .system_hooks
+            .iter()
+            .position(|(added, _)| *added == handle)
+        else {
+            return Ok(());
+        };
+        #[expect(
+            unsafe_code,
+            reason = "deletes a hook this engine added and still holds in `system_hooks`, as `uc_hook_del`: unicorn \
+                      calls it no more once that returns, so its `SystemHook` may then be dropped; no hook runs now, \
+                      since a run needs `&mut self`"
+        )]
+        // SAFETY: as the reason says.
+        let deleted = unsafe { sys::uc_hook_del(self.engine.get_handle(), handle) };
+        Result::<(), uc_error>::from(deleted)?;
+        self.system_hooks.remove(place);
+        Ok(())
     }
 
     fn context_init(&self) -> Result<Context, uc_error> {

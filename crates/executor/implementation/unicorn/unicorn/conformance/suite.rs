@@ -554,8 +554,8 @@ pub fn the_tlb_hook_translates_addresses<U: Unicorn<Seen>>() {
 }
 
 /// A system instruction hook sees each MRS with the register it writes and the system register it reads, and the MRS
-/// it asks to skip leaves its register as it was while the other reads the system register; on a host other than
-/// aarch64 the hook is refused.
+/// it asks to skip leaves its register as it was while the one it answers false for reads the system register, on every
+/// host.
 pub fn a_system_instruction_hook_sees_each_read_and_may_skip_it<U: Unicorn<Seen>>() {
     let memory = new_memory::<U>(1);
     write_code::<U>(
@@ -575,10 +575,6 @@ pub fn a_system_instruction_hook_sees_each_read_and_may_skip_it<U: Unicorn<Seen>
             register == RegisterARM64::X1
         },
     );
-    if !cfg!(target_arch = "aarch64") {
-        assert_eq!(added.err(), Some(uc_error::ARCH));
-        return;
-    }
     added.expect("the system instruction hook");
     set(&mut engine, RegisterARM64::TPIDR_EL0, WORD);
     engine
@@ -664,11 +660,6 @@ pub fn a_hook_saves_the_state_it_found_and_flushes_the_tlb<U: Unicorn<Seen>>() {
             false
         },
     );
-    // The hook that asks is a system instruction hook, which only an aarch64 host runs.
-    if !cfg!(target_arch = "aarch64") {
-        assert_eq!(added.err(), Some(uc_error::ARCH));
-        return;
-    }
     added.expect("the system instruction hook");
     stop_at_exceptions(&mut engine);
     set(&mut engine, RegisterARM64::X0, DATA);

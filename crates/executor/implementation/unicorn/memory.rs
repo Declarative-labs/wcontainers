@@ -11,8 +11,7 @@
 //! The helper code that passes the predicate registers in and out of a turn is one more host memory, mapped where the
 //! space's own pages end, which the TLB hook translates only while that code runs, with the TLB flushed before and
 //! after it.
-//! A read of RNDR or RNDRRS is undefined on an aarch64 host, as on a chip without FEAT_RNG; on another host unicorn's
-//! binding cannot run the hook that traps it (unicorn/interface.rs), and QEMU's generator answers it.
+//! A read of RNDR or RNDRRS is undefined, as on a chip without FEAT_RNG.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -516,28 +515,26 @@ impl<U: Unicorn<Guest>> Memory<U> {
         // the stand-in shares: each read is undefined instead, as on a chip without FEAT_RNG, which the kernel presents.
         // Unicorn stops only once the block ends, so the hook saves the state at the read and the TLB refuses every
         // access until then.
-        let trapped = unicorn.add_insn_sys_hook_arm64(
-            Arm64Insn::UC_ARM64_INS_MRS,
-            1,
-            0,
-            |guest: &mut Guest, requests: &mut Requests, _, system| {
-                if !is_random_number_register(system) {
-                    return false;
-                }
-                if !guest.random_number_read {
-                    guest.random_number_read = true;
-                    guest.exception = Some(EXCEPTION_UNDEFINED);
-                    requests.save_context = true;
-                    requests.flush_tlb = true;
-                    requests.stop = true;
-                }
-                true
-            },
-        );
-        // Only an aarch64 host runs the hook (unicorn/interface.rs): elsewhere a read of RNDR is QEMU's.
-        if let Err(error) = trapped {
-            assert_eq!(error, uc_error::ARCH, "adding the system register hook");
-        }
+        unicorn
+            .add_insn_sys_hook_arm64(
+                Arm64Insn::UC_ARM64_INS_MRS,
+                1,
+                0,
+                |guest: &mut Guest, requests: &mut Requests, _, system| {
+                    if !is_random_number_register(system) {
+                        return false;
+                    }
+                    if !guest.random_number_read {
+                        guest.random_number_read = true;
+                        guest.exception = Some(EXCEPTION_UNDEFINED);
+                        requests.save_context = true;
+                        requests.flush_tlb = true;
+                        requests.stop = true;
+                    }
+                    true
+                },
+            )
+            .expect("adding the system register hook");
         unicorn
             .add_block_hook(
                 1,
@@ -1972,12 +1969,11 @@ mod tests {
         }
     }
 
-    /// On an aarch64 host, a read of [RNDR](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/RNDR--Random-Number) or
+    /// A read of [RNDR](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/RNDR--Random-Number) or
     /// RNDRRS is undefined, as on a chip without FEAT_RNG, in every run of every space with a slice or without, stopping
     /// at the read with the registers, the flags and memory as the instructions before it left them, so no run sees a
     /// value of the host's generator the stand-in's spaces share, while another system register still reads.
     #[test]
-    #[cfg(target_arch = "aarch64")]
     fn a_random_number_read_is_undefined_in_every_run() {
         /// MRS X1, RNDR.
         const READ_RNDR_INTO_X1: u32 = 0xD53B_2401;
@@ -2033,6 +2029,137 @@ mod tests {
         let (exit, registers) = start(&mut memory, Some(SLICE));
         assert!(matches!(exit, Exit::Syscall(_)), "{exit:?}");
         assert_eq!((registers.x[1], registers.x[2]), (!WORD, 7));
+    }
+
+    /// MRS X1, RNDR.
+    const READ_RNDR_INTO_X1: u32 = 0xD53B_2401;
+    /// MRS X1, RNDRRS.
+    const READ_RNDRRS_INTO_X1: u32 = 0xD53B_2421;
+    /// [B](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/B--Branch-) to the next
+    /// instruction, which ends unicorn's block there.
+    const BRANCH_TO_NEXT: u32 = 0x1400_0001;
+    /// STR X1 to the address in X0 plus 8.
+    const STORE_X1_AT_X0_PLUS_8: u32 = 0xF900_0401;
+    /// MOVZ X2, #7.
+    const MOVE_7_INTO_X2: u32 = 0xD280_00E2;
+
+    /// Runs from the address with X0 and X1 holding the values and no slice, the stand-in's turn, and returns how it
+    /// ended and the registers it left.
+    fn run_without_slice(
+        memory: &mut Memory<Direct>,
+        from: u64,
+        x0: u64,
+        x1: u64,
+    ) -> (Exit, RegisterBlock) {
+        let mut registers = RegisterBlock::ZERO;
+        registers.pc = from;
+        registers.x[0] = x0;
+        registers.x[1] = x1;
+        let exit = memory
+            .run_turn(&mut registers, None, None, None, None)
+            .0
+            .expect("a turn the stand-in supports");
+        (exit, registers)
+    }
+
+    /// A store after a random-number read in the same run changes no memory, even to a page an earlier block of the run
+    /// already stored to, whose translation unicorn holds: the read is undefined, so nothing after it runs.
+    #[test]
+    fn a_store_after_a_random_number_read_never_lands_through_an_earlier_translation() {
+        let data = 2 * PAGE_SIZE;
+        let mut memory = with_code::<Direct>(&[
+            STORE_X1_AT_X0,
+            BRANCH_TO_NEXT,
+            READ_RNDR_INTO_X1,
+            STORE_X1_AT_X0_PLUS_8,
+            SYSTEM_CALL,
+        ]);
+        memory.set_permissions(data..data + PAGE_SIZE, read_write());
+        let (exit, registers) = run_without_slice(&mut memory, CODE, data, WORD);
+        assert_eq!(exit, Exit::IllegalInstruction);
+        assert_eq!(registers.pc, CODE + 8);
+        assert_eq!(read_word(&memory, data), WORD);
+        assert_eq!(
+            read_word(&memory, data + 8),
+            0,
+            "a store after the read landed"
+        );
+    }
+
+    /// A second random-number read later in the same block leaves the run stopped at the first, with nothing between
+    /// them run.
+    #[test]
+    fn a_second_random_number_read_in_the_block_keeps_the_stop_at_the_first() {
+        let mut memory = with_code::<Direct>(&[
+            READ_RNDR_INTO_X1,
+            MOVE_7_INTO_X2,
+            READ_RNDRRS_INTO_X1,
+            SYSTEM_CALL,
+        ]);
+        let (exit, registers) = run_without_slice(&mut memory, CODE, 0, WORD);
+        assert_eq!(exit, Exit::IllegalInstruction);
+        assert_eq!(
+            (registers.pc, registers.x[1], registers.x[2]),
+            (CODE, WORD, 0)
+        );
+    }
+
+    /// The turn after a random-number read runs as any other: its store to a page the read's block also stored to lands.
+    #[test]
+    fn the_turn_after_a_random_number_read_stores_as_any_other() {
+        let data = 2 * PAGE_SIZE;
+        let mut memory = with_code::<Direct>(&[READ_RNDR_INTO_X1, STORE_X1_AT_X0, SYSTEM_CALL]);
+        memory.set_permissions(data..data + PAGE_SIZE, read_write());
+        let (exit, _) = run_without_slice(&mut memory, CODE, data, WORD);
+        assert_eq!(exit, Exit::IllegalInstruction);
+        assert_eq!(read_word(&memory, data), 0);
+        let (exit, _) = run_without_slice(&mut memory, CODE + 4, data, WORD);
+        assert!(matches!(exit, Exit::Syscall(_)), "{exit:?}");
+        assert_eq!(read_word(&memory, data), WORD);
+    }
+
+    /// Distinct values for each of the 16 predicate registers and FFR.
+    fn distinct_predicates() -> super::Predicates {
+        let mut registers = [0u16; super::PREDICATE_REGISTERS];
+        for (register, value) in registers.iter_mut().zip(1u16..) {
+            *register = 0x1111u16.wrapping_mul(value) ^ 0x0F0F;
+        }
+        super::Predicates {
+            registers,
+            first_fault: 0x00FF,
+        }
+    }
+
+    /// A turn starts with every predicate register and FFR it is given and gives each back as the guest left it:
+    /// unchanged after a system call alone, and P15 all zeros after a
+    /// [PFALSE](https://developer.arm.com/documentation/ddi0602/latest/SVE-Instructions/PFALSE--Set-all-predicate-elements-to-false-)
+    /// of it, with every other register kept.
+    #[test]
+    fn a_turn_loads_and_gives_back_every_predicate_register() {
+        /// PFALSE P15.B.
+        const CLEAR_P15: u32 = 0x2518_E40F;
+        for (code, cleared) in [
+            (&[SYSTEM_CALL][..], None),
+            (&[CLEAR_P15, SYSTEM_CALL][..], Some(15)),
+        ] {
+            let mut memory = with_code::<Direct>(code);
+            let mut registers = RegisterBlock::ZERO;
+            registers.pc = CODE;
+            let mut predicates = distinct_predicates();
+            let (exit, _) = memory.run_turn(
+                &mut registers,
+                Some(&mut predicates),
+                Some(SLICE),
+                None,
+                None,
+            );
+            assert!(matches!(exit, Ok(Exit::Syscall(_))), "{exit:?}");
+            let mut expected = distinct_predicates();
+            if let Some(register) = cleared {
+                expected.registers[register] = 0;
+            }
+            assert_eq!(predicates, expected);
+        }
     }
 
     /// Zeroing addresses ends every sharing over them, the second shared range as the first, and zeroes only the bytes

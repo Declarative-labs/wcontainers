@@ -119,8 +119,8 @@ pub trait Unicorn<Data: 'static>: Sized {
         Hook: FnMut(&mut Data, &mut Requests, u64, MemType) -> Option<TlbEntry> + 'static;
 
     /// Adds a hook called before each system instruction of the kind runs at the addresses, with the register it moves
-    /// and the system register it names; the instruction is skipped when the hook returns true. Refused with `ARCH` on a
-    /// host other than aarch64, where the binding cannot give unicorn the hook's answer whole.
+    /// and the system register it names; the instruction is skipped when the hook returns true, and runs when it returns
+    /// false, on every host.
     fn add_insn_sys_hook_arm64<Hook>(
         &mut self,
         insn_type: Arm64Insn,
