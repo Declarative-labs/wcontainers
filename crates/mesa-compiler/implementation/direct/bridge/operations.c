@@ -119,8 +119,8 @@ flattened_op(nir_shader *nir, const char *name)
             break;
          }
       }
-      wc_flat_free(&flat);
    }
+   wc_flat_free(&flat);
    ralloc_free(nir);
    return op;
 }
@@ -237,8 +237,8 @@ others(uint32_t *out)
          else if (type->kind == WC_TYPE_IMAGE)
             out[2] = var->format;
       }
-      wc_flat_free(&flat);
    }
+   wc_flat_free(&flat);
    ralloc_free(b.shader);
 }
 
@@ -264,11 +264,13 @@ wc_operations_flattened(uint32_t *out, uint32_t room)
 /* ----- The flat form's fields, each from a program built for it (flat_facts_run in operations_run.rs states each value
  * by flat.h's meaning). ----- */
 
-/* The program flattened into `flat`, or false; the program is freed either way. */
+/* The program flattened into `flat`, or false (and `flat` given back); the program is freed either way. */
 static bool
 flattened(nir_shader *nir, struct wc_flat *flat)
 {
    const bool made = wc_nir_flatten(nir, 0, flat);
+   if (!made)
+      wc_flat_free(flat);
    ralloc_free(nir);
    return made;
 }

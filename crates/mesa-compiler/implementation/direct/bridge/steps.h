@@ -38,8 +38,9 @@ void wc_nir_alpha_to_one(struct nir_shader *nir);
 bool wc_nir_serialize(const struct nir_shader *nir, struct wc_bytes *out);
 
 /* Candidate B's preparation (out of SSA, values used outside their block in registers) and the
- * shader flattened; the arrays are the bridge's until wc_flat_free. `points_in` is a tessellation
- * program's input control points (unused for other stages). False when out of memory. */
+ * shader flattened; the arrays are the bridge's until wc_flat_free, which the caller makes whatever the result.
+ * `points_in` is a tessellation program's input control points (unused for other stages). False when out of
+ * memory. */
 bool wc_nir_flatten(struct nir_shader *nir, uint32_t points_in, struct wc_flat *out);
 
 struct nir_shader *wc_nir_clone(const struct nir_shader *nir);

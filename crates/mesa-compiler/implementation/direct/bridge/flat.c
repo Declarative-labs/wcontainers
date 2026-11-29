@@ -1444,8 +1444,7 @@ wc_nir_flatten(struct nir_shader *nir, uint32_t points_in, struct wc_flat *out)
    _mesa_hash_table_destroy(f.types, NULL);
    _mesa_hash_table_destroy(f.vars, NULL);
    free(f.slots);
-   if (!ok)
-      wc_flat_free(out);
+   /* (On a failure what `out` holds so far is given back by the caller's wc_flat_free, as on a success.) */
    return ok;
 }
 
