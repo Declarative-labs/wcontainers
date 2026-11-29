@@ -675,13 +675,16 @@ impl LinuxProcess for DirectLinuxProcess {
         entering::run(core::ptr::from_mut(frame), u64::MAX, u64::from(resuming));
         let end = ended(frame);
         match end {
-            RunEnd::Exit(_) | RunEnd::Stopped => match &mut thread.stopped {
-                Some((at, stopped)) => {
-                    *at = first;
-                    RunFrame::clone_from(stopped, frame);
-                }
-                None => thread.stopped = Some((first, Box::new(frame.clone()))),
-            },
+            RunEnd::Exit(_) | RunEnd::Stopped => {
+                let kept = match thread.stopped.take() {
+                    Some((_, mut kept)) => {
+                        RunFrame::clone_from(&mut kept, frame);
+                        kept
+                    }
+                    None => Box::new(frame.clone()),
+                };
+                thread.stopped = Some((first, kept));
+            }
             RunEnd::NotEntered => {}
             RunEnd::Refused | RunEnd::Fault { .. } | RunEnd::Raised(_) => thread.stopped = None,
         }

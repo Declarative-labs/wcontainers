@@ -896,7 +896,7 @@ pub fn resumes_where_a_run_of_the_mapping_ended_with_the_frame_it_left(linux: im
     use wcontainers_linux_process::{RUN_STOP_SIGNAL, RunEnd};
     let page = rustix::param::page_size();
     let (pc, code) = code_of(&linux, RESUME_SEARCH_START, &RESUMED);
-    let (_, other) = code_of(&linux, RESUME_SEARCH_START + CODE_PAGES * page, &TO_EXIT);
+    let (other_at, other) = code_of(&linux, RESUME_SEARCH_START + CODE_PAGES * page, &TO_EXIT);
     let exit_at = pc + EXIT_AT as u64;
     let after = |instructions: usize| pc + (instructions * size_of::<u32>()) as u64;
     let mut thread = linux.prepare_run_thread().expect("the thread is prepared");
@@ -957,6 +957,24 @@ pub fn resumes_where_a_run_of_the_mapping_ended_with_the_frame_it_left(linux: im
         "after a run that raised a signal"
     );
     assert_eq!(frame, raised);
+    // After a run of the other mapping, only it goes on.
+    assert_eq!(
+        linux.run_instructions(&mut thread, &other, Entry::Start, &mut frame),
+        RunEnd::Exit(other_at + EXIT_AT as u64)
+    );
+    assert_eq!(
+        linux.run_instructions(&mut thread, &code, Entry::Resume, &mut frame),
+        RunEnd::Refused,
+        "the last run was of another mapping"
+    );
+    let end = linux.run_instructions(&mut thread, &other, Entry::Resume, &mut frame);
+    assert_eq!(
+        (end, frame.registers.pc),
+        (
+            RunEnd::Raised(Signal::ILL),
+            other_at + (TO_EXIT.len() * size_of::<u32>()) as u64
+        )
+    );
 }
 
 /// `instructions` mapped displaced at the first of `CODE_PAGES` free pages at or above `from`, their exit at
@@ -1183,6 +1201,10 @@ pub fn ends_a_run_before_its_instructions_at_a_stop_that_came_before(linux: impl
 /// Runs of a short piece one after another while another thread sends the stop signal as fast as it can.
 #[cfg(target_arch = "aarch64")]
 const STOPPED_RUNS: usize = 20_000;
+/// The exits of each run of the stop storm's piece, each resumed but the last: the piece sets x23 to its exit's
+/// address, then branches to it this many times.
+#[cfg(target_arch = "aarch64")]
+const STORM_EXITS: usize = 16;
 /// The stops the runs go on until, unless that takes longer than the longest storm.
 #[cfg(target_arch = "aarch64")]
 const STOPS_WANTED: usize = 2_000;
@@ -1198,15 +1220,18 @@ const STOP_STORM_SEARCH_START: usize = SEARCH_START * 19;
 
 /// Stops that land anywhere, in the run's own entry, resume and exit instructions too, end a run only at an
 /// instruction of the mapping with the registers the instructions had there, or before it starts with the frame as it
-/// would start; a run stopped is resumed, as often as it is stopped; and a run that exits leaves every register as the
-/// instructions alone leave it, x23 too, which they set before a stop and use after it.
+/// would start; a run that stopped or exited is resumed, as often as it does; and the run's last exit leaves every
+/// register as the instructions alone leave it, x23 too, which they set before the first stop and use after it.
 #[cfg(target_arch = "aarch64")]
 pub fn keeps_every_register_through_stops_that_land_anywhere<L: LinuxProcess + Sync>(linux: L)
 where
     L::InstructionMapping: Sync,
 {
     use wcontainers_linux_process::{RUN_STOP_SIGNAL, RunEnd};
-    let (pc, code) = code_of(&linux, STOP_STORM_SEARCH_START, &TO_EXIT);
+    let piece: Vec<u32> = core::iter::once(TO_EXIT[0])
+        .chain([TO_EXIT[1]; STORM_EXITS])
+        .collect();
+    let (pc, code) = code_of(&linux, STOP_STORM_SEARCH_START, &piece);
     let exit_at = pc + EXIT_AT as u64;
     let fresh = || {
         let mut frame = frame_at(pc, 0, CODE_STACK);
@@ -1232,9 +1257,15 @@ where
                 let mut frame = fresh();
                 let start = frame.registers;
                 let mut entry = Entry::Start;
+                let mut exits = 0;
                 let end = loop {
                     match linux.run_instructions(&mut thread, code, entry, &mut frame) {
                         RunEnd::NotEntered => stops += 1,
+                        RunEnd::Exit(at) if at == exit_at && exits + 1 < STORM_EXITS => {
+                            exits += 1;
+                            frame = fresh();
+                            entry = Entry::Resume;
+                        }
                         RunEnd::Stopped => {
                             stops += 1;
                             let at = frame.registers;
@@ -1257,7 +1288,7 @@ where
                 wanted.x[EXIT_SCRATCH] = exit_at;
                 wanted.x[WINDOW_BASE] = NO_WINDOW.start;
                 wanted.x[FRAME] = core::ptr::from_ref(&frame) as u64;
-                wanted.x[LINK] = pc + (TO_EXIT.len() * size_of::<u32>()) as u64;
+                wanted.x[LINK] = pc + (piece.len() * size_of::<u32>()) as u64;
                 wanted.pc = wanted.x[LINK];
                 if end != RunEnd::Exit(exit_at) || frame.registers != wanted {
                     wrong.push((run, end, frame.registers.pc));
