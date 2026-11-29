@@ -309,12 +309,12 @@ impl Kernel {
         file: &crate::file::FileRef,
         reason: u32,
     ) {
+        // A file has its descriptor for the signal exactly while `FASYNC` is set; an owner
+        // numbered 0 names no task, so nothing is sent for it.
         let (owner, fd) = {
             let file = file.borrow();
             match (file.owner, file.async_fd) {
-                (Some(owner), Some(fd)) if file.flags & FASYNC != 0 && owner.pid != 0 => {
-                    (owner, fd)
-                }
+                (Some(owner), Some(fd)) => (owner, fd),
                 _ => return,
             }
         };
