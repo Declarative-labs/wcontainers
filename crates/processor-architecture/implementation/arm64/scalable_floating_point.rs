@@ -5,19 +5,17 @@
 //!
 //! An inactive element of a merging form keeps the destination's, of a compare is false, and raises no flag.
 
-use core::convert::Infallible;
-
 use crate::encoding::Field;
+use crate::floating_point::Precision;
 use crate::floating_point::scalable_elements::{
     Conversion, ElementComparison, ElementOperation, compare_elements, compute_element,
     convert_element, multiply_add_element, to_constant,
 };
-use crate::floating_point::{FloatingPointOperation, Precision, Rounding};
 use crate::scalable::{
     PG, SIZE, ScalableOperand, VECTOR_BITS, ZD, ZM, ZN, is_active, read_element, read_predicate,
     read_vector,
 };
-use crate::{Exception, Instruction, Processor};
+use crate::{Exception, Processor};
 
 /// The destination predicate of a compare.
 pub const PD: Field = Field::new(0, 4);
@@ -57,6 +55,8 @@ pub enum VectorRole {
     Rotated,
 }
 
+vstd::prelude::verus! {
+
 /// The shape of a modeled SVE floating-point instruction.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum FloatingPointForm {
@@ -69,7 +69,7 @@ pub enum FloatingPointForm {
     /// As `Predicated`, with one of two constants, each two to an exponent or zero where none, as the second source.
     Immediate {
         operation: ElementOperation,
-        constants: [Option<i32>; 2],
+        constants: (Option<i32>, Option<i32>),
     },
     /// The active elements of the destination predicate, true where the compare holds; `swapped` compares zero with
     /// the source.
@@ -87,169 +87,476 @@ pub enum FloatingPointForm {
     Convert(Conversion),
 }
 
-/// The form of each modeled SVE floating-point instruction, none for every other instruction.
-pub const fn to_floating_point_form(
-    instruction: Instruction<Infallible>,
-) -> Option<FloatingPointForm> {
-    use ElementComparison as C;
-    use ElementOperation as E;
-    use FloatingPointForm as F;
-    use FloatingPointOperation as O;
-    use Instruction as I;
-    use Precision::{Double, Half, Single};
-    const fn scalar(operation: FloatingPointOperation) -> ElementOperation {
-        ElementOperation::Scalar(operation)
-    }
-    const fn round_to(rounding: Option<Rounding>, exact: bool) -> FloatingPointForm {
-        FloatingPointForm::Unary(ElementOperation::Scalar(
-            FloatingPointOperation::RoundToIntegral { rounding, exact },
-        ))
-    }
-    const fn compare(comparison: ElementComparison) -> FloatingPointForm {
-        FloatingPointForm::Compare {
-            comparison,
-            with_zero: false,
-            swapped: false,
+} // verus!
+
+/// The form of each modeled SVE floating-point instruction, none for every other instruction: written once, for
+/// `scalable_family` to state and `to_scalable_operation` to run.
+macro_rules! floating_point_form_table {
+    ($instruction:expr) => {
+        match $instruction {
+            Instruction::FaddZZZ => Some(FloatingPointForm::Unpredicated(
+                ElementOperation::Scalar(FloatingPointOperation::Add),
+            )),
+            Instruction::FsubZZZ => Some(FloatingPointForm::Unpredicated(
+                ElementOperation::Scalar(FloatingPointOperation::Subtract),
+            )),
+            Instruction::FmulZZZ => Some(FloatingPointForm::Unpredicated(
+                ElementOperation::Scalar(FloatingPointOperation::Multiply),
+            )),
+            Instruction::FrecpsZZZ => Some(FloatingPointForm::Unpredicated(
+                ElementOperation::ReciprocalStep,
+            )),
+            Instruction::FrsqrtsZZZ => Some(FloatingPointForm::Unpredicated(
+                ElementOperation::ReciprocalSquareRootStep,
+            )),
+            Instruction::FaddZPmZ => Some(FloatingPointForm::Predicated(ElementOperation::Scalar(
+                FloatingPointOperation::Add,
+            ))),
+            Instruction::FsubZPmZ => Some(FloatingPointForm::Predicated(ElementOperation::Scalar(
+                FloatingPointOperation::Subtract,
+            ))),
+            Instruction::FmulZPmZ => Some(FloatingPointForm::Predicated(ElementOperation::Scalar(
+                FloatingPointOperation::Multiply,
+            ))),
+            Instruction::FsubrZPmZ => Some(FloatingPointForm::Predicated(
+                ElementOperation::Reversed(FloatingPointOperation::Subtract),
+            )),
+            Instruction::FmaxnmZPmZ => Some(FloatingPointForm::Predicated(
+                ElementOperation::Scalar(FloatingPointOperation::MaximumNumber),
+            )),
+            Instruction::FminnmZPmZ => Some(FloatingPointForm::Predicated(
+                ElementOperation::Scalar(FloatingPointOperation::MinimumNumber),
+            )),
+            Instruction::FmaxZPmZ => Some(FloatingPointForm::Predicated(ElementOperation::Scalar(
+                FloatingPointOperation::Maximum,
+            ))),
+            Instruction::FminZPmZ => Some(FloatingPointForm::Predicated(ElementOperation::Scalar(
+                FloatingPointOperation::Minimum,
+            ))),
+            Instruction::FabdZPmZ => Some(FloatingPointForm::Predicated(
+                ElementOperation::AbsoluteDifference,
+            )),
+            Instruction::FscaleZPmZ => Some(FloatingPointForm::Predicated(ElementOperation::Scale)),
+            Instruction::FmulxZPmZ => Some(FloatingPointForm::Predicated(
+                ElementOperation::MultiplyExtended,
+            )),
+            Instruction::Fdivr => Some(FloatingPointForm::Predicated(ElementOperation::Reversed(
+                FloatingPointOperation::Divide,
+            ))),
+            Instruction::FdivZPmZ => Some(FloatingPointForm::Predicated(ElementOperation::Scalar(
+                FloatingPointOperation::Divide,
+            ))),
+            Instruction::FaddZPmI => Some(FloatingPointForm::Immediate {
+                operation: ElementOperation::Scalar(FloatingPointOperation::Add),
+                constants: (Some(-1), Some(0)),
+            }),
+            Instruction::FsubZPmI => Some(FloatingPointForm::Immediate {
+                operation: ElementOperation::Scalar(FloatingPointOperation::Subtract),
+                constants: (Some(-1), Some(0)),
+            }),
+            Instruction::FmulZPmI => Some(FloatingPointForm::Immediate {
+                operation: ElementOperation::Scalar(FloatingPointOperation::Multiply),
+                constants: (Some(-1), Some(1)),
+            }),
+            Instruction::FsubrZPmI => Some(FloatingPointForm::Immediate {
+                operation: ElementOperation::Reversed(FloatingPointOperation::Subtract),
+                constants: (Some(-1), Some(0)),
+            }),
+            Instruction::FmaxnmZPmI => Some(FloatingPointForm::Immediate {
+                operation: ElementOperation::Scalar(FloatingPointOperation::MaximumNumber),
+                constants: (None, Some(0)),
+            }),
+            Instruction::FminnmZPmI => Some(FloatingPointForm::Immediate {
+                operation: ElementOperation::Scalar(FloatingPointOperation::MinimumNumber),
+                constants: (None, Some(0)),
+            }),
+            Instruction::FmaxZPmI => Some(FloatingPointForm::Immediate {
+                operation: ElementOperation::Scalar(FloatingPointOperation::Maximum),
+                constants: (None, Some(0)),
+            }),
+            Instruction::FminZPmI => Some(FloatingPointForm::Immediate {
+                operation: ElementOperation::Scalar(FloatingPointOperation::Minimum),
+                constants: (None, Some(0)),
+            }),
+            Instruction::FrintnZPmZ => Some(FloatingPointForm::Unary(ElementOperation::Scalar(
+                FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TiesToEven),
+                    exact: false,
+                },
+            ))),
+            Instruction::FrintpZPmZ => Some(FloatingPointForm::Unary(ElementOperation::Scalar(
+                FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TowardPlusInfinity),
+                    exact: false,
+                },
+            ))),
+            Instruction::FrintmZPmZ => Some(FloatingPointForm::Unary(ElementOperation::Scalar(
+                FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TowardMinusInfinity),
+                    exact: false,
+                },
+            ))),
+            Instruction::FrintzZPmZ => Some(FloatingPointForm::Unary(ElementOperation::Scalar(
+                FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TowardZero),
+                    exact: false,
+                },
+            ))),
+            Instruction::FrintaZPmZ => Some(FloatingPointForm::Unary(ElementOperation::Scalar(
+                FloatingPointOperation::RoundToIntegral {
+                    rounding: Some(Rounding::TiesAway),
+                    exact: false,
+                },
+            ))),
+            Instruction::FrintxZPmZ => Some(FloatingPointForm::Unary(ElementOperation::Scalar(
+                FloatingPointOperation::RoundToIntegral {
+                    rounding: None,
+                    exact: true,
+                },
+            ))),
+            Instruction::FrintiZPmZ => Some(FloatingPointForm::Unary(ElementOperation::Scalar(
+                FloatingPointOperation::RoundToIntegral {
+                    rounding: None,
+                    exact: false,
+                },
+            ))),
+            Instruction::FsqrtZPmZ => Some(FloatingPointForm::Unary(ElementOperation::Scalar(
+                FloatingPointOperation::SquareRoot,
+            ))),
+            Instruction::FrecpxZPmZ => Some(FloatingPointForm::Unary(
+                ElementOperation::ReciprocalExponent,
+            )),
+            Instruction::FcmgePPzZZ => Some(FloatingPointForm::Compare {
+                comparison: ElementComparison::GreaterOrEqual,
+                with_zero: false,
+                swapped: false,
+            }),
+            Instruction::FcmgtPPzZZ => Some(FloatingPointForm::Compare {
+                comparison: ElementComparison::Greater,
+                with_zero: false,
+                swapped: false,
+            }),
+            Instruction::FcmeqPPzZZ => Some(FloatingPointForm::Compare {
+                comparison: ElementComparison::Equal,
+                with_zero: false,
+                swapped: false,
+            }),
+            Instruction::FcmnePPzZZ => Some(FloatingPointForm::Compare {
+                comparison: ElementComparison::NotEqual,
+                with_zero: false,
+                swapped: false,
+            }),
+            Instruction::Fcmuo => Some(FloatingPointForm::Compare {
+                comparison: ElementComparison::Unordered,
+                with_zero: false,
+                swapped: false,
+            }),
+            Instruction::FacgePPzZZ => Some(FloatingPointForm::Compare {
+                comparison: ElementComparison::AbsoluteGreaterOrEqual,
+                with_zero: false,
+                swapped: false,
+            }),
+            Instruction::FacgtPPzZZ => Some(FloatingPointForm::Compare {
+                comparison: ElementComparison::AbsoluteGreater,
+                with_zero: false,
+                swapped: false,
+            }),
+            Instruction::FcmgePPzZ0 => Some(FloatingPointForm::Compare {
+                comparison: ElementComparison::GreaterOrEqual,
+                with_zero: true,
+                swapped: false,
+            }),
+            Instruction::FcmgtPPzZ0 => Some(FloatingPointForm::Compare {
+                comparison: ElementComparison::Greater,
+                with_zero: true,
+                swapped: false,
+            }),
+            Instruction::FcmltPPzZ0 => Some(FloatingPointForm::Compare {
+                comparison: ElementComparison::Greater,
+                with_zero: true,
+                swapped: true,
+            }),
+            Instruction::FcmlePPzZ0 => Some(FloatingPointForm::Compare {
+                comparison: ElementComparison::GreaterOrEqual,
+                with_zero: true,
+                swapped: true,
+            }),
+            Instruction::FcmeqPPzZ0 => Some(FloatingPointForm::Compare {
+                comparison: ElementComparison::Equal,
+                with_zero: true,
+                swapped: false,
+            }),
+            Instruction::FcmnePPzZ0 => Some(FloatingPointForm::Compare {
+                comparison: ElementComparison::NotEqual,
+                with_zero: true,
+                swapped: false,
+            }),
+            Instruction::FmlaZPmZZ => Some(FloatingPointForm::MultiplyAdd {
+                negate_product: false,
+                negate_addend: false,
+                addend_is_destination: true,
+            }),
+            Instruction::FmlsZPmZZ => Some(FloatingPointForm::MultiplyAdd {
+                negate_product: true,
+                negate_addend: false,
+                addend_is_destination: true,
+            }),
+            Instruction::Fnmla => Some(FloatingPointForm::MultiplyAdd {
+                negate_product: true,
+                negate_addend: true,
+                addend_is_destination: true,
+            }),
+            Instruction::Fnmls => Some(FloatingPointForm::MultiplyAdd {
+                negate_product: false,
+                negate_addend: true,
+                addend_is_destination: true,
+            }),
+            Instruction::Fmad => Some(FloatingPointForm::MultiplyAdd {
+                negate_product: false,
+                negate_addend: false,
+                addend_is_destination: false,
+            }),
+            Instruction::Fmsb => Some(FloatingPointForm::MultiplyAdd {
+                negate_product: true,
+                negate_addend: false,
+                addend_is_destination: false,
+            }),
+            Instruction::Fnmad => Some(FloatingPointForm::MultiplyAdd {
+                negate_product: true,
+                negate_addend: true,
+                addend_is_destination: false,
+            }),
+            Instruction::Fnmsb => Some(FloatingPointForm::MultiplyAdd {
+                negate_product: false,
+                negate_addend: true,
+                addend_is_destination: false,
+            }),
+            Instruction::FcvtZPmZStoH => Some(FloatingPointForm::Convert(Conversion::Precision {
+                from: Precision::Single,
+                to: Precision::Half,
+            })),
+            Instruction::FcvtZPmZHtoS => Some(FloatingPointForm::Convert(Conversion::Precision {
+                from: Precision::Half,
+                to: Precision::Single,
+            })),
+            Instruction::FcvtZPmZDtoH => Some(FloatingPointForm::Convert(Conversion::Precision {
+                from: Precision::Double,
+                to: Precision::Half,
+            })),
+            Instruction::FcvtZPmZHtoD => Some(FloatingPointForm::Convert(Conversion::Precision {
+                from: Precision::Half,
+                to: Precision::Double,
+            })),
+            Instruction::FcvtZPmZDtoS => Some(FloatingPointForm::Convert(Conversion::Precision {
+                from: Precision::Double,
+                to: Precision::Single,
+            })),
+            Instruction::FcvtZPmZStoD => Some(FloatingPointForm::Convert(Conversion::Precision {
+                from: Precision::Single,
+                to: Precision::Double,
+            })),
+            Instruction::ScvtfZPmZStoS => {
+                Some(FloatingPointForm::Convert(Conversion::FromInteger {
+                    bits: 32,
+                    unsigned: false,
+                    to: Precision::Single,
+                }))
+            }
+            Instruction::ScvtfZPmZStoD => {
+                Some(FloatingPointForm::Convert(Conversion::FromInteger {
+                    bits: 32,
+                    unsigned: false,
+                    to: Precision::Double,
+                }))
+            }
+            Instruction::ScvtfZPmZDtoS => {
+                Some(FloatingPointForm::Convert(Conversion::FromInteger {
+                    bits: 64,
+                    unsigned: false,
+                    to: Precision::Single,
+                }))
+            }
+            Instruction::ScvtfZPmZDtoD => {
+                Some(FloatingPointForm::Convert(Conversion::FromInteger {
+                    bits: 64,
+                    unsigned: false,
+                    to: Precision::Double,
+                }))
+            }
+            Instruction::ScvtfZPmZHtoH => {
+                Some(FloatingPointForm::Convert(Conversion::FromInteger {
+                    bits: 16,
+                    unsigned: false,
+                    to: Precision::Half,
+                }))
+            }
+            Instruction::ScvtfZPmZStoH => {
+                Some(FloatingPointForm::Convert(Conversion::FromInteger {
+                    bits: 32,
+                    unsigned: false,
+                    to: Precision::Half,
+                }))
+            }
+            Instruction::ScvtfZPmZDtoH => {
+                Some(FloatingPointForm::Convert(Conversion::FromInteger {
+                    bits: 64,
+                    unsigned: false,
+                    to: Precision::Half,
+                }))
+            }
+            Instruction::UcvtfZPmZStoS => {
+                Some(FloatingPointForm::Convert(Conversion::FromInteger {
+                    bits: 32,
+                    unsigned: true,
+                    to: Precision::Single,
+                }))
+            }
+            Instruction::UcvtfZPmZStoD => {
+                Some(FloatingPointForm::Convert(Conversion::FromInteger {
+                    bits: 32,
+                    unsigned: true,
+                    to: Precision::Double,
+                }))
+            }
+            Instruction::UcvtfZPmZDtoS => {
+                Some(FloatingPointForm::Convert(Conversion::FromInteger {
+                    bits: 64,
+                    unsigned: true,
+                    to: Precision::Single,
+                }))
+            }
+            Instruction::UcvtfZPmZDtoD => {
+                Some(FloatingPointForm::Convert(Conversion::FromInteger {
+                    bits: 64,
+                    unsigned: true,
+                    to: Precision::Double,
+                }))
+            }
+            Instruction::UcvtfZPmZHtoH => {
+                Some(FloatingPointForm::Convert(Conversion::FromInteger {
+                    bits: 16,
+                    unsigned: true,
+                    to: Precision::Half,
+                }))
+            }
+            Instruction::UcvtfZPmZStoH => {
+                Some(FloatingPointForm::Convert(Conversion::FromInteger {
+                    bits: 32,
+                    unsigned: true,
+                    to: Precision::Half,
+                }))
+            }
+            Instruction::UcvtfZPmZDtoH => {
+                Some(FloatingPointForm::Convert(Conversion::FromInteger {
+                    bits: 64,
+                    unsigned: true,
+                    to: Precision::Half,
+                }))
+            }
+            Instruction::FcvtzsZPmZStoS => {
+                Some(FloatingPointForm::Convert(Conversion::ToInteger {
+                    from: Precision::Single,
+                    bits: 32,
+                    unsigned: false,
+                }))
+            }
+            Instruction::FcvtzsZPmZDtoS => {
+                Some(FloatingPointForm::Convert(Conversion::ToInteger {
+                    from: Precision::Double,
+                    bits: 32,
+                    unsigned: false,
+                }))
+            }
+            Instruction::FcvtzsZPmZStoD => {
+                Some(FloatingPointForm::Convert(Conversion::ToInteger {
+                    from: Precision::Single,
+                    bits: 64,
+                    unsigned: false,
+                }))
+            }
+            Instruction::FcvtzsZPmZDtoD => {
+                Some(FloatingPointForm::Convert(Conversion::ToInteger {
+                    from: Precision::Double,
+                    bits: 64,
+                    unsigned: false,
+                }))
+            }
+            Instruction::FcvtzsZPmZHtoH => {
+                Some(FloatingPointForm::Convert(Conversion::ToInteger {
+                    from: Precision::Half,
+                    bits: 16,
+                    unsigned: false,
+                }))
+            }
+            Instruction::FcvtzsZPmZHtoS => {
+                Some(FloatingPointForm::Convert(Conversion::ToInteger {
+                    from: Precision::Half,
+                    bits: 32,
+                    unsigned: false,
+                }))
+            }
+            Instruction::FcvtzsZPmZHtoD => {
+                Some(FloatingPointForm::Convert(Conversion::ToInteger {
+                    from: Precision::Half,
+                    bits: 64,
+                    unsigned: false,
+                }))
+            }
+            Instruction::FcvtzuZPmZStoS => {
+                Some(FloatingPointForm::Convert(Conversion::ToInteger {
+                    from: Precision::Single,
+                    bits: 32,
+                    unsigned: true,
+                }))
+            }
+            Instruction::FcvtzuZPmZDtoS => {
+                Some(FloatingPointForm::Convert(Conversion::ToInteger {
+                    from: Precision::Double,
+                    bits: 32,
+                    unsigned: true,
+                }))
+            }
+            Instruction::FcvtzuZPmZStoD => {
+                Some(FloatingPointForm::Convert(Conversion::ToInteger {
+                    from: Precision::Single,
+                    bits: 64,
+                    unsigned: true,
+                }))
+            }
+            Instruction::FcvtzuZPmZDtoD => {
+                Some(FloatingPointForm::Convert(Conversion::ToInteger {
+                    from: Precision::Double,
+                    bits: 64,
+                    unsigned: true,
+                }))
+            }
+            Instruction::FcvtzuZPmZHtoH => {
+                Some(FloatingPointForm::Convert(Conversion::ToInteger {
+                    from: Precision::Half,
+                    bits: 16,
+                    unsigned: true,
+                }))
+            }
+            Instruction::FcvtzuZPmZHtoS => {
+                Some(FloatingPointForm::Convert(Conversion::ToInteger {
+                    from: Precision::Half,
+                    bits: 32,
+                    unsigned: true,
+                }))
+            }
+            Instruction::FcvtzuZPmZHtoD => {
+                Some(FloatingPointForm::Convert(Conversion::ToInteger {
+                    from: Precision::Half,
+                    bits: 64,
+                    unsigned: true,
+                }))
+            }
+            _ => None,
         }
-    }
-    const fn compare_zero(comparison: ElementComparison, swapped: bool) -> FloatingPointForm {
-        FloatingPointForm::Compare {
-            comparison,
-            with_zero: true,
-            swapped,
-        }
-    }
-    const fn multiply_add(
-        negate_product: bool,
-        negate_addend: bool,
-        addend_is_destination: bool,
-    ) -> FloatingPointForm {
-        FloatingPointForm::MultiplyAdd {
-            negate_product,
-            negate_addend,
-            addend_is_destination,
-        }
-    }
-    const fn precision(from: Precision, to: Precision) -> FloatingPointForm {
-        FloatingPointForm::Convert(Conversion::Precision { from, to })
-    }
-    const fn to_integer(from: Precision, bits: u32, unsigned: bool) -> FloatingPointForm {
-        FloatingPointForm::Convert(Conversion::ToInteger {
-            from,
-            bits,
-            unsigned,
-        })
-    }
-    const fn from_integer(bits: u32, unsigned: bool, to: Precision) -> FloatingPointForm {
-        FloatingPointForm::Convert(Conversion::FromInteger { bits, unsigned, to })
-    }
-    const HALF_ONE: [Option<i32>; 2] = [Some(-1), Some(0)];
-    const HALF_TWO: [Option<i32>; 2] = [Some(-1), Some(1)];
-    const ZERO_ONE: [Option<i32>; 2] = [None, Some(0)];
-    const fn immediate(
-        operation: ElementOperation,
-        constants: [Option<i32>; 2],
-    ) -> FloatingPointForm {
-        FloatingPointForm::Immediate {
-            operation,
-            constants,
-        }
-    }
-    let (h, s, d) = (u16::BITS, u32::BITS, u64::BITS);
-    Some(match instruction {
-        I::FaddZZZ => F::Unpredicated(scalar(O::Add)),
-        I::FsubZZZ => F::Unpredicated(scalar(O::Subtract)),
-        I::FmulZZZ => F::Unpredicated(scalar(O::Multiply)),
-        I::FrecpsZZZ => F::Unpredicated(E::ReciprocalStep),
-        I::FrsqrtsZZZ => F::Unpredicated(E::ReciprocalSquareRootStep),
-        I::FaddZPmZ => F::Predicated(scalar(O::Add)),
-        I::FsubZPmZ => F::Predicated(scalar(O::Subtract)),
-        I::FmulZPmZ => F::Predicated(scalar(O::Multiply)),
-        I::FsubrZPmZ => F::Predicated(E::Reversed(O::Subtract)),
-        I::FmaxnmZPmZ => F::Predicated(scalar(O::MaximumNumber)),
-        I::FminnmZPmZ => F::Predicated(scalar(O::MinimumNumber)),
-        I::FmaxZPmZ => F::Predicated(scalar(O::Maximum)),
-        I::FminZPmZ => F::Predicated(scalar(O::Minimum)),
-        I::FabdZPmZ => F::Predicated(E::AbsoluteDifference),
-        I::FscaleZPmZ => F::Predicated(E::Scale),
-        I::FmulxZPmZ => F::Predicated(E::MultiplyExtended),
-        I::Fdivr => F::Predicated(E::Reversed(O::Divide)),
-        I::FdivZPmZ => F::Predicated(scalar(O::Divide)),
-        I::FaddZPmI => immediate(scalar(O::Add), HALF_ONE),
-        I::FsubZPmI => immediate(scalar(O::Subtract), HALF_ONE),
-        I::FmulZPmI => immediate(scalar(O::Multiply), HALF_TWO),
-        I::FsubrZPmI => immediate(E::Reversed(O::Subtract), HALF_ONE),
-        I::FmaxnmZPmI => immediate(scalar(O::MaximumNumber), ZERO_ONE),
-        I::FminnmZPmI => immediate(scalar(O::MinimumNumber), ZERO_ONE),
-        I::FmaxZPmI => immediate(scalar(O::Maximum), ZERO_ONE),
-        I::FminZPmI => immediate(scalar(O::Minimum), ZERO_ONE),
-        I::FrintnZPmZ => round_to(Some(Rounding::TiesToEven), false),
-        I::FrintpZPmZ => round_to(Some(Rounding::TowardPlusInfinity), false),
-        I::FrintmZPmZ => round_to(Some(Rounding::TowardMinusInfinity), false),
-        I::FrintzZPmZ => round_to(Some(Rounding::TowardZero), false),
-        I::FrintaZPmZ => round_to(Some(Rounding::TiesAway), false),
-        I::FrintxZPmZ => round_to(None, true),
-        I::FrintiZPmZ => round_to(None, false),
-        I::FsqrtZPmZ => F::Unary(scalar(O::SquareRoot)),
-        I::FrecpxZPmZ => F::Unary(E::ReciprocalExponent),
-        I::FcmgePPzZZ => compare(C::GreaterOrEqual),
-        I::FcmgtPPzZZ => compare(C::Greater),
-        I::FcmeqPPzZZ => compare(C::Equal),
-        I::FcmnePPzZZ => compare(C::NotEqual),
-        I::Fcmuo => compare(C::Unordered),
-        I::FacgePPzZZ => compare(C::AbsoluteGreaterOrEqual),
-        I::FacgtPPzZZ => compare(C::AbsoluteGreater),
-        I::FcmgePPzZ0 => compare_zero(C::GreaterOrEqual, false),
-        I::FcmgtPPzZ0 => compare_zero(C::Greater, false),
-        I::FcmltPPzZ0 => compare_zero(C::Greater, true),
-        I::FcmlePPzZ0 => compare_zero(C::GreaterOrEqual, true),
-        I::FcmeqPPzZ0 => compare_zero(C::Equal, false),
-        I::FcmnePPzZ0 => compare_zero(C::NotEqual, false),
-        I::FmlaZPmZZ => multiply_add(false, false, true),
-        I::FmlsZPmZZ => multiply_add(true, false, true),
-        I::Fnmla => multiply_add(true, true, true),
-        I::Fnmls => multiply_add(false, true, true),
-        I::Fmad => multiply_add(false, false, false),
-        I::Fmsb => multiply_add(true, false, false),
-        I::Fnmad => multiply_add(true, true, false),
-        I::Fnmsb => multiply_add(false, true, false),
-        I::FcvtZPmZStoH => precision(Single, Half),
-        I::FcvtZPmZHtoS => precision(Half, Single),
-        I::FcvtZPmZDtoH => precision(Double, Half),
-        I::FcvtZPmZHtoD => precision(Half, Double),
-        I::FcvtZPmZDtoS => precision(Double, Single),
-        I::FcvtZPmZStoD => precision(Single, Double),
-        I::ScvtfZPmZStoS => from_integer(s, false, Single),
-        I::ScvtfZPmZStoD => from_integer(s, false, Double),
-        I::ScvtfZPmZDtoS => from_integer(d, false, Single),
-        I::ScvtfZPmZDtoD => from_integer(d, false, Double),
-        I::ScvtfZPmZHtoH => from_integer(h, false, Half),
-        I::ScvtfZPmZStoH => from_integer(s, false, Half),
-        I::ScvtfZPmZDtoH => from_integer(d, false, Half),
-        I::UcvtfZPmZStoS => from_integer(s, true, Single),
-        I::UcvtfZPmZStoD => from_integer(s, true, Double),
-        I::UcvtfZPmZDtoS => from_integer(d, true, Single),
-        I::UcvtfZPmZDtoD => from_integer(d, true, Double),
-        I::UcvtfZPmZHtoH => from_integer(h, true, Half),
-        I::UcvtfZPmZStoH => from_integer(s, true, Half),
-        I::UcvtfZPmZDtoH => from_integer(d, true, Half),
-        I::FcvtzsZPmZStoS => to_integer(Single, s, false),
-        I::FcvtzsZPmZDtoS => to_integer(Double, s, false),
-        I::FcvtzsZPmZStoD => to_integer(Single, d, false),
-        I::FcvtzsZPmZDtoD => to_integer(Double, d, false),
-        I::FcvtzsZPmZHtoH => to_integer(Half, h, false),
-        I::FcvtzsZPmZHtoS => to_integer(Half, s, false),
-        I::FcvtzsZPmZHtoD => to_integer(Half, d, false),
-        I::FcvtzuZPmZStoS => to_integer(Single, s, true),
-        I::FcvtzuZPmZDtoS => to_integer(Double, s, true),
-        I::FcvtzuZPmZStoD => to_integer(Single, d, true),
-        I::FcvtzuZPmZDtoD => to_integer(Double, d, true),
-        I::FcvtzuZPmZHtoH => to_integer(Half, h, true),
-        I::FcvtzuZPmZHtoS => to_integer(Half, s, true),
-        I::FcvtzuZPmZHtoD => to_integer(Half, d, true),
-        _ => return None,
-    })
+    };
 }
+
+pub(crate) use floating_point_form_table;
 
 /// The source and destination lanes of a conversion: each in a container of the larger size.
 pub const fn to_conversion_lanes(conversion: Conversion) -> (Lanes, Lanes) {
@@ -456,7 +763,11 @@ pub fn simulate_floating_point_form<LevelSpecific>(
             constants,
         } => {
             let choice = IMMEDIATE_CHOICE.read(word) ^ u32::from(crate::planted::is(2031));
-            let constant = match constants[choice as usize] {
+            let constant = match if choice == 0 {
+                constants.0
+            } else {
+                constants.1
+            } {
                 Some(exponent) => to_constant(exponent, false, precision),
                 None => 0,
             };

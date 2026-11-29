@@ -5,11 +5,11 @@
 //!
 //! SVE's saturating instructions leave FPSR.QC alone.
 
-use core::convert::Infallible;
-
 use crate::operand::Signedness;
 use crate::scalable::{SIZE, ScalableOperand, VECTOR_BITS, ZD, ZM, ZN, read_element, read_vector};
-use crate::{Exception, Instruction, Processor};
+use crate::{Exception, Processor};
+
+vstd::prelude::verus! {
 
 /// What one element of the result is made of its sources, as integers wide enough to hold any of them exactly.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -52,136 +52,473 @@ pub enum IntegerForm {
     PolynomialQuadword { top: bool },
 }
 
-/// The form of each modeled SVE2 integer instruction, none for every other instruction.
-pub const fn to_integer_form(instruction: Instruction<Infallible>) -> Option<IntegerForm> {
-    use Instruction as I;
-    use IntegerOperation as O;
-    use IntegerShape as S;
-    use Signedness::{Signed, Unsigned};
-    const fn form(
-        operation: IntegerOperation,
-        shape: IntegerShape,
-        signedness: Signedness,
-    ) -> IntegerForm {
-        IntegerForm::Elements {
-            operation,
-            shape,
-            signedness,
+} // verus!
+
+/// The form of each modeled SVE2 integer instruction, none for every other instruction: written once, for
+/// `scalable_family` to state and `to_scalable_operation` to run.
+macro_rules! integer_form_table {
+    ($instruction:expr) => {
+        match $instruction {
+            Instruction::Saddlb => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Add,
+                shape: IntegerShape::Long {
+                    first_top: false,
+                    second_top: false,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::Saddlt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Add,
+                shape: IntegerShape::Long {
+                    first_top: true,
+                    second_top: true,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::Ssublb => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Subtract,
+                shape: IntegerShape::Long {
+                    first_top: false,
+                    second_top: false,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::Ssublt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Subtract,
+                shape: IntegerShape::Long {
+                    first_top: true,
+                    second_top: true,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::Sabdlb => Some(IntegerForm::Elements {
+                operation: IntegerOperation::AbsoluteDifference,
+                shape: IntegerShape::Long {
+                    first_top: false,
+                    second_top: false,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::Sabdlt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::AbsoluteDifference,
+                shape: IntegerShape::Long {
+                    first_top: true,
+                    second_top: true,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::Uaddlb => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Add,
+                shape: IntegerShape::Long {
+                    first_top: false,
+                    second_top: false,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Uaddlt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Add,
+                shape: IntegerShape::Long {
+                    first_top: true,
+                    second_top: true,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Usublb => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Subtract,
+                shape: IntegerShape::Long {
+                    first_top: false,
+                    second_top: false,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Usublt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Subtract,
+                shape: IntegerShape::Long {
+                    first_top: true,
+                    second_top: true,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Uabdlb => Some(IntegerForm::Elements {
+                operation: IntegerOperation::AbsoluteDifference,
+                shape: IntegerShape::Long {
+                    first_top: false,
+                    second_top: false,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Uabdlt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::AbsoluteDifference,
+                shape: IntegerShape::Long {
+                    first_top: true,
+                    second_top: true,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Saddlbt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Add,
+                shape: IntegerShape::Long {
+                    first_top: false,
+                    second_top: true,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::Ssublbt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Subtract,
+                shape: IntegerShape::Long {
+                    first_top: false,
+                    second_top: true,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::Ssubltb => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Subtract,
+                shape: IntegerShape::Long {
+                    first_top: true,
+                    second_top: false,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::SmullbZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Multiply,
+                shape: IntegerShape::Long {
+                    first_top: false,
+                    second_top: false,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::SmulltZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Multiply,
+                shape: IntegerShape::Long {
+                    first_top: true,
+                    second_top: true,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::UmullbZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Multiply,
+                shape: IntegerShape::Long {
+                    first_top: false,
+                    second_top: false,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::UmulltZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Multiply,
+                shape: IntegerShape::Long {
+                    first_top: true,
+                    second_top: true,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::SqdmullbZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::SaturatingDoublingMultiply,
+                shape: IntegerShape::Long {
+                    first_top: false,
+                    second_top: false,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::SqdmulltZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::SaturatingDoublingMultiply,
+                shape: IntegerShape::Long {
+                    first_top: true,
+                    second_top: true,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::PmullbZZZ128 => Some(IntegerForm::PolynomialQuadword { top: false }),
+            Instruction::PmulltZZZ128 => Some(IntegerForm::PolynomialQuadword { top: true }),
+            Instruction::Saddwb => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Add,
+                shape: IntegerShape::Wide { top: false },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::Saddwt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Add,
+                shape: IntegerShape::Wide { top: true },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::Ssubwb => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Subtract,
+                shape: IntegerShape::Wide { top: false },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::Ssubwt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Subtract,
+                shape: IntegerShape::Wide { top: true },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::Uaddwb => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Add,
+                shape: IntegerShape::Wide { top: false },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Uaddwt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Add,
+                shape: IntegerShape::Wide { top: true },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Usubwb => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Subtract,
+                shape: IntegerShape::Wide { top: false },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Usubwt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Subtract,
+                shape: IntegerShape::Wide { top: true },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Sabalb => Some(IntegerForm::Elements {
+                operation: IntegerOperation::AbsoluteDifference,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: false,
+                    second_top: false,
+                    subtract: false,
+                    saturating: false,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::Sabalt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::AbsoluteDifference,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: true,
+                    second_top: true,
+                    subtract: false,
+                    saturating: false,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::Uabalb => Some(IntegerForm::Elements {
+                operation: IntegerOperation::AbsoluteDifference,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: false,
+                    second_top: false,
+                    subtract: false,
+                    saturating: false,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Uabalt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::AbsoluteDifference,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: true,
+                    second_top: true,
+                    subtract: false,
+                    saturating: false,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::SmlalbZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Multiply,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: false,
+                    second_top: false,
+                    subtract: false,
+                    saturating: false,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::SmlaltZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Multiply,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: true,
+                    second_top: true,
+                    subtract: false,
+                    saturating: false,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::SmlslbZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Multiply,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: false,
+                    second_top: false,
+                    subtract: true,
+                    saturating: false,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::SmlsltZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Multiply,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: true,
+                    second_top: true,
+                    subtract: true,
+                    saturating: false,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::UmlalbZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Multiply,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: false,
+                    second_top: false,
+                    subtract: false,
+                    saturating: false,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::UmlaltZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Multiply,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: true,
+                    second_top: true,
+                    subtract: false,
+                    saturating: false,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::UmlslbZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Multiply,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: false,
+                    second_top: false,
+                    subtract: true,
+                    saturating: false,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::UmlsltZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Multiply,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: true,
+                    second_top: true,
+                    subtract: true,
+                    saturating: false,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::SqdmlalbZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::SaturatingDoublingMultiply,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: false,
+                    second_top: false,
+                    subtract: false,
+                    saturating: true,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::SqdmlaltZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::SaturatingDoublingMultiply,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: true,
+                    second_top: true,
+                    subtract: false,
+                    saturating: true,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::SqdmlslbZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::SaturatingDoublingMultiply,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: false,
+                    second_top: false,
+                    subtract: true,
+                    saturating: true,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::SqdmlsltZZZ => Some(IntegerForm::Elements {
+                operation: IntegerOperation::SaturatingDoublingMultiply,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: true,
+                    second_top: true,
+                    subtract: true,
+                    saturating: true,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::Sqdmlalbt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::SaturatingDoublingMultiply,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: false,
+                    second_top: true,
+                    subtract: false,
+                    saturating: true,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::Sqdmlslbt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::SaturatingDoublingMultiply,
+                shape: IntegerShape::LongAccumulate {
+                    first_top: false,
+                    second_top: true,
+                    subtract: true,
+                    saturating: true,
+                },
+                signedness: Signedness::Signed,
+            }),
+            Instruction::Addhnb => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Add,
+                shape: IntegerShape::NarrowHigh {
+                    top: false,
+                    rounding: false,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Addhnt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Add,
+                shape: IntegerShape::NarrowHigh {
+                    top: true,
+                    rounding: false,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Raddhnb => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Add,
+                shape: IntegerShape::NarrowHigh {
+                    top: false,
+                    rounding: true,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Raddhnt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Add,
+                shape: IntegerShape::NarrowHigh {
+                    top: true,
+                    rounding: true,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Subhnb => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Subtract,
+                shape: IntegerShape::NarrowHigh {
+                    top: false,
+                    rounding: false,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Subhnt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Subtract,
+                shape: IntegerShape::NarrowHigh {
+                    top: true,
+                    rounding: false,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Rsubhnb => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Subtract,
+                shape: IntegerShape::NarrowHigh {
+                    top: false,
+                    rounding: true,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            Instruction::Rsubhnt => Some(IntegerForm::Elements {
+                operation: IntegerOperation::Subtract,
+                shape: IntegerShape::NarrowHigh {
+                    top: true,
+                    rounding: true,
+                },
+                signedness: Signedness::Unsigned,
+            }),
+            _ => None,
         }
-    }
-    const fn long(first_top: bool, second_top: bool) -> IntegerShape {
-        IntegerShape::Long {
-            first_top,
-            second_top,
-        }
-    }
-    const fn accumulate(top: bool, subtract: bool, saturating: bool) -> IntegerShape {
-        IntegerShape::LongAccumulate {
-            first_top: top,
-            second_top: top,
-            subtract,
-            saturating,
-        }
-    }
-    const fn narrow(top: bool, rounding: bool) -> IntegerShape {
-        IntegerShape::NarrowHigh { top, rounding }
-    }
-    let (b, t) = (false, true);
-    Some(match instruction {
-        I::Saddlb => form(O::Add, long(b, b), Signed),
-        I::Saddlt => form(O::Add, long(t, t), Signed),
-        I::Ssublb => form(O::Subtract, long(b, b), Signed),
-        I::Ssublt => form(O::Subtract, long(t, t), Signed),
-        I::Sabdlb => form(O::AbsoluteDifference, long(b, b), Signed),
-        I::Sabdlt => form(O::AbsoluteDifference, long(t, t), Signed),
-        I::Uaddlb => form(O::Add, long(b, b), Unsigned),
-        I::Uaddlt => form(O::Add, long(t, t), Unsigned),
-        I::Usublb => form(O::Subtract, long(b, b), Unsigned),
-        I::Usublt => form(O::Subtract, long(t, t), Unsigned),
-        I::Uabdlb => form(O::AbsoluteDifference, long(b, b), Unsigned),
-        I::Uabdlt => form(O::AbsoluteDifference, long(t, t), Unsigned),
-        I::Saddlbt => form(O::Add, long(b, t), Signed),
-        I::Ssublbt => form(O::Subtract, long(b, t), Signed),
-        I::Ssubltb => form(O::Subtract, long(t, b), Signed),
-        I::SmullbZZZ => form(O::Multiply, long(b, b), Signed),
-        I::SmulltZZZ => form(O::Multiply, long(t, t), Signed),
-        I::UmullbZZZ => form(O::Multiply, long(b, b), Unsigned),
-        I::UmulltZZZ => form(O::Multiply, long(t, t), Unsigned),
-        I::SqdmullbZZZ => form(O::SaturatingDoublingMultiply, long(b, b), Signed),
-        I::SqdmulltZZZ => form(O::SaturatingDoublingMultiply, long(t, t), Signed),
-        I::PmullbZZZ128 => IntegerForm::PolynomialQuadword { top: b },
-        I::PmulltZZZ128 => IntegerForm::PolynomialQuadword { top: t },
-        I::Saddwb => form(O::Add, S::Wide { top: b }, Signed),
-        I::Saddwt => form(O::Add, S::Wide { top: t }, Signed),
-        I::Ssubwb => form(O::Subtract, S::Wide { top: b }, Signed),
-        I::Ssubwt => form(O::Subtract, S::Wide { top: t }, Signed),
-        I::Uaddwb => form(O::Add, S::Wide { top: b }, Unsigned),
-        I::Uaddwt => form(O::Add, S::Wide { top: t }, Unsigned),
-        I::Usubwb => form(O::Subtract, S::Wide { top: b }, Unsigned),
-        I::Usubwt => form(O::Subtract, S::Wide { top: t }, Unsigned),
-        I::Sabalb => form(O::AbsoluteDifference, accumulate(b, false, false), Signed),
-        I::Sabalt => form(O::AbsoluteDifference, accumulate(t, false, false), Signed),
-        I::Uabalb => form(O::AbsoluteDifference, accumulate(b, false, false), Unsigned),
-        I::Uabalt => form(O::AbsoluteDifference, accumulate(t, false, false), Unsigned),
-        I::SmlalbZZZ => form(O::Multiply, accumulate(b, false, false), Signed),
-        I::SmlaltZZZ => form(O::Multiply, accumulate(t, false, false), Signed),
-        I::SmlslbZZZ => form(O::Multiply, accumulate(b, true, false), Signed),
-        I::SmlsltZZZ => form(O::Multiply, accumulate(t, true, false), Signed),
-        I::UmlalbZZZ => form(O::Multiply, accumulate(b, false, false), Unsigned),
-        I::UmlaltZZZ => form(O::Multiply, accumulate(t, false, false), Unsigned),
-        I::UmlslbZZZ => form(O::Multiply, accumulate(b, true, false), Unsigned),
-        I::UmlsltZZZ => form(O::Multiply, accumulate(t, true, false), Unsigned),
-        I::SqdmlalbZZZ => form(
-            O::SaturatingDoublingMultiply,
-            accumulate(b, false, true),
-            Signed,
-        ),
-        I::SqdmlaltZZZ => form(
-            O::SaturatingDoublingMultiply,
-            accumulate(t, false, true),
-            Signed,
-        ),
-        I::SqdmlslbZZZ => form(
-            O::SaturatingDoublingMultiply,
-            accumulate(b, true, true),
-            Signed,
-        ),
-        I::SqdmlsltZZZ => form(
-            O::SaturatingDoublingMultiply,
-            accumulate(t, true, true),
-            Signed,
-        ),
-        I::Sqdmlalbt => form(
-            O::SaturatingDoublingMultiply,
-            S::LongAccumulate {
-                first_top: b,
-                second_top: t,
-                subtract: false,
-                saturating: true,
-            },
-            Signed,
-        ),
-        I::Sqdmlslbt => form(
-            O::SaturatingDoublingMultiply,
-            S::LongAccumulate {
-                first_top: b,
-                second_top: t,
-                subtract: true,
-                saturating: true,
-            },
-            Signed,
-        ),
-        I::Addhnb => form(O::Add, narrow(b, false), Unsigned),
-        I::Addhnt => form(O::Add, narrow(t, false), Unsigned),
-        I::Raddhnb => form(O::Add, narrow(b, true), Unsigned),
-        I::Raddhnt => form(O::Add, narrow(t, true), Unsigned),
-        I::Subhnb => form(O::Subtract, narrow(b, false), Unsigned),
-        I::Subhnt => form(O::Subtract, narrow(t, false), Unsigned),
-        I::Rsubhnb => form(O::Subtract, narrow(b, true), Unsigned),
-        I::Rsubhnt => form(O::Subtract, narrow(t, true), Unsigned),
-        _ => return None,
-    })
+    };
 }
+
+pub(crate) use integer_form_table;
 
 /// The operands of a form in the order of its syntax.
 pub fn list_integer_operands(form: IntegerForm) -> &'static [ScalableOperand] {

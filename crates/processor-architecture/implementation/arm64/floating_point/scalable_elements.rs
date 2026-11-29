@@ -10,6 +10,8 @@ use super::{
 };
 use crate::ConditionFlags;
 
+vstd::prelude::verus! {
+
 /// What an SVE floating-point instruction computes for one element of its sources.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ElementOperation {
@@ -64,6 +66,8 @@ pub enum Conversion {
         to: Precision,
     },
 }
+
+} // verus!
 
 fn to_context(fpcr: u64) -> Context {
     Context {
