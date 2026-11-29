@@ -131,13 +131,9 @@ where
         });
         (signals.resume)();
         let mut state = signals.lock();
-        let stopped = match state.stopped.take() {
-            Some(StopReason::Interrupted) | None => {
-                state.interrupted = false;
-                StopReason::Interrupted
-            }
-            Some(stopped) => stopped,
-        };
+        state.interrupted = false;
+        // Only a finish or a panic is ever kept as the stop, so a run that kept none was interrupted.
+        let stopped = state.stopped.take().unwrap_or(StopReason::Interrupted);
         drop(state);
         self.tell_idle_polls();
         if matches!(stopped, StopReason::Finished(_) | StopReason::Panicked) {
@@ -202,11 +198,11 @@ impl Signals {
         state.interrupted || state.stopped.is_some()
     }
 
-    /// Ends the run for every runner; a panic outranks a finish, a finish an interrupt, and the first finish stands.
+    /// Ends the run for every runner with a finish or a panic; a panic outranks a finish, and the first finish stands.
     fn stop(&self, stopped: StopReason) {
         let mut state = self.lock();
         let outranks = match state.stopped {
-            None | Some(StopReason::Interrupted) => true,
+            None => true,
             Some(StopReason::Finished(_)) => stopped == StopReason::Panicked,
             Some(_) => false,
         };
@@ -218,17 +214,20 @@ impl Signals {
         (self.stop)();
     }
 
-    /// Waits until `until` on `clock`'s monotonic time, at most the idle poll, or until the run ends.
-    fn wait(&self, until: Option<Duration>, clock: &impl Clock) {
-        let now = Duration::from_nanos(clock.monotonic_nanoseconds());
-        let left = until.map(|until| until.saturating_sub(now));
-        let pause = match left {
+    /// How long an idle runner waits at `now` for `until`: the time left, or the idle poll, counted, when that is shorter.
+    fn pause(&self, until: Option<Duration>, now: Duration) -> Duration {
+        match until.map(|until| until.saturating_sub(now)) {
             Some(left) if left <= self.idle_poll => left,
             _ => {
                 self.idle_polls.fetch_add(1, Ordering::Relaxed);
                 self.idle_poll
             }
-        };
+        }
+    }
+
+    /// Waits until `until` on `clock`'s monotonic time, at most the idle poll, or until the run ends.
+    fn wait(&self, until: Option<Duration>, clock: &impl Clock) {
+        let pause = self.pause(until, Duration::from_nanos(clock.monotonic_nanoseconds()));
         let state = self.lock();
         if state.interrupted || state.stopped.is_some() {
             return;
@@ -249,6 +248,7 @@ impl Signals {
 mod tests {
     use std::iter::Empty;
     use std::num::NonZeroUsize;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::mpsc;
     use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
     use std::thread;
@@ -261,7 +261,7 @@ mod tests {
     use wcontainers_runtime::Interrupter;
     use wcontainers_system::FallbackObserver;
 
-    use super::{IDLE_WITHOUT_WAKE, KernelContainer, RunInterrupter, RunnerStops};
+    use super::{IDLE_WITHOUT_WAKE, KernelContainer, RunInterrupter, RunnerStops, Signals};
 
     /// The longest a container's run may take here: every run of these tests ends as soon as its runners are ended.
     const RUN_BOUND: Duration = Duration::from_secs(30);
@@ -763,9 +763,86 @@ mod tests {
     }
 
     #[test]
-    fn a_suspended_runner_is_run_again() {
-        let setup = setup(vec![vec![Step::Suspends, FINISHES_NOW]], SHORT_POLL);
+    fn a_suspended_runner_is_run_again_at_once() {
+        let setup = setup(vec![vec![Step::Suspends, FINISHES_NOW]], LONG_POLL);
         assert_eq!(stopped(setup.container), Some(FINISHED));
+        assert_eq!(setup.system.warnings(), vec![]);
+    }
+
+    /// A time an idle runner is given, within [`LONG_POLL`].
+    const GIVEN_TIME: Duration = Duration::from_millis(1200);
+
+    /// How late past its time a runner may be run again here: far more than a host thread takes to wake, and half of [`GIVEN_TIME`].
+    const LATE: Duration = Duration::from_millis(600);
+
+    /// The idle poll of the pause tests, longer than any time a test gives within it.
+    const PAUSE_POLL: Duration = Duration::from_secs(1);
+
+    /// What a container's runners share, with [`PAUSE_POLL`] and executions that nothing ends.
+    fn pause_signals() -> Signals {
+        Signals {
+            state: Mutex::default(),
+            changed: Condvar::new(),
+            idle_polls: AtomicU64::default(),
+            idle_polls_told: AtomicU64::default(),
+            idle_poll: PAUSE_POLL,
+            stop: Box::new(|| {}),
+            resume: Box::new(|| {}),
+        }
+    }
+
+    #[test]
+    fn an_idle_runner_given_a_time_within_the_idle_poll_pauses_exactly_the_time_left() {
+        let signals = pause_signals();
+        assert_eq!(
+            signals.pause(Some(STANDING_TIME + SETTLE), STANDING_TIME),
+            SETTLE
+        );
+        assert_eq!(
+            signals.pause(Some(STANDING_TIME + PAUSE_POLL), STANDING_TIME),
+            PAUSE_POLL
+        );
+        assert_eq!(signals.idle_polls.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn an_idle_runner_whose_time_has_passed_does_not_pause() {
+        let signals = pause_signals();
+        assert_eq!(
+            signals.pause(Some(STANDING_TIME - SETTLE), STANDING_TIME),
+            Duration::ZERO
+        );
+        assert_eq!(signals.idle_polls.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn an_idle_runner_with_no_time_or_one_past_the_poll_pauses_the_poll_and_counts_it() {
+        let signals = pause_signals();
+        assert_eq!(signals.pause(None, STANDING_TIME), PAUSE_POLL);
+        assert_eq!(signals.idle_polls.load(Ordering::Relaxed), 1);
+        let just_past = STANDING_TIME + PAUSE_POLL + Duration::from_nanos(1);
+        assert_eq!(signals.pause(Some(just_past), STANDING_TIME), PAUSE_POLL);
+        assert_eq!(signals.idle_polls.load(Ordering::Relaxed), 2);
+    }
+
+    #[test]
+    fn an_idle_runner_is_run_again_no_later_than_the_time_it_was_given() {
+        let setup = setup_at(
+            vec![vec![
+                Step::Idles(Some(STANDING_TIME + GIVEN_TIME)),
+                FINISHES_NOW,
+            ]],
+            LONG_POLL,
+            STANDING_TIME,
+        );
+        let started = Instant::now();
+        assert_eq!(stopped(setup.container), Some(FINISHED));
+        let elapsed = started.elapsed();
+        assert!(elapsed >= GIVEN_TIME, "the runner waits until its time");
+        assert!(
+            elapsed < GIVEN_TIME + LATE,
+            "the runner is run again at its time, not after it: {elapsed:?}"
+        );
     }
 
     #[test]
@@ -864,9 +941,11 @@ mod tests {
     }
 
     #[test]
-    fn the_idle_polls_are_told_again_only_when_they_grew() {
+    fn the_idle_polls_are_told_as_a_running_count_and_only_when_they_grew() {
         let setup = setup(
             vec![vec![
+                Step::RunsThenInterrupted,
+                Step::Idles(None),
                 Step::RunsThenInterrupted,
                 Step::Idles(None),
                 Step::RunsThenInterrupted,
@@ -874,30 +953,30 @@ mod tests {
             ]],
             SHORT_POLL,
         );
-        let told_once = vec![(
-            IDLE_WITHOUT_WAKE.to_owned(),
-            1,
-            SHORT_POLL.as_nanos() as u64,
-        )];
-        let interrupting = interrupt_when(
-            setup.interrupter.clone(),
-            Arc::clone(&setup.board),
-            Gate::Running(1),
-        );
-        let (first, container) = run_bounded(setup.container).expect("the first run ends");
-        assert!(interrupting.join().expect("the interrupting thread"));
-        assert_eq!(first, StopReason::Interrupted);
-        assert_eq!(setup.system.warnings(), vec![]);
-        let interrupting = interrupt_when(
-            setup.interrupter.clone(),
-            Arc::clone(&setup.board),
-            Gate::Running(2),
-        );
-        let (second, container) = run_bounded(container).expect("the second run ends");
-        assert!(interrupting.join().expect("the interrupting thread"));
-        assert_eq!(second, StopReason::Interrupted);
-        assert_eq!(setup.system.warnings(), told_once);
+        let told = |count: u64| {
+            (
+                IDLE_WITHOUT_WAKE.to_owned(),
+                count,
+                SHORT_POLL.as_nanos() as u64,
+            )
+        };
+        let mut container = setup.container;
+        let mut expected = Vec::new();
+        // Each run is interrupted once its runner runs; the first has no idle poll, the next two one each.
+        for (running, polls) in [(1, None), (2, Some(1)), (3, Some(2))] {
+            let interrupting = interrupt_when(
+                setup.interrupter.clone(),
+                Arc::clone(&setup.board),
+                Gate::Running(running),
+            );
+            let (stop, rest) = run_bounded(container).expect("the run ends");
+            container = rest;
+            assert!(interrupting.join().expect("the interrupting thread"));
+            assert_eq!(stop, StopReason::Interrupted);
+            expected.extend(polls.map(told));
+            assert_eq!(setup.system.warnings(), expected);
+        }
         assert_eq!(stopped(container), Some(FINISHED));
-        assert_eq!(setup.system.warnings(), told_once);
+        assert_eq!(setup.system.warnings(), vec![told(1), told(2)]);
     }
 }
