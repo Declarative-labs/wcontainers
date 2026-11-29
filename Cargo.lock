@@ -5129,6 +5129,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-guest-executor"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-memory-capability-table",
+ "wcontainers-memory-shard",
+]
+
+[[package]]
 name = "wcontainers-icmp-sockets"
 version = "0.1.0"
 dependencies = [
@@ -5254,6 +5263,7 @@ name = "wcontainers-kernel-core"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-guest-executor",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
 ]
