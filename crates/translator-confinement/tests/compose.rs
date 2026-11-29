@@ -3795,7 +3795,8 @@ fn a_loop_head_entered_with_words_before_its_look_begins_at_the_look() {
         displaced: false,
         kept: Kept::USUAL,
     };
-    let out = translate_instructions::<Arm64>(&bytes, GUEST, &request, &way, &()).expect("the loop");
+    let out =
+        translate_instructions::<Arm64>(&bytes, GUEST, &request, &way, &()).expect("the loop");
     assert_eq!(out.code().begins.first(), Some(&(4 * at[0] as u32)));
 }
 
