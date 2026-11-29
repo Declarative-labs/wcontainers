@@ -3,7 +3,17 @@
 
 use core::convert::Infallible;
 
+use vstd::prelude::*;
+
+#[cfg(verus_keep_ghost)]
+use crate::encoding::{CACHE_TYPE_READ, FixedBits, fixed_bits};
 use crate::encoding::{Field, RD, RM, RN};
+#[cfg(verus_keep_ghost)]
+use crate::listing::{
+    holds_of_listed_part_0, holds_of_listed_part_1, holds_of_listed_part_2, holds_of_listed_part_3,
+    holds_of_listed_part_4, holds_of_listed_part_5, holds_of_listed_part_6, holds_of_listed_part_7,
+    lemma_every_instruction,
+};
 use crate::{Exception, Instruction, Processor};
 
 /// The third source of EOR3 and BCAX.
@@ -19,6 +29,8 @@ const AES_COLUMN_BYTES: usize = 4;
 const AES_REDUCTION: u8 = 0x1B;
 /// The constant the S-box adds after its affine map.
 const AES_AFFINE_CONSTANT: u8 = 0x63;
+
+vstd::prelude::verus! {
 
 /// What one cryptography instruction computes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -73,38 +85,197 @@ pub enum Sha1Function {
     Majority,
 }
 
+} // verus!
+
 /// The operation of each modeled cryptography instruction, none for every other instruction.
-pub const fn to_cryptography_operation(
-    instruction: Instruction<Infallible>,
-) -> Option<CryptographyOperation> {
-    use CryptographyOperation as O;
-    use Instruction as I;
-    Some(match instruction {
-        I::AeseVectorRr => O::AesEncrypt,
-        I::AesdVectorRr => O::AesDecrypt,
-        I::AesmcVectorRr => O::AesMixColumns,
-        I::AesimcVectorRr => O::AesInverseMixColumns,
-        I::Sha1c => O::Sha1Hash(Sha1Function::Choose),
-        I::Sha1p => O::Sha1Hash(Sha1Function::Parity),
-        I::Sha1m => O::Sha1Hash(Sha1Function::Majority),
-        I::Sha1h => O::Sha1FixedRotate,
-        I::Sha1su0 => O::Sha1ScheduleUpdate0,
-        I::Sha1su1 => O::Sha1ScheduleUpdate1,
-        I::Sha256h => O::Sha256Hash { first_part: true },
-        I::Sha256h2 => O::Sha256Hash { first_part: false },
-        I::Sha256su0 => O::Sha256ScheduleUpdate0,
-        I::Sha256su1 => O::Sha256ScheduleUpdate1,
-        I::Sha512h => O::Sha512Hash,
-        I::Sha512h2 => O::Sha512Hash2,
-        I::Sha512su0 => O::Sha512ScheduleUpdate0,
-        I::Sha512su1 => O::Sha512ScheduleUpdate1,
-        I::Rax1Vector => O::RotateAndExclusiveOr,
-        I::Eor3Vector => O::ThreeWayExclusiveOr,
-        I::BcaxVector => O::BitClearAndExclusiveOr,
-        I::XarVector => O::ExclusiveOrAndRotate,
-        _ => return None,
-    })
+macro_rules! cryptography_table {
+    ($instruction:expr) => {
+        match $instruction {
+            Instruction::AeseVectorRr => Some(CryptographyOperation::AesEncrypt),
+            Instruction::AesdVectorRr => Some(CryptographyOperation::AesDecrypt),
+            Instruction::AesmcVectorRr => Some(CryptographyOperation::AesMixColumns),
+            Instruction::AesimcVectorRr => Some(CryptographyOperation::AesInverseMixColumns),
+            Instruction::Sha1c => Some(CryptographyOperation::Sha1Hash(Sha1Function::Choose)),
+            Instruction::Sha1p => Some(CryptographyOperation::Sha1Hash(Sha1Function::Parity)),
+            Instruction::Sha1m => Some(CryptographyOperation::Sha1Hash(Sha1Function::Majority)),
+            Instruction::Sha1h => Some(CryptographyOperation::Sha1FixedRotate),
+            Instruction::Sha1su0 => Some(CryptographyOperation::Sha1ScheduleUpdate0),
+            Instruction::Sha1su1 => Some(CryptographyOperation::Sha1ScheduleUpdate1),
+            Instruction::Sha256h => Some(CryptographyOperation::Sha256Hash { first_part: true }),
+            Instruction::Sha256h2 => Some(CryptographyOperation::Sha256Hash { first_part: false }),
+            Instruction::Sha256su0 => Some(CryptographyOperation::Sha256ScheduleUpdate0),
+            Instruction::Sha256su1 => Some(CryptographyOperation::Sha256ScheduleUpdate1),
+            Instruction::Sha512h => Some(CryptographyOperation::Sha512Hash),
+            Instruction::Sha512h2 => Some(CryptographyOperation::Sha512Hash2),
+            Instruction::Sha512su0 => Some(CryptographyOperation::Sha512ScheduleUpdate0),
+            Instruction::Sha512su1 => Some(CryptographyOperation::Sha512ScheduleUpdate1),
+            Instruction::Rax1Vector => Some(CryptographyOperation::RotateAndExclusiveOr),
+            Instruction::Eor3Vector => Some(CryptographyOperation::ThreeWayExclusiveOr),
+            Instruction::BcaxVector => Some(CryptographyOperation::BitClearAndExclusiveOr),
+            Instruction::XarVector => Some(CryptographyOperation::ExclusiveOrAndRotate),
+            _ => None,
+        }
+    };
 }
+
+verus! {
+
+/// Cryptographic three-register SHA, by opcode<14:12>: SHA1C, SHA1P, SHA1M, SHA1SU0, SHA256H, SHA256H2, SHA256SU1.
+pub open spec fn three_register_sha(opcode: Option<nat>) -> Option<CryptographyOperation> {
+    if opcode == Some(0nat) {
+        Some(CryptographyOperation::Sha1Hash(Sha1Function::Choose))
+    } else if opcode == Some(1nat) {
+        Some(CryptographyOperation::Sha1Hash(Sha1Function::Parity))
+    } else if opcode == Some(2nat) {
+        Some(CryptographyOperation::Sha1Hash(Sha1Function::Majority))
+    } else if opcode == Some(3nat) {
+        Some(CryptographyOperation::Sha1ScheduleUpdate0)
+    } else if opcode == Some(4nat) {
+        Some(CryptographyOperation::Sha256Hash { first_part: true })
+    } else if opcode == Some(5nat) {
+        Some(CryptographyOperation::Sha256Hash { first_part: false })
+    } else if opcode == Some(6nat) {
+        Some(CryptographyOperation::Sha256ScheduleUpdate1)
+    } else {
+        None
+    }
+}
+
+/// The operation Arm's decode gives every encoding with these fixed bits, from the
+/// [A64 encoding index](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding)'s cryptographic
+/// classes; none for an encoding of no operation this module models.
+// VERUS: opaque, so that a proof about the table never unfolds the decode of a symbolic instruction's bits; Verus's
+// interpreter evaluates it all the same.
+#[verifier::opaque]
+pub open spec fn decoded_cryptography(fixed: FixedBits) -> Option<CryptographyOperation> {
+    // Cryptographic AES: 01001110<31:24>, size 00<23:22>, 10100<21:17>, opcode<16:12>, 10<11:10>: AESE (00100), AESD
+    // (00101), AESMC (00110), AESIMC (00111).
+    if fixed.holds(31, 24, 0b0100_1110) && fixed.holds(23, 17, 0b001_0100) && fixed.holds(11, 10, 0b10) {
+        if fixed.holds(16, 12, 0b00100) {
+            Some(CryptographyOperation::AesEncrypt)
+        } else if fixed.holds(16, 12, 0b00101) {
+            Some(CryptographyOperation::AesDecrypt)
+        } else if fixed.holds(16, 12, 0b00110) {
+            Some(CryptographyOperation::AesMixColumns)
+        } else if fixed.holds(16, 12, 0b00111) {
+            Some(CryptographyOperation::AesInverseMixColumns)
+        } else {
+            None
+        }
+    // Cryptographic three-register SHA: 01011110<31:24>, size 00<23:22>, 0<21>, 0<15>, opcode<14:12>, 00<11:10>.
+    } else if fixed.holds(31, 24, 0b0101_1110) && fixed.holds(23, 21, 0) && fixed.holds(15, 15, 0) && fixed.holds(11, 10, 0) {
+        three_register_sha(fixed.field(14, 12))
+    // Cryptographic two-register SHA: 01011110<31:24>, size 00<23:22>, 10100<21:17>, opcode<16:12>, 10<11:10>: SHA1H
+    // (00000), SHA1SU1 (00001), SHA256SU0 (00010).
+    } else if fixed.holds(31, 24, 0b0101_1110) && fixed.holds(23, 17, 0b001_0100) && fixed.holds(11, 10, 0b10) {
+        if fixed.holds(16, 12, 0b00000) {
+            Some(CryptographyOperation::Sha1FixedRotate)
+        } else if fixed.holds(16, 12, 0b00001) {
+            Some(CryptographyOperation::Sha1ScheduleUpdate1)
+        } else if fixed.holds(16, 12, 0b00010) {
+            Some(CryptographyOperation::Sha256ScheduleUpdate0)
+        } else {
+            None
+        }
+    // Cryptographic three-register SHA512: 11001110011<31:21>, 1<15>, O 0<14>, 00<13:12>, opcode<11:10>: SHA512H (00),
+    // SHA512H2 (01), SHA512SU1 (10), RAX1 (11).
+    } else if fixed.holds(31, 21, 0b1100_1110_011) && fixed.holds(15, 12, 0b1000) {
+        if fixed.holds(11, 10, 0b00) {
+            Some(CryptographyOperation::Sha512Hash)
+        } else if fixed.holds(11, 10, 0b01) {
+            Some(CryptographyOperation::Sha512Hash2)
+        } else if fixed.holds(11, 10, 0b10) {
+            Some(CryptographyOperation::Sha512ScheduleUpdate1)
+        } else if fixed.holds(11, 10, 0b11) {
+            Some(CryptographyOperation::RotateAndExclusiveOr)
+        } else {
+            None
+        }
+    // Cryptographic two-register SHA512: 11001110110000001000<31:12>, opcode<11:10>: SHA512SU0 (00).
+    } else if fixed.holds(31, 12, 0b1100_1110_1100_0000_1000) && fixed.holds(11, 10, 0b00) {
+        Some(CryptographyOperation::Sha512ScheduleUpdate0)
+    // Cryptographic four-register: 110011100<31:23>, Op0<22:21>, 0<15>: EOR3 (00), BCAX (01).
+    } else if fixed.holds(31, 23, 0b1100_1110_0) && fixed.holds(15, 15, 0) {
+        if fixed.holds(22, 21, 0b00) {
+            Some(CryptographyOperation::ThreeWayExclusiveOr)
+        } else if fixed.holds(22, 21, 0b01) {
+            Some(CryptographyOperation::BitClearAndExclusiveOr)
+        } else {
+            None
+        }
+    // Cryptographic three-register, imm6: 11001110100<31:21>: XAR.
+    } else if fixed.holds(31, 21, 0b1100_1110_100) {
+        Some(CryptographyOperation::ExclusiveOrAndRotate)
+    } else {
+        None
+    }
+}
+
+/// Whether the table gives the instruction the operation Arm's decode gives its fixed bits.
+spec fn is_cryptography_decoded() -> spec_fn(Instruction<Infallible>, FixedBits) -> bool {
+    |instruction: Instruction<Infallible>, fixed: FixedBits| cryptography_table!(instruction) == decoded_cryptography(fixed)
+}
+
+/// The table gives every instruction the operation Arm's decode gives its fixed bits: Verus's interpreter evaluates both
+/// for every listed variant with its fixed bits.
+proof fn lemma_cryptography_table(instruction: Instruction<Infallible>)
+    ensures
+        cryptography_table!(instruction) == decoded_cryptography(fixed_bits(instruction)),
+{
+    // VERUS: Verus's interpreter gives each evaluation the same time, too little for every listed variant at once, so
+    // each of the list's parts is evaluated alone, revealed only there.
+    assert(holds_of_listed_part_0(is_cryptography_decoded())) by {
+        reveal(holds_of_listed_part_0);
+        assert(holds_of_listed_part_0(is_cryptography_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_1(is_cryptography_decoded())) by {
+        reveal(holds_of_listed_part_1);
+        assert(holds_of_listed_part_1(is_cryptography_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_2(is_cryptography_decoded())) by {
+        reveal(holds_of_listed_part_2);
+        assert(holds_of_listed_part_2(is_cryptography_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_3(is_cryptography_decoded())) by {
+        reveal(holds_of_listed_part_3);
+        assert(holds_of_listed_part_3(is_cryptography_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_4(is_cryptography_decoded())) by {
+        reveal(holds_of_listed_part_4);
+        assert(holds_of_listed_part_4(is_cryptography_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_5(is_cryptography_decoded())) by {
+        reveal(holds_of_listed_part_5);
+        assert(holds_of_listed_part_5(is_cryptography_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_6(is_cryptography_decoded())) by {
+        reveal(holds_of_listed_part_6);
+        assert(holds_of_listed_part_6(is_cryptography_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_7(is_cryptography_decoded())) by {
+        reveal(holds_of_listed_part_7);
+        assert(holds_of_listed_part_7(is_cryptography_decoded())) by (compute_only);
+    }
+    assert(is_cryptography_decoded()(Instruction::MrsCtrEl0, CACHE_TYPE_READ)) by (compute_only);
+    if instruction is LevelSpecific {
+        assert(decoded_cryptography(FixedBits { mask: 0, value: 0 }) is None) by (compute_only);
+    } else {
+        lemma_every_instruction(is_cryptography_decoded(), instruction);
+    }
+}
+
+/// The operation of each modeled cryptography instruction, none for every other instruction.
+pub const fn to_cryptography_operation(instruction: Instruction<Infallible>) -> (operation: Option<CryptographyOperation>)
+    ensures
+        operation == decoded_cryptography(fixed_bits(instruction)),
+{
+    proof {
+        lemma_cryptography_table(instruction);
+    }
+    cryptography_table!(instruction)
+}
+
+} // verus!
 
 /// Applies the operation to the registers the word names; every form writes its destination whole.
 pub fn simulate_cryptography<LevelSpecific>(
