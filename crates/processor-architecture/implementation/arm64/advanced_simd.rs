@@ -2237,7 +2237,7 @@ pub open spec fn floating_point_misc(u: nat, a: nat, opcode: nat) -> Option<Lane
             Some(
                 LaneOperation::Scalar(
                     FloatingPointOperation::RoundToIntegralWithin {
-                        bits: if opcode == 0b1_1110 { WITHIN_WORD } else { WITHIN_DOUBLEWORD },
+                        bits: if opcode == 0b1_1110 { 32 } else { 64 },
                         rounding: if u == 0 { Some(Rounding::TowardZero) } else { None },
                     },
                 ),

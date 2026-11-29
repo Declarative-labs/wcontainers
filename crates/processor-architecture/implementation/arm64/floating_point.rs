@@ -1222,7 +1222,7 @@ pub open spec fn decoded_one_source(fixed: FixedBits, ftype: nat) -> Option<Floa
             // FRINT32Z (010000), FRINT32X (010001), FRINT64Z (010010), FRINT64X (010011), ftype 00 or 01.
             } else if opcode >= 0b01_0000 && opcode <= 0b01_0011 && ftype != 0b11 {
                 Some(FloatingPointOperation::RoundToIntegralWithin {
-                    bits: if opcode <= 0b01_0001 { WITHIN_WORD } else { WITHIN_DOUBLEWORD },
+                    bits: if opcode <= 0b01_0001 { 32 } else { 64 },
                     rounding: if opcode == 0b01_0000 || opcode == 0b01_0010 { Some(Rounding::TowardZero) } else { None },
                 })
             } else {
