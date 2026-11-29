@@ -178,8 +178,9 @@ bool wc_nir_storage_pass_through(struct nir_shader *last,
                                  struct nir_shader *made[WC_PASS_THROUGH_INPUTS]);
 
 /* The outputs `nir` streams (its transform feedback), at most `capacity` written to `outputs`, with
- * each of the first `buffers` buffers' bytes a vertex in `strides`; returns how many it streams,
- * or UINT32_MAX when one is a value the route places neither at a location nor as the position. */
+ * each of the first `buffers` buffers' bytes a vertex in `strides`; returns how many it streams.
+ * Each is a generic output: Mesa's GLSL front, the one maker of the programs prepared, streams no
+ * built-in (it takes no xfb_offset on gl_PerVertex's members). */
 uint32_t wc_nir_stream_outputs(const struct nir_shader *nir, struct wc_stream_output *outputs,
                                uint32_t capacity, uint32_t *strides, uint32_t buffers);
 

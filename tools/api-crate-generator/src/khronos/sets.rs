@@ -206,6 +206,7 @@ pub const EGL: Set = Set {
     inside: &[
         ("eglGetProcAddress", "loads the OpenGL ES entry points inside the OpenGL ES crate's glue; no pointer reaches safe code"),
         ("eglGetCurrentContext", "tells the OpenGL ES glue whether its context is current on the thread before each call"),
+        ("eglGetCurrentSurface", "tells the OpenGL ES glue whether its surfaces are current on the thread before each call"),
     ],
     values: &[],
     extensions: &["EGL_KHR_surfaceless_context", "EGL_ANGLE_direct_composition", "EGL_KHR_create_context", "EGL_EXT_create_context_robustness"],

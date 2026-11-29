@@ -472,7 +472,9 @@ after_link(struct gl_shader_program *whole, struct gl_linked_shader *linked, uin
 {
    struct gl_program *prog = linked->Program;
    nir_shader *nir = prog->nir;
-   NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_shader_in | nir_var_shader_out, NULL);
+   nir_remove_dead_variables_options removable = {};
+   removable.can_remove_var = wc_removable_variable;
+   NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_shader_in | nir_var_shader_out, &removable);
    NIR_PASS(_, nir, gl_nir_lower_buffers, whole);
    if (nir->info.stage == MESA_SHADER_FRAGMENT) {
       nir_lower_wpos_ytransform_options wpos = {};

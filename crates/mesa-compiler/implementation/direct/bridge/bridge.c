@@ -115,9 +115,17 @@ wc_optimize(nir_shader *nir)
    } while (progress);
    NIR_PASS(_, nir, nir_lower_system_values);
    NIR_PASS(_, nir, nir_lower_int64);
+   const nir_remove_dead_variables_options removable = {.can_remove_var = wc_removable_variable};
    NIR_PASS(_, nir, nir_remove_dead_variables,
             nir_var_function_temp | nir_var_shader_in | nir_var_shader_out | nir_var_system_value,
-            NULL);
+            &removable);
+}
+
+bool
+wc_removable_variable(nir_variable *var, void *data)
+{
+   (void)data;
+   return var->data.mode != nir_var_shader_out || !var->data.invariant;
 }
 
 void
@@ -126,7 +134,8 @@ wc_nir_lower_io(struct nir_shader *nir)
    if (nir->info.io_lowered)
       return;
    NIR_PASS(_, nir, nir_split_per_member_structs);
-   NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_shader_in | nir_var_shader_out, NULL);
+   const nir_remove_dead_variables_options removable = {.can_remove_var = wc_removable_variable};
+   NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_shader_in | nir_var_shader_out, &removable);
    nir_lower_io_passes(nir, false);
 }
 
@@ -2725,14 +2734,11 @@ wc_nir_stream_outputs(const nir_shader *nir, struct wc_stream_output *outputs, u
    for (unsigned i = 0; i < xfb->output_count && i < capacity; i++) {
       const nir_xfb_output_info *o = &xfb->outputs[i];
       uint32_t location;
-      enum wc_builtin builtin = wc_builtin_at(nir, true, o->location, &location);
-      if (builtin != WC_BUILTIN_NONE && builtin != WC_BUILTIN_POSITION)
-         return UINT32_MAX;
+      (void)wc_builtin_at(nir, true, o->location, &location);
       outputs[i] = (struct wc_stream_output){
          .buffer = o->buffer,
          .offset = o->offset,
          .location = location,
-         .position = builtin == WC_BUILTIN_POSITION,
          .first_component = o->component_offset,
          .components = util_bitcount(o->component_mask),
       };
@@ -2821,17 +2827,13 @@ wc_received_prepare(struct wc_received *taken, struct wc_prepared_form *out)
    if (stage == MESA_SHADER_VERTEX || stage == MESA_SHADER_GEOMETRY || stage == MESA_SHADER_TESS_EVAL) {
       wc_nir_stream_point_size_at_a_location(nir);
       const uint32_t count = wc_nir_stream_outputs(nir, NULL, 0, out->strides, WC_STREAM_BUFFERS);
-      if (count == UINT32_MAX) {
-         out->streams_elsewhere = true;
-      } else if (count) {
+      if (count) {
          out->streamed = wc_calloc(count, sizeof(*out->streamed));
          if (!out->streamed) {
             ralloc_free(nir);
             return;
          }
-         const uint32_t written = wc_nir_stream_outputs(nir, out->streamed, count, out->strides, WC_STREAM_BUFFERS);
-         out->streams_elsewhere = written == UINT32_MAX;
-         out->streamed_count = written == UINT32_MAX ? 0 : MIN2(written, count);
+         out->streamed_count = wc_nir_stream_outputs(nir, out->streamed, count, out->strides, WC_STREAM_BUFFERS);
       }
    }
    out->reads_sample_positions = wc_nir_reads_sample_positions(nir);

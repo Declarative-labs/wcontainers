@@ -48,7 +48,7 @@ static struct {
     uint32_t array_buffer, element_buffer, unpack_buffer, pack_buffer, next_name;
     int32_t store[2][6]; /* [unpack, pack][alignment, row length, skip rows, skip pixels, image height, skip images] */
     struct attribute attributes[ATTRIBUTES];
-    void *current;
+    void *current, *current_draw, *current_read;
     int lies, ready, logging;
     uint64_t patterned, returned, handles;
     uint64_t random;
@@ -535,7 +535,9 @@ static uint32_t answered(uint32_t answer) {
 
 /* A handle answered: logged, and none while refusing. */
 static void *made_handle(void) {
-    void *made = fake_refusing() ? NULL : fake_handle();
+    static void *last;
+    void *made = fake_refusing() ? NULL : fake_way("same-handle") && last ? last : fake_handle();
+    last = made ? made : last;
     fake_log("  returned %s", fake_handle_name(made));
     return made;
 }
@@ -598,7 +600,7 @@ void *eglCreatePbufferSurface(void *display, void *config, const int32_t *list) 
 uint32_t eglDestroyContext(void *display, void *context) {
     fake_log("eglDestroyContext %s %s", fake_handle_name(display), fake_handle_name(context));
     uint32_t answer = answered(1);
-    if (answer && fake.current == context) fake.current = NULL;
+    if (answer && fake.current == context) fake.current = fake.current_draw = fake.current_read = NULL;
     return answer;
 }
 uint32_t eglDestroySurface(void *display, void *surface) {
@@ -621,10 +623,16 @@ uint32_t eglMakeCurrent(void *display, void *draw_surface, void *read_surface, v
     fake_log("eglMakeCurrent %s %s %s %s", fake_handle_name(display), fake_handle_name(draw_surface), fake_handle_name(read_surface), fake_handle_name(context));
     if (fake.lies && fake_next() % 16 == 0) return 0;
     uint32_t answer = answered(1);
-    if (answer) fake.current = context;
+    if (answer) {
+        fake.current = context;
+        fake.current_draw = draw_surface;
+        fake.current_read = read_surface;
+    }
     return answer;
 }
 void *eglGetCurrentContext(void) { return fake.current; }
+/* EGL_READ is 0x305A; any other (EGL_DRAW) the draw surface. */
+void *eglGetCurrentSurface(int32_t which) { return which == 0x305A ? fake.current_read : fake.current_draw; }
 const char *eglQueryString(void *display, int32_t name) {
     fake_start();
     fake_log("eglQueryString %s %lld", fake_handle_name(display), (long long)name);

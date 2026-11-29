@@ -665,6 +665,81 @@ wc_flat_facts(uint32_t *out, uint32_t room)
    return facts.at;
 }
 
+/* The allocations a test of the refusals makes in turn. */
+#define WC_REFUSAL_ALLOCATIONS 4
+
+/* For each count from 0 to WC_REFUSAL_ALLOCATIONS - 1, then for none (-1): the place among WC_REFUSAL_ALLOCATIONS
+ * allocations in turn of the one refused (WC_REFUSAL_ALLOCATIONS when none is). */
+static void
+refusal_facts(struct facts *facts)
+{
+   for (int64_t count = 0; count <= WC_REFUSAL_ALLOCATIONS; count++) {
+      wc_refuse_allocation(count < WC_REFUSAL_ALLOCATIONS ? count : -1);
+      void *made[WC_REFUSAL_ALLOCATIONS];
+      uint32_t refused = WC_REFUSAL_ALLOCATIONS;
+      for (uint32_t at = 0; at < WC_REFUSAL_ALLOCATIONS; at++) {
+         made[at] = wc_malloc(1);
+         if (!made[at] && refused == WC_REFUSAL_ALLOCATIONS)
+            refused = at;
+      }
+      for (uint32_t at = 0; at < WC_REFUSAL_ALLOCATIONS; at++)
+         free(made[at]);
+      wc_refuse_allocation(-1);
+      fact(facts, refused);
+   }
+}
+
+/* The steps the bridge refuses for a program only the OpenGL driver's own NIR is (no front end makes one): squares of a
+ * geometry program of points whose emits are counted (Mesa's nir_lower_gs_intrinsics makes them), and the pass-through
+ * programs of a vertex program using storage that writes an output at an offset known only when run. Each: 1 when the
+ * step gave no program back. */
+static void
+driver_refusal_facts(struct facts *facts)
+{
+   nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_GEOMETRY, wc_compiler_options(), "counted");
+   b.shader->info.io_lowered = true;
+   b.shader->info.gs.input_primitive = MESA_PRIM_POINTS;
+   b.shader->info.gs.output_primitive = MESA_PRIM_POINTS;
+   b.shader->info.gs.vertices_out = 1;
+   nir_store_output(&b, nir_imm_vec4(&b, 0.0, 0.0, 0.0, 1.0), nir_imm_int(&b, 0), .write_mask = 0xf,
+                    .src_type = nir_type_float32, .io_semantics = {.location = VARYING_SLOT_POS, .num_slots = 1});
+   nir_emit_vertex_with_counter(&b, nir_imm_int(&b, 0), nir_imm_int(&b, 0), .stream_id = 0);
+   nir_end_primitive_with_counter(&b, nir_imm_int(&b, 1), nir_imm_int(&b, 1), .stream_id = 0);
+   nir_shader *squares = wc_nir_geometry_squares(b.shader, 1, 64.0f, 0);
+   fact(facts, squares == NULL);
+   ralloc_free(squares);
+   ralloc_free(b.shader);
+   b = nir_builder_init_simple_shader(MESA_SHADER_VERTEX, wc_compiler_options(), "indexed");
+   b.shader->info.io_lowered = true;
+   b.shader->info.num_ssbos = 1;
+   nir_store_output(&b, nir_imm_vec4(&b, 0.0, 0.0, 0.0, 1.0), nir_imm_int(&b, 0), .write_mask = 0xf,
+                    .src_type = nir_type_float32, .io_semantics = {.location = VARYING_SLOT_POS, .num_slots = 1});
+   nir_store_output(&b, nir_imm_vec4(&b, 1.0, 1.0, 1.0, 1.0), nir_load_vertex_id(&b), .write_mask = 0xf,
+                    .src_type = nir_type_float32, .io_semantics = {.location = VARYING_SLOT_VAR0, .num_slots = 2});
+   nir_shader_gather_info(b.shader, nir_shader_get_entrypoint(b.shader));
+   nir_shader *made[WC_PASS_THROUGH_INPUTS];
+   const bool passes_through = wc_nir_storage_pass_through(b.shader, made);
+   bool none = passes_through;
+   for (unsigned i = 0; i < WC_PASS_THROUGH_INPUTS; i++) {
+      none = none && !made[i];
+      ralloc_free(made[i]);
+   }
+   fact(facts, none);
+   ralloc_free(b.shader);
+}
+
+/* Writes to `out` (room for `room` numbers) the refusal facts above in their order; returns how many there are. */
+uint32_t
+wc_refusal_facts(uint32_t *out, uint32_t room)
+{
+   wc_init();
+   struct facts facts = {.out = out, .room = room};
+   refusal_facts(&facts);
+   driver_refusal_facts(&facts);
+   wc_finish();
+   return facts.at;
+}
+
 /* LeakSanitizer's check of the memory nothing reaches, linked only into a program built with it. */
 extern int __lsan_do_recoverable_leak_check(void) __attribute__((weak));
 

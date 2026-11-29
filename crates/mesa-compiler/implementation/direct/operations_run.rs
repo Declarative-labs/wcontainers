@@ -6,14 +6,16 @@
 
 use std::ffi::{CStr, CString};
 
-use wcontainers_mesa_compiler::{MesaCompiler, PositionTransform, SlotRange, VariantSettings, constants};
+use wcontainers_mesa_compiler::{Flat, MesaCompiler, PositionTransform, SlotRange, VariantSettings, constants};
+use wcontainers_mesa_compiler_conformance::in_own_process;
 // (The bridge, with operations.c, is linked through the direct crate.)
 use wcontainers_mesa_compiler_direct::Bridge;
 
-#[expect(unsafe_code, reason = "bridge/operations.c defines wc_operations_flattened, wc_flat_facts, wc_leaks_now and wc_spirv_assembled, bridge/bridge.c wc_refuse_allocation, as declared here")]
+#[expect(unsafe_code, reason = "bridge/operations.c defines wc_operations_flattened, wc_flat_facts, wc_refusal_facts, wc_leaks_now and wc_spirv_assembled, bridge/bridge.c wc_refuse_allocation, as declared here")]
 unsafe extern "C" {
     fn wc_operations_flattened(out: *mut u32, room: u32) -> u32;
     fn wc_flat_facts(out: *mut u32, room: u32) -> u32;
+    fn wc_refusal_facts(out: *mut u32, room: u32) -> u32;
     fn wc_refuse_allocation(count: i64) -> bool;
     fn wc_leaks_now() -> u32;
     fn wc_spirv_assembled(text: *const core::ffi::c_char, out: *mut u32, room: u32) -> u32;
@@ -118,6 +120,11 @@ fn place(list: &[&str], name: Option<&str>) -> u32 {
 /// texture of no dimension (DIM_OTHER), an R64_UINT image of no format (FORMAT_OTHER).
 #[test]
 fn each_operation_is_numbered_by_its_name() {
+    in_own_process("each_operation_is_numbered_by_its_name", each_operation_is_numbered_by_its_name_here);
+}
+
+/// The body of `each_operation_is_numbered_by_its_name`, in its own process.
+fn each_operation_is_numbered_by_its_name_here() {
     let _alone = alone();
     let mut numbers = vec![u32::MAX; ROOM];
     #[expect(unsafe_code, reason = "operations.c: wc_operations_flattened writes at most `room` numbers into `out`, which holds that many")]
@@ -158,6 +165,11 @@ const NONE: u32 = u32::MAX;
 /// MAX_DUAL_SOURCE_DRAW_BUFFERS 1).
 #[test]
 fn each_flat_field_is_right() {
+    in_own_process("each_flat_field_is_right", each_flat_field_is_right_here);
+}
+
+/// The body of `each_flat_field_is_right`, in its own process.
+fn each_flat_field_is_right_here() {
     let _alone = alone();
     let unsupported = constants::FLAT_UNSUPPORTED;
     let expected: &[(&str, u32)] = &[
@@ -351,11 +363,17 @@ fn each_allocation_refused(what: &str, mut chain: impl FnMut(i64) -> usize) -> i
 }
 
 /// Every allocation of the bridge refused in turn, on each way through it a program takes: SPIR-V to its common form
-/// and flat form; a GLSL vertex program's preparation (its streamed outputs, its key, its pass-through programs), its
-/// variant and flat form, its squares. Each refusal gives back fewer pieces and leaves no memory nothing reaches (under
+/// and flat form; a GLSL vertex program's compile, its preparation (its streamed outputs, its key, its pass-through
+/// programs; and, for a program reaching no block, the words step of the blocks), its variant and flat form, its
+/// squares. Each refusal gives back fewer pieces and leaves no memory nothing reaches (under
 /// LeakSanitizer); and the steps the bridge refuses (squares of programs writing a clip distance) leave none either.
 #[test]
 fn every_refused_allocation_leaves_nothing() {
+    in_own_process("every_refused_allocation_leaves_nothing", every_refused_allocation_leaves_nothing_here);
+}
+
+/// The body of `every_refused_allocation_leaves_nothing`, in its own process.
+fn every_refused_allocation_leaves_nothing_here() {
     let _alone = alone();
     let bridge = Bridge::new();
     let words: Vec<u32> = KINDS_SPIRV.as_chunks::<4>().0.iter().map(|word| u32::from_le_bytes(*word)).collect();
@@ -377,7 +395,19 @@ fn every_refused_allocation_leaves_nothing() {
         let squares = bridge.prepared_vertex_points_as_squares(&prepared, 1, 64.0);
         1 + through + usize::from(!form.streamed.is_empty()) + usize::from(flat.is_some()) + usize::from(squares.before.is_some()) + usize::from(squares.geometry.is_some())
     });
-    println!("ALLOCATIONS refused one at a time: SPIR-V {spirv}, GLSL {glsl}");
+    // The GLSL front's own (each refusal fails the compile), and a preparation that reaches the words step of the
+    // blocks (a program reaching no block: each refusal there gives back no prepared program).
+    let sources = [Some(ALLOCATING_VERTEX_SOURCE), None, None, None, None, None].map(|source| source.map(|text| CString::new(text).expect("no zero byte")));
+    let front = each_allocation_refused("a GLSL vertex program compiled", |count| {
+        refuse(count);
+        usize::from(bridge.glsl_to_nir(sources.each_ref().map(Option::as_deref)).is_ok())
+    });
+    let blockless = each_allocation_refused("a GLSL vertex program of no block prepared", |count| {
+        let program = compiled(&bridge, POINTS_VERTEX_SOURCE, None);
+        refuse(count);
+        usize::from(bridge.received_vertex_prepare(program.vertex.expect("a vertex stage")).shader.is_some())
+    });
+    println!("ALLOCATIONS refused one at a time: SPIR-V {spirv}, GLSL {glsl}, GLSL front {front}, no block {blockless}");
     let program = compiled(&bridge, REFUSED_VERTEX_SOURCE, None);
     let form = bridge.received_vertex_prepare(program.vertex.expect("a vertex stage"));
     let prepared = form.shader.expect("the refused program prepared");
@@ -448,18 +478,13 @@ OpFunctionEnd
 /// bytes 0, 32 and 48; the first a matrix row-major, the third column-major, each with 16 bytes between its vectors.
 #[test]
 fn explicit_layouts_reach_the_flat_form() {
+    in_own_process("explicit_layouts_reach_the_flat_form", explicit_layouts_reach_the_flat_form_here);
+}
+
+/// The body of `explicit_layouts_reach_the_flat_form`, in its own process.
+fn explicit_layouts_reach_the_flat_form_here() {
     let _alone = alone();
-    let bridge = Bridge::new();
-    let text = CString::new(LAID_OUT_SPIRV).expect("no zero byte");
-    let mut words = vec![0_u32; ROOM * 4];
-    #[expect(unsafe_code, reason = "operations.c: wc_spirv_assembled reads the zero-ended text and writes at most `room` words into `out`, which holds that many")]
-    // SAFETY: the text is zero-ended and lives for the call; `words` holds the room given and is not read until it returns.
-    let count = unsafe { wc_spirv_assembled(text.as_ptr(), words.as_mut_ptr(), u32::try_from(words.len()).unwrap_or(0)) };
-    words.truncate(usize::try_from(count).unwrap_or(0));
-    assert!(!words.is_empty(), "the SPIR-V assembles");
-    let read = bridge.spirv_read(&words, constants::STAGE_COMPUTE, c"main", false).expect("the module read");
-    let common = bridge.spirv_to_common_form(read, 0, &settings().ranges);
-    let flat = common.shader.and_then(|shader| bridge.spirv_common_flatten(shader)).expect("a flat form");
+    let flat = spirv_flattened(&Bridge::new(), LAID_OUT_SPIRV, constants::STAGE_COMPUTE);
     let block = flat.vars.iter().find(|var| var.mode == constants::VAR_STORAGE_BUFFER).expect("the storage block");
     let block_type = &flat.types[usize::try_from(block.type_).unwrap_or(usize::MAX)];
     assert_eq!((block_type.kind, block_type.length), (constants::TYPE_STRUCT, 3), "the block's type: {block_type:?}");
@@ -473,4 +498,175 @@ fn explicit_layouts_reach_the_flat_form() {
     };
     assert_eq!(matrix(0), (constants::TYPE_MATRIX, 1, 16), "the row-major matrix");
     assert_eq!(matrix(2), (constants::TYPE_MATRIX, 0, 16), "the column-major matrix");
+}
+
+/// SPIR-V assembly as words (SPIRV-Tools' assembler, Vulkan 1.3).
+fn assembled(text: &str) -> Vec<u32> {
+    let text = CString::new(text).expect("no zero byte");
+    let mut words = vec![0_u32; ROOM * 4];
+    #[expect(unsafe_code, reason = "operations.c: wc_spirv_assembled reads the zero-ended text and writes at most `room` words into `out`, which holds that many")]
+    // SAFETY: the text is zero-ended and lives for the call; `words` holds the room given and is not read until it returns.
+    let count = unsafe { wc_spirv_assembled(text.as_ptr(), words.as_mut_ptr(), u32::try_from(words.len()).unwrap_or(0)) };
+    words.truncate(usize::try_from(count).unwrap_or(0));
+    assert!(!words.is_empty(), "the SPIR-V assembles");
+    words
+}
+
+/// The flat form of a SPIR-V module's `main` of `stage`, through the bridge's SPIR-V route.
+fn spirv_flattened(bridge: &Bridge, text: &str, stage: u32) -> Flat {
+    let read = bridge.spirv_read(&assembled(text), stage, c"main", false).expect("the module read");
+    let common = bridge.spirv_to_common_form(read, 0, &settings().ranges);
+    common.shader.and_then(|shader| bridge.spirv_common_flatten(shader)).expect("a flat form")
+}
+
+/// A compute program (SPIR-V assembly, Vulkan 1.3 with zero-initialised workgroup memory) of a workgroup variable of
+/// two words initialised by OpConstantNull, read into a storage block.
+const INITIALISED_SPIRV: &str = "
+OpCapability Shader
+OpMemoryModel Logical GLSL450
+OpEntryPoint GLCompute %main \"main\" %shared %block
+OpExecutionMode %main LocalSize 1 1 1
+OpDecorate %Block Block
+OpMemberDecorate %Block 0 Offset 0
+OpDecorate %block DescriptorSet 0
+OpDecorate %block Binding 0
+%void = OpTypeVoid
+%function = OpTypeFunction %void
+%uint = OpTypeInt 32 0
+%uvec2 = OpTypeVector %uint 2
+%Block = OpTypeStruct %uvec2
+%block_pointer = OpTypePointer StorageBuffer %Block
+%block = OpVariable %block_pointer StorageBuffer
+%shared_pointer = OpTypePointer Workgroup %uvec2
+%null = OpConstantNull %uvec2
+%shared = OpVariable %shared_pointer Workgroup %null
+%int = OpTypeInt 32 1
+%zero = OpConstant %int 0
+%uvec2_pointer = OpTypePointer StorageBuffer %uvec2
+%main = OpFunction %void None %function
+%entry = OpLabel
+%value = OpLoad %uvec2 %shared
+%place = OpAccessChain %uvec2_pointer %block %zero
+OpStore %place %value
+OpReturn
+OpFunctionEnd
+";
+
+/// A workgroup variable's initialiser reaches the flat form (flat.h's `initialised` and `initialisers`): the variable,
+/// of workgroup memory, has its initialiser at place 0 of `initialisers`, which holds its two words, each zero
+/// (OpConstantNull: SPIR-V 1.6 §3.52.7); every other variable none.
+#[test]
+fn initialisers_reach_the_flat_form() {
+    in_own_process("initialisers_reach_the_flat_form", initialisers_reach_the_flat_form_here);
+}
+
+/// The body of `initialisers_reach_the_flat_form`, in its own process.
+fn initialisers_reach_the_flat_form_here() {
+    let _alone = alone();
+    let flat = spirv_flattened(&Bridge::new(), INITIALISED_SPIRV, constants::STAGE_COMPUTE);
+    let initialised: Vec<(u32, u32)> = flat.vars.iter().filter(|var| var.initialised != NONE).map(|var| (var.mode, var.initialised)).collect();
+    assert_eq!(initialised, [(constants::VAR_WORKGROUP, 0)], "the variables initialised (mode, initialiser): {:?}", flat.vars);
+    assert_eq!(flat.initialisers, [0, 0], "the initialisers' words");
+}
+
+/// A vertex program (SPIR-V assembly) whose position is decorated Invariant (SPIR-V 1.6 §3.20) and whose output at
+/// location 0, a plain copy of an attribute as the position is, is not.
+const INVARIANT_SPIRV: &str = "
+OpCapability Shader
+OpMemoryModel Logical GLSL450
+OpEntryPoint Vertex %main \"main\" %at %position %copied
+OpDecorate %at Location 0
+OpDecorate %position BuiltIn Position
+OpDecorate %position Invariant
+OpDecorate %copied Location 0
+%void = OpTypeVoid
+%function = OpTypeFunction %void
+%float = OpTypeFloat 32
+%vec4 = OpTypeVector %float 4
+%in_pointer = OpTypePointer Input %vec4
+%out_pointer = OpTypePointer Output %vec4
+%at = OpVariable %in_pointer Input
+%position = OpVariable %out_pointer Output
+%copied = OpVariable %out_pointer Output
+%main = OpFunction %void None %function
+%entry = OpLabel
+%value = OpLoad %vec4 %at
+OpStore %position %value
+OpStore %copied %value
+OpReturn
+OpFunctionEnd
+";
+
+/// A fragment program (SPIR-V assembly) of dual-source blending's two outputs at location 0 (SPIR-V's Index 0 and 1),
+/// the second decorated Invariant.
+const INVARIANT_SOURCE_SPIRV: &str = "
+OpCapability Shader
+OpMemoryModel Logical GLSL450
+OpEntryPoint Fragment %main \"main\" %first %second
+OpExecutionMode %main OriginUpperLeft
+OpDecorate %first Location 0
+OpDecorate %first Index 0
+OpDecorate %second Location 0
+OpDecorate %second Index 1
+OpDecorate %second Invariant
+%void = OpTypeVoid
+%function = OpTypeFunction %void
+%float = OpTypeFloat 32
+%vec4 = OpTypeVector %float 4
+%out_pointer = OpTypePointer Output %vec4
+%first = OpVariable %out_pointer Output
+%second = OpVariable %out_pointer Output
+%half = OpConstant %float 0.5
+%value = OpConstantComposite %vec4 %half %half %half %half
+%main = OpFunction %void None %function
+%entry = OpLabel
+OpStore %first %value
+OpStore %second %value
+OpReturn
+OpFunctionEnd
+";
+
+/// An output is invariant exactly when the module decorates it Invariant (flat.h's `invariant`): the position 1, the
+/// output at location 0, made the same way, 0; of two outputs at one location, the blend source decorated (1) and not
+/// the other (0).
+#[test]
+fn invariance_reaches_the_flat_form() {
+    in_own_process("invariance_reaches_the_flat_form", invariance_reaches_the_flat_form_here);
+}
+
+/// The body of `invariance_reaches_the_flat_form`, in its own process.
+fn invariance_reaches_the_flat_form_here() {
+    let _alone = alone();
+    let flat = spirv_flattened(&Bridge::new(), INVARIANT_SPIRV, constants::STAGE_VERTEX);
+    let mut outputs: Vec<(u32, u32, u32)> = flat.vars.iter().filter(|var| var.mode == constants::VAR_OUTPUT).map(|var| (var.builtin, var.location, var.invariant)).collect();
+    outputs.sort_unstable();
+    let mut expected = vec![(constants::BUILTIN_NONE, 0, 0), (constants::BUILTIN_POSITION, 0, 1)];
+    expected.sort_unstable();
+    assert_eq!(outputs, expected, "the outputs' (built-in, location, invariant)");
+    let flat = spirv_flattened(&Bridge::new(), INVARIANT_SOURCE_SPIRV, constants::STAGE_FRAGMENT);
+    let mut sources: Vec<(u32, u32, u32)> = flat.vars.iter().filter(|var| var.mode == constants::VAR_OUTPUT).map(|var| (var.location, var.blend_source, var.invariant)).collect();
+    sources.sort_unstable();
+    assert_eq!(sources, [(0, 0, 0), (0, 1, 1)], "the outputs' (location, blend source, invariant)");
+}
+
+/// The refusal of allocations a test asks for (bridge.c's wc_refuse_allocation): a count k refuses the k-th allocation
+/// from then (0 the next) and no other, a negative count none (of 4 in turn: 0, 1, 2, 3, then 4: none); and the steps
+/// the bridge refuses for programs only the OpenGL driver's own NIR is (squares of a geometry program whose emits are
+/// counted; the pass-through programs of a vertex program writing an output at an offset known only when run) give no
+/// program back (1 each) and leave no memory nothing reaches.
+#[test]
+fn refusals_are_right() {
+    in_own_process("refusals_are_right", refusals_are_right_here);
+}
+
+/// The body of `refusals_are_right`, in its own process.
+fn refusals_are_right_here() {
+    let _alone = alone();
+    let mut facts = vec![u32::MAX; ROOM];
+    #[expect(unsafe_code, reason = "operations.c: wc_refusal_facts writes at most `room` numbers into `out`, which holds that many")]
+    // SAFETY: `facts` holds ROOM numbers and is not read until the call returns.
+    let written = unsafe { wc_refusal_facts(facts.as_mut_ptr(), u32::try_from(ROOM).unwrap_or(0)) };
+    facts.truncate(usize::try_from(written).unwrap_or(0));
+    assert_eq!(facts, [0, 1, 2, 3, 4, 1, 1], "the allocation refused for counts 0 to 3 and none, then the driver's refused steps");
+    assert!(!leaks(), "memory left by the refused steps");
 }

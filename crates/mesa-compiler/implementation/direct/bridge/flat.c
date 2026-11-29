@@ -46,9 +46,8 @@ struct io_slot {
     * the first. */
    nir_intrinsic_op load;
    enum glsl_interp_mode interp;
-   /* An output every store to which is made exactly (`made_exactly`); false before the first. */
+   /* An output the program declares invariant (`declared_invariant`). */
    bool invariant;
-   unsigned stores;
    const char *refused;
 };
 
@@ -555,25 +554,21 @@ is_barycentric(nir_intrinsic_op op)
    }
 }
 
-/* Whether a value is made exactly: by no arithmetic a compiler may reorder (a value loaded or a constant, as
- * `invariant gl_Position = at` stores), by an exact instruction (GLSL's linker marks every instruction an `invariant`
- * or `precise` output is made from exact), or gathered by moves and vectors from such values only. */
+/* Whether the program declares the output at `location` (of blend source `source`) invariant (GLSL 4.50 §4.8.1's
+ * `invariant`, SPIR-V's Invariant decoration): by its own variable, which the lowering of IO leaves behind and the
+ * bridge keeps (wc_removable_variable). */
 static bool
-made_exactly(const nir_def *def)
+declared_invariant(const nir_shader *nir, unsigned location, unsigned source)
 {
-   nir_instr *instr = nir_def_instr(def);
-   if (instr->type != nir_instr_type_alu)
-      return true;
-   nir_alu_instr *alu = nir_instr_as_alu(instr);
-   if (nir_alu_instr_is_exact(alu))
-      return true;
-   if (!nir_op_is_vec_or_mov(alu->op))
-      return false;
-   for (unsigned i = 0; i < nir_op_infos[alu->op].num_inputs; i++) {
-      if (!made_exactly(alu->src[i].src.ssa))
-         return false;
+   nir_foreach_variable_with_modes(var, nir, nir_var_shader_out) {
+      const struct glsl_type *type =
+         nir_is_arrayed_io(var, nir->info.stage) ? glsl_get_array_element(var->type) : var->type;
+      const int first = var->data.location;
+      const int past = first + (int)glsl_count_attribute_slots(type, false);
+      if (var->data.invariant && var->data.index == source && (int)location >= first && (int)location < past)
+         return true;
    }
-   return true;
+   return false;
 }
 
 /* Every slot the IO intrinsics reach, with the widest access, one kind (u32 where they disagree)
@@ -602,6 +597,7 @@ gather_slots(struct flattening *f, nir_function_impl *impl)
                .blend_source = a.blend_source,
                .base = a.base,
                .load = nir_num_intrinsics,
+               .invariant = a.output && declared_invariant(f->nir, a.location, a.blend_source),
             };
          }
          if (s->base != a.base)
@@ -611,11 +607,6 @@ gather_slots(struct flattening *f, nir_function_impl *impl)
          if (s->stream != a.stream)
             s->refused = "a stage value written to two streams";
          s->components = MAX2(s->components, a.first + a.count);
-         if (a.store) {
-            bool exact = made_exactly(intr->src[0].ssa);
-            s->invariant = s->stores == 0 ? exact : s->invariant && exact;
-            s->stores++;
-         }
          if (a.output || f->nir->info.stage != MESA_SHADER_FRAGMENT)
             continue;
          nir_intrinsic_op load = nir_intrinsic_load_input;

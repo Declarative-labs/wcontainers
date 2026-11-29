@@ -33,6 +33,7 @@ pub(crate) struct Entries {
     pub swap_interval: Option<unsafe extern "system" fn(*mut c_void, i32) -> u32>,
     pub get_proc_address: Option<unsafe extern "system" fn(*const u8) -> *mut c_void>,
     pub get_current_context: Option<unsafe extern "system" fn() -> *mut c_void>,
+    pub get_current_surface: Option<unsafe extern "system" fn(i32) -> *mut c_void>,
 }
 
 impl Entries {
@@ -140,6 +141,12 @@ impl Entries {
                 #[expect(unsafe_code, reason = "egl.xml: the address the library gives for eglGetCurrentContext is of the C signature the registry declares, or null")]
                 // SAFETY: a function pointer and a data pointer have the same size on the targets EGL runs on, and null is None.
                 unsafe { core::mem::transmute::<*const c_void, Option<unsafe extern "system" fn() -> *mut c_void>>(address) }
+            },
+            get_current_surface: {
+                let address = load(c"eglGetCurrentSurface");
+                #[expect(unsafe_code, reason = "egl.xml: the address the library gives for eglGetCurrentSurface is of the C signature the registry declares, or null")]
+                // SAFETY: a function pointer and a data pointer have the same size on the targets EGL runs on, and null is None.
+                unsafe { core::mem::transmute::<*const c_void, Option<unsafe extern "system" fn(i32) -> *mut c_void>>(address) }
             },
         }
     }

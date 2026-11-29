@@ -158,7 +158,7 @@ impl Library {
             runtime::copied_text(text).unwrap_or_default()
         };
         let names_all = extensions.split(|&byte| byte == b' ').any(|name| name == b"EGL_KHR_client_get_all_proc_addresses");
-        (names_all && library.entries().get_proc_address.is_some() && library.entries().get_current_context.is_some()).then_some(library)
+        (names_all && library.entries().get_proc_address.is_some() && library.entries().get_current_context.is_some() && library.entries().get_current_surface.is_some()).then_some(library)
     }
 
     /// How many calls the glue itself refused on the calling thread, before reaching the library: a test tells the
@@ -309,19 +309,15 @@ impl Binding {
     /// Makes the context current on this thread when it is not; false when it cannot be (a handle destroyed, or EGL
     /// refusing), and then no OpenGL ES call may be made.
     pub fn enter(&self) -> bool {
-        if !self.context.alive.load(Ordering::Acquire) {
+        let alive = |held: &Option<Arc<Held>>| held.as_ref().is_none_or(|held| held.alive.load(Ordering::Acquire));
+        if !self.context.alive.load(Ordering::Acquire) || !alive(&self.draw) || !alive(&self.read) {
             return false;
         }
-        let entries = self.library.entries();
-        let Some(current) = entries.get_current_context else { return false };
-        #[expect(unsafe_code, reason = "egl.xml: eglGetCurrentContext takes nothing and returns the thread's current context or EGL_NO_CONTEXT")]
-        // SAFETY: no pointer is passed.
-        let current = unsafe { current() };
-        if current.expose_provenance() == self.context.address {
+        if self.current() {
             return true;
         }
+        let entries = self.library.entries();
         let _gate = self.library.reading();
-        let alive = |held: &Option<Arc<Held>>| held.as_ref().is_none_or(|held| held.alive.load(Ordering::Acquire));
         if !self.context.alive.load(Ordering::Acquire) || !alive(&self.draw) || !alive(&self.read) {
             return false;
         }
@@ -340,6 +336,25 @@ impl Binding {
         made != 0
     }
 
+    /// Whether this binding's draw surface, read surface and context are the ones current on this thread (EGL 1.5
+    /// §3.7.4: eglGetCurrentSurface of each, eglGetCurrentContext; a context is current with its own display only, so
+    /// the display is the binding's when the context is); a binding of no surface is current with none.
+    fn current(&self) -> bool {
+        let entries = self.library.entries();
+        let (Some(surface), Some(context)) = (entries.get_current_surface, entries.get_current_context) else { return false };
+        #[expect(unsafe_code, reason = "egl.xml: eglGetCurrentSurface takes EGL_DRAW or EGL_READ and returns the thread's current surface of it or EGL_NO_SURFACE")]
+        // SAFETY: no pointer is passed.
+        let draw = unsafe { surface(constants::DRAW) };
+        #[expect(unsafe_code, reason = "egl.xml: eglGetCurrentSurface takes EGL_DRAW or EGL_READ and returns the thread's current surface of it or EGL_NO_SURFACE")]
+        // SAFETY: no pointer is passed.
+        let read = unsafe { surface(constants::READ) };
+        #[expect(unsafe_code, reason = "egl.xml: eglGetCurrentContext takes nothing and returns the thread's current context or EGL_NO_CONTEXT")]
+        // SAFETY: no pointer is passed.
+        let context = unsafe { context() };
+        let address = |held: &Option<Arc<Held>>| held.as_ref().map_or(0, |held| held.address);
+        draw.expose_provenance() == address(&self.draw) && read.expose_provenance() == address(&self.read) && context.expose_provenance() == self.context.address
+    }
+
     /// The address of a client API entry point, or null; only ever typed by the registry's declaration.
     pub fn entry_address(&self, name: &CStr) -> *const c_void {
         let Some(get_proc_address) = self.library.entries().get_proc_address else { return core::ptr::null() };
@@ -347,10 +362,5 @@ impl Binding {
         // SAFETY: the name is zero-ended.
         let address = unsafe { get_proc_address(name.as_ptr().cast()) };
         address.cast_const()
-    }
-
-    /// Whether this binding is of that library and context (the identity the OpenGL ES glue checks).
-    pub fn context_identity(&self) -> Address {
-        Arc::as_ptr(&self.context).expose_provenance()
     }
 }

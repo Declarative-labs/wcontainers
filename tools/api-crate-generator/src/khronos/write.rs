@@ -695,7 +695,7 @@ fn inside_type(command: &super::registry::Command) -> Result<String, String> {
     };
     let params: Result<Vec<String>, String> = command.params.iter().map(param).collect();
     let ret = match (command.ret.pointers, command.ret.ptype.as_str()) {
-        (1, "void") | (0, "EGLContext") | (0, "__eglMustCastToProperFunctionPointerType") => " -> *mut c_void".to_string(),
+        (1, "void") | (0, "EGLContext" | "EGLSurface") | (0, "__eglMustCastToProperFunctionPointerType") => " -> *mut c_void".to_string(),
         (0, ptype) => format!(" -> {}", super::classify_scalar(ptype).map(|s| s.c).ok_or_else(|| format!("{}: returns {ptype}", command.name))?),
         _ => return Err(format!("{}: return", command.name)),
     };

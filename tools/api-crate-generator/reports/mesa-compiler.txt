@@ -15,5 +15,5 @@
   NOT OFFERED wc_variant_free: a free: a shader type's drop, or inside the copy that reads what the bridge filled
   NOT OFFERED wc_bytes_free: a free: a shader type's drop, or inside the copy that reads what the bridge filled
 MESA COMPILER: functions 29, offered 24, marks 30
-PLANTS mesa-compiler-copies: 172 plants, FNV-1a 7236e7669739252c
-PLANTS mesa-compiler-calls: 80 plants, FNV-1a aff1ebbeead823f5
+PLANTS mesa-compiler-copies: 168 plants, FNV-1a 401447487f260d52
+PLANTS mesa-compiler-calls: 80 plants, FNV-1a b80d1c6f01835ac2

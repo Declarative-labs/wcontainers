@@ -182,8 +182,64 @@ pub fn stage_values_right<M: MesaCompiler>(compiler: M) {
     let program = compiled(compiler, sources);
     let evaluation = flat_of!(compiler, program, tess_evaluation, received_tess_evaluation_prepare, prepared_tess_evaluation_variant, CONTROL_POINTS);
     assert_eq!(generic(&evaluation, constants::VAR_INPUT, |var| var.patch), [((float, 2, false), 1), ((float, 4, true), 0)], "the evaluation inputs' (shape, patch): {}", declared(&evaluation));
-    assert_eq!(position_invariant(&evaluation), Some(0), "a position computed by instructions not exact: {}", declared(&evaluation));
+    assert_eq!(position_invariant(&evaluation), Some(0), "a position not declared invariant: {}", declared(&evaluation));
     println!("STAGE VALUES 7 checked");
+}
+
+/// A vertex program of outputs declared invariant or not (GLSL 4.50 §4.8.1), each made with no arithmetic the compiler
+/// may reorder or by arithmetic it may: one not declared made in a loop (a register once the flattening leaves SSA),
+/// one not declared a plain copy of an attribute, one not declared chosen in a branch holding a loop; one declared a
+/// plain copy of another attribute, one declared made in a loop; the position not declared.
+const INVARIANCE_VERTEX_SOURCE: &str = "#version 450
+layout(location = 0) in vec4 at;
+layout(location = 1) in vec4 by;
+layout(location = 2) in int count;
+layout(location = 0) out vec4 looped;
+layout(location = 1) out vec4 copied;
+layout(location = 2) out vec4 chosen;
+layout(location = 3) invariant out vec4 declared_copy;
+layout(location = 4) invariant out vec4 declared_loop;
+void main() {
+    vec4 sum = at;
+    for (int i = 0; i < count; i++) { sum = sum * by + at; }
+    looped = sum;
+    copied = at;
+    vec4 pick = at;
+    if (count > 3) { pick = at * by; for (int j = 0; j < count; j++) { pick = pick + by; } }
+    chosen = pick;
+    declared_copy = by;
+    vec4 product = by;
+    for (int k = 0; k < count; k++) { product = product * at; }
+    declared_loop = product;
+    gl_Position = at * by;
+}
+";
+
+/// The fragment program reading them.
+const INVARIANCE_FRAGMENT_SOURCE: &str = "#version 450
+layout(location = 0) in vec4 looped;
+layout(location = 1) in vec4 copied;
+layout(location = 2) in vec4 chosen;
+layout(location = 3) in vec4 declared_copy;
+layout(location = 4) in vec4 declared_loop;
+layout(location = 0) out vec4 colour;
+void main() {
+    colour = looped + copied + chosen + declared_copy + declared_loop;
+}
+";
+
+/// An output is invariant exactly when the program declares it so (flat.h's `invariant`), whatever its value is made
+/// from: of `INVARIANCE_VERTEX_SOURCE`'s outputs, at locations 0 to 4, only the two declared (3 and 4); the position,
+/// not declared, not.
+pub fn invariance_right<M: MesaCompiler>(compiler: M) {
+    let compiler = &compiler;
+    let program = compiled(compiler, [Some(INVARIANCE_VERTEX_SOURCE), Some(INVARIANCE_FRAGMENT_SOURCE), None, None, None, None]);
+    let vertex = flat_of!(compiler, program, vertex, received_vertex_prepare, prepared_vertex_variant, 0);
+    let mut outputs: Vec<(u32, u32)> = vertex.vars.iter().filter(|var| var.mode == constants::VAR_OUTPUT && var.builtin == constants::BUILTIN_NONE).map(|var| (var.location, var.invariant)).collect();
+    outputs.sort_unstable();
+    assert_eq!(outputs, [(0, 0), (1, 0), (2, 0), (3, 1), (4, 1)], "the vertex outputs' (location, invariant): {}", declared(&vertex));
+    assert_eq!(position_invariant(&vertex), Some(0), "a position not declared invariant: {}", declared(&vertex));
+    println!("INVARIANCE 6 checked");
 }
 
 /// A vertex program streaming to two buffers (GLSL 4.50 §4.4.2.1): a float at component 1 of location 2 at byte 4 of
@@ -231,33 +287,33 @@ void main() {
 /// buffer holds MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS (64) components and a program streaming one more is
 /// refused; dual-source blending has MAX_DUAL_SOURCE_DRAW_BUFFERS (1) draw buffer: a second source of draw buffer 0
 /// reaches the flat form as blend source 1, one of draw buffer 1 is refused. And what the preparation reads of a
-/// streaming program (bridge.h's `struct wc_stream_output`): each output streamed, its buffer, byte offset, location,
-/// not the position (Mesa's GLSL front takes no xfb_offset of gl_PerVertex's members, so it streams no built-in),
-/// first component and components; each buffer's bytes a vertex; nothing streamed elsewhere.
+/// streaming program (bridge.h's `struct wc_stream_output`): each output streamed, its buffer, byte offset, generic
+/// location (Mesa's GLSL front takes no xfb_offset of gl_PerVertex's members, so it streams no built-in), first
+/// component and components; each buffer's bytes a vertex.
 pub fn stream_and_blend_limits_right<M: MesaCompiler>(compiler: M) {
     let compiler = &compiler;
     let program = compiled(compiler, [Some(STREAMING_VERTEX_SOURCE), None, None, None, None, None]);
     let form = compiler.received_vertex_prepare(program.vertex.expect("a vertex stage"));
-    let mut streamed: Vec<(u32, u32, u32, bool, u8, u8)> = form.streamed.iter().map(|output| (output.buffer, output.offset, output.location, output.position, output.first_component, output.components)).collect();
+    let mut streamed: Vec<(u32, u32, u32, u8, u8)> = form.streamed.iter().map(|output| (output.buffer, output.offset, output.location, output.first_component, output.components)).collect();
     streamed.sort_unstable();
-    assert_eq!(streamed, [(0, 4, 2, false, 1, 1), (0, 16, 4, false, 0, 4), (1, 8, 3, false, 0, 2)], "the outputs streamed (buffer, offset, location, position, first component, components)");
-    assert_eq!((form.strides, form.streams_elsewhere), ([32, 16, 0, 0], false), "each buffer's bytes a vertex");
+    assert_eq!(streamed, [(0, 4, 2, 1, 1), (0, 16, 4, 0, 4), (1, 8, 3, 0, 2)], "the outputs streamed (buffer, offset, location, first component, components)");
+    assert_eq!(form.strides, [32, 16, 0, 0], "each buffer's bytes a vertex");
     let refused = |sources: [Option<&str>; crate::STAGES]| {
         let owned: Vec<Option<std::ffi::CString>> = sources.iter().map(|source| source.map(|text| std::ffi::CString::new(text).expect("no zero byte"))).collect();
         let texts: [Option<&std::ffi::CStr>; crate::STAGES] = std::array::from_fn(|at| owned[at].as_deref());
         compiler.glsl_to_nir(texts).is_err()
     };
     let most = STREAMING_MANY_SOURCE.replace("EXTRA", "").replace("MORE", "");
-    assert!(!refused([Some(&most), None, None, None, None, None]), "64 components streamed to one buffer are refused");
+    assert!(!refused([Some(&most), None, None, None, None, None]), "64 components streamed to one buffer are taken");
     let more = STREAMING_MANY_SOURCE.replace("EXTRA", "layout(location = 16, xfb_buffer = 0, xfb_offset = 256) out float extra;").replace("MORE", "extra = at.x;");
-    assert!(refused([Some(&more), None, None, None, None, None]), "65 components streamed to one buffer are taken");
+    assert!(refused([Some(&more), None, None, None, None, None]), "65 components streamed to one buffer are refused");
     let blending = BLENDING_FRAGMENT_SOURCE.replace("SECOND", "").replace("THIRD", "");
     let program = compiled(compiler, [Some(PASSING_VERTEX_SOURCE), Some(&blending), None, None, None, None]);
     let fragment = flat_of!(compiler, program, fragment, received_fragment_prepare, prepared_fragment_variant, 0);
     let sources: Vec<(u32, u32)> = generic(&fragment, constants::VAR_OUTPUT, |var| (var.location, var.blend_source)).into_iter().map(|(_, source)| source).collect();
     assert_eq!(sources, [(0, 0), (0, 1)], "the outputs' (location, blend source): {}", declared(&fragment));
     let past = BLENDING_FRAGMENT_SOURCE.replace("SECOND", "layout(location = 1, index = 1) out vec4 third;").replace("THIRD", "third = vec4(0.75);");
-    assert!(refused([Some(PASSING_VERTEX_SOURCE), Some(&past), None, None, None, None]), "a second source of draw buffer 1 is taken");
+    assert!(refused([Some(PASSING_VERTEX_SOURCE), Some(&past), None, None, None, None]), "a second source of draw buffer 1 is refused");
     println!("STREAM AND BLEND LIMITS 6 checked");
 }
 

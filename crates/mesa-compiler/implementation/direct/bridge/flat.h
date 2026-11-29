@@ -157,8 +157,8 @@ struct wc_flat_var {
    /* One value for the patch: a control program's patch output, an evaluation program's patch
     * input. */
    uint32_t patch;
-   /* An output made exactly (GLSL's `invariant` or `precise`): every value stored to it comes
-    * from instructions the compiler may not reorder. */
+   /* An output the program declares invariant (GLSL's `invariant`, SPIR-V's Invariant
+    * decoration): its value is to be computed alike by every program computing it alike. */
    uint32_t invariant;
 };
 

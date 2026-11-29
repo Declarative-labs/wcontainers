@@ -22,6 +22,11 @@ enum wc_builtin wc_builtin_at(const nir_shader *nir, bool output, unsigned slot,
 /* The clean-up every route starts from: functions inlined, variables in SSA, constants folded. */
 void wc_optimize(nir_shader *nir);
 
+/* Whether the bridge's removal of dead variables may remove `var` (nir_remove_dead_variables_options): every one but
+ * an output declared invariant, whose own variable is the one record of its declaration once IO is lowered (flat.c
+ * reads it). */
+bool wc_removable_variable(nir_variable *var, void *data);
+
 /* OpenGL's buffer accesses (a block index and a byte offset: load_ubo, load_ssbo, store_ssbo, the
  * storage atomics, get_ssbo_size) as derefs of one variable a block, an array of 32-bit words.
  * `uniform_bytes` gives each uniform block's size by its index; uniform block i binds at i and

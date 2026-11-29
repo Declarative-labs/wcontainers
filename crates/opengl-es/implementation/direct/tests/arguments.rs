@@ -32,13 +32,15 @@ const COMPRESSED: usize = 8;
 const FENCE: &str = "FENCE";
 /// The stand-in's ways, each on while the file named the log's and the way's exists: each EGL command answering
 /// EGL_TRUE or EGL_FALSE refuses; the library names no extension; it names MANY; eglGetDisplay gives another display;
-/// eglChooseConfig writes its second null; it says it found one fewer than it wrote.
+/// eglChooseConfig writes its second null; it says it found one fewer than it wrote; a handle made is the one made
+/// before it.
 const REFUSE: &str = "refuse";
 const NO_EXTENSIONS: &str = "no-extensions";
 const MANY_EXTENSIONS: &str = "many-extensions";
 const SECOND_DISPLAY: &str = "second-display";
 const NULL_CONFIG: &str = "null-config";
 const FEWER_FOUND: &str = "fewer-found";
+const SAME_HANDLE: &str = "same-handle";
 /// The extensions the stand-in names while MANY_EXTENSIONS is on (fake_egl.c's MANY_EXTENSIONS).
 const MANY: usize = 5000;
 /// The most extensions the glue reads of a library (implementation.rs's MOST_EXTENSIONS).
@@ -250,7 +252,7 @@ fn every_argument_reaches_the_library() {
     let Some(log) = std::env::var_os(LOG_VARIABLE).map(PathBuf::from) else {
         let folder = built();
         let log = folder.join("calls.log");
-        for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND] {
+        for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND, SAME_HANDLE] {
             let _ = std::fs::remove_file(folder.join(format!("calls.log.{way}")));
         }
         let binary = std::env::current_exe().expect("the test binary");
@@ -299,6 +301,27 @@ fn every_argument_reaches_the_library() {
     }
     drop(gl);
     calls.flag(MANY_EXTENSIONS, false);
+    // A library giving the handle of one surface for another (a library may): two surfaces of the glue, each destroyed
+    // when the context owning both as its draw and read surfaces is dropped, the handle so destroyed twice.
+    let lying = Library::load(Some(&folder)).expect("the stand-in loads again");
+    let display = lying.get_display().expect("the default display");
+    lying.initialize(&display).expect("the display initializes");
+    let mut configs = vec![None; 1];
+    lying.choose_config(&display, &[egl::NONE], &mut configs).expect("eglChooseConfig succeeds");
+    let config = configs[0].clone().expect("a configuration");
+    let context = lying.create_context(&display, &config, None, &[egl::NONE]).expect("a context");
+    let draw = lying.create_pbuffer_surface(&display, &config, &[egl::NONE]).expect("a surface");
+    calls.flag(SAME_HANDLE, true);
+    let read = lying.create_pbuffer_surface(&display, &config, &[egl::NONE]).expect("a surface of the same handle");
+    calls.flag(SAME_HANDLE, false);
+    let gl = OpenGlEsContext::owning(lying, display, context, Some(draw), Some(read)).expect("the context binds");
+    calls.read = calls.lines().len();
+    drop(gl);
+    let destroyed: Vec<String> = calls.lines().get(calls.read..).unwrap_or_default().iter().filter(|line| line.starts_with("eglDestroySurface ")).cloned().collect();
+    if destroyed.len() != 2 || destroyed.first() != destroyed.last() {
+        calls.failed(&format!("two surfaces of one handle, each destroyed: the library received {destroyed:?}"));
+    }
+    calls.read = calls.lines().len();
     println!("ARGUMENTS {} methods checked, {} received otherwise; GIVEN BACK {} checked", calls.checked, calls.failures.len(), calls.given_back);
     assert!(calls.failures.is_empty(), "{}", calls.failures.join("\n"));
 }
@@ -504,21 +527,70 @@ fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
     calls.expect("eglMakeCurrent", &format!("eglMakeCurrent {shown} null null {shared_shown}"));
     calls.refusing(false);
 
+    // Bindings made while every handle is alive, each entered by its first OpenGL ES call: of the first context drawing
+    // to `draw` and reading `read`, of it drawing to and reading `draw`, and of the shared context drawing to `draw`
+    // and reading `read`, and of the first context drawing to and reading `read`. Each entered while another is
+    // current makes its own surfaces and context current (the same context with another read surface, another context
+    // with the same surfaces, the same context with another draw surface); entered again while it is current, it
+    // reaches no eglMakeCurrent.
+    let new = |context: &<Library as Egl>::Context, read: &<Library as Egl>::Surface| <OpenGlEsContext as OnEgl<Library>>::new(library, &display, context, Some(&draw), Some(read));
+    let both = new(&first, &read).expect("a binding of live surfaces");
+    let one = new(&first, &draw).expect("a binding of one live surface");
+    let other_context = new(&shared, &read).expect("a binding of the shared context");
+    let other_draw = <OpenGlEsContext as OnEgl<Library>>::new(library, &display, &first, Some(&read), Some(&read)).expect("a binding drawing to the read surface");
+    // (And, for the draw surface destroyed beside a live read surface, a binding reading a third surface.)
+    let spare = library.create_pbuffer_surface(&display, &config, &[egl::WIDTH, 8, egl::HEIGHT, 9, egl::NONE]).expect("a third surface");
+    let beside = <OpenGlEsContext as OnEgl<Library>>::new(library, &display, &first, Some(&draw), Some(&spare)).expect("a binding reading the third surface");
+    calls.read = calls.lines().len();
+    let bindings = [(&both, &draw_shown, &read_shown, &first_shown), (&one, &draw_shown, &draw_shown, &first_shown), (&other_context, &draw_shown, &read_shown, &shared_shown), (&both, &draw_shown, &read_shown, &first_shown), (&other_draw, &read_shown, &read_shown, &first_shown), (&one, &draw_shown, &draw_shown, &first_shown)];
+    for (gl, draw_shown, read_shown, context_shown) in bindings {
+        gl.flush();
+        calls.expect("eglMakeCurrent", &format!("eglMakeCurrent {shown} {draw_shown} {read_shown} {context_shown}"));
+        gl.flush();
+        calls.not_reached("eglMakeCurrent");
+    }
+    let _ = library.make_current(&display, None, None, None);
+    calls.read = calls.lines().len();
+
     // Each destroyed, then refused by the glue before the library: the read surface first, so that a context with a
     // live draw surface and the destroyed read surface is refused (and the destroyed one as its draw surface beside a
     // live read surface), while the live one as both still binds.
     for (surface, surface_shown) in [(&read, &read_shown), (&draw, &draw_shown)] {
+        // (The binding that is to be refused current as the surface is destroyed.)
+        let (refused, kept) = if surface == &read { (&both, Some(&one)) } else { (&beside, None) };
+        refused.flush();
         let destroyed = library.destroy_surface(&display, surface);
         calls.expect("eglDestroySurface", &format!("eglDestroySurface {shown} {surface_shown}"));
         calls.answered("eglDestroySurface", destroyed);
         let _ = library.swap_buffers(&display, surface);
         calls.not_reached("eglSwapBuffers");
+        // A binding made before is refused once a surface of it is destroyed (the read surface beside a live draw
+        // surface, then the draw surface beside a live read surface; the binding drawing to and reading the draw
+        // surface alone, entered after the read surface was destroyed, still binds), while it is current and after: no
+        // eglMakeCurrent and no OpenGL ES call reaches the library.
+        for _ in ["current", "released"] {
+            calls.read = calls.lines().len();
+            refused.flush();
+            let reached: Vec<String> = calls.lines().get(calls.read..).unwrap_or_default().iter().filter(|line| line.starts_with("eglMakeCurrent ") || line.as_str() == "glFlush").cloned().collect();
+            if !reached.is_empty() {
+                calls.failed(&format!("a binding of a destroyed surface reached the library: {reached:?}"));
+            }
+            let _ = library.make_current(&display, None, None, None);
+        }
+        if let Some(kept) = kept {
+            calls.read = calls.lines().len();
+            kept.flush();
+            calls.expect("eglMakeCurrent", &format!("eglMakeCurrent {shown} {draw_shown} {draw_shown} {first_shown}"));
+            let _ = library.make_current(&display, None, None, None);
+        }
+        calls.read = calls.lines().len();
         if surface == &read {
             bind_refused(library, &display, &first, [&draw, &read], "a destroyed read surface beside a live draw surface", calls);
             bind_refused(library, &display, &first, [&read, &draw], "a destroyed draw surface beside a live read surface", calls);
             bind_made(library, &display, &first, [&draw, &draw], [&shown, &draw_shown, &draw_shown, &first_shown], calls);
         }
     }
+    drop((both, one, other_context, other_draw, beside));
     for (context, context_shown) in [(&shared, &shared_shown), (&first, &first_shown)] {
         let destroyed = library.destroy_context(&display, context);
         calls.expect("eglDestroyContext", &format!("eglDestroyContext {shown} {context_shown}"));

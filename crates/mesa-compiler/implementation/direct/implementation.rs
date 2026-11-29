@@ -429,7 +429,6 @@ pub(crate) struct StreamOutputMirror {
     pub(crate) buffer: u32,
     pub(crate) offset: u32,
     pub(crate) location: u32,
-    pub(crate) position: u8,
     pub(crate) first_component: u8,
     pub(crate) components: u8,
 }
@@ -437,7 +436,7 @@ pub(crate) struct StreamOutputMirror {
 impl StreamOutputMirror {
     /// The values read out (the bridge's arrays and texts copied, its shaders taken).
     pub(crate) fn owned(&mut self) -> StreamOutput {
-        StreamOutput { buffer: self.buffer, offset: self.offset, location: self.location, position: self.position != 0, first_component: self.first_component, components: self.components }
+        StreamOutput { buffer: self.buffer, offset: self.offset, location: self.location, first_component: self.first_component, components: self.components }
     }
 }
 
@@ -450,7 +449,6 @@ pub(crate) struct PreparedFormMirror {
     pub(crate) streamed: *mut StreamOutputMirror,
     pub(crate) streamed_count: u32,
     pub(crate) strides: [u32; 4],
-    pub(crate) streams_elsewhere: u8,
     pub(crate) reads_sample_positions: u8,
     pub(crate) writes_sample_mask: u8,
     pub(crate) fetches_target: u8,
@@ -467,14 +465,14 @@ pub(crate) struct PreparedFormMirror {
 
 impl Default for PreparedFormMirror {
     fn default() -> PreparedFormMirror {
-        PreparedFormMirror { shader: core::ptr::null_mut(), key: BytesMirror::default(), streamed: core::ptr::null_mut(), streamed_count: 0, strides: [0; 4], streams_elsewhere: 0, reads_sample_positions: 0, writes_sample_mask: 0, fetches_target: 0, formatless_images: 0, integer_sampled_units: 0, named_layer: 0, passes_through: 0, pass_through: [core::ptr::null_mut(); 5], generic_end: 0, geometry_vertices_out: 0, control_points_out: 0, makes_points: 0 }
+        PreparedFormMirror { shader: core::ptr::null_mut(), key: BytesMirror::default(), streamed: core::ptr::null_mut(), streamed_count: 0, strides: [0; 4], reads_sample_positions: 0, writes_sample_mask: 0, fetches_target: 0, formatless_images: 0, integer_sampled_units: 0, named_layer: 0, passes_through: 0, pass_through: [core::ptr::null_mut(); 5], generic_end: 0, geometry_vertices_out: 0, control_points_out: 0, makes_points: 0 }
     }
 }
 
 impl PreparedFormMirror {
     /// The values read out (the bridge's arrays and texts copied, its shaders taken).
     pub(crate) fn owned<Prepared>(&mut self, owning_prepared: fn(*mut c_void) -> Option<Prepared>) -> PreparedForm<Prepared, Made> {
-        PreparedForm { shader: owning_prepared(core::mem::replace(&mut self.shader, core::ptr::null_mut())), key: self.key.owned(), streamed: array(self.streamed, self.streamed_count).iter_mut().map(|element| element.owned()).collect(), strides: self.strides.each_mut().map(|element| *element), streams_elsewhere: self.streams_elsewhere != 0, reads_sample_positions: self.reads_sample_positions != 0, writes_sample_mask: self.writes_sample_mask != 0, fetches_target: self.fetches_target != 0, formatless_images: self.formatless_images, integer_sampled_units: self.integer_sampled_units, named_layer: self.named_layer, passes_through: self.passes_through != 0, pass_through: self.pass_through.each_mut().map(|element| Made::owning(core::mem::replace(element, core::ptr::null_mut()))), generic_end: self.generic_end, geometry_vertices_out: self.geometry_vertices_out, control_points_out: self.control_points_out, makes_points: self.makes_points != 0 }
+        PreparedForm { shader: owning_prepared(core::mem::replace(&mut self.shader, core::ptr::null_mut())), key: self.key.owned(), streamed: array(self.streamed, self.streamed_count).iter_mut().map(|element| element.owned()).collect(), strides: self.strides.each_mut().map(|element| *element), reads_sample_positions: self.reads_sample_positions != 0, writes_sample_mask: self.writes_sample_mask != 0, fetches_target: self.fetches_target != 0, formatless_images: self.formatless_images, integer_sampled_units: self.integer_sampled_units, named_layer: self.named_layer, passes_through: self.passes_through != 0, pass_through: self.pass_through.each_mut().map(|element| Made::owning(core::mem::replace(element, core::ptr::null_mut()))), generic_end: self.generic_end, geometry_vertices_out: self.geometry_vertices_out, control_points_out: self.control_points_out, makes_points: self.makes_points != 0 }
     }
 }
 

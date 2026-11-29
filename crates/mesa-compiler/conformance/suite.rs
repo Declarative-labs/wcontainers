@@ -102,7 +102,7 @@ mod read_out;
 mod reference;
 mod right;
 
-pub use read_out::{binding_strides_right, flat_layout_right, names_right, prepared_facts_right, squares_sized_right, stage_values_right, stream_and_blend_limits_right};
+pub use read_out::{binding_strides_right, flat_layout_right, invariance_right, names_right, prepared_facts_right, squares_sized_right, stage_values_right, stream_and_blend_limits_right};
 pub use right::{bindings_right, declarations_right, declared_kinds_right, program_facts_right, samplers_right, squares_right, transforms_right};
 
 use wcontainers_mesa_compiler::{MesaCompiler, NearestSampler, PositionTransform, PreparedForm, SlotRange, Squares, TextureSwizzle, VariantForm, VariantSettings, constants};
@@ -616,7 +616,6 @@ fn stage_reads_back<M: MesaCompiler, R, P>(compiler: &M, stage: &Stage<M, R, P>,
     let Some(received) = received else { return };
     let form = (stage.prepare.1)(compiler, received);
     assert!(!form.key.is_empty(), "the prepared stage has a key");
-    assert!(!form.streams_elsewhere);
     if sources[at] == Some(STORING_VERTEX_SOURCE) {
         assert!(form.passes_through && form.pass_through.iter().any(Option::is_some), "a vertex program using storage passes through");
     }
@@ -1222,107 +1221,134 @@ pub fn every_argument_tells<M: MesaCompiler>(compiler: M) {
     assert_eq!(missed, 0, "arguments whose two values gave one result");
 }
 
+/// The variable naming the one test a process of the test binary runs (`in_own_process`).
+const OWN_PROCESS: &str = "WCONTAINERS_MESA_COMPILER_TEST";
+
+/// Runs the test `name` in a process of its own: the test binary again, told to run that test alone, whose failure of
+/// any kind (a panic, a process ended by the C side, memory left when it ends under LeakSanitizer) fails the test of
+/// that name here, with what the process wrote. In that process, `body` runs.
+///
+/// # Panics
+///
+/// When the process cannot be started or does not end successfully.
+pub fn in_own_process(name: &str, body: impl FnOnce()) {
+    if std::env::var_os(OWN_PROCESS).is_some_and(|named| named == name) {
+        body();
+        return;
+    }
+    let binary = std::env::current_exe().expect("the test binary");
+    let output = std::process::Command::new(binary).args(["--exact", name, "--nocapture", "--test-threads=1"]).env(OWN_PROCESS, name).output().expect("the test's own process starts");
+    let text = String::from_utf8_lossy(&output.stdout).to_string() + &String::from_utf8_lossy(&output.stderr);
+    println!("{text}");
+    assert!(output.status.success(), "{name}, in its own process: {}", output.status);
+}
+
 #[macro_export]
 macro_rules! tests {
     ($value:expr) => {
         #[test]
         fn compiles_and_reads_back() {
-            $crate::compiles_and_reads_back($value);
+            $crate::in_own_process(stringify!(compiles_and_reads_back), || $crate::compiles_and_reads_back($value));
         }
 
         #[test]
         fn refuses_what_is_not_a_program() {
-            $crate::refuses_what_is_not_a_program($value);
+            $crate::in_own_process(stringify!(refuses_what_is_not_a_program), || $crate::refuses_what_is_not_a_program($value));
         }
 
         #[test]
         fn every_method_is_called() {
-            $crate::every_method_is_called($value);
+            $crate::in_own_process(stringify!(every_method_is_called), || $crate::every_method_is_called($value));
         }
 
         #[test]
         fn every_argument_tells() {
-            $crate::every_argument_tells($value);
+            $crate::in_own_process(stringify!(every_argument_tells), || $crate::every_argument_tells($value));
         }
 
         #[test]
         fn transforms_right() {
-            $crate::transforms_right($value);
+            $crate::in_own_process(stringify!(transforms_right), || $crate::transforms_right($value));
         }
 
         #[test]
         fn samplers_right() {
-            $crate::samplers_right($value);
+            $crate::in_own_process(stringify!(samplers_right), || $crate::samplers_right($value));
         }
 
         #[test]
         fn bindings_right() {
-            $crate::bindings_right($value);
+            $crate::in_own_process(stringify!(bindings_right), || $crate::bindings_right($value));
         }
 
         #[test]
         fn squares_right() {
-            $crate::squares_right($value);
+            $crate::in_own_process(stringify!(squares_right), || $crate::squares_right($value));
         }
 
         #[test]
         fn declarations_right() {
-            $crate::declarations_right($value);
+            $crate::in_own_process(stringify!(declarations_right), || $crate::declarations_right($value));
         }
 
         #[test]
         fn program_facts_right() {
-            $crate::program_facts_right($value);
+            $crate::in_own_process(stringify!(program_facts_right), || $crate::program_facts_right($value));
         }
 
         #[test]
         fn declared_kinds_right() {
-            $crate::declared_kinds_right($value);
+            $crate::in_own_process(stringify!(declared_kinds_right), || $crate::declared_kinds_right($value));
         }
 
         #[test]
         fn stage_values_right() {
-            $crate::stage_values_right($value);
+            $crate::in_own_process(stringify!(stage_values_right), || $crate::stage_values_right($value));
         }
 
         #[test]
         fn prepared_facts_right() {
-            $crate::prepared_facts_right($value);
+            $crate::in_own_process(stringify!(prepared_facts_right), || $crate::prepared_facts_right($value));
         }
 
         #[test]
         fn flat_layout_right() {
-            $crate::flat_layout_right($value);
+            $crate::in_own_process(stringify!(flat_layout_right), || $crate::flat_layout_right($value));
         }
 
         #[test]
         fn names_right() {
-            $crate::names_right($value);
+            $crate::in_own_process(stringify!(names_right), || $crate::names_right($value));
+        }
+
+        #[test]
+        fn invariance_right() {
+            $crate::in_own_process(stringify!(invariance_right), || $crate::invariance_right($value));
         }
 
         #[test]
         fn stream_and_blend_limits_right() {
-            $crate::stream_and_blend_limits_right($value);
+            $crate::in_own_process(stringify!(stream_and_blend_limits_right), || $crate::stream_and_blend_limits_right($value));
         }
 
         #[test]
         fn binding_strides_right() {
-            $crate::binding_strides_right($value);
+            $crate::in_own_process(stringify!(binding_strides_right), || $crate::binding_strides_right($value));
         }
 
         #[test]
         fn squares_sized_right() {
-            $crate::squares_sized_right($value);
+            $crate::in_own_process(stringify!(squares_sized_right), || $crate::squares_sized_right($value));
         }
 
         #[test]
         fn probe_from_the_environment() {
-            $crate::probe_from_the_environment($value);
+            $crate::in_own_process(stringify!(probe_from_the_environment), || $crate::probe_from_the_environment($value));
         }
 
         #[test]
         fn fuzz_from_the_environment() {
-            $crate::fuzz_from_the_environment($value);
+            $crate::in_own_process(stringify!(fuzz_from_the_environment), || $crate::fuzz_from_the_environment($value));
         }
     };
 }
