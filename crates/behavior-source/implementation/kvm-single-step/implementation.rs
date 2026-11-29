@@ -145,6 +145,15 @@ const SME_IMPLEMENTED: u64 = 0b1111 << 24;
 /// [SMEN](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/CPACR-EL1--Architectural-Feature-Access-Control-Register#:~:text=SMEN%2C%20bits%20%5B25%3A24%5D) at 0b11: EL0 may use SME, as Linux lets a program once it has used it.
 const SME_TRAPS_NOTHING: u64 = 0b11 << 24;
 
+/// `cpacr` with SME's traps of EL0 off where `features1`, ID_AA64PFR1_EL1, says the chip has SME.
+fn untrapping_sme(cpacr: u64, features1: u64) -> u64 {
+    if features1 & SME_IMPLEMENTED != 0 {
+        cpacr | SME_TRAPS_NOTHING
+    } else {
+        cpacr
+    }
+}
+
 /// [E0PD1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/TCR-EL1--Translation-Control-Register--EL1-#:~:text=E0PD1%2C%20bit%20%5B56%5D), which makes every EL0 access to the handler's half fault at level 0, as Linux sets it on a chip with FEAT_E0PD.
 const E0PD1: u64 = 1 << 56;
 
@@ -387,12 +396,7 @@ impl KvmSingleStepMachine {
         if has_sve {
             self.machine.set(Register::SveControl, 0)?;
         }
-        let has_sme = self.machine.get(Register::ProcessorFeatures1)? & SME_IMPLEMENTED != 0;
-        let cpacr = if has_sme {
-            cpacr | SME_TRAPS_NOTHING
-        } else {
-            cpacr
-        };
+        let cpacr = untrapping_sme(cpacr, self.machine.get(Register::ProcessorFeatures1)?);
         for (register, value) in [
             (Register::Mair, mair),
             (Register::Tcr, tcr),

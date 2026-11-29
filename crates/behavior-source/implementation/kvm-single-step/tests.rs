@@ -17,7 +17,9 @@ use wcontainers_volatile_bytes::VolatileBytes;
 
 use crate::guest_layout::{HANDLER_HALF, linear};
 use crate::syndrome::{to_exception, to_syndrome};
-use crate::{ARENA, HANDLER, KvmSingleStepMachine, MemoryLoading, Refusal, WINDOW_BYTES};
+use crate::{
+    ARENA, HANDLER, KvmSingleStepMachine, MemoryLoading, Refusal, WINDOW_BYTES, untrapping_sme,
+};
 
 /// Class-specific bits that each name something in some class: none, a level 0 write fault, the most a BRK comment
 /// holds, and all of them.
@@ -738,4 +740,35 @@ fn resolving_agrees_with_applying_each_change_in_order() {
         panic!("{refusal:?}");
     }
     assert_eq!(resolved.mapped.len(), 1_000_000);
+}
+
+/// ID_AA64PFR1_EL1's SME field, bits 27 to 24, at FEAT_SME (1) and FEAT_SME2 (2), and CPACR_EL1's SMEN, bits 25 to 24,
+/// at 0b11, which traps nothing of EL0's
+/// ([Arm ARM, ID_AA64PFR1_EL1 and CPACR_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers)).
+const FEATURE_SME: u64 = 1 << 24;
+const FEATURE_SME2: u64 = 2 << 24;
+const SMEN_TRAPS_NOTHING: u64 = 0b11 << 24;
+/// CPACR_EL1's FPEN at 0b11 (bits 21 and 20), which the state sets before.
+const FPEN_TRAPS_NOTHING: u64 = 0b11 << 20;
+
+/// SME's traps are turned off where the SME field says the chip has it, whatever its value, and nowhere else: a chip
+/// with every other feature field set keeps CPACR as it was.
+#[test]
+fn sme_traps_are_off_only_where_the_chip_has_sme() {
+    for features1 in [FEATURE_SME, FEATURE_SME2] {
+        assert_eq!(
+            untrapping_sme(FPEN_TRAPS_NOTHING, features1),
+            FPEN_TRAPS_NOTHING | SMEN_TRAPS_NOTHING,
+            "{features1:#x}"
+        );
+    }
+    let every_other_field = !(0xf << 24);
+    assert_eq!(
+        untrapping_sme(FPEN_TRAPS_NOTHING, every_other_field),
+        FPEN_TRAPS_NOTHING
+    );
+    assert_eq!(
+        untrapping_sme(FPEN_TRAPS_NOTHING, u64::MIN),
+        FPEN_TRAPS_NOTHING
+    );
 }

@@ -33,6 +33,9 @@ use wcontainers_kvm::{
 use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
+#[cfg(test)]
+mod tests;
+
 /// The number of `KVM_RUN`, which kvm-ioctls keeps to itself.
 ///
 /// https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/kvm.h
