@@ -132,6 +132,56 @@ fn the_process_limit_spares_a_caller_with_cap_sys_admin_as_on_linux() {
     nproc_powers(CAP_SYS_ADMIN, "SYS_ADMIN");
 }
 
+/// A user past the soft limit on pipe pages gets small pipes that may not grow, and makes as many
+/// timers as its RLIMIT_SIGPENDING allows, as on Linux.
+#[test]
+fn a_users_counts_without_a_power_match_reference() {
+    user_counts(None);
+}
+
+/// With CAP_SYS_ADMIN in effect the pipe limit does not hold, as on Linux.
+#[test]
+fn a_users_counts_with_cap_sys_admin_match_reference() {
+    user_counts(Some((CAP_SYS_ADMIN, "SYS_ADMIN")));
+}
+
+/// With CAP_SYS_RESOURCE in effect the pipe limit does not hold, as on Linux.
+#[test]
+fn a_users_counts_with_cap_sys_resource_match_reference() {
+    user_counts(Some((CAP_SYS_RESOURCE, "SYS_RESOURCE")));
+}
+
+/// Runs usercounts with `power` (its number and its name for Docker) added to a default
+/// container's powers, if given.
+fn user_counts(power: Option<(u32, &str)>) {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    let added = power.map_or(0, |(number, _)| 1 << number);
+    let options = StartOptions {
+        capabilities: with_capabilities(DOCKER_CAPABILITIES | added),
+        ..Default::default()
+    };
+    let docker_options: Vec<&str> = power
+        .map(|(_, name)| vec![docker::CAP_ADD_OPTION, name])
+        .unwrap_or_default();
+    assert_same_output_with(&out, "usercounts", options, &docker_options, &[]);
+}
+
+/// A write past RLIMIT_FSIZE sends SIGXFSZ as from the writer and is cut at the limit, as on
+/// Linux.
+#[test]
+fn a_write_past_the_file_size_limit_matches_reference() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "filesizesignal", &[]);
+}
+
+/// A timer aimed at a thread that ended sends nothing; one aimed at a live thread reaches it, as
+/// on Linux.
+#[test]
+fn a_timer_aimed_at_an_ended_thread_matches_reference() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "endedtimer", &[]);
+}
+
 /// Runs nproccaps with power `power`, named `name` for Docker, added to a default container's.
 fn nproc_powers(power: u32, name: &str) {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");

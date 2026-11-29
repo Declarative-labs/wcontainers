@@ -1,0 +1,64 @@
+// What a user's counts allow, as user 54321 (whom nothing else on the host counts): pipes made
+// past the soft limit on pipe pages (pipe-user-pages-soft) are small and may not grow unless the
+// caller has CAP_SYS_RESOURCE or CAP_SYS_ADMIN in effect; and POSIX timers stop at the
+// RLIMIT_SIGPENDING the user's queued signals count against. The harness runs it with one power
+// added or none; the program keeps its powers across the change of user.
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/capability.h>
+#include <signal.h>
+#include <stdio.h>
+#include <sys/prctl.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <time.h>
+#include <unistd.h>
+
+#define PIPES 1100
+
+static void keep_effective(void) {
+    struct __user_cap_header_struct header = {_LINUX_CAPABILITY_VERSION_3, 0};
+    struct __user_cap_data_struct data[2] = {{0}};
+    syscall(SYS_capget, &header, data);
+    data[0].effective = data[0].permitted;
+    data[1].effective = data[1].permitted;
+    syscall(SYS_capset, &header, data);
+}
+
+static int fds[PIPES][2];
+
+int main(void) {
+    setvbuf(stdout, 0, _IOLBF, 0);
+    struct rlimit pending = {3, 3};
+    setrlimit(RLIMIT_SIGPENDING, &pending);
+    if (prctl(PR_SET_KEEPCAPS, 1) || setresuid(54321, 54321, 54321)) {
+        printf("could not become user 54321\n");
+        return 1;
+    }
+    keep_effective();
+
+    int made = 0;
+    while (made < PIPES && pipe(fds[made]) == 0)
+        made++;
+    printf("pipes made: %d\n", made);
+    printf("the first pipe's size: %d\n", fcntl(fds[0][0], F_GETPIPE_SZ));
+    printf("the last pipe's size: %d\n", fcntl(fds[made - 1][0], F_GETPIPE_SZ));
+    int grown = fcntl(fds[made - 1][0], F_SETPIPE_SZ, 65536);
+    printf("the last pipe grown to 65536: %d %s\n", grown, grown < 0 && errno == EPERM ? "EPERM" : "");
+    for (int i = 0; i < made; i++) {
+        close(fds[i][0]);
+        close(fds[i][1]);
+    }
+
+    struct sigevent event = {0};
+    event.sigev_notify = SIGEV_SIGNAL;
+    event.sigev_signo = SIGRTMIN;
+    int timers = 0;
+    timer_t timer;
+    while (timers < 10 && syscall(SYS_timer_create, CLOCK_MONOTONIC, &event, &timer) == 0)
+        timers++;
+    printf("timers made under a limit of 3 queued signals: %d, then %s\n", timers,
+           errno == EAGAIN ? "EAGAIN" : "other");
+    return 0;
+}

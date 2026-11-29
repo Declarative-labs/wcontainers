@@ -4,9 +4,9 @@
 // process on the caller's memory and a thread given a child-tid address without
 // CLONE_CHILD_CLEARTID, the alternate signal stacks of that process and of a new thread, a thread
 // made without CLONE_PIDFD (no descriptor for it), a child's own semaphore adjustments, undone
-// when it ends, a child's exit signal other than SIGCHLD, a process child given a thread pointer,
-// and CLONE_PARENT from a child. Run without the seccomp filter, which would refuse the namespace
-// flags first.
+// when it ends, a child's exit signal other than SIGCHLD, a process child given a thread pointer or
+// asked to write its number, and CLONE_PARENT from a child. Run without the seccomp filter, which
+// would refuse the namespace flags first.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -72,6 +72,9 @@ static long raw_clone_tls(long flags, void *top, long tls, int (*fn)(void)) {
                      : "memory", "x30");
     return x0;
 }
+
+// Ends with 7 if the child-tid word holds this process's number, 8 if not.
+static int own_number_written(void) { return child_tid == syscall(SYS_getpid) ? 7 : 8; }
 
 #define GIVEN_TLS 0x1234560L
 
@@ -270,10 +273,22 @@ int main(void) {
     waitpid(tls_child, &status, 0);
     printf("a child given a thread pointer: exited %d\n", WIFEXITED(status) ? WEXITSTATUS(status) : -1);
 
+    // A process child asked to write its own number writes it into its own copy of the word.
+    child_tid = 0;
+    status = -1;
+    fflush(stdout);
+    long settid_child = raw_clone(CLONE_CHILD_SETTID | SIGCHLD, stack + sizeof stack, 0, &child_tid,
+                                  own_number_written);
+    waitpid(settid_child, &status, 0);
+    printf("a child asked to write its number: exited %d, the parent's word %d\n",
+           WIFEXITED(status) ? WEXITSTATUS(status) : -1, child_tid);
+
     // CLONE_PARENT from a child: the new process is this process's child, and its end sends the
-    // caller's own exit signal, SIGCHLD, whatever clone was given.
-    int pipe_fds[2];
+    // caller's own exit signal, SIGCHLD, whatever clone was given. The caller stays until this
+    // process has reaped the new one, so only that end is counted.
+    int pipe_fds[2], released[2];
     pipe(pipe_fds);
+    pipe(released);
     signal(SIGUSR1, count_usr1);
     signal(SIGCHLD, count_chld);
     usr1_count = chld_count = 0;
@@ -282,20 +297,24 @@ int main(void) {
     if (middle == 0) {
         long sibling = raw_clone(CLONE_PARENT | SIGUSR1, stack + sizeof stack, 0, 0, end_at_once);
         write(pipe_fds[1], &sibling, sizeof sibling);
+        char byte;
+        read(released[0], &byte, 1);
         _exit(0);
     }
     long sibling = -1;
     read(pipe_fds[0], &sibling, sizeof sibling);
-    waitpid(middle, 0, 0);
     status = -1;
     long found = waitpid(sibling, &status, 0);
-    usleep(100000);
     printf("CLONE_PARENT from a child: this process waits for it %d, exited %d; SIGUSR1 %d, "
            "SIGCHLD %d\n",
            found == sibling, WIFEXITED(status) ? WEXITSTATUS(status) : -1, usr1_count,
            chld_count);
+    write(released[1], "", 1);
+    waitpid(middle, 0, 0);
     close(pipe_fds[0]);
     close(pipe_fds[1]);
+    close(released[0]);
+    close(released[1]);
     signal(SIGUSR1, SIG_DFL);
     signal(SIGCHLD, SIG_DFL);
     return 0;
