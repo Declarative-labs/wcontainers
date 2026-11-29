@@ -265,7 +265,8 @@ impl Lendings {
         })
     }
 
-    /// Takes what is lent for the subresource, leaving it busy until the reservation drops; none when nothing is.
+    /// Takes what is lent for the subresource, leaving it busy until the reservation drops; none when nothing is (never
+    /// mapped, or busy: `reserve` keeps one entry per subresource, so its entry is the only one).
     pub fn begin_end(
         &self,
         subresource: u32,
@@ -276,7 +277,7 @@ impl Lendings {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let lent = held
             .iter_mut()
-            .find(|(other, lent)| *other == subresource && lent.is_some())?
+            .find(|(other, _)| *other == subresource)?
             .1
             .take()?;
         Some((
@@ -296,28 +297,26 @@ pub struct Reservation<'a> {
 }
 
 impl Reservation<'_> {
-    /// Records what is lent for the subresource, until a call that ends the lending takes it.
+    /// Records what is lent for the subresource, until a call that ends the lending takes it. The reservation's entry is
+    /// there while the reservation lives (only its drop or `settle` takes it).
     pub fn settle(self, lent: Box<dyn core::any::Any + Send + Sync>) {
-        let refused = {
+        let mut lent = Some(lent);
+        {
             let mut held = self
                 .lendings
                 .0
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            match held
+            if let Some(entry) = held
                 .iter_mut()
                 .find(|(other, _)| *other == self.subresource)
             {
-                Some(entry) => {
-                    entry.1 = Some(lent);
-                    None
-                }
-                None => Some(lent),
+                entry.1 = lent.take();
             }
-        };
+        }
         core::mem::forget(self);
-        // An implementation's value, dropped after the lock.
-        guarded((), move || drop(refused));
+        // An implementation's value (none once recorded), dropped after the lock.
+        guarded((), move || drop(lent));
     }
 }
 
