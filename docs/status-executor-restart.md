@@ -776,7 +776,7 @@ them in the repository):
 - The check's plants against the unit tests (job x41/20261129-060625): P1 (no flush), P2 (`if true`), P5 and P6 (P15
   skipped), P13, P14 each fail a test; P3 passes everything and is removed (above). Plants on the hook binding: an answer
   always 0 fails the suite's skip test; always 1 fails the skip test, the save test, the counter-read test and the
-  random-number test. Plants on the EL1 helper (job x41/20261129-0750): helper left at EL0, guest left at EL1, flags
+  random-number test. Plants on the EL1 helper (job x41/20261129-075412): helper left at EL0, guest left at EL1, flags
   not rebuilt each fail `the_helper_pages_stay_hidden_from_turns_that_pass_predicates`.
 - cargo-mutants 25.3.1 (installed on the machine only): memory.rs and standin.rs at bfb00bd5a, 834 mutants: 573
   caught, 221 unviable, 37 timeouts (hangs of the unit tests), 3 missed. The three are gone: SCTLR's `|` as `^` and
