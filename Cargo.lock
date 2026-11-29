@@ -5972,6 +5972,8 @@ dependencies = [
  "wcontainers-arm64",
  "wcontainers-executor-in-process",
  "wcontainers-guest-cpu",
+ "wcontainers-processor-architecture",
+ "wcontainers-processor-architecture-arm64",
  "wcontainers-translator",
 ]
 
