@@ -1,11 +1,12 @@
-//! The actions this process had before a run's that are not handlers of three arguments.
+//! What a library set before main meets: the actions this process had before a run's that are not handlers of three
+//! arguments, the room a handler has on a prepared thread's signal stack, and the rounding the thread runs with.
 //!
 //! A default action is given back, so that the signal then does what it did before, and a handler of one argument is
-//! called; each in a child process of this test, which a variable tells which it is.
+//! called; each in a child process of this test, which a variable tells which it is, preloading preloaded.c.
 #![cfg(all(target_os = "linux", target_arch = "aarch64"))]
 
 use std::os::unix::process::ExitStatusExt;
-use std::process::{Command, ExitStatus};
+use std::process::{Command, Output};
 
 use rustix::process::{Resource, Rlimit, setrlimit};
 use wcontainers_linux_process::{LinuxProcess, RUN_STOP_SIGNAL, Signal};
@@ -17,36 +18,68 @@ const DEFAULT_ACTION: &str = "default";
 const NO_STOP_HANDLER: &str = "no-stop-handler";
 const FAULT_IN_A_HANDLER: &str = "fault-in-a-handler";
 const ONE_ARGUMENT: &str = "one-argument";
-/// The variable that loads a library before the child.
+const DEEP_HANDLER: &str = "deep-handler";
+const ROUNDING: &str = "rounding";
+/// The variable that loads a library before the child, and the library.
 const PRELOAD: &str = "LD_PRELOAD";
+const PRELOADED: &str = env!("PRELOADED_LIBRARY");
 /// The test a child runs.
 const CHILD_TEST: &str = "a_child_s_signals";
-/// The statuses the handlers of one_argument_handler.c end their process with.
+/// The statuses the handlers of preloaded.c end their process with.
 const ONE_ARGUMENT_EXIT: i32 = 71;
 const FAULTED_TWICE_EXIT: i32 = 72;
 /// How many times a child signals itself: the first reaches a run's handler, the second whatever that gave back.
 const SIGNALS: usize = 2;
+/// The words preloaded.c's handler of SIGBUS writes before its signal stack's size and AT_MINSIGSTKSZ.
+const STACK_LINE: &str = "signal stack ";
+/// The frames of [AT_MINSIGSTKSZ](https://docs.kernel.org/arch/arm64/elf_hwcaps.html) bytes a prepared thread's
+/// signal stack holds, as [`LinuxProcess::prepare_run_thread`] states.
+const RUN_SIGNAL_FRAMES: usize = 8;
+/// The variable that makes preloaded.c set rounding toward zero, and FPCR's rounding field
+/// ([RMode](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/FPCR--Floating-point-Control-Register)),
+/// which toward zero sets whole.
+const ROUND_TOWARD_ZERO_VARIABLE: &str = "WCONTAINERS_ROUND_TOWARD_ZERO";
+const ROUNDING_MODE: u64 = 0b11 << 22;
 
-/// Runs this test's binary as the child `part`, with `preloaded` loaded before it.
-fn child(part: &str, preloaded: Option<&str>) -> ExitStatus {
+/// Runs this test's binary as the child `part`, with preloaded.c loaded before it when `preloaded`, and the variables.
+fn child(part: &str, preloaded: bool, variables: &[(&str, &str)]) -> Output {
     let mut command = Command::new(std::env::current_exe().expect("this test's binary"));
     command
         .args(["--exact", CHILD_TEST, "--test-threads=1"])
-        .env(CHILD, part);
-    if let Some(library) = preloaded {
-        command.env(PRELOAD, library);
+        .env(CHILD, part)
+        .envs(variables.iter().copied());
+    if preloaded {
+        command.env(PRELOAD, PRELOADED);
     }
-    command.status().expect("the child runs")
+    command.output().expect("the child runs")
 }
 
-/// In a child only: a run's handlers are installed, then this thread, never prepared, signals itself twice.
-///
-/// A thread is prepared and its handle dropped, which leaves the handlers installed.
+/// In a child only. A run's handlers are installed by a thread prepared and dropped, which leaves them installed; then
+/// this thread, never prepared, signals itself twice. A deep handler's child instead signals itself once while this
+/// thread is prepared; a rounding child reads FPCR.
 #[test]
 fn a_child_s_signals() {
     let Ok(part) = std::env::var(CHILD) else {
         return;
     };
+    let linux = DirectLinuxProcess;
+    let myself = || (rustix::process::getpid(), rustix::thread::gettid());
+    match part.as_str() {
+        DEEP_HANDLER => {
+            let thread = linux.prepare_run_thread().expect("this thread is prepared");
+            let (process, thread_id) = myself();
+            linux
+                .tgkill(process, thread_id, Signal::BUS)
+                .expect("this thread is signalled");
+            drop(thread);
+            return;
+        }
+        ROUNDING => {
+            assert_eq!(linux.read_fpcr() & ROUNDING_MODE, ROUNDING_MODE);
+            return;
+        }
+        _ => {}
+    }
     let signal = match part.as_str() {
         DEFAULT_ACTION => Signal::ILL,
         NO_STOP_HANDLER => RUN_STOP_SIGNAL,
@@ -58,7 +91,6 @@ fn a_child_s_signals() {
         maximum: Some(0),
     };
     setrlimit(Resource::Core, no_core).expect("no core file");
-    let linux = DirectLinuxProcess;
     std::thread::scope(|scope| {
         scope
             .spawn(|| linux.prepare_run_thread().map(drop))
@@ -67,8 +99,9 @@ fn a_child_s_signals() {
             .expect("the thread is prepared");
     });
     for _ in 0..SIGNALS {
+        let (process, thread_id) = myself();
         linux
-            .tgkill(rustix::process::getpid(), rustix::thread::gettid(), signal)
+            .tgkill(process, thread_id, signal)
             .expect("this thread is signalled");
     }
 }
@@ -79,7 +112,7 @@ fn a_child_s_signals() {
 #[test]
 fn an_earlier_default_action_is_given_back() {
     assert_eq!(
-        child(DEFAULT_ACTION, None).signal(),
+        child(DEFAULT_ACTION, false, &[]).status.signal(),
         Some(Signal::ILL.as_raw())
     );
 }
@@ -87,7 +120,7 @@ fn an_earlier_default_action_is_given_back() {
 /// A handler of one argument this process had for the breakpoint signal before a run's is called.
 #[test]
 fn an_earlier_handler_of_one_argument_is_called() {
-    let status = child(ONE_ARGUMENT, Some(env!("ONE_ARGUMENT_HANDLER")));
+    let status = child(ONE_ARGUMENT, true, &[]).status;
     assert_eq!(status.code(), Some(ONE_ARGUMENT_EXIT));
 }
 
@@ -95,13 +128,41 @@ fn an_earlier_handler_of_one_argument_is_called() {
 /// nothing, each time: the stop is this crate's, never given back to the default, which would end the process.
 #[test]
 fn a_stop_with_no_handler_before_does_nothing() {
-    assert!(child(NO_STOP_HANDLER, None).success());
+    assert!(child(NO_STOP_HANDLER, false, &[]).status.success());
 }
 
 /// A fault inside an earlier handler of a fault is delivered to it again, never fatal for being blocked: a run's
 /// handler of a fault defers nothing (`SA_NODEFER`, [sigaction(2)](https://man7.org/linux/man-pages/man2/sigaction.2.html)).
 #[test]
 fn a_fault_in_an_earlier_handler_of_a_fault_reaches_it_again() {
-    let status = child(FAULT_IN_A_HANDLER, Some(env!("ONE_ARGUMENT_HANDLER")));
+    let status = child(FAULT_IN_A_HANDLER, true, &[]).status;
     assert_eq!(status.code(), Some(FAULTED_TWICE_EXIT));
+}
+
+/// On a prepared thread, the signal stack an earlier handler runs on is eight frames of AT_MINSIGSTKSZ bytes, whole
+/// pages, and a handler that uses all but one of them returns.
+#[test]
+fn a_prepared_thread_s_signal_stack_holds_eight_frames() {
+    let output = child(DEEP_HANDLER, true, &[]);
+    assert!(output.status.success(), "{output:?}");
+    // The test harness writes the child test's name on the line before its result, so the handler's words follow it.
+    let text = String::from_utf8_lossy(&output.stdout);
+    let sizes: Vec<usize> = text
+        .lines()
+        .find_map(|line| line.split_once(STACK_LINE).map(|(_, sizes)| sizes))
+        .expect("the handler's line")
+        .split(' ')
+        .map(|number| number.parse().expect("a number"))
+        .collect();
+    let frame = rustix::param::linux_minsigstksz();
+    let stack = (RUN_SIGNAL_FRAMES * frame).next_multiple_of(rustix::param::page_size());
+    assert_eq!(sizes, [stack, frame]);
+}
+
+/// FPCR reads as the thread has it: rounding toward zero where a library set it so before main, which a new thread
+/// takes from the one that made it.
+#[test]
+fn reads_the_rounding_a_library_set() {
+    let output = child(ROUNDING, true, &[(ROUND_TOWARD_ZERO_VARIABLE, "1")]);
+    assert!(output.status.success(), "{output:?}");
 }

@@ -1,4 +1,4 @@
-//! Builds, for the earlier-action test on Linux on ARM64, the library a child preloads: a handler of one argument.
+//! Builds, for the earlier-action test on Linux on ARM64, the library its children preload.
 
 use std::env;
 use std::path::PathBuf;
@@ -19,27 +19,27 @@ const RUSTC_ENV: &str = "cargo::rustc-env=";
 /// The compiler's flags that build a shared library to the path that follows them.
 const SHARED_LIBRARY_FLAGS: [&str; 3] = ["-shared", "-fPIC", "-o"];
 
-/// The C source of the handler, the library it is built into, and the variable that names the library.
-const HANDLER_SOURCE: &str = "one_argument_handler.c";
-const HANDLER_LIBRARY: &str = "libone_argument_handler.so";
-const HANDLER_VARIABLE: &str = "ONE_ARGUMENT_HANDLER";
+/// The C source of the library, the file it is built into, and the variable that names that file.
+const PRELOADED_SOURCE: &str = "preloaded.c";
+const PRELOADED_LIBRARY: &str = "libpreloaded.so";
+const PRELOADED_VARIABLE: &str = "PRELOADED_LIBRARY";
 
 fn main() {
-    println!("{RERUN_IF_CHANGED}{HANDLER_SOURCE}");
+    println!("{RERUN_IF_CHANGED}{PRELOADED_SOURCE}");
     let target = (env::var(TARGET_OS), env::var(TARGET_ARCH));
     if !matches!(target, (Ok(os), Ok(arch)) if os == LINUX && arch == AARCH64) {
         return;
     }
     let library = PathBuf::from(env::var(OUT_DIR).expect("cargo sets the output folder"))
-        .join(HANDLER_LIBRARY);
+        .join(PRELOADED_LIBRARY);
     let built = cc::Build::new()
         .get_compiler()
         .to_command()
         .args(SHARED_LIBRARY_FLAGS)
         .arg(&library)
-        .arg(HANDLER_SOURCE)
+        .arg(PRELOADED_SOURCE)
         .status()
         .expect("the C compiler runs");
-    assert!(built.success(), "the handler library builds");
-    println!("{RUSTC_ENV}{HANDLER_VARIABLE}={}", library.display());
+    assert!(built.success(), "the preloaded library builds");
+    println!("{RUSTC_ENV}{PRELOADED_VARIABLE}={}", library.display());
 }

@@ -1,0 +1,76 @@
+/* What the earlier-action test's children preload, set before main: handlers of one argument, each ending the process
+   with a status of its own (for SIGTRAP at once; for SIGSEGV after faulting inside itself once), one for SIGBUS that
+   uses all but one of a run signal stack's frames, and, where a variable asks for it, rounding toward zero. */
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/auxv.h>
+#include <unistd.h>
+
+enum { ONE_ARGUMENT_EXIT = 71, FAULTED_TWICE_EXIT = 72, NEVER_FAULTED_EXIT = 73 };
+
+/* The frames of AT_MINSIGSTKSZ bytes a prepared thread's signal stack holds, as the Linux process interface states, and
+   the stride at which the SIGBUS handler touches what it uses, below a page. */
+enum { RUN_SIGNAL_FRAMES = 8, TOUCH_STRIDE = 64 };
+
+/* An address in the page at zero, which no process maps, written through a plain integer so that the compiler keeps
+   the store. */
+static const uintptr_t UNMAPPED = 0x10;
+
+/* The variable that asks for rounding toward zero, and FPCR's rounding field set so (RMode, bits 22 and 23). */
+static const char ROUND_TOWARD_ZERO_VARIABLE[] = "WCONTAINERS_ROUND_TOWARD_ZERO";
+static const uint64_t ROUND_TOWARD_ZERO = 3ull << 22;
+
+static volatile int faults;
+
+static void taken(int signal) {
+    (void)signal;
+    _exit(ONE_ARGUMENT_EXIT);
+}
+
+static void faulted(int signal) {
+    (void)signal;
+    faults += 1;
+    if (faults == 1) {
+        *(volatile int *)UNMAPPED = 0;
+        _exit(NEVER_FAULTED_EXIT);
+    }
+    _exit(FAULTED_TWICE_EXIT);
+}
+
+/* Writes the signal stack's size and AT_MINSIGSTKSZ to standard output, then uses all but one of the stack's frames,
+   from the top down, so that a stack too small faults at its guard page, and returns. */
+static void deep(int signal) {
+    (void)signal;
+    stack_t stack = {0};
+    sigaltstack(0, &stack);
+    unsigned long frame = getauxval(AT_MINSIGSTKSZ);
+    char line[64];
+    int length = snprintf(line, sizeof line, "signal stack %zu %lu\n", stack.ss_size, frame);
+    write(STDOUT_FILENO, line, (size_t)length);
+    size_t used = (RUN_SIGNAL_FRAMES - 1) * frame;
+    volatile unsigned char area[used];
+    for (size_t at = used; at > 0; at = at > TOUCH_STRIDE ? at - TOUCH_STRIDE : 0) {
+        area[at - 1] = 1;
+    }
+    area[0] = 1;
+}
+
+static void install_one(int signal, void (*handler)(int)) {
+    struct sigaction action = {0};
+    action.sa_handler = handler;
+    sigemptyset(&action.sa_mask);
+    sigaction(signal, &action, 0);
+}
+
+__attribute__((constructor)) static void install(void) {
+    install_one(SIGTRAP, taken);
+    install_one(SIGSEGV, faulted);
+    install_one(SIGBUS, deep);
+    if (getenv(ROUND_TOWARD_ZERO_VARIABLE)) {
+        uint64_t control;
+        __asm__ volatile("mrs %0, fpcr" : "=r"(control));
+        __asm__ volatile("msr fpcr, %0" : : "r"(control | ROUND_TOWARD_ZERO));
+    }
+}

@@ -35,7 +35,7 @@ linux-raw-sys = { version = "0.12.1", default-features = false, features = ["gen
 memmap2 = "0.9.12"
 
 [build-dependencies]
-# The C compiler that builds the library the earlier-action test preloads.
+# The C compiler that builds the library the earlier-action test's children preload.
 cc = "1.11.2"
 
 [dev-dependencies]

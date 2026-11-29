@@ -195,7 +195,9 @@ pub trait LinuxProcess {
     fn exit_instructions(&self) -> [u8; EXIT_BYTES];
 
     /// Prepares this thread to run instructions: an [alternate signal stack](https://man7.org/linux/man-pages/man2/sigaltstack.2.html)
-    /// of its own, which every signal of a run is taken on, this process's handlers of a run (installed once), and
+    /// of its own, which every signal of a run is taken on, eight frames of the size Linux says one may take
+    /// ([AT_MINSIGSTKSZ](https://docs.kernel.org/arch/arm64/elf_hwcaps.html)) in whole pages, so that signals nest and
+    /// a handler this process had before a run's has room; this process's handlers of a run (installed once), and
     /// every signal blocked but a run's (an access fault, an undefined instruction, a breakpoint, [`RUN_STOP_SIGNAL`]),
     /// by the [raw mask](https://man7.org/linux/man-pages/man2/rt_sigprocmask.2.html), which reaches the two signals
     /// glibc keeps for itself too. A [`RUN_STOP_SIGNAL`] that comes between runs lets a system call the thread is blocked
@@ -225,7 +227,8 @@ pub trait LinuxProcess {
     ) -> RunEnd;
 
     /// Makes a sealed [memory file](https://man7.org/linux/man-pages/man2/memfd_create.2.html) of the length, which
-    /// cannot shrink, and maps it shared; `EINVAL` for an empty one, which mmap(2) refuses.
+    /// cannot shrink and takes no further seal, so that no other holder makes a later mapping of it fail, and maps it
+    /// shared; `EINVAL` for an empty one, which mmap(2) refuses.
     fn create_shared_words(&self, name: &str, length: usize) -> Result<Self::SharedWords, Errno>;
 
     /// Returns the memory file, for another process to map.
