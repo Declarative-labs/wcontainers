@@ -131,8 +131,8 @@ pub(crate) const NOPERSPECTIVE_EXTENSION: &str = "GL_NV_shader_noperspective_int
 /// The directive of OES_shader_multisample_interpolation, which gives the `sample` qualifier.
 pub(crate) const SAMPLE_QUALIFIER_EXTENSION: &str = "GL_OES_shader_multisample_interpolation";
 
-/// The combined samplers whose units take a sampler's level-zero twin, each with the name whose
-/// slots it binds (see [`gathers_at_level_zero`]).
+/// The gathers' own combined samplers, whose units take a sampler's level-zero twin, each with the name
+/// whose slots it binds (see [`gathers_at_level_zero`]).
 pub(crate) type LevelZero = Vec<(String, String)>;
 
 /// Writes `module` as GLSL ES 3.00.
@@ -241,12 +241,12 @@ const GATHER_CALLS: &[&str] = &["_wc_gather(", "_wc_gather_offset("];
 const GATHERED: &str = "_wc_gathered";
 
 /// Gathers sample level 0 of the view by `textureLod`, which GL clamps to the sampler's minimum
-/// level of detail, while Direct3D and WebGPU gather from level 0 whatever it is. So each combined
-/// sampler gathers read is bound with the sampler's twin whose minimum is 0: the uniform itself
-/// where only gathers read it, else a second uniform (and unit) of its own that the gathers read.
-/// Returns the names whose units take the twin, each with the name whose slots it binds.
+/// level of detail, while Direct3D and WebGPU gather from level 0 whatever it is. So the gathers of
+/// each combined sampler read a second uniform of their own, sized by its own size uniform, bound with
+/// the sampler's twin whose minimum is 0. Where only gathers read the texture, the first uniform is
+/// then unused, so it takes no unit. Returns the gathers' names, each with the name whose slots it
+/// binds.
 fn gathers_at_level_zero(source: String) -> (String, LevelZero) {
-    let ident = |c: char| c.is_ascii_alphanumeric() || c == NAME_PUNCTUATION;
     let mut names: Vec<String> = Vec::new();
     for call in GATHER_CALLS {
         for (at, _) in source.match_indices(call) {
@@ -264,23 +264,12 @@ fn gathers_at_level_zero(source: String) -> (String, LevelZero) {
     let mut level_zero = Vec::new();
     for name in names {
         let declaration = |l: &str| l.starts_with(UNIFORM) && l.ends_with(&format!(" {name};"));
-        // Whether anything but its declaration and the gathers names it.
-        let mut rest = out.clone();
-        for call in GATHER_CALLS {
-            rest = rest.replace(&format!("{call}{name}, textureSize({name}, 0)"), "");
-        }
-        let elsewhere = rest.lines().filter(|l| !declaration(l)).any(|l| {
-            l.match_indices(name.as_str()).any(|(at, _)| {
-                !l[..at].ends_with(ident) && !l[at + name.len()..].starts_with(ident)
-            })
-        });
-        if !elsewhere {
-            level_zero.push((name.clone(), name));
-            continue;
-        }
         let alias = format!("{name}{GATHERED}");
         for call in GATHER_CALLS {
-            out = out.replace(&format!("{call}{name}, "), &format!("{call}{alias}, "));
+            out = out.replace(
+                &format!("{call}{name}, textureSize({name}, 0)"),
+                &format!("{call}{alias}, textureSize({alias}, 0)"),
+            );
         }
         let mut declared = String::with_capacity(out.len() + alias.len());
         for line in out.lines() {
@@ -411,9 +400,6 @@ const STATEMENT_END: char = ';';
 
 /// What separates the arguments of a call.
 const ARGUMENT_GAP: char = ',';
-
-/// What GLSL takes in names besides letters and digits.
-const NAME_PUNCTUATION: char = '_';
 
 /// How a sampler uniform's declaration starts.
 const UNIFORM: &str = "uniform ";
@@ -1507,10 +1493,12 @@ pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText
         let at = slot(m, var)?;
         Some(own.iter().find(|(copy, _)| *copy == at).map_or(at, |o| o.1))
     };
+    // The gathers' own uniforms are sized as the others are.
     let names: Vec<&str> = reflection
         .texture_mapping
         .keys()
         .map(String::as_str)
+        .chain(level_zero.iter().map(|(alias, _)| alias.as_str()))
         .collect();
     let source = loads_from_uniforms(sizes_from_uniforms(source, &names), &names);
     let m = &module.module;
@@ -1527,19 +1515,15 @@ pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText
         })
         .collect();
     for (unit, of) in level_zero {
-        let Some(c) = textures.iter_mut().find(|c| c.name == of) else {
+        let Some(c) = textures.iter().find(|c| c.name == of) else {
             continue;
         };
-        if unit == of {
-            c.level_zero = true;
-        } else {
-            let twin = Combined {
-                name: unit,
-                level_zero: true,
-                ..c.clone()
-            };
-            textures.push(twin);
-        }
+        let twin = Combined {
+            name: unit,
+            level_zero: true,
+            ..c.clone()
+        };
+        textures.push(twin);
     }
     textures.sort();
     let mut blocks: Vec<_> = reflection

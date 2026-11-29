@@ -2264,8 +2264,9 @@ pub fn gathers_equal_their_footprints() {
 
 /// A program gathering from sixteen textures, each read only by its gather, the most sampled textures
 /// a WebGPU stage takes: each 1 by 1 `rgba8unorm` texture's red byte is 8 (n + 1), and the target's
-/// one texel the sum of their gathers' first components, 1088. Each texture takes one unit; a unit
-/// more apiece would pass GL's sixteen.
+/// one texel the sum of their gathers' first components, 1088. Each texture takes one unit, the
+/// gathers' own uniform's, its first uniform being unused: a unit more apiece would pass a device of
+/// sixteen units.
 pub fn sixteen_gathered_textures_take_one_unit_each() {
     use crate::kit::{self, Kit};
     const COUNT: u32 = 16;
