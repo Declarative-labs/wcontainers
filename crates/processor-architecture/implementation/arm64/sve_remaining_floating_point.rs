@@ -6,7 +6,11 @@
 
 use core::convert::Infallible;
 
+use vstd::prelude::*;
+
 use crate::encoding::Field;
+#[cfg(verus_keep_ghost)]
+use crate::encoding::{CACHE_TYPE_READ, FixedBits, fixed_bits};
 use crate::floating_point::lanes::{
     LaneOperation, compute_lane, convert_to_brain_float, dot_add_brain, multiply_add_halves,
 };
@@ -15,7 +19,15 @@ use crate::floating_point::scalable_elements::{
 };
 use crate::floating_point::sve_remaining_elements::compute_logarithm;
 use crate::floating_point::{FloatingPointOperation, Precision};
+#[cfg(verus_keep_ghost)]
+use crate::listing::{
+    holds_of_listed_part_0, holds_of_listed_part_1, holds_of_listed_part_2, holds_of_listed_part_3,
+    holds_of_listed_part_4, holds_of_listed_part_5, holds_of_listed_part_6, holds_of_listed_part_7,
+    lemma_every_instruction,
+};
 use crate::planted::is as planted;
+#[cfg(verus_keep_ghost)]
+use crate::sve_remaining::fixed_bit;
 use crate::sve_remaining::{
     IndexLayout, SIZE, VECTOR_BITS, ZD, ZM, ZM_LOW, ZN, is_active, read_lane, read_predicate,
     read_vector, write_lane,
@@ -33,6 +45,8 @@ pub const LOGARITHM_SIZE: Field = Field::new(17, 2);
 /// FTMAD's coefficient.
 pub const COEFFICIENT: Field = Field::new(16, 3);
 
+vstd::prelude::verus! {
+
 /// The element an indexed form takes from its second source.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SecondElement {
@@ -48,28 +62,6 @@ pub enum PairOperation {
     Minimum,
     MaximumNumber,
     MinimumNumber,
-}
-
-impl PairOperation {
-    const fn to_scalar(self) -> FloatingPointOperation {
-        match self {
-            Self::Add => FloatingPointOperation::Add,
-            Self::Maximum => FloatingPointOperation::Maximum,
-            Self::Minimum => FloatingPointOperation::Minimum,
-            Self::MaximumNumber => FloatingPointOperation::MaximumNumber,
-            Self::MinimumNumber => FloatingPointOperation::MinimumNumber,
-        }
-    }
-
-    /// The value an inactive element of a reduction takes: zero, negative or positive infinity, or the default NaN.
-    fn to_identity(self, precision: Precision) -> u64 {
-        match self {
-            Self::Add => 0,
-            Self::Maximum => precision.to_infinity(true),
-            Self::Minimum => precision.to_infinity(crate::planted::is(3122)),
-            Self::MaximumNumber | Self::MinimumNumber => precision.to_default_nan(),
-        }
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -136,145 +128,451 @@ pub enum RemainingFloatingPoint {
     },
 }
 
-/// The operation of each modeled floating-point instruction, none for every other instruction.
-pub const fn to_remaining_floating_point(
-    instruction: Instruction<Infallible>,
-) -> Option<RemainingFloatingPoint> {
-    use IndexLayout::{LongThree, One, Two};
-    use Instruction as I;
-    use PairOperation as P;
-    use Precision::{BFloat16, Double, Half, Single};
-    use RemainingFloatingPoint as R;
-    use SecondElement::{Indexed, Vector};
-    let (h, w, d) = (u16::BITS, u32::BITS, u64::BITS);
-    const fn widening(second: SecondElement, top: bool, subtract: bool) -> RemainingFloatingPoint {
-        RemainingFloatingPoint::WideningMultiplyAdd {
-            second,
-            top,
-            subtract,
+} // verus!
+
+impl PairOperation {
+    const fn to_scalar(self) -> FloatingPointOperation {
+        match self {
+            Self::Add => FloatingPointOperation::Add,
+            Self::Maximum => FloatingPointOperation::Maximum,
+            Self::Minimum => FloatingPointOperation::Minimum,
+            Self::MaximumNumber => FloatingPointOperation::MaximumNumber,
+            Self::MinimumNumber => FloatingPointOperation::MinimumNumber,
         }
     }
-    Some(match instruction {
-        I::FaddpZPmZZ => R::Pairwise(P::Add),
-        I::FmaxnmpZPmZZ => R::Pairwise(P::MaximumNumber),
-        I::FminnmpZPmZZ => R::Pairwise(P::MinimumNumber),
-        I::FmaxpZPmZZ => R::Pairwise(P::Maximum),
-        I::FminpZPmZZ => R::Pairwise(P::Minimum),
-        I::FmlaZZZI16 => R::IndexedMultiplyAdd {
-            bits: h,
-            subtract: false,
-        },
-        I::FmlaZZZI32 => R::IndexedMultiplyAdd {
-            bits: w,
-            subtract: false,
-        },
-        I::FmlaZZZI64 => R::IndexedMultiplyAdd {
-            bits: d,
-            subtract: false,
-        },
-        I::FmlsZZZI16 => R::IndexedMultiplyAdd {
-            bits: h,
-            subtract: true,
-        },
-        I::FmlsZZZI32 => R::IndexedMultiplyAdd {
-            bits: w,
-            subtract: true,
-        },
-        I::FmlsZZZI64 => R::IndexedMultiplyAdd {
-            bits: d,
-            subtract: true,
-        },
-        I::FmulZZZI16 => R::IndexedMultiply { bits: h },
-        I::FmulZZZI32 => R::IndexedMultiply { bits: w },
-        I::FmulZZZI64 => R::IndexedMultiply { bits: d },
-        I::FcmlaZPmZZ => R::ComplexMultiplyAdd {
-            second: Vector,
-            bits: None,
-        },
-        I::FcmlaZZZI16 => R::ComplexMultiplyAdd {
-            second: Indexed(Two),
-            bits: Some(h),
-        },
-        I::FcmlaZZZI32 => R::ComplexMultiplyAdd {
-            second: Indexed(One),
-            bits: Some(w),
-        },
-        I::FcaddZPmZ => R::ComplexAdd,
-        I::Faddv => R::Reduce(P::Add),
-        I::FmaxnmvVPZ => R::Reduce(P::MaximumNumber),
-        I::FminnmvVPZ => R::Reduce(P::MinimumNumber),
-        I::FmaxvVPZ => R::Reduce(P::Maximum),
-        I::FminvVPZ => R::Reduce(P::Minimum),
-        I::Fadda => R::OrderedAdd,
-        I::FrecpeZZ => R::Estimate { square_root: false },
-        I::FrsqrteZZ => R::Estimate { square_root: true },
-        I::FcvtntZPZS2h => R::ConvertNarrowTop {
-            from: Single,
-            to: Half,
-            odd: false,
-        },
-        I::FcvtntZPZD2s => R::ConvertNarrowTop {
-            from: Double,
-            to: Single,
-            odd: false,
-        },
-        I::FcvtxntZPmZDtoS => R::ConvertNarrowTop {
-            from: Double,
-            to: Single,
-            odd: true,
-        },
-        I::FcvtltZPZH2s => R::ConvertLongTop {
-            from: Half,
-            to: Single,
-        },
-        I::FcvtltZPZS2d => R::ConvertLongTop {
-            from: Single,
-            to: Double,
-        },
-        I::FcvtxZPmZDtoS => R::ConvertToOdd,
-        I::BfcvtZPmZ => R::ConvertToBrainFloat,
-        I::BfcvtntZPmZ => R::ConvertNarrowTop {
-            from: Single,
-            to: BFloat16,
-            odd: false,
-        },
-        I::FlogbZPmZ => R::Logarithm,
-        I::Ftssel => R::TrigonometricSelect,
-        I::Fexpa => R::ExponentialAccelerator,
-        I::Ftsmul => R::TrigonometricMultiply,
-        I::Ftmad => R::TrigonometricMultiplyAdd,
-        I::BfdotZZZ => R::BrainFloatDot { second: Vector },
-        I::BfdotZZI => R::BrainFloatDot {
-            second: Indexed(Two),
-        },
-        I::BfmlalbZZZ => R::BrainFloatMultiplyAdd {
-            second: Vector,
-            top: false,
-        },
-        I::BfmlaltZZZ => R::BrainFloatMultiplyAdd {
-            second: Vector,
-            top: true,
-        },
-        I::BfmlalbZZZI => R::BrainFloatMultiplyAdd {
-            second: Indexed(LongThree),
-            top: false,
-        },
-        I::BfmlaltZZZI => R::BrainFloatMultiplyAdd {
-            second: Indexed(LongThree),
-            top: true,
-        },
-        I::BfmmlaZZZHtoS => R::BrainFloatMatrixMultiply,
-        I::FmlalbZZZSHH => widening(Vector, false, false),
-        I::FmlaltZZZSHH => widening(Vector, true, false),
-        I::FmlslbZZZSHH => widening(Vector, false, true),
-        I::FmlsltZZZSHH => widening(Vector, true, true),
-        I::FmlalbZZZISHH => widening(Indexed(LongThree), false, false),
-        I::FmlaltZZZISHH => widening(Indexed(LongThree), true, false),
-        I::FmlslbZZZISHH => widening(Indexed(LongThree), false, true),
-        I::FmlsltZZZISHH => widening(Indexed(LongThree), true, true),
-        _ => return None,
-    })
+
+    /// The value an inactive element of a reduction takes: zero, negative or positive infinity, or the default NaN.
+    fn to_identity(self, precision: Precision) -> u64 {
+        match self {
+            Self::Add => 0,
+            Self::Maximum => precision.to_infinity(true),
+            Self::Minimum => precision.to_infinity(crate::planted::is(3122)),
+            Self::MaximumNumber | Self::MinimumNumber => precision.to_default_nan(),
+        }
+    }
 }
+
+/// The operation of each modeled floating-point instruction, none for every other instruction.
+macro_rules! remaining_floating_point_table {
+    ($instruction:expr) => {
+        match $instruction {
+            Instruction::FaddpZPmZZ => Some(RemainingFloatingPoint::Pairwise(PairOperation::Add)),
+            Instruction::FmaxnmpZPmZZ => Some(RemainingFloatingPoint::Pairwise(
+                PairOperation::MaximumNumber,
+            )),
+            Instruction::FminnmpZPmZZ => Some(RemainingFloatingPoint::Pairwise(
+                PairOperation::MinimumNumber,
+            )),
+            Instruction::FmaxpZPmZZ => {
+                Some(RemainingFloatingPoint::Pairwise(PairOperation::Maximum))
+            }
+            Instruction::FminpZPmZZ => {
+                Some(RemainingFloatingPoint::Pairwise(PairOperation::Minimum))
+            }
+            Instruction::FmlaZZZI16 => Some(RemainingFloatingPoint::IndexedMultiplyAdd {
+                bits: 16,
+                subtract: false,
+            }),
+            Instruction::FmlaZZZI32 => Some(RemainingFloatingPoint::IndexedMultiplyAdd {
+                bits: 32,
+                subtract: false,
+            }),
+            Instruction::FmlaZZZI64 => Some(RemainingFloatingPoint::IndexedMultiplyAdd {
+                bits: 64,
+                subtract: false,
+            }),
+            Instruction::FmlsZZZI16 => Some(RemainingFloatingPoint::IndexedMultiplyAdd {
+                bits: 16,
+                subtract: true,
+            }),
+            Instruction::FmlsZZZI32 => Some(RemainingFloatingPoint::IndexedMultiplyAdd {
+                bits: 32,
+                subtract: true,
+            }),
+            Instruction::FmlsZZZI64 => Some(RemainingFloatingPoint::IndexedMultiplyAdd {
+                bits: 64,
+                subtract: true,
+            }),
+            Instruction::FmulZZZI16 => Some(RemainingFloatingPoint::IndexedMultiply { bits: 16 }),
+            Instruction::FmulZZZI32 => Some(RemainingFloatingPoint::IndexedMultiply { bits: 32 }),
+            Instruction::FmulZZZI64 => Some(RemainingFloatingPoint::IndexedMultiply { bits: 64 }),
+            Instruction::FcmlaZPmZZ => Some(RemainingFloatingPoint::ComplexMultiplyAdd {
+                second: SecondElement::Vector,
+                bits: None,
+            }),
+            Instruction::FcmlaZZZI16 => Some(RemainingFloatingPoint::ComplexMultiplyAdd {
+                second: SecondElement::Indexed(IndexLayout::Two),
+                bits: Some(16),
+            }),
+            Instruction::FcmlaZZZI32 => Some(RemainingFloatingPoint::ComplexMultiplyAdd {
+                second: SecondElement::Indexed(IndexLayout::One),
+                bits: Some(32),
+            }),
+            Instruction::FcaddZPmZ => Some(RemainingFloatingPoint::ComplexAdd),
+            Instruction::Faddv => Some(RemainingFloatingPoint::Reduce(PairOperation::Add)),
+            Instruction::FmaxnmvVPZ => {
+                Some(RemainingFloatingPoint::Reduce(PairOperation::MaximumNumber))
+            }
+            Instruction::FminnmvVPZ => {
+                Some(RemainingFloatingPoint::Reduce(PairOperation::MinimumNumber))
+            }
+            Instruction::FmaxvVPZ => Some(RemainingFloatingPoint::Reduce(PairOperation::Maximum)),
+            Instruction::FminvVPZ => Some(RemainingFloatingPoint::Reduce(PairOperation::Minimum)),
+            Instruction::Fadda => Some(RemainingFloatingPoint::OrderedAdd),
+            Instruction::FrecpeZZ => Some(RemainingFloatingPoint::Estimate { square_root: false }),
+            Instruction::FrsqrteZZ => Some(RemainingFloatingPoint::Estimate { square_root: true }),
+            Instruction::FcvtntZPZS2h => Some(RemainingFloatingPoint::ConvertNarrowTop {
+                from: Precision::Single,
+                to: Precision::Half,
+                odd: false,
+            }),
+            Instruction::FcvtntZPZD2s => Some(RemainingFloatingPoint::ConvertNarrowTop {
+                from: Precision::Double,
+                to: Precision::Single,
+                odd: false,
+            }),
+            Instruction::FcvtxntZPmZDtoS => Some(RemainingFloatingPoint::ConvertNarrowTop {
+                from: Precision::Double,
+                to: Precision::Single,
+                odd: true,
+            }),
+            Instruction::FcvtltZPZH2s => Some(RemainingFloatingPoint::ConvertLongTop {
+                from: Precision::Half,
+                to: Precision::Single,
+            }),
+            Instruction::FcvtltZPZS2d => Some(RemainingFloatingPoint::ConvertLongTop {
+                from: Precision::Single,
+                to: Precision::Double,
+            }),
+            Instruction::FcvtxZPmZDtoS => Some(RemainingFloatingPoint::ConvertToOdd),
+            Instruction::BfcvtZPmZ => Some(RemainingFloatingPoint::ConvertToBrainFloat),
+            Instruction::BfcvtntZPmZ => Some(RemainingFloatingPoint::ConvertNarrowTop {
+                from: Precision::Single,
+                to: Precision::BFloat16,
+                odd: false,
+            }),
+            Instruction::FlogbZPmZ => Some(RemainingFloatingPoint::Logarithm),
+            Instruction::Ftssel => Some(RemainingFloatingPoint::TrigonometricSelect),
+            Instruction::Fexpa => Some(RemainingFloatingPoint::ExponentialAccelerator),
+            Instruction::Ftsmul => Some(RemainingFloatingPoint::TrigonometricMultiply),
+            Instruction::Ftmad => Some(RemainingFloatingPoint::TrigonometricMultiplyAdd),
+            Instruction::BfdotZZZ => Some(RemainingFloatingPoint::BrainFloatDot {
+                second: SecondElement::Vector,
+            }),
+            Instruction::BfdotZZI => Some(RemainingFloatingPoint::BrainFloatDot {
+                second: SecondElement::Indexed(IndexLayout::Two),
+            }),
+            Instruction::BfmlalbZZZ => Some(RemainingFloatingPoint::BrainFloatMultiplyAdd {
+                second: SecondElement::Vector,
+                top: false,
+            }),
+            Instruction::BfmlaltZZZ => Some(RemainingFloatingPoint::BrainFloatMultiplyAdd {
+                second: SecondElement::Vector,
+                top: true,
+            }),
+            Instruction::BfmlalbZZZI => Some(RemainingFloatingPoint::BrainFloatMultiplyAdd {
+                second: SecondElement::Indexed(IndexLayout::LongThree),
+                top: false,
+            }),
+            Instruction::BfmlaltZZZI => Some(RemainingFloatingPoint::BrainFloatMultiplyAdd {
+                second: SecondElement::Indexed(IndexLayout::LongThree),
+                top: true,
+            }),
+            Instruction::BfmmlaZZZHtoS => Some(RemainingFloatingPoint::BrainFloatMatrixMultiply),
+            Instruction::FmlalbZZZSHH => Some(RemainingFloatingPoint::WideningMultiplyAdd {
+                second: SecondElement::Vector,
+                top: false,
+                subtract: false,
+            }),
+            Instruction::FmlaltZZZSHH => Some(RemainingFloatingPoint::WideningMultiplyAdd {
+                second: SecondElement::Vector,
+                top: true,
+                subtract: false,
+            }),
+            Instruction::FmlslbZZZSHH => Some(RemainingFloatingPoint::WideningMultiplyAdd {
+                second: SecondElement::Vector,
+                top: false,
+                subtract: true,
+            }),
+            Instruction::FmlsltZZZSHH => Some(RemainingFloatingPoint::WideningMultiplyAdd {
+                second: SecondElement::Vector,
+                top: true,
+                subtract: true,
+            }),
+            Instruction::FmlalbZZZISHH => Some(RemainingFloatingPoint::WideningMultiplyAdd {
+                second: SecondElement::Indexed(IndexLayout::LongThree),
+                top: false,
+                subtract: false,
+            }),
+            Instruction::FmlaltZZZISHH => Some(RemainingFloatingPoint::WideningMultiplyAdd {
+                second: SecondElement::Indexed(IndexLayout::LongThree),
+                top: true,
+                subtract: false,
+            }),
+            Instruction::FmlslbZZZISHH => Some(RemainingFloatingPoint::WideningMultiplyAdd {
+                second: SecondElement::Indexed(IndexLayout::LongThree),
+                top: false,
+                subtract: true,
+            }),
+            Instruction::FmlsltZZZISHH => Some(RemainingFloatingPoint::WideningMultiplyAdd {
+                second: SecondElement::Indexed(IndexLayout::LongThree),
+                top: true,
+                subtract: true,
+            }),
+            _ => None,
+        }
+    };
+}
+
+verus! {
+
+/// The element bits of a floating-point multiply-add or multiply (indexed), by size<23:22>: 0x halfwords (i3h<22>), 10
+/// singles and 11 doubles.
+pub open spec fn indexed_bits(fixed: FixedBits) -> Option<u32> {
+    if fixed.holds(23, 23, 0) {
+        Some(16u32)
+    } else if fixed.holds(23, 22, 0b10) {
+        Some(32u32)
+    } else if fixed.holds(23, 22, 0b11) {
+        Some(64u32)
+    } else {
+        None
+    }
+}
+
+/// The two-element operation of a pairwise or recursive reduction form, by opc<18:16>: 000 add, 100 maximum number, 101
+/// minimum number, 110 maximum, 111 minimum.
+pub open spec fn pair_operation(opc: Option<nat>) -> Option<PairOperation> {
+    if opc == Some(0b000nat) {
+        Some(PairOperation::Add)
+    } else if opc == Some(0b100nat) {
+        Some(PairOperation::MaximumNumber)
+    } else if opc == Some(0b101nat) {
+        Some(PairOperation::MinimumNumber)
+    } else if opc == Some(0b110nat) {
+        Some(PairOperation::Maximum)
+    } else if opc == Some(0b111nat) {
+        Some(PairOperation::Minimum)
+    } else {
+        None
+    }
+}
+
+/// SVE floating-point multiply-add long, 1<23>, o2<22>, 1<21>, op<13>, 0<12>, T<10>, with 10<15:14> and 0<11> of vectors
+/// or 01<15:14> indexed: FMLALB, FMLALT, FMLSLB, FMLSLT (o2 0) and BFMLALB, BFMLALT (o2 1, op 0).
+pub open spec fn decoded_multiply_add_long(fixed: FixedBits) -> Option<RemainingFloatingPoint> {
+    let second = if fixed.holds(15, 14, 0b01) {
+        SecondElement::Indexed(IndexLayout::LongThree)
+    } else {
+        SecondElement::Vector
+    };
+    match (fixed_bit(fixed, 22), fixed_bit(fixed, 13), fixed_bit(fixed, 10)) {
+        (Some(false), Some(subtract), Some(top)) => Some(RemainingFloatingPoint::WideningMultiplyAdd { second, top, subtract }),
+        (Some(true), Some(false), Some(top)) => Some(RemainingFloatingPoint::BrainFloatMultiplyAdd { second, top }),
+        _ => None,
+    }
+}
+
+/// 01100100<31:24> with 1<21>, by bits<15:10>: floating-point multiply-add (indexed) (00000, op<10>), multiply (indexed)
+/// (001000), complex multiply-add (indexed) (0001; size 10 halfwords with i2, 11 singles with i1), BFloat16 dot product
+/// indexed (010000) and of vectors (100000) and matrix multiply (111001), each with size 01, and multiply-add long.
+pub open spec fn decoded_wide_or_indexed(fixed: FixedBits) -> Option<RemainingFloatingPoint> {
+    if fixed.holds(15, 11, 0b00000) {
+        match (indexed_bits(fixed), fixed_bit(fixed, 10)) {
+            (Some(bits), Some(subtract)) => Some(RemainingFloatingPoint::IndexedMultiplyAdd { bits, subtract }),
+            _ => None,
+        }
+    } else if fixed.holds(15, 10, 0b001000) {
+        match indexed_bits(fixed) {
+            Some(bits) => Some(RemainingFloatingPoint::IndexedMultiply { bits }),
+            None => None,
+        }
+    } else if fixed.holds(15, 12, 0b0001) {
+        if fixed.holds(23, 22, 0b10) {
+            Some(RemainingFloatingPoint::ComplexMultiplyAdd { second: SecondElement::Indexed(IndexLayout::Two), bits: Some(16u32) })
+        } else if fixed.holds(23, 22, 0b11) {
+            Some(RemainingFloatingPoint::ComplexMultiplyAdd { second: SecondElement::Indexed(IndexLayout::One), bits: Some(32u32) })
+        } else {
+            None
+        }
+    } else if fixed.holds(15, 10, 0b010000) && fixed.holds(23, 22, 0b01) {
+        Some(RemainingFloatingPoint::BrainFloatDot { second: SecondElement::Indexed(IndexLayout::Two) })
+    } else if fixed.holds(15, 10, 0b100000) && fixed.holds(23, 22, 0b01) {
+        Some(RemainingFloatingPoint::BrainFloatDot { second: SecondElement::Vector })
+    } else if fixed.holds(15, 10, 0b111001) && fixed.holds(23, 22, 0b01) {
+        Some(RemainingFloatingPoint::BrainFloatMatrixMultiply)
+    } else if fixed.holds(23, 23, 1) && fixed.holds(12, 12, 0) && (fixed.holds(15, 14, 0b01) || (
+    fixed.holds(15, 14, 0b10) && fixed.holds(11, 11, 0))) {
+        decoded_multiply_add_long(fixed)
+    } else {
+        None
+    }
+}
+
+/// SVE floating-point convert precision odd elements, 01100100<31:24>, opc<23:22>, 0010<21:18>, opc2<17:16>, 101<15:13>:
+/// FCVTNT single to half (10, 00), FCVTLT half to single (10, 01), BFCVTNT (10, 10), FCVTNT double to single (11, 10),
+/// FCVTLT single to double (11, 11) and FCVTXNT (00, 10).
+pub open spec fn convert_odd(opc: Option<nat>, opc2: Option<nat>) -> Option<RemainingFloatingPoint> {
+    if opc == Some(0b10nat) && opc2 == Some(0b00nat) {
+        Some(RemainingFloatingPoint::ConvertNarrowTop { from: Precision::Single, to: Precision::Half, odd: false })
+    } else if opc == Some(0b10nat) && opc2 == Some(0b01nat) {
+        Some(RemainingFloatingPoint::ConvertLongTop { from: Precision::Half, to: Precision::Single })
+    } else if opc == Some(0b10nat) && opc2 == Some(0b10nat) {
+        Some(RemainingFloatingPoint::ConvertNarrowTop { from: Precision::Single, to: Precision::BFloat16, odd: false })
+    } else if opc == Some(0b11nat) && opc2 == Some(0b10nat) {
+        Some(RemainingFloatingPoint::ConvertNarrowTop { from: Precision::Double, to: Precision::Single, odd: false })
+    } else if opc == Some(0b11nat) && opc2 == Some(0b11nat) {
+        Some(RemainingFloatingPoint::ConvertLongTop { from: Precision::Single, to: Precision::Double })
+    } else if opc == Some(0b00nat) && opc2 == Some(0b10nat) {
+        Some(RemainingFloatingPoint::ConvertNarrowTop { from: Precision::Double, to: Precision::Single, odd: true })
+    } else {
+        None
+    }
+}
+
+/// 01100100<31:24> with 0<21>: pairwise operations (010<21:19>, opc<18:16>, 100<15:13>), complex add (00000<21:17>,
+/// rot<16>, 100<15:13>), convert precision odd elements, and complex multiply-add of vectors (0<15>, rot<14:13>).
+pub open spec fn decoded_predicated_pairs(fixed: FixedBits) -> Option<RemainingFloatingPoint> {
+    if fixed.holds(21, 19, 0b010) && fixed.holds(15, 13, 0b100) {
+        match pair_operation(fixed.field(18, 16)) {
+            Some(operation) => Some(RemainingFloatingPoint::Pairwise(operation)),
+            None => None,
+        }
+    } else if fixed.holds(21, 17, 0) && fixed.holds(15, 13, 0b100) {
+        Some(RemainingFloatingPoint::ComplexAdd)
+    } else if fixed.holds(21, 18, 0b0010) && fixed.holds(15, 13, 0b101) {
+        convert_odd(fixed.field(23, 22), fixed.field(17, 16))
+    } else if fixed.holds(21, 21, 0) && fixed.holds(15, 15, 0) {
+        Some(RemainingFloatingPoint::ComplexMultiplyAdd { second: SecondElement::Vector, bits: None })
+    } else {
+        None
+    }
+}
+
+/// 01100101<31:24>: recursive reduction (000<21:19>, opc<18:16>, 001<15:13>), serial reduction (011000<21:16>,
+/// 001<15:13>), reciprocal estimate (00111<21:17>, op<16>, 001100<15:10>), FCVTX (opc 00) and BFCVT (opc 10) of convert
+/// precision (001010<21:16>, 101<15:13>), FLOGB (00011<23:19>, 0<16>, 101<15:13>), FTSMUL (0<21>, 000011<15:10>) and
+/// FTMAD (010<21:19>, 100000<15:10>).
+pub open spec fn decoded_reductions(fixed: FixedBits) -> Option<RemainingFloatingPoint> {
+    if fixed.holds(21, 19, 0) && fixed.holds(15, 13, 0b001) {
+        match pair_operation(fixed.field(18, 16)) {
+            Some(operation) => Some(RemainingFloatingPoint::Reduce(operation)),
+            None => None,
+        }
+    } else if fixed.holds(21, 16, 0b011000) && fixed.holds(15, 13, 0b001) {
+        Some(RemainingFloatingPoint::OrderedAdd)
+    } else if fixed.holds(21, 17, 0b00111) && fixed.holds(15, 10, 0b001100) {
+        match fixed_bit(fixed, 16) {
+            Some(square_root) => Some(RemainingFloatingPoint::Estimate { square_root }),
+            None => None,
+        }
+    } else if fixed.holds(21, 16, 0b001010) && fixed.holds(15, 13, 0b101) {
+        if fixed.holds(23, 22, 0b00) {
+            Some(RemainingFloatingPoint::ConvertToOdd)
+        } else if fixed.holds(23, 22, 0b10) {
+            Some(RemainingFloatingPoint::ConvertToBrainFloat)
+        } else {
+            None
+        }
+    } else if fixed.holds(23, 19, 0b00011) && fixed.holds(16, 16, 0) && fixed.holds(15, 13, 0b101) {
+        Some(RemainingFloatingPoint::Logarithm)
+    } else if fixed.holds(21, 21, 0) && fixed.holds(15, 10, 0b000011) {
+        Some(RemainingFloatingPoint::TrigonometricMultiply)
+    } else if fixed.holds(21, 19, 0b010) && fixed.holds(15, 10, 0b100000) {
+        Some(RemainingFloatingPoint::TrigonometricMultiplyAdd)
+    } else {
+        None
+    }
+}
+
+/// The operation Arm's decode gives every encoding with these fixed bits, from the
+/// [A64 encoding index](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding)'s SVE classes this
+/// module models, none for an encoding of no operation this module models. FTSSEL is 00000100<31:24>, 1<21>,
+/// 101100<15:10>; FEXPA 00000100<31:24>, 100000<21:16>, 101110<15:10>.
+// VERUS: opaque, so that a proof about the table never unfolds the decode of a symbolic instruction's bits; Verus's
+// interpreter evaluates it all the same.
+#[verifier::opaque]
+pub open spec fn decoded_remaining_floating_point(fixed: FixedBits) -> Option<RemainingFloatingPoint> {
+    if fixed.holds(31, 24, 0b0110_0100) && fixed.holds(21, 21, 1) {
+        decoded_wide_or_indexed(fixed)
+    } else if fixed.holds(31, 24, 0b0110_0100) {
+        decoded_predicated_pairs(fixed)
+    } else if fixed.holds(31, 24, 0b0110_0101) {
+        decoded_reductions(fixed)
+    } else if fixed.holds(31, 24, 0b0000_0100) && fixed.holds(21, 21, 1) && fixed.holds(15, 10, 0b101100) {
+        Some(RemainingFloatingPoint::TrigonometricSelect)
+    } else if fixed.holds(31, 24, 0b0000_0100) && fixed.holds(21, 16, 0b100000) && fixed.holds(15, 10, 0b101110) {
+        Some(RemainingFloatingPoint::ExponentialAccelerator)
+    } else {
+        None
+    }
+}
+
+/// Whether the table gives the instruction the operation Arm's decode gives its fixed bits.
+spec fn is_floating_point_decoded() -> spec_fn(Instruction<Infallible>, FixedBits) -> bool {
+    |instruction: Instruction<Infallible>, fixed: FixedBits| remaining_floating_point_table!(instruction) == decoded_remaining_floating_point(fixed)
+}
+
+/// The table gives every instruction the operation Arm's decode gives its fixed bits: Verus's interpreter evaluates both
+/// for every listed variant with its fixed bits.
+proof fn lemma_remaining_floating_point_table(instruction: Instruction<Infallible>)
+    ensures
+        remaining_floating_point_table!(instruction) == decoded_remaining_floating_point(fixed_bits(instruction)),
+{
+    // VERUS: Verus's interpreter gives each evaluation the same time, too little for every listed variant at once, so
+    // each of the list's parts is evaluated alone, revealed only there.
+    assert(holds_of_listed_part_0(is_floating_point_decoded())) by {
+        reveal(holds_of_listed_part_0);
+        assert(holds_of_listed_part_0(is_floating_point_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_1(is_floating_point_decoded())) by {
+        reveal(holds_of_listed_part_1);
+        assert(holds_of_listed_part_1(is_floating_point_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_2(is_floating_point_decoded())) by {
+        reveal(holds_of_listed_part_2);
+        assert(holds_of_listed_part_2(is_floating_point_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_3(is_floating_point_decoded())) by {
+        reveal(holds_of_listed_part_3);
+        assert(holds_of_listed_part_3(is_floating_point_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_4(is_floating_point_decoded())) by {
+        reveal(holds_of_listed_part_4);
+        assert(holds_of_listed_part_4(is_floating_point_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_5(is_floating_point_decoded())) by {
+        reveal(holds_of_listed_part_5);
+        assert(holds_of_listed_part_5(is_floating_point_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_6(is_floating_point_decoded())) by {
+        reveal(holds_of_listed_part_6);
+        assert(holds_of_listed_part_6(is_floating_point_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_7(is_floating_point_decoded())) by {
+        reveal(holds_of_listed_part_7);
+        assert(holds_of_listed_part_7(is_floating_point_decoded())) by (compute_only);
+    }
+    assert(is_floating_point_decoded()(Instruction::MrsCtrEl0, CACHE_TYPE_READ)) by (compute_only);
+    if instruction is LevelSpecific {
+        assert(decoded_remaining_floating_point(FixedBits { mask: 0, value: 0 }) is None) by (compute_only);
+    } else {
+        lemma_every_instruction(is_floating_point_decoded(), instruction);
+    }
+}
+
+/// The operation of each modeled floating-point instruction, none for every other instruction.
+pub const fn to_remaining_floating_point(instruction: Instruction<Infallible>) -> (operation: Option<RemainingFloatingPoint>)
+    ensures
+        operation == decoded_remaining_floating_point(fixed_bits(instruction)),
+{
+    proof {
+        lemma_remaining_floating_point_table(instruction);
+    }
+    remaining_floating_point_table!(instruction)
+}
+
+} // verus!
 
 /// Where an indexed FMLA, FMLS or FMUL of elements this wide keeps its index.
 pub const fn to_index_layout(bits: u32) -> IndexLayout {
@@ -473,18 +771,22 @@ pub fn simulate_remaining_floating_point<LevelSpecific>(
             let rotate_270 = ADD_ROTATION.read(word) == 1;
             let mut result = 0;
             for pair in 0..lanes / 2 {
-                let (real, imaginary) = (lane(d, 2 * pair), lane(d, 2 * pair + 1));
+                let (real_part, imaginary) = (lane(d, 2 * pair), lane(d, 2 * pair + 1));
                 let (second_real, second_imaginary) =
                     (lane(m_low, 2 * pair), lane(m_low, 2 * pair + 1));
-                let real = if active(2 * pair) {
+                let real_part = if active(2 * pair) {
                     let addend = if rotate_270 {
                         second_imaginary
                     } else {
                         second_imaginary ^ sign
                     };
-                    scalar(FloatingPointOperation::Add, &[real, addend], &mut flags)
+                    scalar(
+                        FloatingPointOperation::Add,
+                        &[real_part, addend],
+                        &mut flags,
+                    )
                 } else {
-                    real
+                    real_part
                 };
                 let imaginary = if active(2 * pair + 1) {
                     let addend = if rotate_270 != planted(3106) {
@@ -500,7 +802,7 @@ pub fn simulate_remaining_floating_point<LevelSpecific>(
                 } else {
                     imaginary
                 };
-                write_lane(&mut result, 2 * pair, bits, u128::from(real));
+                write_lane(&mut result, 2 * pair, bits, u128::from(real_part));
                 write_lane(&mut result, 2 * pair + 1, bits, u128::from(imaginary));
             }
             result

@@ -7,11 +7,19 @@
 
 use core::convert::Infallible;
 
+use vstd::prelude::*;
+
 use crate::encoding::Field;
+#[cfg(verus_keep_ghost)]
+use crate::encoding::{FixedBits, fixed_bits};
+#[cfg(verus_keep_ghost)]
+use crate::sve_remaining_floating_point::decoded_remaining_floating_point;
 use crate::sve_remaining_floating_point::{
     RemainingFloatingPoint, simulate_remaining_floating_point, to_floating_point_bits,
     to_remaining_floating_point,
 };
+#[cfg(verus_keep_ghost)]
+use crate::sve_remaining_integer::decoded_remaining_integer;
 use crate::sve_remaining_integer::{
     RemainingInteger, simulate_remaining_integer, to_integer_bits, to_remaining_integer,
 };
@@ -32,6 +40,8 @@ pub const SIZE: Field = Field::new(22, 2);
 /// The governing predicate, P0 to P7.
 pub const PG: Field = Field::new(10, 3);
 
+vstd::prelude::verus! {
+
 /// Where an indexed form keeps its element's index and the register it reads the element from.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum IndexLayout {
@@ -46,6 +56,16 @@ pub enum IndexLayout {
     /// i2h at bit 20 and i2l at bit 11, Zm at bits 19 to 16: words of a long form.
     LongTwo,
 }
+
+/// The bit of the fixed bits at `n`, none where it is not fixed.
+pub open spec fn fixed_bit(fixed: FixedBits, n: nat) -> Option<bool> {
+    match fixed.field(n, n) {
+        Some(bit) => Some(bit == 1),
+        None => None,
+    }
+}
+
+} // verus!
 
 const I3H_HIGH: Field = Field::new(22, 1);
 const I_PAIR: Field = Field::new(19, 2);
@@ -91,6 +111,8 @@ impl IndexLayout {
     }
 }
 
+verus! {
+
 /// What a modeled instruction of this module computes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum RemainingOperation {
@@ -98,18 +120,33 @@ pub enum RemainingOperation {
     FloatingPoint(RemainingFloatingPoint),
 }
 
-/// The operation of each SVE instruction this module models, none for every other instruction.
-pub const fn to_remaining_operation(
-    instruction: Instruction<Infallible>,
-) -> Option<RemainingOperation> {
-    if let Some(operation) = to_remaining_integer(instruction) {
-        return Some(RemainingOperation::Integer(operation));
-    }
-    match to_remaining_floating_point(instruction) {
-        Some(operation) => Some(RemainingOperation::FloatingPoint(operation)),
-        None => None,
+/// The operation Arm's decode gives every encoding with these fixed bits: the integer one if any, else the floating-point
+/// one.
+pub open spec fn decoded_remaining(fixed: FixedBits) -> Option<RemainingOperation> {
+    match decoded_remaining_integer(fixed) {
+        Some(operation) => Some(RemainingOperation::Integer(operation)),
+        None => match decoded_remaining_floating_point(fixed) {
+            Some(operation) => Some(RemainingOperation::FloatingPoint(operation)),
+            None => None,
+        },
     }
 }
+
+/// The operation of each SVE instruction this module models, none for every other instruction.
+pub const fn to_remaining_operation(instruction: Instruction<Infallible>) -> (operation: Option<RemainingOperation>)
+    ensures
+        operation == decoded_remaining(fixed_bits(instruction)),
+{
+    match to_remaining_integer(instruction) {
+        Some(operation) => Some(RemainingOperation::Integer(operation)),
+        None => match to_remaining_floating_point(instruction) {
+            Some(operation) => Some(RemainingOperation::FloatingPoint(operation)),
+            None => None,
+        },
+    }
+}
+
+} // verus!
 
 /// The size of the elements the word gives the operation, in bits; none where the encoding is unallocated.
 pub fn to_element_bits(operation: RemainingOperation, word: u32) -> Option<u32> {

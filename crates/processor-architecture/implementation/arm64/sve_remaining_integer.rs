@@ -5,9 +5,21 @@
 
 use core::convert::Infallible;
 
+use vstd::prelude::*;
+
 use crate::cryptography::{CryptographyOperation, simulate_cryptography};
 use crate::encoding::Field;
+#[cfg(verus_keep_ghost)]
+use crate::encoding::{CACHE_TYPE_READ, FixedBits, fixed_bits};
+#[cfg(verus_keep_ghost)]
+use crate::listing::{
+    holds_of_listed_part_0, holds_of_listed_part_1, holds_of_listed_part_2, holds_of_listed_part_3,
+    holds_of_listed_part_4, holds_of_listed_part_5, holds_of_listed_part_6, holds_of_listed_part_7,
+    lemma_every_instruction,
+};
 use crate::planted::is as planted;
+#[cfg(verus_keep_ghost)]
+use crate::sve_remaining::fixed_bit;
 use crate::sve_remaining::{
     IndexLayout, SIZE, VECTOR_BITS, ZD, ZM, ZN, is_active, read_lane, read_predicate, read_vector,
     saturate, to_integer, to_mask, write_lane,
@@ -27,6 +39,8 @@ pub const TSZL: Field = Field::new(19, 2);
 pub const IMM3: Field = Field::new(16, 3);
 /// ADR's shift of its offsets.
 pub const MSZ: Field = Field::new(10, 2);
+
+vstd::prelude::verus! {
 
 /// The element a multiply takes from its second source: the same element, or the one an index names.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -184,290 +198,1049 @@ pub enum RemainingInteger {
     RotateAndExclusiveOr,
 }
 
+} // verus!
+
 /// The operation of each modeled integer instruction, none for every other instruction.
-pub const fn to_remaining_integer(
-    instruction: Instruction<Infallible>,
-) -> Option<RemainingInteger> {
-    use IndexLayout::{HighThree, One, Two};
-    use Instruction as I;
-    use RemainingInteger as R;
-    use SecondElement::{Indexed, Vector};
-    const fn same(operation: SameMultiply, layout: IndexLayout, bits: u32) -> RemainingInteger {
-        RemainingInteger::Multiply {
-            operation,
-            second: SecondElement::Indexed(layout),
-            bits: Some(bits),
+macro_rules! remaining_integer_table {
+    ($instruction:expr) => {
+        match $instruction {
+            Instruction::MlaZZZI16 => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::Accumulate { subtract: false },
+                second: SecondElement::Indexed(IndexLayout::HighThree),
+                bits: Some(16),
+            }),
+            Instruction::MlaZZZI32 => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::Accumulate { subtract: false },
+                second: SecondElement::Indexed(IndexLayout::Two),
+                bits: Some(32),
+            }),
+            Instruction::MlaZZZI64 => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::Accumulate { subtract: false },
+                second: SecondElement::Indexed(IndexLayout::One),
+                bits: Some(64),
+            }),
+            Instruction::MlsZZZI16 => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::Accumulate { subtract: true },
+                second: SecondElement::Indexed(IndexLayout::HighThree),
+                bits: Some(16),
+            }),
+            Instruction::MlsZZZI32 => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::Accumulate { subtract: true },
+                second: SecondElement::Indexed(IndexLayout::Two),
+                bits: Some(32),
+            }),
+            Instruction::MlsZZZI64 => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::Accumulate { subtract: true },
+                second: SecondElement::Indexed(IndexLayout::One),
+                bits: Some(64),
+            }),
+            Instruction::MulZZZI16 => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::Multiply,
+                second: SecondElement::Indexed(IndexLayout::HighThree),
+                bits: Some(16),
+            }),
+            Instruction::MulZZZI32 => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::Multiply,
+                second: SecondElement::Indexed(IndexLayout::Two),
+                bits: Some(32),
+            }),
+            Instruction::MulZZZI64 => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::Multiply,
+                second: SecondElement::Indexed(IndexLayout::One),
+                bits: Some(64),
+            }),
+            Instruction::SqrdmlahZZZI16 => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::RoundingDoublingAccumulate { subtract: false },
+                second: SecondElement::Indexed(IndexLayout::HighThree),
+                bits: Some(16),
+            }),
+            Instruction::SqrdmlahZZZI => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::RoundingDoublingAccumulate { subtract: false },
+                second: SecondElement::Indexed(IndexLayout::Two),
+                bits: Some(32),
+            }),
+            Instruction::SqrdmlahZZZI64 => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::RoundingDoublingAccumulate { subtract: false },
+                second: SecondElement::Indexed(IndexLayout::One),
+                bits: Some(64),
+            }),
+            Instruction::SqrdmlshZZZI16 => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::RoundingDoublingAccumulate { subtract: true },
+                second: SecondElement::Indexed(IndexLayout::HighThree),
+                bits: Some(16),
+            }),
+            Instruction::SqrdmlshZZZI => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::RoundingDoublingAccumulate { subtract: true },
+                second: SecondElement::Indexed(IndexLayout::Two),
+                bits: Some(32),
+            }),
+            Instruction::SqrdmlshZZZI64 => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::RoundingDoublingAccumulate { subtract: true },
+                second: SecondElement::Indexed(IndexLayout::One),
+                bits: Some(64),
+            }),
+            Instruction::SqdmulhZZZI16 => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::DoublingHigh { rounding: false },
+                second: SecondElement::Indexed(IndexLayout::HighThree),
+                bits: Some(16),
+            }),
+            Instruction::SqdmulhZZZI => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::DoublingHigh { rounding: false },
+                second: SecondElement::Indexed(IndexLayout::Two),
+                bits: Some(32),
+            }),
+            Instruction::SqdmulhZZZI64 => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::DoublingHigh { rounding: false },
+                second: SecondElement::Indexed(IndexLayout::One),
+                bits: Some(64),
+            }),
+            Instruction::SqrdmulhZZZI16 => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::DoublingHigh { rounding: true },
+                second: SecondElement::Indexed(IndexLayout::HighThree),
+                bits: Some(16),
+            }),
+            Instruction::SqrdmulhZZZI => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::DoublingHigh { rounding: true },
+                second: SecondElement::Indexed(IndexLayout::Two),
+                bits: Some(32),
+            }),
+            Instruction::SqrdmulhZZZI64 => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::DoublingHigh { rounding: true },
+                second: SecondElement::Indexed(IndexLayout::One),
+                bits: Some(64),
+            }),
+            Instruction::SqrdmlahZZZ => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::RoundingDoublingAccumulate { subtract: false },
+                second: SecondElement::Vector,
+                bits: None,
+            }),
+            Instruction::SqrdmlshZZZ => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::RoundingDoublingAccumulate { subtract: true },
+                second: SecondElement::Vector,
+                bits: None,
+            }),
+            Instruction::SmlalbZZZI => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Accumulate { subtract: false },
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: true,
+                top: false,
+            }),
+            Instruction::SmlalbZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Accumulate { subtract: false },
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: true,
+                top: false,
+            }),
+            Instruction::SmlaltZZZI => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Accumulate { subtract: false },
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: true,
+                top: true,
+            }),
+            Instruction::SmlaltZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Accumulate { subtract: false },
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: true,
+                top: true,
+            }),
+            Instruction::SmlslbZZZI => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Accumulate { subtract: true },
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: true,
+                top: false,
+            }),
+            Instruction::SmlslbZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Accumulate { subtract: true },
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: true,
+                top: false,
+            }),
+            Instruction::SmlsltZZZI => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Accumulate { subtract: true },
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: true,
+                top: true,
+            }),
+            Instruction::SmlsltZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Accumulate { subtract: true },
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: true,
+                top: true,
+            }),
+            Instruction::UmlalbZZZI32 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Accumulate { subtract: false },
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: false,
+                top: false,
+            }),
+            Instruction::UmlalbZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Accumulate { subtract: false },
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: false,
+                top: false,
+            }),
+            Instruction::UmlaltZZZI32 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Accumulate { subtract: false },
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: false,
+                top: true,
+            }),
+            Instruction::UmlaltZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Accumulate { subtract: false },
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: false,
+                top: true,
+            }),
+            Instruction::UmlslbZZZI32 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Accumulate { subtract: true },
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: false,
+                top: false,
+            }),
+            Instruction::UmlslbZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Accumulate { subtract: true },
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: false,
+                top: false,
+            }),
+            Instruction::UmlsltZZZI32 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Accumulate { subtract: true },
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: false,
+                top: true,
+            }),
+            Instruction::UmlsltZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Accumulate { subtract: true },
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: false,
+                top: true,
+            }),
+            Instruction::SmullbZZZI => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Multiply,
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: true,
+                top: false,
+            }),
+            Instruction::SmullbZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Multiply,
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: true,
+                top: false,
+            }),
+            Instruction::SmulltZZZI => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Multiply,
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: true,
+                top: true,
+            }),
+            Instruction::SmulltZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Multiply,
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: true,
+                top: true,
+            }),
+            Instruction::UmullbZZZI32 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Multiply,
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: false,
+                top: false,
+            }),
+            Instruction::UmullbZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Multiply,
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: false,
+                top: false,
+            }),
+            Instruction::UmulltZZZI32 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Multiply,
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: false,
+                top: true,
+            }),
+            Instruction::UmulltZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::Multiply,
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: false,
+                top: true,
+            }),
+            Instruction::SqdmlalbZZZI => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::SaturatingDoublingAccumulate { subtract: false },
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: true,
+                top: false,
+            }),
+            Instruction::SqdmlalbZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::SaturatingDoublingAccumulate { subtract: false },
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: true,
+                top: false,
+            }),
+            Instruction::SqdmlaltZZZI => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::SaturatingDoublingAccumulate { subtract: false },
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: true,
+                top: true,
+            }),
+            Instruction::SqdmlaltZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::SaturatingDoublingAccumulate { subtract: false },
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: true,
+                top: true,
+            }),
+            Instruction::SqdmlslbZZZI => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::SaturatingDoublingAccumulate { subtract: true },
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: true,
+                top: false,
+            }),
+            Instruction::SqdmlslbZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::SaturatingDoublingAccumulate { subtract: true },
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: true,
+                top: false,
+            }),
+            Instruction::SqdmlsltZZZI => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::SaturatingDoublingAccumulate { subtract: true },
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: true,
+                top: true,
+            }),
+            Instruction::SqdmlsltZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::SaturatingDoublingAccumulate { subtract: true },
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: true,
+                top: true,
+            }),
+            Instruction::SqdmullbZZZI => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::SaturatingDoubling,
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: true,
+                top: false,
+            }),
+            Instruction::SqdmullbZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::SaturatingDoubling,
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: true,
+                top: false,
+            }),
+            Instruction::SqdmulltZZZI => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::SaturatingDoubling,
+                layout: IndexLayout::LongThree,
+                narrow_bits: 16,
+                signed: true,
+                top: true,
+            }),
+            Instruction::SqdmulltZZZI64 => Some(RemainingInteger::MultiplyLong {
+                operation: LongMultiply::SaturatingDoubling,
+                layout: IndexLayout::LongTwo,
+                narrow_bits: 32,
+                signed: true,
+                top: true,
+            }),
+            Instruction::SdotZZZ => Some(RemainingInteger::Dot {
+                first_signed: true,
+                second_signed: true,
+                second: SecondElement::Vector,
+                bits: None,
+            }),
+            Instruction::UdotZZZ => Some(RemainingInteger::Dot {
+                first_signed: false,
+                second_signed: false,
+                second: SecondElement::Vector,
+                bits: None,
+            }),
+            Instruction::UsdotZZZ => Some(RemainingInteger::Dot {
+                first_signed: false,
+                second_signed: true,
+                second: SecondElement::Vector,
+                bits: Some(32),
+            }),
+            Instruction::SdotZZZIBtoS => Some(RemainingInteger::Dot {
+                first_signed: true,
+                second_signed: true,
+                second: SecondElement::Indexed(IndexLayout::Two),
+                bits: Some(32),
+            }),
+            Instruction::SdotZZZIHtoD => Some(RemainingInteger::Dot {
+                first_signed: true,
+                second_signed: true,
+                second: SecondElement::Indexed(IndexLayout::One),
+                bits: Some(64),
+            }),
+            Instruction::UdotZZZIBtoS => Some(RemainingInteger::Dot {
+                first_signed: false,
+                second_signed: false,
+                second: SecondElement::Indexed(IndexLayout::Two),
+                bits: Some(32),
+            }),
+            Instruction::UdotZZZIHtoD => Some(RemainingInteger::Dot {
+                first_signed: false,
+                second_signed: false,
+                second: SecondElement::Indexed(IndexLayout::One),
+                bits: Some(64),
+            }),
+            Instruction::UsdotZZZI => Some(RemainingInteger::Dot {
+                first_signed: false,
+                second_signed: true,
+                second: SecondElement::Indexed(IndexLayout::Two),
+                bits: Some(32),
+            }),
+            Instruction::SudotZZZI => Some(RemainingInteger::Dot {
+                first_signed: true,
+                second_signed: false,
+                second: SecondElement::Indexed(IndexLayout::Two),
+                bits: Some(32),
+            }),
+            Instruction::CdotZZZ => Some(RemainingInteger::ComplexDot {
+                second: SecondElement::Vector,
+                bits: None,
+            }),
+            Instruction::CdotZZZI32 => Some(RemainingInteger::ComplexDot {
+                second: SecondElement::Indexed(IndexLayout::Two),
+                bits: Some(32),
+            }),
+            Instruction::CdotZZZI64 => Some(RemainingInteger::ComplexDot {
+                second: SecondElement::Indexed(IndexLayout::One),
+                bits: Some(64),
+            }),
+            Instruction::CmlaZZZ => Some(RemainingInteger::ComplexMultiplyAccumulate {
+                saturating: false,
+                second: SecondElement::Vector,
+                bits: None,
+            }),
+            Instruction::CmlaZZZI16 => Some(RemainingInteger::ComplexMultiplyAccumulate {
+                saturating: false,
+                second: SecondElement::Indexed(IndexLayout::Two),
+                bits: Some(16),
+            }),
+            Instruction::CmlaZZZI32 => Some(RemainingInteger::ComplexMultiplyAccumulate {
+                saturating: false,
+                second: SecondElement::Indexed(IndexLayout::One),
+                bits: Some(32),
+            }),
+            Instruction::SqrdcmlahZZZ => Some(RemainingInteger::ComplexMultiplyAccumulate {
+                saturating: true,
+                second: SecondElement::Vector,
+                bits: None,
+            }),
+            Instruction::SqrdcmlahZZZI16 => Some(RemainingInteger::ComplexMultiplyAccumulate {
+                saturating: true,
+                second: SecondElement::Indexed(IndexLayout::Two),
+                bits: Some(16),
+            }),
+            Instruction::SqrdcmlahZZZI => Some(RemainingInteger::ComplexMultiplyAccumulate {
+                saturating: true,
+                second: SecondElement::Indexed(IndexLayout::One),
+                bits: Some(32),
+            }),
+            Instruction::SmmlaZZZ => Some(RemainingInteger::MatrixMultiply {
+                first_signed: true,
+                second_signed: true,
+            }),
+            Instruction::UsmmlaZZZ => Some(RemainingInteger::MatrixMultiply {
+                first_signed: false,
+                second_signed: true,
+            }),
+            Instruction::UmmlaZZZ => Some(RemainingInteger::MatrixMultiply {
+                first_signed: false,
+                second_signed: false,
+            }),
+            Instruction::Sshllb => Some(RemainingInteger::ShiftLeftLong {
+                signed: true,
+                top: false,
+            }),
+            Instruction::Sshllt => Some(RemainingInteger::ShiftLeftLong {
+                signed: true,
+                top: true,
+            }),
+            Instruction::Ushllb => Some(RemainingInteger::ShiftLeftLong {
+                signed: false,
+                top: false,
+            }),
+            Instruction::Ushllt => Some(RemainingInteger::ShiftLeftLong {
+                signed: false,
+                top: true,
+            }),
+            Instruction::Shrnb => Some(RemainingInteger::ShiftRightNarrow {
+                narrowing: Narrowing::Truncating,
+                rounding: false,
+                top: false,
+            }),
+            Instruction::Shrnt => Some(RemainingInteger::ShiftRightNarrow {
+                narrowing: Narrowing::Truncating,
+                rounding: false,
+                top: true,
+            }),
+            Instruction::Rshrnb => Some(RemainingInteger::ShiftRightNarrow {
+                narrowing: Narrowing::Truncating,
+                rounding: true,
+                top: false,
+            }),
+            Instruction::Rshrnt => Some(RemainingInteger::ShiftRightNarrow {
+                narrowing: Narrowing::Truncating,
+                rounding: true,
+                top: true,
+            }),
+            Instruction::Sqshrnb => Some(RemainingInteger::ShiftRightNarrow {
+                narrowing: Narrowing::Signed,
+                rounding: false,
+                top: false,
+            }),
+            Instruction::Sqshrnt => Some(RemainingInteger::ShiftRightNarrow {
+                narrowing: Narrowing::Signed,
+                rounding: false,
+                top: true,
+            }),
+            Instruction::Sqrshrnb => Some(RemainingInteger::ShiftRightNarrow {
+                narrowing: Narrowing::Signed,
+                rounding: true,
+                top: false,
+            }),
+            Instruction::Sqrshrnt => Some(RemainingInteger::ShiftRightNarrow {
+                narrowing: Narrowing::Signed,
+                rounding: true,
+                top: true,
+            }),
+            Instruction::Sqshrunb => Some(RemainingInteger::ShiftRightNarrow {
+                narrowing: Narrowing::SignedToUnsigned,
+                rounding: false,
+                top: false,
+            }),
+            Instruction::Sqshrunt => Some(RemainingInteger::ShiftRightNarrow {
+                narrowing: Narrowing::SignedToUnsigned,
+                rounding: false,
+                top: true,
+            }),
+            Instruction::Sqrshrunb => Some(RemainingInteger::ShiftRightNarrow {
+                narrowing: Narrowing::SignedToUnsigned,
+                rounding: true,
+                top: false,
+            }),
+            Instruction::Sqrshrunt => Some(RemainingInteger::ShiftRightNarrow {
+                narrowing: Narrowing::SignedToUnsigned,
+                rounding: true,
+                top: true,
+            }),
+            Instruction::Uqshrnb => Some(RemainingInteger::ShiftRightNarrow {
+                narrowing: Narrowing::Unsigned,
+                rounding: false,
+                top: false,
+            }),
+            Instruction::Uqshrnt => Some(RemainingInteger::ShiftRightNarrow {
+                narrowing: Narrowing::Unsigned,
+                rounding: false,
+                top: true,
+            }),
+            Instruction::Uqrshrnb => Some(RemainingInteger::ShiftRightNarrow {
+                narrowing: Narrowing::Unsigned,
+                rounding: true,
+                top: false,
+            }),
+            Instruction::Uqrshrnt => Some(RemainingInteger::ShiftRightNarrow {
+                narrowing: Narrowing::Unsigned,
+                rounding: true,
+                top: true,
+            }),
+            Instruction::Sqxtnb => Some(RemainingInteger::ExtractNarrow {
+                narrowing: Narrowing::Signed,
+                top: false,
+            }),
+            Instruction::Sqxtnt => Some(RemainingInteger::ExtractNarrow {
+                narrowing: Narrowing::Signed,
+                top: true,
+            }),
+            Instruction::Sqxtunb => Some(RemainingInteger::ExtractNarrow {
+                narrowing: Narrowing::SignedToUnsigned,
+                top: false,
+            }),
+            Instruction::Sqxtunt => Some(RemainingInteger::ExtractNarrow {
+                narrowing: Narrowing::SignedToUnsigned,
+                top: true,
+            }),
+            Instruction::Uqxtnb => Some(RemainingInteger::ExtractNarrow {
+                narrowing: Narrowing::Unsigned,
+                top: false,
+            }),
+            Instruction::Uqxtnt => Some(RemainingInteger::ExtractNarrow {
+                narrowing: Narrowing::Unsigned,
+                top: true,
+            }),
+            Instruction::AdrZAzSdSameScaled => Some(RemainingInteger::Address(AddressOffset::Same)),
+            Instruction::AdrZAzDS32Scaled => {
+                Some(RemainingInteger::Address(AddressOffset::LowWord {
+                    signed: true,
+                }))
+            }
+            Instruction::AdrZAzDU32Scaled => {
+                Some(RemainingInteger::Address(AddressOffset::LowWord {
+                    signed: false,
+                }))
+            }
+            Instruction::PmullbZZZ => Some(RemainingInteger::PolynomialMultiplyLong { top: false }),
+            Instruction::PmulltZZZ => Some(RemainingInteger::PolynomialMultiplyLong { top: true }),
+            Instruction::Bext => Some(RemainingInteger::BitPermute(BitPermute::Extract)),
+            Instruction::Bdep => Some(RemainingInteger::BitPermute(BitPermute::Deposit)),
+            Instruction::Bgrp => Some(RemainingInteger::BitPermute(BitPermute::Group)),
+            Instruction::Adclb => Some(RemainingInteger::LongCarry {
+                subtract: false,
+                top: false,
+            }),
+            Instruction::Adclt => Some(RemainingInteger::LongCarry {
+                subtract: false,
+                top: true,
+            }),
+            Instruction::Sbclb => Some(RemainingInteger::LongCarry {
+                subtract: true,
+                top: false,
+            }),
+            Instruction::Sbclt => Some(RemainingInteger::LongCarry {
+                subtract: true,
+                top: true,
+            }),
+            Instruction::Cadd => Some(RemainingInteger::ComplexAdd { saturating: false }),
+            Instruction::Sqcadd => Some(RemainingInteger::ComplexAdd { saturating: true }),
+            Instruction::Histseg => Some(RemainingInteger::HistogramSegment),
+            Instruction::Histcnt => Some(RemainingInteger::HistogramCount),
+            Instruction::AeseZZZ8 => Some(RemainingInteger::Aes(AesStep::Encrypt)),
+            Instruction::AesdZZZ8 => Some(RemainingInteger::Aes(AesStep::Decrypt)),
+            Instruction::AesmcZZ8 => Some(RemainingInteger::Aes(AesStep::MixColumns)),
+            Instruction::AesimcZZ8 => Some(RemainingInteger::Aes(AesStep::InverseMixColumns)),
+            Instruction::Rax1ZZZ64 => Some(RemainingInteger::RotateAndExclusiveOr),
+            _ => None,
         }
-    }
-    const fn long(
-        operation: LongMultiply,
-        wide: bool,
-        signed: bool,
-        top: bool,
-    ) -> RemainingInteger {
-        RemainingInteger::MultiplyLong {
-            operation,
-            layout: if wide {
-                IndexLayout::LongTwo
-            } else {
-                IndexLayout::LongThree
-            },
-            narrow_bits: if wide { u32::BITS } else { u16::BITS },
-            signed,
-            top,
-        }
-    }
-    const fn dot(
-        first_signed: bool,
-        second_signed: bool,
-        second: SecondElement,
-        bits: Option<u32>,
-    ) -> RemainingInteger {
-        RemainingInteger::Dot {
-            first_signed,
-            second_signed,
-            second,
-            bits,
-        }
-    }
-    const fn shift(narrowing: Narrowing, rounding: bool, top: bool) -> RemainingInteger {
-        RemainingInteger::ShiftRightNarrow {
-            narrowing,
-            rounding,
-            top,
-        }
-    }
-    use LongMultiply as L;
-    use Narrowing as N;
-    use SameMultiply as S;
-    let (h, w, d) = (u16::BITS, u32::BITS, u64::BITS);
-    let (b, t) = (false, true);
-    let (unsigned, signed) = (false, true);
-    let accumulate = S::Accumulate { subtract: false };
-    let subtract = S::Accumulate { subtract: true };
-    let rounding_add = S::RoundingDoublingAccumulate { subtract: false };
-    let rounding_subtract = S::RoundingDoublingAccumulate { subtract: true };
-    let add_long = L::Accumulate { subtract: false };
-    let subtract_long = L::Accumulate { subtract: true };
-    let saturating_add = L::SaturatingDoublingAccumulate { subtract: false };
-    let saturating_subtract = L::SaturatingDoublingAccumulate { subtract: true };
-    Some(match instruction {
-        I::MlaZZZI16 => same(accumulate, HighThree, h),
-        I::MlaZZZI32 => same(accumulate, Two, w),
-        I::MlaZZZI64 => same(accumulate, One, d),
-        I::MlsZZZI16 => same(subtract, HighThree, h),
-        I::MlsZZZI32 => same(subtract, Two, w),
-        I::MlsZZZI64 => same(subtract, One, d),
-        I::MulZZZI16 => same(S::Multiply, HighThree, h),
-        I::MulZZZI32 => same(S::Multiply, Two, w),
-        I::MulZZZI64 => same(S::Multiply, One, d),
-        I::SqrdmlahZZZI16 => same(rounding_add, HighThree, h),
-        I::SqrdmlahZZZI => same(rounding_add, Two, w),
-        I::SqrdmlahZZZI64 => same(rounding_add, One, d),
-        I::SqrdmlshZZZI16 => same(rounding_subtract, HighThree, h),
-        I::SqrdmlshZZZI => same(rounding_subtract, Two, w),
-        I::SqrdmlshZZZI64 => same(rounding_subtract, One, d),
-        I::SqdmulhZZZI16 => same(S::DoublingHigh { rounding: false }, HighThree, h),
-        I::SqdmulhZZZI => same(S::DoublingHigh { rounding: false }, Two, w),
-        I::SqdmulhZZZI64 => same(S::DoublingHigh { rounding: false }, One, d),
-        I::SqrdmulhZZZI16 => same(S::DoublingHigh { rounding: true }, HighThree, h),
-        I::SqrdmulhZZZI => same(S::DoublingHigh { rounding: true }, Two, w),
-        I::SqrdmulhZZZI64 => same(S::DoublingHigh { rounding: true }, One, d),
-        I::SqrdmlahZZZ => R::Multiply {
-            operation: rounding_add,
-            second: Vector,
-            bits: None,
-        },
-        I::SqrdmlshZZZ => R::Multiply {
-            operation: rounding_subtract,
-            second: Vector,
-            bits: None,
-        },
-        I::SmlalbZZZI => long(add_long, b, signed, b),
-        I::SmlalbZZZI64 => long(add_long, t, signed, b),
-        I::SmlaltZZZI => long(add_long, b, signed, t),
-        I::SmlaltZZZI64 => long(add_long, t, signed, t),
-        I::SmlslbZZZI => long(subtract_long, b, signed, b),
-        I::SmlslbZZZI64 => long(subtract_long, t, signed, b),
-        I::SmlsltZZZI => long(subtract_long, b, signed, t),
-        I::SmlsltZZZI64 => long(subtract_long, t, signed, t),
-        I::UmlalbZZZI32 => long(add_long, b, unsigned, b),
-        I::UmlalbZZZI64 => long(add_long, t, unsigned, b),
-        I::UmlaltZZZI32 => long(add_long, b, unsigned, t),
-        I::UmlaltZZZI64 => long(add_long, t, unsigned, t),
-        I::UmlslbZZZI32 => long(subtract_long, b, unsigned, b),
-        I::UmlslbZZZI64 => long(subtract_long, t, unsigned, b),
-        I::UmlsltZZZI32 => long(subtract_long, b, unsigned, t),
-        I::UmlsltZZZI64 => long(subtract_long, t, unsigned, t),
-        I::SmullbZZZI => long(L::Multiply, b, signed, b),
-        I::SmullbZZZI64 => long(L::Multiply, t, signed, b),
-        I::SmulltZZZI => long(L::Multiply, b, signed, t),
-        I::SmulltZZZI64 => long(L::Multiply, t, signed, t),
-        I::UmullbZZZI32 => long(L::Multiply, b, unsigned, b),
-        I::UmullbZZZI64 => long(L::Multiply, t, unsigned, b),
-        I::UmulltZZZI32 => long(L::Multiply, b, unsigned, t),
-        I::UmulltZZZI64 => long(L::Multiply, t, unsigned, t),
-        I::SqdmlalbZZZI => long(saturating_add, b, signed, b),
-        I::SqdmlalbZZZI64 => long(saturating_add, t, signed, b),
-        I::SqdmlaltZZZI => long(saturating_add, b, signed, t),
-        I::SqdmlaltZZZI64 => long(saturating_add, t, signed, t),
-        I::SqdmlslbZZZI => long(saturating_subtract, b, signed, b),
-        I::SqdmlslbZZZI64 => long(saturating_subtract, t, signed, b),
-        I::SqdmlsltZZZI => long(saturating_subtract, b, signed, t),
-        I::SqdmlsltZZZI64 => long(saturating_subtract, t, signed, t),
-        I::SqdmullbZZZI => long(L::SaturatingDoubling, b, signed, b),
-        I::SqdmullbZZZI64 => long(L::SaturatingDoubling, t, signed, b),
-        I::SqdmulltZZZI => long(L::SaturatingDoubling, b, signed, t),
-        I::SqdmulltZZZI64 => long(L::SaturatingDoubling, t, signed, t),
-        I::SdotZZZ => dot(signed, signed, Vector, None),
-        I::UdotZZZ => dot(unsigned, unsigned, Vector, None),
-        I::UsdotZZZ => dot(unsigned, signed, Vector, Some(w)),
-        I::SdotZZZIBtoS => dot(signed, signed, Indexed(Two), Some(w)),
-        I::SdotZZZIHtoD => dot(signed, signed, Indexed(One), Some(d)),
-        I::UdotZZZIBtoS => dot(unsigned, unsigned, Indexed(Two), Some(w)),
-        I::UdotZZZIHtoD => dot(unsigned, unsigned, Indexed(One), Some(d)),
-        I::UsdotZZZI => dot(unsigned, signed, Indexed(Two), Some(w)),
-        I::SudotZZZI => dot(signed, unsigned, Indexed(Two), Some(w)),
-        I::CdotZZZ => R::ComplexDot {
-            second: Vector,
-            bits: None,
-        },
-        I::CdotZZZI32 => R::ComplexDot {
-            second: Indexed(Two),
-            bits: Some(w),
-        },
-        I::CdotZZZI64 => R::ComplexDot {
-            second: Indexed(One),
-            bits: Some(d),
-        },
-        I::CmlaZZZ => R::ComplexMultiplyAccumulate {
-            saturating: false,
-            second: Vector,
-            bits: None,
-        },
-        I::CmlaZZZI16 => R::ComplexMultiplyAccumulate {
-            saturating: false,
-            second: Indexed(Two),
-            bits: Some(h),
-        },
-        I::CmlaZZZI32 => R::ComplexMultiplyAccumulate {
-            saturating: false,
-            second: Indexed(One),
-            bits: Some(w),
-        },
-        I::SqrdcmlahZZZ => R::ComplexMultiplyAccumulate {
-            saturating: true,
-            second: Vector,
-            bits: None,
-        },
-        I::SqrdcmlahZZZI16 => R::ComplexMultiplyAccumulate {
-            saturating: true,
-            second: Indexed(Two),
-            bits: Some(h),
-        },
-        I::SqrdcmlahZZZI => R::ComplexMultiplyAccumulate {
-            saturating: true,
-            second: Indexed(One),
-            bits: Some(w),
-        },
-        I::SmmlaZZZ => R::MatrixMultiply {
-            first_signed: signed,
-            second_signed: signed,
-        },
-        I::UsmmlaZZZ => R::MatrixMultiply {
-            first_signed: unsigned,
-            second_signed: signed,
-        },
-        I::UmmlaZZZ => R::MatrixMultiply {
-            first_signed: unsigned,
-            second_signed: unsigned,
-        },
-        I::Sshllb => R::ShiftLeftLong { signed, top: b },
-        I::Sshllt => R::ShiftLeftLong { signed, top: t },
-        I::Ushllb => R::ShiftLeftLong {
-            signed: unsigned,
-            top: b,
-        },
-        I::Ushllt => R::ShiftLeftLong {
-            signed: unsigned,
-            top: t,
-        },
-        I::Shrnb => shift(N::Truncating, false, b),
-        I::Shrnt => shift(N::Truncating, false, t),
-        I::Rshrnb => shift(N::Truncating, true, b),
-        I::Rshrnt => shift(N::Truncating, true, t),
-        I::Sqshrnb => shift(N::Signed, false, b),
-        I::Sqshrnt => shift(N::Signed, false, t),
-        I::Sqrshrnb => shift(N::Signed, true, b),
-        I::Sqrshrnt => shift(N::Signed, true, t),
-        I::Sqshrunb => shift(N::SignedToUnsigned, false, b),
-        I::Sqshrunt => shift(N::SignedToUnsigned, false, t),
-        I::Sqrshrunb => shift(N::SignedToUnsigned, true, b),
-        I::Sqrshrunt => shift(N::SignedToUnsigned, true, t),
-        I::Uqshrnb => shift(N::Unsigned, false, b),
-        I::Uqshrnt => shift(N::Unsigned, false, t),
-        I::Uqrshrnb => shift(N::Unsigned, true, b),
-        I::Uqrshrnt => shift(N::Unsigned, true, t),
-        I::Sqxtnb => R::ExtractNarrow {
-            narrowing: N::Signed,
-            top: b,
-        },
-        I::Sqxtnt => R::ExtractNarrow {
-            narrowing: N::Signed,
-            top: t,
-        },
-        I::Sqxtunb => R::ExtractNarrow {
-            narrowing: N::SignedToUnsigned,
-            top: b,
-        },
-        I::Sqxtunt => R::ExtractNarrow {
-            narrowing: N::SignedToUnsigned,
-            top: t,
-        },
-        I::Uqxtnb => R::ExtractNarrow {
-            narrowing: N::Unsigned,
-            top: b,
-        },
-        I::Uqxtnt => R::ExtractNarrow {
-            narrowing: N::Unsigned,
-            top: t,
-        },
-        I::AdrZAzSdSameScaled => R::Address(AddressOffset::Same),
-        I::AdrZAzDS32Scaled => R::Address(AddressOffset::LowWord { signed: true }),
-        I::AdrZAzDU32Scaled => R::Address(AddressOffset::LowWord { signed: false }),
-        I::PmullbZZZ => R::PolynomialMultiplyLong { top: b },
-        I::PmulltZZZ => R::PolynomialMultiplyLong { top: t },
-        I::Bext => R::BitPermute(BitPermute::Extract),
-        I::Bdep => R::BitPermute(BitPermute::Deposit),
-        I::Bgrp => R::BitPermute(BitPermute::Group),
-        I::Adclb => R::LongCarry {
-            subtract: false,
-            top: b,
-        },
-        I::Adclt => R::LongCarry {
-            subtract: false,
-            top: t,
-        },
-        I::Sbclb => R::LongCarry {
-            subtract: true,
-            top: b,
-        },
-        I::Sbclt => R::LongCarry {
-            subtract: true,
-            top: t,
-        },
-        I::Cadd => R::ComplexAdd { saturating: false },
-        I::Sqcadd => R::ComplexAdd { saturating: true },
-        I::Histseg => R::HistogramSegment,
-        I::Histcnt => R::HistogramCount,
-        I::AeseZZZ8 => R::Aes(AesStep::Encrypt),
-        I::AesdZZZ8 => R::Aes(AesStep::Decrypt),
-        I::AesmcZZ8 => R::Aes(AesStep::MixColumns),
-        I::AesimcZZ8 => R::Aes(AesStep::InverseMixColumns),
-        I::Rax1ZZZ64 => R::RotateAndExclusiveOr,
-        _ => return None,
-    })
+    };
 }
+
+verus! {
+
+/// Where a multiply (indexed) of elements of one size keeps its index, by size<23:22>: 0x halfwords (i3h<22>,
+/// i3l<20:19>), 10 words (i2<20:19>) and 11 doublewords (i1<20>); and the element bits.
+pub open spec fn same_size_index(fixed: FixedBits) -> Option<(IndexLayout, u32)> {
+    if fixed.holds(23, 23, 0) {
+        Some((IndexLayout::HighThree, 16u32))
+    } else if fixed.holds(23, 22, 0b10) {
+        Some((IndexLayout::Two, 32u32))
+    } else if fixed.holds(23, 22, 0b11) {
+        Some((IndexLayout::One, 64u32))
+    } else {
+        None
+    }
+}
+
+/// Where a dot or complex form (indexed) keeps its index, by size<23:22>: 10 i2<20:19>, 11 i1<20>; and the element bits
+/// of each, given.
+pub open spec fn paired_index(fixed: FixedBits, smaller: u32, larger: u32) -> Option<(IndexLayout, u32)> {
+    if fixed.holds(23, 22, 0b10) {
+        Some((IndexLayout::Two, smaller))
+    } else if fixed.holds(23, 22, 0b11) {
+        Some((IndexLayout::One, larger))
+    } else {
+        None
+    }
+}
+
+/// A multiply (indexed) of elements of one size.
+pub open spec fn same_size_multiply(fixed: FixedBits, operation: SameMultiply) -> Option<RemainingInteger> {
+    match same_size_index(fixed) {
+        Some((layout, bits)) => Some(
+            RemainingInteger::Multiply { operation, second: SecondElement::Indexed(layout), bits: Some(bits) },
+        ),
+        None => None,
+    }
+}
+
+/// A long multiply (indexed), by size<23:22>: 10 halfwords into words (i3h<20:19>, i3l<11>, Zm<18:16>), 11 words into
+/// doublewords (i2h<20>, i2l<11>, Zm<19:16>).
+pub open spec fn long_multiply(fixed: FixedBits, operation: LongMultiply, signed: bool, top: bool) -> Option<RemainingInteger> {
+    if fixed.holds(23, 22, 0b10) {
+        Some(RemainingInteger::MultiplyLong { operation, layout: IndexLayout::LongThree, narrow_bits: 16u32, signed, top })
+    } else if fixed.holds(23, 22, 0b11) {
+        Some(RemainingInteger::MultiplyLong { operation, layout: IndexLayout::LongTwo, narrow_bits: 32u32, signed, top })
+    } else {
+        None
+    }
+}
+
+/// SVE Multiply - Indexed, 01000100<31:24>, size<23:22>, 1<21>, by op0<15:10>: integer dot product (00000, U<10>), SVE2
+/// integer multiply-add (00001, S<10>), saturating multiply-add high (00010, S<10>), mixed sign dot product (00011,
+/// U<10>, size 10), saturating multiply-add long (001, S<12>, T<10>), complex integer dot product (0100), complex integer
+/// multiply-add (011, op<12>), integer multiply-add long (10, S<13>, U<12>, T<10>), integer multiply long (110, U<12>,
+/// T<10>), saturating multiply long (1110, T<10>), saturating multiply high (11110, R<10>) and integer multiply (111110).
+pub open spec fn decoded_indexed(fixed: FixedBits) -> Option<RemainingInteger> {
+    let (b13, b12, b10) = (fixed_bit(fixed, 13), fixed_bit(fixed, 12), fixed_bit(fixed, 10));
+    if fixed.holds(15, 11, 0b00000) {
+        match (b10, paired_index(fixed, 32u32, 64u32)) {
+            (Some(u), Some((layout, bits))) => Some(RemainingInteger::Dot {
+                first_signed: !u,
+                second_signed: !u,
+                second: SecondElement::Indexed(layout),
+                bits: Some(bits),
+            }),
+            _ => None,
+        }
+    } else if fixed.holds(15, 11, 0b00001) {
+        match b10 {
+            Some(s) => same_size_multiply(fixed, SameMultiply::Accumulate { subtract: s }),
+            None => None,
+        }
+    } else if fixed.holds(15, 11, 0b00010) {
+        match b10 {
+            Some(s) => same_size_multiply(fixed, SameMultiply::RoundingDoublingAccumulate { subtract: s }),
+            None => None,
+        }
+    } else if fixed.holds(15, 11, 0b00011) && fixed.holds(23, 22, 0b10) {
+        // USDOT (U 0): the first source unsigned, the second signed; SUDOT (U 1) the other way round.
+        match b10 {
+            Some(u) => Some(RemainingInteger::Dot {
+                first_signed: u,
+                second_signed: !u,
+                second: SecondElement::Indexed(IndexLayout::Two),
+                bits: Some(32u32),
+            }),
+            None => None,
+        }
+    } else if fixed.holds(15, 13, 0b001) {
+        match (b12, b10) {
+            (Some(s), Some(t)) => long_multiply(
+                fixed,
+                LongMultiply::SaturatingDoublingAccumulate { subtract: s },
+                true,
+                t,
+            ),
+            _ => None,
+        }
+    } else if fixed.holds(15, 12, 0b0100) {
+        match paired_index(fixed, 32u32, 64u32) {
+            Some((layout, bits)) => Some(
+                RemainingInteger::ComplexDot { second: SecondElement::Indexed(layout), bits: Some(bits) },
+            ),
+            None => None,
+        }
+    } else if fixed.holds(15, 13, 0b011) {
+        match (b12, paired_index(fixed, 16u32, 32u32)) {
+            (Some(saturating), Some((layout, bits))) => Some(RemainingInteger::ComplexMultiplyAccumulate {
+                saturating,
+                second: SecondElement::Indexed(layout),
+                bits: Some(bits),
+            }),
+            _ => None,
+        }
+    } else if fixed.holds(15, 14, 0b10) {
+        match (b13, b12, b10) {
+            (Some(s), Some(u), Some(t)) => long_multiply(fixed, LongMultiply::Accumulate { subtract: s }, !u, t),
+            _ => None,
+        }
+    } else if fixed.holds(15, 13, 0b110) {
+        match (b12, b10) {
+            (Some(u), Some(t)) => long_multiply(fixed, LongMultiply::Multiply, !u, t),
+            _ => None,
+        }
+    } else if fixed.holds(15, 12, 0b1110) {
+        match b10 {
+            Some(t) => long_multiply(fixed, LongMultiply::SaturatingDoubling, true, t),
+            None => None,
+        }
+    } else if fixed.holds(15, 11, 0b11110) {
+        match b10 {
+            Some(r) => same_size_multiply(fixed, SameMultiply::DoublingHigh { rounding: r }),
+            None => None,
+        }
+    } else if fixed.holds(15, 10, 0b111110) {
+        same_size_multiply(fixed, SameMultiply::Multiply)
+    } else {
+        None
+    }
+}
+
+/// 01000100<31:24> with 0<21>, by bits<15:10>: integer dot product (00000, U<10>, size 1x), complex integer dot product
+/// (0001), complex integer multiply-add (001, op<12>), saturating multiply-add high (01110, S<10>) and mixed sign dot
+/// product (011110, size 10).
+pub open spec fn decoded_unindexed(fixed: FixedBits) -> Option<RemainingInteger> {
+    if fixed.holds(15, 11, 0b00000) && fixed.holds(23, 23, 1) {
+        match fixed_bit(fixed, 10) {
+            Some(u) => Some(RemainingInteger::Dot {
+                first_signed: !u,
+                second_signed: !u,
+                second: SecondElement::Vector,
+                bits: None,
+            }),
+            None => None,
+        }
+    } else if fixed.holds(15, 12, 0b0001) {
+        Some(RemainingInteger::ComplexDot { second: SecondElement::Vector, bits: None })
+    } else if fixed.holds(15, 13, 0b001) {
+        match fixed_bit(fixed, 12) {
+            Some(saturating) => Some(
+                RemainingInteger::ComplexMultiplyAccumulate { saturating, second: SecondElement::Vector, bits: None },
+            ),
+            None => None,
+        }
+    } else if fixed.holds(15, 11, 0b01110) {
+        match fixed_bit(fixed, 10) {
+            Some(s) => Some(RemainingInteger::Multiply {
+                operation: SameMultiply::RoundingDoublingAccumulate { subtract: s },
+                second: SecondElement::Vector,
+                bits: None,
+            }),
+            None => None,
+        }
+    } else if fixed.holds(15, 10, 0b011110) && fixed.holds(23, 22, 0b10) {
+        Some(RemainingInteger::Dot {
+            first_signed: false,
+            second_signed: true,
+            second: SecondElement::Vector,
+            bits: Some(32u32),
+        })
+    } else {
+        None
+    }
+}
+
+/// The narrowing of a shift right narrow by op<13> and U<12>: SQSHRUN (0, 0), SHRN (0, 1), SQSHRN (1, 0), UQSHRN (1, 1).
+pub open spec fn shift_narrowing(op_u: nat) -> Narrowing {
+    if op_u == 0 {
+        Narrowing::SignedToUnsigned
+    } else if op_u == 1 {
+        Narrowing::Truncating
+    } else if op_u == 2 {
+        Narrowing::Signed
+    } else {
+        Narrowing::Unsigned
+    }
+}
+
+/// 01000101<31:24> with 0<21>, by bits<15:10>: polynomial multiply long (01101, T<10>; size 00 is PMULLB's 128-bit form,
+/// of `scalable`), integer matrix multiply (100110, uns<23:22>), bitwise shift left long (1010, U<11>, T<10>, 0<23>), bit
+/// permute (1011, opc<11:10>), add/subtract long with carry (11010, S<23>, T<10>) and complex integer add (11011,
+/// 0000<20:17>, op<16>).
+pub open spec fn decoded_sve2_low(fixed: FixedBits) -> Option<RemainingInteger> {
+    let b10 = fixed_bit(fixed, 10);
+    if fixed.holds(15, 11, 0b01101) && !fixed.holds(23, 22, 0) {
+        match b10 {
+            Some(top) => Some(RemainingInteger::PolynomialMultiplyLong { top }),
+            None => None,
+        }
+    } else if fixed.holds(15, 10, 0b100110) {
+        // SMMLA (00), USMMLA (10), UMMLA (11).
+        if fixed.holds(23, 22, 0b00) {
+            Some(RemainingInteger::MatrixMultiply { first_signed: true, second_signed: true })
+        } else if fixed.holds(23, 22, 0b10) {
+            Some(RemainingInteger::MatrixMultiply { first_signed: false, second_signed: true })
+        } else if fixed.holds(23, 22, 0b11) {
+            Some(RemainingInteger::MatrixMultiply { first_signed: false, second_signed: false })
+        } else {
+            None
+        }
+    } else if fixed.holds(15, 12, 0b1010) && fixed.holds(23, 23, 0) {
+        match (fixed_bit(fixed, 11), b10) {
+            (Some(u), Some(top)) => Some(RemainingInteger::ShiftLeftLong { signed: !u, top }),
+            _ => None,
+        }
+    } else if fixed.holds(15, 12, 0b1011) {
+        if fixed.holds(11, 10, 0b00) {
+            Some(RemainingInteger::BitPermute(BitPermute::Extract))
+        } else if fixed.holds(11, 10, 0b01) {
+            Some(RemainingInteger::BitPermute(BitPermute::Deposit))
+        } else if fixed.holds(11, 10, 0b10) {
+            Some(RemainingInteger::BitPermute(BitPermute::Group))
+        } else {
+            None
+        }
+    } else if fixed.holds(15, 11, 0b11010) {
+        match (fixed_bit(fixed, 23), b10) {
+            (Some(subtract), Some(top)) => Some(RemainingInteger::LongCarry { subtract, top }),
+            _ => None,
+        }
+    } else if fixed.holds(15, 11, 0b11011) && fixed.holds(20, 17, 0) {
+        match fixed_bit(fixed, 16) {
+            Some(saturating) => Some(RemainingInteger::ComplexAdd { saturating }),
+            None => None,
+        }
+    } else {
+        None
+    }
+}
+
+/// 01000101<31:24> with 1<21>, by bits<15:10>: bitwise shift right narrow (00, op<13>, U<12>, R<11>, T<10>, 0<23>),
+/// saturating extract narrow (010, opc<12:11>, T<10>, 0<23>, 000<18:16>), histogram segments (101000, size 00), histogram
+/// count (110), AES (11100 with size 00: AESE and AESD by op<10> with 00010<20:16>, AESMC and AESIMC by op<10> with
+/// 00000<20:16> and 00000<9:5>) and RAX1 (111101, size 00).
+pub open spec fn decoded_sve2_high(fixed: FixedBits) -> Option<RemainingInteger> {
+    let b10 = fixed_bit(fixed, 10);
+    if fixed.holds(15, 14, 0b00) && fixed.holds(23, 23, 0) {
+        match (fixed.field(13, 12), fixed_bit(fixed, 11), b10) {
+            (Some(op_u), Some(rounding), Some(top)) => Some(
+                RemainingInteger::ShiftRightNarrow { narrowing: shift_narrowing(op_u), rounding, top },
+            ),
+            _ => None,
+        }
+    } else if fixed.holds(15, 13, 0b010) && fixed.holds(23, 23, 0) && fixed.holds(18, 16, 0) {
+        // SQXTN (00), UQXTN (01), SQXTUN (10).
+        let narrowing = if fixed.holds(12, 11, 0b00) {
+            Some(Narrowing::Signed)
+        } else if fixed.holds(12, 11, 0b01) {
+            Some(Narrowing::Unsigned)
+        } else if fixed.holds(12, 11, 0b10) {
+            Some(Narrowing::SignedToUnsigned)
+        } else {
+            None
+        };
+        match (narrowing, b10) {
+            (Some(narrowing), Some(top)) => Some(RemainingInteger::ExtractNarrow { narrowing, top }),
+            _ => None,
+        }
+    } else if fixed.holds(15, 10, 0b101000) && fixed.holds(23, 22, 0) {
+        Some(RemainingInteger::HistogramSegment)
+    } else if fixed.holds(15, 13, 0b110) {
+        Some(RemainingInteger::HistogramCount)
+    } else if fixed.holds(15, 11, 0b11100) && fixed.holds(23, 22, 0) && fixed.holds(20, 16, 0b00010) {
+        match b10 {
+            Some(decrypt) => Some(RemainingInteger::Aes(if decrypt { AesStep::Decrypt } else { AesStep::Encrypt })),
+            None => None,
+        }
+    } else if fixed.holds(15, 11, 0b11100) && fixed.holds(23, 22, 0) && fixed.holds(20, 16, 0) && fixed.holds(9, 5, 0) {
+        match b10 {
+            Some(inverse) => Some(
+                RemainingInteger::Aes(if inverse { AesStep::InverseMixColumns } else { AesStep::MixColumns }),
+            ),
+            None => None,
+        }
+    } else if fixed.holds(15, 10, 0b111101) && fixed.holds(23, 22, 0) {
+        Some(RemainingInteger::RotateAndExclusiveOr)
+    } else {
+        None
+    }
+}
+
+/// The operation Arm's decode gives every encoding with these fixed bits, from the
+/// [A64 encoding index](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding)'s SVE classes this
+/// module models, none for an encoding of no operation this module models. ADR is 00000100<31:24>, opc<23:22>, 1<21>,
+/// 1010<15:12>: SXTW (00), UXTW (01) and the same size (1x).
+// VERUS: opaque, so that a proof about the table never unfolds the decode of a symbolic instruction's bits; Verus's
+// interpreter evaluates it all the same.
+#[verifier::opaque]
+pub open spec fn decoded_remaining_integer(fixed: FixedBits) -> Option<RemainingInteger> {
+    if fixed.holds(31, 24, 0b0100_0100) && fixed.holds(21, 21, 1) {
+        decoded_indexed(fixed)
+    } else if fixed.holds(31, 24, 0b0100_0100) && fixed.holds(21, 21, 0) {
+        decoded_unindexed(fixed)
+    } else if fixed.holds(31, 24, 0b0100_0101) && fixed.holds(21, 21, 0) {
+        decoded_sve2_low(fixed)
+    } else if fixed.holds(31, 24, 0b0100_0101) && fixed.holds(21, 21, 1) {
+        decoded_sve2_high(fixed)
+    } else if fixed.holds(31, 24, 0b0000_0100) && fixed.holds(21, 21, 1) && fixed.holds(15, 12, 0b1010) {
+        if fixed.holds(23, 23, 1) {
+            Some(RemainingInteger::Address(AddressOffset::Same))
+        } else {
+            match (fixed_bit(fixed, 23), fixed_bit(fixed, 22)) {
+                (Some(_), Some(unsigned)) => Some(RemainingInteger::Address(AddressOffset::LowWord { signed: !unsigned })),
+                _ => None,
+            }
+        }
+    } else {
+        None
+    }
+}
+
+/// Whether the table gives the instruction the operation Arm's decode gives its fixed bits.
+spec fn is_integer_decoded() -> spec_fn(Instruction<Infallible>, FixedBits) -> bool {
+    |instruction: Instruction<Infallible>, fixed: FixedBits| remaining_integer_table!(instruction) == decoded_remaining_integer(fixed)
+}
+
+/// The table gives every instruction the operation Arm's decode gives its fixed bits: Verus's interpreter evaluates both
+/// for every listed variant with its fixed bits.
+proof fn lemma_remaining_integer_table(instruction: Instruction<Infallible>)
+    ensures
+        remaining_integer_table!(instruction) == decoded_remaining_integer(fixed_bits(instruction)),
+{
+    // VERUS: Verus's interpreter gives each evaluation the same time, too little for every listed variant at once, so
+    // each of the list's parts is evaluated alone, revealed only there.
+    assert(holds_of_listed_part_0(is_integer_decoded())) by {
+        reveal(holds_of_listed_part_0);
+        assert(holds_of_listed_part_0(is_integer_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_1(is_integer_decoded())) by {
+        reveal(holds_of_listed_part_1);
+        assert(holds_of_listed_part_1(is_integer_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_2(is_integer_decoded())) by {
+        reveal(holds_of_listed_part_2);
+        assert(holds_of_listed_part_2(is_integer_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_3(is_integer_decoded())) by {
+        reveal(holds_of_listed_part_3);
+        assert(holds_of_listed_part_3(is_integer_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_4(is_integer_decoded())) by {
+        reveal(holds_of_listed_part_4);
+        assert(holds_of_listed_part_4(is_integer_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_5(is_integer_decoded())) by {
+        reveal(holds_of_listed_part_5);
+        assert(holds_of_listed_part_5(is_integer_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_6(is_integer_decoded())) by {
+        reveal(holds_of_listed_part_6);
+        assert(holds_of_listed_part_6(is_integer_decoded())) by (compute_only);
+    }
+    assert(holds_of_listed_part_7(is_integer_decoded())) by {
+        reveal(holds_of_listed_part_7);
+        assert(holds_of_listed_part_7(is_integer_decoded())) by (compute_only);
+    }
+    assert(is_integer_decoded()(Instruction::MrsCtrEl0, CACHE_TYPE_READ)) by (compute_only);
+    if instruction is LevelSpecific {
+        assert(decoded_remaining_integer(FixedBits { mask: 0, value: 0 }) is None) by (compute_only);
+    } else {
+        lemma_every_instruction(is_integer_decoded(), instruction);
+    }
+}
+
+/// The operation of each modeled integer instruction, none for every other instruction.
+pub const fn to_remaining_integer(instruction: Instruction<Infallible>) -> (operation: Option<RemainingInteger>)
+    ensures
+        operation == decoded_remaining_integer(fixed_bits(instruction)),
+{
+    proof {
+        lemma_remaining_integer_table(instruction);
+    }
+    remaining_integer_table!(instruction)
+}
+
+} // verus!
 
 /// The bits of the size field's elements: a byte shifted left by it.
 fn read_size_bits(word: u32) -> u32 {
@@ -645,15 +1418,15 @@ pub fn simulate_remaining_integer<LevelSpecific>(
                             true,
                         )
                     };
-                    let real = element(n, lane, 0);
+                    let real_part = element(n, lane, 0);
                     let imaginary = element(n, lane, 1);
                     let second_a = element(second_register, pair, first_part);
                     let second_b = element(second_register, pair, 1 - first_part);
                     sum = if subtracts && !planted(3203) {
-                        sum.wrapping_add(real * second_a)
+                        sum.wrapping_add(real_part * second_a)
                             .wrapping_sub(imaginary * second_b)
                     } else {
-                        sum.wrapping_add(real * second_a)
+                        sum.wrapping_add(real_part * second_a)
                             .wrapping_add(imaginary * second_b)
                     };
                 }
@@ -867,17 +1640,17 @@ pub fn simulate_remaining_integer<LevelSpecific>(
                 let element = |vector: u128, part: u32| {
                     to_integer(read_lane(vector, 2 * pair + part, bits), bits, true)
                 };
-                let (real, imaginary) = (element(d, 0), element(d, 1));
+                let (real_part, imaginary) = (element(d, 0), element(d, 1));
                 let (second_real, second_imaginary) = (
                     element(m_low(processor, word), 0),
                     element(m_low(processor, word), 1),
                 );
-                let (real, imaginary) = if rotate_270 != planted(3212) {
-                    (real + second_imaginary, imaginary - second_real)
+                let (real_part, imaginary) = if rotate_270 != planted(3212) {
+                    (real_part + second_imaginary, imaginary - second_real)
                 } else {
-                    (real - second_imaginary, imaginary + second_real)
+                    (real_part - second_imaginary, imaginary + second_real)
                 };
-                for (part, value) in [(0, real), (1, imaginary)] {
+                for (part, value) in [(0, real_part), (1, imaginary)] {
                     let value = if saturating {
                         saturate(value, bits, true)
                     } else {
