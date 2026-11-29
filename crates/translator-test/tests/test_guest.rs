@@ -1754,3 +1754,38 @@ fn two_accesses_of_one_instruction_fault_exactly() {
         assert_eq!(ran.last(), fault);
     });
 }
+
+/// A loop of a fixed access, whose function enters its jump through r2 from the start, so the function does not take
+/// that jump for a table; the loop's own piece, walked from the loop's header without that way in, does, and with the
+/// table's cases the code after the loop has a loop with two ways in. Offsets: 0 `jz 12`; 2 the loop: `load r0,
+/// [sp]`, 5 `jc 2`; 7 `jz 14`, 9 `add r2, 0`, 12 `jump r2` (its table: 14, 16, 18, 20); 14 `inc r3`, 16 `jz 9`,
+/// 18 `inc r4`, 20 `inc r5`, 22 `ret`.
+const A_LOOP_WHOSE_PIECE_NEEDS_MORE_ENTRIES: [u8; 23] = [
+    0x03, 0x0C, 0x07, 0x00, 0x00, 0x04, 0xFD, 0x03, 0x07, 0x01, 0x02, 0x00, 0x0C, 0x02, 0x02, 0x03,
+    0x03, 0xF9, 0x02, 0x04, 0x02, 0x05, 0x06,
+];
+
+/// A loop whose loop piece would need more entries has none, its stop check carrying on in place instead, so for speed
+/// it gets no copy without the checks its proof covers: nothing in the translation warns of it not being proven.
+#[test]
+fn a_loop_whose_piece_would_need_more_entries_gets_no_copy() {
+    let blob = A_LOOP_WHOSE_PIECE_NEEDS_MORE_ENTRIES;
+    let translation = translate::<Test<true>>(
+        &blob,
+        0..blob.len() as u64,
+        None,
+        &[0],
+        LookAhead::Full,
+        Optimise::Speed,
+        wcontainers_translator::ProgressCount::Absent,
+        (),
+        false,
+    )
+    .expect("a translation");
+    let sites: u64 = translation
+        .modules
+        .iter()
+        .map(|module| module.sites[Runtime::LoopNotProven as usize])
+        .sum();
+    assert_eq!(sites, 0, "the places that warn of a loop not proven");
+}
