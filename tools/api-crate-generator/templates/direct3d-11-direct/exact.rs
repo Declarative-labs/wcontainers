@@ -36,6 +36,7 @@ unsafe extern "C" {
     fn exact_create(device: usize, kind: u32, desc: *const u8, count: u32, lengths: *const u64, pitches: *const u32, slice_pitches: *const u32, out: *mut usize) -> i32;
     fn exact_update(context: usize, resource: usize, subresource: u32, region: *const u32, length: u64, row_pitch: u32, depth_pitch: u32);
     fn exact_map(context: usize, resource: usize, subresource: u32, map_type: i32, touch: extern "C" fn(u32, u32) -> u64, touched: *mut u64) -> i32;
+    fn exact_map_read(context: usize, resource: usize, subresource: u32, map_type: i32, touch: extern "C" fn(u32, u32) -> u64, into: *mut u8, room: u64, read: *mut u64) -> i32;
     fn exact_release(object: usize) -> u32;
     fn exact_set_exception_mode(device: usize, flags: u32) -> i32;
     fn exact_open_shared(device: usize, handle: usize, iid: *const u8, out: *mut usize) -> i32;
@@ -502,6 +503,67 @@ const SHAPES: [(&str, Resource); 4] = [
     ("texture_2d", Resource::Texture2D { width: 37, height: 23, mips: 0, array: 2, format: 28 }),
     ("texture_3d", Resource::Texture3D { width: 19, height: 16, depth: 7, mips: 0, format: 28 }),
 ];
+
+/// What a C program reads of Map's memory through the serving glue, at exactly the length the reference says it lends,
+/// from a block of the pool an earlier lending left holding 0x5a in every byte (C wrote it through a Map of the
+/// implementation's zero bytes): implementation's bytes one short of the length lent read as they are, then one zero; a
+/// discarding Map (D3D11_MAP_WRITE_DISCARD) over implementation's bytes longer than the length lent reads zero in
+/// every byte. (Through both glues the calling glue's view is shorter than the serving glue's block, which hides both.)
+#[test]
+fn the_serving_glue_lends_zeros_past_the_implementations_bytes_and_for_a_discarding_map() {
+    const WRITE: i32 = 2;
+    const WRITE_DISCARD: i32 = 4;
+    const OWN: u8 = 0x3c;
+    const LONGER: usize = 1 << 22;
+    let _serial = serial();
+    let (_, resource) = SHAPES[0];
+    let library = exports(Recorder);
+    let (mut device, mut context) = (0_usize, 0_usize);
+    #[expect(unsafe_code, reason = "exact.c's caller, given the serving glue's own D3D11CreateDevice")]
+    // SAFETY: `create` is the serving glue's export, which takes what d3d11.h declares; the two outs are ours.
+    let status = unsafe { exact_create_device(library.d_3d11_create_device as usize, &mut device, &mut context) };
+    assert!(status >= 0, "a device through the serving glue: {status:#x}");
+    let (kind, desc) = described(resource);
+    let layout = initial_layout(resource).expect("a format the reference covers");
+    let lengths: Vec<u64> = layout.iter().map(|(_, _, length)| *length).collect();
+    let pitches: Vec<u32> = layout.iter().map(|(pitch, _, _)| *pitch).collect();
+    let slice_pitches: Vec<u32> = layout.iter().map(|(_, slice, _)| *slice).collect();
+    let mut made = 0_usize;
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: `device` is the serving glue's device; `desc` holds the description's bytes; the three arrays hold one
+    // entry per subresource, `count` of them.
+    let status = unsafe { exact_create(device, kind, desc.as_ptr(), u32::try_from(lengths.len()).unwrap_or(0), lengths.as_ptr(), pitches.as_ptr(), slice_pitches.as_ptr(), &mut made) };
+    assert!(status >= 0 && made != 0, "{resource:?}: created: {status:#x}");
+    TOUCHING.with(|touching| touching.set((resource, 0)));
+    let leave_earlier_bytes = || {
+        wcontainers_direct3d_11_recorder::RecordedBytes::lend_next(vec![0; LONGER]);
+        let mut touched = 0_u64;
+        #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+        // SAFETY: `context` and `made` are the serving glue's; `lent_by_reference` takes two words and returns one.
+        let status = unsafe { exact_map(context, made, 0, WRITE, lent_by_reference, &mut touched) };
+        assert!(status >= 0 && touched > 0, "{resource:?}: mapped: {status:#x}");
+        usize::try_from(touched).unwrap_or(0)
+    };
+    let read = |map_type: i32, own: Vec<u8>, lent: usize| {
+        wcontainers_direct3d_11_recorder::RecordedBytes::lend_next(own);
+        let mut bytes = vec![0x77_u8; lent];
+        let mut read = 0_u64;
+        #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+        // SAFETY: `context` and `made` are the serving glue's; `bytes` holds `lent` bytes, the room passed.
+        let status = unsafe { exact_map_read(context, made, 0, map_type, lent_by_reference, bytes.as_mut_ptr(), u64::try_from(lent).unwrap_or(0), &mut read) };
+        assert!(status >= 0 && read == u64::try_from(lent).unwrap_or(0), "{resource:?}: mapped {map_type}: {status:#x}, {read} bytes");
+        bytes
+    };
+    let lent = leave_earlier_bytes();
+    let mut wanted = vec![OWN; lent - 1];
+    wanted.push(0);
+    assert_eq!(read(WRITE, vec![OWN; lent - 1], lent), wanted, "implementation's bytes one short of the length lent, then a zero");
+    let lent = leave_earlier_bytes();
+    assert_eq!(read(WRITE_DISCARD, vec![OWN; LONGER], lent), vec![0; lent], "every byte of a discarding Map reads zero");
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: references the serving glue handed out, each released once.
+    let _ = unsafe { (exact_release(made), exact_release(context), exact_release(device)) };
+}
 
 /// Under AddressSanitizer (`EXACT_ASAN` set, as the plant runner's exact-under-asan.sh sets it): the memory the serving glue lends
 /// for a mapped subresource ends exactly where the reference says, for a buffer and each texture shape: C touching one

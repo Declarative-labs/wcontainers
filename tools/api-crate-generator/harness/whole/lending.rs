@@ -84,7 +84,8 @@ fn a_discarding_map_shows_zeros_never_an_earlier_lending_nor_the_implementations
     let (device, context) = device();
     let buffer = device.create_buffer(&buffer_desc(), None).expect("a buffer");
     let lent = leave_earlier_bytes(&context, &buffer);
-    assert_eq!(shown(&context, &buffer, WRITE_DISCARD, vec![OWN; lent]), vec![0; lent], "every byte of a discarded lending reads zero");
+    // Implementation's bytes longer than any length lent, so that only the discarding kind clears the block.
+    assert_eq!(shown(&context, &buffer, WRITE_DISCARD, vec![OWN; 1 << 22]), vec![0; lent], "every byte of a discarded lending reads zero");
 }
 
 #[test]

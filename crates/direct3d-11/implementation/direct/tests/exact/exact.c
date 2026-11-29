@@ -106,6 +106,22 @@ HRESULT exact_map(void *context, void *resource, uint32_t subresource, int32_t m
     return S_OK;
 }
 
+/* Maps through the serving glue as `map_type`, copies the bytes lent (the length `touch` gives from the pitches, at most
+   `room`) into `into`, and unmaps: what a C program reads of the memory lent. */
+HRESULT exact_map_read(void *context, void *resource, uint32_t subresource, int32_t map_type,
+                       uint64_t (*touch)(uint32_t, uint32_t), uint8_t *into, uint64_t room, uint64_t *read) {
+    MAPPED_SUBRESOURCE mapped = {0};
+    HRESULT status = SLOT(context, 14, MapFunction)(context, resource, subresource, map_type, 0, &mapped);
+    if (status < 0) return status;
+    uint64_t length = touch(mapped.RowPitch, mapped.DepthPitch);
+    if (length > room) length = room;
+    volatile uint8_t *bytes = mapped.pData;
+    for (uint64_t at = 0; at < length; at++) into[at] = bytes[at];
+    *read = length;
+    SLOT(context, 15, UnmapFunction)(context, resource, subresource);
+    return S_OK;
+}
+
 uint32_t exact_release(void *object) { return SLOT(object, 2, CountFunction)(object); }
 
 /* The values the calling glue's pins never pass, handed to the serving glue directly: it passes them on (the pins are
