@@ -1,7 +1,7 @@
 // What an I/O signal carries and when it comes: none once O_ASYNC is cleared or the owner is set
 // to 0; a chosen signal that has codes of its own carries SI_SIGIO, any other the poll code; and
 // the band of each poll code: data in, room out, a lease broken (POLL_MSG), urgent data
-// (POLL_PRI) and a peer gone (POLL_HUP).
+// (POLL_PRI), an error (POLL_ERR) and a peer gone (POLL_HUP).
 #define _GNU_SOURCE
 #include <arpa/inet.h>
 #include <fcntl.h>
@@ -95,13 +95,15 @@ static void lease_broken(void) {
     fcntl(fd, F_SETOWN, getpid());
     fcntl(fd, F_SETSIG, SIGUSR2);
     int leased = fcntl(fd, F_SETLEASE, F_RDLCK);
+    count = last_signal = last_code = 0;
+    last_band = 0;
     fflush(stdout);
     pid_t child = fork();
     if (child == 0) {
         int writer = open("/tmp/leased", O_WRONLY | O_NONBLOCK);
         _exit(writer < 0 ? 1 : 0);
     }
-    for (int tries = 0; tries < 300 && count == 0; tries++)
+    for (int tries = 0; tries < 300 && last_signal != SIGUSR2; tries++)
         usleep(10000);
     printf("lease taken %d; ", leased == 0);
     report("a writer opened the file", fd);
@@ -132,6 +134,22 @@ static void urgent_and_gone(void) {
     close(sender);
     close(receiver);
     close(listener);
+
+    // A datagram to a closed port: the error comes back to its sender (POLL_ERR).
+    int closed = socket(AF_INET, SOCK_DGRAM, 0);
+    struct sockaddr_in nowhere = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+    bind(closed, (struct sockaddr *)&nowhere, sizeof nowhere);
+    getsockname(closed, (struct sockaddr *)&nowhere, &length);
+    close(closed);
+    int sender_udp = socket(AF_INET, SOCK_DGRAM, 0);
+    connect(sender_udp, (struct sockaddr *)&nowhere, sizeof nowhere);
+    arm(sender_udp, SIGUSR1);
+    count = last_signal = 0;
+    send(sender_udp, "x", 1, 0);
+    for (int tries = 0; tries < 300 && last_signal != SIGUSR1; tries++)
+        usleep(10000);
+    report("a datagram to a closed port", sender_udp);
+    close(sender_udp);
 
     int pair[2];
     socketpair(AF_UNIX, SOCK_STREAM, 0, pair);
