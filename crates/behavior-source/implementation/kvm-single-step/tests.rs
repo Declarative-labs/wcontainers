@@ -771,4 +771,9 @@ fn sme_traps_are_off_only_where_the_chip_has_sme() {
         untrapping_sme(FPEN_TRAPS_NOTHING, u64::MIN),
         FPEN_TRAPS_NOTHING
     );
+    // A CPACR that already traps nothing of SME's keeps it so.
+    assert_eq!(
+        untrapping_sme(SMEN_TRAPS_NOTHING, FEATURE_SME),
+        SMEN_TRAPS_NOTHING
+    );
 }
