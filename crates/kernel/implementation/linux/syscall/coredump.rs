@@ -300,7 +300,8 @@ impl Dump {
 }
 
 /// Reads the dying process's memory as the dump does (`get_dump_page` forces reading whatever the
-/// page allows), once pages of mapped backend files are read in.
+/// page allows), once the embedder's watches on it are met, as a call's are, and pages of mapped
+/// backend files are read in.
 fn read_memory<S: crate::System, C: Executor + 'static>(
     kernel: &mut Kernel,
     cx: &mut Context<'_, S, C>,
@@ -308,6 +309,14 @@ fn read_memory<S: crate::System, C: Executor + 'static>(
     address: u64,
     into: &mut [u8],
 ) -> Result<(), Errno> {
+    if kernel.watched(tid) {
+        let mut memory = crate::system::CallMemory::new(kernel, cx, tid);
+        if !memory.touch(address, into.len() as u64, crate::system::AccessKind::Read) {
+            let unmet = memory.unmet.expect("an unmet watch names its memory");
+            kernel.park(tid, Channel::Watch(unmet.0));
+            return Err(Errno::PARKED);
+        }
+    }
     let guest = super::guest(kernel, cx, tid);
     if !guest.read_in(address, address + into.len() as u64) {
         return Err(Errno::PARKED);
