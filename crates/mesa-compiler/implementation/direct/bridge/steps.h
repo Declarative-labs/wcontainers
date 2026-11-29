@@ -79,8 +79,9 @@ void wc_nir_drop_name(struct nir_shader *nir);
 /* Every uniform block access st/mesa hands over (load_ubo, the default uniforms as block 0) as
  * derefs of one array of words a block, sized by the block variables' explicit types; the default
  * uniforms' own variables, which nothing reads after it, removed. Storage block j is bound at
- * PIPE_MAX_SHADER_IMAGES plus j, past the image units. */
-void wc_nir_uniform_blocks_as_words(struct nir_shader *nir);
+ * PIPE_MAX_SHADER_IMAGES plus j, past the image units. False when memory ran out: the program is then not to be
+ * used. */
+bool wc_nir_uniform_blocks_as_words(struct nir_shader *nir);
 
 void wc_nir_transform_position(struct nir_shader *nir, struct wc_position_transform transform);
 

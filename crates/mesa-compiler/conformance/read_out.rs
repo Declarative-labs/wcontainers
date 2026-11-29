@@ -16,7 +16,8 @@ const NO_INITIALISER: u32 = u32::MAX;
 
 /// A vertex program writing each interpolation and qualifier a fragment program can read, its position and one
 /// output invariant (GLSL 4.50 §4.6.1), the other outputs not; each written from its attribute (a constant would be
-/// folded into the fragment program by Mesa's linker).
+/// folded into the fragment program by Mesa's linker): the position as it is, the invariant output converted, the
+/// others by arithmetic the compiler may reorder.
 const QUALIFIED_VERTEX_SOURCE: &str = "#version 450
 layout(location = 0) in vec4 at;
 layout(location = 0) out vec4 plain;
@@ -27,10 +28,10 @@ layout(location = 4) flat out ivec4 whole;
 layout(location = 5) flat invariant out uvec2 exact;
 invariant gl_Position;
 void main() {
-    plain = at;
-    at_centroid = at.xyz;
-    at_sample = at.zw;
-    linear = at.x;
+    plain = at * 2.0;
+    at_centroid = at.xyz * 3.0;
+    at_sample = at.zw * 4.0;
+    linear = at.x * 5.0;
     whole = ivec4(at);
     exact = uvec2(at.yx);
     gl_Position = at;
@@ -38,8 +39,7 @@ void main() {
 ";
 
 /// The fragment program reading them (GLSL 4.50 §4.5: perspective unless `noperspective` or `flat`; `centroid` and
-/// `sample` where it is interpolated). (The bridge's GLSL front allows no second blend source: its
-/// GL_MAX_DUAL_SOURCE_DRAW_BUFFERS is 0.)
+/// `sample` where it is interpolated).
 const QUALIFIED_FRAGMENT_SOURCE: &str = "#version 450
 layout(location = 0) in vec4 plain;
 layout(location = 1) centroid in vec3 at_centroid;
@@ -141,6 +141,11 @@ fn assert_stage_values_plain(flat: &Flat, what: &str) {
     }
 }
 
+/// The invariant of a program's position output, or None when it has none.
+fn position_invariant(flat: &Flat) -> Option<u32> {
+    flat.vars.iter().find(|var| var.mode == constants::VAR_OUTPUT && var.builtin == constants::BUILTIN_POSITION).map(|var| var.invariant)
+}
+
 /// Each stage value's qualifiers: a fragment input's interpolation (perspective, linear for `noperspective`, flat for
 /// `flat` and every integer), `centroid` and `sample` where it is so interpolated; the one output of the first blend
 /// source (0); a generic output `invariant` and no other; a
@@ -168,6 +173,7 @@ pub fn stage_values_right<M: MesaCompiler>(compiler: M) {
     assert_eq!(outputs, [(1, 0), (2, 0), (2, 1), (3, 0), (4, 0), (4, 0)], "the vertex outputs' (components, invariant): {}", declared(&vertex));
     assert!(vertex.vars.iter().all(|var| var.patch == 0 && var.stream == 0 && var.blend_source == 0), "no patch value, stream or blend source: {}", declared(&vertex));
     assert_stage_values_plain(&vertex, "the vertex program");
+    assert_eq!(position_invariant(&vertex), Some(1), "`invariant gl_Position`: the position is invariant: {}", declared(&vertex));
     let sources: Sources<'_> = [Some(PASSING_VERTEX_SOURCE), Some(SHADED_FRAGMENT_SOURCE), None, None, Some(PATCH_CONTROL_SOURCE), Some(PATCH_EVALUATION_SOURCE)];
     let program = compiled(compiler, sources);
     let control = flat_of!(compiler, program, tess_control, received_tess_control_prepare, prepared_tess_control_variant, DRAWN_PATCH);
@@ -176,7 +182,83 @@ pub fn stage_values_right<M: MesaCompiler>(compiler: M) {
     let program = compiled(compiler, sources);
     let evaluation = flat_of!(compiler, program, tess_evaluation, received_tess_evaluation_prepare, prepared_tess_evaluation_variant, CONTROL_POINTS);
     assert_eq!(generic(&evaluation, constants::VAR_INPUT, |var| var.patch), [((float, 2, false), 1), ((float, 4, true), 0)], "the evaluation inputs' (shape, patch): {}", declared(&evaluation));
-    println!("STAGE VALUES 5 checked");
+    assert_eq!(position_invariant(&evaluation), Some(0), "a position computed by instructions not exact: {}", declared(&evaluation));
+    println!("STAGE VALUES 7 checked");
+}
+
+/// A vertex program streaming to two buffers (GLSL 4.50 §4.4.2.1): a float at component 1 of location 2 at byte 4 of
+/// buffer 0, a vec4 of location 4 at byte 16 of buffer 0, and a vec2 of location 3 at byte 8 of buffer 1.
+const STREAMING_VERTEX_SOURCE: &str = "#version 450
+layout(location = 0) in vec4 at;
+layout(location = 2, component = 1, xfb_buffer = 0, xfb_offset = 4) out float first;
+layout(location = 3, xfb_buffer = 1, xfb_offset = 8) out vec2 second;
+layout(location = 4, xfb_buffer = 0, xfb_offset = 16) out vec4 third;
+void main() {
+    first = at.x;
+    second = at.yz;
+    third = at;
+    gl_Position = at;
+}
+";
+
+/// A vertex program streaming 64 components to buffer 0 from byte 0, and in `EXTRA` one more after them.
+const STREAMING_MANY_SOURCE: &str = "#version 450
+layout(location = 0) in vec4 at;
+layout(location = 0, xfb_buffer = 0, xfb_offset = 0) out vec4 many[16];
+EXTRA
+void main() {
+    for (int i = 0; i < 16; i++)
+        many[i] = at * float(i);
+    MORE
+    gl_Position = at;
+}
+";
+
+/// A fragment program writing both sources of dual-source blending to draw buffer 0 (GLSL 4.50 §4.4.2: `index`), and,
+/// in `SECOND` and `THIRD`, a second source to draw buffer 1 too.
+const BLENDING_FRAGMENT_SOURCE: &str = "#version 450
+layout(location = 0, index = 0) out vec4 first;
+layout(location = 0, index = 1) out vec4 second;
+SECOND
+void main() {
+    first = vec4(0.25);
+    second = vec4(0.5);
+    THIRD
+}
+";
+
+/// The GLSL front's limits of streaming and blending (each streaming program alone, its outputs read by no stage), OpenGL 4.6's minimums (table 23.71) as a program sees them: a
+/// buffer holds MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS (64) components and a program streaming one more is
+/// refused; dual-source blending has MAX_DUAL_SOURCE_DRAW_BUFFERS (1) draw buffer: a second source of draw buffer 0
+/// reaches the flat form as blend source 1, one of draw buffer 1 is refused. And what the preparation reads of a
+/// streaming program (bridge.h's `struct wc_stream_output`): each output streamed, its buffer, byte offset, location,
+/// not the position (Mesa's GLSL front takes no xfb_offset of gl_PerVertex's members, so it streams no built-in),
+/// first component and components; each buffer's bytes a vertex; nothing streamed elsewhere.
+pub fn stream_and_blend_limits_right<M: MesaCompiler>(compiler: M) {
+    let compiler = &compiler;
+    let program = compiled(compiler, [Some(STREAMING_VERTEX_SOURCE), None, None, None, None, None]);
+    let form = compiler.received_vertex_prepare(program.vertex.expect("a vertex stage"));
+    let mut streamed: Vec<(u32, u32, u32, bool, u8, u8)> = form.streamed.iter().map(|output| (output.buffer, output.offset, output.location, output.position, output.first_component, output.components)).collect();
+    streamed.sort_unstable();
+    assert_eq!(streamed, [(0, 4, 2, false, 1, 1), (0, 16, 4, false, 0, 4), (1, 8, 3, false, 0, 2)], "the outputs streamed (buffer, offset, location, position, first component, components)");
+    assert_eq!((form.strides, form.streams_elsewhere), ([32, 16, 0, 0], false), "each buffer's bytes a vertex");
+    let refused = |sources: [Option<&str>; crate::STAGES]| {
+        let owned: Vec<Option<std::ffi::CString>> = sources.iter().map(|source| source.map(|text| std::ffi::CString::new(text).expect("no zero byte"))).collect();
+        let texts: [Option<&std::ffi::CStr>; crate::STAGES] = std::array::from_fn(|at| owned[at].as_deref());
+        compiler.glsl_to_nir(texts).is_err()
+    };
+    let most = STREAMING_MANY_SOURCE.replace("EXTRA", "").replace("MORE", "");
+    assert!(!refused([Some(&most), None, None, None, None, None]), "64 components streamed to one buffer are refused");
+    let more = STREAMING_MANY_SOURCE.replace("EXTRA", "layout(location = 16, xfb_buffer = 0, xfb_offset = 256) out float extra;").replace("MORE", "extra = at.x;");
+    assert!(refused([Some(&more), None, None, None, None, None]), "65 components streamed to one buffer are taken");
+    let blending = BLENDING_FRAGMENT_SOURCE.replace("SECOND", "").replace("THIRD", "");
+    let program = compiled(compiler, [Some(PASSING_VERTEX_SOURCE), Some(&blending), None, None, None, None]);
+    let fragment = flat_of!(compiler, program, fragment, received_fragment_prepare, prepared_fragment_variant, 0);
+    let sources: Vec<(u32, u32)> = generic(&fragment, constants::VAR_OUTPUT, |var| (var.location, var.blend_source)).into_iter().map(|(_, source)| source).collect();
+    assert_eq!(sources, [(0, 0), (0, 1)], "the outputs' (location, blend source): {}", declared(&fragment));
+    let past = BLENDING_FRAGMENT_SOURCE.replace("SECOND", "layout(location = 1, index = 1) out vec4 third;").replace("THIRD", "third = vec4(0.75);");
+    assert!(refused([Some(PASSING_VERTEX_SOURCE), Some(&past), None, None, None, None]), "a second source of draw buffer 1 is taken");
+    println!("STREAM AND BLEND LIMITS 6 checked");
 }
 
 /// A fragment program writing gl_SampleMask (GLSL 4.50 §7.1.5).
@@ -472,7 +554,7 @@ void main() {
 pub fn squares_sized_right<M: MesaCompiler>(compiler: M) {
     let compiler = &compiler;
     let after = SHADED_FRAGMENT_SOURCE.replace("in vec4 shaded", "in vec4 passed_on").replace("colour = shaded", "colour = passed_on");
-    for (sources, sized) in [([Some(SIZED_VERTEX_SOURCE), Some(SHADED_FRAGMENT_SOURCE), None, None, None, None], true), ([Some(UNSIZED_VERTEX_SOURCE), Some(after.as_str()), None, Some(AFTER_UNSIZED_GEOMETRY_SOURCE), None, None], false)] {
+    for (sources, sized) in [([Some(SIZED_VERTEX_SOURCE), None, None, None, None, None], true), ([Some(UNSIZED_VERTEX_SOURCE), Some(after.as_str()), None, Some(AFTER_UNSIZED_GEOMETRY_SOURCE), None, None], false)] {
         let program = compiled(compiler, sources);
         let prepared = compiler.received_vertex_prepare(program.vertex.expect("a vertex stage")).shader.expect("prepared");
         let squares = compiler.prepared_vertex_points_as_squares(&prepared, 1, 8.0);

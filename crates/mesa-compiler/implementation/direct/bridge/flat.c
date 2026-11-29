@@ -18,7 +18,7 @@
    do {                                                                                            \
       if ((count) == (capacity)) {                                                                 \
          (capacity) = (capacity) ? (capacity) * 2 : 64;                                            \
-         void *grown = realloc((array), (capacity) * sizeof(*(array)));                            \
+         void *grown = wc_realloc((array), (capacity) * sizeof(*(array)));                         \
          if (!grown) {                                                                             \
             cleanup;                                                                               \
             return false;                                                                          \
@@ -153,7 +153,7 @@ type_index(struct flattening *f, const struct glsl_type *type, uint32_t *index)
       t.kind = WC_TYPE_STRUCT;
       t.length = glsl_get_length(type);
       /* The fields' types first, since flattening them adds fields of their own. */
-      uint32_t *field_types = malloc((t.length ? t.length : 1) * sizeof(*field_types));
+      uint32_t *field_types = wc_malloc((t.length ? t.length : 1) * sizeof(*field_types));
       if (!field_types)
          return false;
       for (uint32_t i = 0; i < t.length; i++) {
@@ -555,24 +555,25 @@ is_barycentric(nir_intrinsic_op op)
    }
 }
 
-/* Whether a value is made exactly: GLSL's linker marks every instruction an `invariant` or
- * `precise` output is made from exact, and moves and vectors gather such values. */
+/* Whether a value is made exactly: by no arithmetic a compiler may reorder (a value loaded or a constant, as
+ * `invariant gl_Position = at` stores), by an exact instruction (GLSL's linker marks every instruction an `invariant`
+ * or `precise` output is made from exact), or gathered by moves and vectors from such values only. */
 static bool
 made_exactly(const nir_def *def)
 {
    nir_instr *instr = nir_def_instr(def);
    if (instr->type != nir_instr_type_alu)
-      return false;
+      return true;
    nir_alu_instr *alu = nir_instr_as_alu(instr);
    if (nir_alu_instr_is_exact(alu))
       return true;
    if (!nir_op_is_vec_or_mov(alu->op))
       return false;
    for (unsigned i = 0; i < nir_op_infos[alu->op].num_inputs; i++) {
-      if (made_exactly(alu->src[i].src.ssa))
-         return true;
+      if (!made_exactly(alu->src[i].src.ssa))
+         return false;
    }
-   return false;
+   return true;
 }
 
 /* Every slot the IO intrinsics reach, with the widest access, one kind (u32 where they disagree)
@@ -724,7 +725,7 @@ next_instr(struct flattening *f, enum wc_flat_kind kind)
    struct wc_flat *out = f->out;
    if (out->instr_count == f->instr_capacity) {
       f->instr_capacity = f->instr_capacity ? f->instr_capacity * 2 : 256;
-      void *grown = realloc(out->instrs, f->instr_capacity * sizeof(*out->instrs));
+      void *grown = wc_realloc(out->instrs, f->instr_capacity * sizeof(*out->instrs));
       if (!grown)
          return NULL;
       out->instrs = grown;

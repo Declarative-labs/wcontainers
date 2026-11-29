@@ -259,3 +259,429 @@ wc_operations_flattened(uint32_t *out, uint32_t room)
    wc_finish();
    return at + 3;
 }
+
+/* ----- The flat form's fields, each from a program built for it (flat_facts_run in operations_run.rs states each value
+ * by flat.h's meaning). ----- */
+
+/* The program flattened into `flat`, or false; the program is freed either way. */
+static bool
+flattened(nir_shader *nir, struct wc_flat *flat)
+{
+   const bool made = wc_nir_flatten(nir, 0, flat);
+   ralloc_free(nir);
+   return made;
+}
+
+/* The first instruction of `kind` (and of `op`, unless WC_NOT_FLATTENED), or NULL. */
+static const struct wc_flat_instr *
+first_of(const struct wc_flat *flat, enum wc_flat_kind kind, uint32_t op)
+{
+   for (uint32_t i = 0; i < flat->instr_count; i++) {
+      if (flat->instrs[i].kind == kind && (op == WC_NOT_FLATTENED || flat->instrs[i].op == op))
+         return &flat->instrs[i];
+   }
+   return NULL;
+}
+
+/* The first instruction named `name`, or NULL. */
+static const struct wc_flat_instr *
+named(const struct wc_flat *flat, const char *name)
+{
+   for (uint32_t i = 0; i < flat->instr_count; i++) {
+      if (flat->instrs[i].name && strcmp(flat->instrs[i].name, name) == 0)
+         return &flat->instrs[i];
+   }
+   return NULL;
+}
+
+/* The facts written so far, and room for them. */
+struct facts {
+   uint32_t *out;
+   uint32_t at;
+   uint32_t room;
+};
+
+static void
+fact(struct facts *facts, uint32_t value)
+{
+   if (facts->at < facts->room)
+      facts->out[facts->at] = value;
+   facts->at++;
+}
+
+/* A field of an instruction found, or WC_NOT_FLATTENED for none. */
+#define FIELD_OF(instr, field) ((instr) ? (uint32_t)(instr)->field : WC_NOT_FLATTENED)
+
+/* A variable of `mode` and `type` added to the program. */
+static nir_variable *
+variable(nir_builder *b, nir_variable_mode mode, const struct glsl_type *type)
+{
+   return nir_variable_create(b->shader, mode, type, "fact");
+}
+
+/* The types and variables: an atomic counter (a type of no kind the flat form has); a float with an initialiser and
+ * without; a matrix; matrices laid out row-major and column-major; a multisampled arrayed, a 3D and a cube texture;
+ * a bare sampler; a block of a word and a vec4 at byte 16. */
+static void
+type_facts(struct facts *facts)
+{
+   nir_builder b = program();
+   variable(&b, nir_var_uniform, glsl_atomic_uint_type());
+   nir_variable *initialised = variable(&b, nir_var_uniform, glsl_float_type());
+   nir_constant *value = rzalloc(b.shader, nir_constant);
+   value->values[0].f32 = 7.5f;
+   initialised->constant_initializer = value;
+   variable(&b, nir_var_uniform, glsl_matrix_type(GLSL_TYPE_FLOAT, 4, 4));
+   variable(&b, nir_var_mem_ssbo, glsl_explicit_matrix_type(glsl_matrix_type(GLSL_TYPE_FLOAT, 2, 2), 8, true));
+   variable(&b, nir_var_mem_ssbo, glsl_explicit_matrix_type(glsl_matrix_type(GLSL_TYPE_FLOAT, 2, 2), 8, false));
+   variable(&b, nir_var_uniform, glsl_texture_type(GLSL_SAMPLER_DIM_MS, true, GLSL_TYPE_FLOAT));
+   variable(&b, nir_var_uniform, glsl_texture_type(GLSL_SAMPLER_DIM_3D, false, GLSL_TYPE_FLOAT));
+   variable(&b, nir_var_uniform, glsl_texture_type(GLSL_SAMPLER_DIM_CUBE, false, GLSL_TYPE_FLOAT));
+   variable(&b, nir_var_uniform, glsl_bare_sampler_type());
+   glsl_struct_field fields[2];
+   memset(fields, 0, sizeof(fields));
+   fields[0].type = glsl_uint_type();
+   fields[0].name = "word";
+   fields[0].offset = 0;
+   fields[1].type = glsl_vec4_type();
+   fields[1].name = "after";
+   fields[1].offset = 16;
+   variable(&b, nir_var_mem_ssbo, glsl_struct_type(fields, 2, "block", false));
+   struct wc_flat flat;
+   const bool made = flattened(b.shader, &flat) && flat.var_count == 10;
+   const struct wc_flat_type *t[10];
+   for (uint32_t v = 0; v < 10; v++)
+      t[v] = made ? &flat.types[flat.vars[v].type] : NULL;
+   fact(facts, FIELD_OF(t[0], kind));
+   fact(facts, FIELD_OF(t[1], dim));
+   fact(facts, FIELD_OF(t[1], sampled));
+   fact(facts, made ? flat.vars[0].initialised : WC_NOT_FLATTENED);
+   fact(facts, made ? flat.vars[1].initialised : WC_NOT_FLATTENED);
+   fact(facts, made && flat.initialiser_count == 1 ? flat.initialisers[0] : WC_NOT_FLATTENED);
+   fact(facts, FIELD_OF(t[2], kind));
+   fact(facts, made ? flat.types[t[2]->element].kind : WC_NOT_FLATTENED);
+   fact(facts, FIELD_OF(t[2], row_major));
+   fact(facts, FIELD_OF(t[3], row_major));
+   fact(facts, FIELD_OF(t[3], stride));
+   fact(facts, FIELD_OF(t[4], row_major));
+   fact(facts, FIELD_OF(t[5], dim));
+   fact(facts, FIELD_OF(t[5], arrayed));
+   fact(facts, FIELD_OF(t[5], multisampled));
+   fact(facts, FIELD_OF(t[6], dim));
+   fact(facts, FIELD_OF(t[7], dim));
+   fact(facts, FIELD_OF(t[8], kind));
+   fact(facts, FIELD_OF(t[8], sampled));
+   fact(facts, made ? (uint32_t)flat.fields[t[9]->element + 1].offset : WC_NOT_FLATTENED);
+   if (made)
+      wc_flat_free(&flat);
+}
+
+/* A fragment program of one texture instruction of `op` on a texture of `dim` and result `type` (`component` a
+ * gather's), with an operand of `extra` besides the texture, the sampler and the coordinate (nir_num_tex_src_types for
+ * none, or the operands an operation needs: txb's bias, txl's level, txd's derivatives); flattened into `flat`. */
+static bool
+textured(nir_texop op, enum glsl_sampler_dim dim, nir_alu_type type, unsigned component, nir_tex_src_type extra,
+         struct wc_flat *flat)
+{
+   nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_FRAGMENT, wc_compiler_options(), "texture");
+   const enum glsl_base_type base = nir_get_glsl_base_type_for_nir_type(type);
+   nir_variable *texture = variable(&b, nir_var_uniform, glsl_texture_type(dim, false, base));
+   nir_variable *sampler = variable(&b, nir_var_uniform, glsl_bare_sampler_type());
+   const unsigned coords = dim == GLSL_SAMPLER_DIM_2D ? 2 : 3;
+   nir_def *coord = nir_replicate(&b, nir_imm_float(&b, 0.5), coords);
+   nir_tex_src srcs[5];
+   unsigned count = 0;
+   srcs[count++] = nir_tex_src_for_ssa(nir_tex_src_coord, coord);
+   srcs[count++] = nir_tex_src_for_ssa(nir_tex_src_texture_deref, &nir_build_deref_var(&b, texture)->def);
+   srcs[count++] = nir_tex_src_for_ssa(nir_tex_src_sampler_deref, &nir_build_deref_var(&b, sampler)->def);
+   if (op == nir_texop_txd) {
+      srcs[count++] = nir_tex_src_for_ssa(nir_tex_src_ddx, coord);
+      srcs[count++] = nir_tex_src_for_ssa(nir_tex_src_ddy, coord);
+   } else if (extra != nir_num_tex_src_types) {
+      srcs[count++] = nir_tex_src_for_ssa(extra, nir_imm_float(&b, 0.25));
+   }
+   nir_tex_instr *tex = nir_tex_instr_create(b.shader, count);
+   tex->op = op;
+   tex->sampler_dim = dim;
+   tex->dest_type = type;
+   tex->coord_components = coords;
+   tex->component = component;
+   for (unsigned s = 0; s < count; s++)
+      tex->src[s] = srcs[s];
+   nir_def_init(&tex->instr, &tex->def, op == nir_texop_lod ? 2 : 4, 32);
+   nir_builder_instr_insert(&b, &tex->instr);
+   /* Its first component stored to a storage block: a result no step may drop. */
+   nir_store_deref(&b, deref_of(&b, nir_var_mem_ssbo, glsl_uint_type()), nir_channel(&b, &tex->def, 0), 1);
+   return flattened(b.shader, flat);
+}
+
+/* The texture instruction of a program `textured` made, or NULL. */
+static const struct wc_flat_instr *
+texture_of(const struct wc_flat *flat)
+{
+   const struct wc_flat_instr *found = first_of(flat, WC_FLAT_TEX, WC_NOT_FLATTENED);
+   return found ? found : first_of(flat, WC_FLAT_UNSUPPORTED, WC_NOT_FLATTENED);
+}
+
+/* One fact of a texture instruction: its kind, op, component, result's scalar, dimension or bias operand. */
+enum texture_fact { TEX_KIND, TEX_OP, TEX_COMPONENT, TEX_TYPE, TEX_DIM, TEX_NO_BIAS };
+
+static void
+texture_fact(struct facts *facts, nir_texop op, enum glsl_sampler_dim dim, nir_alu_type type, unsigned component,
+             nir_tex_src_type extra, enum texture_fact which)
+{
+   struct wc_flat flat;
+   if (!textured(op, dim, type, component, extra, &flat)) {
+      fact(facts, WC_NOT_FLATTENED);
+      return;
+   }
+   const struct wc_flat_instr *i = texture_of(&flat);
+   fact(facts, which == TEX_KIND        ? FIELD_OF(i, kind)
+               : which == TEX_OP        ? FIELD_OF(i, op)
+               : which == TEX_COMPONENT ? FIELD_OF(i, component)
+               : which == TEX_TYPE      ? FIELD_OF(i, type)
+               : which == TEX_DIM       ? FIELD_OF(i, dim)
+                                        : FIELD_OF(i, tex[WC_TEX_SRC_BIAS]));
+   wc_flat_free(&flat);
+}
+
+/* The texture instructions: each operation's number, a gather's component, the result's scalar of a float and an
+ * integer texture, a 3D and a cube texture's dimension, an operation and an operand of no kind the flat form has, and
+ * no bias operand where none was given. */
+static void
+tex_facts(struct facts *facts)
+{
+   const nir_tex_src_type none = nir_num_tex_src_types;
+   texture_fact(facts, nir_texop_tex, GLSL_SAMPLER_DIM_2D, nir_type_float32, 0, none, TEX_OP);
+   texture_fact(facts, nir_texop_txb, GLSL_SAMPLER_DIM_2D, nir_type_float32, 0, nir_tex_src_bias, TEX_OP);
+   texture_fact(facts, nir_texop_txl, GLSL_SAMPLER_DIM_2D, nir_type_float32, 0, nir_tex_src_lod, TEX_OP);
+   texture_fact(facts, nir_texop_txd, GLSL_SAMPLER_DIM_2D, nir_type_float32, 0, none, TEX_OP);
+   texture_fact(facts, nir_texop_tg4, GLSL_SAMPLER_DIM_2D, nir_type_float32, 2, none, TEX_OP);
+   texture_fact(facts, nir_texop_tg4, GLSL_SAMPLER_DIM_2D, nir_type_float32, 2, none, TEX_COMPONENT);
+   texture_fact(facts, nir_texop_tex, GLSL_SAMPLER_DIM_2D, nir_type_float32, 0, none, TEX_TYPE);
+   texture_fact(facts, nir_texop_tex, GLSL_SAMPLER_DIM_2D, nir_type_int32, 0, none, TEX_TYPE);
+   texture_fact(facts, nir_texop_tex, GLSL_SAMPLER_DIM_3D, nir_type_float32, 0, none, TEX_DIM);
+   texture_fact(facts, nir_texop_tex, GLSL_SAMPLER_DIM_CUBE, nir_type_float32, 0, none, TEX_DIM);
+   texture_fact(facts, nir_texop_lod, GLSL_SAMPLER_DIM_2D, nir_type_float32, 0, none, TEX_KIND);
+   texture_fact(facts, nir_texop_tex, GLSL_SAMPLER_DIM_2D, nir_type_float32, 0, nir_tex_src_min_lod, TEX_KIND);
+   texture_fact(facts, nir_texop_tex, GLSL_SAMPLER_DIM_2D, nir_type_float32, 0, none, TEX_NO_BIAS);
+}
+
+/* The intrinsics' values: a resource index's set and binding, a register's components and bits, a register array (not
+ * taken), an atomic's operation, two barriers' workgroup execution, workgroup memory and buffer memory; an instruction
+ * without a value has none and no source; the values counted one past the last. */
+static void
+intrinsic_facts(struct facts *facts)
+{
+   nir_builder b = program();
+   nir_intrinsic_instr *index = nir_intrinsic_instr_create(b.shader, nir_intrinsic_vulkan_resource_index);
+   index->num_components = 1;
+   index->src[0] = nir_src_for_ssa(nir_imm_int(&b, 0));
+   nir_intrinsic_set_desc_set(index, 3);
+   nir_intrinsic_set_binding(index, 5);
+   nir_def_init(&index->instr, &index->def, 1, 32);
+   nir_builder_instr_insert(&b, &index->instr);
+   nir_decl_reg(&b, 3, 32, 0);
+   nir_decl_reg(&b, 2, 32, 4);
+   nir_deref_instr *word = deref_of(&b, nir_var_mem_ssbo, glsl_uint_type());
+   nir_deref_atomic(&b, 32, &word->def, nir_imm_int(&b, 1), .atomic_op = nir_atomic_op_imax);
+   nir_barrier(&b, .execution_scope = SCOPE_WORKGROUP, .memory_scope = SCOPE_WORKGROUP,
+               .memory_semantics = NIR_MEMORY_ACQ_REL, .memory_modes = nir_var_mem_shared);
+   nir_barrier(&b, .execution_scope = SCOPE_NONE, .memory_scope = SCOPE_DEVICE,
+               .memory_semantics = NIR_MEMORY_ACQ_REL, .memory_modes = nir_var_mem_ssbo);
+   struct wc_flat flat;
+   const bool made = flattened(b.shader, &flat);
+   const struct wc_flat_instr *resource = made ? first_of(&flat, WC_FLAT_INTRINSIC, WC_INTRINSIC_VULKAN_RESOURCE_INDEX) : NULL;
+   const struct wc_flat_instr *reg = NULL;
+   const struct wc_flat_instr *atomic = made ? first_of(&flat, WC_FLAT_INTRINSIC, WC_INTRINSIC_DEREF_ATOMIC) : NULL;
+   const struct wc_flat_instr *barriers[2] = {NULL, NULL};
+   uint32_t last = 0;
+   for (uint32_t i = 0; made && i < flat.instr_count; i++) {
+      const struct wc_flat_instr *at = &flat.instrs[i];
+      if (at->kind == WC_FLAT_INTRINSIC && at->op == WC_INTRINSIC_DECL_REG && at->components == 3 && !reg)
+         reg = at;
+      if (at->kind == WC_FLAT_INTRINSIC && at->op == WC_INTRINSIC_BARRIER)
+         barriers[barriers[0] ? 1 : 0] = at;
+      if (at->def != WC_NONE && at->def + 1 > last)
+         last = at->def + 1;
+   }
+   /* The register array, the program's one instruction not taken. */
+   const struct wc_flat_instr *array = made ? first_of(&flat, WC_FLAT_UNSUPPORTED, WC_NOT_FLATTENED) : NULL;
+   fact(facts, FIELD_OF(resource, value[0]));
+   fact(facts, FIELD_OF(resource, value[1]));
+   fact(facts, FIELD_OF(reg, components));
+   fact(facts, FIELD_OF(reg, bits));
+   fact(facts, FIELD_OF(array, kind));
+   fact(facts, FIELD_OF(atomic, value[WC_COMPONENTS - 1]));
+   for (unsigned n = 0; n < 2; n++) {
+      fact(facts, FIELD_OF(barriers[n], value[0]));
+      fact(facts, FIELD_OF(barriers[n], value[1]));
+      fact(facts, FIELD_OF(barriers[n], value[2]));
+   }
+   fact(facts, FIELD_OF(barriers[0], def));
+   fact(facts, FIELD_OF(barriers[0], src[0].def));
+   fact(facts, made ? flat.values - last : WC_NOT_FLATTENED);
+   if (made)
+      wc_flat_free(&flat);
+}
+
+/* The kind of the first instruction of a program that is neither a constant nor a deref, or WC_NOT_FLATTENED. */
+static uint32_t
+first_kind(nir_shader *nir)
+{
+   struct wc_flat flat;
+   if (!flattened(nir, &flat))
+      return WC_NOT_FLATTENED;
+   uint32_t kind = WC_NOT_FLATTENED;
+   for (uint32_t i = 0; i < flat.instr_count && kind == WC_NOT_FLATTENED; i++) {
+      if (flat.instrs[i].kind != WC_FLAT_CONST && flat.instrs[i].kind != WC_FLAT_DEREF)
+         kind = flat.instrs[i].kind;
+   }
+   wc_flat_free(&flat);
+   return kind;
+}
+
+/* What the flat form does not take, each its first instruction's kind: a 16-bit addition, a 64-bit constant, a loop
+ * with a continue construct. */
+static void
+refused_facts(struct facts *facts)
+{
+   nir_builder b = program();
+   nir_iadd(&b, nir_imm_intN_t(&b, 1, 16), nir_imm_intN_t(&b, 2, 16));
+   fact(facts, first_kind(b.shader));
+   b = program();
+   nir_imm_int64(&b, 5);
+   struct wc_flat flat;
+   const bool made = flattened(b.shader, &flat);
+   fact(facts, made ? FIELD_OF(first_of(&flat, WC_FLAT_UNSUPPORTED, WC_NOT_FLATTENED), kind) : WC_NOT_FLATTENED);
+   if (made)
+      wc_flat_free(&flat);
+   b = program();
+   nir_loop *loop = nir_push_loop(&b);
+   nir_loop_add_continue_construct(loop);
+   nir_jump(&b, nir_jump_break);
+   nir_push_continue(&b, loop);
+   nir_pop_loop(&b, loop);
+   fact(facts, first_kind(b.shader));
+}
+
+/* The derefs: a struct's field, a cast's mode, and one of no kind the flat form has (a pointer as an array). */
+static void
+deref_facts(struct facts *facts)
+{
+   nir_builder b = program();
+   glsl_struct_field fields[2];
+   memset(fields, 0, sizeof(fields));
+   fields[0].type = glsl_uint_type();
+   fields[0].name = "first";
+   fields[1].type = glsl_uint_type();
+   fields[1].name = "second";
+   fields[1].offset = 4;
+   nir_variable *block = variable(&b, nir_var_mem_ssbo, glsl_struct_type(fields, 2, "block", false));
+   nir_deref_instr *whole = nir_build_deref_var(&b, block);
+   nir_load_deref(&b, nir_build_deref_struct(&b, whole, 1));
+   nir_deref_instr *cast = nir_build_deref_cast(&b, &nir_build_deref_var(&b, block)->def, nir_var_mem_ssbo, glsl_uint_type(), 4);
+   nir_load_deref(&b, cast);
+   nir_load_deref(&b, nir_build_deref_ptr_as_array(&b, cast, nir_imm_int(&b, 1)));
+   struct wc_flat flat;
+   const bool made = flattened(b.shader, &flat);
+   fact(facts, made ? FIELD_OF(first_of(&flat, WC_FLAT_DEREF, WC_DEREF_STRUCT), value[0]) : WC_NOT_FLATTENED);
+   fact(facts, made ? FIELD_OF(first_of(&flat, WC_FLAT_DEREF, WC_DEREF_CAST), value[0]) : WC_NOT_FLATTENED);
+   fact(facts, made ? FIELD_OF(named(&flat, "a deref of another kind"), kind) : WC_NOT_FLATTENED);
+   if (made)
+      wc_flat_free(&flat);
+}
+
+/* A vertex program's lowered stage values: a float output, an integer output, an output indexed at run time (not
+ * taken) and an input; each output's interpolation, the stores' and the load's numbers, a store's `arrayed`. */
+static void
+stage_facts(struct facts *facts)
+{
+   nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_VERTEX, wc_compiler_options(), "stage");
+   b.shader->info.io_lowered = true;
+   nir_def *at = nir_load_input(&b, 4, 32, nir_imm_int(&b, 0), .dest_type = nir_type_float32,
+                                .io_semantics = {.location = VERT_ATTRIB_GENERIC0, .num_slots = 1});
+   nir_store_output(&b, at, nir_imm_int(&b, 0), .write_mask = 0xf, .src_type = nir_type_float32,
+                    .io_semantics = {.location = VARYING_SLOT_VAR0, .num_slots = 1});
+   nir_store_output(&b, nir_f2i32(&b, at), nir_imm_int(&b, 0), .write_mask = 0xf, .src_type = nir_type_int32,
+                    .io_semantics = {.location = VARYING_SLOT_VAR1, .num_slots = 1});
+   nir_store_output(&b, at, nir_load_vertex_id(&b), .write_mask = 0xf, .src_type = nir_type_float32,
+                    .io_semantics = {.location = VARYING_SLOT_VAR2, .num_slots = 2});
+   struct wc_flat flat;
+   const bool made = flattened(b.shader, &flat);
+   uint32_t interpolation[2] = {WC_NOT_FLATTENED, WC_NOT_FLATTENED};
+   for (uint32_t v = 0; made && v < flat.var_count; v++) {
+      const struct wc_flat_var *var = &flat.vars[v];
+      if (var->mode == WC_VAR_OUTPUT && var->builtin == WC_BUILTIN_NONE && var->location < 2)
+         interpolation[var->location] = var->interpolation;
+   }
+   const struct wc_flat_instr *store = made ? first_of(&flat, WC_FLAT_INTRINSIC, WC_INTRINSIC_STORE_STAGE) : NULL;
+   fact(facts, interpolation[0]);
+   fact(facts, interpolation[1]);
+   fact(facts, store ? WC_INTRINSIC_STORE_STAGE : WC_NOT_FLATTENED);
+   fact(facts, FIELD_OF(store, arrayed));
+   fact(facts, made && first_of(&flat, WC_FLAT_INTRINSIC, WC_INTRINSIC_LOAD_STAGE) ? WC_INTRINSIC_LOAD_STAGE : WC_NOT_FLATTENED);
+   fact(facts, made ? FIELD_OF(named(&flat, "a stage value indexed at run time"), kind) : WC_NOT_FLATTENED);
+   if (made)
+      wc_flat_free(&flat);
+}
+
+/* A geometry program of primitives the flat form has no value for (quads in, lines out) emitting to stream 1, and an
+ * evaluation program of no domain and no spacing. */
+static void
+declaration_facts(struct facts *facts)
+{
+   nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_GEOMETRY, wc_compiler_options(), "geometry");
+   b.shader->info.gs.input_primitive = MESA_PRIM_QUADS;
+   b.shader->info.gs.output_primitive = MESA_PRIM_LINES;
+   b.shader->info.gs.vertices_out = 1;
+   nir_emit_vertex(&b, .stream_id = 1);
+   struct wc_flat flat;
+   bool made = flattened(b.shader, &flat);
+   fact(facts, made ? FIELD_OF(first_of(&flat, WC_FLAT_INTRINSIC, WC_INTRINSIC_EMIT_VERTEX), value[0]) : WC_NOT_FLATTENED);
+   fact(facts, made ? flat.geometry.input : WC_NOT_FLATTENED);
+   fact(facts, made ? flat.geometry.output : WC_NOT_FLATTENED);
+   if (made)
+      wc_flat_free(&flat);
+   b = nir_builder_init_simple_shader(MESA_SHADER_TESS_EVAL, wc_compiler_options(), "evaluation");
+   b.shader->info.tess._primitive_mode = TESS_PRIMITIVE_UNSPECIFIED;
+   b.shader->info.tess.spacing = TESS_SPACING_UNSPECIFIED;
+   made = flattened(b.shader, &flat);
+   fact(facts, made ? flat.tessellation.domain : WC_NOT_FLATTENED);
+   fact(facts, made ? flat.tessellation.spacing : WC_NOT_FLATTENED);
+   if (made)
+      wc_flat_free(&flat);
+}
+
+/* Writes to `out` (room for `room` numbers) each fact above in its order, then the GLSL front's stream limits; returns
+ * how many there are (each past `room` not written). */
+uint32_t
+wc_flat_facts(uint32_t *out, uint32_t room)
+{
+   wc_init();
+   struct facts facts = {.out = out, .room = room};
+   type_facts(&facts);
+   tex_facts(&facts);
+   intrinsic_facts(&facts);
+   refused_facts(&facts);
+   deref_facts(&facts);
+   stage_facts(&facts);
+   declaration_facts(&facts);
+   uint32_t limits[WC_GLSL_STREAM_LIMITS];
+   const bool read = wc_glsl_stream_limits(limits, WC_GLSL_STREAM_LIMITS) == WC_GLSL_STREAM_LIMITS;
+   for (unsigned k = 0; k < WC_GLSL_STREAM_LIMITS; k++)
+      fact(&facts, read ? limits[k] : WC_NOT_FLATTENED);
+   wc_finish();
+   return facts.at;
+}
+
+/* LeakSanitizer's check of the memory nothing reaches, linked only into a program built with it. */
+extern int __lsan_do_recoverable_leak_check(void) __attribute__((weak));
+
+/* Whether memory nothing reaches is left now (1, with LeakSanitizer's report printed), 0 when none is or the program
+ * is built without LeakSanitizer. */
+uint32_t
+wc_leaks_now(void)
+{
+   return __lsan_do_recoverable_leak_check && __lsan_do_recoverable_leak_check() ? 1 : 0;
+}

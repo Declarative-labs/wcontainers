@@ -4,13 +4,18 @@
 //! defaults: a variable of a mode, a texture of a dimension and an image of a format the flat form has no value for.
 #![cfg(all(mesa, feature = "standalone"))]
 
-use wcontainers_mesa_compiler::constants;
-// (The bridge, with operations.c, is linked through the direct crate.)
-use wcontainers_mesa_compiler_direct as _;
+use std::ffi::{CStr, CString};
 
-#[expect(unsafe_code, reason = "bridge/operations.c defines wc_operations_flattened as declared here")]
+use wcontainers_mesa_compiler::{MesaCompiler, PositionTransform, SlotRange, VariantSettings, constants};
+// (The bridge, with operations.c, is linked through the direct crate.)
+use wcontainers_mesa_compiler_direct::Bridge;
+
+#[expect(unsafe_code, reason = "bridge/operations.c defines wc_operations_flattened, wc_flat_facts and wc_leaks_now, bridge/bridge.c wc_refuse_allocation, as declared here")]
 unsafe extern "C" {
     fn wc_operations_flattened(out: *mut u32, room: u32) -> u32;
+    fn wc_flat_facts(out: *mut u32, room: u32) -> u32;
+    fn wc_refuse_allocation(count: i64) -> bool;
+    fn wc_leaks_now() -> u32;
 }
 
 /// flat.h's WC_ALU_OPS, in its order: `enum wc_alu_op` numbers each by its place, WC_ALU_UNSUPPORTED after the last.
@@ -119,4 +124,258 @@ fn each_operation_is_numbered_by_its_name() {
     let wrong: Vec<String> = expected.iter().zip(&numbers).filter(|((_, right), given)| right != *given).map(|((name, right), given)| format!("{name}: {given}, expected {right}")).collect();
     println!("OPERATIONS {} numbered, {} otherwise", expected.len(), wrong.len());
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// flat.h's WC_NONE: no value, variable or type.
+const NONE: u32 = u32::MAX;
+
+/// Each field of the flat form a front end's program does not reach, from a program operations.c builds for it, by
+/// flat.h's meaning: an atomic counter is of no kind the flat form has; a type that is no texture has no dimension and
+/// no sampled scalar (nor has a bare sampler); a variable's initialiser is its first value in `initialisers`, none for
+/// a variable without; a matrix's column is a vector, and a matrix is row-major only when laid out so; a texture's
+/// dimension and arrays as declared (a multisampled one two-dimensional and still arrayed); a struct's field at its
+/// byte offset; each texture operation its number, a gather its component, the result's scalar the texture's; an
+/// operation or operand of no kind taken is not taken; an operand not given is none; a resource index's set and
+/// binding, a register's components and bits, a register array not taken, an atomic's operation, a barrier's workgroup
+/// execution, workgroup memory and buffer memory; an instruction of no value has none and no source; the values one
+/// past the last; a 16-bit addition, a 64-bit constant and a loop with a continue construct not taken; a struct
+/// deref's field, a cast's mode, a pointer as an array not taken; an output's interpolation by its kind (perspective
+/// for float, flat otherwise), a store and a load of a stage value numbered so, a store not per vertex, an output
+/// indexed at run time not taken; an emit's stream; a geometry program's and an evaluation program's declarations the
+/// flat form has no value for; and the GLSL front's stream limits, OpenGL 4.6's minimums (table 23.71:
+/// MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS 64, MAX_TRANSFORM_FEEDBACK_SEPARATE_COMPONENTS 4,
+/// MAX_DUAL_SOURCE_DRAW_BUFFERS 1).
+#[test]
+fn each_flat_field_is_right() {
+    let unsupported = constants::FLAT_UNSUPPORTED;
+    let expected: &[(&str, u32)] = &[
+        ("an atomic counter's kind", constants::TYPE_OTHER),
+        ("a float's dimension", constants::DIM_OTHER),
+        ("a float's sampled scalar", constants::SCALAR_OTHER),
+        ("a variable without initialiser: its initialiser", NONE),
+        ("a variable with one: its initialiser's place", 0),
+        ("that initialiser's value (7.5)", 7.5_f32.to_bits()),
+        ("a mat4's kind", constants::TYPE_MATRIX),
+        ("a mat4's column's kind", constants::TYPE_VECTOR),
+        ("a mat4 not laid out: row-major", 0),
+        ("a row-major mat2 laid out: row-major", 1),
+        ("its stride", 8),
+        ("a column-major mat2 laid out: row-major", 0),
+        ("a multisampled arrayed texture's dimension", constants::DIM_2D),
+        ("its arrayed", 1),
+        ("its multisampled", 1),
+        ("a 3D texture's dimension", constants::DIM_3D),
+        ("a cube texture's dimension", constants::DIM_CUBE),
+        ("a bare sampler's kind", constants::TYPE_SAMPLER),
+        ("a bare sampler's sampled scalar", constants::SCALAR_OTHER),
+        ("a struct's second field's offset", 16),
+        ("tex's number", constants::TEX_SAMPLE),
+        ("txb's number", constants::TEX_BIAS),
+        ("txl's number", constants::TEX_LEVEL),
+        ("txd's number", constants::TEX_GRADIENT),
+        ("tg4's number", constants::TEX_GATHER),
+        ("a gather's component", 2),
+        ("a float texture's result scalar", constants::SCALAR_FLOAT),
+        ("an integer texture's result scalar", constants::SCALAR_SINT),
+        ("a 3D sample's dimension", constants::DIM_3D),
+        ("a cube sample's dimension", constants::DIM_CUBE),
+        ("a level query's kind", unsupported),
+        ("a sample with a least level's kind", unsupported),
+        ("a sample's bias operand", NONE),
+        ("a resource index's set", 3),
+        ("a resource index's binding", 5),
+        ("a register's components", 3),
+        ("a register's bits", 32),
+        ("a register array's kind", unsupported),
+        ("an atomic maximum's operation", constants::ATOMIC_IMAX),
+        ("a workgroup barrier of workgroup memory: workgroup execution", 1),
+        ("its workgroup memory", 1),
+        ("its buffer memory", 0),
+        ("a barrier of buffer memory only: workgroup execution", 0),
+        ("its workgroup memory", 0),
+        ("its buffer memory", 1),
+        ("a barrier's value", NONE),
+        ("a barrier's first source", NONE),
+        ("the values past the last made", 0),
+        ("a 16-bit addition's kind", unsupported),
+        ("a 64-bit constant's kind", unsupported),
+        ("a loop with a continue construct's kind", unsupported),
+        ("a struct deref's field", 1),
+        ("a cast's mode", constants::VAR_STORAGE_BUFFER),
+        ("a pointer as an array's kind", unsupported),
+        ("a float output's interpolation", constants::INTERP_PERSPECTIVE),
+        ("an integer output's interpolation", constants::INTERP_FLAT),
+        ("a store's number", place(INTRINSICS, Some("STORE_STAGE"))),
+        ("a store's arrayed", 0),
+        ("a load's number", place(INTRINSICS, Some("LOAD_STAGE"))),
+        ("an output indexed at run time's kind", unsupported),
+        ("an emit's stream", 1),
+        ("a geometry program of quads' input", constants::GEOMETRY_IN_OTHER),
+        ("a geometry program of lines' output", constants::GEOMETRY_OUT_OTHER),
+        ("an evaluation program of no domain's domain", constants::TESS_DOMAIN_OTHER),
+        ("an evaluation program of no spacing's spacing", constants::TESS_SPACING_OTHER),
+        ("MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS", 64),
+        ("MAX_TRANSFORM_FEEDBACK_SEPARATE_COMPONENTS", 4),
+        ("MAX_DUAL_SOURCE_DRAW_BUFFERS", 1),
+    ];
+    let mut facts = vec![u32::MAX; ROOM];
+    #[expect(unsafe_code, reason = "operations.c: wc_flat_facts writes at most `room` numbers into `out`, which holds that many")]
+    // SAFETY: `facts` holds ROOM numbers and is not read until the call returns.
+    let written = unsafe { wc_flat_facts(facts.as_mut_ptr(), u32::try_from(ROOM).unwrap_or(0)) };
+    assert_eq!(usize::try_from(written).ok(), Some(expected.len()), "operations.c wrote {written} facts");
+    let wrong: Vec<String> = expected.iter().zip(&facts).enumerate().filter(|(_, ((_, right), given))| right != *given).map(|(at, ((name, right), given))| format!("{at} {name}: {given}, expected {right}")).collect();
+    println!("FLAT FACTS {} stated, {} otherwise", expected.len(), wrong.len());
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The conformance suite's spirv/kinds.comp, compiled: a texture, an image and a storage block.
+const KINDS_SPIRV: &[u8] = include_bytes!("../../conformance/spirv/kinds.spv");
+
+/// A vertex program reaching each of the bridge's allocations on its way to a flat form and squares: a uniform block of
+/// a struct, a storage block (so its preparation makes pass-through programs), two outputs streamed, a point size.
+const ALLOCATING_VERTEX_SOURCE: &str = "#version 450
+layout(location = 0) in vec4 at;
+struct Pair { vec4 first; vec4 second; };
+layout(std140, binding = 0) uniform Block { Pair pair; };
+layout(std430, binding = 0) buffer Store { uint counted[]; };
+layout(location = 0, xfb_buffer = 0, xfb_offset = 0) out vec4 passed;
+void main() {
+    passed = at + pair.first + vec4(float(counted[1]));
+    gl_PointSize = 2.0;
+    gl_Position = at + pair.second;
+}
+";
+
+/// A vertex program of points whose squares the bridge refuses: it writes a clip distance.
+const REFUSED_VERTEX_SOURCE: &str = "#version 450
+layout(location = 0) in vec4 at;
+void main() {
+    gl_PointSize = 2.0;
+    gl_ClipDistance[0] = at.w;
+    gl_Position = at;
+}
+";
+
+/// A geometry program of points whose squares the bridge refuses: it writes a clip distance.
+const CLIPPED_GEOMETRY_SOURCE: &str = "#version 450
+layout(points) in;
+layout(points, max_vertices = 1) out;
+void main() {
+    gl_Position = gl_in[0].gl_Position;
+    gl_PointSize = 2.0;
+    gl_ClipDistance[0] = 1.0;
+    EmitVertex();
+}
+";
+
+/// A vertex program before it.
+const POINTS_VERTEX_SOURCE: &str = "#version 450
+layout(location = 0) in vec4 at;
+void main() {
+    gl_Position = at;
+}
+";
+
+/// A plain draw's settings: no transform, set 0, every kind from slot 0 with room for 64.
+fn settings() -> VariantSettings {
+    let none = || PositionTransform { flip_y: false, half_z: false, reverse_z: false, fixed_point_size: false };
+    VariantSettings { transform: none(), key_transform: none(), fetch_unit: 0, fetch_multisampled: false, single_sampled: false, samples: 4, set: 0, ranges: [0, 1, 2, 3].map(|_| SlotRange { first: 0, slots: 64 }) }
+}
+
+/// A GLSL program of the bridge.
+type Program = wcontainers_mesa_compiler::GlslProgram<
+    <Bridge as MesaCompiler>::ReceivedVertex,
+    <Bridge as MesaCompiler>::ReceivedFragment,
+    <Bridge as MesaCompiler>::ReceivedCompute,
+    <Bridge as MesaCompiler>::ReceivedGeometry,
+    <Bridge as MesaCompiler>::ReceivedTessControl,
+    <Bridge as MesaCompiler>::ReceivedTessEvaluation,
+>;
+
+/// The GLSL program of these sources (vertex, then geometry when given), compiled before any refusal is asked.
+fn compiled(bridge: &Bridge, vertex: &str, geometry: Option<&str>) -> Program {
+    let vertex = CString::new(vertex).expect("no zero byte");
+    let geometry = geometry.map(|text| CString::new(text).expect("no zero byte"));
+    let sources: [Option<&CStr>; 6] = [Some(&vertex), None, None, geometry.as_deref(), None, None];
+    bridge.glsl_to_nir(sources).unwrap_or_else(|log| panic!("the program compiles: {}", String::from_utf8_lossy(&log)))
+}
+
+/// Whether memory nothing reaches is left now (only where the test is built with LeakSanitizer).
+fn leaks() -> bool {
+    #[expect(unsafe_code, reason = "operations.c: wc_leaks_now takes nothing and runs LeakSanitizer's check where it is linked")]
+    // SAFETY: no argument; the check reads only the process's own memory.
+    let leaked = unsafe { wc_leaks_now() };
+    leaked != 0
+}
+
+/// Asks for the bridge's allocation `count` from now to be refused (negative: none); whether the last asked was.
+fn refuse(count: i64) -> bool {
+    #[expect(unsafe_code, reason = "bridge.c: wc_refuse_allocation takes a count and sets this thread's refusal")]
+    // SAFETY: a number only; the refusal is this thread's own.
+    unsafe { wc_refuse_allocation(count) }
+}
+
+/// Runs `chain` (which asks for the refusal it is given before its first step) with no allocation refused, then with
+/// the bridge's first allocation in it refused, then its second, and so on until one runs with none refused: each run
+/// with a refusal gives back fewer of the chain's pieces than the run with none (a refused allocation is never made
+/// up for by a piece given back anyway), and every run leaves no memory nothing reaches. Returns the allocations the
+/// chain makes.
+fn each_allocation_refused(what: &str, mut chain: impl FnMut(i64) -> usize) -> i64 {
+    let whole = chain(-1);
+    refuse(-1);
+    assert!(!leaks(), "{what}: memory left with no allocation refused");
+    for count in 0..10_000 {
+        let made = chain(count);
+        let refused = refuse(-1);
+        assert!(!leaks(), "{what}: memory left after allocation {count} was refused");
+        if !refused {
+            assert_eq!(made, whole, "{what}: the pieces given back with no allocation refused");
+            return count;
+        }
+        assert!(made < whole, "{what}: {made} of {whole} pieces given back with allocation {count} refused");
+    }
+    panic!("{what}: more than 10,000 allocations");
+}
+
+/// Every allocation of the bridge refused in turn, on each way through it a program takes: SPIR-V to its common form
+/// and flat form; a GLSL vertex program's preparation (its streamed outputs, its key, its pass-through programs), its
+/// variant and flat form, its squares. Each refusal gives back fewer pieces and leaves no memory nothing reaches (under
+/// LeakSanitizer); and the steps the bridge refuses (squares of programs writing a clip distance) leave none either.
+#[test]
+fn every_refused_allocation_leaves_nothing() {
+    let bridge = Bridge::new();
+    let words: Vec<u32> = KINDS_SPIRV.as_chunks::<4>().0.iter().map(|word| u32::from_le_bytes(*word)).collect();
+    let spirv = each_allocation_refused("spirv/kinds.spv to a flat form", |count| {
+        refuse(count);
+        let Some(read) = bridge.spirv_read(&words, constants::STAGE_COMPUTE, c"main", false) else { return 0 };
+        let common = bridge.spirv_to_common_form(read, 0, &settings().ranges);
+        let made = usize::from(common.shader.is_some());
+        made + usize::from(common.shader.and_then(|shader| bridge.spirv_common_flatten(shader)).is_some())
+    });
+    let glsl = each_allocation_refused("a GLSL vertex program to a flat form and squares", |count| {
+        let program = compiled(&bridge, ALLOCATING_VERTEX_SOURCE, None);
+        refuse(count);
+        let form = bridge.received_vertex_prepare(program.vertex.expect("a vertex stage"));
+        let through = form.pass_through.iter().filter(|made| made.is_some()).count();
+        let Some(prepared) = form.shader else { return through };
+        let variant = bridge.prepared_vertex_variant(&prepared, settings(), &[], &[]);
+        let flat = variant.shader.and_then(|shader| bridge.variant_flatten(shader, 0));
+        let squares = bridge.prepared_vertex_points_as_squares(&prepared, 1, 64.0);
+        1 + through + usize::from(!form.streamed.is_empty()) + usize::from(flat.is_some()) + usize::from(squares.before.is_some()) + usize::from(squares.geometry.is_some())
+    });
+    println!("ALLOCATIONS refused one at a time: SPIR-V {spirv}, GLSL {glsl}");
+    let program = compiled(&bridge, REFUSED_VERTEX_SOURCE, None);
+    let form = bridge.received_vertex_prepare(program.vertex.expect("a vertex stage"));
+    let prepared = form.shader.expect("the refused program prepared");
+    let squares = bridge.prepared_vertex_points_as_squares(&prepared, 1, 64.0);
+    assert!(squares.before.is_none() && squares.geometry.is_none(), "squares of a vertex program writing a clip distance");
+    drop((prepared, squares));
+    assert!(!leaks(), "memory left by the refused steps of a vertex program");
+    let program = compiled(&bridge, POINTS_VERTEX_SOURCE, Some(CLIPPED_GEOMETRY_SOURCE));
+    let form = bridge.received_geometry_prepare(program.geometry.expect("a geometry stage"));
+    let prepared = form.shader.expect("the geometry program prepared");
+    let squares = bridge.prepared_geometry_points_as_squares(&prepared, 1, 64.0, 0);
+    assert!(squares.geometry.is_none() && squares.before.is_none(), "squares of a geometry program writing a clip distance");
+    drop((prepared, squares));
+    assert!(!leaks(), "memory left by the refused squares of a geometry program");
 }

@@ -373,8 +373,8 @@ wc_nir_to_common_form(struct nir_shader *nir, uint32_t set,
    nir_foreach_variable_with_modes(var, nir, modes) {
       found += slot_kind(var) != WC_SLOT_KINDS;
    }
-   nir_variable **vars = malloc(found * sizeof(*vars));
-   struct wc_binding *out = malloc(found * sizeof(*out));
+   nir_variable **vars = wc_malloc(found * sizeof(*vars));
+   struct wc_binding *out = wc_malloc(found * sizeof(*out));
    bindings->data = out;
    bindings->count = found;
    if (found && (!vars || !out)) {
@@ -426,6 +426,8 @@ wc_nir_to_common_form(struct nir_shader *nir, uint32_t set,
 bool
 wc_nir_serialize(const struct nir_shader *nir, struct wc_bytes *out)
 {
+   if (wc_allocation_refused())
+      return false;
    struct blob blob;
    blob_init(&blob);
    nir_serialize(&blob, nir, false);
@@ -437,6 +439,30 @@ wc_nir_serialize(const struct nir_shader *nir, struct wc_bytes *out)
    blob_finish_get_buffer(&blob, &data, &out->size);
    out->data = data;
    return true;
+}
+
+/* The allocation a test asked refused, counted down to it; negative for none. And whether it was refused. */
+static _Thread_local int64_t refused_allocation = -1;
+static _Thread_local bool allocation_was_refused = false;
+
+bool
+wc_allocation_refused(void)
+{
+   if (refused_allocation < 0)
+      return false;
+   if (refused_allocation-- > 0)
+      return false;
+   allocation_was_refused = true;
+   return true;
+}
+
+bool
+wc_refuse_allocation(int64_t count)
+{
+   const bool was = allocation_was_refused;
+   allocation_was_refused = false;
+   refused_allocation = count;
+   return was;
 }
 
 struct nir_shader *
@@ -1862,7 +1888,7 @@ name_uniform_blocks(nir_shader *nir, uint32_t uniforms)
    nir_progress(progress, impl, nir_metadata_none);
 }
 
-void
+bool
 wc_nir_buffers_as_words(nir_shader *nir, const uint32_t *uniform_bytes, uint32_t uniforms,
                         uint32_t storage_base)
 {
@@ -1871,9 +1897,9 @@ wc_nir_buffers_as_words(nir_shader *nir, const uint32_t *uniform_bytes, uint32_t
    name_uniform_blocks(nir, uniforms);
    struct storage_use use = {0};
    nir_shader_intrinsics_pass(nir, note_storage, nir_metadata_all, &use);
-   nir_variable **vars = calloc(uniforms + use.blocks + 1, sizeof(*vars));
+   nir_variable **vars = wc_calloc(uniforms + use.blocks + 1, sizeof(*vars));
    if (!vars)
-      return;
+      return false;
    nir_foreach_variable_with_modes_safe(var, nir, nir_var_mem_ubo | nir_var_mem_ssbo)
       exec_node_remove(&var->node);
    for (uint32_t i = 0; i < uniforms; i++)
@@ -1893,6 +1919,7 @@ wc_nir_buffers_as_words(nir_shader *nir, const uint32_t *uniform_bytes, uint32_t
    nir_shader_intrinsics_pass(nir, access_words, nir_metadata_control_flow, (void *)&blocks);
    free(vars);
    workgroup_words(nir);
+   return true;
 }
 
 /* An element of an array of textures or samplers, by the array and the element's index. */
@@ -2113,12 +2140,12 @@ blocks_reached_by_deref(nir_shader *nir)
    return false;
 }
 
-void
+bool
 wc_nir_uniform_blocks_as_words(nir_shader *nir)
 {
    /* Only the OpenGL driver's form, whose blocks are reached by index (nothing changed otherwise). */
    if (blocks_reached_by_deref(nir))
-      return;
+      return true;
    /* Block indices and offsets that are constants show as constants. */
    wc_optimize(nir);
    struct uniform_use use = {0};
@@ -2145,9 +2172,11 @@ wc_nir_uniform_blocks_as_words(nir_shader *nir)
       }
    }
    /* Storage blocks past the image units, which share their kind's bindings. */
-   wc_nir_buffers_as_words(nir, bytes, blocks, PIPE_MAX_SHADER_IMAGES);
+   if (!wc_nir_buffers_as_words(nir, bytes, blocks, PIPE_MAX_SHADER_IMAGES))
+      return false;
    /* The default uniforms' own variables, which st/mesa keeps after their loads became block 0's. */
    NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_uniform, NULL);
+   return true;
 }
 
 static bool
@@ -2352,7 +2381,7 @@ wc_nir_point_square(const struct nir_shader *vs, uint32_t at, float largest)
    nir_shader *lowered = nir_shader_clone(NULL, vs);
    wc_nir_lower_io(lowered);
    nir_shader_gather_info(lowered, nir_shader_get_entrypoint(lowered));
-   struct written_slots *written = calloc(1, sizeof(*written));
+   struct written_slots *written = wc_calloc(1, sizeof(*written));
    if (!written) {
       ralloc_free(lowered);
       return NULL;
@@ -2495,7 +2524,7 @@ wc_nir_geometry_squares(const struct nir_shader *gs, uint32_t at, float largest,
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
    const bool clipped = nir->info.outputs_written &
                         (VARYING_BIT_CLIP_DIST0 | VARYING_BIT_CLIP_DIST1 | VARYING_BIT_CLIP_VERTEX);
-   struct written_slots *written = calloc(1, sizeof(*written));
+   struct written_slots *written = wc_calloc(1, sizeof(*written));
    if (!written || clipped || nir->info.gs.active_stream_mask > 1) {
       free(written);
       ralloc_free(nir);
@@ -2575,7 +2604,7 @@ pass_through_geometry(const struct nir_shader *last, enum mesa_prim in, uint32_t
    nir_shader *lowered = nir_shader_clone(NULL, last);
    wc_nir_lower_io(lowered);
    nir_shader_gather_info(lowered, nir_shader_get_entrypoint(lowered));
-   struct written_slots *written = calloc(1, sizeof(*written));
+   struct written_slots *written = wc_calloc(1, sizeof(*written));
    if (!written) {
       ralloc_free(lowered);
       return NULL;
@@ -2778,7 +2807,10 @@ wc_received_prepare(struct wc_received *taken, struct wc_prepared_form *out)
    const mesa_shader_stage stage = nir->info.stage;
    out->named_layer = UINT32_MAX;
    wc_nir_drop_name(nir);
-   wc_nir_uniform_blocks_as_words(nir);
+   if (!wc_nir_uniform_blocks_as_words(nir)) {
+      ralloc_free(nir);
+      return;
+   }
    wc_nir_split_resource_arrays(nir);
    wc_nir_textures_1d_as_2d(nir);
    if (stage == MESA_SHADER_VERTEX)
@@ -2792,7 +2824,7 @@ wc_received_prepare(struct wc_received *taken, struct wc_prepared_form *out)
       if (count == UINT32_MAX) {
          out->streams_elsewhere = true;
       } else if (count) {
-         out->streamed = calloc(count, sizeof(*out->streamed));
+         out->streamed = wc_calloc(count, sizeof(*out->streamed));
          if (!out->streamed) {
             ralloc_free(nir);
             return;
@@ -2956,7 +2988,11 @@ wc_prepared_points_as_squares(const struct wc_prepared *vs, uint32_t at, float l
       ralloc_free(copy);
       return;
    }
-   wc_nir_uniform_blocks_as_words(square);
+   if (!wc_nir_uniform_blocks_as_words(square)) {
+      ralloc_free(square);
+      ralloc_free(copy);
+      return;
+   }
    out->kind = WC_SQUARES_MADE;
    out->geometry = (struct wc_made *)square;
    if (out->sized)

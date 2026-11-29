@@ -102,7 +102,7 @@ mod read_out;
 mod reference;
 mod right;
 
-pub use read_out::{binding_strides_right, flat_layout_right, names_right, prepared_facts_right, squares_sized_right, stage_values_right};
+pub use read_out::{binding_strides_right, flat_layout_right, names_right, prepared_facts_right, squares_sized_right, stage_values_right, stream_and_blend_limits_right};
 pub use right::{bindings_right, declarations_right, declared_kinds_right, program_facts_right, samplers_right, squares_right, transforms_right};
 
 use wcontainers_mesa_compiler::{MesaCompiler, NearestSampler, PositionTransform, PreparedForm, SlotRange, Squares, TextureSwizzle, VariantForm, VariantSettings, constants};
@@ -1298,6 +1298,11 @@ macro_rules! tests {
         #[test]
         fn names_right() {
             $crate::names_right($value);
+        }
+
+        #[test]
+        fn stream_and_blend_limits_right() {
+            $crate::stream_and_blend_limits_right($value);
         }
 
         #[test]
