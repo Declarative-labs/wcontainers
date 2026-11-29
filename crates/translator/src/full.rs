@@ -587,11 +587,9 @@ impl<G: Guest> Finder<'_, G> {
             leaders.extend(&jumps);
             entered.extend(&jumps);
             work.extend(jumps);
-            // The next instruction is seen first, so a bounded stretch follows the code in order.
+            // The next instruction is seen first, so a bounded stretch follows the code in order. It leads a block
+            // after an instruction that ends one without being made a leader: no block joins past such an instruction.
             if flow.falls_through {
-                if ends_block::<G>(&instruction) {
-                    leaders.insert(offset + length);
-                }
                 work.push(offset + length);
             }
         }
@@ -809,12 +807,17 @@ fn tracked<G: Guest>() -> Registers {
 /// What may be stale in the thread block after a system call: its result, when that lives in a local.
 fn dirty_after_syscall<G: Guest>() -> Registers {
     let result = G::reg_bit(G::SYSCALL.result).expect("a result register");
-    Registers(1 << result).intersect(tracked::<G>())
+    Registers::of_bits(&[result]).intersect(tracked::<G>())
 }
 
 /// Where the flags are known to be at a point: a set of flag state bits, one bit when it is known which:
 /// [`FLAGS_IN_LOCALS`], [`FLAGS_IN_BLOCK`], then one for each shape a function uses (at most 126).
 type FlagStates = u128;
+
+/// The set of flag states holding `state` alone: where the flags are known to be.
+fn only(state: u32) -> FlagStates {
+    1 << state
+}
 
 /// The states in a set of flag states, lowest first.
 fn state_ids(mut states: FlagStates) -> Vec<u32> {
@@ -1088,11 +1091,11 @@ impl<G: Guest> Plan<G> {
         }
         let flag_state = |d: &Decoded<G>, state: FlagStates| -> FlagStates {
             if d.effects.calls {
-                1 << FLAGS_IN_BLOCK
+                only(FLAGS_IN_BLOCK)
             } else if let Some(shape) = d.effects.flags.and_then(G::shape) {
-                1 << (FIRST_SHAPE_STATE as usize + shapes.iter().position(|s| *s == shape).unwrap())
+                only(FIRST_SHAPE_STATE + shapes.iter().position(|s| *s == shape).unwrap() as u32)
             } else if !d.effects.defs.intersect(Layout::<G>::FLAG_BITS).is_empty() {
-                1 << FLAGS_IN_LOCALS
+                only(FLAGS_IN_LOCALS)
             } else {
                 state
             }
@@ -1161,7 +1164,7 @@ impl<G: Guest> Plan<G> {
         let mut frame_in: Vec<Option<Frame>> = vec![None; n];
         let mut aligned_in = vec![true; n];
         aligned_in[0] = seed.aligned;
-        flags_in[0] = 1 << FLAGS_IN_BLOCK;
+        flags_in[0] = only(FLAGS_IN_BLOCK);
         frame_in[0] = Some(seed.frame);
         let mut changed = true;
         while changed {
@@ -1625,14 +1628,19 @@ fn frame_checked<G: Guest>(
         match stack_move(next) {
             _ if next.effects.calls || next.effects.syscall => break,
             StackMove::None => {}
-            StackMove::By { delta, .. } if delta < 0 && within(descent + delta) => descent += delta,
+            // A move by nothing is no move.
+            StackMove::By { delta, .. } if delta <= 0 && within(descent + delta) => {
+                descent += delta
+            }
             _ => break,
         }
     }
     let low = descent - red_zone;
+    // A frame known before a move down reaches from the red zone's bottom or below to above it (what a move up leaves
+    // below the red zone is dropped), so it meets what this check covers and the two make one.
     let checked = match frame {
-        Some((lo, hi)) if lo <= high && hi >= low => (lo.min(low), hi.max(high)),
-        _ => (low, high),
+        Some((lo, hi)) => (lo.min(low), hi.max(high)),
+        None => (low, high),
     };
     (Some((low, (high - low) as u32)), Some(checked))
 }
@@ -1743,7 +1751,6 @@ impl<'a, G: Guest> FullEmitter<'a, G> {
         (index, loops, own): (&'a BTreeMap<u64, u32>, &'a FxHashMap<u64, u32>, u32),
         (omit, optimise, code): (Omit, Optimise, &'a Code<'a, G>),
     ) -> (wasm_encoder::Function, usize, Sites) {
-        let loop_piece = index.get(&function.entry) != Some(&own);
         let mut e = FullEmitter {
             function,
             whole,
@@ -1769,7 +1776,7 @@ impl<'a, G: Guest> FullEmitter<'a, G> {
                 offset: function.entry,
                 block: 0,
                 dirty: Registers::NONE,
-                flags: 1 << FLAGS_IN_BLOCK,
+                flags: only(FLAGS_IN_BLOCK),
                 aligned: false,
                 float_mode: false,
             },
@@ -1836,8 +1843,9 @@ impl<'a, G: Guest> FullEmitter<'a, G> {
             .i64_const(frame_bytes::<G>(&e.locals))
             .i64_add()
             .local_set(e.depth);
-        // Only a piece that calls or leaves to others can be part of deep recursion.
-        if (plan.calls_out || loop_piece) && !omit.depth && !e.entry_check {
+        // Only a piece that calls or leaves to others can be part of deep recursion. (Loop pieces exist only with
+        // stop checks, so every one has the entry check, which also tests the depth.)
+        if plan.calls_out && !omit.depth && !e.entry_check {
             depth_check::<G>(&mut s, Layout::<G>::L_DEPTH, function.entry, code.progress);
             e.sites[Reason::StackNearlyFull as usize] += 1;
         }
@@ -2198,7 +2206,7 @@ impl<'a, G: Guest> FullEmitter<'a, G> {
     /// the flags may be in; on the way to the runner (`out_of_line`) by the module's functions for it.
     fn write_back_flags(&mut self, out_of_line: bool) {
         let states = self.at.flags;
-        if states == 1 << FLAGS_IN_BLOCK {
+        if states == only(FLAGS_IN_BLOCK) {
             return;
         }
         let block = self.fixed(G_THREAD_BLOCK);
@@ -2543,7 +2551,7 @@ impl<'a, G: Guest> FullEmitter<'a, G> {
     }
 
     fn set_flag_state(&mut self, state: u32) {
-        self.at.flags = 1 << state;
+        self.at.flags = only(state);
         if self.plan.dynamic_flags {
             let local = self.flag_state;
             self.sink().i32_const(state as i32).local_set(local);
@@ -2555,11 +2563,12 @@ impl<'a, G: Guest> FullEmitter<'a, G> {
             .iter()
             .filter_map(|c| self.function.at.get(c).map(|&b| (*c, b)))
             .collect();
-        // Cases that start pieces of their own (a function cut in parts): a jump to one is a tail call.
+        // Cases outside this piece (in another part of a function cut in parts, or another function's entry): a jump
+        // to one is a tail call through the lookup, and no slow path, as the case is known.
         let elsewhere: Vec<u64> = cases
             .iter()
             .copied()
-            .filter(|c| !self.function.at.contains_key(c) && self.index.contains_key(c))
+            .filter(|c| !self.function.at.contains_key(c))
             .collect();
         let known = || present.iter().map(|c| c.0).chain(elsewhere.iter().copied());
         let (Some(lo), Some(hi)) = (known().min(), known().max()) else {
@@ -2615,7 +2624,7 @@ impl<'a, G: Guest> FullEmitter<'a, G> {
         let mut s = self.sink();
         load.push(&mut s);
         s.i64_sub().i64_const(lo as i64).i64_sub();
-        if G::ALIGN > 1 {
+        if Layout::<G>::ALIGN_SHIFT != 0 {
             s.i64_const(i64::from(Layout::<G>::ALIGN_SHIFT)).i64_rotr();
         }
         s.local_tee(index)
@@ -2745,7 +2754,7 @@ impl<G: Guest> Emitter<G> for FullEmitter<'_, G> {
                 self.at.dirty = self
                     .at
                     .dirty
-                    .union(Registers(1 << bit).intersect(tracked::<G>()));
+                    .union(Registers::of_bits(&[bit]).intersect(tracked::<G>()));
             }
             None => {
                 self.sink().drop();
@@ -2816,7 +2825,7 @@ impl<G: Guest> Emitter<G> for FullEmitter<'_, G> {
         let bit = G::vector_bit(v);
         let local = self.register(bit);
         self.sink().local_set(local);
-        self.at.dirty = self.at.dirty.union(Registers(1 << bit));
+        self.at.dirty = self.at.dirty.union(Registers::of_bits(&[bit]));
     }
 
     fn get_control(&mut self, control: G::Control) {
@@ -3138,7 +3147,7 @@ impl<G: Guest> Emitter<G> for FullEmitter<'_, G> {
                 local
             } else {
                 // Passed out only: the thread block holds the same value, so it needs no load.
-                reload = reload.minus(Registers(1 << bit));
+                reload = reload.minus(Registers::of_bits(&[bit]));
                 self.register(bit)
             };
             self.sink().local_set(local);
@@ -3192,7 +3201,7 @@ impl<G: Guest> Emitter<G> for FullEmitter<'_, G> {
         // The flags go back only when the caller asks for them.
         let flags = self.at.flags;
         let wanted = |e: &mut Self| {
-            if flags != 1 << FLAGS_IN_BLOCK {
+            if flags != only(FLAGS_IN_BLOCK) {
                 crate::code::push_flags_wanted::<G>(&mut e.sink());
                 e.sink().if_(BlockType::Empty);
                 e.write_back_flags(false);
@@ -3246,7 +3255,7 @@ impl<G: Guest> Emitter<G> for FullEmitter<'_, G> {
         self.at.dirty = dirty_after_syscall::<G>();
         let live = self.plan.live_after[&self.at.offset];
         self.reload(
-            live.minus(Registers(1 << result)),
+            live.minus(Registers::of_bits(&[result])),
             Layout::<G>::passed(result),
         );
         // The kernel raises the flag during the call when the thread must not carry on.
