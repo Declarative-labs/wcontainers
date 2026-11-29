@@ -16,14 +16,15 @@ use kvm_bindings::{
     KVM_CAP_DIRTY_LOG_RING_ACQ_REL, KVM_CAP_GUEST_MEMFD, KVM_CAP_MANUAL_DIRTY_LOG_PROTECT2,
     KVM_CAP_MEMORY_ATTRIBUTES, KVM_CAP_PRE_FAULT_MEMORY, KVM_CAP_USER_MEMORY, KVM_CAP_USER_MEMORY2,
     KVM_DEV_ARM_VGIC_CTRL_INIT, KVM_DEV_ARM_VGIC_GRP_ADDR, KVM_DEV_ARM_VGIC_GRP_CTRL,
-    KVM_DIRTY_LOG_MANUAL_PROTECT_ENABLE, KVM_EXIT_DEBUG, KVM_EXIT_MMIO, KVM_GUESTDBG_ENABLE,
-    KVM_GUESTDBG_SINGLESTEP, KVM_IRQFD_FLAG_DEASSIGN, KVM_IRQFD_FLAG_RESAMPLE,
-    KVM_MEM_LOG_DIRTY_PAGES, KVM_MP_STATE_STOPPED, KVM_REG_ARM_CORE, KVM_REG_ARM64,
-    KVM_REG_SIZE_U64, KVM_VGIC_V2_ADDR_TYPE_DIST, KVM_VGIC_V3_ADDR_TYPE_DIST,
+    KVM_DEV_ARM_VGIC_GRP_DIST_REGS, KVM_DIRTY_LOG_MANUAL_PROTECT_ENABLE, KVM_EXIT_DEBUG,
+    KVM_EXIT_MMIO, KVM_GUESTDBG_ENABLE, KVM_GUESTDBG_SINGLESTEP, KVM_IRQFD_FLAG_DEASSIGN,
+    KVM_IRQFD_FLAG_RESAMPLE, KVM_MEM_LOG_DIRTY_PAGES, KVM_MP_STATE_STOPPED, KVM_REG_ARM_CORE,
+    KVM_REG_ARM64, KVM_REG_SIZE_U64, KVM_VGIC_V2_ADDR_TYPE_DIST, KVM_VGIC_V3_ADDR_TYPE_DIST,
     KVM_VGIC_V3_ADDR_TYPE_REDIST, PSR_A_BIT, PSR_D_BIT, PSR_F_BIT, PSR_I_BIT, PSR_MODE_EL1h,
-    kvm_device_type_KVM_DEV_TYPE_ARM_VGIC_V3, kvm_dirty_gfn, kvm_ioeventfd_flag_nr_deassign,
-    kvm_regs, kvm_run, kvm_run__bindgen_ty_1__bindgen_ty_6, kvm_smccc_filter,
-    kvm_smccc_filter_action_KVM_SMCCC_FILTER_FWD_TO_USER, kvm_stats_header, user_pt_regs,
+    kvm_device_type_KVM_DEV_TYPE_ARM_VGIC_V3, kvm_dirty_gfn, kvm_ioeventfd_flag_nr_datamatch,
+    kvm_ioeventfd_flag_nr_deassign, kvm_regs, kvm_run, kvm_run__bindgen_ty_1__bindgen_ty_6,
+    kvm_smccc_filter, kvm_smccc_filter_action_KVM_SMCCC_FILTER_FWD_TO_USER, kvm_stats_header,
+    user_pt_regs,
 };
 use rustix::event::{EventfdFlags, eventfd};
 use wcontainers_kvm::{
@@ -84,6 +85,14 @@ const SERROR_PENDING: u8 = 1;
 const COUNTER_OFFSET: u64 = 1 << 62;
 const TIMER_COUNT: u64 = 0x6030_0000_0013_df1a;
 
+/// `str x1, [x2, #8]`: STR (immediate), 64-bit, unsigned offset 8, Rn 2, Rt 1, the device's second word, and where the
+/// program of three stores stores to its memory: past its instructions.
+///
+/// https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/STR--immediate---Store-Register--immediate--
+const STORE_PAST_DEVICE: u32 = 0xf900_0441;
+const DEVICE_WORD: u64 = size_of::<u64>() as u64;
+const THREE_STORES_STORE_AT: u64 = GUEST_MEMORY + 0x100;
+
 /// The value the guest stores in its memory and writes to the device.
 const STORED: u64 = u64::MAX;
 
@@ -114,6 +123,16 @@ const REDISTRIBUTORS: u64 = DISTRIBUTOR + DISTRIBUTOR_LENGTH;
 ///
 /// https://developer.arm.com/documentation/198123/0302/Arm-GIC-fundamentals#:~:text=SPI
 const FIRST_SHARED_INTERRUPT: u32 = 32;
+
+/// GICD_ISPENDR1, whose bits 0 and 1 are the first two shared interrupts' pending states; GICD_ICFGR2, whose two-bit
+/// fields from bit 0 configure them, 0b10 edge-triggered.
+///
+/// https://developer.arm.com/documentation/ihi0069/latest (GICD_ISPENDR<n> at 0x0200 + 4n, GICD_ICFGR<n> at 0x0C00 + 4n)
+/// https://docs.kernel.org/virt/kvm/devices/arm-vgic-v3.html#:~:text=KVM_DEV_ARM_VGIC_GRP_DIST_REGS
+const SHARED_PENDING_REGISTER: u64 = 0x0204;
+const SHARED_CONFIGURATION_REGISTER: u64 = 0x0c08;
+const BOTH_EDGE_TRIGGERED: u32 = 0b1010;
+const BOTH_PENDING: u32 = 0b11;
 
 /// The pages of the large slot, two words of the dirty log.
 ///
@@ -452,17 +471,34 @@ pub fn sets_up_the_interrupt_controller_and_its_interrupts<K: Kvm>(kvm: K) {
     let init = u64::from(KVM_DEV_ARM_VGIC_CTRL_INIT);
     kvm.set_device_attr(&gic, KVM_DEV_ARM_VGIC_GRP_CTRL, init, &[])
         .expect("the GIC is set up");
-    kvm.irq_line(
-        &vm,
-        KVM_ARM_IRQ_TYPE_SPI << KVM_ARM_IRQ_TYPE_SHIFT | FIRST_SHARED_INTERRUPT,
-        true,
+    // Both edge-triggered, which a GIC's shared interrupts need not be at reset: a rising edge makes each pending.
+    kvm.set_device_attr(
+        &gic,
+        KVM_DEV_ARM_VGIC_GRP_DIST_REGS,
+        SHARED_CONFIGURATION_REGISTER,
+        &BOTH_EDGE_TRIGGERED.to_le_bytes(),
     )
-    .expect("raised");
+    .expect("edge-triggered");
+    let pending = || {
+        let mut word = [u8::MIN; size_of::<u32>()];
+        kvm.get_device_attr(
+            &gic,
+            KVM_DEV_ARM_VGIC_GRP_DIST_REGS,
+            SHARED_PENDING_REGISTER,
+            &mut word,
+        )
+        .expect("the pending bits");
+        u32::from_le_bytes(word) & BOTH_PENDING
+    };
+    assert_eq!(pending(), 0, "nothing raised yet");
     let line = KVM_ARM_IRQ_TYPE_SPI << KVM_ARM_IRQ_TYPE_SHIFT | FIRST_SHARED_INTERRUPT;
+    kvm.irq_line(&vm, line, true).expect("raised");
+    assert_eq!(pending(), 1, "the first raised");
     assert!(
-        kvm.irq_line_status(&vm, line, false).expect("lowered") >= i32::default(),
+        kvm.irq_line_status(&vm, line + 1, true).expect("raised") >= i32::default(),
         "the status KVM writes back"
     );
+    assert_eq!(pending(), BOTH_PENDING, "the second raised too");
     let event = eventfd(u32::MIN, EventfdFlags::CLOEXEC).expect("an event file");
     let gsi = u32::MIN;
     kvm.irqfd(&vm, event.as_fd(), gsi, u32::MIN, None)
@@ -562,6 +598,77 @@ pub fn keeps_a_pending_serror_it_is_given<K: Kvm>(kvm: K) {
             .map(|events| events.exception.serror_pending),
         Ok(SERROR_PENDING)
     );
+}
+
+/// Gives the VM a page holding three stores: to memory, to the device, to the device's second word.
+fn give_three_stores<K: Kvm>(kvm: &K, vm: &K::Vm) -> K::UserMemory {
+    let memory = kvm
+        .create_user_memory(page())
+        .expect("the host must map a page");
+    let program: Vec<u8> = [STORE_TO_MEMORY, STORE_TO_DEVICE, STORE_PAST_DEVICE]
+        .iter()
+        .flat_map(|word| word.to_le_bytes())
+        .collect();
+    assert_eq!(memory.write(&program), program.len());
+    kvm.set_user_memory_region(vm, u32::MIN, u32::MIN, GUEST_MEMORY, Some(&memory))
+        .expect("KVM must take the memory as a slot");
+    memory
+}
+
+/// Runs the three stores from the first and returns the exit reason and the device address.
+fn run_three_stores<K: Kvm>(kvm: &K, vcpu: &K::Vcpu) -> (u32, u64) {
+    point_at_program(kvm, vcpu);
+    kvm.set_one_reg(
+        vcpu,
+        general_register(MEMORY_REGISTER),
+        &THREE_STORES_STORE_AT.to_le_bytes(),
+    )
+    .expect("KVM must set a core register");
+    kvm.run(vcpu).expect("the guest runs");
+    exit(kvm, vcpu)
+}
+
+/// Checks that a device write an event file is tied to, at its address, of its length and with its value, signals the
+/// file and goes on without an exit; the next write, to another address, exits.
+pub fn takes_a_matching_device_write_as_an_event<K: Kvm>(kvm: K) {
+    let (_system, vm) = create_vm(&kvm);
+    let _memory = give_three_stores(&kvm, &vm);
+    let vcpu = create_vcpu(&kvm, &vm);
+    let event = eventfd(u32::MIN, EventfdFlags::CLOEXEC).expect("an event file");
+    kvm.ioeventfd(
+        &vm,
+        event.as_fd(),
+        DEVICE,
+        DEVICE_WORD as u32,
+        STORED,
+        1 << kvm_ioeventfd_flag_nr_datamatch,
+    )
+    .expect("tied to a write of the stored value");
+    assert_eq!(
+        run_three_stores(&kvm, &vcpu),
+        (KVM_EXIT_MMIO, DEVICE + DEVICE_WORD)
+    );
+    let mut count = [u8::MIN; size_of::<u64>()];
+    assert_eq!(rustix::io::read(&event, &mut count), Ok(count.len()));
+    assert_eq!(u64::from_le_bytes(count), 1, "one write signalled");
+}
+
+/// Checks that a device write inside a coalesced zone goes on without an exit, and exits again once the zone is
+/// taken away.
+pub fn gathers_device_writes_in_a_coalesced_zone_until_it_is_taken_away<K: Kvm>(kvm: K) {
+    let (_system, vm) = create_vm(&kvm);
+    let _memory = give_three_stores(&kvm, &vm);
+    let vcpu = create_vcpu(&kvm, &vm);
+    let zone = DEVICE_WORD as u32;
+    kvm.register_coalesced_mmio(&vm, DEVICE, zone, false)
+        .expect("gathered");
+    assert_eq!(
+        run_three_stores(&kvm, &vcpu),
+        (KVM_EXIT_MMIO, DEVICE + DEVICE_WORD)
+    );
+    kvm.unregister_coalesced_mmio(&vm, DEVICE, zone, false)
+        .expect("no longer gathered");
+    assert_eq!(run_three_stores(&kvm, &vcpu), (KVM_EXIT_MMIO, DEVICE));
 }
 
 /// Checks the attributes of a vCPU and of a VM, and that a write-only attribute is not read.
@@ -1042,6 +1149,16 @@ macro_rules! tests {
         #[test]
         fn keeps_a_pending_serror_it_is_given() {
             $crate::keeps_a_pending_serror_it_is_given($value);
+        }
+
+        #[test]
+        fn takes_a_matching_device_write_as_an_event() {
+            $crate::takes_a_matching_device_write_as_an_event($value);
+        }
+
+        #[test]
+        fn gathers_device_writes_in_a_coalesced_zone_until_it_is_taken_away() {
+            $crate::gathers_device_writes_in_a_coalesced_zone_until_it_is_taken_away($value);
         }
 
         #[test]
