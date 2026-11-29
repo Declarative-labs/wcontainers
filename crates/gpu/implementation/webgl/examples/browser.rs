@@ -55,6 +55,9 @@ extern "C" {
     /// The texels the last canvas made shows, read by the page through a 2D canvas, rows top first.
     #[wasm_bindgen(js_namespace = window, js_name = shownTexels)]
     fn shown_texels() -> Vec<u8>;
+    /// Gives the last canvas made a drawing buffer of this size, as a host sizes the window it hands over.
+    #[wasm_bindgen(js_namespace = window, js_name = sizeCanvas)]
+    fn size_canvas(width: u32, height: u32);
     /// Hands the page a panic's message before the module traps.
     #[wasm_bindgen(js_namespace = window)]
     fn panicked(message: &str);
@@ -122,7 +125,7 @@ thread_local! {
 
 /// The checks' host in the browser: each device on a new canvas.
 mod host {
-    use super::{Gl, OFF, make_context, on_canvas, shown_texels};
+    use super::{Gl, OFF, make_context, on_canvas, shown_texels, size_canvas};
 
     pub type Backend = Gl;
 
@@ -133,7 +136,9 @@ mod host {
         })
     }
 
+    /// The device's canvas, made 4 by 4 as the native host's window is (a canvas starts 300 by 150).
     pub fn window(_: &mut Gl) -> u32 {
+        size_canvas(4, 4);
         0
     }
 

@@ -27,6 +27,8 @@ window.shownTexels = () => {
   c.drawImage(canvas, 0, 0);
   return new Uint8Array(c.getImageData(0, 0, view.width, view.height).data.buffer);
 };
+// The window the checks present into: the last canvas, given the size the host's window has.
+window.sizeCanvas = (width, height) => { canvas.width = width; canvas.height = height; };
 window.panicked = (message) => { panic = message; };
 try {
   const wasm = await init();

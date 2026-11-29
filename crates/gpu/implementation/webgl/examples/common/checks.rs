@@ -631,10 +631,16 @@ pub fn depth_and_stencil_read_back() {
             .expect("read_back_now");
             got
         };
-        let (bytes, one, tolerance) = match format {
-            Format::Depth16Unorm => (2, 65535.0, 0),
-            Format::Depth24Plus | Format::Depth24PlusStencil8 => (4, 16_777_215.0, 0),
-            _ => (4, 0.0, 0),
+        // A cleared depth f reads back as either of the two words nearest f (2^b - 1): a device
+        // storing b-bit words converts to either, round to nearest being only recommended (OpenGL
+        // 4.6 and OpenGL ES 3.2 section 2.3.5.2, Vulkan's fixed-point data conversions), and 24-bit
+        // depth stored as a float without `DEPTH24_UNORM` reads back within one step of 2^-24
+        // (format.rs, the shared suite's `depth_copies_through_buffers_keep_their_pitches_and_values`).
+        // So 0.25 is 0x3fff or 0x4000 in 16 bits, 0x3fffff or 0x400000 in 24; 1 is exact.
+        let (bytes, one) = match format {
+            Format::Depth16Unorm => (2, 65535.0),
+            Format::Depth24Plus | Format::Depth24PlusStencil8 => (4, 16_777_215.0),
+            _ => (4, 0.0),
         };
         let depth = read(&mut b, false, bytes);
         for p in 0..16 {
@@ -645,14 +651,15 @@ pub fn depth_and_stencil_read_back() {
             } else {
                 u64::from(u32::from_le_bytes(raw.try_into().unwrap()))
             };
-            let want = if one == 0.0 {
-                u64::from((want as f32).to_bits())
+            let (low, high) = if one == 0.0 {
+                let bits = u64::from((want as f32).to_bits());
+                (bits, bits)
             } else {
-                (want * one).round() as u64
+                ((want * one).floor() as u64, (want * one).ceil() as u64)
             };
             assert!(
-                got.abs_diff(want) <= tolerance,
-                "{format:?}: depth at {p} is {got:#x}, expected {want:#x}"
+                got == low || got == high,
+                "{format:?}: depth at {p} is {got:#x}, expected {low:#x} or {high:#x}"
             );
         }
         if stencil {
@@ -2534,10 +2541,12 @@ pub fn linear_values_interpolate_in_window_space() {
         }
         sum / over_w
     };
-    // Window-space interpolation in 32-bit floats through w from 0.5 to 3, against how far the
-    // GPU's own perspective-correct interpolation is from the host's.
-    let tolerance = 1e-3;
-    let (mut linear_off, mut perspective_off, mut gpu_off) = (0f64, 0f64, 0f64);
+    // Window-space interpolation in 32-bit floats through w from 0.5 to 3 is held to 1e-3, or to
+    // how far the GPU's own perspective-correct interpolation is from the host's where that is
+    // further (GL ES sets interpolation no precision; SwiftShader's own is 2.1e-3 off), itself at
+    // most 1e-2: a value interpolated with perspective is 0.24 off.
+    let (mut perspective_off, mut gpu_off) = (0f64, 0f64);
+    let mut worst = (0f64, 0, 0, "");
     for (i, t) in &drawn {
         let (x, y) = (i % side as usize, i / side as usize);
         for (c, what) in [
@@ -2545,18 +2554,26 @@ pub fn linear_values_interpolate_in_window_space() {
             (1, "linear y"),
             (2, "linear at the centroid"),
         ] {
-            assert!(
-                t[c].abs() < tolerance,
-                "pixel ({x}, {y}): {what} is {} from the window-space value",
-                t[c]
-            );
-            linear_off = linear_off.max(f64::from(t[c].abs()));
+            if f64::from(t[c].abs()) > worst.0 {
+                worst = (f64::from(t[c].abs()), x, y, what);
+            }
         }
         let half = f64::from(side) / 2.0;
         let (cx, cy) = ((x as f64 + 0.5) / half - 1.0, 1.0 - (y as f64 + 0.5) / half);
         perspective_off = perspective_off.max(f64::from(t[3].abs()));
         gpu_off = gpu_off.max((f64::from(t[3]) + cx - perspective(cx, cy)).abs());
     }
+    let linear_off = worst.0;
+    assert!(
+        gpu_off < 1e-2,
+        "the GPU's perspective-correct values are {gpu_off} from the host's"
+    );
+    let (_, x, y, what) = worst;
+    assert!(
+        linear_off < gpu_off.max(1e-3),
+        "pixel ({x}, {y}): {what} is {linear_off} from the window-space value, the GPU's own \
+         perspective-correct values at most {gpu_off}"
+    );
     println!(
         "linear values at most {linear_off:e} from window space; the GPU's perspective-correct \
          ones at most {gpu_off:e} from the host's, {perspective_off} from window space"
@@ -4231,10 +4248,12 @@ pub fn sixteen_bit_normalised_formats_follow_their_extension() {
 
 /// `generate_mips` of formats that render and filter, which this back end fills by
 /// `generateMipmap`, equals the interface's draws (`generate_mips_by_draws`) on a texture with the
-/// same texels: 2D textures and 2D arrays of even and odd sizes, cube and 3D textures, every level
-/// and only the last two (the levels above written with texels of their own), in every such format
-/// that reads back. Where they differ, the first such texel is given with the box average of the four
-/// it comes from (sides of even length).
+/// same texels to one step of the format in each component: GL ES 3.0's automatic mipmap generation
+/// requires no particular filter ("a box filter is recommended"), and SwiftShader rounds a box average of 160.5 to 160 where
+/// the draws give 161. For 2D textures and 2D arrays of even and odd sizes, cube and 3D textures,
+/// every level and only the last two (the levels above written with texels of their own, which
+/// stay exactly), in every such format that reads back. Where they differ by more, the first such
+/// texel is given with the box average of the four it comes from (sides of even length).
 pub fn generate_mipmap_equals_the_draws() {
     use crate::kit;
     use Format as F;
@@ -4267,6 +4286,18 @@ pub fn generate_mipmap_equals_the_draws() {
             continue;
         }
         let texel = FORMAT_FACTS[format as usize].block.2 as usize;
+        // Whether two texels are within one step in each component: of 8 or 16 bits, or of 2^-20
+        // for the 32-bit floats in [0, 1) written here.
+        let close = |a: &[u8], b: &[u8]| match format {
+            F::R32Float => {
+                let f = |v: &[u8]| f32::from_le_bytes(v.try_into().unwrap());
+                (f(a) - f(b)).abs() <= 1.0 / (1 << 20) as f32
+            }
+            F::Rgba16Unorm | F::R16Unorm => a.chunks(2).zip(b.chunks(2)).all(|(x, y)| {
+                u16::from_le_bytes([x[0], x[1]]).abs_diff(u16::from_le_bytes([y[0], y[1]])) <= 1
+            }),
+            _ => a.iter().zip(b).all(|(x, y)| x.abs_diff(*y) <= 1),
+        };
         for (seed, &(dimension, size, cube)) in shapes.iter().enumerate() {
             // Four levels, or the full chain where it is shorter.
             let largest: u32 = size[0]
@@ -4380,7 +4411,7 @@ pub fn generate_mipmap_equals_the_draws() {
                         .map(|(g, w)| {
                             g.chunks(texel)
                                 .zip(w.chunks(texel))
-                                .filter(|(a, b)| a != b)
+                                .filter(|(a, b)| !close(a, b))
                                 .count()
                         })
                         .collect();
@@ -4390,7 +4421,7 @@ pub fn generate_mipmap_equals_the_draws() {
                         let at = got
                             .chunks(texel)
                             .zip(want.chunks(texel))
-                            .position(|(a, b)| a != b)
+                            .position(|(a, b)| !close(a, b))
                             .unwrap_or(0);
                         let above = written.get(mip as usize - 1).filter(|_| {
                             let p = shape(mip - 1);

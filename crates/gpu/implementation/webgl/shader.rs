@@ -96,6 +96,8 @@ pub struct Linked {
     pub units: Vec<(Slot, Option<Slot>, bool)>,
     /// Unit n's hidden size uniform (see [`sizes_from_uniforms`]), with the value it holds.
     pub sizes: Vec<Option<(i32, std::cell::Cell<[i32; 3]>)>>,
+    /// Unit n's hidden level added to its loads (see [`loads_from_uniforms`]), with the value it holds.
+    pub bases: Vec<Option<(i32, std::cell::Cell<i32>)>>,
     /// Uniform block binding point n reads the uniform buffer in this slot.
     pub blocks: Vec<Slot>,
     /// naga's `naga_vs_first_instance` (added to `gl_InstanceID`) and `naga_vs_base_vertex` (added to
@@ -1509,7 +1511,7 @@ pub fn write(module: &ShaderModule, settings: GlslSettings) -> Result<ShaderText
         .keys()
         .map(String::as_str)
         .collect();
-    let source = sizes_from_uniforms(source, &names);
+    let source = loads_from_uniforms(sizes_from_uniforms(source, &names), &names);
     let m = &module.module;
     let mut textures: Vec<Combined> = reflection
         .texture_mapping
@@ -1799,6 +1801,55 @@ fn sizes_from_uniforms(source: String, names: &[&str]) -> String {
     out
 }
 
+/// Turns each `texelFetch(t, p, l)` into a load at level `l + t_base`, the hidden uniform `t_base` being
+/// what the back end adds to the level loaded: 0, or the view's first level where the device loads
+/// another level once the base level is raised (ANGLE on Vulkan), so the unit keeps base level 0.
+fn loads_from_uniforms(source: String, names: &[&str]) -> String {
+    let loaded: Vec<&str> = names
+        .iter()
+        .copied()
+        .filter(|n| source.contains(&format!("texelFetch({n}, ")))
+        .collect();
+    if loaded.is_empty() {
+        return source;
+    }
+    let mut helpers = String::new();
+    for g in ["", "i", "u"] {
+        for (sampler, at) in [("2D", "ivec2"), ("2DArray", "ivec3"), ("3D", "ivec3")] {
+            helpers.push_str(&format!(
+                "highp {g}vec4 _wc_load(int b, highp {g}sampler{sampler} s, {at} p, int l) \
+                 {{ return texelFetch(s, p, l + b); }}\n"
+            ));
+        }
+    }
+    let mut out = String::with_capacity(source.len() + helpers.len() + 64);
+    let mut declared = false;
+    for line in source.lines() {
+        out.push_str(line);
+        out.push('\n');
+        let name = loaded.iter().find(|n| {
+            line.starts_with("uniform ")
+                && line
+                    .strip_suffix(';')
+                    .is_some_and(|l| l.ends_with(&format!(" {n}")))
+        });
+        if let Some(name) = name {
+            out.push_str(&format!("uniform highp int {name}_base;\n"));
+            if !declared {
+                out.push_str(&helpers);
+                declared = true;
+            }
+        }
+    }
+    for name in loaded {
+        out = out.replace(
+            &format!("texelFetch({name}, "),
+            &format!("_wc_load({name}_base, {name}, "),
+        );
+    }
+    out
+}
+
 /// Starts compiling GLSL of `stage`. The compile status is read when its program links, so compiles
 /// can overlap.
 pub(crate) fn start_compile(
@@ -2001,6 +2052,7 @@ pub(crate) fn finish(gl: &impl OpenGlEs, program: &ProgramObj) -> Result<Linked,
     gl.use_program(raw);
     let mut units = Vec::new();
     let mut sizes = Vec::new();
+    let mut bases = Vec::new();
     let mut blocks: Vec<Slot> = Vec::new();
     let mut immediates = Vec::new();
     for s in core::iter::once(&vertex).chain(&fragment) {
@@ -2029,6 +2081,10 @@ pub(crate) fn finish(gl: &impl OpenGlEs, program: &ProgramObj) -> Result<Linked,
             }
             units.push((*texture, *sampler, *level_zero));
             sizes.push(size);
+            bases.push(
+                platform::location(gl, raw, &format!("{name}_base"))
+                    .map(|l| (l, std::cell::Cell::new(0))),
+            );
         }
         for (name, slot) in &s.blocks {
             if let Some(index) = platform::block_index(gl, raw, name) {
@@ -2047,6 +2103,7 @@ pub(crate) fn finish(gl: &impl OpenGlEs, program: &ProgramObj) -> Result<Linked,
     Ok(Linked {
         units,
         sizes,
+        bases,
         blocks,
         first_instance: uniform(glsl::FIRST_INSTANCE_BINDING),
         base_vertex: uniform(glsl::BASE_VERTEX_BINDING),
@@ -2278,6 +2335,30 @@ mod tests {
         assert!(glsl.contains("sampler2DShadow"), "{glsl}");
         assert!(glsl.contains("texelFetch("), "{glsl}");
         assert_eq!(glsl.matches("_wc_plain_depth_").count(), 8, "{glsl}");
+    }
+
+    /// Comparison gathers of a depth 2D array and a depth cube write as `textureGather` with the
+    /// reference and nothing after it: GLSL ES 3.10's gathers take no gradients, which naga's
+    /// `textureGrad` stand-in for a level-0 sample of those shadow samplers would add.
+    #[test]
+    fn comparison_gathers_of_arrays_and_cubes_take_no_gradients() {
+        let wgsl = "
+            @group(0) @binding(18) var c: sampler_comparison;
+            @group(0) @binding(36) var a: texture_depth_2d_array;
+            @group(0) @binding(37) var k: texture_depth_cube;
+            @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+                return textureGatherCompare(a, c, p.xy, 1, 0.4)
+                    + textureGatherCompare(a, c, p.xy, 1, 0.4, vec2<i32>(1, -1))
+                    + textureGatherCompare(k, c, p.xyz, 0.4);
+            }";
+        let module = ShaderModule::from_wgsl(wgsl, "fs", ShaderStage::Fragment).expect("validates");
+        let (glsl, _, _) = write_glsl(&module, GlslSettings::default()).expect("writes");
+        let main = &glsl[glsl.find(MAIN).expect("a main")..];
+        assert_eq!(main.matches("_wc_gather(").count(), 2, "{glsl}");
+        assert_eq!(main.matches("_wc_gather_offset(").count(), 1, "{glsl}");
+        assert_eq!(main.matches(", 0.4)").count(), 2, "{glsl}");
+        assert_eq!(main.matches(", 0.4, ivec2(1, -1))").count(), 1, "{glsl}");
+        assert!(!main.contains("(0.0)"), "{glsl}");
     }
 
     /// The attributes a layout converts are declared as GL reads them and turned into what the

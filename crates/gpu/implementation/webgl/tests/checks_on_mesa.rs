@@ -1,7 +1,9 @@
 //! The back end's own checks that reach a route no shared suite test takes on this host, on the
 //! system's OpenGL ES 3 context (Mesa's, through the EGL library `WCONTAINERS_EGL_FOLDER` names, as
 //! tests/conformance.rs runs): signed normalised texels drawn into (EXT_render_snorm) and copied by
-//! a draw. A check whose route ran nothing fails here, since these run for that route alone.
+//! a draw; loads of views from a raised base level on a device that loads them right (Chrome's
+//! SwiftShader takes the other route); and the GLSL ES 3.00 stand-ins for gathers and bit functions.
+//! A check whose route ran nothing fails here, since these run for that route alone.
 #![cfg(target_os = "linux")]
 
 /// The host the checks name: the back end on the system's EGL library, and no window.
@@ -68,4 +70,19 @@ fn signed_normalised_texels_drawn_then_copied() {
 #[test]
 fn signed_normalised_minimum_judged_by_whole_components() {
     reached(checks::signed_normalised_minimum_judged_by_whole_components);
+}
+
+#[test]
+fn loads_count_levels_from_the_view() {
+    reached(checks::loads_count_levels_from_the_view);
+}
+
+#[test]
+fn gathers_equal_their_footprints() {
+    reached(checks::gathers_equal_their_footprints);
+}
+
+#[test]
+fn bit_operations_equal_their_definition() {
+    reached(checks::bit_operations_equal_their_definition);
 }
