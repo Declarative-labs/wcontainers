@@ -137,6 +137,7 @@ fn main() {
     let text = std::fs::read_to_string(LIST).expect("the list is readable");
     let mut variants = Vec::new();
     let mut fixed_bits = Vec::new();
+    let mut encodings = Vec::new();
     let mut records = String::new();
     for line in text.lines().filter(|line| !line.starts_with(COMMENT)) {
         let columns: Vec<&str> = line.split(COLUMN_SEPARATOR).collect();
@@ -187,6 +188,7 @@ fn main() {
         .expect("writing to a string succeeds");
         variants.push(name.to_owned());
         fixed_bits.push(fixed);
+        encodings.push((reserved, operands));
     }
     let mut out = String::from("vstd::prelude::verus! {\n\n");
     writeln!(
@@ -205,6 +207,7 @@ fn main() {
     );
     write_instruction_equality(&mut out, &variants);
     write_listed_specifications(&mut out, &variants, &fixed_bits);
+    write_listed_encodings(&mut out, &variants, &fixed_bits, &encodings);
     out.push_str("} // verus!\n\n");
     let count = variants.len();
     writeln!(
@@ -464,6 +467,192 @@ fn write_listed_specifications(out: &mut String, variants: &[String], fixed_bits
         }
         out.push_str("        _ => {},\n    }\n}\n\n");
     }
+}
+
+/// Writes, for executable code that the proofs read, what the list says of each listed variant's encoding beyond its
+/// fixed bits: the patterns of its operand values that are unallocated and its operands, each as a specification and as
+/// a value whose function states it is that specification's; in groups of `EQUALITY_GROUP`, as `listed_fixed_bits` is.
+fn write_listed_encodings(
+    out: &mut String,
+    variants: &[String],
+    fixed_bits: &[String],
+    encodings: &[(Vec<String>, Vec<String>)],
+) {
+    let groups: Vec<&[String]> = variants.chunks(EQUALITY_GROUP).collect();
+    let pattern = |group: &[String]| {
+        let names: Vec<String> = group
+            .iter()
+            .map(|name| format!("Instruction::{name}"))
+            .collect();
+        names.join(" | ")
+    };
+    let tests = |group: &[String]| {
+        let names: Vec<String> = group
+            .iter()
+            .map(|name| format!("instruction is {name}"))
+            .collect();
+        names.join(" || ")
+    };
+    for (what, kind, doc) in [
+        (
+            "reserved",
+            "FixedBits",
+            "The patterns of a listed variant's operand values that are unallocated, as the list gives them",
+        ),
+        (
+            "operands",
+            "Operand",
+            "A listed variant's operands, as the list gives them",
+        ),
+    ] {
+        writeln!(
+            out,
+            "/// {doc}; nothing is stated of the others.\n\
+             pub open spec fn listed_{what}<L>(instruction: Instruction<L>) -> Seq<{kind}> {{\n    match instruction {{"
+        )
+        .expect("writing to a string succeeds");
+        for (index, group) in groups.iter().enumerate() {
+            writeln!(
+                out,
+                "        {} => listed_{what}_{index}(instruction),",
+                pattern(group)
+            )
+            .expect("writing to a string succeeds");
+        }
+        out.push_str("        _ => vstd::pervasive::arbitrary(),\n    }\n}\n\n");
+        for (index, group) in groups.iter().enumerate() {
+            writeln!(
+                out,
+                "/// listed_{what} of the listed variants of group {index}.\n\
+                 pub open spec fn listed_{what}_{index}<L>(instruction: Instruction<L>) -> Seq<{kind}> {{\n    match instruction {{"
+            )
+            .expect("writing to a string succeeds");
+            for (offset, name) in group.iter().enumerate() {
+                let (reserved, operands) = &encodings[index * EQUALITY_GROUP + offset];
+                let values = if what == "reserved" {
+                    reserved
+                } else {
+                    operands
+                };
+                let values: Vec<String> =
+                    values.iter().map(|value| to_specification(value)).collect();
+                writeln!(
+                    out,
+                    "        Instruction::{name} => seq![{}],",
+                    values.join(", ")
+                )
+                .expect("writing to a string succeeds");
+            }
+            out.push_str("        _ => vstd::pervasive::arbitrary(),\n    }\n}\n\n");
+        }
+    }
+    out.push_str(
+        "/// What the list says of a listed variant's encoding; none for MRS of CTR_EL0, which the list does not hold.\n\
+         pub fn to_listed_encoding(instruction: Instruction<Infallible>) -> (encoding: Option<ListedEncoding>)\n    \
+         ensures\n        \
+         match encoding {\n            \
+         Some(encoding) => !(instruction is MrsCtrEl0) && !(instruction is LevelSpecific)\n                \
+         && encoding.fixed_bits == fixed_bits(instruction) && encoding.reserved@ == listed_reserved(instruction)\n                \
+         && encoding.operands@ == listed_operands(instruction),\n            \
+         None => instruction is MrsCtrEl0 || instruction is LevelSpecific,\n        },\n{\n    match instruction {\n",
+    );
+    for (index, group) in groups.iter().enumerate() {
+        writeln!(
+            out,
+            "        {} => Some(to_listed_encoding_{index}(instruction)),",
+            pattern(group)
+        )
+        .expect("writing to a string succeeds");
+    }
+    out.push_str(
+        "        Instruction::MrsCtrEl0 | Instruction::LevelSpecific(_) => None,\n    }\n}\n\n",
+    );
+    for (index, group) in groups.iter().enumerate() {
+        writeln!(
+            out,
+            "/// What the list says of the encoding of a listed variant of group {index}.\n\
+             fn to_listed_encoding_{index}(instruction: Instruction<Infallible>) -> (encoding: ListedEncoding)\n    \
+             requires\n        {},\n    \
+             ensures\n        encoding.fixed_bits == listed_fixed_bits_{index}(instruction),\n        \
+             encoding.reserved@ == listed_reserved_{index}(instruction),\n        \
+             encoding.operands@ == listed_operands_{index}(instruction),\n{{\n    match instruction {{",
+            tests(group)
+        )
+        .expect("writing to a string succeeds");
+        for (offset, name) in group.iter().enumerate() {
+            let (reserved, operands) = &encodings[index * EQUALITY_GROUP + offset];
+            let operands: Vec<String> = operands
+                .iter()
+                .map(|operand| to_literal_fields(operand))
+                .collect();
+            // VERUS: the view of a slice inside an operand is not linked to its literal, so each is asserted.
+            let mut slices = String::new();
+            for (position, operand) in operands.iter().enumerate() {
+                if let Some(start) = operand.find("&[") {
+                    let inside = &operand[start + 2..];
+                    let end = inside.find(']').expect("a slice closes");
+                    write!(
+                        slices,
+                        "\n                assert(operand_fields(encoding.operands@[{position}]) =~= seq![{}]);",
+                        &inside[..end]
+                    )
+                    .expect("writing to a string succeeds");
+                }
+            }
+            writeln!(
+                out,
+                "        Instruction::{name} => {{\n            \
+                 let encoding = ListedEncoding {{ fixed_bits: {}, reserved: &[{}], operands: &[{}] }};\n            \
+                 proof {{{slices}\n                \
+                 lemma_canonical_operands(encoding.operands@);\n                \
+                 assert(encoding.reserved@ =~= listed_reserved_{index}(instruction));\n                \
+                 assert(encoding.operands@ =~= listed_operands_{index}(instruction));\n            \
+                 }}\n            encoding\n        }},",
+                fixed_bits[index * EQUALITY_GROUP + offset],
+                reserved.join(", "),
+                operands.join(", ")
+            )
+            .expect("writing to a string succeeds");
+        }
+        out.push_str("        _ => vstd::pervasive::unreached(),\n    }\n}\n\n");
+    }
+}
+
+/// The operand's text with each `Field::new(low, width)` written as the struct, whose value a proof sees.
+fn to_literal_fields(text: &str) -> String {
+    const CONSTRUCTOR: &str = "Field::new(";
+    let mut written = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find(CONSTRUCTOR) {
+        written.push_str(&rest[..start]);
+        let after = &rest[start + CONSTRUCTOR.len()..];
+        let end = after.find(')').expect("a field's constructor closes");
+        let (low, width) = after[..end]
+            .split_once(", ")
+            .expect("a field is its lowest bit and width");
+        write!(written, "Field {{ lowest_bit: {low}, width: {width} }}")
+            .expect("writing to a string succeeds");
+        rest = &after[end + 1..];
+    }
+    written.push_str(rest);
+    written
+}
+
+/// The operand's text as a specification: its fields as structs, and each slice `&[...]` the one whose view is them.
+fn to_specification(text: &str) -> String {
+    const SLICE: &str = "&[";
+    let literal = to_literal_fields(text);
+    let mut written = String::new();
+    let mut rest = literal.as_str();
+    while let Some(start) = rest.find(SLICE) {
+        written.push_str(&rest[..start]);
+        let after = &rest[start + SLICE.len()..];
+        let end = after.find(']').expect("a slice closes");
+        write!(written, "slice_of(seq![{}])", &after[..end]).expect("writing to a string succeeds");
+        rest = &after[end + 1..];
+    }
+    written.push_str(rest);
+    written
 }
 
 /// Reads `name@high:low[,high:low]=meaning; ...`, leaving out the bits the manual says should hold a value.

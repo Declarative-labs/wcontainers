@@ -108,6 +108,65 @@ impl Instruction<Infallible> {
 
 verus! {
 
+/// What the list says of a variant's encoding that one step of it reads.
+#[derive(Clone, Copy)]
+pub struct ListedEncoding {
+    pub fixed_bits: FixedBits,
+    /// The patterns of operand values inside the fixed bits that are unallocated: a word matching one is undefined.
+    pub reserved: &'static [FixedBits],
+    /// In the order of the assembler syntax, then the fields it does not name.
+    pub operands: &'static [Operand],
+}
+
+/// The slice whose view is the values.
+pub open spec fn slice_of<T>(values: Seq<T>) -> &'static [T] {
+    choose|slice: &'static [T]| slice@ == values
+}
+
+/// A slice is the one `slice_of` gives for its view, as two slices with one view are one slice.
+pub proof fn lemma_slice_of<T>(slice: &'static [T])
+    ensures
+        slice_of(slice@) == slice,
+{
+    assert(slice@ == slice@);
+}
+
+/// The operand with each slice it holds written as the one `slice_of` gives for its view, as the list's
+/// specification writes it.
+pub open spec fn canonical_operand(operand: Operand) -> Operand {
+    match operand {
+        Operand::SplitImmediate(fields) => Operand::SplitImmediate(slice_of(fields@)),
+        Operand::ProgramCounterOffset { fields, scale } => Operand::ProgramCounterOffset { fields: slice_of(fields@), scale },
+        Operand::SplitAddressOffset { fields, scale } => Operand::SplitAddressOffset { fields: slice_of(fields@), scale },
+        _ => operand,
+    }
+}
+
+/// The fields of an operand that holds a slice of them, none for any other.
+pub open spec fn operand_fields(operand: Operand) -> Seq<Field> {
+    match operand {
+        Operand::SplitImmediate(fields) => fields@,
+        Operand::ProgramCounterOffset { fields, .. } => fields@,
+        Operand::SplitAddressOffset { fields, .. } => fields@,
+        _ => Seq::empty(),
+    }
+}
+
+/// Every operand is its canonical one.
+pub proof fn lemma_canonical_operands(operands: Seq<Operand>)
+    ensures
+        forall|index: int| 0 <= index < operands.len() ==> canonical_operand(#[trigger] operands[index]) == operands[index],
+{
+    assert forall|index: int| 0 <= index < operands.len() implies canonical_operand(#[trigger] operands[index]) == operands[index] by {
+        match operands[index] {
+            Operand::SplitImmediate(fields) => lemma_slice_of(fields),
+            Operand::ProgramCounterOffset { fields, .. } => lemma_slice_of(fields),
+            Operand::SplitAddressOffset { fields, .. } => lemma_slice_of(fields),
+            _ => {},
+        }
+    }
+}
+
 /// A property of every listed variant with its fixed bits, and of MRS of CTR_EL0 with its own, holds of every
 /// instruction every level has with its fixed bits.
 pub proof fn lemma_every_instruction(
