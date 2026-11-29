@@ -569,6 +569,23 @@ the change is below for the orchestrator.
 Linter (reviewable-rust da55b9d7, no model key; MEASURED, ARM64 job rt4-round/20261128-122051-2024861): in runners.rs only
 the three findings it had before, `public_outside_interface` (`RunInterrupter`) and `conformance_not_run` ×2.
 
+LTP's whole suite on wasmtime at full, after the merges (MEASURED, ARM64, job rt4-ltp/20261128-131547-591888 at
+2a1fb52af; release build, `LTP_JOBS=12 LTP_LIMIT=600`, the look-ahead switch applied in the machine's copy; 13:15 to 23:51
+UTC at load 63-815; the build folder with its translations 2.4 GB):
+- The deciding line: "4226 tests compared: 4107 verdicts match, 119 differ, 0 not run".
+- 60 verdicts differed from the last run's merged set (SCRATCH/runtime-restart/rt3-results/merged.tsv): 54 timeouts at
+  600 s of tests that took 28 to 489 s before (36 of them ipsec tests that are skipped after about 150 s), 3 timing tests
+  (clock_nanosleep02, epoll_pwait03, poll02) and ADSP073 and ADSP074 reported as hangs.
+- Those 60 again together (job 20261128-235223-2875766, `LTP_JOBS=4`, load 35-114): 57 gave the last run's verdict again.
+  The other 3 alone (job 20261129-002552-1379838, `LTP_JOBS=3 LTP_LIMIT=900`, load 37-55): fsx22 pass in 484 s, fcntl14 pass
+  in 682 s, fcntl14_64 pass in 684 s.
+- So against the last run only fcntl14 and fcntl14_64 change: they took 354 s at load up to 404 and now take 682 s at load
+  under 60, past the 600 s limit. INFERRED: the merged WebAssembly executor or his main made them about twice as slow;
+  executor track.
+- Against the reference 64 differ (62 before); against j5f's stand-in 19: the same 17 as before, plus fcntl14 and
+  fcntl14_64.
+- Results: SCRATCH/runtime-restart/rt4/ltp (jobs-rt4-ltp-full.tsv, the two reruns, merged2.tsv, cmp.py, the three job logs).
+
 The look-ahead switch (tools/runtime-modes/la-switch.sh) left the repository in bfa8cc200, by the owner's rule that only
 source goes there; it is kept at SCRATCH/runtime-restart/rt4/evidence/runners/la-switch.sh.
 
@@ -652,8 +669,8 @@ with the reference too (INFERRED: the same cause).
   unchanged by the removal. The independent check of this run can start now, at the tip.
 - 2026-11-28 (later): the check's two survivors (P11, P09) are tested, its dead arm (P12) removed, and its two weak spots
   (P01, P02) tested in the double; 11 of 11 plants and 0 cargo-mutants survivors at 2a1fb52af. RT2's close waits on the
-  same named differences as before and on the independent check of this run. The whole LTP on wasmtime at full runs again
-  at 2a1fb52af, because the merged WebAssembly executor changed.
+  same named differences as before, plus fcntl14 and fcntl14_64 (now about 680 s, past the 600 s limit, since the merges;
+  executor track), and on the independent check of this run.
 - His kernel package will be removed for a Linux kernel built on his proven core. Until he writes its executor interface
   this track keeps its interfaces and makes no structural investment in crates/kernel's traits. What carries over as Linux
   behavior (READ, the module summaries): the OCI configuration honoured or refused field by field (spec.rs), root files from
@@ -710,6 +727,9 @@ with the reference too (INFERRED: the same cause).
        to.iter().zip(bytes).map(|(cell, &byte)| cell.set(byte)).count()
    }
    ```
+13. Executor track (wasmtime): LTP fcntl14 and fcntl14_64 took 354 s at 455d9d2cf and take 682 s and 684 s at 2a1fb52af,
+   after merging executor-wasmtime 7d3575f97 and his main b9cab24fe, alone at load under 60 (section "The check's two
+   surviving plants"), so both time out at the 600 s limit.
 
 For the owner (his files unchanged):
 1. A system has no constructor. Before (crates/system/interface.rs:26):
