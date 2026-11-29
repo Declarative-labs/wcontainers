@@ -1678,3 +1678,134 @@ Unsafe lines, the root manifest's command (`git grep -nw unsafe <rev> -- '<folde
   - the full hostile suite ported to form I;
   - the `conformance_not_run` findings, once the suites' home is settled;
   - the x86 bar when the Xeon is back.
+
+## The signal stack's size, every named constant planted, the check's other items (run of 2026-11-29, sixth)
+
+His main is still b9cab24fe, already merged (`merge-base --is-ancestor`: 0). Every `crates/*/interface.rs` his main has, and every file beside them, is byte-identical to it at b17fc7f86 (loop of `git diff --quiet`: 0 differ). Code commits 150da11ea, 433e47d0a, 357a029da, 5f4fe02fb, 69ee99aec, 29c3a52da, b17fc7f86. No plant list or runner of this track is in the branch; they are in the scratch folder `native-restart-run6/scripts/`, their results in `native-restart-run6/evidence/`.
+
+### (1) The check's blocking item: the run signal stack's size (MEASURED, release, job nr6-frames at 5f4fe02fb)
+
+- `prepare_run_thread` now states the stack: eight frames of AT_MINSIGSTKSZ bytes in whole pages.
+- `a_prepared_thread_s_signal_stack_holds_eight_frames`: a child preloads `preloaded.c` (renamed from `one_argument_handler.c`), whose SIGBUS handler, an earlier handler, runs on a prepared thread's signal stack. It writes the stack's size (`sigaltstack`) and AT_MINSIGSTKSZ, then uses 7 x AT_MINSIGSTKSZ bytes from the top down, and returns. The test states the size, 8 x 4720 rounded up to 40960 on Graviton4, and that the child succeeds.
+
+| Plant of `SIGNAL_FRAMES` | Result |
+|---|---|
+| 1 (the check's) | caught: the child dies of SIGSEGV at the guard page (`signal stack 8192`) |
+| 4 (half) | caught: overflow into the guard; the preloaded SIGSEGV handler ends it with 72 |
+| 7 (minus one) | caught: the same, `signal stack 36864` |
+| 9 (plus one) | caught: the size differs |
+| 16 (double) | caught: `left: [77824, 4720]` |
+
+### Every named constant of the files the last two runs changed (MEASURED, release, jobs nr6-pk0 to nr6-pk3 at 5f4fe02fb, nr6-kss at 5f4fe02fb)
+
+Constants of product code only: a plant in a test's own constant changes the check, not the code under test. Each integer halved, doubled and plus one (plus one alone for a zero); a range's end so and its start plus one; a flag set and an array with each member dropped; a string changed; a struct's numeric fields so and its booleans flipped; `RUN_STOP_SIGNAL` to SIGUSR2. Every flag set written as `.union(..)` or a sum of `SA_` flags inside a function, each member dropped (the check's NONBLOCKING 2). Each plant alone; its packages tested in release, fastest first, stopped at the first that fails beyond its baseline; a package's tests killed as a process group at 1500 s.
+
+| Files | Plants | Caught | Caught by the time limit | Refused by the compiler or a const assert | Survived |
+|---|---|---|---|---|---|
+| linux-process interface, direct, build script; form I run, execution, memory; form P execution; kvm direct | 375 | 223 | 11 | 72 | 69 |
+| kvm-single-step | 68 | 20 | 0 | 19 | 29 |
+
+### The survivors
+
+Fixed by a test, each caught when planted again at b17fc7f86 (job nr6-rerun, nr6-rerunb):
+
+| Plant | The test |
+|---|---|
+| `LARGEST_PREDICATE_BYTES` half, double, plus one | the predicates are as long as the longest SVE predicate, 2048 / 64 bytes |
+| `UNTAGGED` half, double | a stack pointer whose whole top byte is a tag is taken; one with bit 55 set is refused |
+| `NZCV` half, double | the suite's frames hold every flag, N and V too |
+| `IGNORED` half, double, plus one | an earlier ignored SIGILL stays ignored (caught by the time limit: the call to address 1 is a misaligned branch, whose SIGBUS the preloaded handler returns from) |
+| create_shared_words, map_instructions, form I's memory and shared block without CLOEXEC | the interface states the files close on exec; the suite reads the flags, form I's test reads `/proc/self/fdinfo` |
+| form I `READABLE` without WRITE | an announcement on a page the guest may only write goes on (a write implies a read on Linux on ARM64) |
+| form I `TAG` plus one | a tagged fault one byte into a page keeps that byte |
+| form I `INSTRUCTION_AREA_END` double, plus one | the area ends at the displaced code's slot table |
+| form I run's `INSTRUCTION_BYTES` double | the call test states the branch's link itself |
+| form I `NO_WINDOW`, `WINDOW`'s start | removed: the floor maps with `Range::default()`; the memory module names only `WINDOW_END`, the one bound its code reads |
+
+Left, each with why no test can tell it (READ unless marked):
+
+| Plants | Why |
+|---|---|
+| `NOT_ENTERED` plus one, double; `WRITE` half, plus one; `ALIGNMENT` double | private flags between the handler and `run_instructions`, read only by the code that writes them: any distinct bits make the same program |
+| `RUN_STOP_SIGNAL` to SIGUSR2 | every user names the constant; any signal no one else uses is the same program |
+| `UNDEFINED` plus one | the exit's fourth word: `udf #1` is as undefined as `udf #0` |
+| `V_AT` half; `DEFAULT_ACTION` half, double | the value is zero: the plant changes nothing |
+| `RECORDS_ALIGNMENT` double; `RECORDS_BYTES` half, double, plus one | the records start at byte 288 of the frame, a multiple of 16 and of 32; the walk stops at the terminator, and Linux writes the ESR record right after the FP record (528 bytes in) |
+| `EXCEPTION_CLASS_MASK` double | an EL0 data abort's class is always 0x24 and its ISS2 zero: the extra bits are never set |
+| `KEPT_BYTES` double | more room kept on the thread's stack, the same offsets |
+| form I `FRAME_SET_BY_THE_RUN` plus one | the run writes x28 itself before the first instruction (the re-entry test states it) |
+| map flags: NORESERVE dropped (fixed page, signal stack); READ dropped from the signal stack's protection; form I's `ReadWrite` without READ | NORESERVE changes only commit accounting; Linux on ARM64 makes a writable page readable |
+| form I `SLICE`, form P `DEFAULT_SLICE` (all) | a time slice's length changes when a run is interrupted, never what it gives back; the owner's coming interrupt bound replaces it |
+| form I `COPY_BYTES`, form P `COPY_CHUNK` (all) | how many bytes one host call moves: the copies loop until whole (form P's two "catches" are its known moved.rs:311 flake) |
+| build script `RERUN_IF_CHANGED`, `PRELOADED_LIBRARY`, `SHARED_LIBRARY_FLAGS` drop "-fPIC" | a rebuild directive and a file name; "-fPIC" the Nix compiler wrapper adds itself (its `pic` hardening). Each passes from a clean build too (MEASURED, `cargo clean -p` first, job nr6-rerun); dropping "-o" fails that build (caught: the first pass kept the library an earlier build made) |
+| kvm `KVM_ARM_MTE_COPY_TAGS` (3) | no MTE on Graviton4: the real number and a wrong one both give EINVAL on a VM without it |
+| kvm `KVM_ARM_SET_DEVICE_ADDR` (3), `KVM_PRE_FAULT_MEMORY` (3) | NOT tested: no test calls either method; a test of each, stating Linux's documented result, is owed |
+| kvm `USER_MEMORY_NAME` | the memory file's name, seen only in /proc |
+| kvm-single-step: `SLOT_PAGES`, `ARENA_PAGES`, `RESIDENT_ROOM`, `ARENA_BYTES` half, `MEMORY_BYTES` double, `RESIDENT` end plus one (14) | NOT tested: capacities its quick tests never fill; its long cases (`execute_agrees_with_execute_in_place`, `execution_is_deterministic`) run for hours and were not run per plant |
+| kvm-single-step: `WINDOW_BYTES`, `MOST_CHANGES_PAIRED`, `KEPT_ENTRIES` (8) | how much is compared or paired at once: the same result |
+| kvm-single-step: `LOADING_SWITCH`, `ENTRY_SWITCH` | variables no test sets: the default path either way |
+| kvm-single-step: `SME_IMPLEMENTED`, `SME_TRAPS_NOTHING` (6), `E0PD1` plus one | Graviton4 has no SME; E0PD1's plus one sets TCR_EL1 bit 0 (T0SZ's low bit) of the handler's own map, NOT explained yet |
+
+### (2) The check's NONBLOCKING items
+
+1. L10, the SEAL seal: now promised ("takes no further seal, so that no other holder makes a later mapping of it fail") and tested (`F_SEAL_FUTURE_WRITE` then gives `EPERM`). Both of its flag plants are caught (MEASURED).
+2. `.union()` rewrites that cargo-mutants does not mutate: every member of every flag set in the changed files is a plant now (above). Of 36, the CLOEXEC ones survived and are tested now; the NORESERVE and READ ones are left, with why.
+3. Survivors left in place last run: `read_fpcr` → 0 is now caught: `reads_the_rounding_a_library_set` sets rounding toward zero before main in a child and reads FPCR. `dc_cvau`/`ic_ivau` → () and the five on the SA_SIGINFO guard (calling convention, as F03) stay, as last run said; `adr x9, 2f` too.
+4. A re-entry through a real slot-table fault: not built. Form I's pieces are one instruction each, so every taken branch of every multi-instruction test already goes through a slot-table fault and an `enter`; what the hardware's x24 and x28 hold there is seen only in the frame after `run_instructions`, which the re-entry test reads.
+5. The hypervisor-framework change is still not compiled: no Darwin target on the machines, and no Mac builds.
+6. fmt of the owner's two volatile-bytes crates: his code, unchanged.
+7. `read_whole`/`write_whole` on a read or write of nothing: now the host's failure (`moved`), never a loop. cargo-mutants: its `+= → *=` and `moved → 0` mutants hang, caught by the time limit (MEASURED below).
+8. Stale text: the kvm manifest says 21 uses; munmap is at line 1408.
+9. S01 caught as a hang: unchanged.
+10. x86: unreachable again ("the x86-64 machine (ubuntu@77.114.14.69) cannot be reached", `x86-run --status`).
+
+### (3) Part (4) of the last run, and the slot table pages (READ)
+
+Part (4) waits on the owner's choice, given as code in the run's result. The slot table pages wait too: linking a piece means mapping executable slot pages inside the reserved table, and under his `run_code` ruling (2026-11-27) runnable bytes are to be a value only the translator makes. Slot pages the executor writes itself would widen the one UNSOUND obligation (`map_instructions` takes any bytes until `TranslatedInstructions` reaches this crate). So they wait on the confinement track's type half and a translator-made slot page.
+
+### cargo-mutants over the lines this run changed (MEASURED, 27.1.0 on Graviton4, its binary in this run's target folder, never in a lock file; job nr6-mut at b17fc7f86, `--in-diff` 4e0302c5a..b17fc7f86)
+
+| Package | Mutants | Caught | Caught by the time limit | Unviable | Missed |
+|---|---|---|---|---|---|
+| form I | 19 | 14 | 4 (`moved` → 0 or 1, the copy loops' `+=` → `*=`) | 1 | 0 |
+| linux-process direct | 0 (only doc lines changed) | | | | |
+| linux-process conformance (the suite itself, tested through direct) | 17 | 8 | 0 | 0 | 9 |
+
+The suite's nine are mutants of test code: a suite function emptied, or a test constant's shift turned. No test tests a test, so they are not survivors of the code under test.
+
+### The bar at the pushed b17fc7f86 (MEASURED, job nr6-bar 20261129-041137, Graviton4, load 117 to 130)
+
+- fmt 0, clippy -D warnings 0.
+- 65 binaries: 365 passed, 3 failed, 12 ignored:
+  - kvm-single-step `measured_behavior_agrees_with_the_source`: failing before this run (last run's job nr5-kss-base);
+  - form P moved.rs:311: the known flake;
+  - the owner's shared-mapping `copies_while_another_thread_writes` (mapping.rs:81): passes 10 of 10 alone (job nr6-bar 20261129-051146); a load flake in his unchanged crate.
+- form I plus direct, 3 rounds: 122 passed, 0 failed each.
+- The commit after it changes doc comments only (`git diff` of crates/: no line but `///` and `//!` lines).
+
+### Linter (MEASURED: reviewable-rust da55b9d7 built on the machine, no model key, job nr6-lint at b17fc7f86)
+
+- Findings by path: linux-process 633, form I 237, form P execution 57, kvm direct 13, hypervisor-framework direct 23, kvm-single-step 92.
+- On the diff's lines (context lines included): 78. The summaries this run wrote are one short line now; the rest are earlier text in the hunks, magic literals of the suite, `conformance_not_run` on the suite's shape, and `public_outside_interface` on form I's `WINDOW_END` and `GUEST_PAGE`.
+
+### Security
+
+| Crate | 4e0302c5a | b17fc7f86 |
+|---|---|---|
+| linux-process (all in direct) | 30 | 30 |
+| kvm direct | 21 | 21 |
+| hypervisor-framework direct | 94 | 94 |
+| volatile-bytes pointer (his, as is) | 11 | 11 |
+| volatile-bytes shared-mapping | 1 | 1 |
+| in-process, host-process, host-process-zygote, arm64-stop, kvm-single-step | 0 | 0 |
+
+- linux-process direct: 31 lines name unsafe_code in a mark; 1 UNSOUND mark (`entering`), unchanged; munmap at 1408.
+- No new dependency; the two manifests changed only in comments. No lint table lowered, no exclusion.
+- Hostile-guest tests: in_process_attacks passed in the bar; form I's outside-window, hostile-stack and pc/sp-refusal tests pass; the full hostile suite is still not ported to form I.
+- Security-relevant, new: the run signal stack's size is tested at the guard page; memory files close on exec (tested); an earlier ignored signal is never called as an address (tested); a stack pointer with bit 55 set is refused (tested).
+
+### Next
+
+- The owner's choice for part (4), (a) or (b); then the slot table pages, which also wait on a translator-made slot page (above).
+- The owner's word on a shard's mapping for the new executor interface (in the run's result).
+- Not waiting on anyone: tests for kvm's `set_device_addr` and `pre_fault_memory`, and kvm-single-step's capacities (14 plants); the full hostile suite on form I; the x86 bar when the Xeon is back.
