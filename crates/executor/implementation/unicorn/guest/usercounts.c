@@ -1,8 +1,8 @@
 // What a user's counts allow, as user 54321 (whom nothing else on the host counts): pipes made
 // past the soft limit on pipe pages (pipe-user-pages-soft) are small and may not grow unless the
-// caller has CAP_SYS_RESOURCE or CAP_SYS_ADMIN in effect; and POSIX timers stop at the
-// RLIMIT_SIGPENDING the user's queued signals count against. The harness runs it with one power
-// added or none; the program keeps its powers across the change of user.
+// caller has CAP_SYS_RESOURCE or CAP_SYS_ADMIN in effect; and queued real-time signals and POSIX
+// timers stop at the RLIMIT_SIGPENDING the user's queued signals count against. The harness runs
+// it with one power added or none; the program keeps its powers across the change of user.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -50,6 +50,21 @@ int main(void) {
         close(fds[i][0]);
         close(fds[i][1]);
     }
+
+    // Real-time signals queued with information of their own, blocked, until the count is full.
+    sigset_t real_time;
+    sigemptyset(&real_time);
+    sigaddset(&real_time, SIGRTMIN + 1);
+    sigprocmask(SIG_BLOCK, &real_time, 0);
+    union sigval value = {.sival_int = 7};
+    int queued = 0;
+    while (queued < 10 && sigqueue(getpid(), SIGRTMIN + 1, value) == 0)
+        queued++;
+    printf("signals queued under a limit of 3: %d, then %s\n", queued,
+           errno == EAGAIN ? "EAGAIN" : "other");
+    struct timespec none = {0, 0};
+    while (sigtimedwait(&real_time, 0, &none) > 0)
+        ;
 
     struct sigevent event = {0};
     event.sigev_notify = SIGEV_SIGNAL;

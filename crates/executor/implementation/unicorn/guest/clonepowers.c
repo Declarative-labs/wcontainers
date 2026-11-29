@@ -55,5 +55,12 @@ int main(void) {
     try_clone("CLONE_NEWUTS with CLONE_NEWNET", CLONE_NEWUTS | CLONE_NEWNET);
     // The flag refusals come before the powers: CLONE_FS with a new user namespace.
     try_clone("CLONE_NEWUSER with CLONE_FS", CLONE_NEWUSER | CLONE_FS);
+    // Each flag with CLONE_SIGHAND but not CLONE_VM, which Linux refuses with EINVAL; a seccomp
+    // profile that refuses the flag answers first.
+    for (unsigned i = 0; i < sizeof namespaces / sizeof namespaces[0]; i++) {
+        snprintf(label, sizeof label, "%s with CLONE_SIGHAND alone", namespaces[i].label);
+        try_clone(label, namespaces[i].flag | CLONE_SIGHAND);
+    }
+    try_clone("CLONE_NEWUSER with CLONE_SIGHAND alone", CLONE_NEWUSER | CLONE_SIGHAND);
     return 0;
 }
