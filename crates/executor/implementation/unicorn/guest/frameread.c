@@ -1,8 +1,9 @@
 // What a handler's frame holds, field by field: uc_flags, uc_link and uc_stack (on an alternate
 // stack, one set with SS_AUTODISARM, and with none); the interrupted registers, sp, pc and
 // pstate's flags; the mask; the FPSIMD record (magic, size, fpsr, fpcr, a vector register); a
-// fault's address and its ESR record's class; and the frame record (x29, x30) the handler's
-// caller frame points at.
+// fault's address, its ESR record's class and the end of the records (records of features the
+// described machine lacks left out); and the frame record (x29, x30) the handler's caller frame
+// points at.
 #define _GNU_SOURCE
 #include <signal.h>
 #include <stdint.h>
@@ -31,13 +32,17 @@ static volatile uint32_t fpsimd_size, fpsr_seen, fpcr_seen;
 static volatile uint64_t v8_seen;
 static volatile uint32_t esr_class;
 static volatile int esr_present;
+static struct record_head after_esr;
+
+// How far below the frame record the frame's siginfo starts, as an SA_SIGINFO handler sees it.
+static volatile long info_below_record;
 
 static void take(int signal, siginfo_t *info, void *context) {
     (void)signal;
-    (void)info;
     ucontext_t *uc = context;
     memcpy(&seen, uc, sizeof seen);
     uint64_t *caller = __builtin_frame_address(1);
+    info_below_record = (char *)caller - (char *)info;
     seen_record[0] = caller ? caller[0] : 0;
     seen_record[1] = caller ? caller[1] : 0;
     char *at = (char *)uc->uc_mcontext.__reserved;
@@ -54,6 +59,19 @@ static void take(int signal, siginfo_t *info, void *context) {
         if (record->magic == ESR_MAGIC) {
             esr_present = 1;
             esr_class = (uint32_t)(*(uint64_t *)(next + 8) >> 26);
+            // What ends the records after it, past the records of features the described
+            // machine lacks and the reference's CPU has (SVE, TPIDR2, ZA, ZT, FPMR, POE).
+            char *end = next + record->size;
+            for (int skipped = 0; skipped < 8; skipped++) {
+                struct record_head *after = (struct record_head *)end;
+                int optional = after->magic == 0x53564501 || after->magic == 0x54504902 ||
+                               after->magic == 0x54366345 || after->magic == 0x5a544e01 ||
+                               after->magic == 0x46504d52 || after->magic == 0x504f4501;
+                if (!optional || after->size < 8 || after->size > 8192)
+                    break;
+                end += after->size;
+            }
+            after_esr = *(struct record_head *)end;
         }
         if (record->size == 0)
             break;
@@ -101,6 +119,14 @@ static void report(const char *label, uint64_t after) {
            seen_record[0] == seen.uc_mcontext.regs[29], seen_record[1] == seen.uc_mcontext.regs[30]);
 }
 
+// A handler without SA_SIGINFO: the first word where the frame's siginfo would be.
+static volatile uint32_t plain_info_word;
+static void take_plain(int signal) {
+    (void)signal;
+    char *record = __builtin_frame_address(1);
+    memcpy((void *)&plain_info_word, record - info_below_record, 4);
+}
+
 static void take_fault(int signal, siginfo_t *info, void *context) {
     take(signal, info, context);
     ucontext_t *uc = context;
@@ -135,12 +161,29 @@ int main(void) {
     after = raise_known();
     report("on an alternate stack set with SS_AUTODISARM", after);
 
+    // A handler without SA_SIGINFO on a stack filled with a pattern: the siginfo is not written.
+    stack_t off = {.ss_flags = SS_DISABLE};
+    sigaltstack(&off, 0);
+    memset(alternate, 0xaa, sizeof alternate);
+    sigaltstack(&given, 0);
+    struct sigaction plain = {0};
+    plain.sa_handler = take_plain;
+    plain.sa_flags = SA_ONSTACK;
+    sigaction(SIGUSR1, &plain, 0);
+    raise_known();
+    printf("a handler without SA_SIGINFO: the siginfo's first word %x\n", plain_info_word);
+
+    // A fault, its handler on the stack filled with the pattern: the records end after the ESR.
+    sigaltstack(&off, 0);
+    memset(alternate, 0xaa, sizeof alternate);
+    sigaltstack(&given, 0);
     struct sigaction fault = {0};
     fault.sa_sigaction = take_fault;
-    fault.sa_flags = SA_SIGINFO;
+    fault.sa_flags = SA_SIGINFO | SA_ONSTACK;
     sigaction(SIGSEGV, &fault, 0);
     *(volatile int *)0x1230 = 1;
-    printf("a fault: address %llx esr record %d class %x\n",
-           (unsigned long long)seen.uc_mcontext.fault_address, esr_present, esr_class);
+    printf("a fault: address %llx esr record %d class %x, the records end with magic %x size %x\n",
+           (unsigned long long)seen.uc_mcontext.fault_address, esr_present, esr_class,
+           after_esr.magic, after_esr.size);
     return 0;
 }
