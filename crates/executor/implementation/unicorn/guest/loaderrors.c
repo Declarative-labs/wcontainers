@@ -1,7 +1,7 @@
 // How execve fails on ELF programs and the loaders they name: before the point of no return the
 // caller gets the error; after it the process dies of SIGSEGV. Also the room for arguments, and a
-// start with no arguments. Run with no argument for the errors, "fatal" for a loader that cannot be
-// placed, "empty" for a start with no arguments.
+// start with no arguments. Run with no argument for the errors, "fatal" (or "fatalcore", with no
+// core size limit) for a loader that cannot be placed, "empty" for a start with no arguments.
 
 #define _GNU_SOURCE
 #include <elf.h>
@@ -249,9 +249,13 @@ int main(int argc, char **argv) {
         printf("execve: %s\n", strerror(errno));
         return 1;
     }
-    if (argc > 1 && strcmp(argv[1], "fatal") == 0) {
+    if (argc > 1 && (strcmp(argv[1], "fatal") == 0 || strcmp(argv[1], "fatalcore") == 0)) {
         // A loader that is a fixed program at address 0 cannot be placed, after the point of no
-        // return.
+        // return; "fatalcore" first allows a core of any size.
+        if (strcmp(argv[1], "fatalcore") == 0) {
+            struct rlimit unlimited = {RLIM_INFINITY, RLIM_INFINITY};
+            setrlimit(RLIMIT_CORE, &unlimited);
+        }
         struct file loader;
         program(&loader, ET_EXEC, 1);
         load(&loader.segments[0], 0);
