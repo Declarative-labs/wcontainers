@@ -375,23 +375,29 @@ fn owned_value(field: &Field, place: &str, siblings: &[Field], depth: usize) -> 
 }
 
 /// The C statements copying one field into its flat copy (`from` and `to` its C expressions, `indent` how deep the
-/// loops around it go, which also names their indices).
-fn c_copy(field: &Field, from: &str, to: &str, header: &Header, indent: usize, out: &mut String) -> Result<(), String> {
-    c_copy_at(field, from, to, header, 0, indent, out)
+/// loops around it go, which also names their indices); each line that copies a flag is also added to `flags`.
+fn c_copy(field: &Field, from: &str, to: &str, header: &Header, indent: usize, out: &mut String, flags: &mut Vec<String>) -> Result<(), String> {
+    c_copy_at(field, from, to, header, 0, indent, out, flags)
 }
 
-fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, indent: usize, out: &mut String) -> Result<(), String> {
+#[expect(clippy::too_many_arguments, reason = "c_copy's arguments and the dimension reached, passed down each nested copy")]
+fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, indent: usize, out: &mut String, flags: &mut Vec<String>) -> Result<(), String> {
     let pad = "    ".repeat(indent + 1);
     if dim < field.dims.len() {
         let index = format!("i{indent}");
         let _ = writeln!(out, "{pad}for (unsigned {index} = 0; {index} < {}; {index}++) {{", field.dims[dim]);
-        c_copy_at(field, &format!("{from}[{index}]"), &format!("{to}[{index}]"), header, dim + 1, indent + 1, out)?;
+        c_copy_at(field, &format!("{from}[{index}]"), &format!("{to}[{index}]"), header, dim + 1, indent + 1, out, flags)?;
         let _ = writeln!(out, "{pad}}}");
         return Ok(());
     }
     match &field.kind {
-        Kind::Number { .. } | Kind::Flag => {
+        Kind::Number { .. } => {
             let _ = writeln!(out, "{pad}{to} = {from};");
+        }
+        Kind::Flag => {
+            let line = format!("{pad}{to} = {from};");
+            let _ = writeln!(out, "{line}");
+            flags.push(line);
         }
         Kind::Object(_) | Kind::Memory(_) => {
             let _ = writeln!(out, "{pad}{to} = (uintptr_t){from};");
@@ -401,7 +407,7 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
         }
         Kind::Nested(inner) => {
             for nested in fields(inner, header)? {
-                c_copy(&nested, &format!("{from}.{}", nested.c), &format!("{to}.{}", nested.c), header, indent, out)?;
+                c_copy(&nested, &format!("{from}.{}", nested.c), &format!("{to}.{}", nested.c), header, indent, out, flags)?;
             }
         }
     }
@@ -417,6 +423,8 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     // The flattening functions, one per structure a pointer takes by pointer (the named ones: an inner structure or a
     // union is copied inside the function of the structure holding it).
     let mut functions = String::new();
+    // Each copy function's opening and the lines in it that copy a flag (`flag_plants`).
+    let mut flag_copies: Vec<(String, Vec<String>)> = Vec::new();
     let mut sizes = String::new();
     let mut size_names = Vec::new();
     for name in &writer.done {
@@ -429,16 +437,20 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
         // A structure the driver fills only goes to Mesa (its `_to` below): no copy from Mesa.
         if !filled_or_held(name) {
             let mut body = String::new();
+            let mut flags = Vec::new();
             for field in &fields {
-                c_copy(field, &format!("in->{}", field.c), &format!("out->{}", field.c), header, 0, &mut body)?;
+                c_copy(field, &format!("in->{}", field.c), &format!("out->{}", field.c), header, 0, &mut body, &mut flags)?;
             }
+            flag_copies.push((format!("void {}_from(", c_flat(name)), flags));
             let _ = writeln!(functions, "void {}_from(const struct {name} *in, struct {} *out)\n{{\n    memset(out, 0, sizeof *out);\n{body}}}\n", c_flat(name), c_flat(name));
         }
         if crate::gallium::FILLED.iter().any(|filled| filled.structure == name) {
             let mut back = String::new();
+            let mut flags = Vec::new();
             for field in &fields {
-                c_copy(field, &format!("in->{}", field.c), &format!("out->{}", field.c), header, 0, &mut back)?;
+                c_copy(field, &format!("in->{}", field.c), &format!("out->{}", field.c), header, 0, &mut back, &mut flags)?;
             }
+            flag_copies.push((format!("void {}_to(", c_flat(name)), flags));
             let _ = writeln!(functions, "void {}_to(const struct {} *in, struct {name} *out)\n{{\n{back}}}\n", c_flat(name), c_flat(name));
         }
     }
@@ -481,13 +493,17 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     std::fs::create_dir_all(&plants).map_err(|error| error.to_string())?;
     let caps = caps_plants(&flat_c, &flat_rs, &serve_c, &serve_rust)?;
     write(plants.join("gallium-caps.txt"), &caps)?;
+    let flags = flag_plants(&flat_c, &flat_rs, &flag_copies)?;
+    write(plants.join("gallium-flags.txt"), &flags)?;
+    let cleanup = format!("{CLEANUP_PLANTS_HEAD}{}", crate::plants::cleanups("crates/gallium/implementation/direct/serve.c", &serve_c)?);
+    write(plants.join("gallium-cleanup.txt"), &cleanup)?;
     write(direct.join("build.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/build.rs")))?;
     write(direct.join("Cargo.toml"), include_str!("../templates/gallium/direct.toml"))?;
     write(direct.join("tests").join("layouts.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/layouts.rs")))?;
     std::fs::create_dir_all(direct.join("tests").join("clang_layouts")).map_err(|error| error.to_string())?;
     write(direct.join("tests").join("clang_layouts").join("mod.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/clang_layouts.rs")))?;
     let counted: Vec<&str> = COUNTED.to_vec();
-    Ok(crate::plants::reported("gallium-caps", &caps) + &format!("GALLIUM GLUE: {} flat structures ({} with a flattening function), {field_count} fields; counted kinds {}\n{served}", writer.done.len(), writer.done.iter().filter(|name| !name.contains('.')).count(), counted.join(" ")))
+    Ok(crate::plants::reported("gallium-caps", &caps) + &crate::plants::reported("gallium-flags", &flags) + &crate::plants::reported("gallium-cleanup", &cleanup) + &format!("GALLIUM GLUE: {} flat structures ({} with a flattening function), {field_count} fields; counted kinds {}\n{served}", writer.done.len(), writer.done.iter().filter(|name| !name.contains('.')).count(), counted.join(" ")))
 }
 
 /// The served states the hostile caller's first case makes, each filled field by field: (the C function, its
@@ -728,11 +744,80 @@ fn caps_plants(flat_c: &str, flat_rs: &str, serve_c: &str, serve_rs: &str) -> Re
     Ok(out)
 }
 
+/// The head of the serving glue's cleanups' plant list: its test runs the served test under AddressSanitizer with leak
+/// detection, which reports memory a dropped cleanup leaves.
+const CLEANUP_PLANTS_HEAD: &str = "# Gallium's serving glue's cleanups before an early return, their plant list (written by tools/api-crate-generator,\n# src/plants.rs `cleanups`): each statement of serve.c giving memory back before a return, dropped. Every plant must\n# make tests/served.rs fail under AddressSanitizer with leak detection. Run from the repository's root, with\n# WCONTAINERS_MESA set, by the plant runner (kept with the evidence, outside the repository): run-plants.py <this list>\ntest: T=$(rustc -vV | sed -n 's/^host: //p') && export \"CFLAGS_${T//-/_}=-fsanitize=address -fno-omit-frame-pointer\" && ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=1 RUSTFLAGS=\"-Zcrate-attr=feature(register_tool) -Zcrate-attr=register_tool(reviewable) -Zsanitizer=address -C force-frame-pointers=yes\" RUSTC_BOOTSTRAP=1 CARGO_TARGET_DIR=$CARGO_TARGET_DIR/asan cargo test -q --features hostile -p wcontainers-gallium-direct --target $T --test served\n";
+
+/// The head of the flags' plant list.
+const FLAGS_PLANTS_HEAD: &str = "# Gallium's flags, their plant list (written by tools/api-crate-generator, src/gallium_glue.rs `flag_plants`): every\n# flag of every structure the glue copies, forced false and forced true in each copy: flat.c's wc_flat_*_from (from\n# Mesa) and wc_flat_*_to (toward Mesa's screen), flat.rs's `owned` (each `flag`) and `of` (each `u8::from`). Every plant\n# must make tests/served.rs fail. Run from the repository's root, with WCONTAINERS_MESA set, by the plant runner (kept\n# with the evidence, outside the repository): run-plants.py <this list>\ntest: cargo test -q --features hostile -p wcontainers-gallium-direct --test served\n";
+
+/// The calls of `function` in `line`, each as (its start, its end past the closing parenthesis, its argument).
+fn calls_in<'a>(line: &'a str, function: &str) -> Vec<(usize, usize, &'a str)> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(at) = line[from..].find(function).map(|at| from + at) {
+        let open = at + function.len();
+        let mut depth = 1_usize;
+        let mut close = None;
+        for (offset, character) in line[open..].char_indices() {
+            match character {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(open + offset);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(close) = close else { break };
+        found.push((at, close + 1, &line[open..close]));
+        from = close + 1;
+    }
+    found
+}
+
+/// The flags' plant list (<out>/plants/gallium-flags.txt): each line of `copies` (a copy function's opening and its lines
+/// copying a flag) forced to 0 and to 1, and each `flag(..)` and `u8::from(..)` of flat.rs forced to false and to true.
+fn flag_plants(flat_c: &str, flat_rs: &str, copies: &[(String, Vec<String>)]) -> Result<String, String> {
+    let mut out = String::from(FLAGS_PLANTS_HEAD);
+    let c_lines: Vec<&str> = flat_c.lines().collect();
+    for (opening, flags) in copies {
+        // (Its definition, not the prototype before it.)
+        let start = c_lines.iter().position(|line| line.starts_with(opening.as_str()) && !line.ends_with(';')).ok_or_else(|| format!("flat.c: no {opening}"))?;
+        let end = (start..c_lines.len()).find(|at| c_lines[*at] == "}").ok_or_else(|| format!("flat.c: {opening} has no end"))?;
+        let function = opening.trim_start_matches("void ").trim_end_matches('(');
+        for flag in flags {
+            let at = (start..end).find(|at| c_lines[*at] == flag.as_str()).ok_or_else(|| format!("flat.c: {function} has no {flag}"))?;
+            let to = flag.split_once(" = ").map(|(to, _)| to).ok_or_else(|| format!("flat.c: {flag} copies nothing"))?;
+            for value in [0, 1] {
+                line_plant(&mut out, "flat.c", &format!("{function} {} forced {value}", to.trim()), flat_c, &c_lines, at, &format!("{to} = {value};"))?;
+            }
+        }
+    }
+    let rust_lines: Vec<&str> = flat_rs.lines().collect();
+    for (at, line) in rust_lines.iter().enumerate() {
+        let field = line.trim().split_once(": ").map_or("", |(field, _)| field);
+        for (function, values) in [("flag(", ["Some(false)", "Some(true)"]), ("u8::from(", ["0_u8", "1_u8"])] {
+            for (start, end, argument) in calls_in(line, function) {
+                // (A call's argument is still read, so that no binding of the line is left unused.)
+                for value in values {
+                    let new = format!("{}{{ let _ = {argument}; {value} }}{}", &line[..start], &line[end..]);
+                    line_plant(&mut out, "flat.rs", &format!("line {} {field} {function}{argument}) forced {value}", at + 1), flat_rs, &rust_lines, at, &new)?;
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Field, Kind, field_layouts, flat_value, keys_of, names_keys, owned_value};
+    use super::{Field, Kind, calls_in, field_layouts, flag_plants, flat_value, keys_of, names_keys, owned_value};
     use crate::cheader::read;
 
     fn field(kind: Kind, dims: &[usize]) -> Field {
@@ -749,6 +834,31 @@ mod tests {
         let mut keys = String::new();
         keys_of(&field(Kind::Object("Resource"), &[2]), "self.x", &[], 0, &mut keys);
         assert_eq!(keys, "        for element0 in &self.x {\n            keys.object(ObjectKind::Resource, *element0);\n        }\n");
+    }
+
+    /// Each call of a function in a line is found with its argument, nested parentheses kept inside it.
+    #[test]
+    fn calls_found() {
+        assert_eq!(calls_in("a: flag(self.x)?, b: flag(f(y))?", "flag("), [(3, 15, "self.x"), (21, 31, "f(y)")]);
+        assert_eq!(calls_in("each(&x, |e| u8::from(e))", "u8::from("), [(13, 24, "e")]);
+        assert!(calls_in("flag(unclosed", "flag(").is_empty());
+    }
+
+    /// Every flag copy of flat.c is forced to 0 and to 1 in its function alone (a line the same in two functions takes
+    /// the opening of its own), and each conversion of flat.rs to false and to true.
+    #[test]
+    fn flags_planted_both_ways() {
+        let flat_c = "void wc_flat_b_from(const struct b *in, struct wc_flat_b *out);\n\nvoid wc_flat_a_from(const struct a *in, struct wc_flat_a *out)\n{\n    out->x = in->x;\n    out->n = in->n;\n}\n\nvoid wc_flat_b_from(const struct b *in, struct wc_flat_b *out)\n{\n    out->x = in->x;\n}\n";
+        let flat_rs = "            x: flag(self.x)?,\n            y: u8::from(owned.y),\n";
+        let copies = vec![("void wc_flat_a_from(".to_string(), vec!["    out->x = in->x;".to_string()]), ("void wc_flat_b_from(".to_string(), vec!["    out->x = in->x;".to_string()])];
+        let listed = flag_plants(flat_c, flat_rs, &copies).expect("listed");
+        assert_eq!(listed.matches("\nplant: ").count(), 8);
+        assert!(listed.contains("\nplant: flat.c wc_flat_a_from out->x forced 0\nfile: crates/gallium/implementation/direct/flat.c\nold:\nvoid wc_flat_a_from(const struct a *in, struct wc_flat_a *out)\n{\n    out->x = in->x;\nnew:\nvoid wc_flat_a_from(const struct a *in, struct wc_flat_a *out)\n{\n    out->x = 0;\nend\n"));
+        assert!(listed.contains("\nplant: flat.c wc_flat_b_from out->x forced 1\n"));
+        assert!(listed.contains("\nnew:\n            x: { let _ = self.x; Some(true) }?,\nend\n"));
+        assert!(listed.contains("\nplant: flat.rs line 2 y u8::from(owned.y) forced 0_u8\nfile: crates/gallium/implementation/direct/flat.rs\nold:\n            y: u8::from(owned.y),\nnew:\n            y: { let _ = owned.y; 0_u8 },\nend\n"));
+        assert!(flag_plants(flat_c, flat_rs, &[("void wc_flat_c_from(".to_string(), Vec::new())]).is_err(), "a function not written");
+        assert!(flag_plants(flat_c, flat_rs, &[("void wc_flat_b_from(".to_string(), vec!["    out->n = in->n;".to_string()])]).is_err(), "a line not in its function");
     }
 
     /// A bit-field's value is checked against its width only where the width is narrower than the number and the

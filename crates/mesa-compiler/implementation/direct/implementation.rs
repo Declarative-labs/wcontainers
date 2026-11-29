@@ -89,12 +89,6 @@ impl FlatTypeMirror {
     }
 }
 
-impl From<&FlatType> for FlatTypeMirror {
-    fn from(value: &FlatType) -> FlatTypeMirror {
-        FlatTypeMirror { kind: value.kind, scalar: value.scalar, bits: value.bits, components: value.components, columns: value.columns, length: value.length, element: value.element, stride: value.stride, row_major: value.row_major, dim: value.dim, arrayed: value.arrayed, shadow: value.shadow, multisampled: value.multisampled, sampled: value.sampled }
-    }
-}
-
 /// `struct wc_flat_field` as the bridge lays it out.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -107,12 +101,6 @@ impl FlatFieldMirror {
     /// The values read out (the bridge's arrays and texts copied, its shaders taken).
     pub(crate) fn owned(&mut self) -> FlatField {
         FlatField { type_: self.type_, offset: self.offset }
-    }
-}
-
-impl From<&FlatField> for FlatFieldMirror {
-    fn from(value: &FlatField) -> FlatFieldMirror {
-        FlatFieldMirror { type_: value.type_, offset: value.offset }
     }
 }
 
@@ -146,12 +134,6 @@ impl FlatVarMirror {
     }
 }
 
-impl From<&FlatVar> for FlatVarMirror {
-    fn from(value: &FlatVar) -> FlatVarMirror {
-        FlatVarMirror { mode: value.mode, type_: value.type_, builtin: value.builtin, location: value.location, set: value.set, binding: value.binding, interpolation: value.interpolation, centroid: value.centroid, sample: value.sample, readable: value.readable, writable: value.writable, format: value.format, initialised: value.initialised, stream: value.stream, blend_source: value.blend_source, patch: value.patch, invariant: value.invariant }
-    }
-}
-
 /// `struct wc_flat_src` as the bridge lays it out.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -164,12 +146,6 @@ impl FlatSrcMirror {
     /// The values read out (the bridge's arrays and texts copied, its shaders taken).
     pub(crate) fn owned(&mut self) -> FlatSrc {
         FlatSrc { def: self.def, swizzle: self.swizzle.each_mut().map(|element| *element) }
-    }
-}
-
-impl From<&FlatSrc> for FlatSrcMirror {
-    fn from(value: &FlatSrc) -> FlatSrcMirror {
-        FlatSrcMirror { def: value.def, swizzle: value.swizzle.each_ref().map(|element| *element) }
     }
 }
 
@@ -226,12 +202,6 @@ impl FlatGeometryMirror {
     }
 }
 
-impl From<&FlatGeometry> for FlatGeometryMirror {
-    fn from(value: &FlatGeometry) -> FlatGeometryMirror {
-        FlatGeometryMirror { input: value.input, output: value.output, vertices_in: value.vertices_in, max_vertices: value.max_vertices, invocations: value.invocations, streams: value.streams }
-    }
-}
-
 /// `struct wc_flat_tessellation` as the bridge lays it out.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -248,12 +218,6 @@ impl FlatTessellationMirror {
     /// The values read out (the bridge's arrays and texts copied, its shaders taken).
     pub(crate) fn owned(&mut self) -> FlatTessellation {
         FlatTessellation { points_in: self.points_in, points_out: self.points_out, domain: self.domain, spacing: self.spacing, counter_clockwise: self.counter_clockwise, point_mode: self.point_mode }
-    }
-}
-
-impl From<&FlatTessellation> for FlatTessellationMirror {
-    fn from(value: &FlatTessellation) -> FlatTessellationMirror {
-        FlatTessellationMirror { points_in: value.points_in, points_out: value.points_out, domain: value.domain, spacing: value.spacing, counter_clockwise: value.counter_clockwise, point_mode: value.point_mode }
     }
 }
 
@@ -343,12 +307,6 @@ impl BindingMirror {
     /// The values read out (the bridge's arrays and texts copied, its shaders taken).
     pub(crate) fn owned(&mut self) -> Binding {
         Binding { kind: self.kind, set: self.set, binding: self.binding, count: self.count, new_binding: self.new_binding, stride: self.stride }
-    }
-}
-
-impl From<&Binding> for BindingMirror {
-    fn from(value: &Binding) -> BindingMirror {
-        BindingMirror { kind: value.kind, set: value.set, binding: value.binding, count: value.count, new_binding: value.new_binding, stride: value.stride }
     }
 }
 
@@ -480,12 +438,6 @@ impl StreamOutputMirror {
     /// The values read out (the bridge's arrays and texts copied, its shaders taken).
     pub(crate) fn owned(&mut self) -> StreamOutput {
         StreamOutput { buffer: self.buffer, offset: self.offset, location: self.location, position: self.position != 0, first_component: self.first_component, components: self.components }
-    }
-}
-
-impl From<&StreamOutput> for StreamOutputMirror {
-    fn from(value: &StreamOutput) -> StreamOutputMirror {
-        StreamOutputMirror { buffer: value.buffer, offset: value.offset, location: value.location, position: u8::from(value.position), first_component: value.first_component, components: value.components }
     }
 }
 

@@ -426,6 +426,17 @@ fn reached(header: &Header) -> Vec<String> {
 
 /// The structures the glue reads out of the bridge's memory: those of the out parameters, and every one inside them.
 fn read_out(header: &Header) -> Vec<String> {
+    by_rows(header, &["the bridge's memory, copied out", "plain data written"])
+}
+
+/// The structures the glue passes into the bridge: those of the parameters given by value or read during the call, and
+/// every one inside them.
+fn passed_in(header: &Header) -> Vec<String> {
+    by_rows(header, &["plain data by value", "plain data read during the call"])
+}
+
+/// The structures of the parameters whose MAPPING.md row starts with one of `rows`, and every one inside them.
+fn by_rows(header: &Header, rows: &[&str]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     fn visit(name: &str, header: &Header, out: &mut Vec<String>) {
         if out.iter().any(|seen| seen == name) {
@@ -445,7 +456,7 @@ fn read_out(header: &Header) -> Vec<String> {
     for function in &header.functions {
         for param in &function.params {
             let row = crate::cheader::row_of(function, param, header).unwrap_or_default();
-            if row.starts_with("the bridge's memory, copied out") || row.starts_with("plain data written") {
+            if rows.iter().any(|start| row.starts_with(start)) {
                 visit(param.base.trim_start_matches("const ").trim().trim_start_matches("struct "), header, &mut out);
             }
         }
@@ -453,9 +464,137 @@ fn read_out(header: &Header) -> Vec<String> {
     out
 }
 
-/// The owned structures and their mirrors.
-fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interface: &mut String, mirrors: &mut String) -> Result<(), String> {
+/// The bridge's fields that are numbers holding a boolean (0 or 1; flat.h writes them as `uint32_t`): their copies are
+/// planted forced to one as well as zeroed.
+const BOOLEAN_NUMBERS: &[&str] = &["row_major", "arrayed", "shadow", "multisampled", "centroid", "sample", "readable", "writable", "patch", "invariant", "counter_clockwise", "point_mode", "early_fragment_tests"];
+
+/// The head of the glue calls' plant list.
+const CALL_PLANTS_HEAD: &str = "# The Mesa compiler glue's calls of the bridge, their plant list (written by tools/api-crate-generator,\n# src/mesacompiler.rs `call_plants`): for each call of a bridge function in implementation.rs, one plant per argument\n# made its zero (a null address, 0, a zeroed structure), one per number made the constant one, one per two arguments of\n# one type exchanged. Every plant must make the direct crate's tests fail under AddressSanitizer with leak detection\n# (a free given a null address leaves its memory). Run from the repository's root, with WCONTAINERS_MESA and\n# WCONTAINERS_SPIRV_TOOLS set, by the plant runner (kept with the evidence, outside the repository):\n# run-plants.py <this list>\ntest: T=$(rustc -vV | sed -n 's/^host: //p') && export \"CFLAGS_${T//-/_}=-fsanitize=address -fno-omit-frame-pointer\" \"CXXFLAGS_${T//-/_}=-fsanitize=address -fno-omit-frame-pointer\" && ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=1 RUSTFLAGS=\"-Zcrate-attr=feature(register_tool) -Zcrate-attr=register_tool(reviewable) -Zsanitizer=address -C force-frame-pointers=yes\" RUSTC_BOOTSTRAP=1 CARGO_TARGET_DIR=$CARGO_TARGET_DIR/asan cargo test -q --release -p wcontainers-mesa-compiler-direct --target $T -- --test-threads=4\n";
+
+/// An argument of Rust type `ty`'s zero.
+fn zero_of(ty: &str) -> &'static str {
+    match ty {
+        pointer if pointer.starts_with("*const ") => "core::ptr::null()",
+        pointer if pointer.starts_with("*mut ") => "core::ptr::null_mut()",
+        "f32" | "f64" => "0.0",
+        "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" => "0",
+        _ => "Default::default()",
+    }
+}
+
+/// An argument of Rust type `ty`'s constant one, for a number.
+fn one_of(ty: &str) -> Option<&'static str> {
+    match ty {
+        "f32" | "f64" => Some("1.0"),
+        "u8" | "u16" | "u32" | "u64" | "usize" | "i8" | "i16" | "i32" | "i64" | "isize" => Some("1"),
+        _ => None,
+    }
+}
+
+/// The glue calls' plant list, from implementation.rs as written: each bridge function's parameter types read from its
+/// extern declaration (`fn wc_..(name: type, ..)`), then for each call (`unsafe { wc_..(..) }`) each argument made its
+/// zero and, a number, the constant one, and each two arguments of one type exchanged (an argument already that value
+/// has no such plant). The text changed is the call's line with as many lines before it as make it occur once.
+fn call_plants(text: &str) -> Result<String, String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut types: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for line in &lines {
+        let Some((name, rest)) = line.trim().strip_prefix("fn wc_").and_then(|rest| rest.split_once('(')) else { continue };
+        let Some((params, _)) = rest.rsplit_once(')') else { continue };
+        let params = crate::plants::split_top(params).iter().map(|param| param.split_once(": ").map_or_else(String::new, |(_, ty)| ty.to_string())).collect();
+        types.insert(format!("wc_{name}"), params);
+    }
+    let mut out = String::from(CALL_PLANTS_HEAD);
+    for (at, line) in lines.iter().enumerate() {
+        let Some(call) = line.find("unsafe { wc_").map(|found| found + "unsafe { ".len()) else { continue };
+        let open = line[call..].find('(').map_or(line.len(), |found| call + found + 1);
+        let close = line.rfind(") }").ok_or_else(|| format!("implementation.rs line {}: a call with no end", at + 1))?;
+        let name = &line[call..open - 1];
+        let params = types.get(name).ok_or_else(|| format!("implementation.rs line {}: {name} is not declared", at + 1))?;
+        let arguments = crate::plants::split_top(&line[open..close]);
+        if arguments.len() != params.len() {
+            return Err(format!("implementation.rs line {}: {name} given {} arguments for {} parameters", at + 1, arguments.len(), params.len()));
+        }
+        let first = crate::plants::once_from(text, &lines, at).ok_or_else(|| format!("implementation.rs line {}: no text before it makes it occur once", at + 1))?;
+        let before: String = lines[first..at].iter().map(|line| format!("{line}\n")).collect();
+        let mut plant = |what: String, changed: &[String]| {
+            let new = format!("{}{}{}", &line[..open], changed.join(", "), &line[close..]);
+            copy_plant(&mut out, &format!("{name} line {} {what}", at + 1), &format!("{before}{line}"), &format!("{before}{new}"));
+        };
+        for (place, (argument, ty)) in arguments.iter().zip(params).enumerate() {
+            for (what, value) in [("zero", Some(zero_of(ty))), ("the constant one", one_of(ty))] {
+                let Some(value) = value.filter(|value| argument != value) else { continue };
+                let mut changed = arguments.clone();
+                changed[place] = value.to_string();
+                plant(format!("argument {place} ({argument}) {what}"), &changed);
+            }
+        }
+        for first in 0..arguments.len() {
+            for second in first + 1..arguments.len() {
+                if params[first] == params[second] && arguments[first] != arguments[second] {
+                    let mut changed = arguments.clone();
+                    changed.swap(first, second);
+                    plant(format!("arguments {first} and {second} ({}, {}) exchanged", arguments[first], arguments[second]), &changed);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The head of the copies' plant list.
+const COPY_PLANTS_HEAD: &str = "# The Mesa compiler glue's copies, their plant list (written by tools/api-crate-generator, src/mesacompiler.rs\n# `owned_plants` and `from_plants`): every field of each structure read out of the bridge (implementation.rs's mirrors'\n# `owned`: the field zeroed before it is read), and of each structure passed into it (the `From` toward its mirror: the\n# field's value zeroed), each boolean also forced to one. Shaders taken (handles) are the glue arguments' plants.\n# Every plant must make the direct crate's tests fail. Run from the repository's root, with WCONTAINERS_MESA and\n# WCONTAINERS_SPIRV_TOOLS set, by the plant runner (kept with the evidence, outside the repository):\n# run-plants.py <this list>\ntest: cargo test -q --release -p wcontainers-mesa-compiler-direct -- --test-threads=4\n";
+
+/// Whether a field holds a boolean: C's `bool`, or one of `BOOLEAN_NUMBERS`.
+fn boolean(field: &str, kind: &FieldKind) -> bool {
+    matches!(kind, FieldKind::Bool) || (matches!(kind, FieldKind::Number { .. }) && BOOLEAN_NUMBERS.contains(&field))
+}
+
+/// One plant of implementation.rs: `old` changed to `new`.
+fn copy_plant(out: &mut String, name: &str, old: &str, new: &str) {
+    let _ = writeln!(out, "\nplant: {name}\nfile: crates/mesa-compiler/implementation/direct/implementation.rs\nold:\n{old}\nnew:\n{new}\nend");
+}
+
+/// The plants of one `owned` (its opening line and its body's line): each field but a shader's set to its zero before it
+/// is read (an array's count too), each boolean also to one.
+fn owned_plants(out: &mut String, owned: &str, opening: &str, body: &str, fields: &[(String, FieldKind)]) {
+    for (field, kind) in fields {
+        let place = format!("self.{}", crate::names::escaped(field.clone()));
+        let mut values = match kind {
+            FieldKind::Handle(_) | FieldKind::ByStage { .. } => continue,
+            FieldKind::Array { count, .. } => vec![("zeroed", format!("{place} = {}; self.{count} = 0;", zero(kind)))],
+            kind => vec![("zeroed", format!("{place} = {};", zero(kind)))],
+        };
+        if boolean(field, kind) {
+            values.push(("forced to one", format!("{place} = 1;")));
+        }
+        for (what, statement) in values {
+            copy_plant(out, &format!("{owned} owned {field} {what}"), &format!("{opening}\n{body}"), &format!("{opening}\n        {statement}\n{body}"));
+        }
+    }
+}
+
+/// The plants of one `From` toward a mirror (its opening line and the parts of its body, one a field): each part's value
+/// its zero, each boolean's also one.
+fn from_plants(out: &mut String, owned: &str, opening: &str, parts: &[String], fields: &[(String, FieldKind)]) {
+    let body = |parts: &[String]| format!("        {owned}Mirror {{ {} }}", parts.join(", "));
+    for (at, (field, kind)) in fields.iter().enumerate() {
+        let mut values = vec![("zeroed", zero(kind))];
+        if boolean(field, kind) {
+            values.push(("forced to one", "1".to_string()));
+        }
+        for (what, value) in values {
+            let mut changed = parts.to_vec();
+            changed[at] = format!("{}: {value}", crate::names::escaped(field.clone()));
+            copy_plant(out, &format!("{owned} from {field} {what}"), &format!("{opening}\n{}", body(parts)), &format!("{opening}\n{}", body(&changed)));
+        }
+    }
+}
+
+/// The owned structures and their mirrors, and the copies' plants (`COPY_PLANTS_HEAD`).
+fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interface: &mut String, mirrors: &mut String, plants: &mut String) -> Result<(), String> {
     let read_out = read_out(header);
+    let passed_in = passed_in(header);
     for name in reached(header) {
         let fields = fields(&name, header)?;
         let owned = type_name(&name);
@@ -529,11 +668,15 @@ fn write_structures(header: &Header, comments: &BTreeMap<String, String>, interf
             }
             let generics = if staged.is_empty() { String::new() } else { format!("<{}>", staged.iter().map(|handle| type_name(handle)).collect::<Vec<_>>().join(", ")) };
             let makers: String = staged.iter().map(|handle| format!(", {}: fn(*mut c_void) -> Option<{}>", owning_parameter(handle), type_name(handle))).collect();
-            let _ = writeln!(mirrors, "impl {owned}Mirror {{\n    /// The values read out (the bridge's arrays and texts copied, its shaders taken).\n    pub(crate) fn owned{generics}(&mut self{makers}) -> {owned_ty} {{\n        {body}\n    }}\n}}\n");
+            let opening = format!("    pub(crate) fn owned{generics}(&mut self{makers}) -> {owned_ty} {{");
+            let _ = writeln!(mirrors, "impl {owned}Mirror {{\n    /// The values read out (the bridge's arrays and texts copied, its shaders taken).\n{opening}\n        {body}\n    }}\n}}\n");
+            owned_plants(plants, &owned, &opening, &format!("        {body}"), &fields);
         }
-        if fields.iter().all(|(_, kind)| plain(kind, header)) && container(&name).is_none() {
+        // (A structure only read out has no way back: nothing would call it.)
+        if passed_in.contains(&name) && fields.iter().all(|(_, kind)| plain(kind, header)) && container(&name).is_none() {
             let parts: Vec<String> = fields.iter().map(|(field, kind)| format!("{0}: {1}", crate::names::escaped(field.clone()), back(kind, &format!("value.{}", crate::names::escaped(field.clone()))))).collect();
             let _ = writeln!(mirrors, "impl From<&{owned}> for {owned}Mirror {{\n    fn from(value: &{owned}) -> {owned}Mirror {{\n        {owned}Mirror {{ {} }}\n    }}\n}}\n", parts.join(", "));
+            from_plants(plants, &owned, &format!("    fn from(value: &{owned}) -> {owned}Mirror {{"), &parts, &fields);
         }
         if container(&name).is_some() {
             continue;
@@ -921,7 +1064,8 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         "//! Mesa's shader compiler as our C bridge offers it (crates/mesa-compiler/implementation/direct/bridge: NIR made from SPIR-V or GLSL, changed for the\n//! routes, read as a flat form), as a safe trait. Every enumeration the bridge writes is a `u32` the\n//! caller converts by a checked `TryFrom`.\n\n",
     );
     let mut mirrors = String::new();
-    write_structures(&header, &comments, &mut interface, &mut mirrors)?;
+    let mut copy_plants = String::from(COPY_PLANTS_HEAD);
+    write_structures(&header, &comments, &mut interface, &mut mirrors, &mut copy_plants)?;
     let mut calls = String::new();
     let mut externs = String::new();
     let mut offered = 0;
@@ -1181,12 +1325,83 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
     );
     write(direct.join("implementation.rs"), &direct_text)?;
     write(direct.join("Cargo.toml"), include_str!("../templates/mesa-compiler/direct.toml"))?;
+    // The copies' plant list goes beside the crates written, never into a crate: only source is kept in the repository.
+    let plants = out.join("plants");
+    std::fs::create_dir_all(&plants).map_err(|error| error.to_string())?;
+    write(plants.join("mesa-compiler-copies.txt"), &copy_plants)?;
+    report.push_str(&crate::plants::reported("mesa-compiler-copies", &copy_plants));
+    let calls = call_plants(&direct_text)?;
+    write(plants.join("mesa-compiler-calls.txt"), &calls)?;
+    report.push_str(&crate::plants::reported("mesa-compiler-calls", &calls));
     Ok(report)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{FieldKind, convert, fields, handles, method_return, return_of, uses_as_length};
+    use super::{FieldKind, boolean, call_plants, convert, fields, from_plants, handles, method_return, one_of, owned_plants, return_of, uses_as_length, zero_of};
+
+    /// Each argument's zero and one by its type: a null address of its mutability, a number's 0 and 1, a float's 0.0 and
+    /// 1.0, a structure's default (and no one).
+    #[test]
+    fn zeros_and_ones() {
+        assert_eq!(zero_of("*const u32"), "core::ptr::null()");
+        assert_eq!(zero_of("*mut c_void"), "core::ptr::null_mut()");
+        assert_eq!((zero_of("f32"), one_of("f32")), ("0.0", Some("1.0")));
+        assert_eq!((zero_of("usize"), one_of("usize")), ("0", Some("1")));
+        assert_eq!((zero_of("SettingsMirror"), one_of("SettingsMirror")), ("Default::default()", None));
+        assert_eq!(one_of("*const u32"), None);
+    }
+
+    /// Each argument of a call is planted as its zero and, a number, one (none where it already is), each two of one
+    /// type exchanged; a call of the same text twice taken with the line before it; an undeclared function refused.
+    #[test]
+    fn calls_planted() {
+        let text = "    fn wc_f(a: *const u32, n: usize, m: usize, z: u32);\nx\n    unsafe { wc_f(p.as_ptr(), n, 1, 0) };\ny\n    unsafe { wc_f(p.as_ptr(), n, 1, 0) };\n";
+        let listed = call_plants(text).expect("listed");
+        // Per call: a's zero; n's zero and one; m's zero; z's one; n and m exchanged: 6, twice.
+        assert_eq!(listed.matches("\nplant: ").count(), 12);
+        assert!(listed.contains("\nplant: wc_f line 3 argument 0 (p.as_ptr()) zero\nfile: crates/mesa-compiler/implementation/direct/implementation.rs\nold:\nx\n    unsafe { wc_f(p.as_ptr(), n, 1, 0) };\nnew:\nx\n    unsafe { wc_f(core::ptr::null(), n, 1, 0) };\nend\n"));
+        assert!(listed.contains("\nplant: wc_f line 5 arguments 1 and 2 (n, 1) exchanged\n"));
+        assert!(listed.contains("    unsafe { wc_f(p.as_ptr(), n, 1, 1) };\nend\n"));
+        assert!(!listed.contains("argument 2 (1) the constant one"));
+        assert!(call_plants("    unsafe { wc_g(1) };\n").is_err(), "an undeclared function");
+        assert!(call_plants("    fn wc_g(a: u32);\n    unsafe { wc_g(1, 2) };\n").is_err(), "a call of other arity");
+    }
+
+    /// A boolean is C's bool or a listed number; a number of another name is not, nor a listed name of another kind.
+    #[test]
+    fn booleans_known() {
+        let number = FieldKind::Number { mirror: "u32", owned: "u32" };
+        assert!(boolean("anything", &FieldKind::Bool));
+        assert!(boolean("arrayed", &number));
+        assert!(!boolean("length", &number));
+        assert!(!boolean("arrayed", &FieldKind::Text));
+    }
+
+    /// Each field read out is zeroed in a plant of its own (an array with its count), a boolean also forced to one, a
+    /// shader never; each part of a `From` likewise.
+    #[test]
+    fn copies_planted() {
+        let number = FieldKind::Number { mirror: "u32", owned: "u32" };
+        let fields = vec![
+            ("length".to_string(), number.clone()),
+            ("shadow".to_string(), number),
+            ("names".to_string(), FieldKind::Array { element: Box::new(FieldKind::Text), count: "name_count".to_string() }),
+            ("nir".to_string(), FieldKind::Handle("wc_shader".to_string())),
+        ];
+        let mut out = String::new();
+        owned_plants(&mut out, "T", "    pub(crate) fn owned(&mut self) -> T {", "        T { .. }", &fields);
+        assert_eq!(out.matches("\nplant: ").count(), 4);
+        assert!(out.contains("\nplant: T owned shadow forced to one\nfile: crates/mesa-compiler/implementation/direct/implementation.rs\nold:\n    pub(crate) fn owned(&mut self) -> T {\n        T { .. }\nnew:\n    pub(crate) fn owned(&mut self) -> T {\n        self.shadow = 1;\n        T { .. }\nend\n"));
+        assert!(out.contains("        self.names = core::ptr::null_mut(); self.name_count = 0;\n"));
+        assert!(out.contains("        self.length = 0;\n"));
+        let mut out = String::new();
+        let parts = vec!["length: value.length".to_string(), "shadow: value.shadow".to_string()];
+        from_plants(&mut out, "T", "    fn from(value: &T) -> TMirror {", &parts, &fields[..2]);
+        assert_eq!(out.matches("\nplant: ").count(), 3);
+        assert!(out.contains("\nplant: T from shadow forced to one\nfile: crates/mesa-compiler/implementation/direct/implementation.rs\nold:\n    fn from(value: &T) -> TMirror {\n        TMirror { length: value.length, shadow: value.shadow }\nnew:\n    fn from(value: &T) -> TMirror {\n        TMirror { length: value.length, shadow: 1 }\nend\n"));
+        assert!(out.contains("        TMirror { length: 0, shadow: value.shadow }\n"));
+    }
     use crate::cheader::{Header, read};
 
     fn header(text: &str) -> Header {
