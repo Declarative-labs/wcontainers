@@ -529,8 +529,8 @@ fn call_plants(text: &str) -> Result<String, String> {
                 plant(format!("argument {place} ({argument}) {what}"), &changed);
             }
         }
-        for first in 0..arguments.len() {
-            for second in first + 1..arguments.len() {
+        for second in 0..arguments.len() {
+            for first in 0..second {
                 if params[first] == params[second] && arguments[first] != arguments[second] {
                     let mut changed = arguments.clone();
                     changed.swap(first, second);

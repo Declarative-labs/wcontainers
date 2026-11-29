@@ -54,7 +54,8 @@ pub fn cleanups(path: &str, text: &str) -> Result<String, String> {
         if !gives_back(line) {
             continue;
         }
-        let next = (at + 1..lines.len()).find(|later| !gives_back(lines[*later]));
+        // (The first line from this one that gives nothing back: this one does.)
+        let next = lines[at..].iter().position(|later| !gives_back(later)).map(|offset| at + offset);
         if !next.is_some_and(|next| lines[next].trim_start().starts_with("return")) {
             continue;
         }

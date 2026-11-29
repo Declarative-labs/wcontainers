@@ -778,8 +778,9 @@ fn calls_in<'a>(line: &'a str, function: &str) -> Vec<(usize, usize, &'a str)> {
             }
         }
         let Some(close) = close else { break };
-        found.push((at, close + 1, &line[open..close]));
-        from = close + 1;
+        let end = close + 1;
+        found.push((at, end, &line[open..close]));
+        from = end;
     }
     found
 }
