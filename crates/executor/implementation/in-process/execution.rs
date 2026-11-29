@@ -24,7 +24,7 @@ use wcontainers_executor_arm64_stop::{
     FloatStatus, GuestState, Piece, Resolved, SYSCALL_NUMBER, Stop, Taken, access_first,
 };
 use wcontainers_guest_cpu::position::{Stopping, span_at};
-use wcontainers_linux_process::{LinuxProcess, Pid, RUN_STOP_SIGNAL};
+use wcontainers_linux_process::{Entry, LinuxProcess, Pid, RUN_STOP_SIGNAL};
 use wcontainers_linux_process_direct::{DirectInstructionMapping, DirectLinuxProcess};
 use wcontainers_processor_architecture::{
     MemoryDelta, MemorySink, MemorySnapshot, ProcessorArchitecture,
@@ -535,10 +535,19 @@ impl<'run> Run<'run> {
             length: loaded.instructions.bytes().len(),
             spans: &loaded.instructions.code().spans,
         };
+        // The piece starts at its first instruction, and goes on from where it called the floor or was stopped inside an
+        // exit.
+        let mut entry = Entry::Start;
         loop {
-            let taken = match self.thread.run(&loaded.mapping) {
+            let taken = match self.thread.run(&loaded.mapping, entry) {
                 Exit::Call(code) => Taken::Call(code),
                 Exit::Taken(taken) => taken,
+                Exit::CallStopped => {
+                    entry = Entry::Resume;
+                    continue;
+                }
+                // A stop before a resume started leaves it to go on, and an interrupt asked to be seen after the piece.
+                Exit::NotEntered if entry == Entry::Resume => continue,
                 // A stop with no interrupt asked (one that came after the interrupt it was sent for was taken) leaves
                 // the state where it stopped, and the run goes on from it.
                 Exit::NotEntered | Exit::Stopped => {
@@ -595,12 +604,11 @@ impl<'run> Run<'run> {
                     return None;
                 }
                 Some(Resolution::Resolved(resolved)) => match resolved {
-                    // The thread goes on from its branch into the floor, which, with x30 the address after it, lands
-                    // there: the hardware the stop crate gives, the call made, differs in nothing else while the float
-                    // status is kept, and no page is changed.
+                    // The thread goes on after its call into the floor: the hardware the stop crate gives, the call
+                    // made, differs in nothing else while the float status is kept, and no page is changed.
                     Resolved::Again(..)
                     | Resolved::FloatStatusNotKept(..)
-                    | Resolved::LastTarget { .. } => {}
+                    | Resolved::LastTarget { .. } => entry = Entry::Resume,
                     Resolved::Clock { at, .. } => {
                         let word = word_at(self.memory, at.pc);
                         self.state = *at;
@@ -961,8 +969,8 @@ mod tests {
 
     /// A piece entered as after a slot-table fault runs with x28 its frame and x24 its window's base.
     ///
-    /// Whatever the guest's x24 and x28 held; and a pc it may not start at, one before its first instruction or
-    /// between two, and a stack pointer outside the window of a piece not displaced, are refused.
+    /// Whatever the guest's x24 and x28 held; it starts at its first instruction whatever pc it was entered with, and a
+    /// stack pointer outside the window of a piece not displaced is refused.
     #[test]
     fn a_reentry_after_a_slot_fault_sets_the_frame_and_the_base() {
         let mut executor =
@@ -989,19 +997,25 @@ mod tests {
             tracking: false,
         };
         let page = RegisterPage::default();
-        for at in [piece.at - INSTRUCTION_SIZE, piece.at + INSTRUCTION_SIZE / 2] {
-            thread.enter(way, &state, page.clone(), &float, at);
-            assert_eq!(thread.run(&piece.mapping), Exit::Refused, "{at:#x}");
-        }
         state.sp = OUTSIDE_THE_WINDOW;
         thread.enter(way, &state, page.clone(), &float, piece.at);
-        assert_eq!(thread.run(&piece.mapping), Exit::Refused, "a stack outside");
-        state.sp = STACK;
-        thread.enter(way, &state, page, &float, piece.at);
-        assert!(
-            matches!(thread.run(&piece.mapping), Exit::Call(_)),
-            "the breakpoint's call"
+        assert_eq!(
+            thread.run(&piece.mapping, Entry::Start),
+            Exit::Refused,
+            "a stack outside"
         );
+        state.sp = STACK;
+        for at in [
+            piece.at - INSTRUCTION_SIZE,
+            piece.at + INSTRUCTION_SIZE / 2,
+            piece.at,
+        ] {
+            thread.enter(way, &state, page.clone(), &float, at);
+            assert!(
+                matches!(thread.run(&piece.mapping, Entry::Start), Exit::Call(_)),
+                "the breakpoint's call, entered at {at:#x}"
+            );
+        }
         let hardware = thread.hardware();
         assert_eq!(hardware.x[usize::from(BASE)], way.window_base());
         assert_eq!(hardware.x[usize::from(PAGE)], thread.frame_address());

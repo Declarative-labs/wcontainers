@@ -14,7 +14,7 @@ use wcontainers_executor_arm64_stop::{
     AfterPage, FloatStatus, GENERAL, GuestState, Interrupted, Taken, in_process,
 };
 use wcontainers_linux_process::{
-    Arm64Registers, EXIT_BYTES, EXIT_SCRATCH_REGISTER, FRAME_REGISTER, GENERAL_REGISTERS,
+    Arm64Registers, EXIT_BYTES, EXIT_SCRATCH_REGISTER, Entry, FRAME_REGISTER, GENERAL_REGISTERS,
     LinuxProcess, RUN_FRAME_WORDS, RunEnd, RunFrame, VECTOR_REGISTERS, WINDOW_BASE_REGISTER,
 };
 use wcontainers_linux_process_direct::{
@@ -25,8 +25,6 @@ use crate::memory::GUEST_PAGE;
 
 /// The page the floor's entries are in.
 const FLOOR_PAGE: u64 = IN_PROCESS_ENTRIES & !(GUEST_PAGE - 1);
-/// The link register, which holds the address after a call into the floor.
-const LINK: usize = GENERAL - 1;
 /// The bytes of an instruction: the branch into the floor is the one before its link.
 const INSTRUCTION_BYTES: u64 = wcontainers_processor_architecture_arm64::INSTRUCTION_SIZE;
 /// The register page's address in the hardware a piece is entered with: none, since the run itself puts its frame's
@@ -85,12 +83,15 @@ pub enum Exit {
     Call(u16),
     /// An exit at no entry of the floor, which translated instructions never reach.
     Elsewhere,
-    /// The host refused the run: its pc or stack pointer is not one the piece may start with.
+    /// The host refused the run: its stack pointer is not one the piece may start with, or a resume had nothing to go
+    /// on from.
     Refused,
     /// The stop came before the instructions started: the thread is as it was entered.
     NotEntered,
     /// The stop came while the instructions ran, at the hardware's pc.
     Stopped,
+    /// The stop came inside an exit before it changed a register: a resume makes the call.
+    CallStopped,
     /// An exception of the instructions, at the hardware's pc.
     Taken(Taken),
 }
@@ -133,12 +134,12 @@ impl InProcessThread {
         self.frame.words[AFTER_PAGE_AT..AFTER_PAGE_AT + AFTER_PAGE_WORDS].copy_from_slice(&after);
     }
 
-    /// Runs the piece's instructions from the thread's pc until they call the floor, take an exception or are
-    /// stopped.
-    pub fn run(&mut self, instructions: &DirectInstructionMapping) -> Exit {
+    /// Runs the piece's instructions from its first one, or from where they last called the floor or were stopped,
+    /// until they call the floor, take an exception or are stopped.
+    pub fn run(&mut self, instructions: &DirectInstructionMapping, entry: Entry) -> Exit {
         let end = self
             .linux
-            .run_instructions(&mut self.host, instructions, &mut self.frame);
+            .run_instructions(&mut self.host, instructions, entry, &mut self.frame);
         ended(&mut self.frame.registers, end)
     }
 
@@ -230,15 +231,8 @@ fn ended(registers: &mut Arm64Registers, end: RunEnd) -> Exit {
         }
         RunEnd::Refused => Exit::Refused,
         RunEnd::NotEntered => Exit::NotEntered,
-        RunEnd::Stopped => {
-            // Stopped in an exit before it changed a register: the call it was making, made.
-            if registers.pc & !(GUEST_PAGE - 1) == FLOOR_PAGE {
-                let exit = registers.pc & !(PROCESS_ENTRY_BYTES - 1);
-                registers.pc = registers.x[LINK] - INSTRUCTION_BYTES;
-                return call_at(exit);
-            }
-            Exit::Stopped
-        }
+        RunEnd::Stopped if registers.pc & !(GUEST_PAGE - 1) == FLOOR_PAGE => Exit::CallStopped,
+        RunEnd::Stopped => Exit::Stopped,
         RunEnd::Fault {
             address,
             write,
@@ -280,6 +274,8 @@ mod tests {
     const A64_INSTRUCTION: usize = 4;
     const EXIT_CODE: u16 = 3;
     const EXIT: u64 = IN_PROCESS_ENTRIES + EXIT_CODE as u64 * PROCESS_ENTRY_BYTES;
+    /// The link register, which holds the address after a call into the floor.
+    const LINK: usize = GENERAL - 1;
 
     /// The registers a call into the floor leaves at `pc`, x30 the address after its `blr`.
     fn called(pc: u64) -> Arm64Registers {
@@ -291,9 +287,10 @@ mod tests {
         registers
     }
 
-    /// A call's pc is its `blr` whether its run ended at the exit or was stopped inside it, at any of its instructions.
+    /// A call's pc is its `blr` where its run ended at the exit; a stop inside the exit, at any of its instructions,
+    /// is one a resume goes on from, the registers as it left them; a stop in the piece is the piece's.
     #[test]
-    fn a_call_s_pc_is_its_branch_whether_it_ended_at_the_exit_or_was_stopped_in_it() {
+    fn a_call_s_pc_is_its_branch_and_a_stop_inside_its_exit_is_resumed() {
         let mut registers = called(AFTER_BRANCH);
         assert_eq!(
             ended(&mut registers, RunEnd::Exit(EXIT)),
@@ -304,10 +301,10 @@ mod tests {
             let mut registers = called(at);
             assert_eq!(
                 ended(&mut registers, RunEnd::Stopped),
-                Exit::Call(EXIT_CODE),
+                Exit::CallStopped,
                 "{at:#x}"
             );
-            assert_eq!(registers.pc, BRANCH, "{at:#x}");
+            assert_eq!(registers, called(at), "{at:#x}");
         }
         let mut registers = called(BRANCH);
         assert_eq!(ended(&mut registers, RunEnd::Stopped), Exit::Stopped);
