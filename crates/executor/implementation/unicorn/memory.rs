@@ -328,6 +328,20 @@ fn to_runs(pages: &[u64]) -> Vec<Range<u64>> {
     runs
 }
 
+/// Copies the bytes of the pages, in runs of pages next to each other, from one host memory to another, `shift` bytes
+/// earlier there.
+fn copy_pages<U: Unicorn<Guest>>(
+    from: &U::HostMemory,
+    pages: &[u64],
+    to: &U::HostMemory,
+    shift: u64,
+) {
+    for run in to_runs(pages) {
+        let at = run.start * PAGE_SIZE;
+        copy_between::<U>(from, at..run.end * PAGE_SIZE, to, at - shift);
+    }
+}
+
 /// Copies the bytes at the offsets of one host memory to the same length from an offset of another.
 fn copy_between<U: Unicorn<Guest>>(
     from: &U::HostMemory,
@@ -375,10 +389,7 @@ impl<U: Unicorn<Guest>> SharedPages<U> {
             .touched
             .borrow()
             .list(0..self.length.div_ceil(PAGE_SIZE));
-        for run in to_runs(&touched) {
-            let offsets = run.start * PAGE_SIZE..run.end * PAGE_SIZE;
-            copy_between::<U>(&self.memory, offsets.clone(), &copy.memory, offsets.start);
-        }
+        copy_pages::<U>(&self.memory, &touched, &copy.memory, u64::MIN);
         for page in touched {
             copy.touched.borrow_mut().touch(page..page + 1);
         }
@@ -1007,15 +1018,7 @@ impl<U: Unicorn<Guest>> Memory<U> {
                     let pages = Rc::new(SharedPages::new(range.end - range.start)?);
                     let first = range.start / PAGE_SIZE;
                     let touched = self.touched.list(first..range.end / PAGE_SIZE);
-                    for run in to_runs(&touched) {
-                        let at = run.start * PAGE_SIZE;
-                        copy_between::<U>(
-                            &self.own,
-                            at..run.end * PAGE_SIZE,
-                            &pages.memory,
-                            at - range.start,
-                        );
-                    }
+                    copy_pages::<U>(&self.own, &touched, &pages.memory, range.start);
                     for page in touched {
                         pages
                             .touched
@@ -1055,10 +1058,7 @@ impl<U: Unicorn<Guest>> Memory<U> {
             .into_iter()
             .filter(|page| !self.is_shared(*page))
             .collect();
-        for run in to_runs(&own) {
-            let at = run.start * PAGE_SIZE;
-            copy_between::<U>(&self.own, at..run.end * PAGE_SIZE, &copy.own, at);
-        }
+        copy_pages::<U>(&self.own, &own, &copy.own, u64::MIN);
         copy.touched.clone_from(&self.touched);
         copy.unicorn
             .get_data_mut()
@@ -1509,7 +1509,8 @@ fn enter_user_level<U: Unicorn<Guest>>(unicorn: &mut U) -> u64 {
     unicorn
         .reg_read_arm64_coproc(&mut control)
         .expect("reading SCTLR_EL1");
-    let user = control.val & !USER_CONTROLS_CLEAR | USER_CONTROLS_SET;
+    // Every bit the two sets name is cleared first, so adding the bits to set gives each bit once.
+    let user = (control.val & !(USER_CONTROLS_CLEAR + USER_CONTROLS_SET)) + USER_CONTROLS_SET;
     unicorn
         .reg_write_arm64_coproc(&SYSTEM_CONTROL.val(user))
         .expect("writing SCTLR_EL1");
