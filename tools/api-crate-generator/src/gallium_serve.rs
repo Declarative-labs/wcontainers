@@ -69,6 +69,17 @@ const SLICE: &[(&str, &str, Served)] = &[
     ("pipe_context", "set_viewport_states", Served::SetSlots("pipe_viewport_state", "PIPE_MAX_VIEWPORTS", "viewport")),
 ];
 
+/// The structures a served pointer takes from Mesa (each copied by serve.c through its `_from`), in the slice's order.
+pub fn served_structures() -> Vec<&'static str> {
+    SLICE
+        .iter()
+        .filter_map(|(_, _, how)| match how {
+            Served::Make(_, structure) | Served::MakeList(_, structure, _) | Served::Set(structure) | Served::SetValue(structure) | Served::SetSlots(structure, _, _) => Some(*structure),
+            Served::ContextCreate | Served::ScreenDestroy | Served::ContextDestroy | Served::Bind(_) | Served::BindSlots(..) | Served::Delete(_) => None,
+        })
+        .collect()
+}
+
 /// The Rust name of a list of `SetSlots`: `scissor` is `ScissorList`.
 fn list_type(list: &str) -> String {
     let mut name: String = list.chars().take(1).flat_map(char::to_uppercase).chain(list.chars().skip(1)).collect();

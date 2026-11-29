@@ -189,6 +189,9 @@ fn c_field(field: &Field) -> String {
 /// What the generator writes, gathered structure by structure (nested ones first).
 struct Writer<'h> {
     header: &'h Header,
+    /// The structures a served pointer takes from Mesa, and those nested in them: only these are read from Mesa, so
+    /// only these have an `owned` (and, for the served ones, a `_from` in flat.c).
+    taken: BTreeSet<String>,
     done: BTreeSet<String>,
     c_types: String,
     rust: String,
@@ -266,8 +269,9 @@ impl Writer<'_> {
         } else {
             String::new()
         };
-        // (A structure the driver fills only goes toward Mesa: nothing reads one from Mesa, so it has no `owned`.)
-        let owned_from = if filled_or_held(name) {
+        // (A structure the driver fills only goes toward Mesa, and one no served pointer takes is read by nothing: neither
+        // has an `owned`.)
+        let owned_from = if filled_or_held(name) || !self.taken.contains(name) {
             String::new()
         } else {
             format!(
@@ -421,7 +425,18 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
 
 /// Writes flat.h, flat.c (the flattening functions) and flat.rs for the structures the trait layer wrote.
 pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gallium_values::Values, crate_folder: &Path) -> Result<String, String> {
-    let mut writer = Writer { header, done: BTreeSet::new(), c_types: String::new(), rust: String::new(), failures: Vec::new() };
+    let mut taken = BTreeSet::new();
+    let mut nested: Vec<String> = crate::gallium_serve::served_structures().into_iter().map(str::to_string).collect();
+    while let Some(name) = nested.pop() {
+        if taken.insert(name.clone()) {
+            nested.extend(fields(&name, header)?.into_iter().filter_map(|field| match field.kind {
+                Kind::Nested(inner) => Some(inner),
+                _ => None,
+            }));
+        }
+    }
+    let served: BTreeSet<&str> = crate::gallium_serve::served_structures().into_iter().collect();
+    let mut writer = Writer { header, taken, done: BTreeSet::new(), c_types: String::new(), rust: String::new(), failures: Vec::new() };
     for name in written {
         writer.structure(name);
     }
@@ -439,8 +454,9 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
             continue;
         }
         let fields = fields(name, header)?;
-        // A structure the driver fills only goes to Mesa (its `_to` below): no copy from Mesa.
-        if !filled_or_held(name) {
+        // A structure the driver fills only goes to Mesa (its `_to` below), and one no served pointer takes is copied by
+        // nothing: no copy from Mesa.
+        if !filled_or_held(name) && served.contains(name.as_str()) {
             let mut body = String::new();
             let mut flags = Vec::new();
             for field in &fields {
@@ -467,12 +483,12 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     std::fs::create_dir_all(&direct).map_err(|error| error.to_string())?;
     let write = |path: std::path::PathBuf, text: &str| std::fs::write(&path, text).map_err(|error| format!("{}: {error}", path.display()));
     let mut prototypes = String::new();
-    for name in writer.done.iter().filter(|name| !name.contains('.') && !filled_or_held(name)) {
+    for name in writer.done.iter().filter(|name| !name.contains('.') && !filled_or_held(name) && served.contains(name.as_str())) {
         let _ = writeln!(prototypes, "void {}_from(const struct {name} *in, struct {} *out);", c_flat(name), c_flat(name));
     }
     write(
         direct.join("flat.h"),
-        &format!("{HEADER_C}/* Mesa's structures as the glue copies them: no bit-field, no union, every object its address. */\n#ifndef WC_GALLIUM_FLAT_H\n#define WC_GALLIUM_FLAT_H\n\n#include <stddef.h>\n#include <stdint.h>\n\n{}\n/* Each structure Mesa passes, flattened (flat.c). */\n{}\n#endif\n", writer.c_types, writer.done.iter().filter(|name| !name.contains('.')).map(|name| { let back = if crate::gallium::FILLED.iter().any(|filled| filled.structure == *name) { format!("void {}_to(const struct {} *in, struct {name} *out);\n", c_flat(name), c_flat(name)) } else { String::new() }; let from = if filled_or_held(name) { String::new() } else { format!("void {}_from(const struct {name} *in, struct {} *out);\n", c_flat(name), c_flat(name)) }; format!("struct {name};\n{from}{back}") }).collect::<String>()),
+        &format!("{HEADER_C}/* Mesa's structures as the glue copies them: no bit-field, no union, every object its address. */\n#ifndef WC_GALLIUM_FLAT_H\n#define WC_GALLIUM_FLAT_H\n\n#include <stddef.h>\n#include <stdint.h>\n\n{}\n/* Each structure Mesa passes, flattened (flat.c). */\n{}\n#endif\n", writer.c_types, writer.done.iter().filter(|name| !name.contains('.')).map(|name| { let back = if crate::gallium::FILLED.iter().any(|filled| filled.structure == *name) { format!("void {}_to(const struct {} *in, struct {name} *out);\n", c_flat(name), c_flat(name)) } else { String::new() }; let from = if filled_or_held(name) || !served.contains(name.as_str()) { String::new() } else { format!("void {}_from(const struct {name} *in, struct {} *out);\n", c_flat(name), c_flat(name)) }; format!("struct {name};\n{from}{back}") }).collect::<String>()),
     )?;
     let flat_c = format!("{HEADER_C}/* Each structure Mesa passes, copied into its flat form; and each flat form's size, which the Rust side checks. */\n#include <string.h>\n\n#include \"pipe/p_context.h\"\n#include \"pipe/p_defines.h\"\n#include \"pipe/p_screen.h\"\n#include \"pipe/p_state.h\"\n#include \"util/u_transfer_helper.h\"\n#include \"util/blend.h\"\n#include \"compiler/shader_enums.h\"\n\n#include \"flat.h\"\n\n{prototypes}\nsize_t wc_flat_size(unsigned which);\nsize_t wc_flat_layout(unsigned which, unsigned what);\nint64_t wc_value(unsigned which);\n\n{functions}size_t wc_flat_size(unsigned which)\n{{\n    switch (which) {{\n{sizes}        default: return 0;\n    }}\n}}\n\n/* Field `which` of FIELDS in flat.rs: `what` 0 its offset in the flat form, 1 its size there, 2 its offset in Mesa's\n * structure (from the structure holding it, for a nested one), 3 its size there; a bit-field's Mesa offset and size are\n * WC_BIT_FIELD (no offsetof); a field not listed, WC_NO_FIELD. */\n#define WC_BIT_FIELD ((size_t)-1)\n#define WC_NO_FIELD ((size_t)-2)\nsize_t wc_flat_layout(unsigned which, unsigned what)\n{{\n    switch (which * 4 + what) {{\n{layout_cases}        default: return WC_NO_FIELD;\n    }}\n}}\n\n/* Value `which` of values() in flat.rs, as C computes it from Mesa's headers. */\nint64_t wc_value(unsigned which)\n{{\n    switch (which) {{\n{}        default: return INT64_MIN;\n    }}\n}}\n", crate::gallium_values::c_cases(values));
     write(direct.join("flat.c"), &flat_c)?;

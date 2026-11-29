@@ -123,18 +123,6 @@ impl FlatPipeBox {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::PipeBox> {
-        Some(wcontainers_gallium::PipeBox {
-            x: self.x,
-            width: self.width,
-            y: self.y,
-            height: self.height,
-            z: self.z,
-            depth: self.depth,
-        })
-    }
 }
 
 /// Mesa's `pipe_blit_info.dst` as the glue's C copies it (`struct wc_flat_pipe_blit_info__dst` of flat.h).
@@ -153,16 +141,6 @@ impl FlatBlitInfoDst {
         keys.object(ObjectKind::Resource, self.resource);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::BlitInfoDst<'a, G::Resource>> {
-        Some(wcontainers_gallium::BlitInfoDst {
-            resource: held.resource(self.resource)?,
-            level: self.level,
-            box_: self.box_.owned(held)?,
-            format: wcontainers_gallium::values::Format(self.format),
-        })
-    }
 }
 
 /// Mesa's `pipe_blit_info.src` as the glue's C copies it (`struct wc_flat_pipe_blit_info__src` of flat.h).
@@ -181,16 +159,6 @@ impl FlatBlitInfoSrc {
         keys.object(ObjectKind::Resource, self.resource);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::BlitInfoSrc<'a, G::Resource>> {
-        Some(wcontainers_gallium::BlitInfoSrc {
-            resource: held.resource(self.resource)?,
-            level: self.level,
-            box_: self.box_.owned(held)?,
-            format: wcontainers_gallium::values::Format(self.format),
-        })
-    }
 }
 
 /// Mesa's `pipe_scissor_state` as the glue's C copies it (`struct wc_flat_pipe_scissor_state` of flat.h).
@@ -248,27 +216,6 @@ impl FlatBlitInfo {
         self.src.keys(keys);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::BlitInfo<'a, G::Resource>> {
-        Some(wcontainers_gallium::BlitInfo {
-            dst: self.dst.owned(held)?,
-            src: self.src.owned(held)?,
-            mask: self.mask,
-            filter: wcontainers_gallium::values::TexFilter(self.filter),
-            dst_sample: self.dst_sample,
-            sample0_only: flag(self.sample0_only)?,
-            scissor_enable: flag(self.scissor_enable)?,
-            scissor: self.scissor.owned(held)?,
-            swizzle_enable: flag(self.swizzle_enable)?,
-            swizzle: self.swizzle,
-            window_rectangle_include: flag(self.window_rectangle_include)?,
-            num_window_rectangles: self.num_window_rectangles,
-            window_rectangles: each(&self.window_rectangles, |element0| element0.owned(held))?,
-            render_condition_enable: flag(self.render_condition_enable)?,
-            alpha_blend: flag(self.alpha_blend)?,
-        })
-    }
 }
 
 /// Mesa's `pipe_mesh_caps` as the glue's C copies it (`struct wc_flat_pipe_mesh_caps` of flat.h).
@@ -1077,13 +1024,6 @@ impl FlatComputeState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ComputeState> {
-        Some(wcontainers_gallium::ComputeState {
-            static_shared_mem: self.static_shared_mem,
-        })
-    }
 }
 
 /// Mesa's `pipe_constant_buffer` as the glue's C copies it (`struct wc_flat_pipe_constant_buffer` of flat.h).
@@ -1103,16 +1043,6 @@ impl FlatConstantBuffer {
         keys.memory(self.user_buffer, usize::try_from(self.buffer_offset).unwrap_or(usize::MAX), usize::try_from(self.buffer_size).unwrap_or(usize::MAX));
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::ConstantBuffer<'a, G::Resource>> {
-        Some(wcontainers_gallium::ConstantBuffer {
-            buffer: held.resource(self.buffer)?,
-            buffer_offset: self.buffer_offset,
-            buffer_size: self.buffer_size,
-            user_buffer: held.memory(self.user_buffer, usize::try_from(self.buffer_offset).unwrap_or(usize::MAX), usize::try_from(self.buffer_size).unwrap_or(usize::MAX))?,
-        })
-    }
 }
 
 /// Mesa's `pipe_stencil_state` as the glue's C copies it (`struct wc_flat_pipe_stencil_state` of flat.h).
@@ -1208,19 +1138,6 @@ impl FlatDrawIndirectInfo {
         keys.object(ObjectKind::StreamOutputTarget, self.count_from_stream_output);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::DrawIndirectInfo<'a, G::Resource, G::StreamOutputTarget>> {
-        Some(wcontainers_gallium::DrawIndirectInfo {
-            offset: self.offset,
-            stride: self.stride,
-            draw_count: self.draw_count,
-            indirect_draw_count_offset: self.indirect_draw_count_offset,
-            buffer: held.resource(self.buffer)?,
-            indirect_draw_count: held.resource(self.indirect_draw_count)?,
-            count_from_stream_output: held.stream_output_target(self.count_from_stream_output)?,
-        })
-    }
 }
 
 /// Mesa's `pipe_draw_info.index` as the glue's C copies it (`struct wc_flat_pipe_draw_info__index` of flat.h).
@@ -1238,14 +1155,6 @@ impl FlatDrawInfoIndex {
         keys.memory(self.user, 0, keys.index_bytes);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::DrawInfoIndex<'a, G::Resource>> {
-        Some(wcontainers_gallium::DrawInfoIndex {
-            resource: held.resource(self.resource)?,
-            user: held.memory(self.user, 0, held.index_bytes)?,
-        })
-    }
 }
 
 /// Mesa's `pipe_draw_info` as the glue's C copies it (`struct wc_flat_pipe_draw_info` of flat.h).
@@ -1275,27 +1184,6 @@ impl FlatDrawInfo {
         self.index.keys(keys);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::DrawInfo<'a, G::Resource>> {
-        Some(wcontainers_gallium::DrawInfo {
-            mode: wcontainers_gallium::values::MesaPrim(self.mode),
-            index_size: self.index_size,
-            primitive_restart: flag(self.primitive_restart)?,
-            has_user_indices: flag(self.has_user_indices)?,
-            index_bounds_valid: flag(self.index_bounds_valid)?,
-            increment_draw_id: flag(self.increment_draw_id)?,
-            index_bias_varies: flag(self.index_bias_varies)?,
-            was_line_loop: flag(self.was_line_loop)?,
-            _pad: within(self._pad, 2)?,
-            start_instance: self.start_instance,
-            instance_count: self.instance_count,
-            restart_index: self.restart_index,
-            index: self.index.owned(held)?,
-            min_index: self.min_index,
-            max_index: self.max_index,
-        })
-    }
 }
 
 /// Mesa's `pipe_draw_start_count_bias` as the glue's C copies it (`struct wc_flat_pipe_draw_start_count_bias` of flat.h).
@@ -1312,15 +1200,6 @@ impl FlatDrawStartCountBias {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::DrawStartCountBias> {
-        Some(wcontainers_gallium::DrawStartCountBias {
-            start: self.start,
-            count: self.count,
-            index_bias: self.index_bias,
-        })
-    }
 }
 
 /// Mesa's `pipe_reference` as the glue's C copies it (`struct wc_flat_pipe_reference` of flat.h).
@@ -1335,13 +1214,6 @@ impl FlatReference {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::Reference> {
-        Some(wcontainers_gallium::Reference {
-            count: self.count,
-        })
-    }
 }
 
 /// Mesa's `pipe_surface` as the glue's C copies it (`struct wc_flat_pipe_surface` of flat.h).
@@ -1363,19 +1235,6 @@ impl FlatSurface {
         keys.object(ObjectKind::Resource, self.texture);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::Surface<'a, G::Resource>> {
-        Some(wcontainers_gallium::Surface {
-            reference: self.reference.owned(held)?,
-            format: wcontainers_gallium::values::Format(within(self.format, 16)?),
-            nr_samples: within(self.nr_samples, 16)?,
-            first_layer: within(self.first_layer, 16)?,
-            last_layer: within(self.last_layer, 16)?,
-            level: self.level,
-            texture: held.resource(self.texture)?,
-        })
-    }
 }
 
 /// Mesa's `pipe_framebuffer_state` as the glue's C copies it (`struct wc_flat_pipe_framebuffer_state` of flat.h).
@@ -1406,24 +1265,6 @@ impl FlatFramebufferState {
         keys.object(ObjectKind::Resource, self.resolve);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::FramebufferState<'a, G::Resource>> {
-        Some(wcontainers_gallium::FramebufferState {
-            width: self.width,
-            height: self.height,
-            layers: self.layers,
-            samples: self.samples,
-            nr_cbufs: self.nr_cbufs,
-            pls_enabled: flag(self.pls_enabled)?,
-            downscale_cbufs: flag(self.downscale_cbufs)?,
-            _pad: within(self._pad, 6)?,
-            viewmask: self.viewmask,
-            cbufs: each(&self.cbufs, |element0| element0.owned(held))?,
-            zsbuf: self.zsbuf.owned(held)?,
-            resolve: held.resource(self.resolve)?,
-        })
-    }
 }
 
 /// Mesa's `pipe_grid_info` as the glue's C copies it (`struct wc_flat_pipe_grid_info` of flat.h).
@@ -1451,24 +1292,6 @@ impl FlatGridInfo {
         keys.object(ObjectKind::Resource, self.indirect_draw_count);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::GridInfo<'a, G::Resource>> {
-        Some(wcontainers_gallium::GridInfo {
-            variable_shared_mem: self.variable_shared_mem,
-            work_dim: self.work_dim,
-            block: self.block,
-            last_block: self.last_block,
-            grid: self.grid,
-            grid_base: self.grid_base,
-            indirect: held.resource(self.indirect)?,
-            indirect_offset: self.indirect_offset,
-            indirect_stride: self.indirect_stride,
-            draw_count: self.draw_count,
-            indirect_draw_count_offset: self.indirect_draw_count_offset,
-            indirect_draw_count: held.resource(self.indirect_draw_count)?,
-        })
-    }
 }
 
 /// Mesa's `pipe_image_view.u.tex` as the glue's C copies it (`struct wc_flat_pipe_image_view__u__tex` of flat.h).
@@ -1487,17 +1310,6 @@ impl FlatImageViewUTex {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ImageViewUTex> {
-        Some(wcontainers_gallium::ImageViewUTex {
-            first_layer: within(self.first_layer, 16)?,
-            last_layer: within(self.last_layer, 16)?,
-            level: within(self.level, 8)?,
-            single_layer_view: flag(self.single_layer_view)?,
-            is_2d_view_of_3d: flag(self.is_2d_view_of_3d)?,
-        })
-    }
 }
 
 /// Mesa's `pipe_image_view.u.buf` as the glue's C copies it (`struct wc_flat_pipe_image_view__u__buf` of flat.h).
@@ -1513,14 +1325,6 @@ impl FlatImageViewUBuf {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ImageViewUBuf> {
-        Some(wcontainers_gallium::ImageViewUBuf {
-            offset: self.offset,
-            size: self.size,
-        })
-    }
 }
 
 /// Mesa's `pipe_tex2d_from_buf` as the glue's C copies it (`struct wc_flat_pipe_tex2d_from_buf` of flat.h).
@@ -1538,16 +1342,6 @@ impl FlatTex2dFromBuf {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::Tex2dFromBuf> {
-        Some(wcontainers_gallium::Tex2dFromBuf {
-            offset: self.offset,
-            row_stride: self.row_stride,
-            width: self.width,
-            height: self.height,
-        })
-    }
 }
 
 /// Mesa's `pipe_image_view.u` as the glue's C copies it (`struct wc_flat_pipe_image_view__u` of flat.h).
@@ -1564,15 +1358,6 @@ impl FlatImageViewU {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::ImageViewU> {
-        Some(wcontainers_gallium::ImageViewU {
-            tex: self.tex.owned(held)?,
-            buf: self.buf.owned(held)?,
-            tex2d_from_buf: self.tex2d_from_buf.owned(held)?,
-        })
-    }
 }
 
 /// Mesa's `pipe_image_view` as the glue's C copies it (`struct wc_flat_pipe_image_view` of flat.h).
@@ -1592,17 +1377,6 @@ impl FlatImageView {
         keys.object(ObjectKind::Resource, self.resource);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::ImageView<'a, G::Resource>> {
-        Some(wcontainers_gallium::ImageView {
-            resource: held.resource(self.resource)?,
-            format: wcontainers_gallium::values::Format(self.format),
-            access: self.access,
-            shader_access: self.shader_access,
-            u: self.u.owned(held)?,
-        })
-    }
 }
 
 /// Mesa's `pipe_poly_stipple` as the glue's C copies it (`struct wc_flat_pipe_poly_stipple` of flat.h).
@@ -1778,26 +1552,6 @@ impl FlatResourceTemplate {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ResourceTemplate> {
-        Some(wcontainers_gallium::ResourceTemplate {
-            width0: self.width0,
-            height0: self.height0,
-            depth0: self.depth0,
-            array_size: self.array_size,
-            format: wcontainers_gallium::values::Format(within(self.format, 16)?),
-            target: wcontainers_gallium::values::TextureTarget(within(self.target, 8)?),
-            last_level: self.last_level,
-            nr_samples: self.nr_samples,
-            nr_storage_samples: self.nr_storage_samples,
-            nr_sparse_levels: self.nr_sparse_levels,
-            compression_rate: within(self.compression_rate, 4)?,
-            usage: wcontainers_gallium::values::ResourceUsage(within(self.usage, 4)?),
-            bind: self.bind,
-            flags: self.flags,
-        })
-    }
 }
 
 /// Mesa's `pipe_sampler_state` as the glue's C copies it (`struct wc_flat_pipe_sampler_state` of flat.h).
@@ -1873,17 +1627,6 @@ impl FlatSamplerViewUTex {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::SamplerViewUTex> {
-        Some(wcontainers_gallium::SamplerViewUTex {
-            first_layer: within(self.first_layer, 16)?,
-            last_layer: within(self.last_layer, 16)?,
-            first_level: within(self.first_level, 8)?,
-            last_level: within(self.last_level, 8)?,
-            min_lod_clamp: self.min_lod_clamp,
-        })
-    }
 }
 
 /// Mesa's `pipe_sampler_view.u.buf` as the glue's C copies it (`struct wc_flat_pipe_sampler_view__u__buf` of flat.h).
@@ -1899,14 +1642,6 @@ impl FlatSamplerViewUBuf {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::SamplerViewUBuf> {
-        Some(wcontainers_gallium::SamplerViewUBuf {
-            offset: self.offset,
-            size: self.size,
-        })
-    }
 }
 
 /// Mesa's `pipe_sampler_view.u` as the glue's C copies it (`struct wc_flat_pipe_sampler_view__u` of flat.h).
@@ -1923,15 +1658,6 @@ impl FlatSamplerViewU {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::SamplerViewU> {
-        Some(wcontainers_gallium::SamplerViewU {
-            tex: self.tex.owned(held)?,
-            buf: self.buf.owned(held)?,
-            tex2d_from_buf: self.tex2d_from_buf.owned(held)?,
-        })
-    }
 }
 
 /// Mesa's `pipe_sampler_view` as the glue's C copies it (`struct wc_flat_pipe_sampler_view` of flat.h).
@@ -1954,21 +1680,6 @@ impl FlatSamplerViewTemplate {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::SamplerViewTemplate> {
-        Some(wcontainers_gallium::SamplerViewTemplate {
-            format: wcontainers_gallium::values::Format(within(self.format, 12)?),
-            astc_decode_format: within(self.astc_decode_format, 2)?,
-            is_tex2d_from_buf: flag(self.is_tex2d_from_buf)?,
-            target: wcontainers_gallium::values::TextureTarget(within(self.target, 5)?),
-            swizzle_r: wcontainers_gallium::values::Swizzle(within(self.swizzle_r, 3)?),
-            swizzle_g: wcontainers_gallium::values::Swizzle(within(self.swizzle_g, 3)?),
-            swizzle_b: wcontainers_gallium::values::Swizzle(within(self.swizzle_b, 3)?),
-            swizzle_a: wcontainers_gallium::values::Swizzle(within(self.swizzle_a, 3)?),
-            u: self.u.owned(held)?,
-        })
-    }
 }
 
 /// Mesa's `pipe_shader_buffer` as the glue's C copies it (`struct wc_flat_pipe_shader_buffer` of flat.h).
@@ -1986,15 +1697,6 @@ impl FlatShaderBuffer {
         keys.object(ObjectKind::Resource, self.buffer);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::ShaderBuffer<'a, G::Resource>> {
-        Some(wcontainers_gallium::ShaderBuffer {
-            buffer: held.resource(self.buffer)?,
-            buffer_offset: self.buffer_offset,
-            buffer_size: self.buffer_size,
-        })
-    }
 }
 
 /// Mesa's `pipe_shader_caps` as the glue's C copies it (`struct wc_flat_pipe_shader_caps` of flat.h).
@@ -2097,18 +1799,6 @@ impl FlatStreamOutput {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::StreamOutput> {
-        Some(wcontainers_gallium::StreamOutput {
-            register_index: within(self.register_index, 6)?,
-            start_component: within(self.start_component, 2)?,
-            num_components: within(self.num_components, 3)?,
-            output_buffer: within(self.output_buffer, 3)?,
-            dst_offset: within(self.dst_offset, 16)?,
-            stream: within(self.stream, 2)?,
-        })
-    }
 }
 
 /// Mesa's `pipe_stream_output_info` as the glue's C copies it (`struct wc_flat_pipe_stream_output_info` of flat.h).
@@ -2125,15 +1815,6 @@ impl FlatStreamOutputInfo {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::StreamOutputInfo> {
-        Some(wcontainers_gallium::StreamOutputInfo {
-            num_outputs: self.num_outputs,
-            stride: self.stride,
-            output: each(&self.output, |element0| element0.owned(held))?,
-        })
-    }
 }
 
 /// Mesa's `pipe_shader_state` as the glue's C copies it (`struct wc_flat_pipe_shader_state` of flat.h).
@@ -2149,14 +1830,6 @@ impl FlatShaderState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::ShaderState> {
-        Some(wcontainers_gallium::ShaderState {
-            stream_output: self.stream_output.owned(held)?,
-            report_compile_error: flag(self.report_compile_error)?,
-        })
-    }
 }
 
 /// Mesa's `pipe_stencil_ref` as the glue's C copies it (`struct wc_flat_pipe_stencil_ref` of flat.h).
@@ -2193,13 +1866,6 @@ impl FlatVertexBufferBuffer {
         keys.object(ObjectKind::Resource, self.resource);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::VertexBufferBuffer<'a, G::Resource>> {
-        Some(wcontainers_gallium::VertexBufferBuffer {
-            resource: held.resource(self.resource)?,
-        })
-    }
 }
 
 /// Mesa's `pipe_vertex_buffer` as the glue's C copies it (`struct wc_flat_pipe_vertex_buffer` of flat.h).
@@ -2217,15 +1883,6 @@ impl FlatVertexBuffer {
         self.buffer.keys(keys);
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::VertexBuffer<'a, G::Resource>> {
-        Some(wcontainers_gallium::VertexBuffer {
-            is_user_buffer: flag(self.is_user_buffer)?,
-            buffer_offset: self.buffer_offset,
-            buffer: self.buffer.owned(held)?,
-        })
-    }
 }
 
 /// Mesa's `pipe_vertex_element` as the glue's C copies it (`struct wc_flat_pipe_vertex_element` of flat.h).
