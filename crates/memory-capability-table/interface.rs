@@ -14,6 +14,32 @@ pub trait MemoryCapabilityTable<Shard: MemoryShard>: CapabilityTable<
     MemoryShardConfig,
     MemoryError,
 > {
+    proof fn lemma_shards_are_disjoint(&self)
+        ensures
+            shards_are_disjoint(self.state()),
+    ;
+
+    /// Finds the shard that contains an address, with the address the shard starts at.
+    fn find_containing(&self, address: u64) -> (found: Option<(u64, &Shard)>)
+        ensures
+            ({
+                let shards = self.state();
+                match found {
+                    Some((start, shard)) => {
+                        &&& shards.contains_key(start)
+                        &&& *shard == shards.index(start)
+                        &&& contains_address(start, *shard, address)
+                    },
+                    None => forall|start: u64| #[trigger]
+                        shards.contains_key(start) ==> !contains_address(
+                            start,
+                            shards.index(start),
+                            address,
+                        ),
+                }
+            }),
+    ;
+
     fn set_permissions(&mut self, address: &u64, permissions: MemoryPermissions) -> (set: Result<
         (),
         SetPermissionsError,
@@ -72,6 +98,23 @@ pub trait MemoryCapabilityTable<Shard: MemoryShard>: CapabilityTable<
                 }
             }),
     ;
+}
+
+pub open spec fn shards_are_disjoint<Shard: MemoryShard>(shards: Map<u64, Shard>) -> bool {
+    forall|first: u64, second: u64|
+        #![trigger shards.contains_key(first), shards.contains_key(second)]
+        shards.contains_key(first) && shards.contains_key(second) && first != second ==> first
+            + shards.index(first).spec_len() <= second || second + shards.index(second).spec_len()
+            <= first
+}
+
+/// Whether a shard that starts at `start` contains an address.
+pub open spec fn contains_address<Shard: MemoryShard>(
+    start: u64,
+    shard: Shard,
+    address: u64,
+) -> bool {
+    start <= address < start + shard.spec_len()
 }
 
 /// Whether a shard is a view of `length` bytes of another shard's bytes, starting `offset` bytes in.
