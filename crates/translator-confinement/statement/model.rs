@@ -167,6 +167,29 @@ proof fn branch_to_at_and_above_2_56() {
     assert(branch_address(0x100_0000_0000_0000) == 0);
 }
 
+/// Each hand-written branch meaning, at a target of 2^56 or 2^56 + 4 (bit 55 clear): the run goes to address 0 or 4,
+/// as Arm's BranchAddr sends it, not to the target itself; and at 2^56 + 2^55 (bit 55 set) to the address itself.
+proof fn every_hand_branch_meaning_follows_branch_addr_at_2_56(step: spec_fn(Machine, u32) -> Stepped, word: u32, m: Machine)
+    requires
+        m.x.len() == 31,
+        m.pc == 0xff_ffff_ffff_fffc,
+        m.x[23] == 0x100_0000_0000_0000,
+        m.x[30] == 0x180_0000_0000_0000,
+    ensures
+        branches(step, word, 4) ==> step(m, word).after.pc == 0,
+        branches_if(step, word, 23, 4, true) ==> step(m, word).after.pc == 0,
+        goes_either(step, word, 8) ==> step(m, word).after.pc == 4 || step(m, word).after.pc == 0x100_0000_0000_0000,
+        jumps(step, word, 23) ==> step(m, word).after.pc == 0,
+        jumps(step, word, 30) ==> step(m, word).after.pc == 0x180_0000_0000_0000,
+        floor_means(step) && !resumes_at(m.x[30]) ==> step(m, BLR_X30).after.pc == 0x180_0000_0000_0000,
+{
+    lemma_branch_to(0x100_0000_0000_0000);
+    lemma_branch_to(0x180_0000_0000_0000);
+    lemma_branch_to(0x100_0000_0000_0004);
+    assert((m.pc + 4) as u64 == 0x100_0000_0000_0000u64);
+    assert((m.pc + 8) as u64 == 0x100_0000_0000_0004u64);
+}
+
 /// What the model's `br` with Rn x`n` gives from any processor: the register's value through BranchAddr, no write;
 /// and `blr`'s, which also writes the next word's address to x30.
 pub proof fn lemma_register_branch_effect(p: Processor<Infallible>, word: u32, n: int)

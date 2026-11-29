@@ -959,18 +959,10 @@ pub proof fn a_step_back_to_the_first_word_begins_again(
 // ---- THE LOOK IN THE CODE: every backward jump inside translated code passes a look at the interrupt flag (the
 // settled rule; native.rs `heads`, carry.rs `look`), so every loop of a piece passes one.
 
-/// Each of the first `k` ranks is below the piece's length and at least -1, the rank of a look in the code.
-pub open spec fn ranks_below_looking(rank: Seq<int>, k: int) -> bool
-    decreases k,
-{
-    if k <= 0 { true } else { -1 <= rank[k - 1] < rank.len() && ranks_below_looking(rank, k - 1) }
-}
-
-/// EVERY LOOP OF THE PIECE PASSES A LOOK: a rank below the piece's length for each word, which every move inside it
-/// raises unless the move goes onto a look in the code, whose words rank -1 ([`rank_step`]).
+/// EVERY LOOP OF THE PIECE PASSES A LOOK: a rank for each word, which every move inside it raises unless the move goes
+/// onto a look in the code, whose words rank below 0 ([`rank_step`], [`looks_ranked`]).
 pub open spec fn ranked_looking(descs: Seq<Desc>, rank: Seq<int>, len: int) -> bool {
     &&& rank.len() == len
-    &&& ranks_below_looking(rank, len)
     &&& descs_ranked(rank, descs, descs.len() as int)
 }
 
@@ -989,19 +981,6 @@ pub open spec fn looking_ranked(step: spec_fn(Machine, u32) -> Stepped, p: Piece
     &&& looks_ranked(p, rank)
     &&& begins_fit(p)
     &&& p.guest <= bound
-}
-
-proof fn lemma_ranks_below_looking(rank: Seq<int>, k: int, i: int)
-    requires
-        ranks_below_looking(rank, k),
-        0 <= i < k <= rank.len(),
-    ensures
-        -1 <= rank[i] < rank.len(),
-    decreases k,
-{
-    if i < k - 1 {
-        lemma_ranks_below_looking(rank, k - 1, i);
-    }
 }
 
 /// The words among the first `k` where a guest instruction begins and whose rank is at most `r`.
@@ -1299,6 +1278,23 @@ proof fn pin_ranked_tested_loop_displaced() { assert(ranked_looking(seq![Desc::F
 proof fn pin_ranked_store_tested_loop() { assert(ranked_looking(seq![Desc::Frame { j: 0, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 1, by: 64, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 3, by: 140, bb: 24, cut: 31 }, Desc::Register { j: 4, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 5, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 6, by: 60, bb: 24, cut: 31 }, Desc::Cut { j: 7, n: 1, c: 23, bb: 24 }, Desc::Register { j: 8, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 9, by: 60, bb: 24, cut: 23 }, Desc::Through { j: 10, rt: 31, rt2: 31, back: false, off: 0, bytes: 8, bb: 24, cut: 23 }, Desc::Register { j: 11, rd: 0, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 12, by: -48, bb: 24, cut: 23 }, Desc::Exit { j: 13, guest: 0x401008 }, Desc::Exit { j: 17, guest: 0x400ffc }, Desc::Mark { j: 21, bb: 24, c: 15 }, Desc::Register { j: 24, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Register { j: 25, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 26, by: 8, bb: 24, cut: 23 }, Desc::Branch { j: 27, by: -68, bb: 24, cut: 23 }, Desc::Probes { j: 28, c: 15, from: 23, off: 0, bytes: 8, store: true, bb: 24 }, Desc::Branch { j: 33, by: -92, bb: 24, cut: 23 }, Desc::Frame { j: 38, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 39, by: 44, bb: 24, cut: 31 }, Desc::Register { j: 40, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 41, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 42, by: 48, bb: 24, cut: 31 }, Desc::Own { j: 43, n: 1, rt: 31, rt2: 31, bytes: 8, bb: 24 }, Desc::Register { j: 44, rd: 0, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 45, by: -28, bb: 24, cut: 31 }, Desc::Exit { j: 46, guest: 0x401008 }, Desc::Exit { j: 50, guest: 0x400ffc }, Desc::Mark { j: 54, bb: 24, c: 15 }], seq![-1, 28, 29, 30, 31, 32, 33, 34, 35, 36, 47, 48, 49, 50, 51, 52, 53, 57, 58, 59, 60, 54, 55, 56, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 26, 25, 24, 23, -1, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 19, 20, 21, 22, 16, 17, 18, 3, 2, 1, 0], 61)) by (compute); }
 proof fn pin_ranked_post_load_loop() { assert(ranked_looking(seq![Desc::Frame { j: 0, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 1, by: 64, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 3, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 4, by: 68, bb: 24, cut: 31 }, Desc::Cut { j: 5, n: 1, c: 23, bb: 24 }, Desc::Register { j: 6, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 7, by: 68, bb: 24, cut: 23 }, Desc::Register { j: 8, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Through { j: 9, rt: 2, rt2: 31, back: true, off: 0, bytes: 8, bb: 24, cut: 23 }, Desc::Register { j: 10, rd: 1, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 11, rd: 0, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 12, by: -48, bb: 24, cut: 31 }, Desc::Exit { j: 13, guest: 0x401008 }, Desc::Exit { j: 17, guest: 0x400ffc }, Desc::Mark { j: 21, bb: 24, c: 15 }, Desc::Register { j: 24, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Register { j: 25, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 26, by: 8, bb: 24, cut: 23 }, Desc::Branch { j: 27, by: -76, bb: 24, cut: 23 }, Desc::Probes { j: 28, c: 15, from: 23, off: 0, bytes: 8, store: false, bb: 24 }, Desc::Branch { j: 32, by: -96, bb: 24, cut: 23 }], seq![-1, 5, 6, 7, 8, 9, 10, 11, 21, 22, 23, 24, 25, 26, 27, 28, 29, 33, 34, 35, 36, 30, 31, 32, 12, 13, 14, 15, 16, 17, 18, 19, 20, 3, 2, 1, 0], 37)) by (compute); }
 proof fn pin_ranked_post_store_loop() { assert(ranked_looking(seq![Desc::Frame { j: 0, f: FrameAccess { word: 0xf9407f97u32, rt: 23, off: 248, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Either { j: 1, by: 64, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 3, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 4, by: 68, bb: 24, cut: 31 }, Desc::Cut { j: 5, n: 1, c: 23, bb: 24 }, Desc::Register { j: 6, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 7, by: 68, bb: 24, cut: 23 }, Desc::Register { j: 8, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Through { j: 9, rt: 31, rt2: 31, back: true, off: 0, bytes: 8, bb: 24, cut: 23 }, Desc::Register { j: 10, rd: 1, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 11, rd: 0, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 12, by: -48, bb: 24, cut: 31 }, Desc::Exit { j: 13, guest: 0x401008 }, Desc::Exit { j: 17, guest: 0x400ffc }, Desc::Mark { j: 21, bb: 24, c: 15 }, Desc::Register { j: 24, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Register { j: 25, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 26, by: 8, bb: 24, cut: 23 }, Desc::Branch { j: 27, by: -76, bb: 24, cut: 23 }, Desc::Probes { j: 28, c: 15, from: 23, off: 0, bytes: 8, store: true, bb: 24 }, Desc::Branch { j: 33, by: -100, bb: 24, cut: 23 }], seq![-1, 5, 6, 7, 8, 9, 10, 11, 22, 23, 24, 25, 26, 27, 28, 29, 30, 34, 35, 36, 37, 31, 32, 33, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 3, 2, 1, 0], 38)) by (compute); }
+/// What a look in the code is: the look's load followed by `cbnz x23` is one where the piece marks it (the piece of
+/// `b .` starts so); an unmarked word, an `add`, or the load followed by anything but `cbnz x23` (here `cbz x23`), is
+/// none.
+proof fn what_a_look_in_the_code_is(p: Piece)
+    requires
+        p.instructions.len() >= 2,
+        p.looks.len() >= 1,
+    ensures
+        p.looks[0] && p.instructions[0] == 0xf9407f97u32 && p.instructions[1] == 0xb50000d7u32 ==> looks_at(p, 0),
+        !p.looks[0] ==> !looks_at(p, 0),
+        p.instructions[0] == 0x91000400u32 ==> !looks_at(p, 0),
+        p.instructions[0] == 0xf9407f97u32 && p.instructions[1] == 0xb40000d7u32 ==> !looks_at(p, 0),
+{
+    assert(is_look_test(0xb50000d7u32)) by (compute);
+    assert(!is_look_test(0xb40000d7u32)) by (compute);
+}
+
 proof fn pin_ranked_post_load_line() { assert(ranked(seq![Desc::Register { j: 0, rd: 15, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 1, by: 48, bb: 24, cut: 31 }, Desc::Cut { j: 2, n: 1, c: 23, bb: 24 }, Desc::Register { j: 3, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 4, by: 48, bb: 24, cut: 23 }, Desc::Register { j: 5, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Through { j: 6, rt: 2, rt2: 31, back: true, off: 0, bytes: 8, bb: 24, cut: 23 }, Desc::Register { j: 7, rd: 1, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 8, rd: 0, sp: false, bb: 24, cut: 31 }, Desc::Exit { j: 9, guest: 0x401004 }, Desc::Mark { j: 13, bb: 24, c: 15 }, Desc::Register { j: 16, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Register { j: 17, rd: 15, sp: false, bb: 24, cut: 23 }, Desc::Either { j: 18, by: 8, bb: 24, cut: 23 }, Desc::Branch { j: 19, by: -56, bb: 24, cut: 23 }, Desc::Probes { j: 20, c: 15, from: 23, off: 0, bytes: 8, store: false, bb: 24 }, Desc::Branch { j: 24, by: -76, bb: 24, cut: 23 }], seq![0, 1, 2, 3, 4, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 5, 6, 7, 8, 9, 10, 11, 12, 13], 25)) by (compute); }
 proof fn pin_ranked_line_to_jump() { assert(ranked(seq![Desc::Register { j: 0, rd: 18, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 1, rd: 0, sp: false, bb: 24, cut: 31 }, Desc::Register { j: 2, rd: 23, sp: false, bb: 24, cut: 31 }, Desc::Either { j: 3, by: 24, bb: 24, cut: 31 }, Desc::Cut { j: 4, n: 30, c: 23, bb: 24 }, Desc::TableJump { j: 5, link: false }, Desc::Branch { j: 9, by: 4, bb: 24, cut: 31 }, Desc::Call { j: 10, code: 7 }], seq![2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 1, 0], 17)) by (compute); }
 proof fn pin_ranked_stand_in_add_line() { assert(ranked(seq![Desc::Frame { j: 0, f: FrameAccess { word: 0xf9004f9du32, rt: 31, off: 152, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Frame { j: 1, f: FrameAccess { word: 0xaa1803fdu32, rt: 29, off: 24, moves: true }, bb: 24, bb2: 29, cut: 31 }, Desc::Frame { j: 2, f: FrameAccess { word: 0xf9404798u32, rt: 24, off: 136, moves: false }, bb: 29, bb2: 29, cut: 31 }, Desc::Register { j: 3, rd: 24, sp: false, bb: 29, cut: 31 }, Desc::Register { j: 4, rd: 0, sp: false, bb: 29, cut: 31 }, Desc::Frame { j: 5, f: FrameAccess { word: 0xf9004798u32, rt: 31, off: 136, moves: false }, bb: 29, bb2: 29, cut: 31 }, Desc::Frame { j: 6, f: FrameAccess { word: 0xaa1d03f8u32, rt: 24, off: 29, moves: true }, bb: 29, bb2: 24, cut: 31 }, Desc::Frame { j: 7, f: FrameAccess { word: 0xf9404f9du32, rt: 29, off: 152, moves: false }, bb: 24, bb2: 24, cut: 31 }, Desc::Exit { j: 8, guest: 0x401004 }], seq![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 12)) by (compute); }

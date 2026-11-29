@@ -11,8 +11,7 @@
 //!   the loops are proven by the general theorem (compose.rs `described_is_confined`, interrupt.rs `ranked_looking`)
 //!   at their pins `counted_loop` and `tested_loop` in compose.rs, not one shape at a time here.
 //!
-//! What each word does is a hypothesis on the free `step` (see the crate's documentation); a conditional branch reads
-//! the flags, which [`Machine`] does not hold, so its hypothesis lets it go either way. `tests/look_ahead.rs` checks
+//! What each word does is a hypothesis on the free `step` (see the crate's documentation). `tests/look_ahead.rs` checks
 //! the pieces are the translator's, by the pins at the end of this file.
 
 use super::*;
@@ -26,17 +25,6 @@ use super::withheld_access::*;
 verus! {
 
 broadcast use super::meaning::lemma_branch_to_low;
-
-/// `word` goes `by` bytes from itself or to the next word, either way (`b.cond`: the flags decide), changing nothing
-/// else.
-pub open spec fn branches_either(step: spec_fn(Machine, u32) -> Stepped, word: u32, by: int) -> bool {
-    forall|m: Machine| {
-        let s = #[trigger] step(m, word);
-        &&& s.accesses.len() == 0 && !s.system_call
-        &&& s.after == Machine { pc: s.after.pc, ..m }
-        &&& s.after.pc == branch_to((m.pc + by) as u64) || s.after.pc == (m.pc + 4) as u64
-    }
-}
 
 /// Register-only instructions: each writes its register, none x24 or x28 (copy.rs `copied_means`).
 pub open spec fn register_only(step: spec_fn(Machine, u32) -> Stepped, words: Seq<u32>, rds: Seq<int>) -> bool {

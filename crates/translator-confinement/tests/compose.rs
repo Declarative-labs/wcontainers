@@ -3608,6 +3608,20 @@ fn a_rank_exists_exactly_where_the_moves_make_no_loop() {
     assert_eq!(goes(&table).last(), Some(&(6, vec![])));
 }
 
+/// statement.rs `looks_at`, by hand-written words: the look's load `ldr x23, [x28, #248]` then `cbnz x23` starts a
+/// look; the load before `cbnz x0` or `cbz x23`, another frame word's load, or the load last in the piece, does not.
+#[test]
+fn a_look_is_the_load_of_the_flag_then_cbnz_x23() {
+    const ADD: u32 = 0x9100_0400; // add x0, x0, #1
+    assert_eq!(looks(&[LOOK, 0xb500_00d7, ADD]), vec![true, false, false]);
+    assert_eq!(looks(&[ADD, LOOK, 0xb5ff_ffd7]), vec![false, true, false]);
+    assert_eq!(looks(&[LOOK, 0xb500_00c0]), vec![false, false]);
+    assert_eq!(looks(&[LOOK, 0xb400_00d7]), vec![false, false]);
+    assert_eq!(looks(&[LOOK, 0x3500_00d7]), vec![false, false]);
+    assert_eq!(looks(&[0xf940_7b97, 0xb500_00d7]), vec![false, false]);
+    assert_eq!(looks(&[ADD, LOOK]), vec![false, false]);
+}
+
 /// The guest branches to themselves are loops inside one piece even with no look-ahead, and so is a countdown with
 /// look-ahead: each is a part a branch inside the piece goes back to, which starts with the look in the code (native.rs
 /// `heads`), so the loop has no rank but passes the look, and has a rank looking (interrupt.rs `ranked_looking`).

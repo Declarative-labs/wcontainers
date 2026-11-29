@@ -1,5 +1,5 @@
-//! THE HOST-PROCESS WAY, STATED ONLY (FOR-THE-NATIVE-TRACK.md section 9; whether this way is to be covered is the
-//! owner's to rule, so nothing here is proven of the translator's output and no block describes its pieces).
+//! THE HOST-PROCESS WAY, STATED (FOR-THE-NATIVE-TRACK.md section 9). It is to be covered (an executor that ships is
+//! covered); no block describes its pieces yet, so nothing here is proven of the translator's output.
 //!
 //! `Way::Process` runs each guest process as a host process of its own: its code keeps x18 (the count), x23 (the
 //! scratch) and x28 (the register page) from the guest (way.rs `withheld`), calls the floor's entries at
@@ -8,12 +8,12 @@
 //! the host kernel's page tables, which hold only this guest. What the words must still show is stated here: no system
 //! call, x28 kept, no unlisted register changed, and every next instruction in the piece or at one of this way's exits.
 //!
-//! The interrupt bound of this way has no look in its executor (the stub resends its stop every 100 ms, stub.rs:31). It
-//! is stated here for looks written into the code: a word the translator marks as a look resets the count of guest
-//! instructions begun, as the executor's look does in process.
+//! The interrupt bound of this way has no look in its executor (the stub resends its stop every 100 ms, stub.rs:31);
+//! its code carries the same looks as the in-process way's (carry.rs `look` writes them for `Way::Process` too, at the
+//! thread page's byte 248), so its bound is statement.rs's `guest_since_look` with `looks_at`, once its pieces are
+//! described.
 
 use super::*;
-use super::compose::index;
 
 verus! {
 
@@ -58,49 +58,6 @@ pub open spec fn is_confined_process(step: spec_fn(Machine, u32) -> Stepped, ins
         let now = run(step, instructions, a, start, n);
         confined_step_process(a, now, step(now, word_at(instructions, a, now.pc)))
     }
-}
-
-/// The guest instructions a run of one piece has begun since its last look, where the looks are words of the code
-/// (`looks`): one at entry; a step onto a look starts the count again at one (the look runs before the instruction its
-/// word begins); any other step onto a word where an execution begins ([`begins_at`]) adds one.
-pub open spec fn guest_since_look_in_code(
-    step: spec_fn(Machine, u32) -> Stepped,
-    p: Piece,
-    looks: Seq<bool>,
-    m: Machine,
-    n: nat,
-) -> nat
-    decreases n,
-{
-    if n == 0 {
-        1
-    } else {
-        let before = run(step, p.instructions, p.a, m, (n - 1) as nat);
-        let after = run(step, p.instructions, p.a, m, n);
-        let i = index(p.a, after.pc);
-        if runs(p.a, before) && runs(p.a, after) && 0 <= i < looks.len() && looks[i] {
-            1
-        } else if runs(p.a, before) && runs(p.a, after) && begins_at(p, i) {
-            guest_since_look_in_code(step, p, looks, m, (n - 1) as nat) + 1
-        } else {
-            guest_since_look_in_code(step, p, looks, m, (n - 1) as nat)
-        }
-    }
-}
-
-/// THE INTERRUPT BOUND WITH LOOKS IN THE CODE: while a run of the piece from a machine the process way's entry rule
-/// allows runs, at most `n` guest instructions are begun since its last look. (Pieces the loader links to each other
-/// at full look-ahead make a run cross pieces with no executor between; that is not stated here.)
-pub open spec fn guest_looks_within_in_code(
-    step: spec_fn(Machine, u32) -> Stepped,
-    p: Piece,
-    looks: Seq<bool>,
-    n: nat,
-) -> bool {
-    forall|start: Machine, t: nat|
-        #![trigger run(step, p.instructions, p.a, start, t)]
-        entered_process(p.a, start) && runs(p.a, run(step, p.instructions, p.a, start, t))
-            ==> guest_since_look_in_code(step, p, looks, start, t) <= n
 }
 
 /// The first step of `[word, udf]` from the toy's start is not confined as the process way can be, so neither is
