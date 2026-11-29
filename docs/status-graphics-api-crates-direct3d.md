@@ -11,6 +11,91 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## V. Run of 2026-11-29: the check's seven survivors, every row run at the tip, the descriptor rules (logs d3d/evidence/run-1129/)
+
+His main (FETCH_HEAD of his checkout, 4406c0201, the new guest executor interface) merged with a normal merge
+(1ed65f2be, clean). Every job ran on the ARM64 machine; the x86-64 machine stayed unreachable. By the owner's rule only
+source is in the repository: the Khronos half's plant runner left it (a7a431fca) for wcontainers-scratch/
+graphics-api-crates/d3d/evidence/run-1129/removed-from-repository/; this run's plant tool, runner, lists, job scripts and
+logs are in d3d/evidence/run-1129/.
+
+### V.1 The check's survivors, each now caught by a test stating the right outcome
+| Check plant | Test | Right outcome stated |
+|---|---|---|
+| chk2, add_exact's generation check off | COM objects_tests.rs `a_dead_devices_weak_never_finds_the_later_device_in_its_word` | a child's `Weak` of a device that died finds nothing, also once the device's word holds a later device of the same type |
+| chk5, Shadow::clear clears half | COM lent_tests.rs `a_cleared_shadow_holds_zeros_in_every_byte_lent` | every byte of a reused block reads zero after the clear, at 1, 4095, 4096, 4097 and 8193 bytes |
+| chk6, the rest past the implementation's bytes not cleared | recorder tests/lending.rs `a_keeping_map_shows_the_implementations_bytes_and_zeros_past_them`; exact `the_serving_glue_lends_zeros_past_the_implementations_bytes_and_for_a_discarding_map` | the implementation's bytes, then zero to the length lent, over a block an earlier lending filled |
+| chk7, a READ Map written back | lending.rs `only_a_reading_map_gives_nothing_back_at_unmap` | after a READ Map the implementation holds its own bytes; after every other kind, what the program wrote |
+| chk8, READ_WRITE treated as discarding | lending.rs (the keeping test, all four keeping kinds) | READ, WRITE, READ_WRITE and WRITE_NO_OVERWRITE show the implementation's bytes |
+| chk9, a blob answers any IID | each recorder's interface_answers.rs (generated, src/glue_write.rs `interface_answers`) | every kind answers IUnknown and the interfaces it lists, and none of the set's other interfaces nor an undeclared one |
+| chk10, the calling glue maps a subresource twice | exact `a_subresource_mapped_twice_never_reaches_the_system` over the stand-in (which now frees its first block when mapped again) | the second Map is E_INVALIDARG and never reaches the system; the first view still holds what was written |
+
+The recorder can now lend chosen bytes (`RecordedBytes::lend_next`) and show what the last lending holds after its
+Unmap (`last_lent`); C reads Map's memory through the serving glue (exact.c `exact_map_read`), where the calling glue's
+shorter view would hide the block's rest.
+
+### V.2 The plant generator's new forms (list-extra, in the scratch tool)
+Every comparison against a generation (always and never true), the generation's step at install, every clear length
+(half, one short, none), each clear condition taken out and each of its parts turned off, the end of the implementation's
+bytes one further, every D3D11_MAP constant made each other kind, the calling glue's judgment of the declared kinds at
+each end, each branch of each kind's interface answers (every and none), the calling glue's busy check, and one plant
+per comparison, step and constant of the descriptor rules.
+
+### V.3 The bar: every row of every list run at this run's trees, none carried (logs d3d/evidence/run-1129/)
+gacd12's master list (t12/master.tsv, 4,664 rows, written at 1f94b8b65) holds every list: the check's ten plants, the
+new forms (COM 8, the Map lending 21, the interface answers 270), Direct3D 12 249, the length rules 39, DXGI 866 and
+Direct3D 11 3,201 (DXGI's and Direct3D 11's lists equal the last run's tip lists row for row). The machine's disk filled
+twice (other tracks), which ended two of gacd12's copies at 09:42 and made me stop it and gacd15 to give space back;
+their rows went to later runners (gacd19, 22 to 26) at later trees whose generated Direct3D 11 and DXGI code is byte
+for byte the same (each runner checked its lists equal to gacd12's: 0 rows differ); only tests were added since.
+merge.py maps every verdict back to gacd12's numbers, the later run of a row winning:
+
+| List | Rows | Caught | Survived | Hung | Invalid | No verdict |
+|---|---|---|---|---|---|---|
+| The check's ten | 10 | 10 | 0 | 0 | 0 | 0 |
+| COM generations and clears | 8 | 8 | 0 | 0 | 0 | 0 |
+| The Map lending (clears, map kinds, judgment) | 21 | 21 | 0 | 0 | 0 | 0 |
+| Interface answers, every branch | 270 | 270 | 0 | 0 | 0 | 0 |
+| Direct3D 12 | 249 | 249 | 0 | 0 | 0 | 0 |
+| Length rules | 39 | 39 | 0 | 0 | 0 | 0 |
+| DXGI | 866 | 866 | 0 | 0 | 0 | 0 |
+| Direct3D 11 | 3,201 | 3,201 | 0 | 0 | 0 | 0 |
+| Descriptor rules (V.4) | 26 | 26 | 0 | 0 | 0 | 0 |
+
+Survivors on the way, each answered and run again: the Map rows `clear.map-type-0-4.off`, `past-implementation.
+one-further` and `map-kind-==-4.as-1..5` (gacd12) were caught by the discarding test over implementation's bytes longer
+than any lending and by C reading the serving glue's block (gacd13, 16 of 16); Direct3D 11 rows 4091 and 4092 (the two
+arguments of the Unmap the serving glue's Map makes when it cannot lend the pitches answered) by
+`a_mapping_whose_pitches_cannot_be_lent_is_unmapped_as_mapped` (the recorder answers pitches a test chooses; gacd27, 2 of
+2, at 18cc7d617). Direct3D 12's list was run again at ada0116df (gacd20: 249 of 249).
+
+Gate at 18cc7d617 (gacd28, ARM64): generated twice IDENTICAL and equal to the tree; check, clippy -D warnings, windows-gnu
+and -msvc type-checks, tests 0; tests under AddressSanitizer 0, 0 reports; exact default 0, under AddressSanitizer 0 with
+0 reports; the C caller honest 0, under AddressSanitizer 0 on its second link (the first fails `undefined reference to
+'no symbol'` in caller.o's CASES_OF asan_globals, every run of this day; a clean rebuild of the crate links), 753 of
+755 cases; the C caller's fuzzer seeds 11, 12, 13 x 10M under AddressSanitizer 0 reports each. The hostile fuzz (seeds
+11, 12, 13 x 10M, 0 reports each) ran at 1f47dcb1a (gacd14), whose glue equals the tip's.
+
+Found, not fixed: one run of the C caller's fuzzer, seed 13 at 1f47dcb1a (gacd17), aborted with "thread caused
+non-unwinding panic" (0 AddressSanitizer reports); three runs of the same seed with the panic hook printing (gacd21) and
+the gate's did not abort. Four threads make the seed's run differ each time. The harness silences every panic, so where
+it happened is not known; a likely form is a hostile value's Drop panicking while the glue unwinds from a hostile
+method's panic. Next: a hook that prints only a panic raised while another unwinds, over many seeds.
+
+### V.4 D3: the descriptor line's rules (ada0116df)
+crates/direct3d-12/implementation/direct/descriptors.rs (templates/direct3d-12-direct/): `system_address` and
+`system_range` (the calling glue's: start + index x increment, refused at or past the count, for an increment of zero, past
+the largest address, and for a range whose last descriptor is past the heap or wraps), `served_start`, `served_fits` and
+`served_descriptor` (the serving glue's own address space: a span of 2^32 bytes per heap from 2^44, descriptors 32 bytes
+apart, an address decoded to (heap number, index) or refused). Chosen: the serving glue answers its own increment, not
+the implementation's, because an implementation answering 0, or more than the span, would make every address decode to
+one descriptor or none; and, for the next step, the calling glue keeps its per-heap record (start, count, type,
+increment) in the heap's own calling-glue object, so that a heap never made by CreateDescriptorHeap has none and is
+refused, and no record outlives its heap (a map keyed by address could hand a dead heap's increment to a later one). The module is
+reached only by its tests until both glues call it (an `allow(dead_code)` with that reason). Its 26 plants: 26 caught
+(gacd18; two survivors of the first round answered: a range of the largest heap whose last index wraps is now tested,
+and a checked multiplication that cannot overflow, a u32 times 2^32, is removed).
+
 ## U. Run of 2026-11-28 afternoon: every never-run row run at the tip, the check's blocking list (logs d3d/run-1128b/)
 
 His main (FETCH_HEAD of his checkout) is still b9cab24fe, inside this branch: nothing to merge. Every job ran on the
