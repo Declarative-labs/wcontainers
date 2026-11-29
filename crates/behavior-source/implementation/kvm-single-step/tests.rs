@@ -586,7 +586,10 @@ fn a_state_one_page_past_the_resident_pages_runs_loaded_whole() {
 #[ignore = "needs KVM"]
 fn the_last_page_a_program_can_use_is_reached() {
     let last = PROGRAM_ADDRESS_END - PAGE_SIZE;
-    let state = to_store(last, vec![to_permission(last..PROGRAM_ADDRESS_END, READ_WRITE)]);
+    let state = to_store(
+        last,
+        vec![to_permission(last..PROGRAM_ADDRESS_END, READ_WRITE)],
+    );
     for loading in LOADINGS {
         let mut chip = to_machine(loading);
         assert_eq!(
@@ -601,7 +604,10 @@ fn the_last_page_a_program_can_use_is_reached() {
 #[test]
 #[ignore = "needs KVM"]
 fn the_guest_memory_is_one_first_level_block() {
-    assert_eq!(to_machine(MemoryLoading::Full).memory.len(), FIRST_LEVEL_BLOCK);
+    assert_eq!(
+        to_machine(MemoryLoading::Full).memory.len(),
+        FIRST_LEVEL_BLOCK
+    );
 }
 
 /// Pages of the small address space the resolving is compared in.

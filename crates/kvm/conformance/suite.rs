@@ -781,8 +781,9 @@ pub fn makes_the_legacy_interrupt_controller_where_the_host_has_one<K: Kvm>(kvm:
     let (_system, vm) = create_vm(&kvm);
     let distributor =
         u64::from(KVM_ARM_DEVICE_VGIC_V2 << KVM_ARM_DEVICE_ID_SHIFT | KVM_VGIC_V2_ADDR_TYPE_DIST);
-    let unknown_device =
-        u64::from((KVM_ARM_DEVICE_VGIC_V2 + 1) << KVM_ARM_DEVICE_ID_SHIFT | KVM_VGIC_V2_ADDR_TYPE_DIST);
+    let unknown_device = u64::from(
+        (KVM_ARM_DEVICE_VGIC_V2 + 1) << KVM_ARM_DEVICE_ID_SHIFT | KVM_VGIC_V2_ADDR_TYPE_DIST,
+    );
     assert_eq!(
         kvm.arm_set_device_addr(&vm, unknown_device, DISTRIBUTOR),
         Err(Errno::NODEV)
