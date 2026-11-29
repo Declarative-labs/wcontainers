@@ -1012,10 +1012,11 @@ Every function of signal.rs and syscall/clone.rs (the two hand-written Rust file
 coredump.rs is back as it was). Passes: phase 1 at `93b462333` (413 of signal.rs, stopped);
 pass 2 at `c1aebecab` (930); pass 3 at `c66502830` (749: every function with a survivor or a
 change); pass 4 at `28b3f2e31` (pass 3's 47 survivors that are not `|` to `^`, with the backend
-target too); pass 4b at `28b3f2e31` (the 29 whole-body replacements of pass 3's functions).
-Merged per mutant, at the tip: 969 mutants, 853 caught (timeouts counted caught), 55 unviable,
-61 missed. Of the 61:
-- 40 replace `|` by `^` between disjoint single bits (signal sets, poll bands, flag masks,
+target too); pass 4b at `28b3f2e31` (the 29 whole-body replacements of pass 3's functions);
+pass 5 at `4be0181ff` (wait4 and restore_frame, changed for the linter after pass 4: 95, 82
+caught, 5 unviable, 8 missed, all `|` to `^`). Merged per mutant, at the tip: 970 mutants, 855
+caught (timeouts counted caught), 55 unviable, 60 missed. Of the 60:
+- 39 replace `|` by `^` between disjoint single bits (signal sets, poll bands, flag masks,
   syndrome fields): the same value by arithmetic.
 - 1 is caught since pass 4 by rootmaps (memory_fault's page index; plant
   backend_page_index_wrong).

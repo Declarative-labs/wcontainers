@@ -1772,7 +1772,8 @@ fn frame_bounds(alternate_stack: (u64, u64, i32), flags: u64, sp: u64) -> (u64, 
 /// What ARM64 keeps its stack pointer a multiple of (`sp_el0` alignment checking).
 pub(crate) use wcontainers_abi::STACK_ALIGNMENT;
 
-/// What the records of a frame start at a multiple of (`parse_user_sigframe`).
+/// What the records of a frame start at a multiple of (`parse_user_sigframe`'s `IS_ALIGNED(offset,
+/// 16)`, <https://elixir.bootlin.com/linux/v7.0/source/arch/arm64/kernel/signal.c>).
 const RECORD_ALIGNMENT: u64 = 16;
 
 /// The most bytes one ARM64 instruction accesses: four vector registers (`st4`, `ld4`).
