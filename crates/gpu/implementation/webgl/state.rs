@@ -355,11 +355,11 @@ pub struct GlRaster {
 }
 
 impl GlRaster {
-    /// `flipped` says programs negate y (under GL's lower-left origin), which reverses every triangle's
-    /// winding in window space; `clip_control` that EXT_clip_control sets the origin and the clip depth.
-    /// `create_raster` has refused what the context lacks.
-    pub fn new(d: &RasterDesc, flipped: bool, clip_control: bool) -> GlRaster {
-        let ccw = (d.front == FrontFace::CounterClockwise) != flipped;
+    /// Programs negate y (under GL's lower-left origin), which reverses every triangle's winding in
+    /// window space; `clip_control` says EXT_clip_control sets the origin (lower-left) and the clip
+    /// depth. `create_raster` has refused what the context lacks.
+    pub fn new(d: &RasterDesc, clip_control: bool) -> GlRaster {
+        let ccw = d.front != FrontFace::CounterClockwise;
         let bias = f32::from_bits(d.depth_bias);
         let slope = f32::from_bits(d.depth_bias_slope);
         let clamp = f32::from_bits(d.depth_bias_clamp);
@@ -375,11 +375,7 @@ impl GlRaster {
             depth_clamp: !d.depth_clip,
             scissor_test: d.scissor,
             clip: clip_control.then_some((
-                if flipped {
-                    gles::LOWER_LEFT_EXT
-                } else {
-                    gles::UPPER_LEFT_EXT
-                },
+                gles::LOWER_LEFT_EXT,
                 if d.depth_minus_one {
                     gles::NEGATIVE_ONE_TO_ONE_EXT
                 } else {

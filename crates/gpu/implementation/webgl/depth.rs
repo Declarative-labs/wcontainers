@@ -297,22 +297,6 @@ pub(crate) fn build_probe(gl: &impl OpenGlEs) -> Result<(u32, i32), String> {
     Ok((program, z.ok_or("the probe program has no uniform z")?))
 }
 
-/// Triangle A of the suite's top-left rule test (in pixels of a 4 by 4 target, (0.5, 0.5), (3.5, 0.5),
-/// (0.5, 3.5) with y down): a top edge and a left edge through pixel centres, drawn as the interface's
-/// row 0 at the top. Under Direct3D's top-left rule it covers texel (0, 0); under the bottom-left rule a
-/// rasterizer may take with GL's upper-left origin, it does not.
-const EDGE_PROBE: &str = "#version 300 es
-void main() {
-    const vec2 corners[3] = vec2[3](vec2(-0.75, 0.75), vec2(0.75, 0.75), vec2(-0.75, -0.75));
-    gl_Position = vec4(corners[gl_VertexID], 0.0, 1.0);
-}
-";
-
-/// Builds the edge rule probe's program, writing 1 into every channel. Err holds GL's log.
-pub(crate) fn build_edge_probe(gl: &impl OpenGlEs) -> Result<u32, String> {
-    link_with(gl, EDGE_PROBE, ONE)
-}
-
 /// Builds the program the stencil bit draws use. Err holds GL's log.
 pub(crate) fn build_bits(gl: &impl OpenGlEs) -> Result<u32, String> {
     link(gl, ONE)

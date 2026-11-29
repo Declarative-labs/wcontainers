@@ -4,9 +4,8 @@
 //! context of an EGL library (ANGLE's or Mesa's; a test tool only), and in the browser WebGL 2 once the OpenGL ES
 //! crate has an implementation on it. Blocks are applied by difference:
 //! a block is looked at only when its handle changed, and then only GL values that differ are set. The
-//! interface's row 0 is the top: with EXT_clip_control the device draws upper-left where its rasterizer then
-//! keeps Direct3D's top-left rule (a probe at creation); otherwise programs negate y under GL's lower-left
-//! origin and the front face is swapped.
+//! interface's row 0 is the top: programs negate y under GL's lower-left origin and the front face is
+//! swapped (with EXT_clip_control too, which sets the clip depth only).
 
 mod caps;
 mod capture;
@@ -803,21 +802,13 @@ impl<O: OpenGlEs> Gl<O> {
         gl.enable(gles::PRIMITIVE_RESTART_FIXED_INDEX);
         let vao = platform::one(|n| gl.gen_vertex_arrays(n)).expect("a vertex array object");
         gl.bind_vertex_array(vao);
-        // With the upper-left origin programs write y as given, unless the rasterizer then follows
-        // the bottom-left rule (the probe); otherwise they negate y under GL's lower-left origin.
-        let edge_probe = if clip_control {
-            probe_upper_left(&gl)
-        } else {
-            Ok(false)
-        };
-        let flip_y = !matches!(edge_probe, Ok(true));
+        // Programs negate y under GL's lower-left origin, with EXT_clip_control too. A probe once
+        // chose its upper-left origin where the rasterizer kept Direct3D's top-left rule there; on
+        // Mesa, which has the extension, the suite passed with the probe answering either way
+        // (its changed copies, 2026-11-28), so nothing told it apart, and it is gone.
+        let flip_y = true;
         let clip_depth = if clip_control {
-            let origin = if flip_y {
-                gles::LOWER_LEFT_EXT
-            } else {
-                gles::UPPER_LEFT_EXT
-            };
-            let _ = gl.clip_control_ext(origin, gles::ZERO_TO_ONE_EXT);
+            let _ = gl.clip_control_ext(gles::LOWER_LEFT_EXT, gles::ZERO_TO_ONE_EXT);
             gles::ZERO_TO_ONE_EXT
         } else {
             gles::NEGATIVE_ONE_TO_ONE_EXT
@@ -867,9 +858,6 @@ impl<O: OpenGlEs> Gl<O> {
             #[cfg(not(target_arch = "wasm32"))]
             held: None,
         };
-        if let Err(log) = edge_probe {
-            own_program_failed(&mut b, format!("webgl: the edge rule probe: {log}"));
-        }
         match probe_depth24(&mut b) {
             Ok(unorm) => b.caps.features.set(Features::DEPTH24_UNORM, unorm),
             Err(log) => {
@@ -1077,49 +1065,6 @@ fn probe_depth24_sampling<O: OpenGlEs>(gpu: &mut Gl<O>) -> Result<f32, String> {
     } else {
         (1.0 / 16_777_215.0f64) as f32
     })
-}
-
-/// The edge rule probe: [`depth::build_edge_probe`]'s triangle drawn with the upper-left origin into a
-/// 4 by 4 `rgba8` renderbuffer. True when it covers texel (0, 0), Direct3D's top-left rule; false when
-/// the rasterizer follows the bottom-left rule there (Mesa's state tracker sets it for an upper-left
-/// origin, st_atom_rasterizer.c). Leaves the program, the framebuffer, the renderbuffer and the
-/// viewport unbound or unknown to the back end's state; the caller sets the origin after.
-fn probe_upper_left<O: OpenGlEs>(gl: &O) -> Result<bool, String> {
-    const N: i32 = 4;
-    let program = depth::build_edge_probe(gl)?;
-    let renderbuffer = platform::one(|n| gl.gen_renderbuffers(n)).ok_or("no renderbuffer")?;
-    gl.bind_renderbuffer(gles::RENDERBUFFER, renderbuffer);
-    gl.renderbuffer_storage(gles::RENDERBUFFER, gles::RGBA8, N, N);
-    let framebuffer = platform::one(|n| gl.gen_framebuffers(n)).ok_or("no framebuffer")?;
-    gl.bind_framebuffer(gles::FRAMEBUFFER, framebuffer);
-    gl.framebuffer_renderbuffer(
-        gles::FRAMEBUFFER,
-        gles::COLOR_ATTACHMENT0,
-        gles::RENDERBUFFER,
-        renderbuffer,
-    );
-    gl.clear_bufferfv(gles::COLOR, 0, &[0.0; 4]);
-    gl.viewport(0, 0, N, N);
-    gl.use_program(program);
-    let _ = gl.clip_control_ext(gles::UPPER_LEFT_EXT, gles::ZERO_TO_ONE_EXT);
-    gl.draw_arrays(gles::TRIANGLES, 0, 3);
-    let mut texel = [0u8; 4];
-    gl.read_pixels(
-        0,
-        0,
-        1,
-        1,
-        gles::RGBA,
-        gles::UNSIGNED_BYTE,
-        PixelPack::Bytes(&mut texel),
-    );
-    gl.use_program(0);
-    gl.delete_program(program);
-    gl.bind_framebuffer(gles::FRAMEBUFFER, 0);
-    gl.delete_framebuffers(&[framebuffer]);
-    gl.bind_renderbuffer(gles::RENDERBUFFER, 0);
-    gl.delete_renderbuffers(&[renderbuffer]);
-    Ok(texel[0] == u8::MAX)
 }
 
 /// The fractional bias probe: a triangle at 0.45 of a step above step 1000 of a 1 by 1
@@ -2518,19 +2463,9 @@ fn stencil_by_draw<O: OpenGlEs>(gpu: &mut Gl<O>, src: &Region, dst: &Region, ext
     }
 }
 
-/// Draws the back end's full-screen triangle with GL's lower-left window origin.
+/// Draws the back end's full-screen triangle (GL's lower-left window origin is the only one used).
 fn own_draw<O: OpenGlEs>(gpu: &mut Gl<O>) {
-    if !gpu.glsl.flip_y {
-        let _ = gpu
-            .gl
-            .clip_control_ext(gles::LOWER_LEFT_EXT, gpu.values.clip_depth);
-    }
     gpu.gl.draw_arrays(gles::TRIANGLES, 0, 3);
-    if !gpu.glsl.flip_y {
-        let _ = gpu
-            .gl
-            .clip_control_ext(gles::UPPER_LEFT_EXT, gpu.values.clip_depth);
-    }
 }
 
 /// One of the back end's own programs failed to build: a bug of ours, so the device is lost with
@@ -4142,7 +4077,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         let number = id(self);
         let made = Handle(Rc::new((
             number,
-            state::GlRaster::new(desc, self.glsl.flip_y, self.clip_control),
+            state::GlRaster::new(desc, self.clip_control),
         )));
         self.objects.rasters.insert(number, made);
         Ok(Raster(number))
