@@ -4,8 +4,9 @@
 // process on the caller's memory and a thread given a child-tid address without
 // CLONE_CHILD_CLEARTID, the alternate signal stacks of that process and of a new thread, a thread
 // made without CLONE_PIDFD (no descriptor for it), a child's own semaphore adjustments, undone
-// when it ends, and a child's exit signal other than SIGCHLD. Run without the seccomp filter,
-// which would refuse the namespace flags first.
+// when it ends, a child's exit signal other than SIGCHLD, a process child given a thread pointer,
+// and CLONE_PARENT from a child. Run without the seccomp filter, which would refuse the namespace
+// flags first.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -50,6 +51,37 @@ static long raw_clone(long flags, void *top, void *ptid, volatile int *ctid, int
 }
 
 static int end_at_once(void) { return 0; }
+
+// clone with a thread pointer: as raw_clone, with `tls` for CLONE_SETTLS.
+static long raw_clone_tls(long flags, void *top, long tls, int (*fn)(void)) {
+    register long x0 __asm__("x0") = flags;
+    register long x1 __asm__("x1") = (long)top;
+    register long x2 __asm__("x2") = 0;
+    register long x3 __asm__("x3") = tls;
+    register long x4 __asm__("x4") = 0;
+    register long x8 __asm__("x8") = SYS_clone;
+    register long x9 __asm__("x9") = (long)fn;
+    __asm__ volatile("svc #0\n"
+                     "cbnz x0, 1f\n"
+                     "blr x9\n"
+                     "mov x8, #93\n"
+                     "svc #0\n"
+                     "1:\n"
+                     : "+r"(x0)
+                     : "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x8), "r"(x9)
+                     : "memory", "x30");
+    return x0;
+}
+
+#define GIVEN_TLS 0x1234560L
+
+// Ends with 7 if the thread pointer is the one clone was given, 8 if not; touches no
+// thread-local data.
+static int thread_pointer_given(void) {
+    long now;
+    __asm__ volatile("mrs %0, tpidr_el0" : "=r"(now));
+    return now == GIVEN_TLS ? 7 : 8;
+}
 
 static const char *name(long error) {
     switch (error) {
@@ -227,6 +259,43 @@ int main(void) {
                exit_signals[i], cloned == other, WIFEXITED(status) ? WEXITSTATUS(status) : -1,
                usr1_count, chld_count);
     }
+    signal(SIGUSR1, SIG_DFL);
+    signal(SIGCHLD, SIG_DFL);
+
+    // A process child given a thread pointer starts with it.
+    int status = -1;
+    fflush(stdout);
+    long tls_child = raw_clone_tls(CLONE_SETTLS | SIGCHLD, stack + sizeof stack, GIVEN_TLS,
+                                   thread_pointer_given);
+    waitpid(tls_child, &status, 0);
+    printf("a child given a thread pointer: exited %d\n", WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+
+    // CLONE_PARENT from a child: the new process is this process's child, and its end sends the
+    // caller's own exit signal, SIGCHLD, whatever clone was given.
+    int pipe_fds[2];
+    pipe(pipe_fds);
+    signal(SIGUSR1, count_usr1);
+    signal(SIGCHLD, count_chld);
+    usr1_count = chld_count = 0;
+    fflush(stdout);
+    pid_t middle = fork();
+    if (middle == 0) {
+        long sibling = raw_clone(CLONE_PARENT | SIGUSR1, stack + sizeof stack, 0, 0, end_at_once);
+        write(pipe_fds[1], &sibling, sizeof sibling);
+        _exit(0);
+    }
+    long sibling = -1;
+    read(pipe_fds[0], &sibling, sizeof sibling);
+    waitpid(middle, 0, 0);
+    status = -1;
+    long found = waitpid(sibling, &status, 0);
+    usleep(100000);
+    printf("CLONE_PARENT from a child: this process waits for it %d, exited %d; SIGUSR1 %d, "
+           "SIGCHLD %d\n",
+           found == sibling, WIFEXITED(status) ? WEXITSTATUS(status) : -1, usr1_count,
+           chld_count);
+    close(pipe_fds[0]);
+    close(pipe_fds[1]);
     signal(SIGUSR1, SIG_DFL);
     signal(SIGCHLD, SIG_DFL);
     return 0;
