@@ -1011,6 +1011,10 @@ const LOAD_INDEXED_NEXT_X86_64: [u8; 7] = [0x8B, 0x1C, 0x8D, 0x08, 0x10, 0x00, 0
 const LOAD_ABSOLUTE_X86_64: [u8; 7] = [0x8B, 0x04, 0x25, 0x00, 0x10, 0x00, 0x00];
 /// `mov ebx, [0x1008]`.
 const LOAD_ABSOLUTE_NEXT_X86_64: [u8; 7] = [0x8B, 0x1C, 0x25, 0x08, 0x10, 0x00, 0x00];
+/// `mov eax, [rsp]`.
+const LOAD_AT_RSP_X86_64: [u8; 3] = [0x8B, 0x04, 0x24];
+/// `mov ebx, [rsp + 8]`.
+const LOAD_AT_RSP_8_X86_64: [u8; 4] = [0x8B, 0x5C, 0x24, 0x08];
 /// The `fs` segment prefix.
 const FS_X86_64: u8 = 0x64;
 /// `wrfsbase rax` (<https://www.felixcloutier.com/x86/wrfsbase:wrgsbase>).
@@ -1021,12 +1025,13 @@ fn through_fs(access: &[u8]) -> Vec<u8> {
     [&[FS_X86_64][..], access].concat()
 }
 
-/// On x86-64 accesses are grouped by a general register as base or by a segment base alone, never by an index
-/// alone, an absolute address or a segment base with an index; writing the segment base starts its groups afresh.
+/// On x86-64 accesses are grouped by a general register other than the stack pointer as base or by a segment base
+/// alone, never by an index alone, an absolute address, a segment base with an index or the stack pointer with a
+/// segment base; writing the segment base starts its groups afresh.
 /// The return reads its address unchecked by no frame.
 #[test]
 fn x86_64_accesses_are_grouped_by_base_or_segment_base_alone() {
-    let cases: [(&str, Vec<u8>, (u64, u64)); 5] = [
+    let cases: [(&str, Vec<u8>, (u64, u64)); 6] = [
         (
             "an index alone",
             [
@@ -1062,6 +1067,16 @@ fn x86_64_accesses_are_grouped_by_base_or_segment_base_alone() {
             [
                 through_fs(&LOAD_INDEXED_X86_64),
                 through_fs(&LOAD_INDEXED_NEXT_X86_64),
+                RETURN_X86_64.to_vec(),
+            ]
+            .concat(),
+            (3, 0),
+        ),
+        (
+            "the stack pointer with a segment base",
+            [
+                through_fs(&LOAD_AT_RSP_X86_64),
+                through_fs(&LOAD_AT_RSP_8_X86_64),
                 RETURN_X86_64.to_vec(),
             ]
             .concat(),

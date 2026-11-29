@@ -603,15 +603,15 @@ impl<G: Guest> Finder<'_, G> {
         let mut blocks: Vec<Block> = Vec::new();
         let mut offsets = Vec::with_capacity(body.len());
         let mut previous: Option<(u64, u64)> = None;
-        // The furthest end of the instructions before `previous`: only past it can another end where it does.
-        let mut furthest = 0;
+        // How many of the instructions so far end at each offset: every one that ends at an offset starts before it.
+        let mut ending: FxHashMap<u64, u32> = FxHashMap::default();
         for (&offset, &length) in &body {
             let joined = previous.is_some_and(|(p, n)| {
                 p + n == offset
                     && !leaders.contains(&offset)
                     && !ends_block::<G>(&self.get(p).instruction)
                     // Where two overlapping streams meet again, the offset leads a block of its own.
-                    && (furthest < offset || ending_at::<G>(&body, offset).nth(1).is_none())
+                    && ending.get(&offset) == Some(&1)
             });
             offsets.push(offset);
             if joined {
@@ -627,9 +627,7 @@ impl<G: Guest> Finder<'_, G> {
                     table: None,
                 });
             }
-            if let Some((p, n)) = previous {
-                furthest = furthest.max(p + n);
-            }
+            *ending.entry(offset + length).or_default() += 1;
             previous = Some((offset, length));
         }
         let first = blocks.iter().position(|b| b.start == entry).unwrap();
