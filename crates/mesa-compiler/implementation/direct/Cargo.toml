@@ -36,7 +36,11 @@ cc = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-# An outside API's direct crate: it denies unsafe code, so that each use is marked with the fact it rests on.
+# A C boundary: its own table only so that unsafe code is denied, not forbidden, each use marked with its reason;
+# every other line is the workspace's ([workspace.lints] of the root manifest).
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+type_complexity = "allow"

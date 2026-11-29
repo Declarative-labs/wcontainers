@@ -44,7 +44,8 @@ wcontainers-direct3d-12 = { path = "../../../direct3d-12" }
 wcontainers-direct3d-11-recorder = { path = "../recorder" }
 wcontainers-directx-graphics-infrastructure-recorder = { path = "../../../directx-graphics-infrastructure/implementation/recorder" }
 
-# A C boundary: it denies unsafe code, so that each use is marked with its reason.
+# A C boundary: its own table only so that unsafe code is denied, not forbidden, each use marked with its reason;
+# every other line is the workspace's ([workspace.lints] of the root manifest).
 [lints.rust]
 unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
