@@ -6,8 +6,8 @@
 // made without CLONE_PIDFD (no descriptor for it), a child's own semaphore adjustments, undone
 // when it ends, a child's exit signal other than SIGCHLD, a process child given a thread pointer or
 // asked to write its number, a parent-tid word without its flag, a child of a parent with
-// SCHED_RESET_ON_FORK, and CLONE_PARENT from a child. Run without the seccomp filter, which
-// would refuse the namespace flags first.
+// SCHED_RESET_ON_FORK, a wait for a process group, and CLONE_PARENT from a child. Run without the
+// seccomp filter, which would refuse the namespace flags first.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -316,6 +316,35 @@ int main(void) {
     syscall(SYS_sched_setscheduler, 0, SCHED_OTHER, &none);
     close(policy_pipe[0]);
     close(policy_pipe[1]);
+
+    // A wait for a process group: the caller's own first, then another's. The child in the other
+    // group is made first, so a wait for any child would find it first.
+    int group_ready[2];
+    pipe(group_ready);
+    fflush(stdout);
+    pid_t in_other = fork();
+    if (in_other == 0) {
+        setpgid(0, 0);
+        write(group_ready[1], "", 1);
+        _exit(2);
+    }
+    setpgid(in_other, in_other);
+    char ready_byte;
+    read(group_ready[0], &ready_byte, 1);
+    pid_t in_own = fork();
+    if (in_own == 0)
+        _exit(1);
+    usleep(100000);
+    status = -1;
+    pid_t from_own = waitpid(0, &status, 0);
+    printf("a wait for its own group: its child %d, exited %d\n", from_own == in_own,
+           WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+    status = -1;
+    pid_t from_group = waitpid(-in_other, &status, 0);
+    printf("a wait for the other group: its child %d, exited %d\n", from_group == in_other,
+           WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+    close(group_ready[0]);
+    close(group_ready[1]);
 
     // CLONE_PARENT from a child: the new process is this process's child, and its end sends the
     // caller's own exit signal, SIGCHLD, whatever clone was given. The caller stays until this
