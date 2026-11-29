@@ -5,7 +5,8 @@
 // CLONE_CHILD_CLEARTID, the alternate signal stacks of that process and of a new thread, a thread
 // made without CLONE_PIDFD (no descriptor for it), a child's own semaphore adjustments, undone
 // when it ends, a child's exit signal other than SIGCHLD, a process child given a thread pointer or
-// asked to write its number, and CLONE_PARENT from a child. Run without the seccomp filter, which
+// asked to write its number, a parent-tid word without its flag, a child of a parent with
+// SCHED_RESET_ON_FORK, and CLONE_PARENT from a child. Run without the seccomp filter, which
 // would refuse the namespace flags first.
 #define _GNU_SOURCE
 #include <errno.h>
@@ -20,6 +21,10 @@
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#ifndef SCHED_RESET_ON_FORK
+#define SCHED_RESET_ON_FORK 0x40000000
+#endif
 
 #ifndef CLONE_PIDFD
 #define CLONE_PIDFD 0x1000
@@ -282,6 +287,35 @@ int main(void) {
     waitpid(settid_child, &status, 0);
     printf("a child asked to write its number: exited %d, the parent's word %d\n",
            WIFEXITED(status) ? WEXITSTATUS(status) : -1, child_tid);
+
+    // A parent-tid address without CLONE_PARENT_SETTID is left as it was.
+    int parent_word = 7;
+    status = -1;
+    fflush(stdout);
+    long plain_child = raw_clone(SIGCHLD, stack + sizeof stack, &parent_word, 0, end_at_once);
+    waitpid(plain_child, &status, 0);
+    printf("a parent-tid word without its flag: %d\n", parent_word);
+
+    // A parent with SCHED_RESET_ON_FORK: its fork child's policy is the same without the flag.
+    struct sched_param none = {0};
+    long set = syscall(SYS_sched_setscheduler, 0, SCHED_BATCH | SCHED_RESET_ON_FORK, &none);
+    int policy_pipe[2];
+    pipe(policy_pipe);
+    fflush(stdout);
+    pid_t scheduled = fork();
+    if (scheduled == 0) {
+        int policy = (int)syscall(SYS_sched_getscheduler, 0);
+        write(policy_pipe[1], &policy, sizeof policy);
+        _exit(0);
+    }
+    int child_policy = -1;
+    read(policy_pipe[0], &child_policy, sizeof child_policy);
+    waitpid(scheduled, 0, 0);
+    printf("SCHED_RESET_ON_FORK: set %ld, the parent's policy %lx, its child's %x\n", set,
+           syscall(SYS_sched_getscheduler, 0), child_policy);
+    syscall(SYS_sched_setscheduler, 0, SCHED_OTHER, &none);
+    close(policy_pipe[0]);
+    close(policy_pipe[1]);
 
     // CLONE_PARENT from a child: the new process is this process's child, and its end sends the
     // caller's own exit signal, SIGCHLD, whatever clone was given. The caller stays until this
