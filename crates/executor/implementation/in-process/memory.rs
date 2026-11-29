@@ -26,8 +26,8 @@ use wcontainers_linux_process::{LinuxProcess, ProtFlags};
 use wcontainers_linux_process_direct::{DirectFixedMapping, DirectLinuxProcess};
 use wcontainers_volatile_bytes::VolatileBytes;
 
-/// The guest addresses of every memory: its window, below the never mapped bytes.
-pub const WINDOW: Range<u64> = 0..OUTSIDE;
+/// The end of every memory's guest addresses: its window, from address zero to the never mapped bytes.
+pub const WINDOW_END: u64 = OUTSIDE;
 /// The guest's pages: 4 KiB, as [Linux on ARM64](https://docs.kernel.org/arch/arm64/memory.html) gives them by default.
 pub const GUEST_PAGE: u64 = 1 << 12;
 /// The bytes a slot reserves: those below its window that translated instructions may reach, its window, then never
@@ -687,7 +687,7 @@ fn length(range: &Range<u64>) -> usize {
 }
 
 fn inside(addresses: &Range<u64>) -> Result<(), InvalidAddressError> {
-    if addresses.start <= addresses.end && addresses.end <= WINDOW.end {
+    if addresses.start <= addresses.end && addresses.end <= WINDOW_END {
         Ok(())
     } else {
         Err(InvalidAddressError)

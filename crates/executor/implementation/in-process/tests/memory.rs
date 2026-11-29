@@ -12,7 +12,7 @@ use wcontainers_executor::memory_space::{
     CopyMemoryError, InvalidAddressError, MapMemoryError, MemorySpace, PageTable,
 };
 use wcontainers_executor_in_process::memory::{
-    GUEST_PAGE, InProcessMemory, InProcessPageTable, InProcessPool, WINDOW,
+    GUEST_PAGE, InProcessMemory, InProcessPageTable, InProcessPool, WINDOW_END,
 };
 use wcontainers_volatile_bytes::VolatileBytes;
 
@@ -20,8 +20,9 @@ use wcontainers_volatile_bytes::VolatileBytes;
 const DATA: u64 = 0x10_0000;
 /// How far a mapping or copy moves its pages.
 const SHIFT: u64 = 0x100_0000;
-/// The window's last page.
-const LAST: u64 = WINDOW.end - GUEST_PAGE;
+/// The window's first address, zero as for a Linux process, and its last page.
+const FIRST: u64 = 0;
+const LAST: u64 = WINDOW_END - GUEST_PAGE;
 /// Bytes that cross from one page into the next.
 const CROSSING: Range<u64> = DATA + GUEST_PAGE / 2..DATA + GUEST_PAGE * 3 / 2;
 /// How `/proc/self/maps` writes a page of the window that allows nothing, read only, and read and write.
@@ -103,7 +104,7 @@ fn a_new_memory_reads_as_zeros_and_its_window_allows_nothing() {
     let (memory, _table) = memory(&pool);
     assert!(memory.slot() >= 1, "slot 0 is no guest's");
     assert_eq!(memory.window_base(), u64::from(memory.slot()) << SLOT_BITS);
-    for at in [WINDOW.start, DATA, LAST] {
+    for at in [FIRST, DATA, LAST] {
         assert_eq!(read(&memory, page(at)), vec![0; GUEST_PAGE as usize]);
         assert_eq!(
             window_bytes(&memory, page(at)),
@@ -140,7 +141,7 @@ fn each_window_s_slot_table_and_displaced_code_s_are_held_inaccessible() {
         displaced: false,
         kept: Kept::USUAL,
     };
-    for at in [WINDOW.start, DATA, LAST, OUTSIDE] {
+    for at in [FIRST, DATA, LAST, OUTSIDE] {
         assert_eq!(
             host_protection(way.slot(at)).as_deref(),
             Some(RESERVED),
@@ -153,7 +154,7 @@ fn each_window_s_slot_table_and_displaced_code_s_are_held_inaccessible() {
         kept: Kept::USUAL,
     };
     assert_eq!(displaced.slot_table(), DISPLACED_SLOTS);
-    for at in [WINDOW.start, LAST] {
+    for at in [FIRST, LAST] {
         assert_eq!(
             host_protection(displaced.slot(at)).as_deref(),
             Some(RESERVED)
@@ -232,7 +233,7 @@ fn addresses_past_the_window_are_refused() {
     let pool = pool();
     let (memory, mut table) = memory(&pool);
     let (_other, other_table) = self::memory(&pool);
-    let past = WINDOW.end..WINDOW.end + GUEST_PAGE;
+    let past = WINDOW_END..WINDOW_END + GUEST_PAGE;
     let reversed = Range {
         start: DATA + GUEST_PAGE,
         end: DATA,
