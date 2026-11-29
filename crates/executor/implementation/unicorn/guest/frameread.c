@@ -1,0 +1,146 @@
+// What a handler's frame holds, field by field: uc_flags, uc_link and uc_stack (on an alternate
+// stack, one set with SS_AUTODISARM, and with none); the interrupted registers, sp, pc and
+// pstate's flags; the mask; the FPSIMD record (magic, size, fpsr, fpcr, a vector register); a
+// fault's address and its ESR record's class; and the frame record (x29, x30) the handler's
+// caller frame points at.
+#define _GNU_SOURCE
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/syscall.h>
+#include <ucontext.h>
+#include <unistd.h>
+
+#define FPSIMD_MAGIC 0x46508001u
+#define ESR_MAGIC 0x45535201u
+
+struct record_head {
+    uint32_t magic;
+    uint32_t size;
+};
+
+static char alternate[65536] __attribute__((aligned(16)));
+static volatile int on_alternate;
+
+// What the handler copied of its frame.
+static ucontext_t seen;
+static uint64_t seen_record[2];
+static volatile int records_ok;
+static volatile uint32_t fpsimd_size, fpsr_seen, fpcr_seen;
+static volatile uint64_t v8_seen;
+static volatile uint32_t esr_class;
+static volatile int esr_present;
+
+static void take(int signal, siginfo_t *info, void *context) {
+    (void)signal;
+    (void)info;
+    ucontext_t *uc = context;
+    memcpy(&seen, uc, sizeof seen);
+    uint64_t *caller = __builtin_frame_address(1);
+    seen_record[0] = caller ? caller[0] : 0;
+    seen_record[1] = caller ? caller[1] : 0;
+    char *at = (char *)uc->uc_mcontext.__reserved;
+    struct record_head *head = (struct record_head *)at;
+    records_ok = head->magic == FPSIMD_MAGIC;
+    fpsimd_size = head->size;
+    fpsr_seen = *(uint32_t *)(at + 8);
+    fpcr_seen = *(uint32_t *)(at + 12);
+    memcpy((void *)&v8_seen, at + 16 + 8 * 16, 8);
+    esr_present = 0;
+    for (char *next = at; ((struct record_head *)next)->magic != 0;
+         next += ((struct record_head *)next)->size) {
+        struct record_head *record = (struct record_head *)next;
+        if (record->magic == ESR_MAGIC) {
+            esr_present = 1;
+            esr_class = (uint32_t)(*(uint64_t *)(next + 8) >> 26);
+        }
+        if (record->size == 0)
+            break;
+    }
+}
+
+// Sends SIGUSR1 to itself with x19 to x21 and d8 holding known values and fpcr's FZ bit set; the
+// handler records the frame. Returns the address after the svc.
+static uint64_t raise_known(void) {
+    uint64_t after;
+    __asm__ volatile("mrs x9, fpcr\n"
+                     "orr x10, x9, #(1 << 24)\n"
+                     "msr fpcr, x10\n"
+                     "mov x19, #0x1919\n"
+                     "mov x20, #0x2020\n"
+                     "mov x21, #0x2121\n"
+                     "mov x10, #0x0808\n"
+                     "fmov d8, x10\n"
+                     "mov x8, %[kill]\n"
+                     "mov x0, %[pid]\n"
+                     "mov x1, %[signal]\n"
+                     "svc #0\n"
+                     "1: adr %[after], 1b\n"
+                     "msr fpcr, x9\n"
+                     : [after] "=r"(after)
+                     : [kill] "i"(SYS_kill), [pid] "r"((long)getpid()), [signal] "i"(SIGUSR1)
+                     : "x0", "x1", "x8", "x9", "x10", "x19", "x20", "x21", "d8", "memory");
+    return after;
+}
+
+static void report(const char *label, uint64_t after) {
+    printf("%s: flags %lu link %d stack on the alternate %d flags %x size matches %d\n", label,
+           seen.uc_flags, seen.uc_link != 0, seen.uc_stack.ss_sp == alternate,
+           seen.uc_stack.ss_flags, seen.uc_stack.ss_size == sizeof alternate);
+    printf("  x19 %llx x20 %llx x21 %llx pc after the svc %d sp below 16 %d pstate NZCV %llx\n",
+           (unsigned long long)seen.uc_mcontext.regs[19],
+           (unsigned long long)seen.uc_mcontext.regs[20],
+           (unsigned long long)seen.uc_mcontext.regs[21], seen.uc_mcontext.pc == after,
+           (seen.uc_mcontext.sp & 15) == 0, (unsigned long long)(seen.uc_mcontext.pstate >> 28));
+    printf("  mask has SIGUSR2 %d, SIGUSR1 %d\n", sigismember(&seen.uc_sigmask, SIGUSR2),
+           sigismember(&seen.uc_sigmask, SIGUSR1));
+    printf("  fpsimd %d size %u fpsr %x fpcr FZ %d d8 %llx\n", records_ok, fpsimd_size, fpsr_seen,
+           (fpcr_seen >> 24) & 1, (unsigned long long)v8_seen);
+    printf("  frame record: fp is the context's x29 %d, lr is the context's x30 %d\n",
+           seen_record[0] == seen.uc_mcontext.regs[29], seen_record[1] == seen.uc_mcontext.regs[30]);
+}
+
+static void take_fault(int signal, siginfo_t *info, void *context) {
+    take(signal, info, context);
+    ucontext_t *uc = context;
+    uc->uc_mcontext.pc += 4;
+}
+
+int main(void) {
+    setvbuf(stdout, 0, _IOLBF, 0);
+    struct sigaction action = {0};
+    action.sa_sigaction = take;
+    action.sa_flags = SA_SIGINFO;
+    sigaction(SIGUSR1, &action, 0);
+    sigset_t usr2;
+    sigemptyset(&usr2);
+    sigaddset(&usr2, SIGUSR2);
+    sigprocmask(SIG_BLOCK, &usr2, 0);
+
+    uint64_t after = raise_known();
+    report("no alternate stack", after);
+
+    stack_t given = {.ss_sp = alternate, .ss_size = sizeof alternate, .ss_flags = 0};
+    sigaltstack(&given, 0);
+    action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    sigaction(SIGUSR1, &action, 0);
+    after = raise_known();
+    report("on the alternate stack", after);
+
+    // A stack set with SS_AUTODISARM: the frame keeps the flags it was set with.
+    stack_t disarming = {
+        .ss_sp = alternate, .ss_size = sizeof alternate, .ss_flags = SS_AUTODISARM};
+    sigaltstack(&disarming, 0);
+    after = raise_known();
+    report("on an alternate stack set with SS_AUTODISARM", after);
+
+    struct sigaction fault = {0};
+    fault.sa_sigaction = take_fault;
+    fault.sa_flags = SA_SIGINFO;
+    sigaction(SIGSEGV, &fault, 0);
+    *(volatile int *)0x1230 = 1;
+    printf("a fault: address %llx esr record %d class %x\n",
+           (unsigned long long)seen.uc_mcontext.fault_address, esr_present, esr_class);
+    return 0;
+}

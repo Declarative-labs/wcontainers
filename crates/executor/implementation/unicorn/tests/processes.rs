@@ -41,6 +41,16 @@ fn signal_sets_match_reference() {
     assert_same_output(&out, "signalsets", &[]);
 }
 
+/// What a handler's frame holds, field by field, matches the reference.
+///
+/// The context's stack, registers, mask and records, a fault's address and syndrome class, and the
+/// frame record, on an alternate stack and with none.
+#[test]
+fn a_handlers_frame_fields_match_reference() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "frameread", &[]);
+}
+
 /// A wait in sigwaitinfo for a blocked signal ends when that signal comes, not another.
 #[test]
 fn a_wait_for_a_blocked_signal_wakes_for_it_as_on_linux() {
