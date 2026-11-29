@@ -25,10 +25,12 @@ use wcontainers_processor_architecture_arm64::{
 };
 use wcontainers_volatile_bytes::VolatileBytes;
 
-/// Where the guest's instructions are, its data page, a page it may only read, and its stack's page.
+/// Where the guest's instructions are, its data page, a page it may only read, one it may only write, and its stack's
+/// page.
 const CODE: u64 = 0x4_0000;
 const DATA: u64 = 0x10_0000;
 const READ_ONLY: u64 = 0x11_0000;
+const WRITE_ONLY: u64 = 0x12_0000;
 const STACK_PAGE: u64 = 0x20_0000;
 /// A page inside the window the guest may do nothing with.
 const NOTHING: u64 = 0x30_0000;
@@ -274,6 +276,7 @@ fn memory(
         (CODE, Permissions::READ | Permissions::EXECUTE),
         (DATA, Permissions::READ | Permissions::WRITE),
         (READ_ONLY, Permissions::READ),
+        (WRITE_ONLY, Permissions::WRITE),
         (STACK_PAGE, Permissions::READ | Permissions::WRITE),
     ] {
         table
@@ -794,8 +797,9 @@ fn a_fault_is_a_write_or_a_read_as_linux_reports_it() {
         );
         assert_eq!(ended.program_counter, CODE, "{name} at {address:#x}");
     }
-    // On a page the guest may read, a code change is announced and the guest goes on to its system call.
-    for page in [READ_ONLY, DATA] {
+    // On a page the guest may read, a code change is announced and the guest goes on to its system call; a page it may
+    // write it may read too, as Linux on ARM64 maps one (a write implies a read, mmap(2)).
+    for page in [READ_ONLY, DATA, WRITE_ONLY] {
         let (faults, ended) = fault_of(&mut executor, CODE_CHANGED, page);
         assert_eq!(faults, [], "ic ivau at {page:#x}");
         assert_eq!(
@@ -1108,22 +1112,24 @@ fn an_access_through_a_misaligned_stack_pointer_is_a_stack_pointer_alignment_fau
     );
 }
 
-/// A tagged address that faults: the handler is given it without its top byte, which the chip ignores, and the abort
-/// the execution ends at keeps it.
+/// A tagged address that faults, at a page's start and one byte in: the handler is given it without its top byte,
+/// which the chip ignores, and the abort the execution ends at keeps it, every other bit as it was.
 #[test]
 fn a_tagged_fault_reaches_the_handler_untagged_and_the_abort_tagged() {
     let mut executor = executor();
-    let tagged = NOTHING | TAG;
-    let (faults, ended) = fault_of(&mut executor, LOAD_THROUGH_X1, tagged);
-    assert_eq!(faults, [(NOTHING, Access::Read)]);
-    assert_eq!(
-        ended.exception,
-        Some(Exception::DataAbort {
-            status: FaultStatus::TranslationFaultLevel3,
-            access: AccessDirection::Read,
-            address: tagged,
-        })
-    );
+    for untagged in [NOTHING, NOTHING + 1] {
+        let tagged = untagged | TAG;
+        let (faults, ended) = fault_of(&mut executor, LOAD_THROUGH_X1, tagged);
+        assert_eq!(faults, [(untagged, Access::Read)]);
+        assert_eq!(
+            ended.exception,
+            Some(Exception::DataAbort {
+                status: FaultStatus::TranslationFaultLevel3,
+                access: AccessDirection::Read,
+                address: tagged,
+            })
+        );
+    }
 }
 
 /// A read of the counter, CNTVCT_EL0, which the instruction list has EL1 trap so that the system answers it, ends at

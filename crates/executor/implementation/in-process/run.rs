@@ -32,8 +32,6 @@ const INSTRUCTION_BYTES: u64 = wcontainers_processor_architecture_arm64::INSTRUC
 /// The register page's address in the hardware a piece is entered with: none, since the run itself puts its frame's
 /// address there.
 const FRAME_SET_BY_THE_RUN: u64 = 0;
-/// The floor's window: none, since no run starts in it; its exits are reached only by a branch from a piece.
-const NO_WINDOW: core::ops::Range<u64> = 0..0;
 /// Where the words after the register page start, in the frame's own words: right after the page's, as the way has
 /// them (`IN_PROCESS_WITHHELD_AT` is the page's size).
 const AFTER_PAGE_AT: usize = IN_PROCESS_WITHHELD_AT / size_of::<u64>();
@@ -65,8 +63,15 @@ pub fn floor() -> Result<&'static Floor, Errno> {
             let exits = linux
                 .exit_instructions()
                 .repeat(GUEST_PAGE as usize / EXIT_BYTES);
+            // The floor's window is none, since no run starts in it: its exits are reached only by a branch from a
+            // piece, as displaced instructions.
             linux
-                .map_instructions(FLOOR_PAGE as usize, &exits, NO_WINDOW, true)
+                .map_instructions(
+                    FLOOR_PAGE as usize,
+                    &exits,
+                    core::ops::Range::default(),
+                    true,
+                )
                 .map(|exits| Floor { _exits: exits })
         })
         .as_ref()
@@ -266,33 +271,35 @@ fn call_at(exit: u64) -> Exit {
 mod tests {
     use super::*;
 
-    /// The address of a `blr` into the floor, the exit it calls, and that exit's code.
+    /// The address of a `blr` into the floor, the address after it, which it links, the exit it calls, and that exit's
+    /// code; each A64 instruction is four bytes
+    /// ([Arm ARM, C6.2 BLR](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/BLR--Branch-with-link-to-register-)).
     const BRANCH: u64 = 0x4_0010;
+    const AFTER_BRANCH: u64 = 0x4_0014;
+    const A64_INSTRUCTION: usize = 4;
     const EXIT_CODE: u16 = 3;
     const EXIT: u64 = IN_PROCESS_ENTRIES + EXIT_CODE as u64 * PROCESS_ENTRY_BYTES;
 
     /// The registers a call into the floor leaves at `pc`, x30 the address after its `blr`.
-    ///
-    /// [Arm ARM, C6.2 BLR](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/BLR--Branch-with-link-to-register-)).
     fn called(pc: u64) -> Arm64Registers {
         let mut registers = Arm64Registers {
             pc,
             ..Arm64Registers::default()
         };
-        registers.x[LINK] = BRANCH + INSTRUCTION_BYTES;
+        registers.x[LINK] = AFTER_BRANCH;
         registers
     }
 
     /// A call's pc is its `blr` whether its run ended at the exit or was stopped inside it, at any of its instructions.
     #[test]
     fn a_call_s_pc_is_its_branch_whether_it_ended_at_the_exit_or_was_stopped_in_it() {
-        let mut registers = called(BRANCH + INSTRUCTION_BYTES);
+        let mut registers = called(AFTER_BRANCH);
         assert_eq!(
             ended(&mut registers, RunEnd::Exit(EXIT)),
             Exit::Call(EXIT_CODE)
         );
         assert_eq!(registers.pc, BRANCH);
-        for at in (EXIT..EXIT + PROCESS_ENTRY_BYTES).step_by(INSTRUCTION_BYTES as usize) {
+        for at in (EXIT..EXIT + PROCESS_ENTRY_BYTES).step_by(A64_INSTRUCTION) {
             let mut registers = called(at);
             assert_eq!(
                 ended(&mut registers, RunEnd::Stopped),

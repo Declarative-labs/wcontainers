@@ -293,6 +293,59 @@ fn zero_clears_only_its_addresses() {
     assert_eq!(window_bytes(&memory, DATA..DATA + length), expected);
 }
 
+/// The links `/proc/self/fd` gives form I's memory files, and the bit of `/proc/self/fdinfo`'s octal flags that closes
+/// a file on exec ([open(2)](https://man7.org/linux/man-pages/man2/open.2.html), `O_CLOEXEC`, 02000000 on ARM64).
+const MEMORY_FILE_LINK: &str = "/memfd:wcontainers in-process";
+const FLAGS_LINE: &str = "flags:";
+const CLOSE_ON_EXEC: u32 = 0o2_000_000;
+const OCTAL: u32 = 8;
+
+/// Whether each memory file of form I this process holds is closed on exec, by its descriptor; descriptors that close
+/// while they are read are left out.
+fn memory_files_closed_on_exec() -> Vec<(String, bool)> {
+    std::fs::read_dir("/proc/self/fd")
+        .expect("this process's descriptors")
+        .filter_map(|entry| {
+            let name = entry.ok()?.file_name().into_string().ok()?;
+            let link = std::fs::read_link(format!("/proc/self/fd/{name}")).ok()?;
+            if !link.to_string_lossy().starts_with(MEMORY_FILE_LINK) {
+                return None;
+            }
+            let info = std::fs::read_to_string(format!("/proc/self/fdinfo/{name}")).ok()?;
+            let flags = info
+                .lines()
+                .find_map(|line| line.strip_prefix(FLAGS_LINE))?;
+            let flags = u32::from_str_radix(flags.trim(), OCTAL).ok()?;
+            Some((
+                link.to_string_lossy().into_owned(),
+                flags & CLOSE_ON_EXEC != 0,
+            ))
+        })
+        .collect()
+}
+
+/// A memory's own file and a shared block's are closed on exec, so that no program this process starts holds a
+/// guest's bytes.
+#[test]
+fn every_memory_file_is_closed_on_exec() {
+    let pool = pool();
+    let (first, first_table) = memory(&pool);
+    let (_second, mut second_table) = memory(&pool);
+    write(&first, DATA, &pattern(9, GUEST_PAGE as usize));
+    assert_eq!(
+        second_table.map_from(page(DATA + SHIFT), &first_table, DATA),
+        Ok(())
+    );
+    let files = memory_files_closed_on_exec();
+    for kind in ["memory", "shared block"] {
+        assert!(
+            files.iter().any(|(link, _)| link.contains(kind)),
+            "{kind}: {files:?}"
+        );
+    }
+    assert!(files.iter().all(|(_, closed)| *closed), "{files:?}");
+}
+
 #[test]
 fn a_mapping_shares_bytes_both_ways_in_both_windows_and_keeps_permissions() {
     let pool = pool();
