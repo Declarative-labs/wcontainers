@@ -5,8 +5,9 @@ pub mod memory;
 pub mod processor_state;
 
 use vstd::prelude::*;
+use wcontainers_guest_executor::Interrupter;
 
-use crate::execution::{Execution, Interrupter};
+use crate::execution::Execution;
 use crate::memory::TaskMemory;
 use crate::processor_state::TaskProcessorState;
 
@@ -26,7 +27,18 @@ pub trait KernelCore: TaskMemory<Self::Task> + TaskProcessorState<Self::Task> {
             ),
     ;
 
-    type Execution<'task>: Execution<'task, Self::Task, Self> where Self::Task: 'task;
+    type ProcessorException;
+
+    type RunError;
+
+    // VERUS: no `impl Trait` in a trait, so the returned execution and interrupter are named types.
+    type Execution<'task>: Execution<
+        'task,
+        Self::Task,
+        Self::ProcessorException,
+        Self::RunError,
+        Self,
+    > where Self::Task: 'task;
 
     type Interrupter: Interrupter;
 
