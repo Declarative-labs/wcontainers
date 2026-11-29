@@ -2,7 +2,8 @@
 // signal through); a handled one runs its handler. SIGBUS for a misaligned program counter
 // (BUS_ADRALN) and for a load past a file mapping's end (BUS_ADRERR): the code, the address, the
 // frame's fault address and its syndrome's class. Each case runs in a child of its own. (A
-// misaligned stack pointer is left out: the stand-in does not fault on one.)
+// misaligned stack pointer is left out: the stand-in does not fault on one.) A read and a write
+// past a read-only file mapping's end: SIGBUS and SIGSEGV, with the syndrome's write bit.
 #define _GNU_SOURCE
 #include <signal.h>
 #include <fcntl.h>
@@ -129,6 +130,52 @@ static void bus_case(const char *label, int past_end) {
         printf("%s: killed by %d\n", label, WTERMSIG(status));
 }
 
+// A write to a read-only file mapping past the file's end: the access is not allowed, so it is
+// SIGSEGV (SEGV_ACCERR), not SIGBUS. A read there is SIGBUS. Each reports the syndrome's write bit.
+static volatile int segv_signal, segv_code, write_bit;
+static void on_segv(int signal, siginfo_t *info, void *context) {
+    ucontext_t *uc = context;
+    segv_signal = signal;
+    segv_code = info->si_code;
+    write_bit = -1;
+    char *at = (char *)uc->uc_mcontext.__reserved;
+    for (int records = 0; records < 8; records++) {
+        struct record_head *head = (struct record_head *)at;
+        if (head->magic == 0 || head->size == 0)
+            break;
+        if (head->magic == ESR_MAGIC)
+            write_bit = (int)((*(uint64_t *)(at + 8) >> 6) & 1);
+        at += head->size;
+    }
+    uc->uc_mcontext.pc += 4;
+}
+
+static void past_end_case(const char *label, int write_it) {
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+        struct sigaction action = {0};
+        action.sa_sigaction = on_segv;
+        action.sa_flags = SA_SIGINFO;
+        sigaction(SIGSEGV, &action, 0);
+        sigaction(SIGBUS, &action, 0);
+        int fd = open("/tmp/short", O_CREAT | O_TRUNC | O_RDWR, 0600);
+        write(fd, "x", 1);
+        volatile char *mapped = mmap(0, 8192, PROT_READ, MAP_SHARED, fd, 0);
+        if (write_it)
+            mapped[4096] = 1;
+        else
+            (void)mapped[4096];
+        unlink("/tmp/short");
+        char text[96];
+        int length = snprintf(text, sizeof text, "%s: signal %d code %d, write bit %d\n", label,
+                              segv_signal, segv_code, write_bit);
+        write(1, text, length);
+        _exit(0);
+    }
+    waitpid(child, 0, 0);
+}
+
 int main(void) {
     setvbuf(stdout, 0, _IOLBF, 0);
     segv_case("a fault with a handler", 0);
@@ -136,5 +183,7 @@ int main(void) {
     segv_case("a fault whose signal is ignored", 2);
     bus_case("a misaligned program counter", 0);
     bus_case("a load past a file mapping's end", 1);
+    past_end_case("a read past a read-only file mapping's end", 0);
+    past_end_case("a write past a read-only file mapping's end", 1);
     return 0;
 }
