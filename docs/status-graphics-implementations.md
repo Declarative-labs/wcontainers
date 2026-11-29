@@ -2196,6 +2196,82 @@ folder of this track was deleted then and the work rerun.
   that reaches the int opaque helper; then GI8 part B's draw (draw_vbo), blit and present; D1 on the Direct3D
   track's `system()` constructors (the Windows SDK question still open).
 
+## The twenty-first run (2026-11-29): webgl's checks green in Chrome with no plant, every shader program planted to 3 tie-only survivors, the check's plants caught
+
+Owner's main 4406c0201 merged (caf388875). Nothing but source is in the repository: the plant lists, their
+generator and runners, the job script, the raw WebGL probe, logs and verdicts are in scratch
+graphics-implementations/evidence/r21. The branch holds no plant list or runner of this track's (`git ls-files`
+finds only the API track's plant-khronos.py and the owner's plants.sh and mutants.sh). Everything ran on ARM64.
+
+- (1) The suite with no plant. MEASURED in Chromium 155 (ANGLE on Vulkan on SwiftShader) at caf388875: 8 fail.
+  Each was settled as follows (code where the test states the documented value, test where the specification
+  shows it stated another):
+  - `gathers_equal_their_footprints`: CODE. naga's GLSL writer gave a comparison gather of a depth 2D array (and
+    cube) the two zero gradients of its `textureGrad` stand-in for level-0 shadow samples, which no gather takes
+    ("no matching overloaded function found"); third_party/naga's writer now leaves gathers out of that stand-in
+    (0876c69df), with a unit test (`comparison_gathers_of_arrays_and_cubes_take_no_gradients`).
+  - `present_shows_the_frame`, `bgra_surfaces_present`: TEST HOST. The browser host handed the checks a canvas of
+    300 by 150 (HTML's default) where the native host's window is 4 by 4; `host::window` now sizes the canvas 4 by
+    4 (the OpenGL ES trait has no command for a drawing buffer's size, so the host sizes its window, as WebGPU's
+    canvas also leaves to the page).
+  - `depth_and_stencil_read_back`: TEST. It demanded the nearest 24-bit word; a cleared 0.25 may be either nearest
+    word (OpenGL 4.6 and Vulkan's float-to-normalised conversion only recommend round to nearest), and depth stored
+    as a float without `DEPTH24_UNORM` reads back within one step (format.rs; the shared suite's
+    `depth_copies_through_buffers_keep_their_pitches_and_values`). It now takes either nearest word.
+  - `loads_count_levels_from_the_view`: CODE. MEASURED with a raw WebGL page: on an immutable texture whose base
+    level is raised and whose most level is above it, ANGLE on Vulkan loads (texelFetch) another level (base 1,
+    lod 0 reads level 2), while sampling and a most level equal to the base read right. A probe at creation finds
+    this; units read only by loads then keep base level 0 and their loads add the view's first level through a
+    hidden uniform (`loads_from_uniforms`, `unit_levels`).
+  - `float_targets_drawn_with_every_kind_of_value_read_back_its_bits` (shared suite): CODE. MEASURED: SwiftShader
+    writes a NaN for an infinity drawn into 16-bit float and small float targets, and 0 for a NaN into small floats
+    (uploads keep them). Probes at creation now take drawing, blending, resolving and multisampling from the
+    formats whose draws lose them, as `FormatUse::RENDER` promises Direct3D's and Vulkan's conversions.
+  - `linear_values_interpolate_in_window_space`: TEST. GL ES sets interpolation no precision; MEASURED,
+    SwiftShader's own perspective-correct values are 2.1e-3 from the host's and the carried linear ones 1.5e-3.
+    Linear values are now held to the device's own error (at least 1e-3), that error at most 1e-2 (a value with
+    perspective is 0.24 off).
+  - `generate_mipmap_equals_the_draws`: TEST. GL ES's automatic mipmap generation requires no filter; MEASURED,
+    SwiftShader rounds a box average of 160.5 to 160 where the draws give 161 (8-bit at most 1 step, `r32float` at
+    most 3.6e-7). Each component is now held to one step of the format (2^-20 for the floats in [0, 1) written).
+  MEASURED at 3e6fd9ddb and again at ede461a44: Chrome 146 passed, 5 not run, 0 failed (the shared suite 87 of
+  87); webgl natively on Mesa 114 passed (with loads, gathers, bits and sizes run there too); webgpu on lavapipe
+  204 passed, 3 failed (the known three: BC decoder, 16-bit floats, window read), 4 ignored; clippy 0, rustfmt 0,
+  wasm32 checks 0.
+- (2) Every shader program planted. MEASURED:
+  - webgpu edge, vertex, query-sum and probe programs, 205 plants at 3e6fd9ddb (unchanged since): 205 caught, 0
+    survived, 0 did not build. The two clamps are gone: the edge and vertex programs run whole workgroups, as many
+    to a dispatch as the device takes, then one workgroup per word or element (`with_group_of(1, ..)`), so every
+    invocation has its own; a misaligned 300-byte copy (76 words) and a stream of 4,194,373 elements reach each
+    dispatch kind; streams draw with the converted attribute first and second.
+  - webgl shader.rs (9 functions), 369 plants at 354277d32: 352 caught, 17 survived, 0 did not build (two plants
+    of `0xffffffffu` that overflowed are planted as `0xfffffffeu`). After new checks (a non-square integer array
+    gathered with an offset, scrambled depths with a 2D offset and a 5 by 4 array, cube directions 2.5 long, sizes
+    of 2D arrays and 3D textures at levels), the 17 and the 8 rows whose verdict line was lost were run again at
+    ede461a44: 22 caught, 3 survived. Rows 369: caught 366, survived 3, never run 0.
+  - The 3 survivors are the cube face choice at exact ties (`>=` to `>` in `_wc_face`): GL leaves the face of a
+    direction whose largest components tie to the implementation (INFERRED from the OpenGL specification's cube
+    map selection), and either face's footprint is a gather the device could give, so no test can state one
+    without promising what no caller relies on. Not removed: a face choice needs a tie rule.
+  - Earlier survivors settled: the linear-by-w plants caught by the checks run again with
+    NV_shader_noperspective_interpolation off; the int opaque helper caught by signed-bit routes added to
+    `special_float_values_keep_their_bits`; `_wc_ones` written as one shift for counts 1 to 32 (no branch);
+    gathers always read their own uniform, so the "read elsewhere" test, which changed nothing a test could see,
+    is gone.
+- (3) The check's own plants, 10 at 3e6fd9ddb (ck6 and ck8 rewritten to the code that replaced theirs): 10 caught.
+  ck5 by `a_draw_past_a_converted_streams_last_whole_element_is_refused` (a draw reaching a stream's partial last
+  element is refused, as draw.rs says); ck6r by the long stream; ck9 by `probe::tests::the_reading_names_the_storage`.
+- Linter at 3e6fd9ddb: 91,298 findings in all; ours 20,918 to 21,080, all text rules but one
+  public_outside_interface (`Linked::bases`, the form of its neighbours).
+
+### Milestones
+
+- Reached: (1) the suite passes with no plant in Chrome and natively; the check's plants (3).
+- Not reached: (2) 0 survivors: webgpu 0 of 205; webgl 3 of 369, the cube face at exact ties.
+- Next, in order (none waits on another track): a ruling or a rule for cube face ties; the snorm `round` plant,
+  reached only on a device that samples snorm low (none measured); GI8 part B's draw_vbo, blit and present on the
+  Gallium trait; D1 on the Direct3D track's `system()` constructors.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -2298,3 +2374,8 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   code adds no line naming `unsafe` (streams.rs and bound.rs hold none); no marked exception written here; no new
   dependency (the lock unchanged). Tools on the machine only: cargo-mutants 27.1.0, wasm-bindgen-cli 0.2.130,
   playwright-core 1.55.0 under /work/target, deleted at the end. No hostile-guest suite exists, none was run.
+- Twenty-first run (0876c69df to ede461a44): the same 424 lines (MEASURED with count-unsafe.sh at 6637818d5 and
+  ede461a44: webgpu 19, shaders 71, shader-converters 5, nir 56, opengl 261, test-window 12, the rest 0); the run's
+  .rs diff adds no line naming `unsafe` (the naga patch is one condition); no marked exception written; no new
+  dependency (no manifest or lock changed by the run's commits). Tools on the machine only: wasm-bindgen-cli
+  0.2.130, playwright-core 1.55.0, deleted at the end. No hostile-guest suite exists, none was run.
