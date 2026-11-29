@@ -1869,7 +1869,7 @@ fn face_direction(i: u32) -> vec3<f32> {
         vec3<f32>(0.0, 0.0, -1.0), vec3<f32>(0.0, -1.0, 0.0), vec3<f32>(0.0, -1.0, 0.0));
     let f = i % 6u;
     let st = (vec2<f32>(f32((i / 6u) % 3u), f32((i / 18u) % 3u)) + 0.75) / 4.0 * 2.0 - 1.0;
-    return ms[f] + st.x * us[f] + st.y * vv[f];
+    return (ms[f] + st.x * us[f] + st.y * vv[f]) * 2.5;
 }
 fn bytes(v: vec4<f32>) -> vec4<u32> { return vec4<u32>(round(v * 255.0)); }
 @fragment fn fs_2d(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
@@ -1884,7 +1884,11 @@ fn bytes(v: vec4<f32>) -> vec4<u32> { return vec4<u32>(round(v * 255.0)); }
 }
 @fragment fn fs_array(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
     let i = index(p);
-    return textureGather(2, ta, nearest, at(i, vec2<f32>(3.0, 3.0)), i32(i % 2u));
+    return textureGather(2, ta, nearest, at(i, vec2<f32>(5.0, 3.0)), i32(i % 2u));
+}
+@fragment fn fs_array_offset(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
+    let i = index(p);
+    return textureGather(2, ta, nearest, at(i, vec2<f32>(5.0, 3.0)), i32(i % 2u), vec2<i32>(1, -2));
 }
 @fragment fn fs_cube(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
     return bytes(textureGather(0, tc, linear, face_direction(index(p))));
@@ -1893,14 +1897,18 @@ fn bytes(v: vec4<f32>) -> vec4<u32> { return vec4<u32>(round(v * 255.0)); }
     let r = textureGatherCompare(td, less, at(index(p), vec2<f32>(4.0, 4.0)), 0.4);
     return vec4<u32>(round(r));
 }
+@fragment fn fs_depth_offset(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
+    let r = textureGatherCompare(td, less, at(index(p), vec2<f32>(4.0, 4.0)), 0.4, vec2<i32>(-1, 2));
+    return vec4<u32>(round(r));
+}
 @fragment fn fs_depth_array(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
     let i = index(p);
-    let r = textureGatherCompare(tda, less, at(i, vec2<f32>(4.0, 4.0)), i32(i % 2u), 0.4);
+    let r = textureGatherCompare(tda, less, at(i, vec2<f32>(5.0, 4.0)), i32(i % 2u), 0.4);
     return vec4<u32>(round(r));
 }
 @fragment fn fs_depth_array_offset(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
     let i = index(p);
-    let uv = at(i, vec2<f32>(4.0, 4.0));
+    let uv = at(i, vec2<f32>(5.0, 4.0));
     let r = textureGatherCompare(tda, less, uv, i32(i % 2u), 0.4, vec2<i32>(1, -1));
     return vec4<u32>(round(r));
 }
@@ -1923,8 +1931,10 @@ fn footprint(b: (i32, i32), texel: impl Fn(i32, i32) -> u32) -> [u32; 4] {
 
 /// GLSL ES 3.00 lacks `textureGather`; the back end samples the four texel centres of the
 /// footprint instead. Every kind (2D with linear filtering and repeat addressing, with an offset,
-/// an integer 2D array with nearest filtering and clamping, a cube inside its faces, and depth
-/// comparisons of a 2D texture, of a 2D array with and without an offset, and of a cube) equals the
+/// an integer 5 by 3 2D array with nearest filtering and clamping, with and without an offset, a
+/// cube inside its faces (by directions 2.5 long, so a projection's divide by the major axis
+/// counts), and depth comparisons of a 2D texture and a 5 by 4 2D array, each with and without an
+/// offset, and of a cube, on scrambled depths) equals the
 /// footprint gathers define, on seeded texels. Every texture has a second level, left zero, and
 /// the samplers allow it, so a gather reading any level but the first is seen; and a 2D gather
 /// through a sampler whose levels start at 1 still reads level 0, as gathers do.
@@ -1963,21 +1973,21 @@ pub fn gathers_equal_their_footprints() {
         4,
         WriteMode::Ordered,
     );
-    let uints = pattern(3 * 3 * 2 * 4, 2);
+    let uints = pattern(5 * 3 * 2 * 4, 2);
     let ta = kit::texture(
         &mut b,
         TextureDimension::D2,
         Format::Rgba8Uint,
-        [3, 3, 2],
+        [5, 3, 2],
         2,
         usage,
         false,
     );
     b.write_texture(
         &region(&ta),
-        extent(3, 3, 2),
+        extent(5, 3, 2),
         &uints,
-        12,
+        20,
         3,
         WriteMode::Ordered,
     );
@@ -1999,9 +2009,17 @@ pub fn gathers_equal_their_footprints() {
         4,
         WriteMode::Ordered,
     );
-    let depths: Vec<u8> = (0..16u32)
-        .flat_map(|i| (i as f32 / 16.0).to_le_bytes())
-        .collect();
+    // Depth textures: texel n of each (layer by layer, row after row) of a count c is
+    // (37 n mod c + 1/2) / c, never the reference 0.4, so neighbours compare apart on every face and
+    // layer.
+    let scrambled = |n: u32| -> Vec<u8> {
+        (0..n)
+            .flat_map(|i| (((i * 37 % n) as f32 + 0.5) / n as f32).to_le_bytes())
+            .collect()
+    };
+    let compared =
+        |n: i32, count: i32| u32::from(0.4 < ((n * 37 % count) as f32 + 0.5) / count as f32);
+    let depths = scrambled(16);
     let td = kit::texture(
         &mut b,
         TextureDimension::D2,
@@ -2019,41 +2037,36 @@ pub fn gathers_equal_their_footprints() {
         4,
         WriteMode::Ordered,
     );
-    // Depth arrays and cubes: texel n of each (layer by layer, row after row) is n over their count.
-    let steps = |n: u32| -> Vec<u8> {
-        (0..n)
-            .flat_map(|i| (i as f32 / n as f32).to_le_bytes())
-            .collect()
-    };
-    let (array_depths, cube_depths) = (steps(32), steps(96));
-    let depth_texture = |b: &mut host::Backend, layers: u32, cube: bool, bytes: &[u8]| {
-        let t = kit::texture(
-            b,
-            TextureDimension::D2,
-            Format::Depth32Float,
-            [4, 4, layers],
-            2,
-            usage,
-            cube,
-        );
-        b.write_texture(
-            &TextureRegion {
-                texture: &t,
-                mip: 0,
-                layer: 0,
-                origin: Origin::default(),
-                stencil: false,
-            },
-            extent(4, 4, layers),
-            bytes,
-            16,
-            4,
-            WriteMode::Ordered,
-        );
-        t
-    };
-    let tda = depth_texture(&mut b, 2, false, &array_depths);
-    let tdc = depth_texture(&mut b, 6, true, &cube_depths);
+    let (array_depths, cube_depths) = (scrambled(40), scrambled(96));
+    let depth_texture =
+        |b: &mut host::Backend, width: u32, layers: u32, cube: bool, bytes: &[u8]| {
+            let t = kit::texture(
+                b,
+                TextureDimension::D2,
+                Format::Depth32Float,
+                [width, 4, layers],
+                2,
+                usage,
+                cube,
+            );
+            b.write_texture(
+                &TextureRegion {
+                    texture: &t,
+                    mip: 0,
+                    layer: 0,
+                    origin: Origin::default(),
+                    stencil: false,
+                },
+                extent(width, 4, layers),
+                bytes,
+                width * 4,
+                4,
+                WriteMode::Ordered,
+            );
+            t
+        };
+    let tda = depth_texture(&mut b, 5, 2, false, &array_depths);
+    let tdc = depth_texture(&mut b, 4, 6, true, &cube_depths);
     let vda = kit::view(
         &mut b,
         &tda,
@@ -2184,8 +2197,10 @@ pub fn gathers_equal_their_footprints() {
         "fs_far",
         "fs_offset",
         "fs_array",
+        "fs_array_offset",
         "fs_cube",
         "fs_depth",
+        "fs_depth_offset",
         "fs_depth_array",
         "fs_depth_array_offset",
         "fs_depth_cube",
@@ -2216,21 +2231,33 @@ pub fn gathers_equal_their_footprints() {
                 "fs_offset" => footprint((corner.0 - 1, corner.1 + 2), |x, y| {
                     u32::from(rgba[((wrap(y, 4) * 5 + wrap(x, 5)) * 4 + 1) as usize])
                 }),
-                "fs_array" => footprint(corner, |x, y| {
-                    let layer = i % 2;
-                    u32::from(
-                        uints[(((layer * 3 + clamp(y, 3)) * 3 + clamp(x, 3)) * 4 + 2) as usize],
-                    )
-                }),
+                "fs_array" | "fs_array_offset" => {
+                    let at = if entry == "fs_array" {
+                        corner
+                    } else {
+                        (corner.0 + 1, corner.1 - 2)
+                    };
+                    footprint(at, |x, y| {
+                        let layer = i % 2;
+                        u32::from(
+                            uints[(((layer * 3 + clamp(y, 3)) * 5 + clamp(x, 5)) * 4 + 2) as usize],
+                        )
+                    })
+                }
                 "fs_cube" => {
                     let face = i % 6;
                     footprint(((i / 6) % 3, (i / 18) % 3), |x, y| {
                         u32::from(faces[(((face * 4 + y) * 4 + x) * 4) as usize])
                     })
                 }
-                "fs_depth" => footprint(corner, |x, y| {
-                    u32::from(0.4 < (clamp(y, 4) * 4 + clamp(x, 4)) as f32 / 16.0)
-                }),
+                "fs_depth" | "fs_depth_offset" => {
+                    let at = if entry == "fs_depth" {
+                        corner
+                    } else {
+                        (corner.0 - 1, corner.1 + 2)
+                    };
+                    footprint(at, |x, y| compared(clamp(y, 4) * 4 + clamp(x, 4), 16))
+                }
                 "fs_depth_array" | "fs_depth_array_offset" => {
                     let at = if entry == "fs_depth_array" {
                         corner
@@ -2238,14 +2265,13 @@ pub fn gathers_equal_their_footprints() {
                         (corner.0 + 1, corner.1 - 1)
                     };
                     footprint(at, |x, y| {
-                        let n = (i % 2) * 16 + clamp(y, 4) * 4 + clamp(x, 4);
-                        u32::from(0.4 < n as f32 / 32.0)
+                        compared((i % 2) * 20 + clamp(y, 4) * 5 + clamp(x, 5), 40)
                     })
                 }
                 _ => {
                     let face = i % 6;
                     footprint(((i / 6) % 3, (i / 18) % 3), |x, y| {
-                        u32::from(0.4 < (face * 16 + y * 4 + x) as f32 / 96.0)
+                        compared(face * 16 + y * 4 + x, 96)
                     })
                 }
             };
@@ -3748,6 +3774,121 @@ pub fn loads_count_levels_from_the_view() {
         b.destroy(Object::TextureView(view));
     }
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Sizes a 2D array and a 3D texture at level `l` of their views: the array's width, height and
+/// layers, and the 3D texture's width, height and depth a byte each.
+const ARRAY_AND_3D_SIZES: &str = "
+@group(0) @binding(32) var ta: texture_2d_array<f32>;
+@group(0) @binding(33) var t3: texture_3d<f32>;
+@group(0) @binding(0) var<uniform> l: vec4<u32>;
+@vertex fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32((v & 1u) << 2u) - 1.0, f32((v & 2u) << 1u) - 1.0, 0.0, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<u32> {
+    let level = i32(l.x);
+    let a = textureDimensions(ta, level);
+    let d = textureDimensions(t3, level);
+    return vec4<u32>(a.x, a.y, textureNumLayers(ta), d.x | (d.y << 8u) | (d.z << 16u));
+}
+";
+
+/// Sizes of 2D arrays and 3D textures count levels from the view's first, as WGSL's
+/// `textureDimensions` does, keep an array's layers and floor each side at 1: an 8 by 4 array of 3
+/// layers and an 8 by 4 by 2 3D texture, each of 3 levels, sized at each level of views from level 1.
+pub fn sizes_of_arrays_and_3d_textures_count_from_the_view() {
+    use crate::kit::{self, Kit};
+    let mut b = host::make();
+    let k = Kit::new(&mut b);
+    let program = kit::program(&mut b, ARRAY_AND_3D_SIZES, "vs", "fs");
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let f = Format::Rgba8Unorm;
+    let ta = kit::texture(&mut b, TextureDimension::D2, f, [8, 4, 3], 3, usage, false);
+    let t3 = kit::texture(&mut b, TextureDimension::D3, f, [8, 4, 2], 3, usage, false);
+    let va = kit::view(&mut b, &ta, f, ViewDimension::D2Array, 1, 2, 0, 3);
+    let v3 = kit::view(&mut b, &t3, f, ViewDimension::D3, 1, 2, 0, 1);
+    let params = b
+        .create_buffer(&BufferDesc {
+            size: 16,
+            usage: BufferUsage::UNIFORM | BufferUsage::COPY_DST,
+            intent: MapIntent::Often,
+        })
+        .expect("create_buffer");
+    let set = b
+        .create_binding_set(&[
+            BindingEntry {
+                binding: 32,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&va),
+            },
+            BindingEntry {
+                binding: 33,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&v3),
+            },
+            BindingEntry {
+                binding: 0,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::UniformBuffer(BufferRange {
+                    buffer: &params,
+                    offset: 0,
+                    size: 16,
+                }),
+            },
+        ])
+        .expect("create_binding_set");
+    let out_format = Format::Rgba32Uint;
+    let out = kit::texture(
+        &mut b,
+        TextureDimension::D2,
+        out_format,
+        [1, 1, 1],
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+        false,
+    );
+    let out_view = kit::target(&mut b, &out, out_format, 0, 0);
+    let vp = [kit::viewport(0.0, 0.0, 1.0, 1.0)];
+    for level in 0..2u32 {
+        let mut word = [0u8; 16];
+        word[0] = level as u8;
+        b.write_buffer(&params, 0, &word, WriteMode::Discard);
+        b.begin_pass(&kit::pass(&out_view, [9; 4], None));
+        b.draw(&kit::call(
+            &k,
+            &program,
+            Some(&set),
+            &vp,
+            Topology::TriangleList,
+            3,
+        ));
+        b.end_pass();
+        let got = kit::read(&mut b, &out, 0, 0, [1, 1, 1], 16, false);
+        let got: Vec<u32> = got
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| u32::from_le_bytes(*c))
+            .collect();
+        let side = |s: u32| (s >> (level + 1)).max(1);
+        let want = vec![
+            side(8),
+            side(4),
+            3,
+            side(8) | (side(4) << 8) | (side(2) << 16),
+        ];
+        assert_eq!(got, want, "level {level} of views from level 1");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    b.destroy(Object::Program(program));
+    b.destroy(Object::BindingSet(set));
+    b.destroy(Object::Buffer(params));
+    for v in [va, v3, out_view] {
+        b.destroy(Object::TextureView(v));
+    }
+    for t in [ta, t3, out] {
+        b.destroy(Object::Texture(t));
+    }
 }
 
 /// A triangle covering the target, writing 1.

@@ -86,3 +86,8 @@ fn gathers_equal_their_footprints() {
 fn bit_operations_equal_their_definition() {
     reached(checks::bit_operations_equal_their_definition);
 }
+
+#[test]
+fn sizes_of_arrays_and_3d_textures_count_from_the_view() {
+    reached(checks::sizes_of_arrays_and_3d_textures_count_from_the_view);
+}

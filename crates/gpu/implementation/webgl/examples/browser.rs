@@ -173,6 +173,7 @@ suite!(
     copies_between_depth_and_colour_formats,
     copies_between_index_and_data_buffers,
     loads_count_levels_from_the_view,
+    sizes_of_arrays_and_3d_textures_count_from_the_view,
     fractional_viewports_are_refused,
     viewports_past_their_bounds_are_refused,
     immediates_reach_both_stages,
