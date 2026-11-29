@@ -160,6 +160,11 @@ fn gathers_equal_their_footprints() {
 }
 
 #[test]
+fn cube_gathers_at_ties_take_a_tied_faces_footprint() {
+    sampled(checks::cube_gathers_at_ties_take_a_tied_faces_footprint);
+}
+
+#[test]
 fn depth_textures_compared_and_read_plainly() {
     sampled(checks::depth_textures_compared_and_read_plainly);
 }

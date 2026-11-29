@@ -15,24 +15,28 @@ use wcontainers_gpu::{
 /// window, which the conformance suite, taking one value per test, does not.
 use crate::host;
 
-/// What is drawn into the surface's current texture is what the host shows, frame after frame.
+/// What is drawn into the surface's current texture is what the host shows, frame after frame, each
+/// texel where it was drawn: every texel of a frame differs from the others, so a stretch, an offset or a
+/// flip of the frame shows.
 pub fn present_shows_the_frame() {
     let mut b = host::make();
     let window = host::window(&mut b);
     let surface = b.create_surface(window).expect("create_surface");
     b.configure_surface(&surface, Format::Rgba8Unorm, 4, 4, true)
         .expect("configure_surface");
-    for (value, texel) in [
-        ([0.2f32, 0.4, 0.6, 1.0], [51u8, 102, 153, 255]),
-        ([1.0, 0.0, 0.2, 1.0], [255, 0, 51, 255]),
-    ] {
+    // Texel (x, y), row 0 the top, of frame n: each component a whole number of 255ths, so stored exactly.
+    let texel = |n: u32, x: u32, y: u32| {
+        let i = 4 * y + x;
+        [40 * x + 10 + n, 40 * y + 20, 255 - 15 * i - 7 * n, 255]
+    };
+    for n in 0..2 {
         let v = b.current_texture(&surface).expect("current_texture");
         b.begin_pass(&PassDesc {
             colors: core::array::from_fn(|i| {
                 (i == 0).then_some(ColorAttachment {
                     view: &v,
                     depth_slice: 0,
-                    load: LoadOp::Clear(value.map(f32::to_bits)),
+                    load: LoadOp::Clear([0.0f32; 4].map(f32::to_bits)),
                     store: StoreOp::Store,
                     resolve: None,
                 })
@@ -42,8 +46,24 @@ pub fn present_shows_the_frame() {
             empty: None,
         });
         b.end_pass();
+        let mut want = Vec::new();
+        for y in 0..4 {
+            for x in 0..4 {
+                let t = texel(n, x, y);
+                let value = t.map(|c| (c as f32 / 255.0).to_bits());
+                let rect = ScissorRect {
+                    x,
+                    y,
+                    width: 1,
+                    height: 1,
+                };
+                b.clear_rects(&v, Format::Rgba8Unorm, ClearValue::Color(value), &[rect])
+                    .expect("clear_rects");
+                want.extend(t.map(|c| c as u8));
+            }
+        }
         b.present(&surface).expect("present");
-        assert_eq!(host::shown(&mut b, window), texel.repeat(16), "{value:?}");
+        assert_eq!(host::shown(&mut b, window), want, "frame {n}");
     }
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
@@ -2288,6 +2308,250 @@ pub fn gathers_equal_their_footprints() {
     b.destroy(Object::BindingSet(set));
 }
 
+/// Cube gathers towards an exact tie between two components: pixel i below 36 gathers towards the edge
+/// between the faces of components `i / 12` (x and y, x and z, y and z) with the signs of `(i / 3) % 4`, the
+/// third component one of three values, and the device's own nearest samples at the same direction.
+const CUBE_TIES: &str = "
+@group(0) @binding(16) var nearest: sampler;
+@group(0) @binding(34) var tc: texture_cube<f32>;
+@vertex fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32((v & 1u) << 2u) - 1.0, f32((v & 2u) << 1u) - 1.0, 0.0, 1.0);
+}
+fn tie(i: u32) -> vec3<f32> {
+    var along = array(-0.6, 0.1, 0.55);
+    let a = along[i % 3u];
+    let s = (i / 3u) % 4u;
+    let p = select(1.0, -1.0, (s & 1u) != 0u);
+    let q = select(1.0, -1.0, (s & 2u) != 0u);
+    var d = array(vec3<f32>(p, q, a), vec3<f32>(p, a, q), vec3<f32>(a, p, q));
+    return d[min(i / 12u, 2u)] * 2.5;
+}
+fn index(p: vec4<f32>) -> u32 { return u32(p.x) + u32(p.y) * 8u; }
+@fragment fn fs_gather(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
+    return vec4<u32>(round(textureGather(0, tc, nearest, tie(index(p))) * 255.0));
+}
+@fragment fn fs_sample(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {
+    return vec4<u32>(round(textureSampleLevel(tc, nearest, tie(index(p)), 0.0) * 255.0));
+}
+";
+
+/// The face (+x, -x, +y, -y, +z, -z as 0 to 5) and texel of a 4 by 4 cube a direction with one largest
+/// component points at, by GL's and Vulkan's table of faces.
+fn cube_texel(d: [f64; 3]) -> (i32, i32, i32) {
+    let a = d.map(f64::abs);
+    let (face, sc, tc, ma) = if a[0] > a[1] && a[0] > a[2] {
+        if d[0] > 0.0 {
+            (0, -d[2], -d[1], a[0])
+        } else {
+            (1, d[2], -d[1], a[0])
+        }
+    } else if a[1] > a[2] {
+        if d[1] > 0.0 {
+            (2, d[0], d[2], a[1])
+        } else {
+            (3, d[0], -d[2], a[1])
+        }
+    } else if d[2] > 0.0 {
+        (4, d[0], -d[1], a[2])
+    } else {
+        (5, -d[0], -d[1], a[2])
+    };
+    assert!(
+        a.iter().filter(|c| **c == ma).count() == 1,
+        "the direction {d:?} ties"
+    );
+    let texel = |c: f64| (((c / ma + 1.0) * 0.5 * 4.0).floor() as i32).clamp(0, 3);
+    (face, texel(sc), texel(tc))
+}
+
+/// The four texel directions of the gather footprint towards `d` on the face of component `axis`, in a
+/// gather's order (as the footprint's corners (0, 1), (1, 1), (1, 0), (0, 0)).
+fn tie_footprint(d: [f64; 3], axis: usize) -> [[f64; 3]; 4] {
+    let sign = d[axis].signum();
+    let (m, u, v) = match axis {
+        0 => ([sign, 0.0, 0.0], [0.0, 0.0, -sign], [0.0, -1.0, 0.0]),
+        1 => ([0.0, sign, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, sign]),
+        _ => ([0.0, 0.0, sign], [sign, 0.0, 0.0], [0.0, -1.0, 0.0]),
+    };
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let st = [dot(d, u), dot(d, v)].map(|c| (c / dot(d, m) + 1.0) * 0.5);
+    let b = st.map(|c| (c * 4.0 - 0.5).floor());
+    let l = b.map(|c| (c + 0.5) / 4.0 * 2.0 - 1.0);
+    let h = b.map(|c| (c + 1.5) / 4.0 * 2.0 - 1.0);
+    let at = |x: f64, y: f64| core::array::from_fn(|c| m[c] + x * u[c] + y * v[c]);
+    [
+        at(l[0], h[1]),
+        at(h[0], h[1]),
+        at(h[0], l[1]),
+        at(l[0], l[1]),
+    ]
+}
+
+/// At an exact tie between two components a gather's face is either tied face's: GL, Vulkan and WebGPU name
+/// none, and a device without gathers (GLSL ES 3.00) shows its own choice by no sample. Each gather towards
+/// the twelve edges (both signs of each pair of components) equals the footprint on one of the two tied
+/// faces, whose texels are the same four in another order; and the device's own nearest sample at that
+/// direction is one of them. Every texel of the cube's red channel is distinct.
+pub fn cube_gathers_at_ties_take_a_tied_faces_footprint() {
+    use crate::kit::{self, Kit};
+    let mut b = host::make();
+    let k = Kit::new(&mut b);
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let red = |face: i32, x: i32, y: i32| ((face * 16 + y * 4 + x) * 2 + 7) as u8;
+    let mut texels = Vec::new();
+    for face in 0..6 {
+        for y in 0..4 {
+            for x in 0..4 {
+                texels.extend([red(face, x, y), 0, 0, 255]);
+            }
+        }
+    }
+    let tc = kit::texture(
+        &mut b,
+        TextureDimension::D2,
+        Format::Rgba8Unorm,
+        [4, 4, 6],
+        1,
+        usage,
+        true,
+    );
+    b.write_texture(
+        &TextureRegion {
+            texture: &tc,
+            mip: 0,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        },
+        Extent {
+            width: 4,
+            height: 4,
+            depth_or_layers: 6,
+        },
+        &texels,
+        16,
+        4,
+        WriteMode::Ordered,
+    );
+    let vc = kit::view(
+        &mut b,
+        &tc,
+        Format::Rgba8Unorm,
+        ViewDimension::Cube,
+        0,
+        1,
+        0,
+        6,
+    );
+    let nearest = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0f32.to_bits(), 0f32.to_bits()],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler");
+    let entries = [
+        (16, BindingResource::Sampler(&nearest)),
+        (34, BindingResource::Texture(&vc)),
+    ]
+    .map(|(binding, resource)| BindingEntry {
+        binding,
+        stages: StageSet::FRAGMENT,
+        resource,
+    });
+    let set = b.create_binding_set(&entries).expect("create_binding_set");
+    let f = Format::Rgba32Uint;
+    let out = kit::texture(
+        &mut b,
+        TextureDimension::D2,
+        f,
+        [8, 8, 1],
+        1,
+        TextureUsage::RENDER | TextureUsage::COPY_SRC,
+        false,
+    );
+    let view = kit::target(&mut b, &out, f, 0, 0);
+    let vp = [kit::viewport(0.0, 0.0, 8.0, 8.0)];
+    let read = |b: &mut host::Backend, entry| {
+        let program = kit::program(b, CUBE_TIES, "vs", entry);
+        b.begin_pass(&kit::pass(&view, [0; 4], None));
+        b.draw(&kit::call(
+            &k,
+            &program,
+            Some(&set),
+            &vp,
+            Topology::TriangleList,
+            3,
+        ));
+        b.end_pass();
+        let got = kit::read(b, &out, 0, 0, [8, 8, 1], 16, false);
+        assert_eq!(b.status(), DeviceStatus::Ok, "{entry}");
+        b.destroy(Object::Program(program));
+        got.as_chunks::<16>()
+            .0
+            .iter()
+            .map(|t| {
+                core::array::from_fn(|c| {
+                    u32::from_le_bytes(t[c * 4..c * 4 + 4].try_into().unwrap())
+                })
+            })
+            .collect::<Vec<[u32; 4]>>()
+    };
+    let gathered = read(&mut b, "fs_gather");
+    let sampled = read(&mut b, "fs_sample");
+    let along = [-0.6f32, 0.1, 0.55];
+    for i in 0..36usize {
+        let s = (i / 3) % 4;
+        let (p, q) = (
+            if s & 1 != 0 { -1.0 } else { 1.0 },
+            if s & 2 != 0 { -1.0 } else { 1.0 },
+        );
+        let a = f64::from(along[i % 3]);
+        let pair = i / 12;
+        let (d, axes) = match pair {
+            0 => ([p, q, a], [0, 1]),
+            1 => ([p, a, q], [0, 2]),
+            _ => ([a, p, q], [1, 2]),
+        };
+        let values = |axis| {
+            tie_footprint(d, axis).map(|t| {
+                let (face, x, y) = cube_texel(t);
+                u32::from(red(face, x, y))
+            })
+        };
+        let faces = axes.map(values);
+        let mut sets = faces;
+        for f in &mut sets {
+            f.sort_unstable();
+        }
+        assert_eq!(
+            sets[0], sets[1],
+            "pixel {i}: the tied faces' footprints hold the same texels"
+        );
+        let got = gathered[i];
+        assert!(
+            faces.contains(&got),
+            "pixel {i} towards {d:?}: gathered {got:?}, the tied faces' footprints {faces:?}"
+        );
+        let own = sampled[i][0];
+        assert!(
+            got.contains(&own),
+            "pixel {i} towards {d:?}: the device's own sample {own} is not in the gather {got:?}"
+        );
+    }
+    b.destroy(Object::TextureView(view));
+    b.destroy(Object::TextureView(vc));
+    b.destroy(Object::Texture(out));
+    b.destroy(Object::Texture(tc));
+    b.destroy(Object::Sampler(nearest));
+    b.destroy(Object::BindingSet(set));
+}
+
 /// A program gathering from sixteen textures, each read only by its gather, the most sampled textures
 /// a WebGPU stage takes: each 1 by 1 `rgba8unorm` texture's red byte is 8 (n + 1), and the target's
 /// one texel the sum of their gathers' first components, 1088. Each texture takes one unit, the
@@ -3774,6 +4038,112 @@ pub fn loads_count_levels_from_the_view() {
         b.destroy(Object::TextureView(view));
     }
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Loads and samples level 0 of one view a draw reads both ways.
+const LOAD_AND_SAMPLE: &str = "
+@group(0) @binding(16) var s: sampler;
+@group(0) @binding(32) var t: texture_2d<f32>;
+@vertex fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32((v & 1u) << 2u) - 1.0, f32((v & 2u) << 1u) - 1.0, 0.0, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<u32> {
+    let loaded = textureLoad(t, vec2<i32>(0, 0), 0).x;
+    let sampled = textureSampleLevel(t, s, vec2<f32>(0.25, 0.25), 0.0).x;
+    return vec4<u32>(vec2<u32>(round(vec2<f32>(loaded, sampled) * 255.0)), textureDimensions(t, 0).x, 0u);
+}
+";
+
+/// One draw loads and samples a view from level 1 of a 3-level `rgba8unorm` texture (each level's red its
+/// number times 50): both read level 1, as the interface allows any view read both ways (one mip range).
+/// A device whose loads misread a raised base level (ANGLE on SwiftShader) keeps the loaded unit at base
+/// level 0 and so refuses this draw as two mip ranges: run where loads at a raised base level read right
+/// (tests/checks_on_mesa.rs), which also tells that route from the other.
+pub fn a_view_from_a_raised_level_is_loaded_and_sampled_in_one_draw() {
+    use crate::kit::{self, Kit};
+    let mut b = host::make();
+    let k = Kit::new(&mut b);
+    let program = kit::program(&mut b, LOAD_AND_SAMPLE, "vs", "fs");
+    let f = Format::Rgba8Unorm;
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let t = kit::texture(&mut b, TextureDimension::D2, f, [4, 4, 1], 3, usage, false);
+    for mip in 0..3u32 {
+        let n = 4 >> mip;
+        b.write_texture(
+            &TextureRegion {
+                texture: &t,
+                mip,
+                layer: 0,
+                origin: Origin::default(),
+                stencil: false,
+            },
+            Extent {
+                width: n,
+                height: n,
+                depth_or_layers: 1,
+            },
+            &[50 * mip as u8, 0, 0, 255].repeat((n * n) as usize),
+            n * 4,
+            n,
+            WriteMode::Ordered,
+        );
+    }
+    let sampler = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0f32.to_bits(), 8f32.to_bits()],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler");
+    let o = Format::Rgba8Uint;
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let out = kit::texture(&mut b, TextureDimension::D2, o, [1, 1, 1], 1, usage, false);
+    let out_view = kit::target(&mut b, &out, o, 0, 0);
+    let view = kit::view(&mut b, &t, f, ViewDimension::D2, 1, 2, 0, 1);
+    let set = b
+        .create_binding_set(&[
+            BindingEntry {
+                binding: 16,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Sampler(&sampler),
+            },
+            BindingEntry {
+                binding: 32,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::Texture(&view),
+            },
+        ])
+        .expect("create_binding_set");
+    let vp = [kit::viewport(0.0, 0.0, 1.0, 1.0)];
+    b.begin_pass(&kit::pass(&out_view, [9; 4], None));
+    b.draw(&kit::call(
+        &k,
+        &program,
+        Some(&set),
+        &vp,
+        Topology::TriangleList,
+        3,
+    ));
+    b.end_pass();
+    let got = kit::read(&mut b, &out, 0, 0, [1, 1, 1], 4, false);
+    assert_eq!(b.status(), DeviceStatus::Ok, "{}", b.last_log());
+    assert_eq!(
+        got,
+        vec![50, 50, 2, 0],
+        "loaded, sampled, and the view's width"
+    );
+    b.destroy(Object::BindingSet(set));
+    b.destroy(Object::TextureView(view));
+    b.destroy(Object::TextureView(out_view));
+    b.destroy(Object::Texture(out));
+    b.destroy(Object::Texture(t));
+    b.destroy(Object::Sampler(sampler));
+    b.destroy(Object::Program(program));
 }
 
 /// Sizes a 2D array and a 3D texture at level `l` of their views: the array's width, height and

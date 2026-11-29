@@ -78,8 +78,18 @@ fn loads_count_levels_from_the_view() {
 }
 
 #[test]
+fn a_view_from_a_raised_level_is_loaded_and_sampled_in_one_draw() {
+    reached(checks::a_view_from_a_raised_level_is_loaded_and_sampled_in_one_draw);
+}
+
+#[test]
 fn gathers_equal_their_footprints() {
     reached(checks::gathers_equal_their_footprints);
+}
+
+#[test]
+fn cube_gathers_at_ties_take_a_tied_faces_footprint() {
+    reached(checks::cube_gathers_at_ties_take_a_tied_faces_footprint);
 }
 
 #[test]
@@ -90,4 +100,33 @@ fn bit_operations_equal_their_definition() {
 #[test]
 fn sizes_of_arrays_and_3d_textures_count_from_the_view() {
     reached(checks::sizes_of_arrays_and_3d_textures_count_from_the_view);
+}
+
+/// Mesa's draws keep infinities and NaNs in every float target (MEASURED by the probe's own draws), so the
+/// back end reports drawing, blending, resolving and Mesa's sample counts for each, which a device losing
+/// them (ANGLE on SwiftShader) has withdrawn.
+#[test]
+fn float_targets_of_a_device_keeping_special_values_report_drawing() {
+    use wcontainers_gpu::{Gpu, caps::FormatUse, format::Format};
+    let b = host::make();
+    let formats = b.caps().formats.clone();
+    for format in [
+        Format::R16Float,
+        Format::Rg16Float,
+        Format::Rgba16Float,
+        Format::Rg11b10Float,
+    ] {
+        let at = format as usize;
+        let uses = FormatUse::RENDER | FormatUse::BLEND | FormatUse::RESOLVE;
+        assert!(
+            formats.uses[at].contains(uses),
+            "{format:?} reports {:?}",
+            formats.uses[at]
+        );
+        assert!(
+            formats.samples[at] > 1,
+            "{format:?} reports sample counts {:#x}",
+            formats.samples[at]
+        );
+    }
 }
