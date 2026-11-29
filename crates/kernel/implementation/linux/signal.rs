@@ -1209,12 +1209,14 @@ impl Kernel {
         let kept = wcontainers_abi::pstate::NZCV | crate::running::PROCESS_STATE_CONTROLS;
         let valid = pstate & !kept == 0;
         registers.pstate = pstate & kept;
-        // `parse_user_sigframe`: the records up to the end, which must include the vectors.
+        // `parse_user_sigframe`: the records up to the end, which must include the vectors, each
+        // on a 16 byte boundary. The area's end is on one too, so a record with no room for its
+        // header starts at the end.
         let mut offset = frame::RESERVED;
         let limit = frame::RESERVED + frame::RESERVED_SIZE;
         let mut fpsimd = None;
         loop {
-            if limit - offset < 8 {
+            if offset >= limit || !offset.is_multiple_of(16) {
                 return Err(());
             }
             let magic = half(offset);
@@ -1235,7 +1237,9 @@ impl Kernel {
                 frame::ESR_MAGIC => {}
                 _ => return Err(()),
             }
-            if size < 8 || limit - offset < size {
+            // One too small for its header leaves the next off the boundary, and one past the
+            // area's end leaves it past the end; one of no size would be read again.
+            if size == 0 {
                 return Err(());
             }
             offset += size;
