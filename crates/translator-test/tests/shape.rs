@@ -919,3 +919,223 @@ fn unsupported_instructions_and_guest_warnings_are_counted_where_they_are() {
         "the places of the guest's own reasons"
     );
 }
+
+/// `mov rax, [rsp - 200]`: below x86-64's red zone.
+const LOAD_BELOW_THE_RED_ZONE_X86_64: [u8; 8] = [0x48, 0x8B, 0x84, 0x24, 0x38, 0xFF, 0xFF, 0xFF];
+/// `mov rax, [rsp - 128]`: the red zone's lowest word.
+const LOAD_RED_ZONE_BOTTOM_X86_64: [u8; 5] = [0x48, 0x8B, 0x44, 0x24, 0x80];
+
+/// `call` the instruction `by` bytes past the end of the call (<https://www.felixcloutier.com/x86/call>).
+fn call_x86_64(by: u32) -> Vec<u8> {
+    [&[0xE8][..], &by.to_le_bytes()].concat()
+}
+
+/// The frame of x86-64 code: a move up leaves no frame below the red zone, a move by nothing changes nothing, a
+/// move up past the whole frame leaves none, a call gives back the frame it had (a place that may leave when the
+/// callee did not give the stack pointer back), and the return address a call pushes is checked by itself, with no
+/// frame check, as the callee checks its own.
+#[test]
+fn what_x86_64_moves_and_calls_leave_of_a_frame() {
+    let tail = [&RETURN_X86_64[..], &RETURN_X86_64].concat();
+    let cases: [(&str, Vec<u8>, (u64, u64)); 5] = [
+        (
+            "a move up, then a load below the red zone",
+            [
+                stack_down_x86_64(256),
+                stack_up_x86_64(256),
+                LOAD_BELOW_THE_RED_ZONE_X86_64.to_vec(),
+                RETURN_X86_64.to_vec(),
+            ]
+            .concat(),
+            (1, 1),
+        ),
+        (
+            "two moves down a move by nothing apart",
+            [
+                stack_down_x86_64(16),
+                stack_up_x86_64(0),
+                stack_down_x86_64(16),
+                STORE_RAX_AT_RSP.to_vec(),
+                stack_up_x86_64(32),
+                RETURN_X86_64.to_vec(),
+            ]
+            .concat(),
+            (0, 1),
+        ),
+        (
+            "a move up past the whole frame, then a frame and a return",
+            [
+                stack_down_x86_64(32),
+                stack_up_x86_64(32 + RETURN_ADDRESS_X86_64 + RED_ZONE_X86_64),
+                stack_down_x86_64(16),
+                STORE_RAX_AT_RSP.to_vec(),
+                stack_up_x86_64(16),
+                RETURN_X86_64.to_vec(),
+            ]
+            .concat(),
+            (0, 2),
+        ),
+        (
+            "a frame, a call, a load at the red zone's bottom, and the callee's return",
+            [
+                stack_down_x86_64(32),
+                call_x86_64(13),
+                LOAD_RED_ZONE_BOTTOM_X86_64.to_vec(),
+                stack_up_x86_64(32),
+                RETURN_X86_64.to_vec(),
+                RETURN_X86_64.to_vec(),
+            ]
+            .concat(),
+            (1, 2),
+        ),
+        (
+            "a call and two returns",
+            [call_x86_64(1), tail].concat(),
+            (3, 0),
+        ),
+    ];
+    for (case, code, expected) in cases {
+        assert_eq!(
+            checked_x86_64(&code),
+            expected,
+            "{case}: the accesses checked and the frame and group checks"
+        );
+    }
+}
+
+/// `mov eax, [rcx * 4 + 0x1000]` (<https://www.felixcloutier.com/x86/mov>).
+const LOAD_INDEXED_X86_64: [u8; 7] = [0x8B, 0x04, 0x8D, 0x00, 0x10, 0x00, 0x00];
+/// `mov ebx, [rcx * 4 + 0x1008]`.
+const LOAD_INDEXED_NEXT_X86_64: [u8; 7] = [0x8B, 0x1C, 0x8D, 0x08, 0x10, 0x00, 0x00];
+/// `mov eax, [0x1000]`.
+const LOAD_ABSOLUTE_X86_64: [u8; 7] = [0x8B, 0x04, 0x25, 0x00, 0x10, 0x00, 0x00];
+/// `mov ebx, [0x1008]`.
+const LOAD_ABSOLUTE_NEXT_X86_64: [u8; 7] = [0x8B, 0x1C, 0x25, 0x08, 0x10, 0x00, 0x00];
+/// The `fs` segment prefix.
+const FS_X86_64: u8 = 0x64;
+/// `wrfsbase rax` (<https://www.felixcloutier.com/x86/wrfsbase:wrgsbase>).
+const WRITE_FS_BASE_X86_64: [u8; 5] = [0xF3, 0x48, 0x0F, 0xAE, 0xD0];
+
+/// The same access through `fs`.
+fn through_fs(access: &[u8]) -> Vec<u8> {
+    [&[FS_X86_64][..], access].concat()
+}
+
+/// On x86-64 accesses are grouped by a general register as base or by a segment base alone, never by an index
+/// alone, an absolute address or a segment base with an index; writing the segment base starts its groups afresh.
+/// The return reads its address unchecked by no frame.
+#[test]
+fn x86_64_accesses_are_grouped_by_base_or_segment_base_alone() {
+    let cases: [(&str, Vec<u8>, (u64, u64)); 5] = [
+        (
+            "an index alone",
+            [
+                &LOAD_INDEXED_X86_64[..],
+                &LOAD_INDEXED_NEXT_X86_64,
+                &RETURN_X86_64,
+            ]
+            .concat(),
+            (3, 0),
+        ),
+        (
+            "absolute addresses",
+            [
+                &LOAD_ABSOLUTE_X86_64[..],
+                &LOAD_ABSOLUTE_NEXT_X86_64,
+                &RETURN_X86_64,
+            ]
+            .concat(),
+            (3, 0),
+        ),
+        (
+            "a segment base alone",
+            [
+                through_fs(&LOAD_ABSOLUTE_X86_64),
+                through_fs(&LOAD_ABSOLUTE_NEXT_X86_64),
+                RETURN_X86_64.to_vec(),
+            ]
+            .concat(),
+            (1, 1),
+        ),
+        (
+            "a segment base and an index",
+            [
+                through_fs(&LOAD_INDEXED_X86_64),
+                through_fs(&LOAD_INDEXED_NEXT_X86_64),
+                RETURN_X86_64.to_vec(),
+            ]
+            .concat(),
+            (3, 0),
+        ),
+        (
+            "the segment base written between",
+            [
+                through_fs(&LOAD_ABSOLUTE_X86_64),
+                WRITE_FS_BASE_X86_64.to_vec(),
+                through_fs(&LOAD_ABSOLUTE_NEXT_X86_64),
+                RETURN_X86_64.to_vec(),
+            ]
+            .concat(),
+            (3, 0),
+        ),
+    ];
+    for (case, code, expected) in cases {
+        assert_eq!(
+            checked_x86_64(&code),
+            expected,
+            "{case}: the accesses checked and the group checks"
+        );
+    }
+}
+
+/// LDR X1, [X0, #2048].
+const LOAD_X1_AT_X0_2048: u32 = 0xF944_0001;
+/// LDR X2, [X0, #4000].
+const LOAD_X2_AT_X0_4000: u32 = 0xF947_D002;
+
+/// A group ends at a system call, and holds accesses whose bytes together span at most a page wherever in the page
+/// they are.
+#[test]
+fn a_group_ends_at_a_system_call_and_spans_at_most_a_page() {
+    let cases: [(&str, &[u32], (u64, u64)); 2] = [
+        (
+            "a system call between",
+            &[LOAD_X1_AT_X0, SYSTEM_CALL, LOAD_X2_AT_X0_8, RETURN],
+            (2, 0),
+        ),
+        (
+            "two reads far into a page",
+            &[LOAD_X1_AT_X0_2048, LOAD_X2_AT_X0_4000, RETURN],
+            (0, 1),
+        ),
+    ];
+    for (case, words, expected) in cases {
+        assert_eq!(
+            checked(words),
+            expected,
+            "{case}: the accesses checked alone and the group checks"
+        );
+    }
+}
+
+/// LDR X1, [X0, X2] (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDR--register---Load-register--register-->):
+/// an access through a base and an index, checked by itself.
+const LOAD_X1_AT_X0_X2: u32 = 0xF862_6801;
+/// So many of them in one block that their code is more than an engine takes in one function, and half of them is
+/// not.
+const TOO_MANY_LOADS: usize = 50_000;
+
+/// A function whose code is more than an engine takes in one function is cut in halves, by the place half of its
+/// instructions in, and the entry added counts as a cut.
+#[test]
+fn a_function_too_large_for_an_engine_is_cut_in_halves() {
+    let mut words = vec![LOAD_X1_AT_X0_X2; TOO_MANY_LOADS];
+    words.push(RETURN);
+    let half = words.len().div_ceil(2) as u64 * INSTRUCTION_BYTES;
+    let translation = translated(&words, LookAhead::Full, Optimise::Speed);
+    assert_eq!(
+        (translation.pieces().collect::<Vec<_>>(), translation.found),
+        (vec![0, half], found(1, 0, 0, 1)),
+        "the pieces and what found them"
+    );
+}

@@ -7,11 +7,13 @@ use dynasmrt::aarch64::Aarch64Relocation;
 use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi, VecAssembler, dynasm};
 use wcontainers_abi::{Permissions, RegisterBlock};
 use wcontainers_arm64::{Arm64, Host, Offer};
+use wcontainers_guest_cpu::Personality;
 use wcontainers_translator::contract::Reason;
 use wcontainers_translator::{
     BR_TABLE_TARGETS, LookAhead, Means, Optimise, ProgressCount, Translation, translate,
 };
 use wcontainers_translator_test::runner::{Machine, Stopped, Syscalls};
+use wcontainers_x86::X86_64;
 
 type Ops = VecAssembler<Aarch64Relocation>;
 
@@ -439,4 +441,86 @@ fn a_jump_not_recognised_takes_the_slow_path_only_inside_its_function() {
         (Stopped::Finished(0), 0),
         "to a function's start further on: the stop and the slow paths taken"
     );
+}
+
+/// Where x86-64 code is loaded, and where its stack pointer starts.
+const STACK_X86_64: u64 = 0x80000;
+/// Linux's `exit` on x86-64 (<https://github.com/torvalds/linux/blob/master/arch/x86/entry/syscalls/syscall_64.tbl>).
+const EXIT_X86_64: u32 = 60;
+
+/// `mov edi, imm32; mov eax, 60; syscall`: exit with the status given.
+fn exit_x86_64(status: u32) -> Vec<u8> {
+    [
+        &[0xBF][..],
+        &status.to_le_bytes(),
+        &[0xB8],
+        &EXIT_X86_64.to_le_bytes(),
+        &[0x0F, 0x05],
+    ]
+    .concat()
+}
+
+/// A switch on the index, which `mov edi` sets, as compilers make one for x86-64: `cmp edi, 3; ja`, the table's
+/// address by `lea rdx, [rip + d]`, its 32 bit entry by `movsxd rax, [rdx + rdi * 4]`, `add rax, rdx; jmp rax`,
+/// then four cases and the way out past them, each an exit, then the table of the cases' offsets from it.
+fn four_cases_x86_64(index: u32) -> Program {
+    let head_bytes = 26;
+    let exit_bytes = exit_x86_64(0).len();
+    let past = head_bytes + 4 * exit_bytes;
+    let table = past + exit_bytes;
+    let mut bytes = [&[0xBF][..], &index.to_le_bytes(), &[0x83, 0xFF, 0x03]].concat();
+    bytes.extend([0x77, (past - 10) as u8]);
+    bytes.extend([0x48, 0x8D, 0x15]);
+    bytes.extend(((table - 17) as u32).to_le_bytes());
+    bytes.extend([0x48, 0x63, 0x04, 0xBA, 0x48, 0x01, 0xD0, 0xFF, 0xE0]);
+    assert_eq!(bytes.len(), head_bytes, "the switch's head");
+    for k in 0..4 {
+        bytes.extend(exit_x86_64(FIRST_CASE_STATUS + k));
+    }
+    bytes.extend(exit_x86_64(PAST_THE_CASES_STATUS));
+    for k in 0..4 {
+        let case = head_bytes + k * exit_bytes;
+        bytes.extend((case as i32 - table as i32).to_le_bytes());
+    }
+    Program {
+        bytes,
+        code: table as u64,
+        starts: vec![0],
+    }
+}
+
+/// Runs x86-64 code at full look-ahead from its first start: how it stopped and how often a jump through a register
+/// took the slow path.
+fn run_x86_64(program: &Program) -> (Stopped, u64) {
+    let slots = program.bytes.len() as u32;
+    let mut machine = Machine::<X86_64>::new(MEMORY_BYTES, LOAD, slots, Syscalls::StandIn);
+    let page = wcontainers_abi::PAGE_SIZE;
+    let end = (LOAD + program.bytes.len() as u64).next_multiple_of(page);
+    machine.set_permissions(LOAD..end, Permissions::READ | Permissions::EXECUTE);
+    machine.load(
+        &program.bytes,
+        0..program.code,
+        (LOAD, None),
+        &program.starts,
+        LookAhead::Full,
+    );
+    machine.set_registers(&X86_64::initial_block(LOAD, STACK_X86_64));
+    let (stopped, _) = machine.run();
+    (
+        stopped,
+        machine.count(Reason::JumpThroughRegisterNotRecognised),
+    )
+}
+
+/// x86-64's switch, which the translator recognises by walking back through the instructions that fall through into
+/// its jump, goes to every case without the slow path.
+#[test]
+fn a_recognised_switch_goes_to_every_case_without_the_slow_path_x86_64() {
+    for index in 0..4 {
+        assert_eq!(
+            run_x86_64(&four_cases_x86_64(index)),
+            (Stopped::Finished((FIRST_CASE_STATUS + index) as i32), 0),
+            "index {index}: the stop and the slow paths taken"
+        );
+    }
 }

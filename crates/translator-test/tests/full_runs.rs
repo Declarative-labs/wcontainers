@@ -421,3 +421,44 @@ fn a_trap_after_its_instruction_leaves_the_program_counter_after_it_x86_64() {
         "the stop and the program counter, and the program counter alone"
     );
 }
+
+/// A group's check covers exactly the bytes its accesses touch, measured from where each is after the write backs
+/// before it: a page past them fails nothing, and a page they reach fails it, so the access there faults exactly.
+#[test]
+fn a_group_check_covers_the_bytes_its_accesses_touch() {
+    // Two loads 8 bytes apart, ending just below a page that allows nothing.
+    let below_a_page =
+        assembled(|ops| dynasm!(ops ; .arch aarch64 ; ldr x1, [x4, #8] ; ldr x2, [x4, #16]));
+    // A load 8 bytes below x4 that moves x4 there first, then one 16 bytes past it, which reaches the page above.
+    let moved_before =
+        assembled(|ops| dynasm!(ops ; .arch aarch64 ; ldr x1, [x4, #-8]! ; ldr x2, [x4, #16]));
+    let below = [pages(-2, -1)];
+    let cases: [(&str, Vec<u8>, u64, (Stopped, u64)); 2] = [
+        (
+            "two loads just below a page that allows nothing",
+            below_a_page,
+            STACK - 24,
+            (Stopped::Finished(0), 0),
+        ),
+        (
+            "a load that moves its base first, then one into the page above",
+            moved_before,
+            STACK - 8,
+            (
+                Stopped::Exit(Exit::MemoryFault {
+                    address: STACK,
+                    access: Access::Read,
+                }),
+                1,
+            ),
+        ),
+    ];
+    for (case, code, x4, expected) in cases {
+        let (stopped, _, machine) = run(&code, &full(&below), x4);
+        assert_eq!(
+            (stopped, machine.count(Reason::LeftToAddress)),
+            expected,
+            "{case}: the stop and the times it left to code that checks every access"
+        );
+    }
+}
