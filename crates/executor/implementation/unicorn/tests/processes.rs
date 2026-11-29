@@ -60,6 +60,16 @@ fn a_handlers_frame_fields_match_reference() {
     assert_eq!(approximated.len(), 1, "{:?}", ours.warnings);
 }
 
+/// What rt_sigreturn takes back from a frame its handler changed matches the reference.
+///
+/// The records it accepts and refuses, a processor state it refuses, and the vector unit's
+/// status, control and mask it puts back.
+#[test]
+fn a_changed_frame_on_return_matches_reference() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "sigreturns", &[]);
+}
+
 /// A wait in sigwaitinfo for a blocked signal ends when that signal comes, not another.
 #[test]
 fn a_wait_for_a_blocked_signal_wakes_for_it_as_on_linux() {
