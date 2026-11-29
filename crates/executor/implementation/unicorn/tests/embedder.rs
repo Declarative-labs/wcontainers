@@ -1294,6 +1294,33 @@ fn memory_ptrace_copies_meets_the_watches_of_tracer_and_tracee() {
     lazy_as_the_reference(&["ptrace"]);
 }
 
+/// A thread taken off the one CPU inside its restartable sequence, in a process whose memory is
+/// lazy, still lands at the abort address as on Linux: the area is read only after its watch is
+/// met, and nothing is written past a watch.
+#[test]
+fn a_preempted_restartable_sequence_under_lazy_memory_matches_reference() {
+    let program = wcontainers_executor_unicorn::guest::build("rseqpreempt", &[], &out());
+    let theirs = reference::run_one_cpu(&program, &[]);
+    for seed in wcontainers_executor_unicorn::schedule_seeds() {
+        for later in [false, true] {
+            let lazy = Lazy {
+                later,
+                ..Lazy::default()
+            };
+            let (filled, written_past) = (lazy.filled.clone(), lazy.written_past.clone());
+            let run = try_guest("rseqpreempt", &[], Some(Box::new(lazy)), seed, None)
+                .expect("an outcome on our kernel");
+            let label = format!("seed {seed}, later {later}");
+            assert_eq!(run.outcome, theirs, "{label}");
+            assert!(*filled.lock().unwrap() > 0, "{label}: nothing was filled");
+            assert!(
+                written_past.lock().unwrap().is_empty(),
+                "{label}: written past the watch"
+            );
+        }
+    }
+}
+
 /// A command line long enough to fill pages the program never touches itself.
 const LONG_ARGUMENT: u64 = 3 * PAGE_SIZE;
 
