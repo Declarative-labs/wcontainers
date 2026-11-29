@@ -692,6 +692,52 @@ fn an_interrupt_asked_before_the_execution_runs_is_taken_first() {
     assert_eq!(ended.exception, None);
 }
 
+/// A counting loop ([Arm ARM, C6.2](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions)):
+/// `add x0, x0, #1`, `subs x1, x1, #1`, `b.ne .-8`, `svc #0`; and how many times it counts.
+const COUNTING_LOOP: [u32; 4] = [0x9100_0400, 0xf100_0421, 0x54ff_ffc1, 0xd400_0001];
+const COUNTED: u64 = 100_000;
+
+/// A loop interrupted again and again, every interrupt answered continue, counts as it would alone: its stops land
+/// anywhere, inside the calls into the floor too, and the execution goes on from each as if it had never come.
+#[test]
+fn a_loop_stopped_again_and_again_counts_as_it_would_alone() {
+    let mut executor = executor();
+    let (memory, _table) = memory(&executor, &COUNTING_LOOP, 0);
+    let mut start = before(11);
+    start.general_purpose_registers[0] = 0;
+    start.general_purpose_registers[1] = COUNTED;
+    let (execution, interrupter) = executor.prepare_execution(start, &memory);
+    let done = AtomicBool::new(false);
+    let (stop, interrupts) = std::thread::scope(|scope| {
+        let done = &done;
+        let interrupter = &interrupter;
+        scope.spawn(move || {
+            while !done.load(Ordering::Acquire) {
+                interrupter.interrupt();
+                std::thread::yield_now();
+            }
+        });
+        let mut handler = Handler::default();
+        let stop = execution.run(&mut handler);
+        done.store(true, Ordering::Release);
+        (stop, handler.interrupts)
+    });
+    let ExecutionStop::Terminated(ended) = stop else {
+        panic!("form I never waits");
+    };
+    eprintln!("interrupts taken: {interrupts}");
+    assert_eq!(
+        ended.exception,
+        Some(Exception::SupervisorCall { immediate: 0 })
+    );
+    assert_eq!(
+        ended.general_purpose_registers[..2],
+        [COUNTED, 0],
+        "the count, and what is left of it"
+    );
+    assert!(interrupts > 0, "the loop was interrupted");
+}
+
 /// `svc #0` then `b .-4`: a guest that makes system call after system call, so that every slice has a trap.
 const BRANCH_BACK: u32 = 0x17ff_ffff;
 /// System calls the guest may make before the handler ends the execution.
