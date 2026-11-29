@@ -108,3 +108,22 @@ fn a_shadow_keeps_what_was_filled_and_goes_back_to_the_pool_only_at_unmap() {
     assert_ne!(other.address(), address, "a block dropped while lent is never lent again");
     assert!(Shadow::allocate(usize::MAX).is_none());
 }
+
+/// A discarding Map lends a block an earlier lending left full of its bytes: `clear` writes zeros over every byte lent,
+/// at lengths of one byte, one under, at and over the run of zeros it writes at a time, and two runs and a byte. (The
+/// block is the one given back, so it held the earlier bytes.)
+#[test]
+fn a_cleared_shadow_holds_zeros_in_every_byte_lent() {
+    for length in [1, 4095, 4096, 4097, 8193] {
+        let earlier = Shadow::allocate(length).expect("a small block");
+        assert_eq!(earlier.fill(&vec![FILL; length]), length);
+        let address = earlier.address();
+        earlier.give_back();
+        let lent = Shadow::allocate(length).expect("a small block");
+        assert_eq!(lent.address(), address, "the earlier lending's block, holding its bytes");
+        assert_eq!(lent.contents(), Some(vec![FILL; length]), "{length}: the earlier bytes, before the clear");
+        lent.clear();
+        assert_eq!(lent.contents(), Some(vec![0; length]), "{length}: every byte lent reads zero");
+        lent.give_back();
+    }
+}

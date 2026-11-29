@@ -435,11 +435,13 @@ static void get_desc(void *this, void *out) {
     memcpy(out, object->desc, DESC_SIZE[object->kind]);
 }
 
-/* Lends a heap block of exactly the length the test named, at the pitches it named. */
+/* Lends a heap block of exactly the length the test named, at the pitches it named. Mapped again before its Unmap, it
+   lends a new block and frees the first, as a system may: memory a view of the first still covers dies under it. */
 static HRESULT map(void *this, void *resource, uint32_t subresource, int32_t type, uint32_t flags,
                    MAPPED_SUBRESOURCE *out) {
     (void)this, (void)type, (void)flags;
-    if (!out || mapped_block) return E_INVALIDARG;
+    if (!out) return E_INVALIDARG;
+    free(mapped_block);
     mapped_block = map_null ? NULL : exact_block(map_length, 3);
     mapped_resource = resource;
     mapped_subresource = subresource;

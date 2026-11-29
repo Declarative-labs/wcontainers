@@ -161,10 +161,45 @@ const MAPPED_DEPTH_PITCH: u32 = 65536;
 #[derive(Clone, Debug)]
 pub struct RecordedBytes(Arc<Mutex<Vec<u8>>>);
 
+thread_local! {
+    /// The bytes the next Map on this thread lends, when a test chose them.
+    static NEXT_LENT: core::cell::RefCell<Option<Vec<u8>>> = const { core::cell::RefCell::new(None) };
+    /// The bytes the last Map on this thread lent, which a test reads after its Unmap.
+    static LAST_LENT: core::cell::RefCell<Option<RecordedBytes>> = const { core::cell::RefCell::new(None) };
+}
+
 impl RecordedBytes {
     /// New zero bytes of the length every Map lends.
     pub fn new() -> RecordedBytes {
         RecordedBytes(Arc::new(Mutex::new(vec![0; MAPPED_LENGTH])))
+    }
+
+    /// Has the next Map on this thread lend these bytes, in place of new zero bytes.
+    pub fn lend_next(bytes: Vec<u8>) {
+        NEXT_LENT.with(|next| *next.borrow_mut() = Some(bytes));
+    }
+
+    /// Returns what the bytes the last Map on this thread lent hold now, none before any Map.
+    pub fn last_lent() -> Option<Vec<u8>> {
+        LAST_LENT.with(|last| {
+            last.borrow().as_ref().map(|bytes| {
+                bytes
+                    .0
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .clone()
+            })
+        })
+    }
+
+    /// The bytes a Map lends: the ones a test chose for it, else new zero bytes; kept as the last lent.
+    fn lent() -> RecordedBytes {
+        let chosen = NEXT_LENT.with(|next| next.borrow_mut().take());
+        let bytes = chosen.map_or_else(RecordedBytes::new, |chosen| {
+            RecordedBytes(Arc::new(Mutex::new(chosen)))
+        });
+        LAST_LENT.with(|last| *last.borrow_mut() = Some(bytes.clone()));
+        bytes
     }
 }
 
@@ -10810,7 +10845,7 @@ impl<A: Recorded> direct3d_11::DeviceContext for RecordedDeviceContext<A> {
             map_flags
         ));
         Ok(direct3d_11::structures::MappedSubresource {
-            data: RecordedBytes::new(),
+            data: RecordedBytes::lent(),
             row_pitch: MAPPED_ROW_PITCH,
             depth_pitch: MAPPED_DEPTH_PITCH,
         })

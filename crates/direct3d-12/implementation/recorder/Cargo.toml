@@ -13,6 +13,10 @@ name = "conformance_run"
 path = "conformance_run.rs"
 
 [[test]]
+name = "interface_answers"
+path = "interface_answers.rs"
+
+[[test]]
 name = "conformance_through_glues"
 path = "conformance_through_glues.rs"
 

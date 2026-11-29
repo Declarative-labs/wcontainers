@@ -995,3 +995,36 @@ fn a_vertex_buffer_past_the_last_slot_never_reaches_the_system() {
     context.ia_set_vertex_buffers(32, &[Some(&buffer)], &[16], &[0]);
     assert_eq!(seen()[4], before + 1, "slot 32 is past the last");
 }
+
+/// A subresource the system lent stays lent until its Unmap: over the stand-in (which, mapped again before the Unmap,
+/// lends a new block and frees the first, so that a view of the first would cover freed memory), the calling glue
+/// refuses a second Map of the buffer's subresource 0 before the system sees it, and the first view still holds what was
+/// written through it; after the Unmap the subresource maps again. (Through both glues the serving glue's own guard would
+/// hide the calling glue's.)
+#[test]
+fn a_subresource_mapped_twice_never_reaches_the_system() {
+    let _serial = serial();
+    let (device, context) = stand_in();
+    expect_lengths(&[]);
+    let made = make(&device, Resource::Buffer(256), &[]).expect("a buffer");
+    let view = reference_mapped(Resource::Buffer(256), 0, 256, 256).expect("a buffer's view");
+    #[expect(unsafe_code, reason = "exact.c's stand-in, told what Map lends next")]
+    // SAFETY: plain numbers.
+    unsafe { exact_system_map_with(256, 256, u64::try_from(view).unwrap_or(0)) };
+    let before = seen();
+    let first = context.map(made.as_ref(), 0, Map(READ_WRITE), 0).expect("the first Map");
+    assert_eq!(first.data.write(&vec![7; view]), view);
+    let second = context.map(made.as_ref(), 0, Map(READ_WRITE), 0);
+    assert_eq!(second.err(), Some(wcontainers_component_object_model::constants::E_INVALIDARG), "a second Map is refused");
+    assert_eq!(seen()[2], before[2] + 1, "the second Map never reached the system");
+    let mut read = vec![0_u8; view];
+    assert_eq!(first.data.read(&mut read), view);
+    assert_eq!(read, vec![7; view], "the first view still holds what was written through it");
+    drop(first);
+    context.unmap(made.as_ref(), 0);
+    let again = context.map(made.as_ref(), 0, Map(READ_WRITE), 0).expect("mapped again after the Unmap");
+    drop(again);
+    context.unmap(made.as_ref(), 0);
+    let after = seen();
+    assert_eq!((after[2], after[3]), (before[2] + 2, before[3] + 2), "two Maps, each unmapped");
+}

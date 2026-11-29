@@ -1,0 +1,212 @@
+//! Map's lent memory through both glues, as a program sees it. The serving glue lends memory of its own from a pool
+//! that a later Map of the same length reuses, so what each Map shows and what its Unmap gives back must follow
+//! D3D11_MAP (d3d11.h) whatever an earlier lending left in the block:
+//! - D3D11_MAP_WRITE_DISCARD (4): the contents are undefined, so every byte lent reads zero, neither the
+//!   implementation's bytes nor an earlier lending's;
+//! - every other kind: the implementation's bytes, and zero past their end, never an earlier lending's;
+//! - D3D11_MAP_READ (1) gives nothing back at Unmap; every other kind gives back every byte the program left;
+//! - a kind D3D11_MAP does not declare is refused before the implementation sees it.
+//!
+//! Its own test program, so that the pool holds only the blocks these tests lend: a block given back at Unmap is the one
+//! the next Map of the same length on the thread takes.
+
+#![forbid(unsafe_code)]
+
+use wcontainers_component_object_model::constants::E_INVALIDARG;
+use wcontainers_component_object_model::structures::Hmodule;
+use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, Map, Usage};
+use wcontainers_direct3d_11::structures::BufferDesc;
+use wcontainers_direct3d_11::{Device as _, DeviceContext as _, Direct3D11, ResourceRef};
+use wcontainers_direct3d_11_direct::{SystemDevice, SystemDeviceContext, SystemDirect3D11, served};
+use wcontainers_direct3d_11_recorder::{self as recorder, RecordedBytes, Recorder};
+use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
+use wcontainers_volatile_bytes::VolatileBytes;
+
+/// D3D11_MAP's five kinds.
+const READ: Map = Map(1);
+const WRITE: Map = Map(2);
+const READ_WRITE: Map = Map(3);
+const WRITE_DISCARD: Map = Map(4);
+const WRITE_NO_OVERWRITE: Map = Map(5);
+/// Every kind but the discarding one, which show the implementation's bytes.
+const KEEPING: [Map; 4] = [READ, WRITE, READ_WRITE, WRITE_NO_OVERWRITE];
+
+/// What an earlier lending's program left in every byte of the pool's block.
+const EARLIER: u8 = 0xab;
+/// The implementation's bytes.
+const OWN: u8 = 0x5c;
+/// What the program writes over the memory lent.
+const WRITTEN: u8 = 0x31;
+/// D3D11_SDK_VERSION.
+const SDK_VERSION: u32 = 7;
+/// The buffer's bytes.
+const WIDTH: u32 = 256;
+
+fn device() -> (
+    SystemDevice<SystemDirect3D11>,
+    SystemDeviceContext<SystemDirect3D11>,
+) {
+    let (device, _, context) = served(Recorder)
+        .create_device(
+            None,
+            DriverType(1),
+            Hmodule(0),
+            CreateDeviceFlag(0),
+            &[FeatureLevel(0xb000)],
+            SDK_VERSION,
+        )
+        .expect("a device");
+    (device, context)
+}
+
+/// A buffer the system made.
+type Buffer = <SystemDirect3D11 as Direct3D11>::Buffer;
+
+fn buffer_desc() -> BufferDesc {
+    BufferDesc {
+        byte_width: WIDTH,
+        usage: Usage(0),
+        bind_flags: 1,
+        cpu_access_flags: 0,
+        misc_flags: 0,
+        structure_byte_stride: 0,
+    }
+}
+
+/// Maps the buffer for writing, writes `EARLIER` over every byte lent, and unmaps it: the pool's block for this length
+/// then holds `EARLIER` in every byte, for the next Map to take. Returns the length lent.
+fn leave_earlier_bytes(context: &SystemDeviceContext<SystemDirect3D11>, buffer: &Buffer) -> usize {
+    let mapped = context
+        .map(ResourceRef::Buffer(buffer), 0, WRITE, 0)
+        .expect("a Map");
+    assert!(
+        mapped.data.len() >= u64::from(WIDTH),
+        "at least the description's bytes are lent"
+    );
+    let lent = usize::try_from(mapped.data.len()).expect("a length");
+    assert_eq!(mapped.data.write(&vec![EARLIER; lent]), lent);
+    drop(mapped);
+    context.unmap(ResourceRef::Buffer(buffer), 0);
+    lent
+}
+
+/// Maps the buffer as `kind` over the implementation's bytes `own`, and returns every byte the program sees; unmapped.
+fn shown(
+    context: &SystemDeviceContext<SystemDirect3D11>,
+    buffer: &Buffer,
+    kind: Map,
+    own: Vec<u8>,
+) -> Vec<u8> {
+    RecordedBytes::lend_next(own);
+    let mapped = context
+        .map(ResourceRef::Buffer(buffer), 0, kind, 0)
+        .expect("a Map");
+    let mut bytes = vec![WRITTEN; usize::try_from(mapped.data.len()).expect("a length")];
+    assert_eq!(mapped.data.read(&mut bytes), bytes.len());
+    drop(mapped);
+    context.unmap(ResourceRef::Buffer(buffer), 0);
+    bytes
+}
+
+#[test]
+fn a_discarding_map_shows_zeros_never_an_earlier_lending_nor_the_implementations_bytes() {
+    let (device, context) = device();
+    let buffer = device
+        .create_buffer(&buffer_desc(), None)
+        .expect("a buffer");
+    let lent = leave_earlier_bytes(&context, &buffer);
+    assert_eq!(
+        shown(&context, &buffer, WRITE_DISCARD, vec![OWN; lent]),
+        vec![0; lent],
+        "every byte of a discarded lending reads zero"
+    );
+}
+
+#[test]
+fn a_keeping_map_shows_the_implementations_bytes_and_zeros_past_them() {
+    let (device, context) = device();
+    let buffer = device
+        .create_buffer(&buffer_desc(), None)
+        .expect("a buffer");
+    for kind in KEEPING {
+        let lent = leave_earlier_bytes(&context, &buffer);
+        assert_eq!(
+            shown(&context, &buffer, kind, vec![OWN; lent]),
+            vec![OWN; lent],
+            "{kind:?}: the implementation's bytes, every one"
+        );
+        // Implementation's bytes shorter than the length lent, by about half and by one: the rest of the reused block
+        // reads zero.
+        for less in [lent / 2, 1] {
+            let lent = leave_earlier_bytes(&context, &buffer);
+            let short = lent - less;
+            let mut wanted = vec![OWN; short];
+            wanted.resize(lent, 0);
+            assert_eq!(
+                shown(&context, &buffer, kind, vec![OWN; short]),
+                wanted,
+                "{kind:?}, {less} short: the implementation's bytes, then zeros"
+            );
+        }
+    }
+}
+
+#[test]
+fn only_a_reading_map_gives_nothing_back_at_unmap() {
+    let (device, context) = device();
+    let buffer = device
+        .create_buffer(&buffer_desc(), None)
+        .expect("a buffer");
+    for kind in [READ, WRITE, READ_WRITE, WRITE_DISCARD, WRITE_NO_OVERWRITE] {
+        let lent = leave_earlier_bytes(&context, &buffer);
+        RecordedBytes::lend_next(vec![OWN; lent]);
+        let mapped = context
+            .map(ResourceRef::Buffer(&buffer), 0, kind, 0)
+            .expect("a Map");
+        assert_eq!(mapped.data.write(&vec![WRITTEN; lent]), lent);
+        drop(mapped);
+        context.unmap(ResourceRef::Buffer(&buffer), 0);
+        let wanted = if kind.0 == READ.0 {
+            vec![OWN; lent]
+        } else {
+            vec![WRITTEN; lent]
+        };
+        assert_eq!(
+            RecordedBytes::last_lent(),
+            Some(wanted),
+            "{kind:?}: what the implementation holds after the Unmap"
+        );
+    }
+}
+
+#[test]
+fn a_kind_d3d11_map_does_not_declare_never_reaches_the_implementation() {
+    let (device, context) = device();
+    let buffer = device
+        .create_buffer(&buffer_desc(), None)
+        .expect("a buffer");
+    let before = recorder::calls("ID3D11DeviceContext::Map").len();
+    for kind in [Map(0), Map(6), Map(-1), Map(i32::MAX)] {
+        assert_eq!(
+            context.map(ResourceRef::Buffer(&buffer), 0, kind, 0).err(),
+            Some(E_INVALIDARG),
+            "{kind:?}"
+        );
+    }
+    assert_eq!(
+        recorder::calls("ID3D11DeviceContext::Map").len(),
+        before,
+        "no undeclared kind reached the implementation"
+    );
+    for kind in [READ, WRITE_NO_OVERWRITE] {
+        let mapped = context
+            .map(ResourceRef::Buffer(&buffer), 0, kind, 0)
+            .expect("the first and last kinds D3D11_MAP declares");
+        drop(mapped);
+        context.unmap(ResourceRef::Buffer(&buffer), 0);
+    }
+    assert_eq!(
+        recorder::calls("ID3D11DeviceContext::Map").len(),
+        before + 2
+    );
+}

@@ -1630,3 +1630,47 @@ fn with_direct_imports(g: &crate::emit::Generator<'_>, own: usize, text: &str) -
     out.push('\n');
     out
 }
+
+/// The test of every kind's answers to QueryInterface (serve.rs `*_interfaces`), run on the recorder's types: each
+/// branch's interfaces answer a table, IUnknown too, and every other interface of the set, and one nobody declares,
+/// answer none. None for an API that serves no kind.
+pub(super) fn interface_answers(writer: &Writer<'_, '_>, api: usize) -> Option<String> {
+    let g = writer.g;
+    let spec = g.apis[api];
+    let recorder = format!("{}_recorder::Recorder", package(spec).replace('-', "_"));
+    let direct = format!("{}_direct", package(spec).replace('-', "_"));
+    let every: BTreeSet<String> = g.interface_api.keys().map(|key| writer.iid(key)).collect();
+    let mut calls = String::new();
+    for (kind_index, kind) in g.kinds.iter().enumerate().filter(|(_, kind)| kind.api == api) {
+        let faces: Vec<Key> = spec
+            .faces_of(&kind.root.1)
+            .into_iter()
+            .filter_map(|face| g.interface_api.keys().find(|k| k.1 == *face).cloned())
+            .collect();
+        let mut listed: BTreeSet<String> = BTreeSet::new();
+        for interface in kind.newest.iter().chain(&faces) {
+            listed.extend(g.bases_of(interface).iter().filter(|k| g.interface_api.contains_key(*k)).map(|k| writer.iid(k)));
+        }
+        let fn_name = format!("{}_interfaces", snake(&kind.name));
+        let kind_type = writer.kind_type(kind_index, &recorder);
+        let listed: Vec<String> = listed.into_iter().collect();
+        let _ = writeln!(calls, "    answers_as_listed(\"{}\", {direct}::{fn_name}::<{kind_type}>, &[{}]);", kind.name, listed.join(", "));
+    }
+    if calls.is_empty() {
+        return None;
+    }
+    let every: Vec<String> = every.into_iter().collect();
+    let mut text = format!("//! {HEADER}\n//!\n//! Every kind's answers to QueryInterface (serve.rs `*_interfaces`) on the recorder's types: each interface a branch\n//! of the kind lists, and IUnknown, answers a table; every other interface of the set, and one nobody declares, answers\n//! none, so that an object never hands out a table of an interface it is not.\n\n@IMPORTS@\nuse wcontainers_component_object_model::structures::Guid;\nuse wcontainers_component_object_model_direct::{{IID_IUNKNOWN, Table}};\n\n");
+    let _ = writeln!(text, "/// An interface id no interface declares.\nconst UNDECLARED: Guid = Guid {{ data1: 0x5afe_5afe, data2: 0x5afe, data3: 0x5afe, data4: [0xa5; 8] }};\n");
+    let _ = writeln!(text, "/// Every interface of the set, which each kind is asked for.\nconst EVERY: &[Guid] = &[{}];\n", every.join(", "));
+    let _ = writeln!(text, "/// Asks `answers` for IUnknown, each interface `listed`, every other interface of the set and one nobody declares.\nfn answers_as_listed(kind: &str, answers: fn(&Guid) -> Option<Table>, listed: &[Guid]) {{\n    assert!(answers(&IID_IUNKNOWN).is_some(), \"{{kind}}: IUnknown answers none\");\n    for interface in listed {{\n        assert!(answers(interface).is_some(), \"{{kind}}: {{interface:?}}, which it lists, answers none\");\n    }}\n    for interface in EVERY.iter().chain([&UNDECLARED]) {{\n        if !listed.contains(interface) {{\n            assert!(answers(interface).is_none(), \"{{kind}}: {{interface:?}}, which it does not list, answers\");\n        }}\n    }}\n}}\n");
+    let _ = writeln!(text, "#[test]\nfn every_kind_answers_the_interfaces_it_lists_and_no_other() {{\n{calls}}}");
+    let mut imports: Vec<String> = Vec::new();
+    for other in g.apis.iter() {
+        let named = [" ", "[", "<"].iter().any(|before| text.contains(&format!("{before}{}::", alias(other))));
+        if named {
+            imports.push(format!("use {} as {};", package(other).replace('-', "_"), alias(other)));
+        }
+    }
+    Some(text.replace("@IMPORTS@", &imports.join("\n")))
+}

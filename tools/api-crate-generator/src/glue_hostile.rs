@@ -2041,6 +2041,13 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
         }
         std::fs::write(place.join("conformance_run.rs"), format!("//! {}\n//!\n//! The conformance suite of {}, run on this implementation.\n\n{suite_crate}::tests!({value});\n", crate::emit::HEADER, spec.folder)).map_err(|error| error.to_string())?;
         let mut test = "\n[[test]]\nname = \"conformance_run\"\npath = \"conformance_run.rs\"\n".to_string();
+        // Every kind's answers to QueryInterface, on the recorder's types (src/glue_write.rs `interface_answers`).
+        if implementation == "recorder"
+            && let Some(answers) = super::write::interface_answers(writer, api)
+        {
+            std::fs::write(place.join("interface_answers.rs"), answers).map_err(|error| error.to_string())?;
+            test.push_str("\n[[test]]\nname = \"interface_answers\"\npath = \"interface_answers.rs\"\n");
+        }
         // The same suite through both glues: the calling glue over the serving glue's own exports of this implementation,
         // as if it were the system's library (every method's C form crossed twice).
         let direct_crate = format!("{}_direct", package(spec).replace('-', "_"));
