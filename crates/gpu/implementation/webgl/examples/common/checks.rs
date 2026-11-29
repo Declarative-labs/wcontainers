@@ -4041,6 +4041,7 @@ pub fn loads_count_levels_from_the_view() {
 }
 
 /// Loads and samples level 0 of one view a draw reads both ways.
+#[cfg(target_os = "linux")]
 const LOAD_AND_SAMPLE: &str = "
 @group(0) @binding(16) var s: sampler;
 @group(0) @binding(32) var t: texture_2d<f32>;
@@ -4058,7 +4059,8 @@ const LOAD_AND_SAMPLE: &str = "
 /// number times 50): both read level 1, as the interface allows any view read both ways (one mip range).
 /// A device whose loads misread a raised base level (ANGLE on SwiftShader) keeps the loaded unit at base
 /// level 0 and so refuses this draw as two mip ranges: run where loads at a raised base level read right
-/// (tests/checks_on_mesa.rs), which also tells that route from the other.
+/// (tests/checks_on_mesa.rs, on Linux alone), which also tells that route from the other.
+#[cfg(target_os = "linux")]
 pub fn a_view_from_a_raised_level_is_loaded_and_sampled_in_one_draw() {
     use crate::kit::{self, Kit};
     let mut b = host::make();
