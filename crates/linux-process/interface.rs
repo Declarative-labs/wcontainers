@@ -171,7 +171,7 @@ pub trait LinuxProcess {
 
     /// Maps `instructions` [at the address](https://man7.org/linux/man-pages/man2/mmap.2.html), readable and
     /// executable, from a [memory file](https://man7.org/linux/man-pages/man2/memfd_create.2.html) of their bytes
-    /// sealed against every write first, so that no one can change them; never replaces a mapping. They were made for
+    /// sealed against every write first, so that no one can change them, and closed on exec; never replaces a mapping. They were made for
     /// the host addresses `window`, and run with their stack pointer inside it unless they are `displaced`. `EINVAL`
     /// where the address or the length is not whole pages or the length is 0; `EEXIST` where something is mapped
     /// there; `ENOSYS` from a Linux older than 4.17.
@@ -227,8 +227,8 @@ pub trait LinuxProcess {
     ) -> RunEnd;
 
     /// Makes a sealed [memory file](https://man7.org/linux/man-pages/man2/memfd_create.2.html) of the length, which
-    /// cannot shrink and takes no further seal, so that no other holder makes a later mapping of it fail, and maps it
-    /// shared; `EINVAL` for an empty one, which mmap(2) refuses.
+    /// cannot shrink and takes no further seal, so that no other holder makes a later mapping of it fail, closed on
+    /// exec, and maps it shared; `EINVAL` for an empty one, which mmap(2) refuses.
     fn create_shared_words(&self, name: &str, length: usize) -> Result<Self::SharedWords, Errno>;
 
     /// Returns the memory file, for another process to map.

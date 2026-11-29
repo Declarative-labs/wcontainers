@@ -1,6 +1,7 @@
 /* What the earlier-action test's children preload, set before main: handlers of one argument, each ending the process
    with a status of its own (for SIGTRAP at once; for SIGSEGV after faulting inside itself once), one for SIGBUS that
-   uses all but one of a run signal stack's frames, and, where a variable asks for it, rounding toward zero. */
+   uses all but one of a run signal stack's frames, and, where a variable asks for each, rounding toward zero and SIGILL
+   ignored. */
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -18,8 +19,10 @@ enum { RUN_SIGNAL_FRAMES = 8, TOUCH_STRIDE = 64 };
    the store. */
 static const uintptr_t UNMAPPED = 0x10;
 
-/* The variable that asks for rounding toward zero, and FPCR's rounding field set so (RMode, bits 22 and 23). */
+/* The variables that ask for rounding toward zero and for SIGILL ignored, and FPCR's rounding field set so (RMode, bits
+   22 and 23). */
 static const char ROUND_TOWARD_ZERO_VARIABLE[] = "WCONTAINERS_ROUND_TOWARD_ZERO";
+static const char IGNORE_ILLEGAL_VARIABLE[] = "WCONTAINERS_IGNORE_ILLEGAL";
 static const uint64_t ROUND_TOWARD_ZERO = 3ull << 22;
 
 static volatile int faults;
@@ -68,6 +71,9 @@ __attribute__((constructor)) static void install(void) {
     install_one(SIGTRAP, taken);
     install_one(SIGSEGV, faulted);
     install_one(SIGBUS, deep);
+    if (getenv(IGNORE_ILLEGAL_VARIABLE)) {
+        signal(SIGILL, SIG_IGN);
+    }
     if (getenv(ROUND_TOWARD_ZERO_VARIABLE)) {
         uint64_t control;
         __asm__ volatile("mrs %0, fpcr" : "=r"(control));

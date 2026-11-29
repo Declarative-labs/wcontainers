@@ -15,6 +15,7 @@ use wcontainers_linux_process_direct::DirectLinuxProcess;
 /// The variable that makes this test's binary a child, and its values.
 const CHILD: &str = "WCONTAINERS_EARLIER_ACTION";
 const DEFAULT_ACTION: &str = "default";
+const IGNORED_ACTION: &str = "ignored";
 const NO_STOP_HANDLER: &str = "no-stop-handler";
 const FAULT_IN_A_HANDLER: &str = "fault-in-a-handler";
 const ONE_ARGUMENT: &str = "one-argument";
@@ -40,6 +41,8 @@ const RUN_SIGNAL_FRAMES: usize = 8;
 /// which toward zero sets whole.
 const ROUND_TOWARD_ZERO_VARIABLE: &str = "WCONTAINERS_ROUND_TOWARD_ZERO";
 const ROUNDING_MODE: u64 = 0b11 << 22;
+/// The variable that makes preloaded.c ignore SIGILL.
+const IGNORE_ILLEGAL_VARIABLE: &str = "WCONTAINERS_IGNORE_ILLEGAL";
 
 /// Runs this test's binary as the child `part`, with preloaded.c loaded before it when `preloaded`, and the variables.
 fn child(part: &str, preloaded: bool, variables: &[(&str, &str)]) -> Output {
@@ -81,7 +84,7 @@ fn a_child_s_signals() {
         _ => {}
     }
     let signal = match part.as_str() {
-        DEFAULT_ACTION => Signal::ILL,
+        DEFAULT_ACTION | IGNORED_ACTION => Signal::ILL,
         NO_STOP_HANDLER => RUN_STOP_SIGNAL,
         FAULT_IN_A_HANDLER => Signal::SEGV,
         _ => Signal::TRAP,
@@ -115,6 +118,13 @@ fn an_earlier_default_action_is_given_back() {
         child(DEFAULT_ACTION, false, &[]).status.signal(),
         Some(Signal::ILL.as_raw())
     );
+}
+
+/// A process that ignored the undefined-instruction signal before a run's handler goes on ignoring it, each time.
+#[test]
+fn an_earlier_ignored_signal_stays_ignored() {
+    let output = child(IGNORED_ACTION, true, &[(IGNORE_ILLEGAL_VARIABLE, "1")]);
+    assert!(output.status.success(), "{output:?}");
 }
 
 /// A handler of one argument this process had for the breakpoint signal before a run's is called.

@@ -52,9 +52,14 @@ const NO_WINDOW: core::ops::Range<u64> = 0..0;
 const RUN_WINDOW: core::ops::Range<u64> = 0x8_0000..0x40_0000;
 #[cfg(target_arch = "aarch64")]
 const WINDOW_BASE: usize = wcontainers_linux_process::WINDOW_BASE_REGISTER as usize;
-/// A tag in an address's top byte, which the chip ignores in a data address at EL0.
+/// A tag in an address's top byte, which the chip ignores in a data address at EL0, and the whole top byte.
 #[cfg(target_arch = "aarch64")]
 const TAG: u64 = 0x5a << 56;
+#[cfg(target_arch = "aarch64")]
+const EVERY_TAG_BIT: u64 = 0xff << 56;
+/// The highest bit of an address below its tag.
+#[cfg(target_arch = "aarch64")]
+const HIGHEST_ADDRESS_BIT: u64 = 1 << 55;
 /// Instructions that change the thread pointer, the rounding mode, the stack pointer, d8 and x19, then exits (Arm ARM, C6.2):
 /// `add x23, x23, #0x100` (the exit, from its own first address), `movz x5, #0x1234`, `msr tpidr_el0, x5`,
 /// `msr fpcr, x6`, `mov sp, x7`, `fmov d8, xzr`, `movz x19, #0`, `blr x23`.
@@ -172,9 +177,9 @@ const HEXADECIMAL: u32 = 16;
 /// FPCR's rounding mode toward zero (RMode, bits 23 and 22).
 #[cfg(target_arch = "aarch64")]
 const ROUND_TOWARD_ZERO: u64 = 0b11 << 22;
-/// The flags Z and C, and FPSR's QC and IOC.
+/// Every flag of NZCV (bits 31 to 28), and FPSR's QC and IOC.
 #[cfg(target_arch = "aarch64")]
-const FLAGS: u64 = 0x6000_0000;
+const FLAGS: u64 = 0xf000_0000;
 #[cfg(target_arch = "aarch64")]
 const STATUS: u64 = 0x0800_0001;
 
@@ -454,7 +459,8 @@ pub fn refuses_pages_outside_a_fixed_mapping_or_executable(linux: impl LinuxProc
 }
 
 /// The words written here are the file's bytes, which another holder can neither shrink nor seal further
-/// ([fcntl(2)](https://man7.org/linux/man-pages/man2/fcntl.2.html): `F_SEAL_SEAL`, then `EPERM`).
+/// ([fcntl(2)](https://man7.org/linux/man-pages/man2/fcntl.2.html): `F_SEAL_SEAL`, then `EPERM`), and which is closed
+/// on exec.
 pub fn shares_words_through_a_file_that_cannot_shrink(linux: impl LinuxProcess) {
     let words = linux
         .create_shared_words("wcontainers conformance", SHARED_BYTES)
@@ -487,6 +493,10 @@ pub fn shares_words_through_a_file_that_cannot_shrink(linux: impl LinuxProcess) 
     assert_eq!(
         rustix::fs::fcntl_add_seals(file, rustix::fs::SealFlags::FUTURE_WRITE),
         Err(Errno::PERM)
+    );
+    assert_eq!(
+        rustix::io::fcntl_getfd(file).expect("the file's flags"),
+        rustix::io::FdFlags::CLOEXEC
     );
 }
 
@@ -537,6 +547,10 @@ pub fn maps_instructions_no_one_can_write(linux: impl LinuxProcess) {
     assert_eq!(bytes_at(address, code.len()), code);
     // The file it is mapped from is sealed: neither a write nor a second, writable mapping of it is allowed.
     let file = linux.instructions_file(&mapping);
+    assert_eq!(
+        rustix::io::fcntl_getfd(file).expect("the file's flags"),
+        rustix::io::FdFlags::CLOEXEC
+    );
     let seals = rustix::fs::fcntl_get_seals(file).expect("the file's seals");
     let sealed = rustix::fs::SealFlags::WRITE
         | rustix::fs::SealFlags::SHRINK
@@ -809,6 +823,7 @@ pub fn refuses_a_pc_outside_the_mapping_and_a_stack_outside_the_window(linux: im
         (pc, RUN_WINDOW.start - 1),
         (pc, RUN_WINDOW.end),
         (pc, RUN_WINDOW.end | TAG),
+        (pc, in_window | HIGHEST_ADDRESS_BIT),
         (pc, 0),
     ];
     for (start, stack) in refused {
@@ -826,6 +841,7 @@ pub fn refuses_a_pc_outside_the_mapping_and_a_stack_outside_the_window(linux: im
         (pc, RUN_WINDOW.start, Some(pc + EXIT_AT as u64)),
         (pc, RUN_WINDOW.end - 1, Some(pc + EXIT_AT as u64)),
         (pc, in_window | TAG, Some(pc + EXIT_AT as u64)),
+        (pc, in_window | EVERY_TAG_BIT, Some(pc + EXIT_AT as u64)),
         // The page's last word is zero, an undefined instruction: entered, and raised there.
         (last, in_window, None),
     ] {
@@ -1247,12 +1263,20 @@ pub fn cleans_and_invalidates_the_lines_of_a_buffer(linux: impl LinuxProcess) {
     assert!(held.iter().all(|word| *word == WORD));
 }
 
-/// On a host with SVE, a system call leaves p0 and FFR zero, as Linux's arm64 ABI says.
+/// The bytes of the longest predicate register: one bit for each byte of the longest vector SVE allows, 2048 bits
+/// ([Arm ARM, A1.3.2 and the ZCR_ELx LEN field](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/ZCR-EL1--SVE-Control-Register--EL1-)).
+#[cfg(target_arch = "aarch64")]
+const LONGEST_PREDICATE_BYTES: usize = 2048 / 8 / 8;
+
+/// On a host with SVE, a system call leaves p0 and FFR zero, as Linux's arm64 ABI says; each is given whole, as long as
+/// the longest predicate register.
 #[cfg(target_arch = "aarch64")]
 pub fn finds_the_predicates_a_system_call_leaves(linux: impl LinuxProcess) {
     let found = linux.predicates_after_system_call();
     if std::arch::is_aarch64_feature_detected!("sve") {
         let found = found.expect("a host with SVE answers");
+        assert_eq!(found.p0.len(), LONGEST_PREDICATE_BYTES);
+        assert_eq!(found.ffr.len(), LONGEST_PREDICATE_BYTES);
         assert!(found.p0.iter().chain(&found.ffr).all(|byte| *byte == 0));
     } else {
         assert_eq!(found, None);
