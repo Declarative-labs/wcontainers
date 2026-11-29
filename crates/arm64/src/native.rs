@@ -293,6 +293,10 @@ impl Native for Arm64 {
         carry::enter_at(*way, code, to)
     }
 
+    fn look(way: &Way, code: &mut HostCode) {
+        carry::look(*way, code);
+    }
+
     fn stopping(i: &I, _address: u64) -> Stopping {
         let register = |r: Reg| match r {
             Reg::X(n) => Base::Register(n),

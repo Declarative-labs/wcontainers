@@ -25,7 +25,7 @@ pub use crate::thread_state::{
     BORROWED, COUNT, PAGE, RegisterPage, SCRATCH, STACK_ALIGNMENT, TAG_LOW, WITHHELD,
 };
 use crate::way::{
-    BASE, CHECK, IN_PROCESS_ENTRIES, IN_PROCESS_WITHHELD_AT, Kept, MARK_OFFSET, OUTSIDE,
+    BASE, CHECK, IN_PROCESS_ENTRIES, IN_PROCESS_WITHHELD_AT, Kept, LOOK_AT, MARK_OFFSET, OUTSIDE,
     PROCESS_ENTRIES, PROCESS_ENTRY_BYTES, PROCESS_REACH_BITS, PROCESS_SLOTS, WINDOW_BITS, Way,
 };
 use crate::{Arm64, FPCR_BITS, decode};
@@ -1668,6 +1668,32 @@ pub(crate) fn exit(way: Way, code: &mut HostCode, target: u64, commit: Option<Re
         code.push(&w.to_le_bytes());
     }
     code.push(&encode::branch_register(form::BR, SCRATCH).to_le_bytes());
+}
+
+/// The look at the interrupt flag (way.rs [`LOOK_AT`]) at the start of a part a branch inside the piece goes back to:
+/// `ldr x23, [x28, #LOOK_AT]`, then `cbnz x23` to an exit to the part's own guest address, out of line, which only
+/// leaves the piece, so that the executor takes the interrupt before anything of the part has run. The machine way
+/// writes none: its interrupts stop the virtual machine.
+pub(crate) fn look(way: Way, code: &mut HostCode) {
+    if way == Way::Machine {
+        return;
+    }
+    code.push(&load_page(SCRATCH, LOOK_AT).to_le_bytes());
+    let from = code.offset();
+    let test = encode::compare_branch(true, SCRATCH, 0).expect("a branch");
+    code.push(&test.to_le_bytes());
+    let state = code.snapshot();
+    let target = state.0.guest;
+    code.defer(move |code| {
+        let after = code.snapshot();
+        code.restore(state);
+        code.before_instruction();
+        land(code, from);
+        let written = code.exits.len();
+        exit(way, code, target, None);
+        code.only_leaves(written);
+        code.restore(after);
+    });
 }
 
 /// The words that build guest `address`, or its entry slot's address, in `rd`: as many for every address of a

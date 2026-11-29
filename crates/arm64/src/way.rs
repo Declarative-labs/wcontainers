@@ -88,6 +88,12 @@ pub const BASE: Register = 24;
 pub const IN_PROCESS_WITHHELD_AT: usize = size_of::<RegisterPage>();
 /// The words after the page the in-process way keeps guest values in.
 pub const AFTER_PAGE_WORDS: usize = 4;
+/// The word, past the register page in x28, that the process and in-process ways' code loads at the start of every
+/// part a branch inside its piece goes back to, and leaves the piece where it is not zero: the interrupt flag, which
+/// the run's executor sets once its interrupter is used. It is the last of the run frame's 32 words in process
+/// (linux-process `RUN_FRAME_WORDS`), and a word of the thread page no field holds in the process way (host-process
+/// `register::EXIT_SYNDROME` is the last before `register::REGISTERS` at 256).
+pub const LOOK_AT: u64 = 248;
 /// The general registers, x0 to x30.
 const GENERAL: Register = RegisterBlock::ZERO.x.len() as Register;
 /// The link register, which a call into the floor keeps and uses.

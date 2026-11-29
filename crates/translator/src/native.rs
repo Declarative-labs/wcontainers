@@ -43,7 +43,9 @@ struct Held<I> {
 ///
 /// A part that loops to its own start begins with the test of what one test can settle for all its turns
 /// (`Native::loop_invariant`); where it holds, the code goes to a copy of the part made with that settled, which
-/// loops to itself, and where it does not, it goes on into the part as made without it.
+/// loops to itself, and where it does not, it goes on into the part as made without it. Every part a branch inside
+/// the piece goes back to, and every such copy, starts with the look at the interrupt flag (`Native::look`), so that
+/// each turn of every loop looks once.
 pub fn translate_native<G: Native>(
     code: &[u8],
     address: u64,
@@ -223,6 +225,22 @@ pub fn translate_native_request<G: Native>(
                 .map(|t| (t, h.at))
         })
         .collect();
+    // The parts a branch or call inside the piece goes back to, each starting with the look at the interrupt flag
+    // (`Native::look`). The parts are laid out in guest address order, so every loop of the code goes back once a
+    // turn, and linking within the code links nothing back but onto a look (below): every turn passes one. A
+    // stepping piece looks at none: the hardware's step leaves it after its one instruction.
+    let heads: BTreeSet<usize> = if step {
+        BTreeSet::new()
+    } else {
+        held.iter()
+            .filter_map(|h| {
+                let by = G::flow(&h.instruction).target?;
+                let t = usize::try_from(i64::try_from(h.at).ok()?.checked_add(by)?).ok()?;
+                let k = *index_at.get(&t)?;
+                (t <= h.at && part_starts[k]).then(|| part_of(k))
+            })
+            .collect()
+    };
     // The way each part is written for, and whether it is entered from outside the piece or from a part of
     // another way, which reaches it through that part's exit.
     let parts: Vec<&[G::Instruction]> = (0..starts.len())
@@ -350,6 +368,9 @@ pub fn translate_native_request<G: Native>(
             entries.insert(here, (out.offset(), leads[p], p));
             out.enter_ahead(leads[p]);
             part.clear();
+            if heads.contains(&p) {
+                G::look(way, &mut out);
+            }
             if let Some(branch) = copies_made
                 .then(|| G::test_loop_invariant(way, &mut out, &invariants[p]))
                 .flatten()
@@ -392,6 +413,8 @@ pub fn translate_native_request<G: Native>(
                 out.enter_ahead(leads[p]);
                 out.unkeep();
                 G::entered(way, &mut out);
+                // The copy loops to its own start.
+                G::look(way, &mut out);
             }
             carry_one(&mut out, way, k, &mut part, &invariants[p]);
         }
@@ -419,11 +442,22 @@ pub fn translate_native_request<G: Native>(
     // Where each part that needs code to be entered from a part of another way is entered from one, by part.
     let mut entered_at: BTreeMap<usize, usize> = BTreeMap::new();
     for (n, exit) in std::mem::take(&mut out.exits).into_iter().enumerate() {
+        // A look's exit goes to its own part's guest address, and must leave the piece for the executor.
+        if out.leaves_only(&exit) {
+            if let Some(exit) = out.for_loader(exit) {
+                out.exits.push(exit);
+            }
+            continue;
+        }
         let source = out
             .span(exit.start)
             .and_then(|s| index_at.get(&(s.guest.wrapping_sub(address) as usize)))
             .map(|&k| part_of(k))
             .expect("an exit is written for one of the piece's instructions");
+        // Linking goes back, to the guest address of the exit's own part or before, only onto a part that starts
+        // with the look.
+        let looked =
+            |q: usize| step || exit.target > guest(held[starts[source]].at) || heads.contains(&q);
         // A copy's branch back to its start stays in the copy.
         let within = copies
             .iter()
@@ -431,7 +465,7 @@ pub fn translate_native_request<G: Native>(
             .map(|&(_, start, _, lead)| (start, lead))
             .or_else(|| {
                 let &(to, lead, q) = entries.get(&exit.target)?;
-                (part_way[q] == part_way[source]).then_some((to, lead))
+                (part_way[q] == part_way[source] && looked(q)).then_some((to, lead))
             });
         // A part entered with the guest's count is linked to past the exit's settling, as a loader links.
         let linked = within.and_then(|(to, lead)| {
@@ -452,7 +486,7 @@ pub fn translate_native_request<G: Native>(
         };
         // A part of another way is entered where its exit leaves the piece, as from outside it.
         let crossing = (entries.get(&exit.target).copied())
-            .filter(|&(_, _, q)| part_way[q] != part_way[source]);
+            .filter(|&(_, _, q)| part_way[q] != part_way[source] && looked(q));
         if let Some((start, lead, q)) = crossing {
             assert_eq!(
                 lead, 0,

@@ -143,6 +143,11 @@ pub trait Native: Guest {
     fn enter_at(_: &Self::Way, _: &mut HostCode, _to: usize) -> bool {
         false
     }
+    /// Writes the look at the interrupt flag that starts every part a branch inside the piece goes back to, so that
+    /// each turn of a loop looks once: where the flag is set, the code leaves the piece for the part's own guest
+    /// address through an exit that only leaves ([`HostCode::only_leaves`]); the default writes nothing, for a way
+    /// whose code needs no look of its own.
+    fn look(_: &Self::Way, _: &mut HostCode) {}
 }
 
 /// Host code with its position map, written one guest instruction after another.
@@ -172,6 +177,8 @@ pub struct HostCode {
     within: BTreeMap<u32, u32>,
     /// Branches only linking within the code may point elsewhere, by start.
     local: BTreeSet<u32>,
+    /// Exits that only leave the piece, by start: linking within the code leaves them as they are.
+    leaving_only: BTreeSet<u32>,
     /// Guest values held elsewhere throughout the piece once it is entered, unless released.
     kept: Vec<Relocated>,
     /// Kept values the current instruction has released.
@@ -377,6 +384,17 @@ impl HostCode {
             .insert(u32::try_from(at).expect("host code fits in u32 offsets"));
     }
 
+    /// Notes that the exits written since there were `written` exits only leave the piece.
+    pub fn only_leaves(&mut self, written: usize) {
+        let starts: Vec<u32> = self.exits[written..].iter().map(|e| e.start).collect();
+        self.leaving_only.extend(starts);
+    }
+
+    /// Whether `exit` only leaves the piece ([`Self::only_leaves`]).
+    pub fn leaves_only(&self, exit: &DirectExit) -> bool {
+        self.leaving_only.contains(&exit.start)
+    }
+
     /// From here on, and in every instruction after, a guest register's value is held elsewhere.
     pub fn keep(&mut self, guest: u8, held: Held) {
         self.kept.retain(|r| r.guest != guest);
@@ -404,6 +422,12 @@ impl HostCode {
     /// How far the count will be ahead of the guest's once the current instruction is committed.
     pub fn lead_after_commit(&self) -> u32 {
         self.lead() - u32::from(self.owed)
+    }
+
+    /// Notes that the code written next runs before the current instruction begins, so that none of its events is
+    /// owed there (an exit taken before it leaves the count where the part was entered).
+    pub fn before_instruction(&mut self) {
+        self.owed = false;
     }
 
     /// Enters a straight-line part whose events an add before it already counted, `lead` of them still to come.
