@@ -293,6 +293,29 @@ pub const RD: Field = Field { lowest_bit: 0, width: 5 };
 /// MRS with op0 3, op1 3, CRn 0, CRm 0, op2 1: https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/CTR-EL0--Cache-Type-Register#:~:text=Accessing%20CTR_EL0
 pub const CACHE_TYPE_READ: FixedBits = FixedBits { mask: 0xFFFF_FFE0, value: 0xD53B_0020 };
 
+/// The system register an MRS with these fixed bits reads, as (op0, op1, CRn, CRm, op2), from the
+/// [A64 encoding index](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding)'s System register
+/// move: 1101010100<31:22>, L<21> = 1, 1<20>, o0<19>, op1<18:16>, CRn<15:12>, CRm<11:8>, op2<7:5>, Rt<4:0>, with op0 =
+/// 2 + o0; none for an encoding of another class, one whose register is not wholly fixed, or one that fixes a bit of Rt.
+pub open spec fn read_system_register(fixed: FixedBits) -> Option<(nat, nat, nat, nat, nat)> {
+    if fixed.holds(31, 20, 0b1101_0101_0011) && (fixed.mask & 0x1F) == 0 {
+        match (fixed.field(19, 19), fixed.field(18, 16), fixed.field(15, 12), fixed.field(11, 8), fixed.field(7, 5)) {
+            (Some(o0), Some(op1), Some(crn), Some(crm), Some(op2)) => Some((2 + o0, op1, crn, crm, op2)),
+            _ => None,
+        }
+    } else {
+        None
+    }
+}
+
+/// The fixed bits of MRS of CTR_EL0 read the register Arm names op0 3, op1 3, CRn 0, CRm 0 and op2 1, into any Rt.
+proof fn lemma_cache_type_read()
+    ensures
+        read_system_register(CACHE_TYPE_READ) == Some((3nat, 3nat, 0nat, 0nat, 1nat)),
+{
+    assert(read_system_register(CACHE_TYPE_READ) == Some((3nat, 3nat, 0nat, 0nat, 1nat))) by (compute_only);
+}
+
 /// The bits every encoding of an instruction shares: the list's, the MRS of CTR_EL0's, and none for a level's own.
 pub open spec fn fixed_bits<L>(instruction: Instruction<L>) -> FixedBits {
     match instruction {
