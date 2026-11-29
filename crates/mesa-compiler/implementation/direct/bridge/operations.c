@@ -264,13 +264,12 @@ wc_operations_flattened(uint32_t *out, uint32_t room)
 /* ----- The flat form's fields, each from a program built for it (flat_facts_run in operations_run.rs states each value
  * by flat.h's meaning). ----- */
 
-/* The program flattened into `flat`, or false (and `flat` given back); the program is freed either way. */
+/* The program flattened into `flat`, or false; the program is freed either way, `flat` by the caller (wc_flat_free,
+ * whatever the result). */
 static bool
 flattened(nir_shader *nir, struct wc_flat *flat)
 {
    const bool made = wc_nir_flatten(nir, 0, flat);
-   if (!made)
-      wc_flat_free(flat);
    ralloc_free(nir);
    return made;
 }
@@ -375,8 +374,7 @@ type_facts(struct facts *facts)
    fact(facts, FIELD_OF(t[8], kind));
    fact(facts, FIELD_OF(t[8], sampled));
    fact(facts, made ? (uint32_t)flat.fields[t[9]->element + 1].offset : WC_NOT_FLATTENED);
-   if (made)
-      wc_flat_free(&flat);
+   wc_flat_free(&flat);
 }
 
 /* A fragment program of one texture instruction of `op` on a texture of `dim` and result `type` (`component` a
@@ -434,11 +432,7 @@ texture_fact(struct facts *facts, nir_texop op, enum glsl_sampler_dim dim, nir_a
              nir_tex_src_type extra, enum texture_fact which)
 {
    struct wc_flat flat;
-   if (!textured(op, dim, type, component, extra, &flat)) {
-      fact(facts, WC_NOT_FLATTENED);
-      return;
-   }
-   const struct wc_flat_instr *i = texture_of(&flat);
+   const struct wc_flat_instr *i = textured(op, dim, type, component, extra, &flat) ? texture_of(&flat) : NULL;
    fact(facts, which == TEX_KIND        ? FIELD_OF(i, kind)
                : which == TEX_OP        ? FIELD_OF(i, op)
                : which == TEX_COMPONENT ? FIELD_OF(i, component)
@@ -524,8 +518,7 @@ intrinsic_facts(struct facts *facts)
    fact(facts, FIELD_OF(barriers[0], def));
    fact(facts, FIELD_OF(barriers[0], src[0].def));
    fact(facts, made ? flat.values - last : WC_NOT_FLATTENED);
-   if (made)
-      wc_flat_free(&flat);
+   wc_flat_free(&flat);
 }
 
 /* The kind of the first instruction of a program that is neither a constant nor a deref, or WC_NOT_FLATTENED. */
@@ -533,10 +526,9 @@ static uint32_t
 first_kind(nir_shader *nir)
 {
    struct wc_flat flat;
-   if (!flattened(nir, &flat))
-      return WC_NOT_FLATTENED;
+   const bool made = flattened(nir, &flat);
    uint32_t kind = WC_NOT_FLATTENED;
-   for (uint32_t i = 0; i < flat.instr_count && kind == WC_NOT_FLATTENED; i++) {
+   for (uint32_t i = 0; made && i < flat.instr_count && kind == WC_NOT_FLATTENED; i++) {
       if (flat.instrs[i].kind != WC_FLAT_CONST && flat.instrs[i].kind != WC_FLAT_DEREF)
          kind = flat.instrs[i].kind;
    }
@@ -557,8 +549,7 @@ refused_facts(struct facts *facts)
    struct wc_flat flat;
    const bool made = flattened(b.shader, &flat);
    fact(facts, made ? FIELD_OF(first_of(&flat, WC_FLAT_UNSUPPORTED, WC_NOT_FLATTENED), kind) : WC_NOT_FLATTENED);
-   if (made)
-      wc_flat_free(&flat);
+   wc_flat_free(&flat);
    b = program();
    nir_loop *loop = nir_push_loop(&b);
    nir_loop_add_continue_construct(loop);
@@ -591,8 +582,7 @@ deref_facts(struct facts *facts)
    fact(facts, made ? FIELD_OF(first_of(&flat, WC_FLAT_DEREF, WC_DEREF_STRUCT), value[0]) : WC_NOT_FLATTENED);
    fact(facts, made ? FIELD_OF(first_of(&flat, WC_FLAT_DEREF, WC_DEREF_CAST), value[0]) : WC_NOT_FLATTENED);
    fact(facts, made ? FIELD_OF(named(&flat, "a deref of another kind"), kind) : WC_NOT_FLATTENED);
-   if (made)
-      wc_flat_free(&flat);
+   wc_flat_free(&flat);
 }
 
 /* A vertex program's lowered stage values: a float output, an integer output, an output indexed at run time (not
@@ -625,8 +615,7 @@ stage_facts(struct facts *facts)
    fact(facts, FIELD_OF(store, arrayed));
    fact(facts, made && first_of(&flat, WC_FLAT_INTRINSIC, WC_INTRINSIC_LOAD_STAGE) ? WC_INTRINSIC_LOAD_STAGE : WC_NOT_FLATTENED);
    fact(facts, made ? FIELD_OF(named(&flat, "a stage value indexed at run time"), kind) : WC_NOT_FLATTENED);
-   if (made)
-      wc_flat_free(&flat);
+   wc_flat_free(&flat);
 }
 
 /* A geometry program of primitives the flat form has no value for (quads in, lines out) emitting to stream 1, and an
@@ -644,16 +633,14 @@ declaration_facts(struct facts *facts)
    fact(facts, made ? FIELD_OF(first_of(&flat, WC_FLAT_INTRINSIC, WC_INTRINSIC_EMIT_VERTEX), value[0]) : WC_NOT_FLATTENED);
    fact(facts, made ? flat.geometry.input : WC_NOT_FLATTENED);
    fact(facts, made ? flat.geometry.output : WC_NOT_FLATTENED);
-   if (made)
-      wc_flat_free(&flat);
+   wc_flat_free(&flat);
    b = nir_builder_init_simple_shader(MESA_SHADER_TESS_EVAL, wc_compiler_options(), "evaluation");
    b.shader->info.tess._primitive_mode = TESS_PRIMITIVE_UNSPECIFIED;
    b.shader->info.tess.spacing = TESS_SPACING_UNSPECIFIED;
    made = flattened(b.shader, &flat);
    fact(facts, made ? flat.tessellation.domain : WC_NOT_FLATTENED);
    fact(facts, made ? flat.tessellation.spacing : WC_NOT_FLATTENED);
-   if (made)
-      wc_flat_free(&flat);
+   wc_flat_free(&flat);
 }
 
 /* Writes to `out` (room for `room` numbers) each fact above in its order, then the GLSL front's stream limits; returns

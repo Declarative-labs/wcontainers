@@ -1884,6 +1884,62 @@ caught, 0 missed, 6 unviable.
 Next: the 76 Gallium plants with AC8 step 2's pointers; texture and deref operations in operations.c; an allocation
 that fails on demand for the cleanups; the owner's word on the transform feedback and dual-source limits.
 
+## The check of 575d46250 fixed: every provenance check planted, the flat form's fields, refused allocations (2026-11-29; logs wcontainers-scratch/graphics-api-crates/r22/)
+
+MEASURED at the pushed commits 457a8406c (job gac-q/20261129-114201), 9617a5cd8 (gac-q/20261129-134727) and the Mesa
+lists again at 29a949ce9 (gac-q/20261129-144725); each plant alone after an unplanted run of its list's test.
+
+- EGL `binding` (the check's security item): a context of another display and a context of another library (the same
+  EGL loaded again), each beside live surfaces of the display, are refused (the stand-in's test), and so is another
+  library's context and this context on another library's display over Mesa's EGL (the suite). A binding's first call
+  makes it current with the display, draw surface, read surface and context in their places (the check's E5).
+- egl-provenance (written by evidence/tools/provenance-plants.py): each of the 23 checks of the calling glue bypassed
+  (liveness kept), each of `binding`'s four, each part of the three check functions (library, display, liveness), the
+  surfaces' order at eglMakeCurrent, the fence's context: 37 of 37 caught, all by name.
+- Gallium: caller.c states that a context holds its screen and the private pointer it was made with (the check's G4).
+  The generator writes a structure's `_from` and `owned` only when a served pointer takes it (or holds it nested): the
+  76 flag plants of the seven structures nothing served are gone with that code (gallium-flags 992 to 916, 916 caught).
+- The Mesa flattening: operations.c builds a program for each field no front end's program reaches (68 facts, each
+  stated by flat.h's meaning in each_flat_field_is_right): flat-fields 152 of 152 caught by name (was 105), M3, M5, M6
+  caught. A SPIR-V assembly program (SPIRV-Tools' assembler, test only) states explicit layouts (row-major, offsets).
+- The GLSL front takes OpenGL 4.6's minimums (table 23.71): 64 interleaved and 4 separate transform feedback
+  components, 1 dual-source draw buffer; stated by reading them and by programs (64 streamed taken, 65 refused; blend
+  source 1 of draw buffer 0 taken, of draw buffer 1 refused); streamed outputs stated field by field.
+- `invariant gl_Position` reaches the flat form invariant: a value loaded and stored as it is counts as made exactly
+  (the declarations are gone after IO lowering; Mesa removes the variables).
+- Refused allocations: every allocation of the bridge goes through wc_malloc/wc_calloc/wc_realloc (and serialization),
+  which a test refuses one at a time (SPIR-V 8, GLSL 20 allocations): each refusal gives back fewer pieces and leaves no
+  memory nothing reaches (LeakSanitizer's check, by name). It found a defect: wc_nir_buffers_as_words carried on after a
+  failed allocation, leaving buffers unconverted; it and wc_nir_uniform_blocks_as_words now fail.
+
+| List | Caught / plants |
+|---|---|
+| egl-provenance | 37/37 |
+| egl-calls | 131/131 |
+| opengl-es-calls | 1337/1337 |
+| gallium-flags | 916/916 |
+| gallium-caps | 799/799 |
+| gallium-serve | 270/270 |
+| gallium-setters | 57/57 |
+| gallium-serve-calls | 55/55 |
+| gallium-serve-rust-calls | 7/7 |
+| gallium-cleanup | 1/1 |
+| mesa-compiler | 137/137 |
+| mesa-compiler-calls | 80/80 (all by name) |
+| flat-fields | 152/152 |
+| flat-rules | 63/63 |
+| flat-operations | 158/158 |
+| the checks' lists (575d4, fa31b, quick, generator) | 47/47 |
+
+plant-khronos.py: CAUGHT 166, LISTED 201. cargo-mutants on the generator's lines changed since 575d46250: 15 mutants, 15
+caught.
+
+Not reached (each reached by no program this trait's front ends make; the question is the owner's, below):
+mesa-compiler-copies `initialisers`, `StreamOutput.position`, `PreparedForm.streams_elsewhere` (Mesa's GLSL front takes
+no xfb_offset of gl_PerVertex's members, and lowers every initialiser); bridge-cleanup's three cleanups on refused
+steps of NIR forms only the OpenGL driver's own NIR has (counted emits, a pass-through of indirect writes, blocks
+reached by index).
+
 ## The merge of graphics-layout (asked for AC4): stopped
 
 2026-11-26: the nine interface files are written for the orchestrator, one diff each with three lines of context, in

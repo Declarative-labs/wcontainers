@@ -95,8 +95,7 @@ const BUILT_INTRINSICS: &[(&str, Option<&str>)] = &[
     ("load_ubo", None),
 ];
 
-/// Held by each test of this file while it runs: the leak checks of `every_refused_allocation_leaves_nothing` read the
-/// whole process, and another test's Mesa state (its type tables taken and given back) is not to change meanwhile.
+/// Held by each test of this file while it runs: its leak checks read the whole process, and another test's Mesa state (its type tables taken and given back) is not to change meanwhile.
 static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// This file's tests one at a time (`ALONE`).
@@ -135,6 +134,7 @@ fn each_operation_is_numbered_by_its_name() {
     let wrong: Vec<String> = expected.iter().zip(&numbers).filter(|((_, right), given)| right != *given).map(|((name, right), given)| format!("{name}: {given}, expected {right}")).collect();
     println!("OPERATIONS {} numbered, {} otherwise", expected.len(), wrong.len());
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(!leaks(), "memory left by the operations' programs");
 }
 
 /// flat.h's WC_NONE: no value, variable or type.
@@ -238,6 +238,7 @@ fn each_flat_field_is_right() {
     let wrong: Vec<String> = expected.iter().zip(&facts).enumerate().filter(|(_, ((_, right), given))| right != *given).map(|(at, ((name, right), given))| format!("{at} {name}: {given}, expected {right}")).collect();
     println!("FLAT FACTS {} stated, {} otherwise", expected.len(), wrong.len());
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(!leaks(), "memory left by the programs of the facts");
 }
 
 /// The conformance suite's spirv/kinds.comp, compiled: a texture, an image and a storage block.
