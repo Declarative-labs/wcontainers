@@ -1111,6 +1111,11 @@ pub fn answers_tags_and_writable_masks_as_the_vm_has_them<K: Kvm>(kvm: K) {
             masks.iter().any(|mask| *mask != u64::MIN),
             "some bit is writable"
         );
+        assert_eq!(
+            kvm.arm_get_reg_writable_masks(&vm, KVM_ARM_FEATURE_ID_RANGE + 1),
+            Err(Errno::INVAL),
+            "a range the VM does not have"
+        );
     }
 }
 
