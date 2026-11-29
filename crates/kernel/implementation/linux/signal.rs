@@ -972,13 +972,13 @@ impl Kernel {
         signal: u32,
     ) {
         // Threads in line or on the CPU wait aside; parked ones stay parked, and any that finish
-        // their call meanwhile wait aside too.
+        // their call meanwhile wait aside too. One in the line of signalled threads is passed over
+        // there while its process is stopped.
         for tid in self.processes[&pid].threads.clone() {
             self.take_out_of_line(tid);
             if self.current == Some(tid) {
                 self.current = None;
             }
-            self.signalled.retain(|other| *other != tid);
         }
         let process = self.processes.get_mut(&pid).expect("process");
         process.stopped = true;
