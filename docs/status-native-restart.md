@@ -1811,3 +1811,128 @@ The suite's nine are mutants of test code: a suite function emptied, or a test c
 - The owner's choice for part (4), (a) or (b); then the slot table pages, which also wait on a translator-made slot page (above).
 - The owner's word on a shard's mapping for the new executor interface (in the run's result).
 - Not waiting on anyone: tests for kvm's `set_device_addr` and `pre_fault_memory`, and kvm-single-step's capacities (12 plants); the full hostile suite on form I; the x86 bar when the Xeon is back.
+
+## His main merged, a real faulting SIGILL, the kvm and kvm-single-step tests, `Entry::Start | Resume` built (run of 2026-11-29, seventh)
+
+His main 4406c0201 merged (ace7d4128): one conflict, Cargo.lock, both sides kept; the machine's build leaves it unchanged. Every file beside a `crates/*/interface.rs` of his main: 90 compared, 0 differ (MEASURED). Baseline at the merge (job nr7-base, debug): fmt 0, clippy 0, 65 binaries, 366 passed, 2 failed (kvm-single-step `measured_behavior_agrees_with_the_source` and form P moved.rs:311, both known), form I plus direct 122 passed.
+
+### (1) The check's two weak tests
+
+- The ignored signal: new `an_undefined_instruction_ends_a_process_that_ignored_it`. A child ignores SIGILL before main; a run's handlers are installed; its preloaded handler of SIGWINCH runs `udf #0`. Linux forces the default action on a fault whose signal is ignored (kernel/signal.c `force_sig_info_to_task`), so the child must end by SIGILL; the test kills a child that has not ended in 60 s. preloaded.c also checks at the process's end that SIGILL is still ignored, so the sent-signal test now tells "ignore given back" from "the run's handler stays". The check's P01 is caught by both tests; "given back as the default" (P01b) by the sent one (MEASURED, job nr7 at b00f6ae08).
+- `INSTRUCTION_AREA_END`: the alias and its test that restated it are removed; the area's end is `DISPLACED_SLOTS` by name, so no constant of form I is left to plant there.
+
+### (2) The survivors
+
+New tests and their plants (MEASURED, release, each plant alone):
+
+| Plants | Result | Test |
+|---|---|---|
+| kvm `KVM_ARM_SET_DEVICE_ADDR` half, double, plus one | caught | an unknown device id is `ENODEV` (KVM api, KVM_ARM_SET_DEVICE_ADDR) |
+| kss `SLOT_PAGES`, `ARENA_PAGES` (each half, double, plus one), `ARENA_BYTES` half | caught | a state that fills the 384 MiB arena exactly runs; one page more is refused with pages 98,305 and room 98,304 |
+| kss `MEMORY_BYTES` double | caught | the guest memory is one first-level block of the 4 KiB granule |
+| kss `E0PD1` plus one | caught | it also set T0SZ's low bit: 47-bit addresses; a store to the last page below 2^48 now runs |
+| kss `RESIDENT_ROOM` double, plus one | caught (round 2, at 49240e0da) | a no-word state fills the resident pages exactly (its count is the pages written); one page more, and one a quarter past, run whole |
+| `IGNORED` half, double, plus one | caught | the new test fails at its 60 s limit |
+
+Left, each with why nothing a guest or a caller can see changes (READ; for the check to agree or not):
+
+| Plants | Why |
+|---|---|
+| `NOT_ENTERED` plus one, double; `WRITE` half, plus one; `ALIGNMENT` double | private bits between the handler and `run_instructions`, written and read only there: any distinct non-zero bits are the same program |
+| `RUN_STOP_SIGNAL` to SIGUSR2 | every user names the constant; any signal no one else uses is the same program |
+| `UNDEFINED` plus one | the exit's fourth word, never reached: `udf #1` is as undefined as `udf #0` |
+| `V_AT` half; `DEFAULT_ACTION` half, double | the value is zero |
+| `RECORDS_ALIGNMENT` double; `RECORDS_BYTES` half, double, plus one | the records start at byte 288, a multiple of 32; the walk stops at the terminator and Linux writes ESR right after the FP record (528 bytes in) |
+| `EXCEPTION_CLASS_MASK` double | an EL0 data abort's class is 0x24 and the bits above are zero |
+| `KEPT_BYTES` double | more room on the thread's stack, same offsets |
+| form I `FRAME_SET_BY_THE_RUN` plus one | the run writes x28 itself |
+| NORESERVE dropped (2); READ dropped from the signal stack and from form I's `ReadWrite` (2) | commit accounting only; Linux on ARM64 makes a writable page readable |
+| form I `SLICE`, form P `DEFAULT_SLICE` (6) | when an interrupt comes, never what a run gives back; the owner's bound N replaces them |
+| form I `COPY_BYTES`, form P `COPY_CHUNK` (6) | bytes per host call; the copies loop until whole |
+| build script (3) | a rebuild directive, a file name, and `-fPIC`, which the Nix wrapper adds itself |
+| kvm `KVM_ARM_MTE_COPY_TAGS` (3) | no MTE on Graviton4: real and wrong numbers both EINVAL |
+| kvm `KVM_PRE_FAULT_MEMORY` (3) | Linux 7.0 on this host answers 0 for KVM_CAP_PRE_FAULT_MEMORY; the test now states `EINVAL`, which the real number and every wrong one get from arm64's default |
+| kvm `USER_MEMORY_NAME` | a name seen only in /proc |
+| kss `WINDOW_BYTES`, `MOST_CHANGES_PAIRED`, `KEPT_ENTRIES` (8) | how much is compared or paired at once |
+| kss `LOADING_SWITCH`, `ENTRY_SWITCH` | variables no test sets |
+| kss `SME_IMPLEMENTED`, `SME_TRAPS_NOTHING` (6) | no SME on Graviton4 |
+| kss `RESIDENT_ROOM` half | a smaller room only loads more states whole; the Checked mode compares every byte |
+| kss `RESIDENT` end plus one | every use is in whole pages |
+
+The check's NONBLOCKING items: P10 (`moved`) is gone: form I reads and writes its memory files with the standard library's `read_exact_at` and `write_all_at`, which fail on a read or write of nothing. P09 (the floor's window) is equivalent: no run is started on the floor's mapping. Item 3: the suite does call both kvm methods; it asserted only `is_err`, now a stated errno.
+
+### (3) `Entry::Start | Entry::Resume`, built as (a)
+
+Chosen: (a), a resume through the run's own breakpoint, since it puts no rule on the translator. linux-process (the track's own interface) now takes `entry: Entry`:
+- `Start`: at the mapping's first instruction, whatever pc the frame holds; the stack pointer check stays.
+- `Resume`: where the thread's last run that ran ended, if it was of the same mapping and ended at an exit or a stop, with the whole frame that run left (registers and words), whatever the frame holds now; else `Refused`. A stop before it starts leaves it to go on later.
+- How: the thread keeps a copy of the frame at each exit or stop. A resume loads every register from it as a start does, then branches to `brk #0` inside the run; the handler, which knows it by its address, sets x23 and the pc from the frame, and the signal return gives back the rest. The entry range ends at that breakpoint, so a stop there is not entered (a stop at it once ended the run outside the mapping under a plant of the range's end, A05, which no test saw; the range now has no end of its own to plant).
+- The UNSOUND obligation narrows to the bytes being the translator's: no caller can enter anywhere else.
+- Form I: each piece starts with `Start`; after a call that goes on (Again, FloatStatusNotKept, LastTarget) it resumes. Its thread's `run` itself goes on after a stop inside an exit (`Exit::CallStopped`, no pc rewriting) and after any stop before the instructions start; the interrupt such a stop was sent for is seen after the piece, so N stays 1.
+
+Cost (MEASURED, release, Graviton4, 248,000 runs each, three rounds): a start that exits at once 43 ns; a resume 1,234 to 1,268 ns; the frame copy at each exit or stop 18 ns. (b) would resume at about the start's cost, about 1.2 µs less per resume; its cost in the translator is not measured.
+
+Tests: the resume test (refusals, a stop before a resume, another mapping run between, every register and word as left); the stop storm now resumes through 16 exits per run and after every stop; form I counts a loop of 100,000 right under an interrupt storm.
+
+### Slot table pages
+
+Nothing more can be built without the translator (READ): a linked piece is an executable page inside the reserved table; `map_instructions` refuses an occupied address and `map_file_within` refuses executable pages, so a new call would map caller bytes as code, which is the obligation the owner's run_code ruling keeps for translator-made bytes.
+
+### Plants of the assembly, the resume and the C (MEASURED, release, each alone; list and runner in scratch, `native-restart-run7/scripts/code_plants.py`)
+
+| Plant | Result |
+|---|---|
+| A01 `cbz x2` always a start | caught (hang, 900 s) |
+| A02 every entry through the breakpoint | caught |
+| A03 no `adr x23, 8f` | caught (hang) |
+| A04 the resume label never stored | refused by the compiler; A04b, zero stored: caught |
+| A05 the entry range's end at `br x23` | SURVIVED at b00f6ae08: removed, the range now ends at the resume label (24ad84902); A05b, that label moved: caught |
+| A06 `udf` for the breakpoint | caught |
+| H01 x23 not restored / H02 pc not restored | caught (hang) |
+| H03 the resume known by SIGILL | caught |
+| R01 record kept after a fault / R02 cleared at a stop before entry / R03 any mapping resumes / R04 a start at the frame's pc | caught |
+| R05 the record's mapping not updated | SURVIVED at b00f6ae08: code made one assignment and the resume test runs another mapping between (e55a1e05a); R05b: caught |
+| R06 / R06b a stop not recorded | refused / caught; R08 the frame not copied: caught |
+| F01 a call that goes on started again | caught (hang) |
+| F02 a stop inside an exit started again | SURVIVED (twice; once a 300 s hang under load): reachable only by a race, see below |
+| F03 a stop before a resume ends the piece | caught by `a_stop_before_a_resume_leaves_it_to_go_on` |
+| F04 a stop in the floor taken as a mid-piece stop | caught |
+| P01, P01b (the check's ignored-signal plants) | caught |
+| C01 no `udf` in the SIGWINCH handler, C03 no handler | caught; C02 the end check removed: survives, a plant of the test itself |
+
+F02 is not equivalent: starting a one-instruction piece again after its instruction ran would run it twice. A stop lands there only between an exit's first two instructions; `a_loop_stopped_again_and_again_counts_as_it_would_alone` (100,000 counts under an interrupt storm) did not hit it in two runs. No deterministic way to put a stop there was found; it is the one survivor of this run's own code.
+
+### The bar at the pushed beb39cd1c (MEASURED, job nr7-bar 20261129-134712, debug, Graviton4, Linux 7.0.0-1018-aws)
+
+- fmt 0, clippy -D warnings 0.
+- 65 binaries: 370 passed, 1 failed (kvm-single-step `measured_behavior_agrees_with_the_source`, failing in the baseline too), 16 ignored.
+- Form I plus direct, 3 rounds: 125 passed, 0 failed each.
+- At 97284c572 (form I's last change): form I's tests all pass, clippy 0.
+
+### cargo-mutants (MEASURED, its binary in a target folder on the machine, never in a lock file)
+
+- linux-process direct, whole implementation.rs at 24ad84902 (job nr7): 213 mutants, 158 caught, 19 caught by the time limit, 30 unviable, 6 missed: `ic_ivau` → () (Graviton4's CTR_EL0.DIC is set: no line needs invalidating) and five on the SA_SIGINFO guard in `on_signal_elsewhere` (a handler called with one argument or three: on ARM64 the extra registers still hold the kernel's info and context, so both forms call it alike); both as earlier runs reported.
+- Form I, the lines changed after 24ad84902 (`--in-diff`, at 97284c572): 3 mutants, 0 missed, 1 caught by the time limit, 2 unviable.
+- Form I, whole execution.rs, run.rs and memory.rs at 97284c572, three shards (jobs nr7-m1 to nr7-m3): 292 mutants, 206 caught, 14 caught by the time limit, 70 unviable, 2 missed:
+  - run.rs:132, enter's `pc: at` deleted: dead since a start runs from the mapping's first instruction; removed (95a2c7421, `enter` takes no address).
+  - execution.rs:254 `!=` → `==` in `execute_single_instruction_in_place` (code older than this run): the retry of a slice that ended before the one instruction ran; it differs only when the 1 ms slice ends before that instruction, which no test makes happen.
+
+### Next
+
+- F02 and execution.rs:254: each needs a way to make a stop or a slice land at one exact instruction; none found.
+- Not waiting on anyone: the full hostile suite on form I; the x86 bar when the Xeon is back.
+- The slot table pages: a translator-made slot page (above).
+- The new guest-executor interface: what this code needs from it is in the run's result.
+
+### Security
+
+| Crate | 6f25796f2 | 95a2c7421 |
+|---|---|---|
+| linux-process (all in direct) | 30 | 30 |
+| kvm direct | 21 | 21 |
+| hypervisor-framework direct | 94 | 94 |
+| volatile-bytes pointer / shared-mapping (his) | 11 / 1 | 11 / 1 |
+| in-process, host-process, kvm-single-step | 0 | 0 |
+
+- No unsafe line added (`git diff` of .rs: 0 added lines with `unsafe` outside comments and marks); the handler's resume reuses the one marked dereference of the running frame. UNSOUND marks: 1 (`entering`), its obligation narrowed to the bytes being the translator's.
+- No new dependency; Cargo changes only from his main. No lint table, exclusion, help text or skill file changed.
