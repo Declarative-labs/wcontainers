@@ -1,7 +1,8 @@
-// Waits: waitpid(INT_MIN) is ESRCH, waitid for process 0 or a negative group EINVAL; a stopped
-// child is reported only with WUNTRACED, a continued one only with WCONTINUED; the resource use
-// wait4 reports for a child that touched 64 MiB, spun on the CPU and made many calls: its peak in
-// KiB within bounds, and user time at least what the child counted for itself and not much more.
+// Waits: waitpid(INT_MIN) is ESRCH, waitid for process 0 or a negative group EINVAL, waitid for
+// stops only passes over an ended child, and takes __WALL and __WCLONE; a stopped child is
+// reported only with WUNTRACED, a continued one only with WCONTINUED; the resource use wait4
+// reports for a child that touched 64 MiB, spun on the CPU and made many calls: its peak in KiB
+// within bounds, and user time at least what the child counted for itself and not much more.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <limits.h>
@@ -26,6 +27,24 @@ int main(void) {
     errno = 0;
     printf("waitid(P_PGID, -1): %d %s\n", waitid(P_PGID, (id_t)-1, &info, WEXITED | WNOHANG),
            strerror(errno));
+
+    // An ended child does not count for a wait that takes only stops; __WALL and __WCLONE are
+    // options waitid takes.
+    fflush(stdout);
+    pid_t ended = fork();
+    if (ended == 0)
+        _exit(3);
+    usleep(100000);
+    errno = 0;
+    printf("waitid for stops only, with an ended child: %d %s\n",
+           waitid(P_ALL, 0, &info, WSTOPPED | WNOHANG), strerror(errno));
+    errno = 0;
+    printf("waitid with __WALL: %d %s\n", waitid(P_ALL, 0, &info, WEXITED | WNOWAIT | __WALL),
+           strerror(errno));
+    errno = 0;
+    printf("waitid with __WCLONE: %d %s\n",
+           waitid(P_ALL, 0, &info, WEXITED | WNOHANG | __WCLONE), strerror(errno));
+    waitpid(ended, 0, 0);
 
     fflush(stdout);
     pid_t child = fork();
