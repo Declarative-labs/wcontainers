@@ -346,39 +346,14 @@ pub proof fn lemma_families_are_disjoint(instruction: Instruction<Infallible>)
     reveal(decoded_remaining_floating_point);
     reveal(decoded_cryptography);
     reveal(decoded_tag_operation);
-    reveal(decoded_system);
-    assert(holds_of_listed_part_0(is_decided_by_at_most_one_family())) by {
-        reveal(holds_of_listed_part_0);
-        assert(holds_of_listed_part_0(is_decided_by_at_most_one_family())) by (compute_only);
-    }
-    assert(holds_of_listed_part_1(is_decided_by_at_most_one_family())) by {
-        reveal(holds_of_listed_part_1);
-        assert(holds_of_listed_part_1(is_decided_by_at_most_one_family())) by (compute_only);
-    }
-    assert(holds_of_listed_part_2(is_decided_by_at_most_one_family())) by {
-        reveal(holds_of_listed_part_2);
-        assert(holds_of_listed_part_2(is_decided_by_at_most_one_family())) by (compute_only);
-    }
-    assert(holds_of_listed_part_3(is_decided_by_at_most_one_family())) by {
-        reveal(holds_of_listed_part_3);
-        assert(holds_of_listed_part_3(is_decided_by_at_most_one_family())) by (compute_only);
-    }
-    assert(holds_of_listed_part_4(is_decided_by_at_most_one_family())) by {
-        reveal(holds_of_listed_part_4);
-        assert(holds_of_listed_part_4(is_decided_by_at_most_one_family())) by (compute_only);
-    }
-    assert(holds_of_listed_part_5(is_decided_by_at_most_one_family())) by {
-        reveal(holds_of_listed_part_5);
-        assert(holds_of_listed_part_5(is_decided_by_at_most_one_family())) by (compute_only);
-    }
-    assert(holds_of_listed_part_6(is_decided_by_at_most_one_family())) by {
-        reveal(holds_of_listed_part_6);
-        assert(holds_of_listed_part_6(is_decided_by_at_most_one_family())) by (compute_only);
-    }
-    assert(holds_of_listed_part_7(is_decided_by_at_most_one_family())) by {
-        reveal(holds_of_listed_part_7);
-        assert(holds_of_listed_part_7(is_decided_by_at_most_one_family())) by (compute_only);
-    }
+    assert(holds_of_listed_part_0(is_decided_by_at_most_one_family())) by (compute_only);
+    assert(holds_of_listed_part_1(is_decided_by_at_most_one_family())) by (compute_only);
+    assert(holds_of_listed_part_2(is_decided_by_at_most_one_family())) by (compute_only);
+    assert(holds_of_listed_part_3(is_decided_by_at_most_one_family())) by (compute_only);
+    assert(holds_of_listed_part_4(is_decided_by_at_most_one_family())) by (compute_only);
+    assert(holds_of_listed_part_5(is_decided_by_at_most_one_family())) by (compute_only);
+    assert(holds_of_listed_part_6(is_decided_by_at_most_one_family())) by (compute_only);
+    assert(holds_of_listed_part_7(is_decided_by_at_most_one_family())) by (compute_only);
     assert(is_decided_by_at_most_one_family()(Instruction::MrsCtrEl0, CACHE_TYPE_READ)) by (compute_only);
     if instruction is LevelSpecific {
         assert(deciding_families(FixedBits { mask: 0, value: 0 }) <= 1) by (compute_only);

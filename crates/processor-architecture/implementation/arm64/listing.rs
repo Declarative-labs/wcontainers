@@ -128,7 +128,6 @@ pub proof fn lemma_slice_of<T>(slice: &'static [T])
     ensures
         slice_of(slice@) == slice,
 {
-    assert(slice@ == slice@);
 }
 
 /// The operand with each slice it holds written as the one `slice_of` gives for its view, as the list's

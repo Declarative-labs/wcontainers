@@ -518,7 +518,6 @@ pub proof fn lemma_guest_step_is_a_listed_instruction<L>(
     if let Ok(word) = fetched(memory, before.program_counter) {
         let instruction = choose|instruction: Instruction<Infallible>| #[trigger] decodes_as(word, instruction)
             && is_applied(instruction, before, word, after);
-        assert(stated_effect(instruction, before, word) is Some || matches_any(listed_reserved(instruction), word));
     }
 }
 
@@ -540,9 +539,6 @@ pub fn step_reference_counted<L, Architecture: ProcessorArchitecture<PagePermiss
     proof {
         let states = choose|states: Seq<Processor<L>>| #[trigger] is_run(states, memory_of(memory@))
             && states.len() == count + 1 && states[0] == before && states.last() == *processor;
-        if count == 1 {
-            assert(states[0] == before && states[1] == *processor);
-        }
     }
     count
 }
