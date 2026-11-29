@@ -2,8 +2,9 @@
 // the records it accepts and the ones it refuses with SIGSEGV (a vector record of the wrong size
 // or twice, an unknown record, a record off a 16 byte boundary, one too small or of no size, one
 // past the area, records that fill the area with no end, an end with a size), a processor state it
-// refuses, and what it puts back: the vector unit's status and control, and the mask without
-// SIGKILL and SIGSTOP.
+// refuses, and what it puts back: the vector unit's status and control, the mask without SIGKILL
+// and SIGSTOP, and the alternate stack the frame names where do_sigaltstack would take it. A
+// SIGSEGV handler sees a refused frame's code.
 #define _GNU_SOURCE
 #include <signal.h>
 #include <stdint.h>
@@ -25,6 +26,28 @@ struct record_head {
 
 // How the handler changes its frame.
 static int change;
+
+static char first_stack[65536] __attribute__((aligned(16)));
+static char other_stack[65536] __attribute__((aligned(16)));
+
+// A nested handler on the alternate stack: it names the other stack in its frame.
+static void inner(int signal, siginfo_t *info, void *context) {
+    (void)signal;
+    (void)info;
+    ucontext_t *uc = context;
+    uc->uc_stack = (stack_t){.ss_sp = other_stack, .ss_size = sizeof other_stack, .ss_flags = 0};
+}
+
+// A SIGSEGV handler, on the first alternate stack, for a frame refused: its code, then the end.
+static void refused(int signal, siginfo_t *info, void *context) {
+    (void)signal;
+    (void)context;
+    char text[96];
+    int length = snprintf(text, sizeof text, "  SIGSEGV for the frame: code %d, an address %d\n",
+                          info->si_code, info->si_addr != 0);
+    write(1, text, length);
+    _exit(3);
+}
 
 static struct record_head *at_record(ucontext_t *uc, unsigned offset) {
     return (struct record_head *)((char *)uc->uc_mcontext.__reserved + offset);
@@ -86,6 +109,36 @@ static void edit(int signal, siginfo_t *info, void *context) {
     case 14: // a record of no size
         *next = (struct record_head){ESR_MAGIC, 0};
         break;
+    case 15: // the alternate stack the frame names: a new one
+        uc->uc_stack = (stack_t){.ss_sp = other_stack, .ss_size = sizeof other_stack, .ss_flags = 0};
+        break;
+    case 16: // the alternate stack disabled
+        uc->uc_stack = (stack_t){.ss_sp = 0, .ss_size = 0, .ss_flags = SS_DISABLE};
+        break;
+    case 17: // one too small, which is ignored
+        uc->uc_stack = (stack_t){.ss_sp = other_stack, .ss_size = 1024, .ss_flags = 0};
+        break;
+    case 18: // one with flags no stack takes, which is ignored
+        uc->uc_stack = (stack_t){.ss_sp = other_stack, .ss_size = sizeof other_stack, .ss_flags = 4};
+        break;
+    case 19: // one marked SS_ONSTACK, taken as a new stack
+        uc->uc_stack =
+            (stack_t){.ss_sp = other_stack, .ss_size = sizeof other_stack, .ss_flags = SS_ONSTACK};
+        break;
+    case 20: // one with SS_AUTODISARM
+        uc->uc_stack = (stack_t){
+            .ss_sp = other_stack, .ss_size = sizeof other_stack, .ss_flags = SS_AUTODISARM};
+        break;
+    case 21: { // on the alternate stack, a nested handler names another stack in its frame
+        raise(SIGUSR2);
+        stack_t inside;
+        sigaltstack(0, &inside);
+        char text[96];
+        int length = snprintf(text, sizeof text, "  after the nested return: the %s stack\n",
+                              inside.ss_sp == first_stack ? "first" : "other");
+        write(1, text, length);
+        break;
+    }
     case 12: { // the mask: SIGUSR2, SIGKILL and SIGSTOP added
         sigaddset(&uc->uc_sigmask, SIGUSR2);
         unsigned long *word = (unsigned long *)&uc->uc_sigmask;
@@ -104,6 +157,24 @@ static void run(const char *label, int which) {
         action.sa_sigaction = edit;
         action.sa_flags = SA_SIGINFO;
         sigaction(SIGUSR1, &action, 0);
+        // The first alternate stack, which the refused frame's handler runs on; the cases from 15
+        // on change it from the frame.
+        stack_t first = {.ss_sp = first_stack, .ss_size = sizeof first_stack, .ss_flags = 0};
+        sigaltstack(&first, 0);
+        if (which == 21) {
+            action.sa_flags |= SA_ONSTACK;
+            sigaction(SIGUSR1, &action, 0);
+            struct sigaction nested = {0};
+            nested.sa_sigaction = inner;
+            nested.sa_flags = SA_SIGINFO | SA_ONSTACK;
+            sigaction(SIGUSR2, &nested, 0);
+        }
+        if (which == 1 || which == 2) {
+            struct sigaction catch_it = {0};
+            catch_it.sa_sigaction = refused;
+            catch_it.sa_flags = SA_SIGINFO | SA_ONSTACK;
+            sigaction(SIGSEGV, &catch_it, 0);
+        }
         uint64_t fpsr, fpcr;
         __asm__ volatile("msr fpsr, xzr\n"
                          "mrs x9, fpcr\n"
@@ -122,11 +193,18 @@ static void run(const char *label, int which) {
         sigprocmask(SIG_BLOCK, 0, &now);
         unsigned long mask;
         memcpy(&mask, &now, sizeof mask);
-        char text[160];
+        stack_t stack_now;
+        sigaltstack(0, &stack_now);
+        const char *stack_name = stack_now.ss_sp == first_stack   ? "the first"
+                                 : stack_now.ss_sp == other_stack ? "the other"
+                                                                  : "none";
+        char text[200];
         int length = snprintf(text, sizeof text,
-                              "%s: returned; fpsr %llx fpcr FZ %llu; mask %lx\n", label,
-                              (unsigned long long)fpsr, (unsigned long long)(fpcr >> 24) & 1,
-                              mask);
+                              "%s: returned; fpsr %llx fpcr FZ %llu; mask %lx; alternate stack %s"
+                              " flags %x size %lu\n",
+                              label, (unsigned long long)fpsr,
+                              (unsigned long long)(fpcr >> 24) & 1, mask, stack_name,
+                              stack_now.ss_flags, (unsigned long)stack_now.ss_size);
         write(1, text, length);
         _exit(0);
     }
@@ -134,6 +212,8 @@ static void run(const char *label, int which) {
     waitpid(child, &status, 0);
     if (WIFSIGNALED(status))
         printf("%s: killed by %d\n", label, WTERMSIG(status));
+    else if (WEXITSTATUS(status) != 0)
+        printf("%s: exited %d\n", label, WEXITSTATUS(status));
 }
 
 int main(void) {
@@ -153,5 +233,12 @@ int main(void) {
     run("SIGUSR2, SIGKILL and SIGSTOP added to the mask", 12);
     run("the vector record shortened to 16 bytes", 13);
     run("a record of no size", 14);
+    run("a new alternate stack", 15);
+    run("the alternate stack disabled", 16);
+    run("an alternate stack too small", 17);
+    run("an alternate stack with unknown flags", 18);
+    run("an alternate stack marked SS_ONSTACK", 19);
+    run("an alternate stack with SS_AUTODISARM", 20);
+    run("another stack named from a nested frame on the alternate stack", 21);
     return 0;
 }

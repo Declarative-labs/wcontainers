@@ -70,6 +70,16 @@ fn a_changed_frame_on_return_matches_reference() {
     assert_same_output(&out, "sigreturns", &[]);
 }
 
+/// A fault whose signal is blocked or ignored, and alignment faults, match the reference.
+///
+/// The first two end the process; the alignment faults are SIGBUS with BUS_ADRALN and their
+/// syndrome's class.
+#[test]
+fn forced_and_alignment_faults_match_reference() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "faultsforced", &[]);
+}
+
 /// A wait in sigwaitinfo for a blocked signal ends when that signal comes, not another.
 #[test]
 fn a_wait_for_a_blocked_signal_wakes_for_it_as_on_linux() {
