@@ -259,11 +259,10 @@ struct SignalStackRecord {
     own: u64,
     running: u64,
     pending: u64,
-    /// The run's first instruction and its breakpoint that resumes; its first instruction after them and the end of
-    /// its instructions; where a run stopped before its instructions goes, and where a handler that ends one sends it;
-    /// the breakpoint, whose handler loads a resume's x23 and pc from the frame.
+    /// The run's first instruction; its first instruction after its entry and the end of its instructions; where a run
+    /// stopped before its instructions goes, and where a handler that ends one sends it; the entry's last instruction,
+    /// the breakpoint whose handler loads a resume's x23 and pc from the frame.
     entry_first: u64,
-    entry_last: u64,
     exit_first: u64,
     exit_end: u64,
     abort: u64,
@@ -570,7 +569,6 @@ impl LinuxProcess for DirectLinuxProcess {
                     running: 0,
                     pending: 0,
                     entry_first: 0,
-                    entry_last: 0,
                     exit_first: 0,
                     exit_end: 0,
                     abort: 0,
@@ -989,7 +987,7 @@ fn handling(
     if signal == libc::SIGTRAP && pc == record.resume {
         return Handling::Resume;
     }
-    let in_entry = (record.entry_first..=record.entry_last).contains(&pc);
+    let in_entry = (record.entry_first..=record.resume).contains(&pc);
     // From an exit's load of where exits go to the run's last instruction, the instructions' registers are being saved; a
     // fault can come there only from the run's own instructions.
     let in_exit = (record.exit_first..record.exit_end).contains(&pc)
@@ -1270,7 +1268,7 @@ mod entering {
             "ldr x11, [x0, #{signal_stack}]",
             "adr x9, 0b",
             "adr x10, 8f",
-            "stp x9, x10, [x11, #{top_entry}]",
+            "str x9, [x11, #{top_entry}]",
             "str x10, [x11, #{top_resume}]",
             "adr x9, 2f",
             "adr x10, 5f",
