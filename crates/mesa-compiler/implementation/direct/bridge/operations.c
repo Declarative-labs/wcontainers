@@ -10,6 +10,7 @@
 #include "nir_builder.h"
 #include "util/format/u_formats.h"
 #include "util/ralloc.h"
+#include "spirv-tools/libspirv.h"
 
 /* What a program gave the operation looked for, when no instruction of its name was flattened. */
 #define WC_NOT_FLATTENED UINT32_MAX
@@ -684,4 +685,25 @@ uint32_t
 wc_leaks_now(void)
 {
    return __lsan_do_recoverable_leak_check && __lsan_do_recoverable_leak_check() ? 1 : 0;
+}
+
+/* SPIR-V assembly as words for Vulkan 1.3 (SPIRV-Tools' assembler), written to `out` (room for `room`); returns how many
+ * words, 0 when the text does not assemble or does not fit. */
+uint32_t
+wc_spirv_assembled(const char *text, uint32_t *out, uint32_t room)
+{
+   spv_context context = spvContextCreate(SPV_ENV_VULKAN_1_3);
+   if (!context)
+      return 0;
+   spv_binary binary = NULL;
+   spv_diagnostic diagnostic = NULL;
+   uint32_t count = 0;
+   if (spvTextToBinary(context, text, strlen(text), &binary, &diagnostic) == SPV_SUCCESS && binary->wordCount <= room) {
+      memcpy(out, binary->code, binary->wordCount * sizeof(*out));
+      count = (uint32_t)binary->wordCount;
+   }
+   spvBinaryDestroy(binary);
+   spvDiagnosticDestroy(diagnostic);
+   spvContextDestroy(context);
+   return count;
 }

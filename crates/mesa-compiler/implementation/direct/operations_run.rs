@@ -10,12 +10,13 @@ use wcontainers_mesa_compiler::{MesaCompiler, PositionTransform, SlotRange, Vari
 // (The bridge, with operations.c, is linked through the direct crate.)
 use wcontainers_mesa_compiler_direct::Bridge;
 
-#[expect(unsafe_code, reason = "bridge/operations.c defines wc_operations_flattened, wc_flat_facts and wc_leaks_now, bridge/bridge.c wc_refuse_allocation, as declared here")]
+#[expect(unsafe_code, reason = "bridge/operations.c defines wc_operations_flattened, wc_flat_facts, wc_leaks_now and wc_spirv_assembled, bridge/bridge.c wc_refuse_allocation, as declared here")]
 unsafe extern "C" {
     fn wc_operations_flattened(out: *mut u32, room: u32) -> u32;
     fn wc_flat_facts(out: *mut u32, room: u32) -> u32;
     fn wc_refuse_allocation(count: i64) -> bool;
     fn wc_leaks_now() -> u32;
+    fn wc_spirv_assembled(text: *const core::ffi::c_char, out: *mut u32, room: u32) -> u32;
 }
 
 /// flat.h's WC_ALU_OPS, in its order: `enum wc_alu_op` numbers each by its place, WC_ALU_UNSUPPORTED after the last.
@@ -94,6 +95,15 @@ const BUILT_INTRINSICS: &[(&str, Option<&str>)] = &[
     ("load_ubo", None),
 ];
 
+/// Held by each test of this file while it runs: the leak checks of `every_refused_allocation_leaves_nothing` read the
+/// whole process, and another test's Mesa state (its type tables taken and given back) is not to change meanwhile.
+static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// This file's tests one at a time (`ALONE`).
+fn alone() -> std::sync::MutexGuard<'static, ()> {
+    ALONE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Room for every number operations.c writes, and more.
 const ROOM: usize = 512;
 
@@ -109,6 +119,7 @@ fn place(list: &[&str], name: Option<&str>) -> u32 {
 /// texture of no dimension (DIM_OTHER), an R64_UINT image of no format (FORMAT_OTHER).
 #[test]
 fn each_operation_is_numbered_by_its_name() {
+    let _alone = alone();
     let mut numbers = vec![u32::MAX; ROOM];
     #[expect(unsafe_code, reason = "operations.c: wc_operations_flattened writes at most `room` numbers into `out`, which holds that many")]
     // SAFETY: `numbers` holds ROOM numbers and is not read until the call returns.
@@ -147,6 +158,7 @@ const NONE: u32 = u32::MAX;
 /// MAX_DUAL_SOURCE_DRAW_BUFFERS 1).
 #[test]
 fn each_flat_field_is_right() {
+    let _alone = alone();
     let unsupported = constants::FLAT_UNSUPPORTED;
     let expected: &[(&str, u32)] = &[
         ("an atomic counter's kind", constants::TYPE_OTHER),
@@ -343,6 +355,7 @@ fn each_allocation_refused(what: &str, mut chain: impl FnMut(i64) -> usize) -> i
 /// LeakSanitizer); and the steps the bridge refuses (squares of programs writing a clip distance) leave none either.
 #[test]
 fn every_refused_allocation_leaves_nothing() {
+    let _alone = alone();
     let bridge = Bridge::new();
     let words: Vec<u32> = KINDS_SPIRV.as_chunks::<4>().0.iter().map(|word| u32::from_le_bytes(*word)).collect();
     let spirv = each_allocation_refused("spirv/kinds.spv to a flat form", |count| {
@@ -378,4 +391,85 @@ fn every_refused_allocation_leaves_nothing() {
     assert!(squares.geometry.is_none() && squares.before.is_none(), "squares of a geometry program writing a clip distance");
     drop((prepared, squares));
     assert!(!leaks(), "memory left by the refused squares of a geometry program");
+}
+
+
+/// A compute program (SPIR-V assembly, Vulkan 1.3) with a storage block laid out explicitly: a 2x2 matrix row-major
+/// with 16 bytes between rows at byte 0, a vec4 at byte 32, a 2x2 matrix column-major with 16 bytes between columns at
+/// byte 48 (SPIR-V 1.6 §2.16.2: Offset, MatrixStride, RowMajor, ColMajor).
+const LAID_OUT_SPIRV: &str = "
+OpCapability Shader
+OpMemoryModel Logical GLSL450
+OpEntryPoint GLCompute %main \"main\" %block
+OpExecutionMode %main LocalSize 1 1 1
+OpDecorate %Block Block
+OpMemberDecorate %Block 0 Offset 0
+OpMemberDecorate %Block 0 RowMajor
+OpMemberDecorate %Block 0 MatrixStride 16
+OpMemberDecorate %Block 1 Offset 32
+OpMemberDecorate %Block 2 Offset 48
+OpMemberDecorate %Block 2 ColMajor
+OpMemberDecorate %Block 2 MatrixStride 16
+OpDecorate %block DescriptorSet 0
+OpDecorate %block Binding 0
+%void = OpTypeVoid
+%function = OpTypeFunction %void
+%float = OpTypeFloat 32
+%vec2 = OpTypeVector %float 2
+%mat2 = OpTypeMatrix %vec2 2
+%vec4 = OpTypeVector %float 4
+%Block = OpTypeStruct %mat2 %vec4 %mat2
+%block_pointer = OpTypePointer StorageBuffer %Block
+%block = OpVariable %block_pointer StorageBuffer
+%int = OpTypeInt 32 1
+%zero = OpConstant %int 0
+%one = OpConstant %int 1
+%two = OpConstant %int 2
+%matrix_pointer = OpTypePointer StorageBuffer %mat2
+%vec4_pointer = OpTypePointer StorageBuffer %vec4
+%main = OpFunction %void None %function
+%entry = OpLabel
+%rows = OpAccessChain %matrix_pointer %block %zero
+%row_matrix = OpLoad %mat2 %rows
+%columns = OpAccessChain %matrix_pointer %block %two
+%column_matrix = OpLoad %mat2 %columns
+%first = OpCompositeExtract %float %row_matrix 0 1
+%second = OpCompositeExtract %float %column_matrix 1 0
+%sum = OpFAdd %float %first %second
+%value = OpCompositeConstruct %vec4 %sum %sum %sum %sum
+%place = OpAccessChain %vec4_pointer %block %one
+OpStore %place %value
+OpReturn
+OpFunctionEnd
+";
+
+/// What the flat form tells of a storage block laid out explicitly, by the SPIR-V that lays it out: its fields at
+/// bytes 0, 32 and 48; the first a matrix row-major, the third column-major, each with 16 bytes between its vectors.
+#[test]
+fn explicit_layouts_reach_the_flat_form() {
+    let _alone = alone();
+    let bridge = Bridge::new();
+    let text = CString::new(LAID_OUT_SPIRV).expect("no zero byte");
+    let mut words = vec![0_u32; ROOM * 4];
+    #[expect(unsafe_code, reason = "operations.c: wc_spirv_assembled reads the zero-ended text and writes at most `room` words into `out`, which holds that many")]
+    // SAFETY: the text is zero-ended and lives for the call; `words` holds the room given and is not read until it returns.
+    let count = unsafe { wc_spirv_assembled(text.as_ptr(), words.as_mut_ptr(), u32::try_from(words.len()).unwrap_or(0)) };
+    words.truncate(usize::try_from(count).unwrap_or(0));
+    assert!(!words.is_empty(), "the SPIR-V assembles");
+    let read = bridge.spirv_read(&words, constants::STAGE_COMPUTE, c"main", false).expect("the module read");
+    let common = bridge.spirv_to_common_form(read, 0, &settings().ranges);
+    let flat = common.shader.and_then(|shader| bridge.spirv_common_flatten(shader)).expect("a flat form");
+    let block = flat.vars.iter().find(|var| var.mode == constants::VAR_STORAGE_BUFFER).expect("the storage block");
+    let block_type = &flat.types[usize::try_from(block.type_).unwrap_or(usize::MAX)];
+    assert_eq!((block_type.kind, block_type.length), (constants::TYPE_STRUCT, 3), "the block's type: {block_type:?}");
+    let first = usize::try_from(block_type.element).unwrap_or(usize::MAX);
+    let fields = &flat.fields[first..first + 3];
+    let offsets: Vec<i32> = fields.iter().map(|field| field.offset).collect();
+    assert_eq!(offsets, [0, 32, 48], "the fields' offsets");
+    let matrix = |at: usize| {
+        let ty = &flat.types[usize::try_from(fields[at].type_).unwrap_or(usize::MAX)];
+        (ty.kind, ty.row_major, ty.stride)
+    };
+    assert_eq!(matrix(0), (constants::TYPE_MATRIX, 1, 16), "the row-major matrix");
+    assert_eq!(matrix(2), (constants::TYPE_MATRIX, 0, 16), "the column-major matrix");
 }
