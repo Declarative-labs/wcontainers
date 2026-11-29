@@ -401,3 +401,50 @@ fn calls_and_built_addresses_are_entries_and_one_block_is_not_cut() {
         );
     }
 }
+
+/// B to the next instruction (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/B--Branch->).
+const BRANCH_TO_NEXT: u32 = 0x1400_0001;
+
+/// A function of one block more than a function may have is cut in two, and a part that still has too many is cut
+/// again: a chain of branches each to the next instruction is that many blocks in one order, and the cut is where
+/// the second half of the instructions in that order starts, between two blocks or inside one.
+#[test]
+fn a_function_of_too_many_blocks_is_cut_in_halves_until_none_has_too_many() {
+    // An instruction's part is its place times the parts over the count: the second of two parts starts at the
+    // first place whose double reaches the count.
+    let half = |count: usize| count.div_ceil(2);
+    let offset = |place: usize| place as u64 * INSTRUCTION_BYTES;
+    let chain = vec![BRANCH_TO_NEXT; FUNCTION_BLOCKS];
+    // The chain then a return alone: the halves have few enough blocks.
+    let mut short_last = chain.clone();
+    short_last.push(RETURN);
+    let short_half = half(short_last.len());
+    // The chain then a block twice as long: its first half holds the whole chain and the start of that block, one
+    // block too many, so it is cut at its own half too.
+    let mut long_last = chain;
+    long_last.extend(vec![ADD_ONE_TO_X1; 2 * FUNCTION_BLOCKS]);
+    long_last.push(RETURN);
+    let long_half = half(long_last.len());
+    let cases = [
+        (
+            "short last block",
+            short_last,
+            vec![0, offset(short_half)],
+            1,
+        ),
+        (
+            "long last block",
+            long_last,
+            vec![0, offset(half(long_half)), offset(long_half)],
+            2,
+        ),
+    ];
+    for (case, words, pieces, cuts) in cases {
+        let translation = translated(&words, LookAhead::Full, Optimise::Speed);
+        assert_eq!(
+            (translation.pieces().collect::<Vec<_>>(), translation.found),
+            (pieces, found(1, 0, 0, cuts)),
+            "{case}: the pieces and what found them"
+        );
+    }
+}
