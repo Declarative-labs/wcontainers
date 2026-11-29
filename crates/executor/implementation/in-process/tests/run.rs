@@ -1240,3 +1240,40 @@ fn pieces_are_mapped_outside_every_slot_and_slot_table() {
         }
     }
 }
+
+/// `blr x30` and `ret` ([Arm ARM, C6.2](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions)),
+/// the word the call's target is at, and the link register.
+const CALL_THROUGH_LINK: u32 = 0xd63f_03c0;
+const RETURN: u32 = 0xd65f_03c0;
+const CALLED_AT: usize = 64;
+const LINK: usize = 30;
+
+/// A call through the link register goes to the address it held before the call, as BLR reads its target before it
+/// writes X30, and links the address after the call; the return there comes back after the call. Each jump misses its
+/// last target first, so each goes on from its call into the floor.
+#[test]
+fn a_call_through_the_link_register_goes_to_its_old_value_and_the_return_comes_back_after_it() {
+    let mut executor = executor();
+    let mut code = vec![NOTHING_DONE; CALLED_AT + 1];
+    code[0] = CALL_THROUGH_LINK;
+    code[1] = SYSTEM_CALL;
+    code[CALLED_AT] = RETURN;
+    let (memory, _table) = memory(&executor, &code, 0);
+    let mut start = before(22);
+    start.general_purpose_registers[LINK] = CODE + (CALLED_AT * size_of::<u32>()) as u64;
+    let mut handler = Handler {
+        interrupts_before_end: Some(SLICES),
+        ..Handler::default()
+    };
+    let ended = execute(&mut executor, &memory, start.clone(), &mut handler);
+    assert_eq!(
+        (ended.exception, ended.program_counter),
+        (
+            Some(Exception::SupervisorCall { immediate: 0 }),
+            CODE + 2 * size_of::<u32>() as u64
+        )
+    );
+    let mut wanted = start.general_purpose_registers;
+    wanted[LINK] = CODE + size_of::<u32>() as u64;
+    assert_eq!(ended.general_purpose_registers, wanted);
+}

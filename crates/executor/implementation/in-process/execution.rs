@@ -249,9 +249,7 @@ impl BehaviorSource for InProcess {
         let trap = sliced(&interruption, || {
             loop {
                 let trap = run.until_trap(&interruption, true);
-                // A slice that ended before the instruction ran: neither its pc nor its count moved. Otherwise a slice
-                // that ended with the pc where it started ended in a branch to itself, run once or more.
-                if trap != Trap::Interrupt || run.state.pc != pc || run.state.count != 0 {
+                if ran_alone(trap, run.state.pc, run.state.count, pc) {
                     break trap;
                 }
             }
@@ -354,6 +352,13 @@ impl Execution for InProcessExecution<'_> {
         drop(thread);
         ExecutionStop::Terminated(processor)
     }
+}
+
+/// Whether the instruction at `pc` run alone ran, its run ended at `trap` with the guest at `at` and `count`: not where
+/// a slice ended before it, which moved neither the pc nor the count. A slice that ended with the pc where it started
+/// and a count ended in a branch to itself, run once or more.
+fn ran_alone(trap: Trap, at: u64, count: u64, pc: u64) -> bool {
+    trap != Trap::Interrupt || at != pc || count != 0
 }
 
 /// Where a run stopped for the handler.
@@ -929,6 +934,17 @@ mod tests {
             run.until_trap(&interruption, false)
         });
         assert_eq!(trap, Trap::Interrupt);
+    }
+
+    /// An instruction run alone ran unless the slice ended before it, with neither its pc nor its count moved: a branch
+    /// to itself that ran leaves the pc where it started with a count, and any other trap is the instruction's.
+    #[test]
+    fn a_slice_that_ended_before_the_instruction_alone_is_not_a_run_of_it() {
+        let after = GUEST_CODE + INSTRUCTION_SIZE;
+        assert!(!ran_alone(Trap::Interrupt, GUEST_CODE, 0, GUEST_CODE));
+        assert!(ran_alone(Trap::Interrupt, GUEST_CODE, 1, GUEST_CODE));
+        assert!(ran_alone(Trap::Interrupt, after, 0, GUEST_CODE));
+        assert!(ran_alone(Trap::Landed, GUEST_CODE, 0, GUEST_CODE));
     }
 
     /// The bytes of a place, and the area of four of them the placing tests use.

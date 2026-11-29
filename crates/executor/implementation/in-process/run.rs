@@ -136,10 +136,9 @@ impl InProcessThread {
             let end =
                 self.linux
                     .run_instructions(&mut self.host, instructions, entry, &mut self.frame);
-            match ended(&mut self.frame.registers, end) {
-                Exit::CallStopped => entry = Entry::Resume,
-                Exit::NotEntered => {}
-                exit => return exit,
+            match going_on(entry, ended(&mut self.frame.registers, end)) {
+                Ok(next) => entry = next,
+                Err(exit) => return exit,
             }
         }
     }
@@ -219,6 +218,17 @@ impl InProcessThread {
 
     pub fn set_thread_pointer(&mut self, pointer: u64) {
         self.frame.registers.tpidr_el0 = pointer;
+    }
+}
+
+/// How a piece entered at `entry` goes on after a run that ended at `exit`: a stop inside an exit resumes, so that
+/// the call is made once; a stop before the instructions started enters them as that run would have; any other end
+/// is the piece's.
+fn going_on(entry: Entry, exit: Exit) -> Result<Entry, Exit> {
+    match exit {
+        Exit::CallStopped => Ok(Entry::Resume),
+        Exit::NotEntered => Ok(entry),
+        exit => Err(exit),
     }
 }
 
@@ -310,5 +320,24 @@ mod tests {
         let mut registers = called(BRANCH);
         assert_eq!(ended(&mut registers, RunEnd::Stopped), Exit::Stopped);
         assert_eq!(registers.pc, BRANCH);
+    }
+
+    /// A stop inside an exit goes on by a resume whichever entry the run had, so that the instruction before it is not
+    /// run again; a stop before the instructions keeps the entry; every other end is returned as it is.
+    #[test]
+    fn a_stop_inside_an_exit_resumes_and_one_before_the_instructions_enters_again() {
+        for entry in [Entry::Start, Entry::Resume] {
+            assert_eq!(going_on(entry, Exit::CallStopped), Ok(Entry::Resume));
+            assert_eq!(going_on(entry, Exit::NotEntered), Ok(entry));
+            for exit in [
+                Exit::Call(EXIT_CODE),
+                Exit::Elsewhere,
+                Exit::Refused,
+                Exit::Stopped,
+                Exit::Taken(Taken::Other),
+            ] {
+                assert_eq!(going_on(entry, exit), Err(exit), "{exit:?}");
+            }
+        }
     }
 }
