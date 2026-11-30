@@ -2333,6 +2333,85 @@ x86-64 machine did not answer).
 - Next: GI8 part B's draw_vbo on the Gallium trait (waits on nothing); D1, GI4's window question and GI7 wait on
   other tracks or the owner.
 
+## The twenty-third run (2026-11-30): cube ties broken as the devices sample, withdrawn targets and the hidden base tested, the owner's byte traits, five Gallium calls
+
+The owner's main 23314f382 is merged (ca88169c1); every one of his 35 `interface.rs` files is byte-identical to his main
+at the tip (MEASURED). Evidence (job script, plant lists and runners, logs) is in scratch
+graphics-implementations/evidence/r23; nothing but source is committed. ARM64 only (the x86-64 machine was ended).
+
+- (1) Cube gathers at exact ties. The last run's claim that the device's own samples cannot show which face it takes at
+  a tie was wrong: every texel's red value names its face, so the nearest sample at a tie shows it. Both devices
+  (llvmpipe and Chrome's SwiftShader) break a tie of two components z before y and y before x; `_wc_face` broke them
+  x first. It is now `a.z >= max(a.x, a.y)`, then `a.y >= a.x` (x's and z's tied footprints hold the same texels in the
+  same order, so that tie is free). `cube_gathers_at_ties_take_the_sampled_faces_footprint` compares each of 36 tie
+  gathers with the footprint on the face the device sampled, and 12 gathers off the ties (the third component between
+  the other two, far enough from the largest that another face's footprint lands on other texels) with the largest
+  component's. A tie of all three is left out: SwiftShader samples +x's face at (1, 1, 1) (MEASURED), where the rule
+  of two takes z's. All three guards' plants (`>=` to `>` twice, `max` to `min`) are caught by that check (MEASURED,
+  tie list).
+- (2) The check's three survivors. q3 and q4: withdrawing a lossy float target is `withdraw_drawing`, unit-tested
+  (`a_withdrawn_target_reports_no_blending_resolving_or_samples`), and every device is held to
+  `formats_that_are_no_target_report_no_target_use` (no blending without drawing; no resolving and one sample only
+  without drawing or depth), on Mesa and in Chrome. q7: `loads_count_levels_from_the_view` walks the views' first levels
+  0, 1, 2, 1, 0, so the same programs load from level 0 after a raised level. The check's twelve plants and this run's
+  three more on the withdrawal are all caught (MEASURED).
+- (3) The earlier unplanted failures. Not reproduced, cause not found. Twenty rounds of four plant-runner baselines at
+  once (each a fresh copy and target folder: webgl's native tests on Mesa, the full browser list, the linear checks
+  without NV_shader_noperspective_interpolation), beside the plant lists: 80 runs, 0 failed (MEASURED at 19372a2b6,
+  whose webgl back end is the tip's, the cube check gaining its off-tie gathers since: each 124 native tests passed, 148 passed and 5 not run in Chrome, both linear checks
+  passed without the extension; the load 55 to 133 as runs started and ended, 43 GB free at the least). The r21
+  failures (loads reading level 0 where the view starts at 1, in two checks of one page) fit the raised base level
+  probe of that code deciding the other way in that page; at e02dbc67e with console reports, 600 probes (12 runs of 50
+  pages, load 64 to 94) all read [2, 0, 0, 0] (MEASURED), so that is not shown either. The probe is gone since
+  b9c45df23.
+- (4) Plant lists, each run to the end on 31badb73e unless the row says otherwise (the code planted is the tip's), the
+  suite passing with no plant before each (MEASURED):
+
+  | List (test command) | Rows | Caught | Of them by a hang | Survived | Did not build | Never run |
+  |---|---|---|---|---|---|---|
+  | webgpu shader text (lavapipe) | 205 | 205 | 1 (`CONVERT_WGSL 28:34 i++`) | 0 | 0 | 0 |
+  | webgl shader.rs (Chrome), first half on 31badb73e | 183 | 183 | 0 | 0 | 0 | 0 |
+  | webgl shader.rs (Chrome), second half on a692b1859 | 184 | 184 | 0 | 0 | 0 | 0 |
+  | `_wc_face`'s tie guards (Mesa and Chrome), a692b1859 | 3 | 3 | 0 | 0 | 0 | 0 |
+  | webgl probes and snorm text (Mesa and Chrome) | 12 | 12 | 0 | 0 | 0 | 0 |
+  | the r22 check's webgl plants and three on the withdrawal (full suites) | 15 | 15 | 0 | 0 | 0 | 0 |
+  | the r21 check's webgl plants, rewritten (full suites) | 9 | 9 | 0 | 0 | 0 | 0 |
+  | the r20 and r21 checks' webgpu plants (lavapipe) | 13 | 13 | 0 | 0 | 0 | 0 |
+  | a read back off a word into guest bytes (lavapipe) | 1 | 1 | 0 | 0 | 0 | 0 |
+
+  a692b1859 and 31badb73e hold the same webgl code and checks (the commits between touch opengl alone). One generated
+  row of the shader.rs list (`_wc_ones`'s `0xffffffffu` to `0x100000000u`) did not compile and was rewritten to
+  `0xfffffffeu`, then run alone: caught. The list of opengl's copy and glue (36 rows) cannot run while the crate does
+  not build (GI8 below).
+
+- The owner's split of the byte traits. His main splits `VolatileBytes` (reads) from `VolatileBytesMut` (writes,
+  `&mut self`) and drops the sink and source routes. `Gpu::finish_read_into` takes `&mut impl VolatileBytesMut`;
+  the conformance suite's drifting bytes implement both, and its tests write three pages and a part and read back a
+  range off a word. WebGPU's two overrides are gone: with no sink, its write could reach the queue's staging bytes
+  only through a copy of its own, and its read override answered as the default does, so plants that took the
+  default instead survived (the plants of the run's interim route, 4 of 10, MEASURED). GI5's measured saving is
+  withdrawn with them; both are the interface's defaults now.
+- GI8 part B: `resource_copy_region`, `flush` with its fence and `fence_finish`, `generate_mipmap` and
+  `flush_frontbuffer` are on the Gallium trait (resources.rs `copy_region`, windows.rs); `blit` waits on the API
+  track's G4 (Mesa's blitter), `draw_vbo` and `launch_grid` on moving draw.rs's program building. The moved files
+  type-check (MEASURED: `cargo check -p wcontainers-opengl --all-targets` with Mesa reports 1,410 errors before and
+  after, none in them; a canary type error planted in driver.rs and windows.rs is reported, 1,416). Their tests on the
+  recorder (four for the copies, one for flush and fence, one for mipmaps) are written but cannot run: with Mesa the
+  crate does not build under `forbid` (1,403 of the 1,410 are `unsafe` in the old route and OUT_DIR/gallium.rs; 7 are
+  the old route's calls of nir functions that no longer exist).
+- Linter (MEASURED, ARM64, f1d1ee86e's tree): 91,655 findings; ours 21,407 to 21,435: the comment and summary rules
+  in checks.rs, shader.rs, suite.rs, driver.rs and resources.rs, and one `stray_source`, windows.rs, a sibling file of
+  the moved driver like driver.rs and resources.rs (D2); `implementation_folder` 1 to 0 (webgpu's memory.rs).
+
+### Milestones
+
+- Reached: webgl 0 survivors in every list (the tie face fixed and planted); the check's three survivors caught;
+  twenty contended rounds of four baselines (80 runs, 0 failed); every list run to the end on the tip.
+- Not reached: the cause of the r21 failures (not reproduced); GI8 part B (five calls moved, compile-only; its tests
+  wait on the old route leaving the build).
+- Next: GI8 part B's `draw_vbo` and `launch_grid` (draw.rs's program building and bindings onto the trait; waits on
+  nothing), then the old route out of the build so the recorder tests run; `blit` on the API track's G4.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -2445,3 +2524,9 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   the run's .rs diff adds no line naming `unsafe`; no marked exception written; no new dependency (no manifest or
   lock changed). Tools on the machine only: wasm-bindgen-cli 0.2.130, playwright-core 1.55.0, the linter build,
   deleted at the end. No hostile-guest suite exists, none was run.
+- Twenty-third run (ca88169c1 to f1d1ee86e): the same 424 lines (MEASURED with count-unsafe.sh at 021c5f8ef and f1d1ee86e:
+  webgpu 19, shaders 71, shader-converters 5, nir 56, opengl 261, test-window 12, the rest 0; BLOCK 0); the run's .rs
+  diff adds no line naming `unsafe`; no marked exception written; no new dependency (Cargo.lock drops webgpu's and the
+  conformance suite's edges to byte-sink, byte-source and volatile-bytes, and the kernel's to vstd as cargo
+  regenerates the owner's main). Tools on the machine only: wasm-bindgen-cli 0.2.130, playwright-core 1.55.0, the linter
+  build, deleted at the end. No hostile-guest suite exists, none was run.
