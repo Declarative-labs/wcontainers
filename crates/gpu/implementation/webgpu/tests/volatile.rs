@@ -10,7 +10,7 @@ use wcontainers_gpu::{
     resource::{BufferDesc, BufferUsage, MapIntent, ReadSource, WriteMode},
 };
 use wcontainers_gpu_webgpu::{WebGpu, WebGpuConfig};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// Bytes of one write or read back.
 const PART: usize = 4 << 20;
@@ -46,7 +46,7 @@ fn guest_bytes_copied_once_cost_less_than_copied_out_first() {
         })
         .expect("create_buffer");
     let mut held: Vec<u8> = (0..PART).map(|i| i as u8).collect();
-    let guest = RefCell::new(held.as_mut_slice());
+    let mut guest = RefCell::new(held.as_mut_slice());
     // Warm both routes up once.
     b.write_buffer_from(&dst, 0, &guest, WriteMode::Ordered);
     let fence = b.submit();
@@ -98,7 +98,7 @@ fn guest_bytes_copied_once_cost_less_than_copied_out_first() {
     for _ in 0..ROUNDS {
         let rb = read_back(&mut b);
         let start = Instant::now();
-        b.finish_read_into(rb, &guest);
+        b.finish_read_into(rb, &mut guest);
         once_time += start.elapsed().as_nanos();
     }
     let mibs = (PART * ROUNDS) as f64 / MIB;

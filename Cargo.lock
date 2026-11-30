@@ -4968,8 +4968,6 @@ dependencies = [
  "blake3",
  "half",
  "naga",
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-gpu",
  "wcontainers-volatile-bytes",
 ]
@@ -5076,7 +5074,6 @@ dependencies = [
  "serde",
  "serde_json",
  "wasm-bindgen",
- "wcontainers-byte-sink",
  "wcontainers-gpu",
  "wcontainers-gpu-conformance",
  "wcontainers-graphics-test",
@@ -5257,7 +5254,6 @@ name = "wcontainers-kernel"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
- "vstd",
  "wcontainers-abi",
  "wcontainers-executor",
 ]

@@ -14,8 +14,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use wcontainers_gpu::{
     Gpu, error::GpuError, format::FORMAT_FACTS, format::Format, format::FormatKind,
@@ -600,8 +599,12 @@ pub(crate) fn write_buffer_impl(
     write_now(gpu, &b, offset, data);
 }
 
+/// The bytes a write from bytes another party holds moves at a time into the queue's staging bytes.
+const STAGED_PART: usize = 4096;
+
 /// As [`write_buffer_impl`], for bytes another party holds: a write the queue takes now goes
-/// from those bytes into the queue's staging memory in one copy; any other is copied out first.
+/// from those bytes into the queue's staging memory by parts ([`STAGED_PART`]); any other is copied
+/// out first.
 pub(crate) fn write_buffer_from_impl(
     gpu: &mut WebGpu,
     buffer: &Buffer,
@@ -623,21 +626,29 @@ pub(crate) fn write_buffer_from_impl(
         && at.is_multiple_of(ALIGN)
         && len.is_multiple_of(ALIGN)
         && !gpu.lead_pending(&b);
-    if now {
+    // The queue's staging bytes take the bytes a part at a time through a small buffer, which stays
+    // in the cache: no copy of the whole is made first.
+    let staged = now.then(|| {
         b.wrote();
         let raw = b.raw.borrow();
-        let mut sink = QueueWrite {
-            queue: &gpu.queue,
-            buffer: &raw,
-            at,
-        };
-        let Ok(_) = data.read_to(&mut sink);
-        return;
+        core::num::NonZeroU64::new(len).and_then(|size| gpu.queue.write_buffer_with(&raw, at, size))
+    });
+    if let Some(Some(mut staged)) = staged {
+        let mut part = [0u8; STAGED_PART];
+        let mut view = staged.slice(..);
+        let mut done = 0;
+        while done < view.len() {
+            let n = part.len().min(view.len() - done);
+            let read = data.read_at(done as u64, &mut part[..n]);
+            view.slice(done..done + read).copy_from_slice(&part[..read]);
+            done += n;
+        }
+    } else {
+        let mut bytes = vec![0; usize::try_from(len).unwrap_or(usize::MAX)];
+        let read = data.read(&mut bytes);
+        bytes.truncate(read);
+        write_buffer_impl(gpu, buffer, offset, &bytes, mode);
     }
-    let mut bytes = vec![0; usize::try_from(len).unwrap_or(usize::MAX)];
-    let read = data.read(&mut bytes);
-    bytes.truncate(read);
-    write_buffer_impl(gpu, buffer, offset, &bytes, mode);
 }
 
 /// Writes ahead of every command recorded so far: from the queue, or, for bytes not in whole words
@@ -1975,7 +1986,7 @@ pub(crate) fn resolve_queries_impl(
 pub(crate) fn finish_read_into_impl(
     gpu: &mut WebGpu,
     readback: Readback,
-    dst: &impl VolatileBytes,
+    dst: &mut impl VolatileBytesMut,
 ) {
     let Some(held) = readback_of(gpu, &readback) else {
         return gpu.fail(GpuError::GONE);
@@ -2064,21 +2075,5 @@ mod tests {
             super::DX12_PLACEMENT_ALIGNMENT,
             u64::from(D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT)
         );
-    }
-}
-
-/// One write of the queue at a place of a buffer, which takes the bytes it is given in one copy.
-struct QueueWrite<'a> {
-    queue: &'a wgpu::Queue,
-    buffer: &'a wgpu::Buffer,
-    at: u64,
-}
-
-impl ByteSink for QueueWrite<'_> {
-    type Error = core::convert::Infallible;
-
-    fn write(&mut self, bytes: &[u8]) -> Result<usize, Self::Error> {
-        self.queue.write_buffer(self.buffer, self.at, bytes);
-        Ok(bytes.len())
     }
 }

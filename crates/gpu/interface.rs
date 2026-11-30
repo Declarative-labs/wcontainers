@@ -77,7 +77,7 @@ use crate::state::{
 use alloc::vec::Vec;
 use core::fmt::Debug;
 use core::ops::Range;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// Where the vertices of a fan or loop come from.
 #[derive(Clone, Copy, Debug)]
@@ -404,7 +404,7 @@ pub trait Gpu: Sized {
     /// Copies a ready read back into bytes another party holds and may change during the call, as
     /// [`Gpu::finish_read`] copies into `dst`. The default finishes into a copy of `dst`'s length and
     /// writes the copy; a back end whose read back is already mapped overrides it to copy once.
-    fn finish_read_into(&mut self, readback: Self::Readback, dst: &impl VolatileBytes) {
+    fn finish_read_into(&mut self, readback: Self::Readback, dst: &mut impl VolatileBytesMut) {
         let mut bytes = alloc::vec![0; usize::try_from(dst.len()).unwrap_or(usize::MAX)];
         self.finish_read(readback, &mut bytes);
         dst.write(&bytes);

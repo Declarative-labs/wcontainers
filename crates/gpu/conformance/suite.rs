@@ -5365,15 +5365,18 @@ pub fn absent_abilities_answer_absent<B: Gpu>(mut b: B) {
 }
 
 /// Bytes another party changes while the back end holds them: each byte goes up by one after every
-/// time they are read, and before they are written over.
+/// time any of them are read, and before they are written over.
 struct Drifting {
     bytes: core::cell::RefCell<Vec<u8>>,
+    /// How many times they went up.
+    drifts: core::cell::Cell<u8>,
 }
 
 impl Drifting {
     fn new(bytes: Vec<u8>) -> Self {
         Drifting {
             bytes: core::cell::RefCell::new(bytes),
+            drifts: core::cell::Cell::new(0),
         }
     }
 
@@ -5381,15 +5384,18 @@ impl Drifting {
         for byte in self.bytes.borrow_mut().iter_mut() {
             *byte = byte.wrapping_add(1);
         }
+        self.drifts.set(self.drifts.get() + 1);
     }
 
-    /// Checks that each byte of `got` is a value byte `i` of `first` held during the call.
-    fn held(first: &[u8], got: &[u8]) {
+    /// Checks that each byte of `got` is a value byte `i` of `first` held during the call: `first`'s
+    /// or one it went up to.
+    fn held(&self, first: &[u8], got: &[u8]) {
         assert_eq!(first.len(), got.len());
+        let drifts = self.drifts.get();
         for (i, (f, g)) in first.iter().zip(got).enumerate() {
             assert!(
-                *g == *f || *g == f.wrapping_add(1),
-                "byte {i}: {g}, which it never held ({f} or the next)"
+                g.wrapping_sub(*f) <= drifts,
+                "byte {i}: {g}, which it never held ({f} up to {drifts} more)"
             );
         }
     }
@@ -5398,6 +5404,17 @@ impl Drifting {
 impl wcontainers_volatile_bytes::VolatileBytes for Drifting {
     fn len(&self) -> u64 {
         self.bytes.borrow().len() as u64
+    }
+
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let read = {
+            let held = self.bytes.borrow();
+            usize::try_from(offset)
+                .ok()
+                .and_then(|offset| held.get(offset..)?.first_chunk().copied())
+        };
+        self.drift();
+        read
     }
 
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
@@ -5414,8 +5431,23 @@ impl wcontainers_volatile_bytes::VolatileBytes for Drifting {
         self.drift();
         count
     }
+}
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+impl wcontainers_volatile_bytes::VolatileBytesMut for Drifting {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        self.drift();
+        let mut held = self.bytes.borrow_mut();
+        let Some(to) = usize::try_from(offset)
+            .ok()
+            .and_then(|offset| held.get_mut(offset..)?.first_chunk_mut())
+        else {
+            return false;
+        };
+        *to = bytes;
+        true
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         self.drift();
         let mut held = self.bytes.borrow_mut();
         let Some(to) = usize::try_from(offset)
@@ -5428,38 +5460,28 @@ impl wcontainers_volatile_bytes::VolatileBytes for Drifting {
         to[..count].copy_from_slice(&bytes[..count]);
         count
     }
-
-    fn read_to<Sink: wcontainers_byte_sink::ByteSink>(
-        &self,
-        sink: &mut Sink,
-    ) -> Result<usize, Sink::Error> {
-        let written = sink.write(&self.bytes.borrow());
-        self.drift();
-        written
-    }
-
-    fn write_from<Source: wcontainers_byte_source::ByteSource>(
-        &self,
-        source: &mut Source,
-    ) -> Result<usize, Source::Error> {
-        self.drift();
-        source.read(&mut self.bytes.borrow_mut())
-    }
 }
 
 /// A buffer written from bytes another party changes during the call holds, of each byte, a value
-/// it held then.
+/// it held then. The bytes are three pages and a part, so a back end moving them a page or less at a
+/// time moves several parts.
 pub fn buffer_writes_from_changing_bytes_land_as_held<B: Gpu>(mut b: B) {
-    let first = pattern(256, 11);
+    const N: u64 = 3 * 4096 + 256;
+    // Each page's bytes differ from the last page's at the same place by more than they drift.
+    let first: Vec<u8> = pattern(N as usize, 11)
+        .iter()
+        .enumerate()
+        .map(|(i, byte)| byte.wrapping_add((i / 4096) as u8 * 16))
+        .collect();
     let guest = Drifting::new(first.clone());
-    let dst = buffer(&mut b, 256, BufferUsage::COPY_DST | BufferUsage::COPY_SRC);
+    let dst = buffer(&mut b, N, BufferUsage::COPY_DST | BufferUsage::COPY_SRC);
     b.write_buffer_from(&dst, 0, &guest, WriteMode::Ordered);
     assert_ne!(
         guest.bytes.borrow()[0],
         first[0],
         "the bytes were read during the call"
     );
-    Drifting::held(&first, &read_buffer(&mut b, &dst, 0, 256));
+    guest.held(&first, &read_buffer(&mut b, &dst, 0, N));
     ok(&mut b);
 }
 
@@ -5490,7 +5512,7 @@ pub fn texture_writes_from_changing_bytes_land_as_held<B: Gpu>(mut b: B) {
         "the texels were read during the call"
     );
     let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
-    Drifting::held(&first, &got);
+    guest.held(&first, &got);
     ok(&mut b);
 }
 
@@ -5509,8 +5531,8 @@ pub fn read_backs_finish_into_changing_bytes<B: Gpu>(mut b: B) {
         .expect("read_back");
     b.submit();
     b.wait_read(&rb);
-    let guest = Drifting::new(vec![0; 256]);
-    b.finish_read_into(rb, &guest);
+    let mut guest = Drifting::new(vec![0; 256]);
+    b.finish_read_into(rb, &mut guest);
     assert_eq!(*guest.bytes.borrow(), data);
     ok(&mut b);
 }

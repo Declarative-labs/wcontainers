@@ -45,7 +45,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use wcontainers_gpu::{
     Gpu, MAX_BINDING_SETS, Object, StandaloneGpu, caps::Caps, caps::Features, caps::FormatCaps,
@@ -2207,7 +2207,7 @@ impl Gpu for WebGpu {
         finish_read_impl(self, readback, dst);
     }
 
-    fn finish_read_into(&mut self, readback: Readback, dst: &impl VolatileBytes) {
+    fn finish_read_into(&mut self, readback: Readback, dst: &mut impl VolatileBytesMut) {
         finish_read_into_impl(self, readback, dst);
     }
 
