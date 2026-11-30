@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::ffi::c_void;
+use std::ffi::{c_uint, c_void};
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -53,15 +53,65 @@ struct SystemHook<Data: 'static> {
 type SystemHookFunction<Data> =
     Box<dyn FnMut(&mut Data, &mut Requests, RegisterARM64, &RegisterARM64CP) -> bool>;
 
+/// The registers unicorn names to a system instruction hook, by the instruction's Rt: X0 to X30, then XZR for 31
+/// (`HELPER(uc_hooksys64)`, qemu/target/arm/op_helper.c).
+const HOOK_REGISTERS: [RegisterARM64; 32] = [
+    RegisterARM64::X0,
+    RegisterARM64::X1,
+    RegisterARM64::X2,
+    RegisterARM64::X3,
+    RegisterARM64::X4,
+    RegisterARM64::X5,
+    RegisterARM64::X6,
+    RegisterARM64::X7,
+    RegisterARM64::X8,
+    RegisterARM64::X9,
+    RegisterARM64::X10,
+    RegisterARM64::X11,
+    RegisterARM64::X12,
+    RegisterARM64::X13,
+    RegisterARM64::X14,
+    RegisterARM64::X15,
+    RegisterARM64::X16,
+    RegisterARM64::X17,
+    RegisterARM64::X18,
+    RegisterARM64::X19,
+    RegisterARM64::X20,
+    RegisterARM64::X21,
+    RegisterARM64::X22,
+    RegisterARM64::X23,
+    RegisterARM64::X24,
+    RegisterARM64::X25,
+    RegisterARM64::X26,
+    RegisterARM64::X27,
+    RegisterARM64::X28,
+    RegisterARM64::X29,
+    RegisterARM64::X30,
+    RegisterARM64::XZR,
+];
+
+/// Returns the register of unicorn's number for it, none for a number that names no register a hook is told.
+fn hook_register(number: c_uint) -> Option<RegisterARM64> {
+    let number = i32::try_from(number).ok()?;
+    HOOK_REGISTERS
+        .into_iter()
+        .find(|register| *register as i32 == number)
+}
+
 /// Calls the hook for unicorn as `uc_cb_insn_sys_t` (include/unicorn/arm64.h:373), whose answer is a `uint32_t`:
 /// unicorn-engine 2.1.5's own binding answers a `bool`, whose upper bits unicorn reads on x86-64, where an answer of
-/// false skipped the instruction (MEASURED).
+/// false skipped the instruction (MEASURED). The register comes as the C enum `uc_arm64_reg`, which has no negative
+/// value and so is an `unsigned int` to GCC and Clang, and is checked against the registers unicorn names, so no
+/// number outside Rust's enum becomes one.
 extern "C" fn call_system_hook<Data: 'static>(
     _engine: *mut sys::uc_engine,
-    register: RegisterARM64,
+    register: c_uint,
     system_register: &RegisterARM64CP,
     hook: &SystemHook<Data>,
 ) -> u32 {
+    // A panic here cannot unwind into unicorn's C, so it ends the process.
+    let register = hook_register(register)
+        .expect("unicorn names X0 to X30 or XZR to a system instruction hook");
     let mut engine = hook.engine.clone();
     let mut requests = Requests::default();
     let skip = (hook.hook.borrow_mut())(
@@ -361,18 +411,26 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
     where
         Hook: FnMut(&mut Data, &mut Requests, RegisterARM64, &RegisterARM64CP) -> bool + 'static,
     {
-        let hook = Box::new(SystemHook {
-            hook: RefCell::new(Box::new(hook)),
-            engine: self.engine.clone(),
-            saved: Rc::clone(&self.hook_context),
-        });
+        self.system_hooks.push((
+            sys::uc_hook::default(),
+            Box::new(SystemHook {
+                hook: RefCell::new(Box::new(hook)),
+                engine: self.engine.clone(),
+                saved: Rc::clone(&self.hook_context),
+            }),
+        ));
+        // The handle and the user data are taken from the hook in its place, where it stays until it is deleted.
+        let (handle, hook) = self.system_hooks.last_mut().expect("the hook just kept");
+        let user_data = std::ptr::from_ref::<SystemHook<Data>>(&**hook)
+            .cast_mut()
+            .cast::<c_void>();
+        let handle = std::ptr::from_mut(handle);
         let callback: extern "C" fn(
             *mut sys::uc_engine,
-            RegisterARM64,
+            c_uint,
             &RegisterARM64CP,
             &SystemHook<Data>,
         ) -> u32 = call_system_hook::<Data>;
-        let mut handle: sys::uc_hook = 0;
         #[expect(
             unsafe_code,
             reason = "adds `call_system_hook` as unicorn's `uc_cb_insn_sys_t` (include/unicorn/arm64.h:373) for \
@@ -380,28 +438,30 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
                       the function takes the engine, a register number, a pointer to the system register and the user \
                       data and answers a `uint32_t`, as the type says; unicorn calls it only in a run, on the engine's \
                       own thread, with a system register that lives for the call, so its reference is valid; the user \
-                      data is the boxed `SystemHook`, which `system_hooks` keeps at the same address until `remove_hook` \
-                      has deleted the hook in unicorn or the engine is closed, and which is only read through a shared \
-                      reference, its hook behind a `RefCell`"
+                      data is the boxed `SystemHook`, taken from its place in `system_hooks`, which keeps it at the same \
+                      address until `remove_hook` has deleted the hook in unicorn or the engine is closed, and which is \
+                      only read through a shared reference, its hook behind a `RefCell`; the handle is written to its \
+                      own place there, which nothing else reads during the call"
         )]
         // SAFETY: as the reason says.
         let added = unsafe {
             sys::uc_hook_add(
                 self.engine.get_handle(),
-                &raw mut handle,
+                handle,
                 HookType::INSN.0 as i32,
                 callback as *mut c_void,
-                std::ptr::from_ref::<SystemHook<Data>>(&hook)
-                    .cast_mut()
-                    .cast(),
+                user_data,
                 begin,
                 end,
                 insn_type,
             )
         };
-        Result::<(), uc_error>::from(added)?;
-        self.system_hooks.push((handle, hook));
-        Ok(DirectHookId::System(handle))
+        if let Err(error) = Result::<(), uc_error>::from(added) {
+            self.system_hooks.pop();
+            return Err(error);
+        }
+        let (handle, _) = self.system_hooks.last().expect("the hook just kept");
+        Ok(DirectHookId::System(*handle))
     }
 
     fn remove_hook(&mut self, hook: DirectHookId) -> Result<(), uc_error> {

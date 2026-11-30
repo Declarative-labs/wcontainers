@@ -57,6 +57,10 @@ const READ_THREAD_ID_INTO_X1: u32 = 0xD53B_D041;
 const LOAD_X3_FROM_X0: u32 = 0xF940_0003;
 /// The same MRS into X2.
 const READ_THREAD_ID_INTO_X2: u32 = 0xD53B_D042;
+/// The same MRS into X30, the last register unicorn names by its number.
+const READ_THREAD_ID_INTO_X30: u32 = 0xD53B_D05E;
+/// The same MRS with Rt 31, which names XZR.
+const READ_THREAD_ID_INTO_XZR: u32 = 0xD53B_D05F;
 
 /// [MOVZ](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MOVZ--Move-wide-with-zero-) of the
 /// 16-bit value into X1.
@@ -588,14 +592,20 @@ pub fn the_tlb_hook_translates_addresses<U: Unicorn<Seen>>() {
     assert_eq!(get(&engine, RegisterARM64::X1), !WORD);
 }
 
-/// A system instruction hook sees each MRS with the register it writes and the system register it reads, and the MRS
-/// it asks to skip leaves its register as it was while the one it answers false for reads the system register, on every
-/// host.
+/// A system instruction hook sees each MRS with the register it writes, X30 and XZR among them, and the system register
+/// it reads, and the MRS it asks to skip leaves its register as it was while one it answers false for reads the system
+/// register, on every host.
 pub fn a_system_instruction_hook_sees_each_read_and_may_skip_it<U: Unicorn<Seen>>() {
     let memory = new_memory::<U>(1);
     write_code::<U>(
         &memory,
-        &[READ_THREAD_ID_INTO_X1, READ_THREAD_ID_INTO_X2, BREAKPOINT],
+        &[
+            READ_THREAD_ID_INTO_X1,
+            READ_THREAD_ID_INTO_X2,
+            READ_THREAD_ID_INTO_X30,
+            READ_THREAD_ID_INTO_XZR,
+            BREAKPOINT,
+        ],
     );
     let mut engine = engine::<U>();
     map_code(&mut engine, &memory);
@@ -620,11 +630,14 @@ pub fn a_system_instruction_hook_sees_each_read_and_may_skip_it<U: Unicorn<Seen>
         engine.get_data().system,
         vec![
             (RegisterARM64::X1, thread_id),
-            (RegisterARM64::X2, thread_id)
+            (RegisterARM64::X2, thread_id),
+            (RegisterARM64::X30, thread_id),
+            (RegisterARM64::XZR, thread_id)
         ]
     );
     assert_eq!(get(&engine, RegisterARM64::X1), 0);
     assert_eq!(get(&engine, RegisterARM64::X2), WORD);
+    assert_eq!(get(&engine, RegisterARM64::X30), WORD);
     assert_eq!(engine.get_data().exceptions, vec![EXCEPTION_BREAKPOINT]);
 }
 
