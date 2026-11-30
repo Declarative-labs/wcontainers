@@ -44,9 +44,10 @@ pub(super) fn clone<S: crate::System, C: Executor + 'static>(
         parent_tid,
     ) {
         Ok(child) => {
-            // A vfork child keeps its parent waiting until it lets go of the memory; it is the only
-            // task that names a vfork parent, so a release wakes only a parent that waits. The
-            // parent's call, if run again, waits on.
+            // A vfork child keeps its parent waiting until it lets go of the memory. A copy of a
+            // task that names a vfork parent names that parent too, which never waits on the copy
+            // (a task is never its own vfork parent), so a release wakes only a parent that waits.
+            // The parent's call, if run again, waits on.
             if flags & CLONE_VFORK != 0 {
                 kernel.thread_mut(child).vfork_parent = Some(tid);
                 let call = &mut kernel.thread_mut(tid).call;
@@ -287,7 +288,6 @@ fn make_child<S: crate::System, C: Executor + 'static>(
     cx.cpu.set_registers(thread_cpu, &registers);
     let mut thread = kernel.threads[&tid].clone();
     share_or_copy(&mut thread, flags, child);
-    thread.vfork_parent = None;
     thread.process = child;
     thread.pidfd = None;
     // A child is not traced unless its tracer asked for that (`ptrace_init_task`).
@@ -431,7 +431,6 @@ fn make_thread<S: crate::System, C: Executor + 'static>(
     cx.cpu.set_registers(thread_cpu, &registers);
     let mut thread = kernel.threads[&tid].clone();
     share_or_copy(&mut thread, flags, child);
-    thread.vfork_parent = None;
     thread.cpu = thread_cpu;
     thread.resume = Resume::FromRegisters;
     thread.pending = Default::default();
