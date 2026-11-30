@@ -29,13 +29,6 @@ fn c_tests() {
             .flag("-fsanitize=address")
             .flag("-fno-omit-frame-pointer")
             .flag("-fno-sanitize=undefined");
-        // The test programs link with lld, found beside the C compiler given (stand-ins/ld.lld, zig's): ld.bfd (binutils
-        // 2.46) leaves caller.o's references to its instrumented case lists naming no symbol.
-        let compiler = build.get_compiler();
-        if let Some(folder) = compiler.path().parent() {
-            println!("cargo:rustc-link-arg-tests=-B{}", folder.display());
-            println!("cargo:rustc-link-arg-tests=-fuse-ld=lld");
-        }
     }
     build.compile("direct_c_tests");
     let out = std::env::var("OUT_DIR").unwrap_or_default();
