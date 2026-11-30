@@ -142,6 +142,17 @@ const PSINFO_NOTE: &str = "  note CORE 3 ";
 /// The psinfo flag bit the reference sets and this kernel does not (MEASURED, not named here).
 const PSINFO_FLAG_NOT_SET: u64 = 0x80_0000;
 
+/// What a core dump holds, field by field, matches the reference.
+///
+/// Signals and a vector register of the dumping thread, a dump by a thread not the first, the
+/// times, each coredump_filter value on each kind of mapping, a limit at a page, an old core, long
+/// arguments and a dump that ends in a hole (coredumped.c says which fields).
+#[test]
+fn core_dump_fields_match_reference() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "coredumped", &["/tmp"]);
+}
+
 /// What a core dump holds of memory only the dump reads matches the reference.
 #[test]
 fn a_core_dump_holds_memory_only_it_reads_as_on_linux() {

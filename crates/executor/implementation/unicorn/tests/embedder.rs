@@ -1579,6 +1579,46 @@ fn taking_a_signal_meets_the_watches_on_what_it_writes_and_no_others() {
     }
 }
 
+/// A core dump into a backend volume replaces an old core and is whole, as one in the reference's
+/// /tmp is.
+///
+/// Removing the old core, making the new one and writing it each wait for the backend.
+#[test]
+fn a_core_dump_on_a_backend_volume_matches_reference() {
+    const VOLUME: &str = "/data";
+    let program = wcontainers_executor_unicorn::guest::build("coredumped", &[], &out());
+    let theirs = reference::run(&program, &["/tmp", "short"]);
+    let theirs = String::from_utf8_lossy(&theirs.stdout).into_owned();
+    let mut files = wcontainers_executor_unicorn::image::reference_image().to_vec();
+    files.extend(wcontainers_executor_unicorn::image::host_directory(
+        program.parent().expect("a directory"),
+        guest_directory_entry(),
+    ));
+    let path = in_guest_directory("coredumped");
+    for seed in wcontainers_executor_unicorn::schedule_seeds() {
+        let container = driver::Container {
+            files: &files,
+            path: &path,
+            arguments: &[path.as_str(), VOLUME, "short"],
+            environment: reference::ENVIRONMENT,
+            working_directory: VOLUME,
+            backend: Some(VOLUME),
+            cached: false,
+            published: &[],
+            root_image: None,
+            address_space: wcontainers_executor_unicorn::standin::SPACE_32_BIT,
+        };
+        let run = driver::run_prepared(
+            driver::prepare(&container),
+            &container,
+            seed,
+            Default::default(),
+        )
+        .expect("an outcome on our kernel");
+        assert_eq!(stdout(&run), theirs, "seed {seed}");
+    }
+}
+
 /// With `kill`, sends SIGKILL to a process as SIGABRT is delivered to it.
 ///
 /// The kernel sends it when it next settles, which, while the process's core dump waits on the
