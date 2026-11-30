@@ -790,14 +790,12 @@ mod tests {
     use super::*;
 
     use wcontainers_behavior_source::BehaviorSource;
-    use wcontainers_byte_sink::ByteSink;
-    use wcontainers_byte_source::ByteSource;
     use wcontainers_executor::memory_space::{
         CopyMemoryError, InvalidAddressError, MapMemoryError, MemorySpace, PageTable,
     };
     use wcontainers_processor_architecture::{MemorySink, MemorySnapshot};
     use wcontainers_processor_architecture_arm64::{Arm64, User};
-    use wcontainers_volatile_bytes::VolatileBytes;
+    use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
     /// The processor's state of a thread at EL0.
     type Processor = wcontainers_processor_architecture_arm64::Processor<()>;
@@ -861,22 +859,17 @@ mod tests {
             match *self {}
         }
 
-        fn read_at(&self, _offset: u64, _into: &mut [u8]) -> usize {
+        fn read_array_at<const LENGTH: usize>(&self, _offset: u64) -> Option<[u8; LENGTH]> {
             match *self {}
         }
+    }
 
-        fn write_at(&self, _offset: u64, _bytes: &[u8]) -> usize {
-            match *self {}
-        }
-
-        fn read_to<Sink: ByteSink>(&self, _sink: &mut Sink) -> Result<usize, Sink::Error> {
-            match *self {}
-        }
-
-        fn write_from<Source: ByteSource>(
-            &self,
-            _source: &mut Source,
-        ) -> Result<usize, Source::Error> {
+    impl VolatileBytesMut for Absent {
+        fn write_array_at<const LENGTH: usize>(
+            &mut self,
+            _offset: u64,
+            _bytes: [u8; LENGTH],
+        ) -> bool {
             match *self {}
         }
     }

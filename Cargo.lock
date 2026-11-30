@@ -4877,8 +4877,6 @@ dependencies = [
  "spin 0.10.1",
  "wcontainers-abi",
  "wcontainers-behavior-source",
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-clock",
  "wcontainers-executor",
  "wcontainers-executor-unicorn",

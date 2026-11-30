@@ -729,7 +729,7 @@ fn failure<S: crate::System, C: Executor + 'static>(
         &**cx.system,
         connection,
         peek,
-        &core::cell::RefCell::new(&mut byte[..]),
+        &mut core::cell::RefCell::new(&mut byte[..]),
     ) {
         Err(HostError::Errno(number)) => Errno(number as u32),
         _ => otherwise,
@@ -863,9 +863,14 @@ fn receive<S: crate::System, C: Executor + 'static>(
     into: &mut [u8],
 ) -> Result<Range<usize>, HostError> {
     if let Some(connection) = connection_of::<S>(kernel, id) {
-        let into = core::cell::RefCell::new(into);
-        return TcpConnections::receive(&**cx.system, connection, TcpReceiveRequest::Read, &into)
-            .map(|received| 0..received.length.0);
+        let mut into = core::cell::RefCell::new(into);
+        return TcpConnections::receive(
+            &**cx.system,
+            connection,
+            TcpReceiveRequest::Read,
+            &mut into,
+        )
+        .map(|received| 0..received.length.0);
     }
     let Some(socket) = datagram_of::<S>(kernel, id) else {
         return Err(HostError::Closed);
@@ -873,8 +878,11 @@ fn receive<S: crate::System, C: Executor + 'static>(
     loop {
         // The flow asks for no transmit reports, and a packet that does not parse is dropped, as
         // Linux drops a malformed datagram.
-        let received =
-            UdpSockets::receive(&**cx.system, socket, &core::cell::RefCell::new(&mut *into))?;
+        let received = UdpSockets::receive(
+            &**cx.system,
+            socket,
+            &mut core::cell::RefCell::new(&mut *into),
+        )?;
         if let UdpReceived::Packet(packet) = received
             && let Some(payload) = payload_of(&into[..packet.fields.length.min(into.len())])
         {

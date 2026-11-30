@@ -418,7 +418,7 @@ impl Kernel {
             let held = self.ends.held.get_mut(&end).expect("held");
             match cx.host.receive_stream(
                 endpoint_of::<S>(&held.endpoint),
-                &core::cell::RefCell::new(&mut bytes[..]),
+                &mut core::cell::RefCell::new(&mut bytes[..]),
             ) {
                 Ok(count) if count > 0 => {
                     bytes.truncate(count.min(space));

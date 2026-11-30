@@ -134,7 +134,10 @@ impl<'a, S: System, C: Executor + 'static> Context<'a, S, C> {
     /// Fills `into` from the system's random source. Linux's randomness never fails, so neither
     /// may the kernel's: a failed source stops the kernel.
     pub(crate) fn random(&self, into: &mut [u8]) {
-        if let Err(error) = self.host.fill_random_bytes(&core::cell::RefCell::new(into)) {
+        if let Err(error) = self
+            .host
+            .fill_random_bytes(&mut core::cell::RefCell::new(into))
+        {
             panic!("the system's random source failed: {error:?}");
         }
     }

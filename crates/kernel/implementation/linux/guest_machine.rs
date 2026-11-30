@@ -10,7 +10,7 @@ use wcontainers_executor::memory_space::{
     CopyMemoryError, InvalidAddressError, MapMemoryError, MemorySpace, PageTable,
 };
 use wcontainers_executor::{Executor, PageTableOf};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// How many bytes ending a range's sharing moves at a time, so a large range needs no buffer of
 /// its own size.
@@ -155,7 +155,7 @@ fn read_space<M: MemorySpace>(space: &M, address: u64, into: &mut [u8]) -> Resul
 
 /// Writes all of `from` to the addresses of `space` starting at `address`.
 fn write_space<M: MemorySpace>(space: &M, address: u64, from: &[u8]) -> Result<(), CpuError> {
-    let bytes = space
+    let mut bytes = space
         .borrow(span(address, length_of(from))?)
         .map_err(invalid)?;
     if bytes.write(from) == from.len() {
