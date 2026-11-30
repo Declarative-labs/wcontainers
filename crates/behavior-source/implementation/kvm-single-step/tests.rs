@@ -18,9 +18,9 @@ use wcontainers_volatile_bytes::VolatileBytes;
 use crate::guest_layout::{HANDLER_HALF, linear};
 use crate::syndrome::{to_exception, to_syndrome};
 use crate::{
-    ARENA, HANDLER, KvmSingleStepMachine, MappedRange, MemoryLoading, Refusal, UNMAPPED_TABLES,
-    WINDOW_BYTES, count_resident_pages, count_tables, to_page_entry, to_table_entry,
-    to_unmapped_entry, unmapped_table, untrapping_sme,
+    ARENA, HANDLER, KvmSingleStepMachine, MappedRange, MemoryLoading, Refusal, Resolved,
+    UNMAPPED_TABLES, WINDOW_BYTES, count_resident_pages, count_tables, resolve_memory,
+    to_page_entry, to_table_entry, to_unmapped_entry, unmapped_table, untrapping_sme,
 };
 
 /// Class-specific bits that each name something in some class: none, a level 0 write fault, the most a BRK comment
@@ -1013,4 +1013,37 @@ fn an_incremental_load_reuses_the_resident_pages_only_while_it_pairs_the_changes
             "state {index}"
         );
     }
+}
+
+/// The check of a checked load says the guest holds the state's memory after a run that changed none of it, and says
+/// it does not once a byte of a frame or a permission of a last-level entry is another.
+#[test]
+#[ignore = "needs KVM"]
+fn the_check_of_a_checked_load_finds_a_byte_or_an_entry_the_state_does_not_give() {
+    let mut state = to_state(BREAKPOINT, DATA, ConditionFlags::empty());
+    state.memory_mutations.push(MemoryDelta::ValueAssignment {
+        start: DATA + 64,
+        bytes: Cow::Borrowed(&TWO_BYTES),
+    });
+    let mut chip = to_machine(MemoryLoading::Checked);
+    run_on(&mut chip, &state);
+    let mut resolved = Resolved::default();
+    resolve_memory(&state.memory_mutations, &mut resolved).expect("a state the chip runs");
+    let memory = &state.memory_mutations;
+    assert!(chip.check_guest_holds(memory, &resolved));
+    let frame = chip.resident.frames[&DATA];
+    chip.write_bytes(frame + 64, &[!TWO_BYTES[0]]);
+    assert!(!chip.check_guest_holds(memory, &resolved), "another byte");
+    chip.write_bytes(frame + 64, &TWO_BYTES[..1]);
+    assert!(
+        chip.check_guest_holds(memory, &resolved),
+        "the byte put back"
+    );
+    let leaf = chip.resident.mapped[&DATA];
+    let entry = chip.read_entry(leaf);
+    chip.write_entry(leaf, entry | READ_ONLY);
+    assert!(
+        !chip.check_guest_holds(memory, &resolved),
+        "another permission"
+    );
 }
