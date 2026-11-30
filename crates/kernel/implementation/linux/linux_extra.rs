@@ -841,7 +841,7 @@ pub(crate) struct elf_prpsinfo {
 pub(crate) const ELF_PRARGSZ: usize = 80;
 
 /// Task flags a core file's process note shows (`linux/sched.h`'s `PF_*`).
-pub(crate) const PF_EXITING: u64 = 0x4;
+pub(crate) const PF_POSTCOREDUMP: u64 = 0x8;
 pub(crate) const PF_FORKNOEXEC: u64 = 0x40;
 pub(crate) const PF_SUPERPRIV: u64 = 0x100;
 pub(crate) const PF_DUMPCORE: u64 = 0x200;

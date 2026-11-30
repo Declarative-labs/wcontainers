@@ -19,9 +19,7 @@ use crate::linux::elf_uapi::{
     NT_ARM_TAGGED_ADDR_CTRL, NT_ARM_TLS, NT_AUXV, NT_FILE, NT_PRFPREG, NT_PRPSINFO, NT_PRSTATUS,
     NT_SIGINFO, PT_LOAD, PT_NOTE, elf64_hdr, elf64_note, elf64_phdr,
 };
-use crate::linux::general::{
-    AT_FDCWD, O_CREAT, O_EXCL, O_LARGEFILE, O_NOFOLLOW, O_WRONLY, RLIMIT_CORE, S_IFREG,
-};
+use crate::linux::general::{AT_FDCWD, O_CREAT, O_EXCL, O_WRONLY, RLIMIT_CORE};
 use crate::linux::ptrace::{user_fpsimd_state, user_hwdebug_state};
 use crate::linux_extra::*;
 use crate::memory::{Backing, Mapping};
@@ -216,7 +214,9 @@ fn step<S: crate::System, C: Executor + 'static>(
             Ok(true)
         }
         Stage::Open => {
-            let flags = O_CREAT | O_WRONLY | O_NOFOLLOW | O_LARGEFILE | O_EXCL;
+            // Linux's O_NOFOLLOW and O_LARGEFILE change nothing here: O_EXCL makes the file new,
+            // and every file is large.
+            let flags = O_CREAT | O_WRONLY | O_EXCL;
             let fd = match super::files::open(kernel, cx, tid, AT_FDCWD as u64, CORE, flags, 0o600)
             {
                 Ok(fd) => fd,
@@ -224,22 +224,17 @@ fn step<S: crate::System, C: Executor + 'static>(
                 Err(_) => return Ok(false),
             };
             let file = super::io::file(kernel, tid, fd)?;
-            // The file must be the one made, as the dumping user made it.
-            let fsuid = kernel.credentials(tid).fsuid;
-            let node = file.borrow().node.clone();
-            let inode = node.borrow();
-            if inode.nlink > 1
-                || inode.file_type() != S_IFREG
-                || inode.uid != fsuid
-                || inode.mode & 0o677 != 0o600
-                || !file.borrow().writable()
-            {
+            // Linux checks the file is the one made, as the dumping user made it: a regular file
+            // of one link, the user's, writable, of mode 0600. Made just now with O_EXCL by this
+            // user (files::open gives a new node the caller's fsuid), only the mode can differ,
+            // by the umask.
+            if file.borrow().node.borrow().mode & 0o677 != 0o600 {
                 return Ok(false);
             }
-            drop(inode);
             dump.file = Some(file);
             dump.stage = Stage::Write;
-            Ok(dump.end > 0)
+            // The ELF header is always written: the limit is at least a page.
+            Ok(true)
         }
         Stage::Write => {
             let file = dump.file.clone().expect("the core file");
@@ -254,13 +249,14 @@ fn step<S: crate::System, C: Executor + 'static>(
                 Some(dump.written),
                 false,
             ) {
-                Ok(written) if written > 0 => {
+                // A write of bytes to a regular file writes at least one or fails.
+                Ok(written) => {
                     dump.written += written;
                     Ok(dump.written < dump.end)
                 }
                 Err(Errno::PARKED) => Err(Errno::PARKED),
                 // A write that fails ends the dump; the core counts as dumped, as in Linux.
-                _ => Ok(false),
+                Err(_) => Ok(false),
             }
         }
     }
@@ -426,13 +422,11 @@ fn notes<S: crate::System, C: Executor + 'static>(
         let debug = vec![0u8; size_of::<user_hwdebug_state>()];
         notes.push(Note::linux(NT_ARM_HW_BREAK, debug.clone()));
         notes.push(Note::linux(NT_ARM_HW_WATCH, debug));
-        // The call the thread is in, or NO_SYSCALL.
-        let call = &kernel.threads[&thread].call;
-        let in_call = call.wait.is_some() || kernel.woken.contains(&thread);
-        let number = if in_call { registers.x[8] as i32 } else { -1 };
+        // NO_SYSCALL: each thread took the fatal signal in `do_signal`, whose `forget_syscall`
+        // came first (MEASURED: -1 for a thread the dump took out of pause too).
         notes.push(Note::linux(
             NT_ARM_SYSTEM_CALL,
-            number.to_le_bytes().to_vec(),
+            NO_SYSCALL.to_le_bytes().to_vec(),
         ));
         notes.push(Note::linux(
             NT_ARM_TAGGED_ADDR_CTRL,
@@ -441,6 +435,10 @@ fn notes<S: crate::System, C: Executor + 'static>(
     }
     Ok(notes)
 }
+
+/// The system call number of a thread in none (`NO_SYSCALL`,
+/// <https://elixir.bootlin.com/linux/v7.0/source/arch/arm64/include/asm/ptrace.h>).
+const NO_SYSCALL: i32 = -1;
 
 /// `PROC_FIELDS_NOT_TRACKED`'s detail for a core's notes: the task flags are those
 /// `/proc/<pid>/stat` shows.
@@ -509,13 +507,15 @@ fn process_info<S: crate::System, C: Executor + 'static>(
             process.ended_leader.schedule.nice,
         ),
     };
-    // The dumping thread runs; another first thread waits uninterruptibly, on its way out.
+    // The dumping thread runs, as one that used its powers to write the core; another first thread
+    // waits uninterruptibly in `coredump_task_exit`, which marks it PF_POSTCOREDUMP (MEASURED:
+    // 0x400448 with the reference's own bit 0x800000 left out).
     let (state, flags) = if pid == dumping {
-        (0, PF_DUMPCORE | PF_SIGNALED)
+        (0, PF_DUMPCORE | PF_SIGNALED | PF_SUPERPRIV)
     } else {
-        (2, PF_SIGNALED | PF_EXITING)
+        (2, PF_SIGNALED | PF_POSTCOREDUMP)
     };
-    let mut flag = PF_RANDOMIZE | PF_SUPERPRIV | flags;
+    let mut flag = PF_RANDOMIZE | flags;
     if !process.execed {
         flag |= PF_FORKNOEXEC;
     }
@@ -675,9 +675,9 @@ impl Writer {
         true
     }
 
-    /// `dump_align`.
+    /// `dump_align`. A skip is pending here only once the writer stopped, and then writes nothing.
     fn align(&mut self, alignment: u64) {
-        let over = (self.position + self.skip) % alignment;
+        let over = self.position % alignment;
         if over != 0 {
             self.skip += alignment - over;
         }
