@@ -11,12 +11,10 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use wcontainers_abi::{CpuError, Exit, PAGE_SIZE, Permissions, RegisterBlock};
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_executor::memory_space::{
     CopyMemoryError, InvalidAddressError, MapMemoryError, MemorySpace, PageTable,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use crate::engine::{Engine, EngineHandle};
 use crate::memory::{Memory, Part, Predicates};
@@ -350,6 +348,15 @@ impl VolatileBytes for UnicornBytes<'_> {
         self.addresses.end - self.addresses.start
     }
 
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        if !holds(self.len(), offset, LENGTH) {
+            return None;
+        }
+        let mut bytes = [u8::MIN; LENGTH];
+        self.read_at(offset, &mut bytes);
+        Some(bytes)
+    }
+
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         let count = within(self.len(), offset, into.len());
         if count == usize::MIN {
@@ -366,8 +373,19 @@ impl VolatileBytes for UnicornBytes<'_> {
         into[..count].copy_from_slice(&read);
         count
     }
+}
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+impl VolatileBytesMut for UnicornBytes<'_> {
+    /// Checks that all the bytes fit first, so that an array that does not fit writes nothing.
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let fits = holds(self.len(), offset, LENGTH);
+        if fits {
+            self.write_at(offset, &bytes);
+        }
+        fits
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let count = within(self.len(), offset, bytes.len());
         if count == usize::MIN {
             return count;
@@ -381,20 +399,6 @@ impl VolatileBytes for UnicornBytes<'_> {
         });
         count
     }
-
-    /// Hands the sink a copy, since a slice of the guest's bytes may not be lent.
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        let mut copied = vec![u8::MIN; to_count(self.len())];
-        self.read(&mut copied);
-        sink.write(&copied)
-    }
-
-    /// Has the source fill a buffer and writes what it gave, since a slice of the guest's bytes may not be lent.
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let mut buffer = vec![u8::MIN; to_count(self.len())];
-        let count = source.read(&mut buffer)?;
-        Ok(self.write(&buffer[..count]))
-    }
 }
 
 /// Returns the length as a count of host bytes, at most the most the host can count.
@@ -406,4 +410,12 @@ fn to_count(length: u64) -> usize {
 /// of the buffer and what lies from the offset to the end, none from past the end.
 fn within(length: u64, offset: u64, buffer: usize) -> usize {
     buffer.min(to_count(length.saturating_sub(offset)))
+}
+
+/// Returns whether all of an array of `array` bytes at the offset lies inside bytes of the length.
+fn holds(length: u64, offset: u64, array: usize) -> bool {
+    u64::try_from(array)
+        .ok()
+        .and_then(|array| offset.checked_add(array))
+        .is_some_and(|end| end <= length)
 }

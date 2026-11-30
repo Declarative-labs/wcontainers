@@ -21,7 +21,7 @@ use wcontainers_processor_architecture_arm64::{
 };
 use wcontainers_random_source::RandomSource;
 use wcontainers_random_source_seeded::SeededRandomSource;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use crate::memory::{SpaceCopy, apply, create_space, refresh};
 use crate::testing::{FirstBehaviors, SEED, list_first_behaviors, seed_random};
@@ -103,7 +103,7 @@ fn undecided_values_come_from_the_random_source() {
 fn read_random_word(source: &SeededRandomSource) -> u64 {
     let mut word = [0; size_of::<u64>()];
     assert_eq!(
-        source.fill_random_bytes(&RefCell::new(word.as_mut_slice())),
+        source.fill_random_bytes(&mut RefCell::new(word.as_mut_slice())),
         Ok(())
     );
     u64::from_le_bytes(word)
@@ -133,7 +133,7 @@ fn page_methods_refuse_addresses_inside_a_page() {
 fn unmap_from_leaves_a_page_no_mapping_shares() {
     let (memory, mut table) = create_space();
     let written = u64::MAX.to_le_bytes();
-    let bytes = memory.borrow(PAGE..PAGE + WORD).expect("inside the space");
+    let mut bytes = memory.borrow(PAGE..PAGE + WORD).expect("inside the space");
     assert_eq!(bytes.write(&written), written.len());
     assert_eq!(table.unmap_from(PAGE..PAGE + PAGE_SIZE), Ok(()));
     let mut read = [u8::MIN; WORD as usize];
@@ -147,7 +147,7 @@ fn unmap_from_leaves_a_page_another_space_maps() {
     let (other, mut other_table) = create_space();
     let written = u64::MAX.to_le_bytes();
     let whole = PAGE..PAGE + PAGE_SIZE;
-    let bytes = owner.borrow(PAGE..PAGE + WORD).expect("inside the space");
+    let mut bytes = owner.borrow(PAGE..PAGE + WORD).expect("inside the space");
     assert_eq!(bytes.write(&written), written.len());
     assert_eq!(
         other_table.map_from(whole.clone(), &owner_table, PAGE),
@@ -171,7 +171,7 @@ fn copy_follows_a_write_through_another_space_that_maps_the_page() {
     let mut copy = SpaceCopy::default();
     refresh(&owner, &mut copy);
     let written = u64::MAX.to_le_bytes();
-    let mapped = other.borrow(PAGE..PAGE + WORD).expect("inside the space");
+    let mut mapped = other.borrow(PAGE..PAGE + WORD).expect("inside the space");
     assert_eq!(mapped.write(&written), written.len());
     refresh(&owner, &mut copy);
     assert_eq!(
@@ -342,7 +342,7 @@ fn place_store_guest(memory: &SimulatedMemory, table: &mut SimulatedPageTable) -
         .iter()
         .flat_map(|word| word.to_le_bytes())
         .collect();
-    let bytes = memory
+    let mut bytes = memory
         .borrow(PAGE..PAGE + code.len() as u64)
         .expect("inside the space");
     assert_eq!(bytes.write(&code), code.len());

@@ -136,7 +136,7 @@ impl<Set: PreciseInstructionSet<Arm64<User>>, Random: RandomSource> Simulation<S
     fn read_random_word(&self) -> Result<u64, SimulationError> {
         let mut word = [u8::MIN; size_of::<u64>()];
         self.random
-            .fill_random_bytes(&RefCell::new(word.as_mut_slice()))
+            .fill_random_bytes(&mut RefCell::new(word.as_mut_slice()))
             .map_err(SimulationError::RandomSourceFailed)?;
         Ok(u64::from_le_bytes(word))
     }

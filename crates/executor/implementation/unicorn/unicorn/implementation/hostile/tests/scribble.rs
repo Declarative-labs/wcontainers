@@ -1,7 +1,7 @@
 use wcontainers_unicorn::{Arch, Mode, Prot, Unicorn};
 use wcontainers_unicorn_direct::DirectUnicorn;
 use wcontainers_unicorn_hostile::HostileUnicorn;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// The page of unicorn's interface.
 const PAGE: u64 = 4096;

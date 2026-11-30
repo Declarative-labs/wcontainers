@@ -21,8 +21,6 @@ wcontainers-behavior-source = { path = "../../../behavior-source" }
 wcontainers-executor = { path = "../.." }
 wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
 wcontainers-random-source = { path = "../../../random-source" }
-wcontainers-byte-sink = { path = "../../../byte-sink" }
-wcontainers-byte-source = { path = "../../../byte-source" }
 wcontainers-precise-instruction-set = { path = "../../../precise-instruction-set" }
 wcontainers-processor-architecture = { path = "../../../processor-architecture" }
 wcontainers-processor-architecture-arm64 = { path = "../../../processor-architecture/implementation/arm64" }

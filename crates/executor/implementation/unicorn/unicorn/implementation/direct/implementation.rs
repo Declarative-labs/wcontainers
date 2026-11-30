@@ -14,7 +14,9 @@ use wcontainers_unicorn::{
     Arch, Arm64Insn, HookType, MemRegion, MemType, Mode, Prot, RegisterARM64, RegisterARM64CP,
     Requests, TlbEntry, TlbType, Unicorn, uc_error,
 };
-use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes};
+use wcontainers_volatile_bytes::{
+    SharedVolatileBytes, StandaloneVolatileBytes, VolatileBytes, VolatileBytesMut,
+};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 /// The page of unicorn's interface: every address, size and offset of a mapping is a multiple of it.
@@ -133,8 +135,15 @@ struct Allocation {
     _mapping: MmapMut,
     /// Its first byte, for unicorn.
     base: *mut u8,
-    /// All its bytes, from which each view is cut.
-    whole: PointerBytes,
+    /// All its bytes, from which each view is cut; narrowing a view takes it mutably for that moment only.
+    whole: RefCell<PointerBytes>,
+}
+
+impl Allocation {
+    /// Returns how many bytes the memory holds.
+    fn length(&self) -> u64 {
+        self.whole.borrow().len()
+    }
 }
 
 impl DirectHostMemory {
@@ -145,21 +154,11 @@ impl DirectHostMemory {
     }
 }
 
-/// Bytes of a host memory, which keep it alive: the `length` bytes from `start` of its whole view.
+/// Bytes of a host memory, which keep it alive: a view narrowed from its whole view.
 pub struct DirectBytes {
-    memory: Rc<Allocation>,
-    start: u64,
-    length: u64,
-}
-
-impl DirectBytes {
-    /// Returns where in the whole host memory the byte at the offset lies and how many bytes from it a buffer of
-    /// `buffer` bytes takes, none from past the end.
-    fn at(&self, offset: u64, buffer: usize) -> Option<(u64, usize)> {
-        let left = self.length.checked_sub(offset)?;
-        let count = usize::try_from(left).map_or(buffer, |left| buffer.min(left));
-        Some((self.start + offset, count))
-    }
+    /// Held only so that the memory lives as long as the view.
+    _memory: Rc<Allocation>,
+    bytes: PointerBytes,
 }
 
 impl<Data: 'static> DirectUnicorn<Data> {
@@ -244,18 +243,22 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
         Ok(DirectHostMemory(Rc::new(Allocation {
             _mapping: mapping,
             base,
-            whole: PointerBytes::new(pointer),
+            whole: RefCell::new(PointerBytes::new(pointer)),
         })))
     }
 
     fn host_memory_bytes(memory: &DirectHostMemory, offsets: Range<u64>) -> Option<DirectBytes> {
-        if offsets.start > offsets.end || offsets.end > memory.0.whole.len() {
+        if offsets.start > offsets.end || offsets.end > memory.0.length() {
             return None;
         }
+        let bytes = memory
+            .0
+            .whole
+            .borrow_mut()
+            .narrow(offsets.start, offsets.end - offsets.start);
         Some(DirectBytes {
-            memory: Rc::clone(&memory.0),
-            start: offsets.start,
-            length: offsets.end - offsets.start,
+            _memory: Rc::clone(&memory.0),
+            bytes,
         })
     }
 
@@ -278,7 +281,7 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
         let fits = offset.is_multiple_of(PAGE)
             && offset
                 .checked_add(size)
-                .is_some_and(|end| end <= memory.0.whole.len());
+                .is_some_and(|end| end <= memory.0.length());
         if !fits {
             return Err(uc_error::ARG);
         }
@@ -561,49 +564,28 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
     }
 }
 
-/// Reads and writes from an offset in the view, as many bytes as the shorter of the buffer and the rest of the view.
+/// Reads from an offset in the view, through the view narrowed from the whole memory.
 impl VolatileBytes for DirectBytes {
     fn len(&self) -> u64 {
-        self.length
+        self.bytes.len()
+    }
+
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        self.bytes.read_array_at(offset)
     }
 
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
-        let Some((at, count)) = self.at(offset, into.len()) else {
-            return usize::MIN;
-        };
-        self.memory.whole.read_at(at, &mut into[..count])
-    }
-
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
-        let Some((at, count)) = self.at(offset, bytes.len()) else {
-            return usize::MIN;
-        };
-        self.memory.whole.write_at(at, &bytes[..count])
-    }
-
-    // The sink and the source each take all the bytes as one slice, and no slice over the bytes may be formed, so both
-    // copy through a buffer as long as the view.
-
-    fn read_to<Sink: wcontainers_byte_sink::ByteSink>(
-        &self,
-        sink: &mut Sink,
-    ) -> Result<usize, Sink::Error> {
-        let mut bytes = vec![u8::MIN; to_count(self.length)];
-        let count = self.read(&mut bytes);
-        sink.write(&bytes[..count])
-    }
-
-    fn write_from<Source: wcontainers_byte_source::ByteSource>(
-        &self,
-        source: &mut Source,
-    ) -> Result<usize, Source::Error> {
-        let mut bytes = vec![u8::MIN; to_count(self.length)];
-        let count = source.read(&mut bytes)?;
-        Ok(self.write(&bytes[..count]))
+        self.bytes.read_at(offset, into)
     }
 }
 
-/// Returns a length inside a host memory as a count of host bytes, which it always fits.
-fn to_count(length: u64) -> usize {
-    usize::try_from(length).expect("a host memory's length fits the host")
+/// Writes to an offset in the view, through the view narrowed from the whole memory.
+impl VolatileBytesMut for DirectBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        self.bytes.write_array_at(offset, bytes)
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
+        self.bytes.write_at(offset, bytes)
+    }
 }

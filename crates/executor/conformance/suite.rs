@@ -33,7 +33,7 @@ use wcontainers_precise_instruction_set::PreciseInstructionSet;
 use wcontainers_processor_architecture::{
     ExecutionState, ExecutionStateExpectation, MemoryDelta, ProcessorArchitecture, Simulator,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 mod arm64;
 
@@ -1129,7 +1129,7 @@ pub fn borrowed_bytes_have_the_length_of_their_addresses<Chip: Executor>(executo
 /// Checks that read and write copy as many bytes as the shorter of borrow and buffer holds, across pages too.
 pub fn read_and_write_copy_as_many_as_the_shorter_holds<Chip: Executor>(executor: Chip) {
     let (memory, _table) = create_memory(&executor);
-    let bytes = memory
+    let mut bytes = memory
         .borrow(LONG)
         .expect("the suite's addresses lie inside the space");
     let long = length(&LONG);
@@ -1174,35 +1174,35 @@ pub fn read_and_write_copy_as_many_as_the_shorter_holds<Chip: Executor>(executor
     );
 }
 
-/// Checks that bytes across pages, read to a vector, a queue and a slice, arrive whole in one read each.
-pub fn read_to_fills_the_standard_sinks<Chip: Executor>(executor: Chip) {
+/// Checks that a vector, a queue and a slice, each given bytes across pages, take them whole in one write each.
+pub fn the_standard_sinks_take_all_the_bytes<Chip: Executor>(executor: Chip) {
     let (memory, _table) = create_memory(&executor);
     let written = pattern(FIRST_PATTERN, length(&LONG));
     write_bytes(&memory, LONG.start, &written);
     let mut vector = Vec::new();
-    read_all_to(&memory, &mut vector);
+    give_all_to_sink(&memory, &mut vector);
     assert_eq!(vector, written, "the bytes read to a vector");
     let mut queue = VecDeque::new();
-    read_all_to(&memory, &mut queue);
+    give_all_to_sink(&memory, &mut queue);
     assert_eq!(queue, written, "the bytes read to a queue");
     let mut room = vec![u8::MIN; written.len()];
     let mut slice = room.as_mut_slice();
-    read_all_to(&memory, &mut slice);
+    give_all_to_sink(&memory, &mut slice);
     assert_eq!(room, written, "the bytes read to a slice");
 }
 
-/// Checks that bytes written across pages from a slice and a queue arrive whole in one write each.
-pub fn write_from_drains_the_standard_sources<Chip: Executor>(executor: Chip) {
+/// Checks that a slice and a queue, each reading into bytes across pages, fill them whole in one read each.
+pub fn the_standard_sources_fill_all_the_bytes<Chip: Executor>(executor: Chip) {
     let (memory, _table) = create_memory(&executor);
     let from_slice = pattern(FIRST_PATTERN, length(&LONG));
-    write_all_from(&memory, &mut from_slice.as_slice());
+    fill_all_from_source(&memory, &mut from_slice.as_slice());
     assert_eq!(
         read_bytes(&memory, LONG),
         from_slice,
         "the bytes written from a slice"
     );
     let from_queue = pattern(SECOND_PATTERN, length(&LONG));
-    write_all_from(&memory, &mut VecDeque::from(from_queue.clone()));
+    fill_all_from_source(&memory, &mut VecDeque::from(from_queue.clone()));
     assert_eq!(
         read_bytes(&memory, LONG),
         from_queue,
@@ -1465,27 +1465,27 @@ fn assert_stops_at_first_instruction(
     );
 }
 
-/// Reads the suite's long addresses into the sink in one call, which must move all of them.
-fn read_all_to<Space: MemorySpace, Sink: ByteSink>(space: &Space, sink: &mut Sink)
+/// Gives the sink the suite's long addresses in one call, which must take all of them.
+fn give_all_to_sink<Space: MemorySpace, Sink: ByteSink>(space: &Space, sink: &mut Sink)
 where
     Sink::Error: Debug,
 {
     let bytes = space
         .borrow(LONG)
         .expect("the suite's addresses lie inside the space");
-    let count = bytes.read_to(sink).expect("the sink took the bytes");
+    let count = sink.write(&bytes).expect("the sink took the bytes");
     assert_eq!(count, length(&LONG), "the bytes one read to a sink gave");
 }
 
-/// Writes the source into the suite's long addresses in one call, which must move all of them.
-fn write_all_from<Space: MemorySpace, Source: ByteSource>(space: &Space, source: &mut Source)
+/// Has the source read into the suite's long addresses in one call, which must fill all of them.
+fn fill_all_from_source<Space: MemorySpace, Source: ByteSource>(space: &Space, source: &mut Source)
 where
     Source::Error: Debug,
 {
-    let bytes = space
+    let mut bytes = space
         .borrow(LONG)
         .expect("the suite's addresses lie inside the space");
-    let count = bytes.write_from(source).expect("the source gave the bytes");
+    let count = source.read(&mut bytes).expect("the source gave the bytes");
     assert_eq!(
         count,
         length(&LONG),
@@ -1495,7 +1495,7 @@ where
 
 fn write_bytes<Space: MemorySpace>(space: &Space, start: u64, bytes: &[u8]) {
     let end = start + u64::try_from(bytes.len()).expect("a count of bytes fits in an address");
-    let borrowed = space
+    let mut borrowed = space
         .borrow(start..end)
         .expect("the suite's addresses lie inside the space");
     assert_eq!(
@@ -1672,13 +1672,13 @@ macro_rules! tests {
         }
 
         #[test]
-        fn read_to_fills_the_standard_sinks() {
-            $crate::read_to_fills_the_standard_sinks($executor);
+        fn the_standard_sinks_take_all_the_bytes() {
+            $crate::the_standard_sinks_take_all_the_bytes($executor);
         }
 
         #[test]
-        fn write_from_drains_the_standard_sources() {
-            $crate::write_from_drains_the_standard_sources($executor);
+        fn the_standard_sources_fill_all_the_bytes() {
+            $crate::the_standard_sources_fill_all_the_bytes($executor);
         }
     };
     ($executor:expr, $set:expr, $generator:expr, $unexecutable:expr) => {

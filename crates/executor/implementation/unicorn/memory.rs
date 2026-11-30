@@ -31,7 +31,7 @@ use wcontainers_unicorn::{
     Requests, TlbEntry, TlbType, Unicorn, uc_error,
 };
 use wcontainers_unicorn_direct::DirectUnicorn;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use crate::standin::Unsupported;
 

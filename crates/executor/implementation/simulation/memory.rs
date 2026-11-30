@@ -7,8 +7,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use wcontainers_abi::{PAGE_MASK, PAGE_SIZE, Permissions};
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_executor::memory_space::{
     CopyMemoryError, InvalidAddressError, MapMemoryError, MemorySpace, PageTable,
 };
@@ -16,7 +14,7 @@ use wcontainers_processor_architecture::{MemoryDelta, ProcessorArchitecture};
 use wcontainers_processor_architecture_arm64::{
     Arm64, DataAccess, InstructionFetch, PagePermission, User,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use crate::{SimulatedBytes, SimulatedMemory, SimulatedPageTable};
 
@@ -345,6 +343,15 @@ impl VolatileBytes for SimulatedBytes<'_> {
         self.addresses.end - self.addresses.start
     }
 
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        if !holds(self.len(), offset, LENGTH) {
+            return None;
+        }
+        let mut bytes = [u8::MIN; LENGTH];
+        self.read_at(offset, &mut bytes);
+        Some(bytes)
+    }
+
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         let count = within(self.len(), offset, into.len());
         if count == usize::MIN {
@@ -354,8 +361,19 @@ impl VolatileBytes for SimulatedBytes<'_> {
             .shared
             .read_at(self.addresses.start + offset, &mut into[..count])
     }
+}
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+impl VolatileBytesMut for SimulatedBytes<'_> {
+    /// Checks that all the bytes fit first, so that an array that does not fit writes nothing.
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let fits = holds(self.len(), offset, LENGTH);
+        if fits {
+            self.write_at(offset, &bytes);
+        }
+        fits
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let count = within(self.len(), offset, bytes.len());
         if count == usize::MIN {
             return count;
@@ -363,20 +381,6 @@ impl VolatileBytes for SimulatedBytes<'_> {
         self.space
             .shared
             .write_at(self.addresses.start + offset, &bytes[..count])
-    }
-
-    /// Copies all the bytes out and hands them to the sink, since a slice of the guest's bytes may not be lent.
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        let mut copied = vec![u8::MIN; to_count(self.len())];
-        self.read(&mut copied);
-        sink.write(&copied)
-    }
-
-    /// Has the source fill a buffer as long as the bytes and writes what it gave, for the reason `read_to` copies.
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let mut buffer = vec![u8::MIN; to_count(self.len())];
-        let count = source.read(&mut buffer)?;
-        Ok(self.write(&buffer[..count]))
     }
 }
 
@@ -469,6 +473,14 @@ fn to_count(length: u64) -> usize {
 /// of the buffer and what lies from the offset to the end, none from past the end.
 fn within(length: u64, offset: u64, buffer: usize) -> usize {
     buffer.min(to_count(length.saturating_sub(offset)))
+}
+
+/// Returns whether all of an array of `array` bytes at the offset lies inside bytes of the length.
+fn holds(length: u64, offset: u64, array: usize) -> bool {
+    u64::try_from(array)
+        .ok()
+        .and_then(|array| offset.checked_add(array))
+        .is_some_and(|end| end <= length)
 }
 
 /// Returns what the page allows as ARM64 sees it; a page that allows nothing is held unmapped.

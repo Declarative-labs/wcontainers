@@ -27,10 +27,10 @@ memmap2 = "0.9.12"
 wcontainers-volatile-bytes = { path = "../../../../../../volatile-bytes" }
 # The one place a pointer's promise is made, and every copy of the bytes.
 wcontainers-volatile-bytes-pointer = { path = "../../../../../../volatile-bytes/implementation/pointer" }
-wcontainers-byte-sink = { path = "../../../../../../byte-sink" }
-wcontainers-byte-source = { path = "../../../../../../byte-source" }
 
 [dev-dependencies]
+wcontainers-byte-sink = { path = "../../../../../../byte-sink" }
+wcontainers-byte-source = { path = "../../../../../../byte-source" }
 wcontainers-unicorn-conformance = { path = "../../conformance" }
 wcontainers-volatile-bytes-conformance = { path = "../../../../../../volatile-bytes/conformance" }
 

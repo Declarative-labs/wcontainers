@@ -1,6 +1,8 @@
+use wcontainers_byte_sink::ByteSink;
+use wcontainers_byte_source::ByteSource;
 use wcontainers_unicorn::{Arch, Mode, Prot, Unicorn};
 use wcontainers_unicorn_direct::DirectUnicorn;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// The page of unicorn's interface.
 const PAGE: u64 = 4096;
@@ -47,16 +49,16 @@ fn an_engine_holds_its_memory_exactly_while_addresses_map_it() {
     assert_eq!(memory.holders(), 1);
 }
 
-/// A view reads to a sink and writes from a source all its bytes at once.
+/// A source fills all of a view's bytes, and a sink takes all of them, each at once.
 #[test]
-fn a_view_reads_to_a_sink_and_writes_from_a_source() {
+fn a_source_fills_a_view_and_a_sink_takes_it() {
     let memory = Direct::new_host_memory(PAGE).expect("host memory");
-    let view = Direct::host_memory_bytes(&memory, 8..24).expect("a view");
+    let mut view = Direct::host_memory_bytes(&memory, 8..24).expect("a view");
     let written: Vec<u8> = (1..=16).collect();
     let mut source = written.as_slice();
-    assert_eq!(view.write_from(&mut source), Ok(16));
+    assert_eq!(source.read(&mut view), Ok(16));
     let mut sink = Vec::new();
-    assert_eq!(view.read_to(&mut sink), Ok(16));
+    assert_eq!(sink.write(&view), Ok(16));
     assert_eq!(sink, written);
     let mut whole = vec![0; 32];
     Direct::host_memory_bytes(&memory, 0..32)
@@ -72,10 +74,10 @@ fn a_view_reads_to_a_sink_and_writes_from_a_source() {
 #[test]
 fn a_view_reads_and_writes_at_offsets_from_its_own_start() {
     let memory = Direct::new_host_memory(PAGE).expect("host memory");
-    let whole = Direct::host_memory_bytes(&memory, 0..32).expect("a view");
+    let mut whole = Direct::host_memory_bytes(&memory, 0..32).expect("a view");
     let numbered: Vec<u8> = (0..32).collect();
     assert_eq!(whole.write(&numbered), 32);
-    let view = Direct::host_memory_bytes(&memory, 8..24).expect("a view");
+    let mut view = Direct::host_memory_bytes(&memory, 8..24).expect("a view");
     let mut read = [u8::MAX; 8];
     assert_eq!(view.read_at(12, &mut read), 4);
     assert_eq!(read, [20, 21, 22, 23, u8::MAX, u8::MAX, u8::MAX, u8::MAX]);

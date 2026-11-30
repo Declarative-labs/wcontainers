@@ -9,7 +9,7 @@ use wcontainers_unicorn::{
     Arch, Arm64Insn, HookType, MemRegion, MemType, Mode, Prot, RegisterARM64, RegisterARM64CP,
     Requests, TlbEntry, TlbType, Unicorn, uc_error,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::VolatileBytesMut;
 
 /// The most bytes it writes at once, four pages of unicorn's interface, so that a mapping longer than that takes more
 /// than one write and one of fewer bytes.
@@ -98,7 +98,7 @@ impl<Data: 'static, Inner: Unicorn<Data>> HostileUnicorn<Data, Inner> {
                     *byte = self.next_byte();
                 }
                 let at = offset + done;
-                let bytes = Inner::host_memory_bytes(&memory, at..at + count)
+                let mut bytes = Inner::host_memory_bytes(&memory, at..at + count)
                     .expect("a mapping lies inside its host memory");
                 self.written += bytes.write(filled) as u64;
                 done += count;

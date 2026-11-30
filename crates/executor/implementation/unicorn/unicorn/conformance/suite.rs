@@ -9,7 +9,7 @@ use wcontainers_unicorn::{
     Arch, Arm64CpuModel, Arm64Insn, HookType, MemType, Mode, Prot, RegisterARM64, RegisterARM64CP,
     Requests, TlbEntry, TlbType, Unicorn, uc_error,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// The page of unicorn's interface.
 pub const PAGE: u64 = 4096;

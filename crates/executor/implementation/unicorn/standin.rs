@@ -1429,7 +1429,7 @@ mod tests {
         use wcontainers_processor_architecture_arm64::{
             AccessDirection, Exception, SystemAccess, ZERO_PROCESSOR,
         };
-        use wcontainers_volatile_bytes::VolatileBytes;
+        use wcontainers_volatile_bytes::VolatileBytesMut;
 
         /// Ends the execution at any trap a handler is given.
         struct Ending;
@@ -1495,7 +1495,7 @@ mod tests {
             SystemCallResponse, TrapHandler,
         };
         use wcontainers_processor_architecture_arm64::{Exception, ZERO_PROCESSOR};
-        use wcontainers_volatile_bytes::VolatileBytes;
+        use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
         /// Answers every system call with zero and ends the execution at any other trap.
         struct Answering;
@@ -1813,7 +1813,7 @@ mod tests {
     fn space_with_code(stand_in: &StandIn, at: u64, code: &[u32]) -> super::UnicornSpace {
         use wcontainers_executor::Executor;
         use wcontainers_executor::memory_space::{MemorySpace, PageTable};
-        use wcontainers_volatile_bytes::VolatileBytes;
+        use wcontainers_volatile_bytes::VolatileBytesMut;
         let (memory, mut table) = stand_in.create_guest_memory().expect("a memory");
         let page = at - at % PAGE_SIZE;
         table
@@ -1861,7 +1861,7 @@ mod tests {
     fn mapping_from_a_space_shows_each_of_its_parts_in_place() {
         use wcontainers_executor::Executor;
         use wcontainers_executor::memory_space::{MemorySpace, PageTable};
-        use wcontainers_volatile_bytes::VolatileBytes;
+        use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
         let stand_in = StandIn::with_space(SPACE_32_BIT);
         let space = || stand_in.create_guest_memory().expect("a memory");
         let (third, third_table) = space();
@@ -2555,7 +2555,7 @@ mod tests {
             SystemCallResponse, TrapHandler,
         };
         use wcontainers_processor_architecture_arm64::{Exception, ZERO_PROCESSOR};
-        use wcontainers_volatile_bytes::VolatileBytes;
+        use wcontainers_volatile_bytes::VolatileBytesMut;
 
         /// Ends the execution at any trap a handler is given.
         struct Ending;

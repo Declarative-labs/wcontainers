@@ -4454,8 +4454,6 @@ version = "0.1.0"
 dependencies = [
  "wcontainers-abi",
  "wcontainers-behavior-source",
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-distinguishing-state-generator",
  "wcontainers-distinguishing-state-generator-arm64",
  "wcontainers-executor",
@@ -4493,8 +4491,6 @@ dependencies = [
  "wcontainers-abi",
  "wcontainers-arm64",
  "wcontainers-behavior-source",
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-clock",
  "wcontainers-configurable",
  "wcontainers-distinguishing-state-generator",

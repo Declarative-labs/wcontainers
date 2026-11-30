@@ -28,8 +28,6 @@ wcontainers-abi.workspace = true
 wcontainers-executor = { path = "../.." }
 wcontainers-behavior-source = { path = "../../../behavior-source" }
 wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
-wcontainers-byte-sink = { path = "../../../byte-sink" }
-wcontainers-byte-source = { path = "../../../byte-source" }
 wcontainers-processor-architecture = { path = "../../../processor-architecture" }
 wcontainers-processor-architecture-arm64 = { path = "../../../processor-architecture/implementation/arm64" }
 # Unicorn's engine with host memory lent to it, the one place its unsafe calls are made.

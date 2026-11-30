@@ -13,7 +13,7 @@
 //! 3. What a guest write can reach. A run ([`Unicorn::emu_start`]) changes a byte of host memory only where some
 //!    mapping that allows writes shows that byte; a byte only mappings refusing writes show, a byte no mapping shows, and
 //!    every byte outside host memory keep what they held.
-//! 4. How our side reaches the bytes. Only through the [`VolatileBytes`] of a view, a copy at a time, never through a
+//! 4. How our side reaches the bytes. Only through the [`VolatileBytesMut`] of a view, a copy at a time, never through a
 //!    slice or a reference, so a guest that changes them breaks nothing on our side.
 //!
 //! Unicorn is GPL-2.0, so this crate and its implementations live inside the stand-in's folder and no crate outside it
@@ -25,7 +25,7 @@ pub use unicorn_engine::{
     Arch, Arm64CpuModel, Arm64Insn, HookType, MemRegion, MemType, Mode, Prot, RegisterARM64,
     RegisterARM64CP, TlbEntry, TlbType, uc_error,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::VolatileBytesMut;
 
 /// What a hook asks of its engine besides its answer, done as soon as the hook returns.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -48,7 +48,7 @@ pub trait Unicorn<Data: 'static>: Sized {
     /// Host memory that engines may map, which every engine mapping it and every view of it keeps alive.
     type HostMemory: Clone;
     /// Bytes of a host memory, which a guest may change between two reads.
-    type Bytes: VolatileBytes;
+    type Bytes: VolatileBytesMut;
     /// A saved CPU state, as `uc_context`.
     type Context;
     /// A hook added to the engine, as `uc_hook`.
