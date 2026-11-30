@@ -4818,6 +4818,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-interrupter-atomic"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-interrupter",
+]
+
+[[package]]
 name = "wcontainers-kernel"
 version = "0.1.0"
 dependencies = [
