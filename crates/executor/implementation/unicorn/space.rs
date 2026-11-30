@@ -357,16 +357,20 @@ impl VolatileBytes for UnicornBytes<'_> {
 
     fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
         let mut bytes = [u8::MIN; LENGTH];
-        (self.read_at(offset, &mut bytes) == LENGTH).then_some(bytes)
+        lies_inside(self.len(), offset, LENGTH).then(|| {
+            self.read_at(offset, &mut bytes);
+            bytes
+        })
     }
 }
 
 impl VolatileBytesMut for UnicornBytes<'_> {
     fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
-        if copied_count(self.len(), offset, LENGTH) != LENGTH {
-            return false;
+        let inside = lies_inside(self.len(), offset, LENGTH);
+        if inside {
+            self.write_at(offset, &bytes);
         }
-        self.write_at(offset, &bytes) == LENGTH
+        inside
     }
 
     fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
@@ -383,6 +387,14 @@ impl VolatileBytesMut for UnicornBytes<'_> {
         });
         count
     }
+}
+
+/// Answers whether all of `count` bytes from the offset lie inside bytes `length` long.
+fn lies_inside(length: u64, offset: u64, count: usize) -> bool {
+    u64::try_from(count)
+        .ok()
+        .and_then(|count| offset.checked_add(count))
+        .is_some_and(|end| end <= length)
 }
 
 /// Returns how many bytes a copy at the offset moves: the shorter of the buffer and what lies from the offset to the end
