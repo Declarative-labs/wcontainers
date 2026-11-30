@@ -689,10 +689,48 @@ refusal_facts(struct facts *facts)
    }
 }
 
+/* A geometry program of points (emits not counted) writing the position and a two-slot generic output, at the offset
+ * `offset` of that output. */
+static nir_shader *
+points_writing_at(nir_def *(*offset)(nir_builder *b))
+{
+   nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_GEOMETRY, wc_compiler_options(), "points");
+   b.shader->info.io_lowered = true;
+   b.shader->info.gs.input_primitive = MESA_PRIM_POINTS;
+   b.shader->info.gs.output_primitive = MESA_PRIM_POINTS;
+   b.shader->info.gs.vertices_in = 1;
+   b.shader->info.gs.vertices_out = 1;
+   b.shader->info.gs.invocations = 1;
+   b.shader->info.gs.active_stream_mask = 1;
+   nir_store_output(&b, nir_imm_vec4(&b, 0.0, 0.0, 0.0, 1.0), nir_imm_int(&b, 0), .write_mask = 0xf,
+                    .src_type = nir_type_float32, .io_semantics = {.location = VARYING_SLOT_POS, .num_slots = 1});
+   nir_store_output(&b, nir_imm_vec4(&b, 1.0, 1.0, 1.0, 1.0), offset(&b), .write_mask = 0xf,
+                    .src_type = nir_type_float32, .io_semantics = {.location = VARYING_SLOT_VAR0, .num_slots = 2});
+   nir_emit_vertex(&b, 0);
+   nir_end_primitive(&b, 0);
+   nir_shader_gather_info(b.shader, nir_shader_get_entrypoint(b.shader));
+   return b.shader;
+}
+
+/* The second slot of a two-slot output, known when the program is made. */
+static nir_def *
+second_slot(nir_builder *b)
+{
+   return nir_imm_int(b, 1);
+}
+
+/* An offset known only when the program runs: the primitive's number, odd or even. */
+static nir_def *
+run_time_slot(nir_builder *b)
+{
+   return nir_iand_imm(b, nir_load_primitive_id(b), 1);
+}
+
 /* The steps the bridge refuses for a program only the OpenGL driver's own NIR is (no front end makes one): squares of a
  * geometry program of points whose emits are counted (Mesa's nir_lower_gs_intrinsics makes them), and the pass-through
  * programs of a vertex program using storage that writes an output at an offset known only when run. Each: 1 when the
- * step gave no program back. */
+ * step gave no program back. Then squares of a geometry program of points writing an output at an offset known only
+ * when run (1 when refused), and, beside it, of the same program writing at an offset known when made (1 when made). */
 static void
 driver_refusal_facts(struct facts *facts)
 {
@@ -726,6 +764,14 @@ driver_refusal_facts(struct facts *facts)
    }
    fact(facts, none);
    ralloc_free(b.shader);
+   nir_shader *const programs[] = {points_writing_at(run_time_slot), points_writing_at(second_slot)};
+   for (unsigned i = 0; i < ARRAY_SIZE(programs); i++) {
+      /* (gl_PointCoord at the fourth generic slot, which neither program writes.) */
+      squares = wc_nir_geometry_squares(programs[i], 3, 64.0f, 0);
+      fact(facts, i == 0 ? squares == NULL : squares != NULL);
+      ralloc_free(squares);
+      ralloc_free(programs[i]);
+   }
 }
 
 /* Writes to `out` (room for `room` numbers) the refusal facts above in their order; returns how many there are. */

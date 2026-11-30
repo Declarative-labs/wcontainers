@@ -649,11 +649,248 @@ fn invariance_reaches_the_flat_form_here() {
     assert_eq!(sources, [(0, 0, 0), (0, 1, 1)], "the outputs' (location, blend source, invariant)");
 }
 
+/// A compute program (SPIR-V assembly) of two workgroup variables, a uvec2 then a uint, each initialised by
+/// OpConstantNull, both read into a storage block.
+const TWO_INITIALISED_SPIRV: &str = "
+OpCapability Shader
+OpMemoryModel Logical GLSL450
+OpEntryPoint GLCompute %main \"main\" %pair %single %block
+OpExecutionMode %main LocalSize 1 1 1
+OpDecorate %Block Block
+OpMemberDecorate %Block 0 Offset 0
+OpMemberDecorate %Block 1 Offset 8
+OpDecorate %block DescriptorSet 0
+OpDecorate %block Binding 0
+%void = OpTypeVoid
+%function = OpTypeFunction %void
+%uint = OpTypeInt 32 0
+%uvec2 = OpTypeVector %uint 2
+%Block = OpTypeStruct %uvec2 %uint
+%block_pointer = OpTypePointer StorageBuffer %Block
+%block = OpVariable %block_pointer StorageBuffer
+%pair_pointer = OpTypePointer Workgroup %uvec2
+%single_pointer = OpTypePointer Workgroup %uint
+%pair_null = OpConstantNull %uvec2
+%single_null = OpConstantNull %uint
+%pair = OpVariable %pair_pointer Workgroup %pair_null
+%single = OpVariable %single_pointer Workgroup %single_null
+%int = OpTypeInt 32 1
+%zero = OpConstant %int 0
+%one = OpConstant %int 1
+%uvec2_place = OpTypePointer StorageBuffer %uvec2
+%uint_place = OpTypePointer StorageBuffer %uint
+%main = OpFunction %void None %function
+%entry = OpLabel
+%pair_value = OpLoad %uvec2 %pair
+%single_value = OpLoad %uint %single
+%pair_at = OpAccessChain %uvec2_place %block %zero
+OpStore %pair_at %pair_value
+%single_at = OpAccessChain %uint_place %block %one
+OpStore %single_at %single_value
+OpReturn
+OpFunctionEnd
+";
+
+/// A compute program (SPIR-V assembly) of two workgroup variables, a uint[3] then a uint, each initialised by
+/// OpConstantNull, both read whole into a storage block.
+const ARRAY_INITIALISED_SPIRV: &str = "
+OpCapability Shader
+OpMemoryModel Logical GLSL450
+OpEntryPoint GLCompute %main \"main\" %triple %single %block
+OpExecutionMode %main LocalSize 1 1 1
+OpDecorate %Block Block
+OpMemberDecorate %Block 0 Offset 0
+OpMemberDecorate %Block 1 Offset 4
+OpMemberDecorate %Block 2 Offset 8
+OpMemberDecorate %Block 3 Offset 12
+OpDecorate %block DescriptorSet 0
+OpDecorate %block Binding 0
+%void = OpTypeVoid
+%function = OpTypeFunction %void
+%uint = OpTypeInt 32 0
+%three = OpConstant %uint 3
+%array = OpTypeArray %uint %three
+%Block = OpTypeStruct %uint %uint %uint %uint
+%block_pointer = OpTypePointer StorageBuffer %Block
+%block = OpVariable %block_pointer StorageBuffer
+%triple_pointer = OpTypePointer Workgroup %array
+%single_pointer = OpTypePointer Workgroup %uint
+%triple_null = OpConstantNull %array
+%single_null = OpConstantNull %uint
+%triple = OpVariable %triple_pointer Workgroup %triple_null
+%single = OpVariable %single_pointer Workgroup %single_null
+%int = OpTypeInt 32 1
+%zero = OpConstant %int 0
+%one = OpConstant %int 1
+%two = OpConstant %int 2
+%three_at = OpConstant %int 3
+%uint_place = OpTypePointer StorageBuffer %uint
+%main = OpFunction %void None %function
+%entry = OpLabel
+%triple_value = OpLoad %array %triple
+%single_value = OpLoad %uint %single
+%first = OpCompositeExtract %uint %triple_value 0
+%second = OpCompositeExtract %uint %triple_value 1
+%third = OpCompositeExtract %uint %triple_value 2
+%first_at = OpAccessChain %uint_place %block %zero
+OpStore %first_at %first
+%second_at = OpAccessChain %uint_place %block %one
+OpStore %second_at %second
+%third_at = OpAccessChain %uint_place %block %two
+OpStore %third_at %third
+%single_at = OpAccessChain %uint_place %block %three_at
+OpStore %single_at %single_value
+OpReturn
+OpFunctionEnd
+";
+
+/// Each variable's initialiser starts where the one before it ends (flat.h's `initialised`, a place in
+/// `initialisers`), and a composite's initialiser holds every element: of a uvec2 then a uint, each OpConstantNull,
+/// the uvec2's two words start at 0 and the uint's one at 2; of a uint[3] then a uint, the array's three words start at
+/// 0 and the uint's at 3; every word zero (OpConstantNull: SPIR-V 1.6 §3.52.7).
+#[test]
+fn initialisers_follow_each_other() {
+    in_own_process("initialisers_follow_each_other", initialisers_follow_each_other_here);
+}
+
+/// The body of `initialisers_follow_each_other`, in its own process.
+fn initialisers_follow_each_other_here() {
+    let _alone = alone();
+    for (text, expected, words) in [
+        (TWO_INITIALISED_SPIRV, [(constants::TYPE_VECTOR, 0), (constants::TYPE_SCALAR, 2)], vec![0; 3]),
+        (ARRAY_INITIALISED_SPIRV, [(constants::TYPE_ARRAY, 0), (constants::TYPE_SCALAR, 3)], vec![0; 4]),
+    ] {
+        let flat = spirv_flattened(&Bridge::new(), text, constants::STAGE_COMPUTE);
+        let initialised: Vec<(u32, u32)> = flat
+            .vars
+            .iter()
+            .filter(|var| var.initialised != NONE)
+            .map(|var| (flat.types[usize::try_from(var.type_).unwrap_or(usize::MAX)].kind, var.initialised))
+            .collect();
+        assert_eq!(initialised, expected, "the variables initialised (type kind, initialiser), in order: {:?}", flat.vars);
+        assert!(flat.vars.iter().all(|var| var.initialised == NONE || var.mode == constants::VAR_WORKGROUP), "only the workgroup variables are initialised");
+        assert_eq!(flat.initialisers, words, "the initialisers' words");
+    }
+}
+
+/// A tessellation control program (SPIR-V assembly) of a per-vertex vec4[3] output at location 0 decorated Invariant,
+/// and a plain per-vertex output at location 1.
+const ARRAYED_INVARIANT_SPIRV: &str = "
+OpCapability Tessellation
+OpMemoryModel Logical GLSL450
+OpEntryPoint TessellationControl %main \"main\" %held %after %invocation
+OpExecutionMode %main OutputVertices 3
+OpDecorate %held Location 0
+OpDecorate %held Invariant
+OpDecorate %after Location 1
+OpDecorate %invocation BuiltIn InvocationId
+%void = OpTypeVoid
+%function = OpTypeFunction %void
+%float = OpTypeFloat 32
+%vec4 = OpTypeVector %float 4
+%uint = OpTypeInt 32 0
+%int = OpTypeInt 32 1
+%three = OpConstant %uint 3
+%per_vertex = OpTypeArray %vec4 %three
+%per_vertex_pointer = OpTypePointer Output %per_vertex
+%held = OpVariable %per_vertex_pointer Output
+%after = OpVariable %per_vertex_pointer Output
+%int_pointer = OpTypePointer Input %int
+%invocation = OpVariable %int_pointer Input
+%vec4_pointer = OpTypePointer Output %vec4
+%half = OpConstant %float 0.5
+%value = OpConstantComposite %vec4 %half %half %half %half
+%main = OpFunction %void None %function
+%entry = OpLabel
+%at = OpLoad %int %invocation
+%held_at = OpAccessChain %vec4_pointer %held %at
+OpStore %held_at %value
+%after_at = OpAccessChain %vec4_pointer %after %at
+OpStore %after_at %value
+OpReturn
+OpFunctionEnd
+";
+
+/// A geometry program (SPIR-V assembly) of an input at location 0, an output at location 0 decorated Invariant, and a
+/// plain output at location 1: in Mesa's slots the input and the first output have the same number.
+const INVARIANT_BESIDE_INPUT_SPIRV: &str = "
+OpCapability Geometry
+OpMemoryModel Logical GLSL450
+OpEntryPoint Geometry %main \"main\" %taken %given %plain
+OpExecutionMode %main InputPoints
+OpExecutionMode %main Invocations 1
+OpExecutionMode %main OutputPoints
+OpExecutionMode %main OutputVertices 1
+OpDecorate %taken Location 0
+OpDecorate %given Location 0
+OpDecorate %given Invariant
+OpDecorate %plain Location 1
+%void = OpTypeVoid
+%function = OpTypeFunction %void
+%float = OpTypeFloat 32
+%vec4 = OpTypeVector %float 4
+%uint = OpTypeInt 32 0
+%one = OpConstant %uint 1
+%per_vertex = OpTypeArray %vec4 %one
+%in_pointer = OpTypePointer Input %per_vertex
+%taken = OpVariable %in_pointer Input
+%out_pointer = OpTypePointer Output %vec4
+%given = OpVariable %out_pointer Output
+%plain = OpVariable %out_pointer Output
+%int = OpTypeInt 32 1
+%zero = OpConstant %int 0
+%vec4_in = OpTypePointer Input %vec4
+%main = OpFunction %void None %function
+%entry = OpLabel
+%taken_at = OpAccessChain %vec4_in %taken %zero
+%value = OpLoad %vec4 %taken_at
+OpStore %given %value
+OpStore %plain %value
+OpEmitVertex
+OpEndPrimitive
+OpReturn
+OpFunctionEnd
+";
+
+/// Invariance is an output's alone and covers only its own slots (flat.h's `invariant`): of a tessellation control
+/// program, the per-vertex vec4[3] output at location 0 decorated Invariant is invariant (1) and the output at location 1
+/// is not (0): the outer array of a tessellation control output indexes the vertices (Vulkan 1.3 "Shader Input and
+/// Output Interfaces"), so the output covers one location, not three; of a geometry program, the input at location 0 is not invariant beside the invariant output
+/// of that location, and the output at location 1 is not.
+#[test]
+fn invariance_covers_its_own_slots() {
+    in_own_process("invariance_covers_its_own_slots", invariance_covers_its_own_slots_here);
+}
+
+/// The body of `invariance_covers_its_own_slots`, in its own process.
+fn invariance_covers_its_own_slots_here() {
+    let _alone = alone();
+    let generic = |flat: &Flat| -> Vec<(u32, u32, u32)> {
+        let mut found: Vec<(u32, u32, u32)> = flat
+            .vars
+            .iter()
+            .filter(|var| (var.mode == constants::VAR_INPUT || var.mode == constants::VAR_OUTPUT) && var.builtin == constants::BUILTIN_NONE)
+            .map(|var| (var.mode, var.location, var.invariant))
+            .collect();
+        found.sort_unstable();
+        found
+    };
+    let flat = spirv_flattened(&Bridge::new(), ARRAYED_INVARIANT_SPIRV, constants::STAGE_TESS_CONTROL);
+    let mut expected = vec![(constants::VAR_OUTPUT, 0, 1), (constants::VAR_OUTPUT, 1, 0)];
+    expected.sort_unstable();
+    assert_eq!(generic(&flat), expected, "the tessellation control program's (mode, location, invariant)");
+    let flat = spirv_flattened(&Bridge::new(), INVARIANT_BESIDE_INPUT_SPIRV, constants::STAGE_GEOMETRY);
+    let mut expected = vec![(constants::VAR_INPUT, 0, 0), (constants::VAR_OUTPUT, 0, 1), (constants::VAR_OUTPUT, 1, 0)];
+    expected.sort_unstable();
+    assert_eq!(generic(&flat), expected, "the geometry program's (mode, location, invariant)");
+}
+
 /// The refusal of allocations a test asks for (bridge.c's wc_refuse_allocation): a count k refuses the k-th allocation
 /// from then (0 the next) and no other, a negative count none (of 4 in turn: 0, 1, 2, 3, then 4: none); and the steps
 /// the bridge refuses for programs only the OpenGL driver's own NIR is (squares of a geometry program whose emits are
 /// counted; the pass-through programs of a vertex program writing an output at an offset known only when run) give no
-/// program back (1 each) and leave no memory nothing reaches.
+/// program back (1 each) and leave no memory nothing reaches; squares of a geometry program of points writing an output at
+/// an offset known only when run are refused (1), and of the same program writing at a constant offset made (1).
 #[test]
 fn refusals_are_right() {
     in_own_process("refusals_are_right", refusals_are_right_here);
@@ -667,6 +904,6 @@ fn refusals_are_right_here() {
     // SAFETY: `facts` holds ROOM numbers and is not read until the call returns.
     let written = unsafe { wc_refusal_facts(facts.as_mut_ptr(), u32::try_from(ROOM).unwrap_or(0)) };
     facts.truncate(usize::try_from(written).unwrap_or(0));
-    assert_eq!(facts, [0, 1, 2, 3, 4, 1, 1], "the allocation refused for counts 0 to 3 and none, then the driver's refused steps");
+    assert_eq!(facts, [0, 1, 2, 3, 4, 1, 1, 1, 1], "the allocation refused for counts 0 to 3 and none, then the driver's refused steps, then squares refused at a run-time offset and made at a constant one");
     assert!(!leaks(), "memory left by the refused steps");
 }
