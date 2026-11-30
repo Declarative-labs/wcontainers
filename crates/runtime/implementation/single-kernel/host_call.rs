@@ -1,5 +1,6 @@
-//! A host call that takes a slice, made once on a copy of all of some volatile bytes, since bytes another party may
-//! change are never lent as a slice.
+//! A host call that takes a slice, made once on a copy of all of some volatile bytes.
+//!
+//! Bytes another party may change are never lent as a slice.
 
 use alloc::vec;
 
@@ -15,8 +16,9 @@ pub(crate) fn send_from<Error>(
     call(&copied[..count])
 }
 
-/// Makes the call into a buffer as long as the bytes, writes to them as much of what it gave as they hold, and returns
-/// what the call returns, the bytes given.
+/// Makes the call into a buffer as long as the bytes, writes what it gave to them, and returns the call's count.
+///
+/// Only as much as the bytes hold is written, though the call's count may be more.
 pub(crate) fn receive_into<Error>(
     into: &mut impl VolatileBytesMut,
     mut call: impl FnMut(&mut [u8]) -> Result<usize, Error>,
@@ -63,8 +65,9 @@ mod tests {
         );
     }
 
-    /// Checks that a receive gives the call a buffer as long as the bytes, writes only what the call gave, and returns
-    /// the call's count, also when that is more than the bytes hold.
+    /// Checks that a receive gives the call a buffer as long as the bytes, writes only what it gave, and returns its count.
+    ///
+    /// The count is returned as it is also when it is more than the bytes hold.
     #[test]
     fn a_receive_writes_what_the_call_gave() {
         let mut into = [9u8; 5];

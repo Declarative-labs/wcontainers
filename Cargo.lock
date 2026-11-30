@@ -4520,6 +4520,7 @@ dependencies = [
  "wcontainers-tcp-sockets",
  "wcontainers-udp-sockets",
  "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-conformance",
  "zerocopy",
 ]
 
@@ -4891,7 +4892,6 @@ dependencies = [
  "wcontainers-tcp-sockets",
  "wcontainers-udp-sockets",
  "wcontainers-volatile-bytes",
- "wcontainers-volatile-bytes-conformance",
  "zerocopy",
 ]
 
