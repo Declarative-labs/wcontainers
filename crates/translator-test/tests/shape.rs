@@ -964,6 +964,34 @@ fn a_frame_check_covers_the_red_zone_and_the_return_address_x86_64() {
     }
 }
 
+/// `test rdi, rdi` (<https://www.felixcloutier.com/x86/test>).
+const TEST_RDI_X86_64: [u8; 3] = [0x48, 0x85, 0xFF];
+/// `mov rax, [rsp+16]` (<https://www.felixcloutier.com/x86/mov>).
+const LOAD_RAX_AT_RSP_16: [u8; 5] = [0x48, 0x8B, 0x44, 0x24, 0x10];
+
+/// Two ways whose known frames only touch where they meet: one moves down too far for one check, so what it knows is
+/// left far above the stack pointer; the other moves down by one check's reach. Nothing is known after they meet, so
+/// the move down there checks the return address with its frame, and the load just above that move needs no check of
+/// its own.
+#[test]
+fn frames_that_only_touch_where_ways_meet_leave_nothing_known_x86_64() {
+    let code = [
+        stack_down_x86_64(16),
+        TEST_RDI_X86_64.to_vec(),
+        // jz past the first way's 9 bytes (<https://www.felixcloutier.com/x86/jcc>).
+        vec![0x74, 0x09],
+        stack_down_x86_64(65552),
+        // jmp past the second way's 7 bytes (<https://www.felixcloutier.com/x86/jmp>).
+        vec![0xEB, 0x07],
+        stack_down_x86_64(65400),
+        stack_down_x86_64(16),
+        LOAD_RAX_AT_RSP_16.to_vec(),
+        RETURN_X86_64.to_vec(),
+    ]
+    .concat();
+    assert_eq!(checked_x86_64(&code).0, 0, "the accesses checked alone");
+}
+
 /// SUBS X2, X2, #1 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SUBS--immediate---Subtract-immediate--setting-flags->).
 const COUNT_DOWN_X2: u32 = 0xF100_0442;
 /// SUBS X4, X4, #1.
