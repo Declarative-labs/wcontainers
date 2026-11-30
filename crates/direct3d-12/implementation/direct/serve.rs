@@ -1333,12 +1333,7 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if command_queue.is_null() {
-                0
-            } else {
-                command_queue_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((command_queue_answer.into_address().get().to_ne_bytes(),))
         });
         let command_queue_written = answer
             .as_ref()
@@ -1558,12 +1553,7 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if command_allocator.is_null() {
-                0
-            } else {
-                command_allocator_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((command_allocator_answer.into_address().get().to_ne_bytes(),))
         });
         let command_allocator_written = answer
             .as_ref()
@@ -1808,12 +1798,7 @@ pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if command_list.is_null() {
-                0
-            } else {
-                command_list_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((command_list_answer.into_address().get().to_ne_bytes(),))
         });
         let command_list_written = answer
             .as_ref()
@@ -2050,12 +2035,7 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if ppv_heap.is_null() {
-                0
-            } else {
-                ppv_heap_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((ppv_heap_answer.into_address().get().to_ne_bytes(),))
         });
         let ppv_heap_written = answer
             .as_ref()
@@ -2333,12 +2313,7 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if ppv_root_signature.is_null() {
-                0
-            } else {
-                ppv_root_signature_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((ppv_root_signature_answer.into_address().get().to_ne_bytes(),))
         });
         let ppv_root_signature_written = answer
             .as_ref()
@@ -2843,12 +2818,7 @@ pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if fence.is_null() {
-                0
-            } else {
-                fence_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((fence_answer.into_address().get().to_ne_bytes(),))
         });
         let fence_written = answer
             .as_ref()

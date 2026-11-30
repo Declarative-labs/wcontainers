@@ -1982,12 +1982,7 @@ pub unsafe extern "system" fn adapter_enum_outputs<V: directx_graphics_infrastru
             let output__record =
                 this_weak.map_or_else(record, |weak| record_related("Adapter", weak));
             let output__served = serve(KEY, output__value.take(), output__record, output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if output_.is_null() {
-                0
-            } else {
-                output__served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((output__served.into_address().get().to_ne_bytes(),))
         });
         let output__written = answer
             .as_ref()
@@ -2938,12 +2933,7 @@ pub unsafe extern "system" fn device_get_adapter<V: directx_graphics_infrastruct
             let adapter_record =
                 this_weak.map_or_else(record, |weak| record_related("Device", weak));
             let adapter_served = serve(KEY, adapter_value.take(), adapter_record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if adapter.is_null() {
-                0
-            } else {
-                adapter_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((adapter_served.into_address().get().to_ne_bytes(),))
         });
         let adapter_written = answer
             .as_ref()
@@ -3661,12 +3651,7 @@ pub unsafe extern "system" fn device_sub_object_get_device<
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if device.is_null() {
-                0
-            } else {
-                device_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((device_answer.into_address().get().to_ne_bytes(),))
         });
         let device_written = answer
             .as_ref()
@@ -3765,12 +3750,7 @@ pub unsafe extern "system" fn factory_enum_adapters<V: directx_graphics_infrastr
             let adapter__record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
             let adapter__served = serve(KEY, adapter__value.take(), adapter__record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if adapter_.is_null() {
-                0
-            } else {
-                adapter__served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((adapter__served.into_address().get().to_ne_bytes(),))
         });
         let adapter__written = answer
             .as_ref()
@@ -3910,12 +3890,7 @@ pub unsafe extern "system" fn factory_create_swap_chain<
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
             let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if swap_chain.is_null() {
-                0
-            } else {
-                swap_chain_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((swap_chain_served.into_address().get().to_ne_bytes(),))
         });
         let swap_chain_written = answer
             .as_ref()
@@ -3962,12 +3937,7 @@ pub unsafe extern "system" fn factory_create_software_adapter<
             let adapter_record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
             let adapter_served = serve(KEY, adapter_value.take(), adapter_record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if adapter.is_null() {
-                0
-            } else {
-                adapter_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((adapter_served.into_address().get().to_ne_bytes(),))
         });
         let adapter_written = answer
             .as_ref()
@@ -4014,12 +3984,7 @@ pub unsafe extern "system" fn factory1_enum_adapters1<
             let adapter__record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
             let adapter__served = serve(KEY, adapter__value.take(), adapter__record, adapter_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Adapter>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if adapter_.is_null() {
-                0
-            } else {
-                adapter__served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((adapter__served.into_address().get().to_ne_bytes(),))
         });
         let adapter__written = answer
             .as_ref()
@@ -4168,12 +4133,7 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_hwnd<
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
             let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if swap_chain.is_null() {
-                0
-            } else {
-                swap_chain_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((swap_chain_served.into_address().get().to_ne_bytes(),))
         });
         let swap_chain_written = answer
             .as_ref()
@@ -4258,12 +4218,7 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_core_window<
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
             let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if swap_chain.is_null() {
-                0
-            } else {
-                swap_chain_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((swap_chain_served.into_address().get().to_ne_bytes(),))
         });
         let swap_chain_written = answer
             .as_ref()
@@ -4623,12 +4578,7 @@ pub unsafe extern "system" fn factory2_create_swap_chain_for_composition<
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("Factory", weak));
             let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if swap_chain.is_null() {
-                0
-            } else {
-                swap_chain_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((swap_chain_served.into_address().get().to_ne_bytes(),))
         });
         let swap_chain_written = answer
             .as_ref()
@@ -4775,12 +4725,7 @@ pub unsafe extern "system" fn factory4_enum_warp_adapter<
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if ppv_adapter.is_null() {
-                0
-            } else {
-                ppv_adapter_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((ppv_adapter_answer.into_address().get().to_ne_bytes(),))
         });
         let ppv_adapter_written = answer
             .as_ref()
@@ -4977,12 +4922,7 @@ pub unsafe extern "system" fn factory6_enum_adapter_by_gpu_preference<
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if ppv_adapter.is_null() {
-                0
-            } else {
-                ppv_adapter_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((ppv_adapter_answer.into_address().get().to_ne_bytes(),))
         });
         let ppv_adapter_written = answer
             .as_ref()
@@ -5135,12 +5075,7 @@ pub(crate) unsafe extern "system" fn factory_media_create_swap_chain_for_composi
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("FactoryMedia", weak));
             let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if swap_chain.is_null() {
-                0
-            } else {
-                swap_chain_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((swap_chain_served.into_address().get().to_ne_bytes(),))
         });
         let swap_chain_written = answer
             .as_ref()
@@ -5225,12 +5160,7 @@ pub(crate) unsafe extern "system" fn factory_media_create_decode_swap_chain_for_
             let swap_chain_record =
                 this_weak.map_or_else(record, |weak| record_related("FactoryMedia", weak));
             let swap_chain_served = serve(KEY, swap_chain_value.take(), swap_chain_record, decode_swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::DecodeSwapChain>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if swap_chain.is_null() {
-                0
-            } else {
-                swap_chain_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((swap_chain_served.into_address().get().to_ne_bytes(),))
         });
         let swap_chain_written = answer
             .as_ref()
@@ -6508,12 +6438,7 @@ pub unsafe extern "system" fn object_get_parent<V: directx_graphics_infrastructu
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if parent.is_null() {
-                0
-            } else {
-                parent_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((parent_answer.into_address().get().to_ne_bytes(),))
         });
         let parent_written = answer
             .as_ref()
@@ -7290,12 +7215,7 @@ pub unsafe extern "system" fn output1_duplicate_output<
             let output_duplication_record =
                 this_weak.map_or_else(record, |weak| record_related("Output", weak));
             let output_duplication_served = serve(KEY, output_duplication_value.take(), output_duplication_record, output_duplication_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::OutputDuplication>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if output_duplication.is_null() {
-                0
-            } else {
-                output_duplication_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((output_duplication_served.into_address().get().to_ne_bytes(),))
         });
         let output_duplication_written = answer
             .as_ref()
@@ -7523,12 +7443,7 @@ pub unsafe extern "system" fn output5_duplicate_output1<
             let output_duplication_record =
                 this_weak.map_or_else(record, |weak| record_related("Output", weak));
             let output_duplication_served = serve(KEY, output_duplication_value.take(), output_duplication_record, output_duplication_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::OutputDuplication>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if output_duplication.is_null() {
-                0
-            } else {
-                output_duplication_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((output_duplication_served.into_address().get().to_ne_bytes(),))
         });
         let output_duplication_written = answer
             .as_ref()
@@ -7711,12 +7626,7 @@ pub(crate) unsafe extern "system" fn output_duplication_acquire_next_frame<
             let desktop_resource_served = serve(KEY, desktop_resource_value.take(), desktop_resource_record, resource_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Resource>).ok_or(E_OUTOFMEMORY)?;
             Ok((
                 frame_info_bytes,
-                (if desktop_resource.is_null() {
-                    0
-                } else {
-                    desktop_resource_served.into_address().get()
-                })
-                .to_ne_bytes(),
+                desktop_resource_served.into_address().get().to_ne_bytes(),
             ))
         });
         let frame_info_written = answer.as_ref().ok().map_or(
@@ -8227,12 +8137,7 @@ pub unsafe extern "system" fn resource1_create_subresource_surface<
             let surface_record =
                 this_weak.map_or_else(record, |weak| record_related("Resource", weak));
             let surface_served = serve(KEY, surface_value.take(), surface_record, surface_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Surface>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if surface.is_null() {
-                0
-            } else {
-                surface_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((surface_served.into_address().get().to_ne_bytes(),))
         });
         let surface_written = answer
             .as_ref()
@@ -8552,12 +8457,7 @@ pub unsafe extern "system" fn surface2_get_resource<
                 subresource_index_value,
             );
             Ok((
-                (if parent_resource.is_null() {
-                    0
-                } else {
-                    parent_resource_answer.into_address().get()
-                })
-                .to_ne_bytes(),
+                parent_resource_answer.into_address().get().to_ne_bytes(),
                 subresource_index_bytes,
             ))
         });
@@ -8673,12 +8573,7 @@ pub unsafe extern "system" fn swap_chain_get_buffer<
                 <V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Buffer,
             >(KEY, surface_served.address(), &riid)
             .ok_or(E_NOINTERFACE)?;
-            Ok(((if surface.is_null() {
-                0
-            } else {
-                surface_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((surface_answer.into_address().get().to_ne_bytes(),))
         });
         let surface_written = answer
             .as_ref()
@@ -8960,12 +8855,7 @@ pub unsafe extern "system" fn swap_chain_get_containing_output<
             let output_record =
                 this_weak.map_or_else(record, |weak| record_related("SwapChain", weak));
             let output_served = serve(KEY, output_value.take(), output_record, output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?;
-            Ok(((if output.is_null() {
-                0
-            } else {
-                output_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((output_served.into_address().get().to_ne_bytes(),))
         });
         let output_written = answer
             .as_ref()
@@ -9310,12 +9200,7 @@ pub unsafe extern "system" fn swap_chain1_get_core_window<
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if unk.is_null() {
-                0
-            } else {
-                unk_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((unk_answer.into_address().get().to_ne_bytes(),))
         });
         let unk_written = answer
             .as_ref()
@@ -9383,12 +9268,9 @@ pub unsafe extern "system" fn swap_chain1_get_restrict_to_output<
             let restrict_to_output_value = Shield::new(restrict_to_output_value);
             drop(found);
             let restrict_to_output_served = match restrict_to_output_value.take() { Some(value) => Some(serve(KEY, value, record(), output_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::Output>).ok_or(E_OUTOFMEMORY)?), None => None };
-            Ok(((if restrict_to_output.is_null() {
-                0
-            } else {
-                restrict_to_output_served.map_or(0, |served| served.into_address().get())
-            })
-            .to_ne_bytes(),))
+            Ok((restrict_to_output_served
+                .map_or(0, |served| served.into_address().get())
+                .to_ne_bytes(),))
         });
         let restrict_to_output_written = answer
             .as_ref()
@@ -10325,12 +10207,7 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory<
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if factory.is_null() {
-                0
-            } else {
-                factory_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((factory_answer.into_address().get().to_ne_bytes(),))
         });
         let factory_written = answer
             .as_ref()
@@ -10447,12 +10324,7 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory1<
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if factory.is_null() {
-                0
-            } else {
-                factory_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((factory_answer.into_address().get().to_ne_bytes(),))
         });
         let factory_written = answer
             .as_ref()
@@ -10571,12 +10443,7 @@ pub(crate) unsafe extern "system" fn export_create_dxgi_factory2<
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if factory.is_null() {
-                0
-            } else {
-                factory_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((factory_answer.into_address().get().to_ne_bytes(),))
         });
         let factory_written = answer
             .as_ref()
@@ -10743,12 +10610,7 @@ pub(crate) unsafe extern "system" fn export_dxgi_get_debug_interface1<
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if debug.is_null() {
-                0
-            } else {
-                debug_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((debug_answer.into_address().get().to_ne_bytes(),))
         });
         let debug_written = answer
             .as_ref()

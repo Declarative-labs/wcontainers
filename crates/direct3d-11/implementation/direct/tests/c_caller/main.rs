@@ -123,6 +123,7 @@ fn an_honest_short_run_calls_every_kind_of_entry() {
     quiet();
     hostile::plan(None);
     let exports = hostile_exports();
+    let before = hostile::live();
     let result = run(1, 20_000, 2, &exports).expect("the C caller took its arguments");
     let counted = result.counts;
     println!(
@@ -152,6 +153,24 @@ fn an_honest_short_run_calls_every_kind_of_entry() {
         0,
         "a refusing entry answered other than E_NOTIMPL or wrote other than null and zeros: {}",
         printed(&counted)
+    );
+    // Every case was called with each of its out-pointers null: a required one answered E_POINTER, and no reference
+    // went through a null one (every object the implementation made died with the run).
+    assert!(
+        count(&counted, "null_outs") > 0,
+        "no out-pointer was passed null: {}",
+        printed(&counted)
+    );
+    assert_eq!(
+        count(&counted, "null_out_accepted"),
+        0,
+        "a required out-pointer passed null was answered other than E_POINTER: {}",
+        printed(&counted)
+    );
+    assert_eq!(
+        hostile::live(),
+        before,
+        "implementation objects outlived the run: a reference was handed through a null out-pointer or leaked"
     );
     if let Err(missed) = reached {
         panic!("the honest run did not reach every entry: {missed}");

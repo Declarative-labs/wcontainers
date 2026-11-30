@@ -6100,12 +6100,7 @@ pub(crate) unsafe extern "system" fn class_linkage_get_class_instance<
                 class_instance_interfaces::<<V::Api as direct3d_11::Direct3D11>::ClassInstance>,
             )
             .ok_or(E_OUTOFMEMORY)?;
-            Ok(((if instance.is_null() {
-                0
-            } else {
-                instance_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((instance_served.into_address().get().to_ne_bytes(),))
         });
         let instance_written = answer
             .as_ref()
@@ -6181,12 +6176,7 @@ pub(crate) unsafe extern "system" fn class_linkage_create_class_instance<
                 class_instance_interfaces::<<V::Api as direct3d_11::Direct3D11>::ClassInstance>,
             )
             .ok_or(E_OUTOFMEMORY)?;
-            Ok(((if instance.is_null() {
-                0
-            } else {
-                instance_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((instance_served.into_address().get().to_ne_bytes(),))
         });
         let instance_written = answer
             .as_ref()
@@ -6634,12 +6624,9 @@ pub(crate) unsafe extern "system" fn debug_get_swap_chain<V: direct3d_11::Debug>
             let swap_chain_value = Shield::new(swap_chain_value);
             drop(found);
             let swap_chain_served = match swap_chain_value.take() { Some(value) => Some(serve(KEY, value, record(), directx_graphics_infrastructure_direct::swap_chain_interfaces::<<V::Api as directx_graphics_infrastructure::DirectXGraphicsInfrastructure>::SwapChain>).ok_or(E_OUTOFMEMORY)?), None => None };
-            Ok(((if swap_chain.is_null() {
-                0
-            } else {
-                swap_chain_served.map_or(0, |served| served.into_address().get())
-            })
-            .to_ne_bytes(),))
+            Ok((swap_chain_served
+                .map_or(0, |served| served.into_address().get())
+                .to_ne_bytes(),))
         });
         let swap_chain_written = answer
             .as_ref()
@@ -8455,12 +8442,7 @@ pub unsafe extern "system" fn device_create_class_linkage<V: direct3d_11::Device
                 class_linkage_interfaces::<<V::Api as direct3d_11::Direct3D11>::ClassLinkage>,
             )
             .ok_or(E_OUTOFMEMORY)?;
-            Ok(((if linkage.is_null() {
-                0
-            } else {
-                linkage_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((linkage_served.into_address().get().to_ne_bytes(),))
         });
         let linkage_written = answer
             .as_ref()
@@ -11632,12 +11614,7 @@ pub unsafe extern "system" fn device1_open_shared_resource1<V: direct3d_11::Devi
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if resource.is_null() {
-                0
-            } else {
-                resource_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((resource_answer.into_address().get().to_ne_bytes(),))
         });
         let resource_written = answer
             .as_ref()
@@ -12517,12 +12494,7 @@ pub unsafe extern "system" fn device1_open_shared_resource_by_name<V: direct3d_1
                     return Err(E_NOINTERFACE);
                 }
             };
-            Ok(((if resource.is_null() {
-                0
-            } else {
-                resource_answer.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((resource_answer.into_address().get().to_ne_bytes(),))
         });
         let resource_written = answer
             .as_ref()
@@ -26848,12 +26820,7 @@ pub(crate) unsafe extern "system" fn shader_trace_factory_create_shader_trace<
                 shader_trace_interfaces::<<V::Api as direct3d_11::Direct3D11>::ShaderTrace>,
             )
             .ok_or(E_OUTOFMEMORY)?;
-            Ok(((if shader_trace.is_null() {
-                0
-            } else {
-                shader_trace_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((shader_trace_served.into_address().get().to_ne_bytes(),))
         });
         let shader_trace_written = answer
             .as_ref()
@@ -31592,12 +31559,7 @@ pub unsafe extern "system" fn video_device_create_video_decoder<V: direct3d_11::
                 video_decoder_interfaces::<<V::Api as direct3d_11::Direct3D11>::VideoDecoder>,
             )
             .ok_or(E_OUTOFMEMORY)?;
-            Ok(((if decoder.is_null() {
-                0
-            } else {
-                decoder_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((decoder_served.into_address().get().to_ne_bytes(),))
         });
         let decoder_written = answer
             .as_ref()
@@ -31657,12 +31619,7 @@ pub unsafe extern "system" fn video_device_create_video_processor<V: direct3d_11
                 video_processor_interfaces::<<V::Api as direct3d_11::Direct3D11>::VideoProcessor>,
             )
             .ok_or(E_OUTOFMEMORY)?;
-            Ok(((if video_processor.is_null() {
-                0
-            } else {
-                video_processor_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((video_processor_served.into_address().get().to_ne_bytes(),))
         });
         let video_processor_written = answer
             .as_ref()
@@ -31718,12 +31675,10 @@ pub unsafe extern "system" fn video_device_create_authenticated_channel<
                 >,
             )
             .ok_or(E_OUTOFMEMORY)?;
-            Ok(((if authenticated_channel.is_null() {
-                0
-            } else {
-                authenticated_channel_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((authenticated_channel_served
+                .into_address()
+                .get()
+                .to_ne_bytes(),))
         });
         let authenticated_channel_written = answer
             .as_ref()
@@ -31819,12 +31774,7 @@ pub unsafe extern "system" fn video_device_create_crypto_session<V: direct3d_11:
                 crypto_session_interfaces::<<V::Api as direct3d_11::Direct3D11>::CryptoSession>,
             )
             .ok_or(E_OUTOFMEMORY)?;
-            Ok(((if crypto_session.is_null() {
-                0
-            } else {
-                crypto_session_served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((crypto_session_served.into_address().get().to_ne_bytes(),))
         });
         let crypto_session_written = answer
             .as_ref()
@@ -32139,12 +32089,7 @@ pub unsafe extern "system" fn video_device_create_video_processor_enumerator<
                 >,
             )
             .ok_or(E_OUTOFMEMORY)?;
-            Ok(((if enum_.is_null() {
-                0
-            } else {
-                enum__served.into_address().get()
-            })
-            .to_ne_bytes(),))
+            Ok((enum__served.into_address().get().to_ne_bytes(),))
         });
         let enum__written = answer
             .as_ref()

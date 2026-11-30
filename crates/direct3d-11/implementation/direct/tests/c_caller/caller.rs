@@ -9,7 +9,7 @@ use wcontainers_direct3d_12_direct as direct3d_12_direct;
 use wcontainers_directx_graphics_infrastructure_direct as directx_graphics_infrastructure_direct;
 
 /// What one run counts, in the order the C writes them.
-pub const COUNTED: [&str; 19] = [
+pub const COUNTED: [&str; 21] = [
     "calls",
     "swept",
     "skipped",
@@ -29,6 +29,8 @@ pub const COUNTED: [&str; 19] = [
     "query_left_pointer",
     "refused",
     "refused_wrong",
+    "null_outs",
+    "null_out_accepted",
 ];
 
 /// How many exports the C takes.
@@ -825,7 +827,7 @@ pub const UNREACHABLE: [(&str, &str); 2] = [
 /// What one run counted, and how many times it called each case (then each export) on its own object.
 pub struct Counted {
     /// In the order of `COUNTED`.
-    pub counts: [u64; 19],
+    pub counts: [u64; 21],
     /// In the order of `CASES`, then `EXPORT_NAMES`.
     pub reached: Vec<u64>,
 }
@@ -871,7 +873,7 @@ pub fn run(seed: u64, calls: u64, threads: u32, exports: &[usize]) -> Option<Cou
     if exports.len() != EXPORTS {
         return None;
     }
-    let mut counts = [0_u64; 19];
+    let mut counts = [0_u64; 21];
     let mut reached = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];
     #[expect(
         unsafe_code,

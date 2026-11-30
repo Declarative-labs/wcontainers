@@ -89,7 +89,8 @@ pub unsafe fn read_text(pointer: *const u8, unit: usize, most: usize) -> Option<
     #[deny(unsafe_code)]
     let body = move || {
         let mut one = [u8::MIN; size_of::<u64>()];
-        if pointer.is_null() || unit == usize::MIN || unit > one.len() {
+        // A null pointer is refused by `read_bytes` at the first unit.
+        if unit == usize::MIN || unit > one.len() {
             return None;
         }
         let mut text = Vec::new();
