@@ -773,13 +773,23 @@ pub(crate) mod tests {
     }
 
     fn template(target: u32, size: [u32; 3], levels: u8) -> ResourceTemplate {
+        template_of(target, size, levels, PIPE_FORMAT_R8G8B8A8_UINT)
+    }
+
+    /// The template of a resource of `format`, `size` texels (the depth or the layers last) and `levels`.
+    pub(crate) fn template_of(
+        target: u32,
+        size: [u32; 3],
+        levels: u8,
+        format: u32,
+    ) -> ResourceTemplate {
         let three_d = target == PIPE_TEXTURE_3D;
         ResourceTemplate {
             width0: size[0],
             height0: size[1],
             depth0: if three_d { size[2] as u16 } else { 1 },
             array_size: if three_d { 1 } else { size[2] as u16 },
-            format: PipeFormat(PIPE_FORMAT_R8G8B8A8_UINT),
+            format: PipeFormat(format),
             target: TextureTarget(target),
             last_level: levels - 1,
             nr_samples: 0,

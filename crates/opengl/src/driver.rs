@@ -48,6 +48,11 @@ fn not_moved(call: &str) -> ! {
     refuse(format_args!("{call}: not yet moved onto the Gallium trait"))
 }
 
+/// The work a context's flush submitted, as Gallium's fence: done once the back end's fence is.
+pub struct Flushed<B: Gpu> {
+    fence: B::Fence,
+}
+
 /// What the screen and every context made on it share: the back end and what is given back to it.
 pub struct Shared<B: Gpu> {
     backend: Mutex<B>,
@@ -290,7 +295,7 @@ impl<B: HostWindows> Gallium for Driver<B> {
     type Compiler = Bridge;
     type Context = DriverContext<B>;
     type Resource = Resource<B>;
-    type Fence = Unmoved;
+    type Fence = Flushed<B>;
     type Blend = Arc<Blend>;
     type DepthStencilAlpha = Arc<DepthStencil<B>>;
     type Rasterizer = Arc<Raster<B>>;
@@ -330,8 +335,24 @@ impl<B: HostWindows> Gallium for Driver<B> {
         });
     }
 
-    fn fence_finish(&self, _: Option<&Self::Context>, fence: &Arc<Self::Fence>, _: u64) -> bool {
-        match **fence {}
+    /// Done at once when the work is; otherwise waited for, unless the caller gives no time.
+    fn fence_finish(
+        &self,
+        _: Option<&Self::Context>,
+        fence: &Arc<Flushed<B>>,
+        timeout: u64,
+    ) -> bool {
+        guest_call(guest::SCREEN, true, || {
+            let mut backend = self.shared.backend();
+            if backend.fence_done(&fence.fence) {
+                return true;
+            }
+            if timeout == 0 {
+                return false;
+            }
+            backend.wait_fence(&fence.fence);
+            true
+        })
     }
 
     fn flush_frontbuffer(
@@ -957,23 +978,54 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         })
     }
 
-    fn flush(&self, _: values::FlushFlags) -> Option<Unmoved> {
-        self.call(None, || not_moved("flush"))
+    /// The open pass ends and everything recorded is submitted; the fence is that submission's.
+    fn flush(&self, _: values::FlushFlags) -> Option<Flushed<B>> {
+        self.call(None, || {
+            let mut backend = self.shared.backend();
+            self.close_pass(&mut backend);
+            let fence = backend.submit();
+            if let DeviceStatus::Lost(reason) = backend.status() {
+                refuse(format_args!("the device was lost: {reason:?}"));
+            }
+            Some(Flushed { fence })
+        })
     }
 
     /// A resource about to be shown or shared needs nothing more: every write is already ordered.
     fn flush_resource(&self, _: &Arc<Resource<B>>) {}
 
+    /// The levels after `base_level` up to `last_level` are each filled from the one above, in `format`,
+    /// in layers `first_layer` to `last_layer`; false when the device cannot, and st/mesa then makes
+    /// them its own way.
     fn generate_mipmap(
         &self,
-        _: &Arc<Resource<B>>,
-        _: values::Format,
-        _: u32,
-        _: u32,
-        _: u32,
-        _: u32,
+        resource: &Arc<Resource<B>>,
+        format: values::Format,
+        base_level: u32,
+        last_level: u32,
+        first_layer: u32,
+        last_layer: u32,
     ) -> bool {
-        self.call(false, || not_moved("generate_mipmap"))
+        self.call(false, || {
+            let (Some((texture, desc)), Some(format)) =
+                (resource.texture(), crate::format::format(format.0))
+            else {
+                return false;
+            };
+            let mut backend = self.shared.backend();
+            if self.set.borrow_mut().tracker.close(&mut *backend).is_err() {
+                return false;
+            }
+            backend
+                .generate_mips(
+                    texture,
+                    desc,
+                    format,
+                    base_level + 1..last_level + 1,
+                    first_layer..last_layer + 1,
+                )
+                .is_ok()
+        })
     }
 
     fn get_device_reset_status(&self) -> values::ResetStatus {
@@ -1377,6 +1429,105 @@ mod tests {
         let mut backend = driver.shared.backend();
         let got = texels(&mut backend, &dst, 1, [8, 8, 4]);
         assert_eq!(got, copied(1, [8, 8, 4], 1, area, [3, 4, 2]));
+    }
+
+    /// A flush submits what was recorded: its fence is done once waited for, and a wait of no time
+    /// answers whether it is done without waiting.
+    #[test]
+    fn a_flush_gives_the_fence_of_its_submission() {
+        let mut device = Device::new();
+        let src = Arc::new(device.buffer(&numbered()));
+        let dst = Arc::new(device.buffer(&[200; 64]));
+        let (driver, context) = context(device);
+        context.resource_copy_region(&dst, 0, 0, 0, 0, &src, 0, &pipe_box([0, 0, 0, 64, 1, 1]));
+        let fence = Arc::new(context.flush(values::FlushFlags(0)).expect("a fence"));
+        let done = driver.shared.backend().fence_done(&fence.fence);
+        assert_eq!(driver.fence_finish(None, &fence, 0), done);
+        assert!(driver.fence_finish(None, &fence, u64::MAX));
+        assert!(driver.shared.backend().fence_done(&fence.fence));
+        let got = bytes(&mut driver.shared.backend(), &dst);
+        assert_eq!(got, numbered());
+    }
+
+    /// Levels after the base up to the last are each the average of the one above, in the layers named;
+    /// the base level, the levels past the last and the other layers keep what they held.
+    #[test]
+    fn generate_mipmap_fills_the_levels_after_the_base_in_the_layers_named() {
+        use crate::pipe::PIPE_FORMAT_R8G8B8A8_UNORM;
+        use crate::resources::tests::template_of;
+        use wcontainers_gpu::resource::{Extent, Origin, TextureRegion, WriteMode};
+        let mut device = Device::new();
+        let caps = device.backend.caps().clone();
+        let template = template_of(
+            PIPE_TEXTURE_2D_ARRAY,
+            [8, 8, 2],
+            4,
+            PIPE_FORMAT_R8G8B8A8_UNORM,
+        );
+        let texture = resources::create(&mut device.backend, &caps, &device.retired, &template)
+            .expect("a texture");
+        // Level l of layer n holds 10 (l + 1) + n in every byte, but level 1 of layer 1, whose texel
+        // (x, y) holds 10 (x + 4 y) + 5: its 2 by 2 blocks average 20 x + 80 y + 30 at level 2.
+        let (raw, _) = texture.texture().expect("a texture");
+        for layer in 0..2u32 {
+            for level in 0..4u32 {
+                let n = 8 >> level;
+                let mut bytes = vec![(10 * (level + 1) + layer) as u8; (n * n * 4) as usize];
+                if (layer, level) == (1, 1) {
+                    for y in 0..n {
+                        for x in 0..n {
+                            let at = ((y * n + x) * 4) as usize;
+                            bytes[at..at + 4].fill((10 * (x + 4 * y) + 5) as u8);
+                        }
+                    }
+                }
+                let region = TextureRegion {
+                    texture: raw,
+                    mip: level,
+                    layer,
+                    origin: Origin::default(),
+                    stencil: false,
+                };
+                let extent = Extent {
+                    width: n,
+                    height: n,
+                    depth_or_layers: 1,
+                };
+                device
+                    .backend
+                    .write_texture(&region, extent, &bytes, n * 4, n, WriteMode::Ordered);
+            }
+        }
+        let texture = Arc::new(texture);
+        let (driver, context) = context(device);
+        let format = values::Format(PIPE_FORMAT_R8G8B8A8_UNORM);
+        assert!(context.generate_mipmap(&texture, format, 1, 2, 1, 1));
+        let mut backend = driver.shared.backend();
+        let level = |backend: &mut Recorder, level: u32| {
+            let n = 8 >> level;
+            texels(backend, &texture, level, [n, n, 2])
+        };
+        let held = |level: u32, layer: u32| {
+            let n = 8 >> level;
+            vec![(10 * (level + 1) + layer) as u8; (n * n * 4) as usize]
+        };
+        let layers = |zero: Vec<u8>, one: Vec<u8>| [zero, one].concat();
+        assert_eq!(
+            level(&mut backend, 0),
+            layers(held(0, 0), held(0, 1)),
+            "the level above the base"
+        );
+        let made: Vec<u8> = [30u8, 50, 110, 130].iter().flat_map(|v| [*v; 4]).collect();
+        assert_eq!(
+            level(&mut backend, 2),
+            layers(held(2, 0), made),
+            "the level made"
+        );
+        assert_eq!(
+            level(&mut backend, 3),
+            layers(held(3, 0), held(3, 1)),
+            "the level past the last"
+        );
     }
 
     /// Between buffers the destination's x and the box's x and width are bytes.
