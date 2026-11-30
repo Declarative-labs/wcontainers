@@ -122,7 +122,10 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
                     choices,
                 } => instruction.simulate(choices, processor, memory, word, mutation_hook),
                 Self::Brk => Err(Exception::Breakpoint {
-                    comment: (IMM16.read(word) >> u32::from(crate::planted::is(31))) as u16,
+                    comment: IMM16
+                        .read(word)
+                        .wrapping_shr(u32::from(crate::planted::is(31)))
+                        as u16,
                 }),
                 Self::WaitForInterrupt(WaitForInterruptBehavior::Traps) => {
                     Err(Exception::WaitTrapped(if crate::planted::is(256) {

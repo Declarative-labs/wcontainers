@@ -976,6 +976,17 @@ fn a_fetch_faults_at_the_first_byte_of_the_word_whose_page_forbids_fetching_it()
     );
 }
 
+/// LDR (register, SIMD&FP) decodes `if option<1> == '0' then UNDEFINED;`: the word is undefined before any access.
+#[test]
+fn an_ldr_whose_register_offset_option_is_unallocated_is_undefined() {
+    let word = encode(Instruction::LdrQLdstRegoff, &[(RM, 2), (RN, 1)]);
+    let (after, _) = run(
+        to_load_store(Instruction::LdrQLdstRegoff, NO_CHOICES),
+        to_state(word, READ_WRITE, READ_WRITE),
+    );
+    assert_raised(&after, Exception::UndefinedInstruction);
+}
+
 #[test]
 fn mrs_reads_the_cache_type_the_chip_fixes() {
     let word = encode(Instruction::MrsCtrEl0, &[(RT, 3)]);
