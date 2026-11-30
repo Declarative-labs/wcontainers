@@ -4275,8 +4275,6 @@ name = "wcontainers-component-object-model-direct"
 version = "0.1.0"
 dependencies = [
  "libc",
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
  "wcontainers-volatile-bytes",
  "wcontainers-volatile-bytes-pointer",
@@ -4312,8 +4310,6 @@ dependencies = [
 name = "wcontainers-direct3d-11-conformance"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
  "wcontainers-direct3d-11",
  "wcontainers-direct3d-common",
@@ -4346,8 +4342,6 @@ dependencies = [
 name = "wcontainers-direct3d-11-hostile"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
@@ -4368,8 +4362,6 @@ dependencies = [
 name = "wcontainers-direct3d-11-recorder"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
@@ -4413,8 +4405,6 @@ dependencies = [
 name = "wcontainers-direct3d-12-conformance"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
  "wcontainers-direct3d-12",
  "wcontainers-direct3d-common",
@@ -4439,8 +4429,6 @@ dependencies = [
 name = "wcontainers-direct3d-12-hostile"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
@@ -4460,8 +4448,6 @@ dependencies = [
 name = "wcontainers-direct3d-12-recorder"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
@@ -4509,8 +4495,6 @@ dependencies = [
 name = "wcontainers-direct3d-common-conformance"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
  "wcontainers-direct3d-common",
  "wcontainers-volatile-bytes",
@@ -4530,8 +4514,6 @@ dependencies = [
 name = "wcontainers-direct3d-common-hostile"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
@@ -4550,8 +4532,6 @@ dependencies = [
 name = "wcontainers-direct3d-common-recorder"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
@@ -4599,8 +4579,6 @@ dependencies = [
 name = "wcontainers-directx-graphics-infrastructure-conformance"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-volatile-bytes",
@@ -4620,8 +4598,6 @@ dependencies = [
 name = "wcontainers-directx-graphics-infrastructure-hostile"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
@@ -4640,8 +4616,6 @@ dependencies = [
 name = "wcontainers-directx-graphics-infrastructure-recorder"
 version = "0.1.0"
 dependencies = [
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-11",
