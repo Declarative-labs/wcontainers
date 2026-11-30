@@ -21,7 +21,7 @@ use wcontainers_readiness::Readiness;
 use wcontainers_route_resolver::RouteResolver;
 use wcontainers_tcp_sockets::TcpSockets;
 use wcontainers_udp_sockets::UdpSockets;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 #[allow(reviewable::trait_not_verified, reason = "the contract is not written yet")]
 pub trait System:
@@ -204,7 +204,7 @@ pub trait StreamTransport: Readiness<Self::Endpoint> {
     fn receive_stream(
         &self,
         peer: &Self::Endpoint,
-        into: &impl VolatileBytes,
+        into: &mut impl VolatileBytesMut,
     ) -> Result<usize, HostError>;
     fn close_stream(&self, peer: &Self::Endpoint);
 }

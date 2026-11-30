@@ -1,55 +1,38 @@
 #![no_std]
 
-pub mod execution;
-pub mod memory;
-pub mod processor_state;
-
 use vstd::prelude::*;
-use wcontainers_guest_executor::Interrupter;
-
-use crate::execution::Execution;
-use crate::memory::TaskMemory;
-use crate::processor_state::TaskProcessorState;
+use wcontainers_memory_capability_table::MemoryCapabilityTable;
+use wcontainers_volatile_bytes::VolatileBytes;
 
 verus! {
 
 /// All of a kernel except its userspace ABI.
-pub trait KernelCore: TaskMemory<Self::Task> + TaskProcessorState<Self::Task> {
-    /// An individual thread of execution, with its own set of capabilities.
-    type Task;
+pub trait KernelCore<MemoryView: VolatileBytes> {
+    type MemoryCapabilities: MemoryCapabilityTable<MemoryView>;
 
     type CreateTaskError;
 
-    fn create_task(&mut self) -> (created: Result<Self::Task, Self::CreateTaskError>)
+    fn create_task<ProcessorState>(&mut self) -> (created: Result<
+        Task<Self::MemoryCapabilities, ProcessorState>,
+        Self::CreateTaskError,
+    >)
         ensures
-            created matches Ok(task) ==> memory::holds_no_memory(
-                Self::memory_capabilities_of(task),
-            ),
+            created matches Ok(task) ==> holds_no_memory(task.memory_capabilities),
     ;
+}
 
-    type ProcessorException;
+/// An individual thread of execution, with its own set of capabilities.
+pub struct Task<MemoryCapabilities, ProcessorState> {
+    pub memory_capabilities: MemoryCapabilities,
+    /// The registers of the processor as they were saved when a task last stopped running.
+    pub saved_processor_state: Option<ProcessorState>,
+}
 
-    type RunError;
-
-    // VERUS: no `impl Trait` in a trait, so the returned execution and interrupter are named types.
-    type Execution<'task>: Execution<
-        'task,
-        Self::Task,
-        Self::ProcessorException,
-        Self::RunError,
-        Self,
-    > where Self::Task: 'task;
-
-    type Interrupter: Interrupter;
-
-    fn prepare_execution(task: &mut Self::Task) -> (prepared: (
-        Self::Execution<'_>,
-        Self::Interrupter,
-    ))
-        ensures
-            *prepared.0.task() == *old(task),
-            *final(prepared.0.task()) == *final(task),
-    ;
+pub open spec fn holds_no_memory<
+    MemoryView: VolatileBytes,
+    Capabilities: MemoryCapabilityTable<MemoryView>,
+>(capabilities: Capabilities) -> bool {
+    capabilities.state() == Map::<u64, wcontainers_memory_shard::MemoryShard<MemoryView>>::empty()
 }
 
 } // verus!

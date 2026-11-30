@@ -10,6 +10,7 @@ mod foreign_implementation {
 }
 
 use vstd::prelude::*;
+use wcontainers_volatile_bytes::VolatileBytesMut;
 
 verus! {
 
@@ -18,11 +19,14 @@ pub trait ByteSource {
     type Error;
 
     /// Reads bytes into the start of the buffer, once, and returns the number of bytes read.
-    fn read(&mut self, into: &mut [u8]) -> (read: Result<usize, Self::Error>)
+    fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> (read: Result<
+        usize,
+        Self::Error,
+    >)
         ensures
-            final(into)@.len() == old(into)@.len(),
-            read matches Ok(count) ==> count <= old(into)@.len(),
+            final(into).spec_view_target().length == old(into).spec_view_target().length,
+            read matches Ok(count) ==> count <= old(into).spec_view_target().length,
     ;
 }
 
-}
+} // verus!

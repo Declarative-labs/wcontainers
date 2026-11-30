@@ -12,6 +12,7 @@ mod foreign_implementation {
 }
 
 use vstd::prelude::*;
+use wcontainers_volatile_bytes::VolatileBytes;
 
 verus! {
 
@@ -20,10 +21,13 @@ pub trait ByteSink {
     type Error;
 
     /// Writes bytes from the start of the buffer, once, and returns the number of bytes written.
-    fn write(&mut self, bytes: &[u8]) -> (written: Result<usize, Self::Error>)
+    fn write<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> (written: Result<
+        usize,
+        Self::Error,
+    >)
         ensures
-            written matches Ok(count) ==> count <= bytes@.len(),
+            written matches Ok(count) ==> count <= bytes.spec_view_target().length,
     ;
 }
 
-}
+} // verus!
