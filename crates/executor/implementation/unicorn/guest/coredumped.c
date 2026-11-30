@@ -2,8 +2,8 @@
 // The dumping thread's pending and blocked signals and a vector register; a dump by a thread that
 // is not the first (the order of the notes, the first thread's state and flags, the call each
 // thread is in); the times of the first thread, of another and of reaped children; what each
-// coredump_filter value writes of each kind of mapping, the segments' flags and sizes and the
-// NT_FILE entries of files under DIR and of shared anonymous memory; a core size limit at the end
+// coredump_filter value writes of each kind of mapping and of the vDSO, the segments' flags and
+// sizes and the NT_FILE entries of files under DIR and of /dev/zero mapped and shared anonymous; a core size limit at the end
 // of the first page of memory and a byte under it; an old core replaced; the arguments shown once
 // past 80 bytes; a dump whose last segment ends in pages of zeros; and a file mapped and never
 // touched. A second argument names the one part to do ("backend" is the old core and the untouched
@@ -19,6 +19,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/auxv.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
@@ -311,7 +312,7 @@ static struct {
     const char *name;
     char *at;
     long pages;
-} regions[8];
+} regions[9];
 
 static char *map_file(const char *name, int mode, const char *first, int flags, int prot,
                       int unlinked) {
@@ -351,6 +352,11 @@ static void make_regions(void) {
         "file with ELF's magic", map_file("dumped-elf", 0644, "\x7f" "ELF magic", MAP_PRIVATE, PROT_READ, 0), 2};
     regions[7] = (typeof(regions[7])){
         "executable file", map_file("dumped-executable", 0755, "not ELF", MAP_PRIVATE, PROT_READ, 0), 2};
+    int zero = open("/dev/zero", O_RDONLY);
+    char *zeros = mmap(0, 2 * PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE, zero, 0);
+    close(zero);
+    strcpy(zeros, "zero private");
+    regions[8] = (typeof(regions[8])){"/dev/zero private", zeros, 2};
 }
 
 static void filter(unsigned value) {
@@ -378,6 +384,9 @@ static void filter(unsigned value) {
         printf("  %s: pages written %ld of %ld, flags %x\n", regions[i].name,
                (long)segment->p_filesz / PAGE, (long)segment->p_memsz / PAGE, segment->p_flags);
     }
+    // The vDSO is written whole whatever the filter.
+    Elf64_Phdr *vdso = segment_of(getauxval(AT_SYSINFO_EHDR));
+    printf("  the vDSO written whole %d\n", vdso && vdso->p_filesz == vdso->p_memsz);
     if (value != 0x33)
         return;
     // The NT_FILE entries of the files under the directory and of shared anonymous memory.
