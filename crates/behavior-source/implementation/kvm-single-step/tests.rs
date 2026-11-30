@@ -1101,3 +1101,41 @@ fn the_arena_starts_after_the_handler_its_stack_and_three_unmapped_tables() {
         [HANDLER + 2 * PAGE_SIZE, HANDLER + 5 * PAGE_SIZE]
     );
 }
+
+/// Returns each run of pages EL0 may write after the machine's last state, and whether it kept the run's first frame.
+fn to_writable_runs(chip: &KvmSingleStepMachine) -> Vec<(std::ops::Range<u64>, bool)> {
+    chip.writable_runs
+        .iter()
+        .map(|run| (run.addresses.clone(), run.frame.is_some()))
+        .collect()
+}
+
+/// The pages EL0 may write are runs of neighboring pages, two writable ranges side by side making one, with the run's
+/// first frame while its pages lie on consecutive frames: always in a full load or a load into fresh resident pages,
+/// and not once an incremental load gave the second page its frame before the first.
+#[test]
+#[ignore = "needs KVM"]
+fn writable_pages_are_runs_with_their_first_frame_while_their_frames_follow_on() {
+    let fetchable = PagePermission::Mapped {
+        data_access: DataAccess::ReadWrite,
+        instruction_fetch: InstructionFetch::Allowed,
+    };
+    let first = to_permission(ELSEWHERE..ELSEWHERE + PAGE_SIZE, READ_WRITE);
+    let second = to_permission(ELSEWHERE + PAGE_SIZE..ELSEWHERE + 2 * PAGE_SIZE, fetchable);
+    let both = to_store(DATA + 8, vec![first, second.clone()]);
+    let data = DATA..DATA + PAGE_SIZE;
+    let joined = ELSEWHERE..ELSEWHERE + 2 * PAGE_SIZE;
+    for loading in [MemoryLoading::Full, MemoryLoading::Incremental] {
+        let mut chip = to_machine(loading);
+        run_on(&mut chip, &both);
+        assert_eq!(
+            to_writable_runs(&chip),
+            [(data.clone(), true), (joined.clone(), true)],
+            "{loading:?}"
+        );
+    }
+    let mut chip = to_machine(MemoryLoading::Incremental);
+    run_on(&mut chip, &to_store(DATA + 8, vec![second]));
+    run_on(&mut chip, &both);
+    assert_eq!(to_writable_runs(&chip), [(data, true), (joined, false)]);
+}
