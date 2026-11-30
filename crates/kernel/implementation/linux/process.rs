@@ -406,7 +406,7 @@ pub(crate) struct Thread {
     /// sequence is checked first (`rseq_event_mask`).
     pub rseq_event: bool,
     /// Its call's answer is a seccomp filter's SECCOMP_RET_ERRNO, not the call's own.
-    pub answered_by_filter: bool,
+    pub(crate) answered_by_filter: bool,
     /// The address and syndrome of the thread's last fault, which every later frame shows.
     pub fault: (u64, u64),
     /// Signals a fault forced on the thread, which even the first process acts on.

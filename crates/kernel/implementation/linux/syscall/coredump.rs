@@ -19,7 +19,9 @@ use crate::linux::elf_uapi::{
     NT_ARM_TAGGED_ADDR_CTRL, NT_ARM_TLS, NT_AUXV, NT_FILE, NT_PRFPREG, NT_PRPSINFO, NT_PRSTATUS,
     NT_SIGINFO, PT_LOAD, PT_NOTE, elf64_hdr, elf64_note, elf64_phdr,
 };
-use crate::linux::general::{AT_FDCWD, O_CREAT, O_EXCL, O_WRONLY, RLIMIT_CORE};
+use crate::linux::general::{
+    AT_FDCWD, O_CREAT, O_EXCL, O_WRONLY, RLIMIT_CORE, S_IXGRP, S_IXOTH, S_IXUSR,
+};
 use crate::linux::ptrace::{user_fpsimd_state, user_hwdebug_state};
 use crate::linux_extra::*;
 use crate::memory::{Backing, Mapping};
@@ -37,6 +39,16 @@ const MIN_COREDUMP: u64 = PAGE_SIZE;
 
 /// The most of the file one stage writes.
 const CHUNK: u64 = 64 * PAGE_SIZE;
+
+/// The mode a core file must have, of the bits `do_coredump` checks: the owner's read and write.
+///
+/// <https://elixir.bootlin.com/linux/v7.0/source/fs/coredump.c>
+const CORE_MODE: u32 = 0o600;
+
+/// The bits of a core file's mode `do_coredump` checks: all but the owner's execute.
+///
+/// <https://elixir.bootlin.com/linux/v7.0/source/fs/coredump.c>
+const CORE_MODE_CHECKED: u32 = 0o677;
 
 /// The wait status bit of a process that dumped core.
 const CORE_DUMPED: i32 = 0x80;
@@ -228,7 +240,7 @@ fn step<S: crate::System, C: Executor + 'static>(
             // of one link, the user's, writable, of mode 0600. Made just now with O_EXCL by this
             // user (files::open gives a new node the caller's fsuid), only the mode can differ,
             // by the umask.
-            if file.borrow().node.borrow().mode & 0o677 != 0o600 {
+            if file.borrow().node.borrow().mode & CORE_MODE_CHECKED != CORE_MODE {
                 return Ok(false);
             }
             dump.file = Some(file);
@@ -436,9 +448,20 @@ fn notes<S: crate::System, C: Executor + 'static>(
     Ok(notes)
 }
 
-/// The system call number of a thread in none (`NO_SYSCALL`,
-/// <https://elixir.bootlin.com/linux/v7.0/source/arch/arm64/include/asm/ptrace.h>).
+/// The system call number of a thread in none (`NO_SYSCALL`).
+///
+/// <https://elixir.bootlin.com/linux/v7.0/source/arch/arm64/include/asm/ptrace.h>
 const NO_SYSCALL: i32 = -1;
+
+/// The psinfo state of a thread that runs, as `fill_psinfo` numbers it.
+///
+/// <https://elixir.bootlin.com/linux/v7.0/source/fs/binfmt_elf.c>
+const TASK_RUNNING: u8 = 0;
+
+/// The psinfo state of a thread that waits uninterruptibly, as `fill_psinfo` numbers it.
+///
+/// <https://elixir.bootlin.com/linux/v7.0/source/fs/binfmt_elf.c>
+const TASK_UNINTERRUPTIBLE: u8 = 2;
 
 /// `PROC_FIELDS_NOT_TRACKED`'s detail for a core's notes: the task flags are those
 /// `/proc/<pid>/stat` shows.
@@ -511,9 +534,9 @@ fn process_info<S: crate::System, C: Executor + 'static>(
     // waits uninterruptibly in `coredump_task_exit`, which marks it PF_POSTCOREDUMP (MEASURED:
     // 0x400448 with the reference's own bit 0x800000 left out).
     let (state, flags) = if pid == dumping {
-        (0, PF_DUMPCORE | PF_SIGNALED | PF_SUPERPRIV)
+        (TASK_RUNNING, PF_DUMPCORE | PF_SIGNALED | PF_SUPERPRIV)
     } else {
-        (2, PF_SIGNALED | PF_POSTCOREDUMP)
+        (TASK_UNINTERRUPTIBLE, PF_SIGNALED | PF_POSTCOREDUMP)
     };
     let mut flag = PF_RANDOMIZE | flags;
     if !process.execed {
@@ -625,7 +648,11 @@ fn dump_size<S: crate::System, C: Executor + 'static>(
             offset,
             copied,
             ..
-        } => (node.borrow().mode & 0o111 != 0, *offset, !copied.is_empty()),
+        } => (
+            node.borrow().mode & (S_IXUSR | S_IXGRP | S_IXOTH) != 0,
+            *offset,
+            !copied.is_empty(),
+        ),
         // A private mapping of /dev/zero keeps the device's file, not executable, and its pages
         // are anonymous (`mmap_zero`; MEASURED: written under MAPPED_PRIVATE alone).
         Backing::Zero { offset, .. } => (false, *offset, true),
@@ -678,7 +705,7 @@ impl Writer {
         true
     }
 
-    /// `dump_align`. A skip is pending here only once the writer stopped, and then writes nothing.
+    /// `dump_align`, with no skip pending but once the writer stopped, which then writes nothing.
     fn align(&mut self, alignment: u64) {
         let over = self.position % alignment;
         if over != 0 {

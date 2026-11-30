@@ -246,7 +246,7 @@ impl Filter {
             // seccomp then refuses; both refusals are EINVAL, so only seccomp's list is kept.
             let valid = match code {
                 _ if code == alu(BPF_DIV, BPF_K) => k != 0,
-                _ if code == alu(BPF_LSH, BPF_K) || code == alu(BPF_RSH, BPF_K) => k < 32,
+                _ if code == alu(BPF_LSH, BPF_K) || code == alu(BPF_RSH, BPF_K) => k < u32::BITS,
                 LD_MEM | LDX_MEM | ST | STX => k < BPF_MEMWORDS,
                 JA => (k as usize) < length - pc - 1,
                 _ if is_conditional(code) => {

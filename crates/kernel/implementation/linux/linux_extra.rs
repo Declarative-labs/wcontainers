@@ -841,6 +841,8 @@ pub(crate) struct elf_prpsinfo {
 pub(crate) const ELF_PRARGSZ: usize = 80;
 
 /// Task flags a core file's process note shows (`linux/sched.h`'s `PF_*`).
+/// A thread that waited for another thread's core dump
+/// (<https://elixir.bootlin.com/linux/v7.0/source/include/linux/sched.h>).
 pub(crate) const PF_POSTCOREDUMP: u64 = 0x8;
 pub(crate) const PF_FORKNOEXEC: u64 = 0x40;
 pub(crate) const PF_SUPERPRIV: u64 = 0x100;
