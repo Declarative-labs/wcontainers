@@ -8,6 +8,7 @@
 
 use wcontainers_arm64::way::{Kept, SLOT_BITS};
 use wcontainers_arm64::{Arm64, Way};
+use wcontainers_guest_cpu::{HostCode, PIECE_BYTES_MOST, Stopping};
 use wcontainers_translator::{LookAhead, NativeRequest, translate_instructions};
 
 const LOOK_AHEAD: &str = include_str!("../statement/look_ahead.rs");
@@ -282,5 +283,138 @@ fn a_piece_too_long_for_its_branches_is_made_shorter() {
         let shorter = translate_instructions::<Arm64>(&bytes, GUEST, &bounded, &way, &())
             .expect("the piece of 1000 is made");
         assert_eq!(out.bytes(), shorter.bytes(), "displaced {displaced}");
+    }
+}
+
+/// The piece that `translate_instructions` makes with full look-ahead of `code`: how many guest instructions it
+/// holds and its bytes, each way; and that it is, word for word, the piece of look-ahead bounded at that many.
+fn made(code: &[u32], displaced: bool) -> (usize, usize) {
+    let request = NativeRequest {
+        look_ahead: LookAhead::Full,
+        exact_replay: true,
+        stop: false,
+        step: false,
+    };
+    let way = Way::InProcess {
+        slot: SLOT,
+        displaced,
+        kept: Kept::USUAL,
+    };
+    let bytes: Vec<u8> = code.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let out = translate_instructions::<Arm64>(&bytes, GUEST, &request, &way, &())
+        .expect("the piece is made");
+    let guests: std::collections::BTreeSet<u64> =
+        out.code().spans.iter().map(|s| s.guest).collect();
+    let n = guests.len();
+    assert_eq!(guests.first(), Some(&GUEST));
+    assert_eq!(
+        guests.last(),
+        Some(&(GUEST + 4 * (guests.len() as u64 - 1)))
+    );
+    let bounded = NativeRequest {
+        look_ahead: LookAhead::Bounded(u32::try_from(n).expect("a count")),
+        ..request
+    };
+    let shorter = translate_instructions::<Arm64>(&bytes, GUEST, &bounded, &way, &())
+        .expect("the shorter piece is made");
+    assert_eq!(out.bytes(), shorter.bytes(), "displaced {displaced}");
+    (n, out.bytes().len())
+}
+
+/// A piece's code is too long once it holds more than its cap (`PIECE_BYTES_MOST`, 256 KiB) and not before.
+#[test]
+fn a_piece_is_too_long_past_its_cap_and_not_at_it() {
+    assert_eq!(PIECE_BYTES_MOST, 256 << 10);
+    let mut code = HostCode::new();
+    code.start(GUEST, false, Stopping::Plain);
+    let nop = 0xd503_201fu32.to_le_bytes();
+    for _ in 0..PIECE_BYTES_MOST / 4 {
+        code.push(&nop);
+    }
+    assert_eq!(code.offset(), PIECE_BYTES_MOST);
+    assert!(code.reaches());
+    code.push(&nop);
+    assert!(!code.reaches());
+}
+
+/// Once a piece is too long, none of its code out of line is placed (`HostCode::finish`); before, all of it is.
+#[test]
+fn no_code_out_of_line_is_placed_once_a_piece_is_too_long() {
+    for too_long in [false, true] {
+        let mut code = HostCode::new();
+        code.start(GUEST, false, Stopping::Plain);
+        code.push(&[0; 4]);
+        code.defer(|code| code.push(&[1; 4]));
+        code.defer(|code| code.push(&[2; 4]));
+        if too_long {
+            code.too_far();
+        }
+        code.finish();
+        let placed: &[u8] = if too_long {
+            &[0; 4]
+        } else {
+            &[0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2]
+        };
+        assert_eq!(code.bytes, placed, "too long {too_long}");
+    }
+}
+
+/// No piece's code is ever longer than four times its cap, 1 MiB, what `cbz` and `b.cond` span: the translator writes
+/// no more of a piece once it is too long, and `HostCode::push` refuses to go on past that.
+#[test]
+#[should_panic(expected = "the translator writes no more of a piece once it is too long")]
+fn no_piece_s_code_is_longer_than_four_times_its_cap() {
+    let mut code = HostCode::new();
+    code.start(GUEST, false, Stopping::Plain);
+    let nop = 0xd503_201fu32.to_le_bytes();
+    for _ in 0..PIECE_BYTES_MOST {
+        code.push(&nop);
+    }
+    assert_eq!(code.offset(), 4 * PIECE_BYTES_MOST);
+    code.push(&nop);
+}
+
+/// A piece whose code passes its cap is made again with half as many instructions, until it fits. `svc #0` is a call
+/// into the floor: one `b` in line and 7 words out of line (carry.rs `process_call`), 32 bytes. Of 39999 of them and a
+/// `ret`, the pieces of 40000, 20000 and 10000 instructions pass the 262144 bytes; the piece of 5000 is made.
+#[test]
+fn a_piece_over_its_cap_is_made_shorter() {
+    let mut code = vec![0xd400_0001u32; 39_999];
+    code.push(0xd65f_03c0);
+    for displaced in [false, true] {
+        let (n, bytes) = made(&code, displaced);
+        assert_eq!(n, 5000, "displaced {displaced}, {bytes} bytes");
+        assert!(bytes <= PIECE_BYTES_MOST, "{bytes}");
+    }
+}
+
+/// A main line past the cap stops being written: 50000 loads (`ldr x2, [x1]`: 6 words in line and 12 out of line,
+/// 72 bytes) and a `ret` are 1.2 MB in line alone; the pieces of 50001, 25000, 12500 and 6250 instructions pass the cap,
+/// and the piece of 3125 is made.
+#[test]
+fn a_main_line_past_the_cap_is_made_shorter() {
+    let mut code = vec![0xf940_0022u32; 50_000];
+    code.push(0xd65f_03c0);
+    for displaced in [false, true] {
+        let (n, bytes) = made(&code, displaced);
+        assert_eq!(n, 3125, "displaced {displaced}, {bytes} bytes");
+        assert!(bytes <= PIECE_BYTES_MOST, "{bytes}");
+    }
+}
+
+/// A loop whose copy would be written more than 1 MiB after its test (the test's `cbz` then could not reach it; the
+/// translator stopped on "a piece's own copy is near" before the cap): `ldr x2, [x1]` 15000 times, `subs x0, x0, #1`,
+/// `b.ne` back to the first load, `ret`. The pieces of 15003, 7501 and 3750 instructions pass the cap; the piece of
+/// 1875 is made.
+#[test]
+fn a_loop_whose_copy_is_far_is_made_shorter() {
+    let mut code = vec![0xf940_0022u32; 15_000];
+    code.push(0xf100_0400);
+    code.push(0x5400_0001 | ((15_001u32.wrapping_neg() & 0x7_ffff) << 5));
+    code.push(0xd65f_03c0);
+    for displaced in [false, true] {
+        let (n, bytes) = made(&code, displaced);
+        assert_eq!(n, 1875, "displaced {displaced}, {bytes} bytes");
+        assert!(bytes <= PIECE_BYTES_MOST, "{bytes}");
     }
 }

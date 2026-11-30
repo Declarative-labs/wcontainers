@@ -8,7 +8,7 @@ use std::ops::Range;
 use wcontainers_abi::PAGE_SIZE;
 use wcontainers_guest_cpu::{
     AddressPlace, BranchTable, Fixup, Guest, Held, Holds, HostCode, InsideCall, Native,
-    NativeReason, Registers, Resume, Route, Snapshot, effects,
+    NativeReason, PIECE_BYTES_MOST, Registers, Resume, Route, Snapshot, effects,
 };
 
 use crate::encode::{self, Register, ZERO, field, form};
@@ -40,6 +40,12 @@ const H_BYTES: u8 = size_of::<u16>() as u8;
 
 /// The bytes of one instruction.
 const INSTRUCTION: u64 = Arm64::MAX_LENGTH;
+
+/// The longest code in which `cbz`, `cbnz` and `b.cond` reach from any word to any other: 2^20 bytes (Arm ARM: imm19
+/// words, from 2^20 bytes back to 2^20 - 4 on); `b` (imm26) spans more. No piece's code is longer than four times its
+/// cap ([`PIECE_BYTES_MOST`]), so only `tbz` and `tbnz` (2^15) may not reach inside a piece.
+const CONDITIONAL_SPAN: usize = 1 << 20;
+const _: () = assert!(4 * PIECE_BYTES_MOST <= CONDITIONAL_SPAN);
 
 /// A call into the inside: `brk` with the call's code.
 pub fn call_word(call: InsideCall) -> u32 {
@@ -90,7 +96,9 @@ fn process_call(code: &mut HostCode, call: InsideCall, entries: u64) {
         code.push(&load_page(LINK, LINK_SLOT).to_le_bytes());
         code.restore(state);
         let to_back = back as i64 - code.offset() as i64;
-        let word = reaching(code, encode::branch(false, to_back));
+        // Reaches: no piece's code is longer than four times PIECE_BYTES_MOST (HostCode::push), 1 MiB.
+        let word = encode::branch(false, to_back)
+            .expect("a piece spans at most 1 MiB, which a `b` reaches");
         code.push(&word.to_le_bytes());
         code.restore(after);
     });
@@ -187,7 +195,9 @@ pub(crate) fn enter_at(way: Way, code: &mut HostCode, to: usize) -> bool {
     }
     enter(way, code);
     let back = to as i64 - code.offset() as i64;
-    let word = reaching(code, encode::branch(false, back));
+    // Reaches: no piece's code is longer than four times PIECE_BYTES_MOST (HostCode::push), 1 MiB.
+    let word =
+        encode::branch(false, back).expect("a piece spans at most 1 MiB, which a `b` reaches");
     code.push(&word.to_le_bytes());
     true
 }
@@ -441,6 +451,8 @@ fn land(code: &mut HostCode, from: usize) {
 
 /// The branch word that reaches its place, or, where it does not, a word that faults (`udf #0`), with the piece
 /// noted too long ([`HostCode::too_far`]): the translator then makes it again shorter, so no such word is returned.
+/// Only [`land`] needs it, for a test's `tbz` or `tbnz` (2^15 bytes): every other branch reaches inside a piece
+/// ([`CONDITIONAL_SPAN`]).
 fn reaching(code: &mut HostCode, word: Result<u32, encode::DoesNotFit>) -> u32 {
     word.unwrap_or_else(|_| {
         code.too_far();
@@ -463,7 +475,10 @@ impl Tail {
             let w = if self.back_from.contains(&k) {
                 let back = self.back.expect("a branch back has a place to go");
                 let to_back = back as i64 - code.offset() as i64;
-                reaching(code, encode::retarget(w, to_back))
+                // A `b` (`back_from`), which reaches: no piece's code is longer than four times
+                // PIECE_BYTES_MOST (HostCode::push), 1 MiB.
+                encode::retarget(w, to_back)
+                    .expect("a piece spans at most 1 MiB, which a `b` reaches")
             } else {
                 w
             };
@@ -474,7 +489,9 @@ impl Tail {
         }
         if let Some(back) = self.back {
             let here = code.offset() as i64;
-            let word = reaching(code, encode::branch(false, back as i64 - here));
+            // Reaches: no piece's code is longer than four times PIECE_BYTES_MOST (HostCode::push), 1 MiB.
+            let word = encode::branch(false, back as i64 - here)
+                .expect("a piece spans at most 1 MiB, which a `b` reaches");
             code.push(&word.to_le_bytes());
         }
         code.restore(after);

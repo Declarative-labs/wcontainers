@@ -150,6 +150,14 @@ pub trait Native: Guest {
     fn look(_: &Self::Way, _: &mut HostCode) {}
 }
 
+/// THE CAP on a piece's code: a piece whose code grows past it is noted too long ([`HostCode::reaches`]) and made
+/// again shorter. Once its main line or its code out of line passes the cap, the translator writes no more of it,
+/// so no piece's code is ever longer than four times the cap (main line, code out of line, loop copies of the main
+/// line, and the entries of its exits), which [`HostCode::push`] enforces. Four times the cap is 1 MiB, what
+/// ARM64's `cbz`, `cbnz` and `b.cond` span (2^20 bytes back, 2^20 - 4 on), so these and `b` (2^27) reach from any
+/// word of a piece to any other.
+pub const PIECE_BYTES_MOST: usize = 1 << 18;
+
 /// Host code with its position map, written one guest instruction after another.
 #[derive(Debug, Default)]
 pub struct HostCode {
@@ -188,8 +196,8 @@ pub struct HostCode {
     /// Whether this is a stepping piece: one instruction whose every way on goes into the inside with
     /// [`InsideCall::Step`], none linked.
     pub stepping: bool,
-    /// Whether a branch inside the piece could not reach its place: the piece is too long, and is made again
-    /// shorter.
+    /// Whether a branch inside the piece could not reach its place or its code grew past [`PIECE_BYTES_MOST`]: the
+    /// piece is too long, and is made again shorter.
     too_far: bool,
     /// Where an execution of a guest instruction begins, by host offset, in the order they were written: each
     /// instruction's first word, in the main line and in a loop's copy, but at its look where its code starts with
@@ -225,7 +233,8 @@ impl HostCode {
         self.too_far = true;
     }
 
-    /// Whether every branch inside the piece reached its place.
+    /// Whether every branch inside the piece reached its place and its code is at most [`PIECE_BYTES_MOST`]
+    /// bytes. Once false, the translator writes no more of the piece.
     pub fn reaches(&self) -> bool {
         !self.too_far
     }
@@ -311,6 +320,13 @@ impl HostCode {
             self.spans.push(now);
         }
         self.bytes.extend_from_slice(bytes);
+        if self.bytes.len() > PIECE_BYTES_MOST {
+            self.too_far();
+        }
+        assert!(
+            self.bytes.len() <= 4 * PIECE_BYTES_MOST,
+            "the translator writes no more of a piece once it is too long"
+        );
     }
 
     /// Writes the first bytes of an exit to the direct guest `target`, which a loader may link; with `commit`,
@@ -547,10 +563,15 @@ impl HostCode {
         self.deferred.0.push(Box::new(place));
     }
 
-    /// Writes the code placed out of line, after the piece's last exit.
+    /// Writes the code placed out of line, after the piece's last exit; none once the piece is too long
+    /// ([`Self::reaches`]), so its code ends within one placement past [`PIECE_BYTES_MOST`].
     pub fn finish(&mut self) {
         while !self.deferred.0.is_empty() {
             for place in std::mem::take(&mut self.deferred.0) {
+                if !self.reaches() {
+                    self.deferred.0.clear();
+                    return;
+                }
                 place(self);
             }
         }
