@@ -792,3 +792,42 @@ them in the repository):
   profile (perf, 240 s each): shm_test01's time is in the kernel's exit and futex paths and the channel round trips to
   the engine thread, with the predicate helper at 17 % (now cheaper); hackbench01's is in the kernel's ppoll and
   `settle` and its guest memory reads through the engine thread. X3 is NOT reached.
+
+## X3 run 42: every control `enter_level` writes, the random-number stop, the hook binding in place (2026-11-30)
+
+- His main is still 4406c0201, an ancestor of the branch: nothing to merge. Every `crates/*/interface.rs` on it (33) and
+  every file beside them is byte-identical on the branch.
+- THE CHECK'S TWO SURVIVORS (nTWI set, DZE cleared in the SCTLR_EL1 value `enter_level` writes) now fail tests:
+  - `the_user_controls_hold_in_a_turn_that_passes_predicates`, the check's demonstration: [DC ZVA X0; SVC; WFI] through
+    `run_turn` with predicates; DC ZVA zeroes its 64-byte block, WFI is `IllegalInstruction` at its pc.
+  - `the_user_controls_are_linuxs` now runs each control alone, in a turn with predicates and one without: floating point
+    (CPACR FPEN), CTR_EL0 (UCT), DC ZVA (DZE), IC IVAU and DC CVAU (UCI), WFI traps (nTWI clear), MRS CurrentEL is
+    undefined (PSTATE at EL0); each case states its pc, X2 and the data block.
+  - `a_turn_that_passes_predicates_leaves_the_controls_of_one_that_passes_none` reads SCTLR_EL1 and PSTATE back after a
+    turn of each kind: Linux's four SCTLR bits and PSTATE's mode and masks at Arm's documented values, and every other
+    bit of both registers equal.
+- `requests.stop = true` in the random-number hook is removed: it changes nothing. New test
+  `a_random_number_read_in_a_loop_stops_the_run_in_its_block` runs [MRS X1, RNDR; B back] with a slice of 1,000,000 and
+  with none: `IllegalInstruction` at the read, X1 kept, 2 instructions counted. Without the stop it passes; without the
+  stop and the TLB flush a probe shows the loop going round with the read seen again each time, and the test fails. So the
+  flush ends the run: it makes the next block's fetch ask the TLB hook, which refuses it.
+- The system hook binding (`direct`): the hook is pushed into `system_hooks` first, and the user data pointer and the
+  handle's place are taken from it there, so the box never moves after its pointer is taken; on a refused add it is
+  popped. `call_system_hook` takes the register as `c_uint` (C's `uc_arm64_reg`, an enum with no negative value) and
+  converts it with `i32::try_from` and a lookup in the 32 registers unicorn names (X0 to X30, XZR; `HELPER(uc_hooksys64)`),
+  so no number outside Rust's enum becomes one; the suite's hook test now also reads into X30 and XZR. Marked lines: 4
+  before, 4 after.
+
+MEASURED on the Graviton4 at pushed 907cd00c6 (logs and runners in wcontainers-scratch/executor-restart/x3-run42/{logs,
+evidence}; nothing of them in the repository):
+- Job x42/20261130-021102: rustfmt check 0; clippy -D warnings 0 for the API crates and the stand-in; API suites 25 each
+  (direct, recording, hostile); stand-in unit 76, standin 7, volatile bytes 14; the executor suite in release 30 of 30
+  (1,219 s); harness lib test 1 of 1; harness quick tests 14 of 14.
+- Plants, the same job: every bit of SCTLR_EL1 (64) and PSTATE (32) flipped one at a time in `enter_level`, the check's
+  nTWI-set and DZE-cleared forms, the flush removed, and the hook told X0: 100 of 100 fail a test (the bits by the
+  read-back test, UCI, UCT, DZE, nTWI and the level also by the control test). The stop's removal: the stop is gone.
+- cargo-mutants 25.3.1 (job x42/20261130-025422): the direct crate, 86 mutants: 69 caught, 16 unviable, 1 timeout
+  (`answer` as `()`: no stop is ever asked, so the run hangs), 0 missed. memory.rs outside its tests: no mutants (the
+  run only removed a line).
+- X3 is NOT reached: shm_test01 and hackbench01 still wait (unchanged by this run), the full LTP waits on a load under
+  about 60 (130 to 165 during this run), the x86 run of the hook test waits on an x86 machine.
