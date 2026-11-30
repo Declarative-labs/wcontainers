@@ -1490,11 +1490,12 @@ fn a_restartable_sequences_abort_meets_the_watches_on_what_it_touches() {
 
 /// Watches what Linux writes for the signals framewatched's child sends itself.
 ///
-/// It records each access met. For SIGURG it watches the page of the word set_tid_address names, for SIGUSR1 the alternate
-/// stack and the page above it.
+/// It records each access met with the signal last taken. For SIGURG it watches the page of the word set_tid_address
+/// names, for SIGUSR2 and SIGUSR1 the alternate stack and the pages below and above it.
 #[derive(Default)]
 struct FrameWatcher {
-    met: Arc<Mutex<Vec<(u64, AccessKind)>>>,
+    met: Arc<Mutex<Vec<(Signal, u64, AccessKind)>>>,
+    taking: Option<Signal>,
 }
 
 impl Hooks for FrameWatcher {
@@ -1509,9 +1510,10 @@ impl Hooks for FrameWatcher {
         };
         let pages = match signal {
             Signal::SIGURG => 5..6,
-            Signal::SIGUSR1 => 1..5,
+            Signal::SIGUSR2 | Signal::SIGUSR1 => 0..5,
             _ => return,
         };
+        self.taking = Some(*signal);
         process.watch_memory(
             BUFFER + pages.start * PAGE_SIZE..BUFFER + pages.end * PAGE_SIZE,
             WatchesFor::All,
@@ -1525,7 +1527,10 @@ impl Hooks for FrameWatcher {
         address: u64,
         access: AccessKind,
     ) {
-        self.met.lock().unwrap().push((address, access));
+        let taking = self
+            .taking
+            .expect("a watch is set only as a signal is taken");
+        self.met.lock().unwrap().push((taking, address, access));
         process.watch_memory(page_of(address), WatchesFor::None);
     }
 }
@@ -1533,9 +1538,11 @@ impl Hooks for FrameWatcher {
 /// Taking a signal meets the watches on what Linux writes for it and on nothing else.
 ///
 /// A SIGURG with its default action writes nothing, not the thread's set_tid_address word, which
-/// only its end stores. A handler's frame on the alternate stack is written from its siginfo up to
-/// the stack's top (`get_sigframe`), so each page of that is met as a write and the page above the
-/// top is not met.
+/// only its end stores. A SIGUSR2 set to SIG_IGN writes nothing, though its SA_ONSTACK would put a
+/// frame on the alternate stack (`get_signal` drops an ignored signal before `handle_signal`). A
+/// handler's frame on the alternate stack is written from its siginfo up to the stack's top
+/// (`get_sigframe`), so each page of that is met as a write, and no page below the siginfo's and
+/// not the page above the top is met.
 #[test]
 fn taking_a_signal_meets_the_watches_on_what_it_writes_and_no_others() {
     let address = format!("{BUFFER:#x}");
@@ -1557,25 +1564,37 @@ fn taking_a_signal_meets_the_watches_on_what_it_writes_and_no_others() {
             .and_then(|hex| u64::from_str_radix(hex, 16).ok())
             .unwrap_or_else(|| panic!("seed {seed}: no frame address in {text:?}"));
         assert!(text.ends_with("child: exited 0\n"), "seed {seed}: {text:?}");
-        let met = met.lock().unwrap().clone();
-        let top = BUFFER + 4 * PAGE_SIZE;
-        let pages_met: BTreeSet<u64> = met.iter().map(|(at, _)| at / PAGE_SIZE).collect();
-        assert!(
-            !pages_met.contains(&((BUFFER + 5 * PAGE_SIZE) / PAGE_SIZE)),
-            "seed {seed}: the set_tid_address word's page met for an ignored signal: {met:x?}"
-        );
-        assert!(
-            !pages_met.contains(&(top / PAGE_SIZE)),
-            "seed {seed}: the page above the alternate stack met: {met:x?}"
-        );
-        for page in frame / PAGE_SIZE..top.div_ceil(PAGE_SIZE) {
+        let all_met = met.lock().unwrap().clone();
+        let met_for = |signal: Signal| -> Vec<(u64, AccessKind)> {
+            all_met
+                .iter()
+                .filter(|(taking, _, _)| *taking == signal)
+                .map(|(_, at, kind)| (*at, *kind))
+                .collect()
+        };
+        for (signal, how) in [
+            (Signal::SIGURG, "ignored by default"),
+            (Signal::SIGUSR2, "set to SIG_IGN"),
+        ] {
+            let met = met_for(signal);
             assert!(
-                met.iter()
-                    .any(|(at, kind)| at / PAGE_SIZE == page && *kind == AccessKind::Write),
-                "seed {seed}: the frame's page {:#x} not met as a write: {met:x?}",
-                page * PAGE_SIZE
+                met.is_empty(),
+                "seed {seed}: watches met for a signal {how}: {met:x?}"
             );
         }
+        let met = met_for(Signal::SIGUSR1);
+        let top = BUFFER + 4 * PAGE_SIZE;
+        let pages_met: BTreeSet<u64> = met.iter().map(|(at, _)| at / PAGE_SIZE).collect();
+        let first = frame / PAGE_SIZE;
+        assert_eq!(
+            pages_met,
+            (first..top / PAGE_SIZE).collect::<BTreeSet<u64>>(),
+            "seed {seed}: the pages met for a handler's frame from {frame:#x}: {met:x?}"
+        );
+        assert!(
+            met.iter().all(|(_, kind)| *kind == AccessKind::Write),
+            "seed {seed}: a frame's page met other than as a write: {met:x?}"
+        );
     }
 }
 

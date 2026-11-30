@@ -1,7 +1,9 @@
 // Signals in a child, for an embedder that watches what the kernel writes of them: framewatched
-// ADDRESS maps six pages at ADDRESS. Pages 1 to 3 are the alternate stack, page 4 lies just above
-// it and page 5 holds the word set_tid_address names. A SIGURG with its default action (ignored)
-// is taken, which writes nothing; then a SIGUSR1 handler runs on the alternate stack, which writes
+// ADDRESS maps six pages at ADDRESS. Page 0 lies just below the alternate stack, pages 1 to 3 are
+// the alternate stack, page 4 lies just above it and page 5 holds the word set_tid_address names.
+// A SIGURG with its default action (ignored) is taken, which writes nothing. A SIGUSR2 that
+// sigaction set to SIG_IGN, with SA_ONSTACK, is sent while blocked and taken as it is unblocked,
+// which writes nothing either. Then a SIGUSR1 handler runs on the alternate stack, which writes
 // its frame there. The child prints where the frame starts (its siginfo).
 #define _GNU_SOURCE
 #include <signal.h>
@@ -41,6 +43,16 @@ int main(int argc, char **argv) {
         sigprocmask(SIG_UNBLOCK, &urgent, 0);
         stack_t alternate = {.ss_sp = pages + PAGE, .ss_size = 3 * PAGE, .ss_flags = 0};
         sigaltstack(&alternate, 0);
+        struct sigaction ignored = {0};
+        ignored.sa_handler = SIG_IGN;
+        ignored.sa_flags = SA_ONSTACK;
+        sigaction(SIGUSR2, &ignored, 0);
+        sigset_t second;
+        sigemptyset(&second);
+        sigaddset(&second, SIGUSR2);
+        sigprocmask(SIG_BLOCK, &second, 0);
+        kill(getpid(), SIGUSR2);
+        sigprocmask(SIG_UNBLOCK, &second, 0);
         struct sigaction action = {0};
         action.sa_sigaction = on_usr1;
         action.sa_flags = SA_SIGINFO | SA_ONSTACK;
