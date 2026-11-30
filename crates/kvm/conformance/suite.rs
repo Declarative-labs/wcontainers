@@ -47,7 +47,9 @@ pub fn gives_memory_again_to_another_machine<T: Kvm>(_: T) {
     let Ok(mut memory) = T::set_user_memory_region(&first, 0, start, length) else {
         panic!("KVM refused the memory");
     };
-    let written: Vec<u8> = (0..length).map(|offset| (offset as u8).reverse_bits()).collect();
+    let written: Vec<u8> = (0..length)
+        .map(|offset| (offset as u8).reverse_bits())
+        .collect();
     assert_eq!(memory.write(&written), length);
     drop(first);
     let second = make_machine();
