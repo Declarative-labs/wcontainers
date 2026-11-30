@@ -2860,59 +2860,152 @@ mod tests {
         );
     }
 
-    /// The controls Linux gives its programs hold at EL0: floating point runs, CTR_EL0 reads (UCT), DC ZVA zeroes its
-    /// block (DZE), cache maintenance by address runs (UCI), and WFI traps (nTWI clear).
+    /// DC ZVA, X0.
+    const ZERO_BLOCK_AT_X0: u32 = 0xD50B_7420;
+    /// WFI.
+    const WAIT_FOR_INTERRUPT: u32 = 0xD503_207F;
+    /// The bytes DC ZVA zeroes on QEMU's max model, whose DCZID_EL0 gives 64.
+    const ZERO_BLOCK_BYTES: usize = 64;
+
+    /// Runs the code at [`CODE`] in a new space whose third page is all ones, with X0 at that page and X1 holding
+    /// [`WORD`], in one turn that passes predicates or none, and returns how it ended, the registers it left and the
+    /// block of the third page DC ZVA zeroes.
+    fn run_on_ones(
+        code: &[u32],
+        with_predicates: bool,
+    ) -> (Exit, RegisterBlock, [u8; ZERO_BLOCK_BYTES]) {
+        let data = page(2);
+        let mut memory = with_code::<Direct>(code);
+        memory.set_permissions(data..data + PAGE_SIZE, read_write());
+        memory
+            .write(data, &[u8::MAX; PAGE_SIZE as usize])
+            .expect("the data written");
+        let mut registers = RegisterBlock::ZERO;
+        registers.pc = CODE;
+        registers.x[0] = data;
+        registers.x[1] = WORD;
+        let mut predicates = distinct_predicates();
+        let exit = memory
+            .run_turn(
+                &mut registers,
+                with_predicates.then_some(&mut predicates),
+                Some(SLICE),
+                None,
+                None,
+            )
+            .0
+            .expect("a turn the stand-in supports");
+        let mut block = [u8::MAX; ZERO_BLOCK_BYTES];
+        memory.read(data, &mut block).expect("the data's block");
+        (exit, registers, block)
+    }
+
+    /// Each control Linux gives its programs holds at EL0 on its own, in a turn that passes predicates as in one that
+    /// passes none: floating point runs (CPACR_EL1 FPEN), CTR_EL0 reads (SCTLR_EL1 UCT), DC ZVA zeroes its block (DZE),
+    /// cache maintenance by address runs (UCI), WFI traps (nTWI clear), and CurrentEL, which EL0 may not read, is
+    /// undefined (PSTATE at EL0).
     #[test]
     fn the_user_controls_are_linuxs() {
         /// FMOV D0, X1, then FMOV X2, D0.
         const FLOATING_POINT_MOVES: [u32; 2] = [0x9E67_0020, 0x9E66_0002];
         /// MRS X3, CTR_EL0.
         const READ_CACHE_TYPE: u32 = 0xD53B_0023;
-        /// DC ZVA, X0.
-        const ZERO_BLOCK_AT_X0: u32 = 0xD50B_7420;
         /// IC IVAU, X0, then DC CVAU, X0.
         const CACHE_MAINTENANCE: [u32; 2] = [0xD50B_7520, 0xD50B_7B20];
-        /// WFI.
-        const WAIT_FOR_INTERRUPT: u32 = 0xD503_207F;
-        let data = page(2);
-        let code = [
-            FLOATING_POINT_MOVES[0],
-            FLOATING_POINT_MOVES[1],
-            READ_CACHE_TYPE,
-            ZERO_BLOCK_AT_X0,
-            CACHE_MAINTENANCE[0],
-            CACHE_MAINTENANCE[1],
-            SYSTEM_CALL,
-            WAIT_FOR_INTERRUPT,
+        /// MRS X4, CurrentEL.
+        const READ_CURRENT_LEVEL: u32 = 0xD538_4244;
+        let ones = [u8::MAX; ZERO_BLOCK_BYTES];
+        let zeros = [u8::MIN; ZERO_BLOCK_BYTES];
+        // Each control, its code, and the X2 and block that code leaves.
+        let runs: [(&str, &[u32], u64, [u8; ZERO_BLOCK_BYTES]); 4] = [
+            (
+                "floating point",
+                &[
+                    FLOATING_POINT_MOVES[0],
+                    FLOATING_POINT_MOVES[1],
+                    SYSTEM_CALL,
+                ],
+                WORD,
+                ones,
+            ),
+            ("UCT", &[READ_CACHE_TYPE, SYSTEM_CALL], 0, ones),
+            ("DZE", &[ZERO_BLOCK_AT_X0, SYSTEM_CALL], 0, zeros),
+            (
+                "UCI",
+                &[CACHE_MAINTENANCE[0], CACHE_MAINTENANCE[1], SYSTEM_CALL],
+                0,
+                ones,
+            ),
         ];
-        let mut memory = with_code::<Direct>(&code);
-        memory.set_permissions(data..data + PAGE_SIZE, read_write());
-        memory
-            .write(data, &[u8::MAX; PAGE_SIZE as usize])
-            .expect("the data written");
-        let (exit, registers) = run(&mut memory, CODE, data, WORD, SLICE);
-        assert!(matches!(exit, Exit::Syscall(_)), "{exit:?}");
-        assert_eq!(registers.x[2], WORD);
-        let mut zeroed = [u8::MAX; 64];
-        memory.read(data, &mut zeroed).expect("the zeroed block");
-        assert_eq!(zeroed, [0; 64]);
-        let (exit, registers) = run(&mut memory, CODE + 7 * 4, 0, 0, SLICE);
-        assert_eq!(
-            (exit, registers.pc),
-            (Exit::IllegalInstruction, CODE + 7 * 4)
-        );
+        let traps: [(&str, u32); 2] = [("nTWI", WAIT_FOR_INTERRUPT), ("EL0", READ_CURRENT_LEVEL)];
+        for with_predicates in [false, true] {
+            for (control, code, x2, left) in runs {
+                let (exit, registers, block) = run_on_ones(code, with_predicates);
+                let case = format!("{control}, predicates {with_predicates}");
+                assert!(matches!(exit, Exit::Syscall(_)), "{case}: {exit:?}");
+                assert_eq!(
+                    (registers.pc, registers.x[2], block),
+                    (CODE + super::INSTRUCTION_SIZE * code.len() as u64, x2, left),
+                    "{case}"
+                );
+            }
+            for (control, instruction) in traps {
+                let (exit, registers, _) = run_on_ones(&[instruction], with_predicates);
+                assert_eq!(
+                    (exit, registers.pc),
+                    (Exit::IllegalInstruction, CODE),
+                    "{control}, predicates {with_predicates}"
+                );
+            }
+        }
+    }
+
+    /// A turn that passes predicates leaves unicorn's CPU in the controls a turn that passes none leaves it in, every
+    /// bit of SCTLR_EL1 and PSTATE: SCTLR_EL1 with Linux's UCI, UCT and DZE set and nTWI clear, and PSTATE at EL0 on
+    /// SP_EL0 with every exception unmasked and the flags the guest left, all clear.
+    #[test]
+    fn a_turn_that_passes_predicates_leaves_the_controls_of_one_that_passes_none() {
+        /// [SCTLR_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/SCTLR-EL1--System-Control-Register--EL1-)
+        /// UCI (bit 26), nTWI (bit 16), UCT (bit 15) and DZE (bit 14).
+        const LINUX_CONTROLS: u64 = (1 << 26) | (1 << 16) | (1 << 15) | (1 << 14);
+        /// Of those, the bits Linux sets: all but nTWI.
+        const LINUX_CONTROLS_SET: u64 = (1 << 26) | (1 << 15) | (1 << 14);
+        /// PSTATE's D, A, I and F masks (bits 9 to 6) and its mode M\[4:0\] (bits 4 to 0).
+        const MASKS_AND_MODE: u64 = (0b1111 << 6) | 0b1_1111;
+        let controls = |with_predicates: bool| {
+            let mut memory = with_code::<Direct>(&[SYSTEM_CALL]);
+            let mut registers = RegisterBlock::ZERO;
+            registers.pc = CODE;
+            let mut predicates = distinct_predicates();
+            let (exit, _) = memory.run_turn(
+                &mut registers,
+                with_predicates.then_some(&mut predicates),
+                Some(SLICE),
+                None,
+                None,
+            );
+            assert!(matches!(exit, Ok(Exit::Syscall(_))), "{exit:?}");
+            let mut control = super::SYSTEM_CONTROL;
+            memory
+                .unicorn
+                .reg_read_arm64_coproc(&mut control)
+                .expect("SCTLR_EL1 read");
+            let pstate = memory
+                .unicorn
+                .reg_read(RegisterARM64::PSTATE as i32)
+                .expect("PSTATE read");
+            (control.val, pstate)
+        };
+        let (control, pstate) = controls(false);
+        assert_eq!(control & LINUX_CONTROLS, LINUX_CONTROLS_SET, "{control:#x}");
+        assert_eq!(pstate & MASKS_AND_MODE, 0, "{pstate:#x}");
+        assert_eq!(controls(true), (control, pstate));
     }
 
     /// DC ZVA zeroes its block (DZE) and WFI traps (nTWI clear) inside a turn that passes predicates, which runs the
     /// helper at EL1 just before the guest.
     #[test]
     fn the_user_controls_hold_in_a_turn_that_passes_predicates() {
-        /// DC ZVA, X0.
-        const ZERO_BLOCK_AT_X0: u32 = 0xD50B_7420;
-        /// WFI.
-        const WAIT_FOR_INTERRUPT: u32 = 0xD503_207F;
-        /// The bytes DC ZVA zeroes on QEMU's max model, whose DCZID_EL0 gives 64.
-        const ZERO_BLOCK_BYTES: usize = 64;
         let data = page(2);
         let mut memory = with_code::<Direct>(&[ZERO_BLOCK_AT_X0, SYSTEM_CALL, WAIT_FOR_INTERRUPT]);
         memory.set_permissions(data..data + PAGE_SIZE, read_write());
