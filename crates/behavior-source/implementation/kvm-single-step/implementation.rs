@@ -80,6 +80,8 @@ const _: () =
     assert!(ARENA.end - MEMORY_BASE + (RESIDENT.end - RESIDENT.start) <= MEMORY_BYTES / 2);
 const RESIDENT_SLOT: u64 = RESIDENT.start;
 const RESIDENT_TOP: u64 = RESIDENT.start + PAGE_SIZE;
+/// The first page of the resident frames and lower tables, after the resident slot and top-level table.
+const RESIDENT_FRAMES: u64 = RESIDENT_TOP + PAGE_SIZE;
 
 /// Pages a slot takes besides those its state maps: the slot itself and its top-level table.
 const SLOT_PAGES: u64 = 2;
@@ -88,7 +90,7 @@ const SLOT_PAGES: u64 = 2;
 const ARENA_PAGES: u64 = (ARENA.end - ARENA.start) / PAGE_SIZE;
 
 /// Pages the resident frames and lower tables can take, after the resident slot and top-level table.
-const RESIDENT_ROOM: u64 = (RESIDENT.end - RESIDENT_TOP - PAGE_SIZE) / PAGE_SIZE;
+const RESIDENT_ROOM: u64 = (RESIDENT.end - RESIDENT_FRAMES) / PAGE_SIZE;
 
 /// Bytes of a writable run compared at once after the instruction, so that the host holds a window of a large run and
 /// never the whole of it.
@@ -334,7 +336,7 @@ impl KvmSingleStepMachine {
                 memory: Held::Unknown,
                 frames: BTreeMap::new(),
                 mapped: BTreeMap::new(),
-                next_free_page: RESIDENT_TOP + PAGE_SIZE,
+                next_free_page: RESIDENT_FRAMES,
             },
             renew_machine: false,
         };
@@ -579,7 +581,7 @@ impl KvmSingleStepMachine {
         self.fill_table(RESIDENT_TOP, to_unmapped_entry(TOP_LEVEL));
         self.resident.frames.clear();
         self.resident.mapped.clear();
-        self.resident.next_free_page = RESIDENT_TOP + PAGE_SIZE;
+        self.resident.next_free_page = RESIDENT_FRAMES;
     }
 
     /// Writes a state into resident pages that hold nothing: each run of its bytes once, then each page it maps.

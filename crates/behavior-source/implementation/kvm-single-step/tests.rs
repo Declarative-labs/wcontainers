@@ -18,8 +18,8 @@ use wcontainers_volatile_bytes::VolatileBytes;
 use crate::guest_layout::{HANDLER_HALF, linear};
 use crate::syndrome::{to_exception, to_syndrome};
 use crate::{
-    ARENA, HANDLER, KvmSingleStepMachine, MappedRange, MemoryLoading, Refusal, Resolved,
-    UNMAPPED_TABLES, WINDOW_BYTES, count_resident_pages, count_tables, resolve_memory,
+    ARENA, ARENA_START, HANDLER, KvmSingleStepMachine, MappedRange, MemoryLoading, Refusal,
+    Resolved, UNMAPPED_TABLES, WINDOW_BYTES, count_resident_pages, count_tables, resolve_memory,
     to_page_entry, to_table_entry, to_unmapped_entry, unmapped_table, untrapping_sme,
 };
 
@@ -1090,4 +1090,14 @@ fn a_state_after_one_loaded_whole_starts_the_resident_pages_anew() {
     assert_eq!((exception, changes), to_stored());
     run_on(&mut chip, &to_store(DATA + 8, Vec::new()));
     assert!(!chip.resident.frames.contains_key(&ELSEWHERE));
+}
+
+/// The set-up's own pages come in this order from the handler on: the handler's code, its stack, then one table that
+/// leads nowhere for each level below the top (three with four levels); the arena starts after them.
+#[test]
+fn the_arena_starts_after_the_handler_its_stack_and_three_unmapped_tables() {
+    assert_eq!(
+        [UNMAPPED_TABLES, ARENA_START],
+        [HANDLER + 2 * PAGE_SIZE, HANDLER + 5 * PAGE_SIZE]
+    );
 }
