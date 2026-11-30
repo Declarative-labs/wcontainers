@@ -15,6 +15,10 @@ path = "implementation.rs"
 name = "conformance"
 path = "conformance_run.rs"
 
+[[test]]
+name = "volatile_bytes"
+path = "volatile_bytes_run.rs"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 wcontainers-wasmtime = { path = "../.." }
 wasmtime = { version = "50.0.1", default-features = false, features = ["anyhow", "cranelift", "runtime", "std", "gc", "gc-drc", "threads", "parallel-compilation"] }
@@ -29,6 +33,7 @@ wcontainers-volatile-bytes-pointer = { path = "../../../volatile-bytes/implement
 
 [dev-dependencies]
 wcontainers-wasmtime-conformance = { path = "../../conformance" }
+wcontainers-volatile-bytes-conformance = { path = "../../../volatile-bytes/conformance" }
 
 # The bindings of an outside API: it denies unsafe code, so that each of its uses is marked.
 [lints.rust]
