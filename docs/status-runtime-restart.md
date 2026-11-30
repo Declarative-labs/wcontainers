@@ -699,7 +699,7 @@ any mode. It now has its own row below and its bisection in section "The interru
 | java `start_up_matches_reference`, `threads_and_collections_match_reference`; python `system_test_modules_match_reference` | | fail | | the 4 GiB address ceiling (brief question 5); j5f had the same at full | owner question 5, kernel track |
 | posixmq `message_queues_match_reference` | | fail | | the reference made 3 default queues, ours 6, before EMFILE; alone it passes twice (MEASURED, job rt5h/20261129-120744-925998: 1 of 1 each), and it passed in the check's own run (1 of 1, MEASURED by the check). INFERRED the reference's per-user queue limit, shared by every root container on the machine, as with the pipe capacity | kernel track (harness reference) |
 | layer1 (3), at every mode | timeout alone | timeout | timeout | takes about 1,630 to 1,790 s against the 1,800 s bound (last run, and at full in this run: 3 failed in 1,684 s, as j5f's 3); alone at load 136-189 all three modes passed the bound (same rerun job). No verdict change | executor/translator tracks (speed) |
-| conformance (the stand-in's own suite): `agrees_with_precise_instruction_set` (j5f ok); `behavior_source::next_state_after_an_error_executes_as_on_a_fresh_source`, `behavior_source::measured_behavior_agrees_with_the_source` (not in j5f); `behavior_source::execute_agrees_with_execute_in_place`, `behavior_source::execution_is_deterministic` (not in j5f, no verdict at 4 h) | fail | fail | fail | one run serves every mode, since the target never reads `LOOK_AHEAD`. The first: advanced_simd.rs:1228 "attempt to shift right with overflow", from arm64's 0d40b3baa, merged in 3eb33583f. The second: behavior-source suite.rs:135 "the source executed state 1, which it names as one it cannot", from c4113f822. Bisection and the rest in section "The interrupt path into the executors" | arm64 instruction track (first); executor track (the rest) |
+| conformance (the stand-in's own suite): `agrees_with_precise_instruction_set` (j5f ok); the behavior-source suite's 4 (not in j5f): `next_state_after_an_error_executes_as_on_a_fresh_source`, `measured_behavior_agrees_with_the_source`, `execute_agrees_with_execute_in_place`, `execution_is_deterministic` (the last two fail alone after 2.6 h) | fail | fail | fail | one run serves every mode, since the target never reads `LOOK_AHEAD`. The first: advanced_simd.rs:1228 "attempt to shift right with overflow", from arm64's 0d40b3baa, merged in 3eb33583f. The second: behavior-source suite.rs:135 "the source executed state 1, which it names as one it cannot", from c4113f822. Bisection and the rest in section "The interrupt path into the executors" | arm64 instruction track (first); executor track (the rest) |
 | turns at bounded | | | no build | the machine's disk was full while it linked ("No space left on device"); alone it builds and runs past 1,800 s as at full and none (same rerun job): the cpulimit and turns row | as that row |
 
 Better than j5f: counterclock 2 of 2 (j5f ignored one), standin 7 of 7 (j5f 6), outside `a_full_connection_hears_a_reset`
@@ -816,15 +816,16 @@ The stand-in's `conformance` target, put in the comparison. It is the executor t
 unicorn/conformance_run.rs. It never reads `LOOK_AHEAD` (only driver.rs does, which it does not use), so one run gives
 every mode's verdicts.
 - The run (MEASURED, ARM64 job rt6t/20261130-014554-228015 at aa971999d, `--features runtime`, `--test-threads 8`,
-  bounded at 14,400 s): exit 124 at the bound, 27 of 29 with a verdict, 24 pass and 3 fail.
+  bounded at 14,400 s): exit 124 at the bound, 27 of 29 with a verdict, 24 pass and 3 fail. The two without a verdict
+  then ran alone (job rt6t/20261130-054953-3037617) and both fail: 24 pass and 5 fail.
 - Of j5f's 21 tests, 20 pass as in j5f. One is renamed: `interrupt_before_the_first_poll_is_answered_at_the_start` is
   now `interrupt_before_the_run_is_answered_at_the_start`. `agrees_with_precise_instruction_set` fails.
 - Of the 8 tests j5f did not have, 4 pass: `a_guest_that_loops_forever_is_interrupted_by_its_slice`,
   `executor_and_its_memory_move_between_threads`, `page_table_changes_its_own_space_only` and
   `two_views_of_one_page_show_each_store`.
-- The other 4 are the behavior-source suite's. Two fail: `next_state_after_an_error_executes_as_on_a_fresh_source` and
-  `measured_behavior_agrees_with_the_source`. Two have no verdict at 4 hours: `execute_agrees_with_execute_in_place` and
-  `execution_is_deterministic`.
+- The other 4 are the behavior-source suite's, and all 4 fail: `next_state_after_an_error_executes_as_on_a_fresh_source`
+  and `measured_behavior_agrees_with_the_source` in the whole run, and `execute_agrees_with_execute_in_place` and
+  `execution_is_deterministic` alone, after 2.6 hours each.
 
 Each difference, bisected on the first-parent commits of this branch. Every point ran the test alone, in debug as the
 harness does, and `--no-default-features` where the harness feature did not build.
@@ -832,10 +833,10 @@ harness does, and `--no-default-features` where the harness feature did not buil
 | Test | j5f | here | Changed at | Deciding line | Owner |
 |---|---|---|---|---|---|
 | `agrees_with_precise_instruction_set` | ok | FAILED | 3eb33583f (merge of executor-restart 9aaaf77a3), which brought the arm64 instruction track's 0d40b3baa ("the advanced simd instructions the chip has are modeled") | "panicked at crates/processor-architecture/implementation/arm64/advanced_simd.rs:1180:5 (1228 since b13147f46): attempt to shift right with overflow"; the backtrace runs `simulate_floating_point_lanes` from `find_shown_behavior`. READ: the `Across` shape reads 8 elements, `from_fn(\|index\| element(n, index as u32, esize))` (line 2847 today), whatever `esize`, so a 32-bit element 4 to 7 shifts by 128 or more. That panics only with overflow checks, as in a debug build | arm64 instruction track (crates/processor-architecture/implementation/arm64) |
-| the same, before 3eb33583f | ok | FAILED | f94a514ef (merge of executor-restart 62d137472, the stand-in on today's interfaces) | "disas_simd_three_reg_same_fp16: insn 0xec01dcd, fpop 0xb": QEMU aborts the process on an FP16 word of today's longer list (as executor-restart's status records at ccd4db9da). The overflow above now fails first | executor track (stand-in) |
+| the same, before 3eb33583f | ok | FAILED | f94a514ef (merge of executor-restart 62d137472, the stand-in on today's interfaces). READ, executor-restart's status: the test "passed 21 of 21 on the old ten-instruction list", which j5f ran; it runs today's whole list since the instruction port | "disas_simd_three_reg_same_fp16: insn 0xec01dcd, fpop 0xb": QEMU aborts the process on an FP16 word of today's longer list (as executor-restart's status records at ccd4db9da). The overflow above now fails first | executor track (stand-in) |
 | `behavior_source::next_state_after_an_error_executes_as_on_a_fresh_source` | absent | FAILED | c4113f822, executor track ("a guest's read of the counter traps on the stand-in ..."), merged in b07c27008. Its first parent 30ca724a8 passes | "panicked at crates/behavior-source/conformance/suite.rs:135:13: the source executed state 1, which it names as one it cannot": after the change, the stand-in executes the second state of its own list of states it cannot execute | executor track (stand-in) |
-| `behavior_source::measured_behavior_agrees_with_the_source` | absent | FAILED | being measured: alone at the tip, job rt6t/20261130-054953-3037617 | (the job's deciding line) | executor track (stand-in suite) |
-| `behavior_source::execute_agrees_with_execute_in_place`, `behavior_source::execution_is_deterministic` | absent | no verdict at 4 h | being measured: alone at the tip, same job, 4 h each | | executor track |
+| `behavior_source::measured_behavior_agrees_with_the_source` | absent | FAILED | at the first commit of this branch where the target builds, f94a514ef (merge of executor-restart 62d137472), as at the tip; it came with the executor track's stand-in on today's interfaces, which runs today's whole list | "panicked at crates/behavior-source/conformance/suite.rs:90:9: an instruction shows no one known behavior" (alone: 50 s at f94a514ef, rt6mpa/20261130-065233-1264075; 3,122 s at the tip, rt6t/20261130-054953-3037617). READ, executor-restart's status at ccd4db9da: it fails "on the same disagreements and the counter" as the agreement test | executor track (stand-in) |
+| `behavior_source::execute_agrees_with_execute_in_place`, `behavior_source::execution_is_deterministic` | absent | FAILED (no verdict at 4 h with 8 threads side by side) | at f94a514ef, as at the tip | "suite.rs:38:21: execute and execute in place disagree" and "suite.rs:69:13: one state gave two states after" (alone: 222 s and 221 s at f94a514ef, rt6dpa/20261130-083045-3030828; 9,298 s and 9,290 s at the tip, rt6t/20261130-054953-3037617). READ, executor-restart's status at ccd4db9da: both fail "on the same disagreements and the counter" | executor track (stand-in) |
 
 The bisect jobs (MEASURED, ARM64):
 - `agrees_with_precise_instruction_set` fails at each point:
@@ -954,7 +955,7 @@ with the reference too (INFERRED: the same cause).
 - 2026-11-30: the check's three blocking points are answered. The interrupt path into the executors is tested on a
   stand-in with no slice and in the slot itself, and the wait's clock reading is tested to the nanosecond: 31 of 31
   plants, 0 cargo-mutants survivors at f9ca9e4cd. The `conformance` target is in the comparison. Its first two
-  differences are bisected to their commits and owners; the third and the two with no verdict are being measured alone.
+  five failures each have a deciding line, an owner, and the commit at which they fail.
   Next is RT2's independent check, at the tip.
 - RT3: waits on KP2 and X4, and with his main's direction (crates/kernel to be removed) on the Linux kernel crate's
   executor interface; this track makes no structural investment in crates/kernel's traits meanwhile.
@@ -1016,7 +1017,11 @@ with the reference too (INFERRED: the same cause).
    crates/processor-architecture/implementation/arm64/advanced_simd.rs:2847, in the `Across` shape, reads 8 elements
    whatever `esize` is, so `element` (line 1228) shifts a 32-bit element 4 to 7 by 128 or more ("attempt to shift
    right with overflow"). Reading only `elements` of them, the count the line above it computes, would end it.
-17. Executor track (stand-in): since c4113f822 the stand-in executes the second state of the list of states its
+17. Executor track (stand-in): the behavior-source suite's other three fail on the stand-in at every commit of this branch
+   where the target builds (f94a514ef and the tip, MEASURED): `measured_behavior_agrees_with_the_source` (suite.rs:90),
+   `execute_agrees_with_execute_in_place` (suite.rs:38) and `execution_is_deterministic` (suite.rs:69), as that track's
+   status records at ccd4db9da. At the tip the last two take 2.6 hours each in debug.
+18. Executor track (stand-in): since c4113f822 the stand-in executes the second state of the list of states its
    conformance run names as ones it cannot ("the source executed state 1, which it names as one it cannot",
    crates/behavior-source/conformance/suite.rs:135). Before that, f94a514ef's stand-in made QEMU abort the process on the
    FP16 word 0xec01dcd in the agreement test.
