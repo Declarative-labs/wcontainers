@@ -5517,23 +5517,30 @@ pub fn texture_writes_from_changing_bytes_land_as_held<B: Gpu>(mut b: B) {
 }
 
 /// A read back finished into bytes another party changes during the call leaves them holding what
-/// was read back.
+/// was read back: the whole buffer, and a range starting and ending off a word.
 pub fn read_backs_finish_into_changing_bytes<B: Gpu>(mut b: B) {
     let data = pattern(256, 31);
     let src = buffer(&mut b, 256, BufferUsage::COPY_DST | BufferUsage::COPY_SRC);
     b.write_buffer(&src, 0, &data, WriteMode::Ordered);
-    let rb = b
-        .read_back(&ReadSource::Buffer {
-            buffer: &src,
-            offset: 0,
-            size: 256,
-        })
-        .expect("read_back");
-    b.submit();
-    b.wait_read(&rb);
-    let mut guest = Drifting::new(vec![0; 256]);
-    b.finish_read_into(rb, &mut guest);
-    assert_eq!(*guest.bytes.borrow(), data);
+    for (offset, size) in [(0, 256), (5, 7)] {
+        let rb = b
+            .read_back(&ReadSource::Buffer {
+                buffer: &src,
+                offset,
+                size,
+            })
+            .expect("read_back");
+        b.submit();
+        b.wait_read(&rb);
+        let mut guest = Drifting::new(vec![0; size as usize]);
+        b.finish_read_into(rb, &mut guest);
+        let range = offset as usize..(offset + size) as usize;
+        assert_eq!(
+            *guest.bytes.borrow(),
+            data[range],
+            "{size} bytes from {offset}"
+        );
+    }
     ok(&mut b);
 }
 
