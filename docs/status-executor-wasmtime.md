@@ -8,7 +8,61 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-11-29 (afternoon): the full.rs survivors worked by group (newest)
+## X2, 2026-11-29 (evening) to 11-30: the frame-check regression fixed, every removed condition tested (newest)
+
+His main is still `4406c0201`, an ancestor of the tip (MEASURED, fetched again); the 90 files beside his
+`crates/*/interface.rs` are byte-identical at the tip (MEASURED, `git diff --quiet` per file).
+
+Security regression of the last run, fixed (MEASURED): `1737685ec` had dropped the overlap test where a frame check
+joins the known frame; a frame far above the stack pointer then counted the bytes between as checked and a store into
+a page that allows nothing succeeded. The guard is back (`3a049cc11`) and `full_runs.rs`
+`a_frame_far_above_the_stack_pointer_covers_none_of_the_bytes_below_it` states the write fault (the check's probe).
+With the guard removed again the test fails (plant runner, below).
+
+Every condition the last run removed or changed (`1737685ec`, `073ead151`, `92e35cb12`), each now with a test that fails
+when it matters (plant MEASURED caught) or restored:
+- frame overlap guard: restored, test above;
+- switch case outside the piece: the `index` condition restored (a case no piece starts takes the slow path, counted),
+  test `jumps.rs` `a_switch_in_a_loop_piece_to_another_loops_top_takes_the_slow_path`; both the 1737685ec form and `||`
+  caught;
+- move by nothing keeps a frame check's reach: tested by `shape.rs` (the old `<` form caught);
+- `loop_piece` term: unreachable (line 76: no loop piece without stop checks, whose entry check tests the depth); the
+  reason is now tested, `shape.rs` `without_stop_checks_no_loop_gets_a_loop_piece` (plant caught);
+- leader after a block end: unreachable (a join needs one instruction ending at the offset, and the block-ending one
+  is not joined past); the rule it relies on is caught by `shape`/`changes`/`valid` (plant caught);
+- `ALIGN > 1` -> `ALIGN_SHIFT != 0`: the same value, caught by the existing switch tests;
+- `checked_for_writing`: `full_runs.rs` `a_read_write_after_a_read_on_a_read_only_page_faults_for_writing_x86_64`
+  (the check's q01 caught).
+
+The five survivors of the last run: `flags_live`/`flags_needed_after` -> true caught by `shape.rs`
+`flags_nothing_reads_are_not_written` (an add with carry whose flags are dead translates to the same function bodies as
+one without flags); `stack_aligned` -> false caught by
+`an_access_through_a_stack_pointer_known_aligned_has_no_alignment_check`; `branch`'s `to == 0` arm and `reload` removed
+as the general form (the contract lets no hook change a register: `contract.rs` hook docs), with the call special cases
+of the dirty and live analysis (`p13`, `p14` of the check) and the then unused `own` field and `load_count`.
+
+The check's Plan::new plants: `Plan::new` renamed `Plan::of_function` so cargo-mutants mutates it. p02 caught by
+`stack_pointer.rs` `ways_that_meet_after_a_stack_pointer_set_off_its_alignment_fault_at_the_next_access`; p09 by
+`full_runs.rs` `a_stop_at_a_switchs_jump_back_leaves_no_access_unchecked`.
+
+cargo-mutants 27.1.0 over the whole of full.rs at `07160a021` (ARM64, job `xw-mut/20261129-211010-725857`, 8 h):
+655 mutants, 542 caught, 38 timeouts, 64 unviable, 11 missed (no "No space" in any log). Tests for 9 of the 11 written
+after it (pre-index stack access measured from where the stack pointer moved: a security gap, now
+`a_load_that_moves_the_stack_pointer_up_first_is_checked_from_where_it_moved`; a frame known on both ways to a
+point; a register a loop leaves alone; a loop whose switch goes only forward). The two left, the frame join guard
+`a.max(c) < b.min(d)` -> `true` and `<` -> `<=`, are INFERRED equivalent: every known frame holds the bytes from
+the red zone's bottom to the stack pointer, so two frames that meet always overlap and the guard never fails; it stays.
+
+The 11 run again at the tip `2eef3765f` (MEASURED, job `xw-mut/20261130-045350-1420409`): 11 caught, the same 2 missed.
+
+Bar at `07160a021` (MEASURED, job `xw-bar/20261129-205007-3272349`, exit 0): FMT 0 x3, CLIPPY 0, CLIPPY_SHAPE 0,
+TRANS 0, TT 0, RANDOM 0 (changes 6 incl. the random programs with changes for both guests, layer2 1, programs 25,
+progress_count 5, binaries 3; the x86-64 cases that need a real x86-64 Linux are skipped, the machine is unreachable),
+SUITE 0. CALL COST 15.01 ns per call and return (14.48 before, at load about 119 against lower).
+
+Plant lists and runners: in scratch only, `wcontainers-scratch/executor-wasmtime/evidence/run30/`.
+
+## X2, 2026-11-29 (afternoon): the full.rs survivors worked by group
 
 His main is still `4406c0201`, an ancestor of the tip (MEASURED); the 90 files beside his 33 `crates/*/interface.rs`
 are byte-identical at the tip (MEASURED, `git diff --quiet` per file). Commits `1737685ec` .. `3c8401e2d`, all pushed;
