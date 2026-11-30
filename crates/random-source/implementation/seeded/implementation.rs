@@ -8,7 +8,7 @@ use rand_chacha::ChaCha8Rng;
 use wcontainers_abi::HostError;
 use wcontainers_byte_source::ByteSource;
 use wcontainers_random_source::{RandomSource, StandaloneRandomSource};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::VolatileBytesMut;
 
 #[derive(Debug)]
 pub struct SeededRandomSource {
@@ -28,9 +28,11 @@ struct GeneratedBytes<'generator> {
 impl ByteSource for GeneratedBytes<'_> {
     type Error = Infallible;
 
-    fn read(&mut self, into: &mut [u8]) -> Result<usize, Infallible> {
-        self.generator.fill_bytes(into);
-        Ok(into.len())
+    /// Generates as many bytes as the destination holds, in one draw, and writes them from its start.
+    fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<usize, Infallible> {
+        let mut generated = vec![u8::MIN; usize::try_from(into.len()).unwrap_or(usize::MAX)];
+        self.generator.fill_bytes(&mut generated);
+        Ok(into.write(&generated))
     }
 }
 
@@ -45,14 +47,15 @@ impl StandaloneRandomSource for SeededRandomSource {
 }
 
 impl RandomSource for SeededRandomSource {
-    fn fill_random_bytes(&self, into: &impl VolatileBytes) -> Result<(), HostError> {
+    fn fill_random_bytes(&self, into: &mut impl VolatileBytesMut) -> Result<(), HostError> {
         let mut generator = self
             .generator
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let Ok(written) = into.write_from(&mut GeneratedBytes {
+        let Ok(written) = GeneratedBytes {
             generator: &mut generator,
-        });
+        }
+        .read(into);
         if u64::try_from(written).ok() == Some(into.len()) {
             Ok(())
         } else {
