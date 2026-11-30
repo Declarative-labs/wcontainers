@@ -415,12 +415,17 @@ static void limit_at_a_page(void) {
     if (!read_core())
         return;
     long headers = written_before_memory();
-    long memory_at = 0;
+    long memory_at = 0, notes_end = 0;
+    for (int i = 0; i < core.header->e_phnum; i++)
+        if (core.segments[i].p_type == PT_NOTE)
+            notes_end = core.segments[i].p_offset + core.segments[i].p_filesz;
     for (int i = 0; i < core.header->e_phnum; i++)
         if (core.segments[i].p_type == PT_LOAD) {
             memory_at = core.segments[i].p_offset;
             break;
         }
+    printf("memory starts at the first page past the notes %d\n",
+           memory_at == (notes_end + PAGE - 1) / PAGE * PAGE);
     // The parent's own mappings must stay as they were for the next dumps' notes to match.
     unread();
     for (int under = 0; under < 2; under++) {
