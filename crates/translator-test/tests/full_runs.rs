@@ -813,3 +813,35 @@ fn a_stop_at_a_switchs_jump_back_leaves_no_access_unchecked() {
         );
     }
 }
+
+/// A frame of 48 bytes is checked below the stack pointer's start, which then moves to its bottom; a load that first
+/// moves the stack pointer up by 64 (pre-index) reads 16 bytes above where it started, past the frame, on a page that
+/// allows nothing: it faults for reading there, at full look-ahead as at none, as the frame is measured from where the
+/// stack pointer is after the move.
+#[test]
+fn a_load_that_moves_the_stack_pointer_up_first_is_checked_from_where_it_moved() {
+    let code = assembled(|ops| {
+        dynasm!(ops ; .arch aarch64
+            ; sub sp, sp, #32
+            ; sub sp, sp, #16
+            ; ldr x1, [sp, #64]!
+        )
+    });
+    let writable = [page(-1)];
+    let expected = Stopped::Exit(Exit::MemoryFault {
+        address: STACK + 16,
+        access: Access::Read,
+    });
+    for look_ahead in [LookAhead::None, LookAhead::Full] {
+        for optimise in [Optimise::Speed, Optimise::Size] {
+            let setup = Setup {
+                look_ahead,
+                optimise,
+                writable: &writable,
+                count: false,
+            };
+            let (stopped, _, _) = run(&code, &setup, 0);
+            assert_eq!(stopped, expected, "{look_ahead:?} {optimise:?}: the stop");
+        }
+    }
+}
