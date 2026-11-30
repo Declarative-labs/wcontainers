@@ -1,9 +1,10 @@
-// What a user's counts allow, as user 54321 (whom nothing else on the host counts): pipes made
-// past the soft limit on pipe pages (pipe-user-pages-soft) are small and may not grow unless the
-// caller has CAP_SYS_RESOURCE or CAP_SYS_ADMIN in effect; and queued real-time signals and POSIX
-// timers stop at the RLIMIT_SIGPENDING the user's queued signals count against, past which kill's
-// real-time signal loses its information. The harness runs it with one power added or none; the
-// program keeps its powers across the change of user.
+// What a user's counts allow, as a user drawn at random from a billion (the reference counts a
+// user's pipes and signals across the whole host, so two runs at once as one user would change
+// each other's answers): pipes made past the soft limit on pipe pages (pipe-user-pages-soft) are
+// small and may not grow unless the caller has CAP_SYS_RESOURCE or CAP_SYS_ADMIN in effect; and
+// queued real-time signals and POSIX timers stop at the RLIMIT_SIGPENDING the user's queued
+// signals count against, past which kill's real-time signal loses its information. The harness
+// runs it with one power added or none; the program keeps its powers across the change of user.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -11,6 +12,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <sys/prctl.h>
+#include <sys/random.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
 #include <time.h>
@@ -40,8 +42,14 @@ int main(void) {
     setvbuf(stdout, 0, _IOLBF, 0);
     struct rlimit pending = {3, 3};
     setrlimit(RLIMIT_SIGPENDING, &pending);
-    if (prctl(PR_SET_KEEPCAPS, 1) || setresuid(54321, 54321, 54321)) {
-        printf("could not become user 54321\n");
+    unsigned int drawn = 0;
+    if (getrandom(&drawn, sizeof drawn, 0) != sizeof drawn) {
+        printf("no random number\n");
+        return 1;
+    }
+    uid_t user = 100000 + drawn % 1000000000;
+    if (prctl(PR_SET_KEEPCAPS, 1) || setresuid(user, user, user)) {
+        printf("could not change user\n");
         return 1;
     }
     keep_effective();
