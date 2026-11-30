@@ -529,7 +529,7 @@ impl<U: Unicorn<Guest>> Memory<U> {
         // QEMU's max model reads RNDR and RNDRRS from a generator of the host thread, which every space and execution of
         // the stand-in shares: each read is undefined instead, as on a chip without FEAT_RNG, which the kernel presents.
         // Unicorn stops only once the block ends, so the hook saves the state at the read and the TLB refuses every
-        // access until then.
+        // access until then, the next block's fetch among them, which stops the run.
         unicorn
             .add_insn_sys_hook_arm64(
                 Arm64Insn::UC_ARM64_INS_MRS,
@@ -544,7 +544,6 @@ impl<U: Unicorn<Guest>> Memory<U> {
                         guest.exception = Some(EXCEPTION_UNDEFINED);
                         requests.save_context = true;
                         requests.flush_tlb = true;
-                        requests.stop = true;
                     }
                     true
                 },
@@ -2132,6 +2131,32 @@ mod tests {
         let (exit, _) = run_without_slice(&mut memory, CODE + 4, data, WORD);
         assert!(matches!(exit, Exit::Syscall(_)), "{exit:?}");
         assert_eq!(read_word(&memory, data), WORD);
+    }
+
+    /// A random-number read in a loop of one block that branches back to itself stops the run in that block, counted
+    /// as its two instructions, with a slice far longer than the block or none, though the loop touches no memory and
+    /// its next block was translated already.
+    #[test]
+    fn a_random_number_read_in_a_loop_stops_the_run_in_its_block() {
+        /// [B](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/B--Branch-) to the instruction
+        /// before.
+        const BRANCH_BACK_ONE: u32 = 0x17FF_FFFF;
+        /// A slice far longer than the loop's block.
+        const LONG_SLICE: u64 = 1_000_000;
+        let code = [READ_RNDR_INTO_X1, BRANCH_BACK_ONE];
+        let mut memory = with_code::<Direct>(&code);
+        for slice in [Some(LONG_SLICE), None] {
+            let mut registers = RegisterBlock::ZERO;
+            registers.pc = CODE;
+            registers.x[1] = WORD;
+            let (exit, instructions) = memory.run_turn(&mut registers, None, slice, None, None);
+            assert_eq!(exit, Ok(Exit::IllegalInstruction), "{slice:?}");
+            assert_eq!(
+                (registers.pc, registers.x[1], instructions),
+                (CODE, WORD, code.len() as u64),
+                "{slice:?}"
+            );
+        }
     }
 
     /// Distinct values for each of the 16 predicate registers and FFR.
