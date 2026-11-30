@@ -1975,6 +1975,28 @@ reached by index).
   `set_active_query_state`, `texture_barrier`, `memory_barrier`; a `bool` crosses the table as a byte, so no value C
   passes is an invalid `bool` in Rust); `GALLIUM SERVED: 29 pointers of the slice (of 100 planned)`.
 
+## The check of 4b8d19d33 fixed (2026-11-30, tip c6468e3b9; logs wcontainers-scratch/graphics-api-crates/r24/)
+
+His main 23314f382 merged (8e33491e9); no owner interface file differs from it. MEASURED on ARM64, Mesa 26.3.1.
+- **EGL enter (security).** A refused eglMakeCurrent is not entered: over Mesa's EGL, a context current on another
+  thread is refused (EGL_BAD_ACCESS), the call is refused by the glue (CONTEXT_LOST) and the context current on the
+  thread keeps its blend color (`owned::refused_make_current_reaches_no_context`, in a process of its own); over the
+  stand-in, its refusing mode, no OpenGL ES call reaches the library. Enter now reads every handle's liveness once,
+  under the gate a destroy takes (a destroy beside a held eglMakeCurrent reaches the library only after it answered:
+  tested); the entries the glue itself calls are required at load, as types (`Own`), and a library without one, or
+  naming no client extension, is refused (tested by stand-ins built without each). Every comparison of an EGL result in
+  the crate planted (egl-results, 61 of 61 caught by name); the check's Q6 caught by name over both libraries.
+- **Initialisers**: two workgroup variables (uvec2 then uint) start at 0 and 2, a uint[3] then a uint at 0 and 3, every
+  word there (I2, I3 caught). **Invariance**: a tessellation control vec4[3] Invariant at location 0 leaves location 1
+  not invariant (M2 caught); a geometry input beside an invariant output of its location is not invariant (M3 caught).
+- **Squares at a run-time offset** (M8): reached by a geometry program built as NIR in operations.c; refused, and the
+  same program at a constant offset made (`refusals_are_right`).
+- **Gallium**: an entry whose answer C ignores returns nothing (the check's G4 has no text left); a leak of the served
+  glue fails the test that left it, by name (LeakSanitizer asked at the test's end).
+- Lists (each plant alone): every list of the last run again, all caught by name (opengl-es-calls 1337, gallium-flags
+  916, gallium-caps 799, gallium-serve 270, ...); the check's mine8: es 6 of 6 ported, mesa 10 of 12 (M1, I4 equivalent
+  as the check found), gallium 5 of 5 ported; cargo-mutants over the generator's diff 28 of 28.
+
 ## The merge of graphics-layout (asked for AC4): stopped
 
 2026-11-26: the nine interface files are written for the orchestrator, one diff each with three lines of context, in
