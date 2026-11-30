@@ -88,7 +88,10 @@ fn a_core_dump_holds_memory_only_it_reads_as_on_linux() {
     assert_same_output(&out, "dumpread", &[]);
 }
 
-/// A signal sent to a stopped process whose threads spin in their own code waits for SIGCONT.
+/// Signals sent to a stopped process whose threads spin in their own code wait for SIGCONT.
+///
+/// Then they are taken as Linux takes them, the lower-numbered first, so the handler of the last
+/// one taken runs first.
 #[test]
 fn a_stopped_process_acts_on_its_signals_only_once_continued_as_on_linux() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
