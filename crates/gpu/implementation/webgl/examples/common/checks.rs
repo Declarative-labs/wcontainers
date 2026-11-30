@@ -4057,9 +4057,9 @@ const LOAD_AND_SAMPLE: &str = "
 
 /// One draw loads and samples a view from level 1 of a 3-level `rgba8unorm` texture (each level's red its
 /// number times 50): both read level 1, as the interface allows any view read both ways (one mip range).
-/// A device whose loads misread a raised base level (ANGLE on SwiftShader) keeps the loaded unit at base
-/// level 0 and so refuses this draw as two mip ranges: run where loads at a raised base level read right
-/// (tests/checks_on_mesa.rs, on Linux alone), which also tells that route from the other.
+/// GLSL loads such a texture through its sampled unit, whose base level is the view's first, so a device
+/// whose loads misread a raised base level (ANGLE on SwiftShader, as its loaded-only units did) would read
+/// another level here: run where loads read right (tests/checks_on_mesa.rs, on Linux alone).
 #[cfg(target_os = "linux")]
 pub fn a_view_from_a_raised_level_is_loaded_and_sampled_in_one_draw() {
     use crate::kit::{self, Kit};

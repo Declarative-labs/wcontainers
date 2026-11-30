@@ -1787,8 +1787,8 @@ fn sizes_from_uniforms(source: String, names: &[&str]) -> String {
 }
 
 /// Turns each `texelFetch(t, p, l)` into a load at level `l + t_base`, the hidden uniform `t_base` being
-/// what the back end adds to the level loaded: 0, or the view's first level where the device loads
-/// another level once the base level is raised (ANGLE on Vulkan), so the unit keeps base level 0.
+/// what the back end adds to the level loaded: the view's first level for a unit read only by loads, which
+/// keeps base level 0 (ANGLE on Vulkan loads another level once the base level is raised), else 0.
 fn loads_from_uniforms(source: String, names: &[&str]) -> String {
     let loaded: Vec<&str> = names
         .iter()

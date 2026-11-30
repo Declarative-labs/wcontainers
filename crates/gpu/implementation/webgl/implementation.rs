@@ -725,10 +725,6 @@ pub struct Gl<O: OpenGlEs> {
     point_sampler: Option<u32>,
     /// Whether blits between textures of one float format keep every bit (the probe at creation).
     float_blits: bool,
-    /// Whether loads of a texture whose base level is raised read another level (the probe at creation:
-    /// ANGLE on Vulkan); units read only by loads then keep base level 0 and add the view's first level to
-    /// the level loaded (see [`shader::Linked::bases`]).
-    loads_from_level_zero: bool,
     /// How the device samples 24-bit depth, for [`depth::UNORM24`]: 0 for the nearest float, else the
     /// float it multiplies the stored value by (the probe at creation).
     depth24_reciprocal: f32,
@@ -855,7 +851,6 @@ impl<O: OpenGlEs> Gl<O> {
             copy_programs: HashMap::new(),
             point_sampler: None,
             float_blits: false,
-            loads_from_level_zero: false,
             depth24_reciprocal: 0.0,
             depth24_colliding: Vec::new(),
             equal_pass: None,
@@ -896,7 +891,6 @@ impl<O: OpenGlEs> Gl<O> {
             }
         }
         withdraw_lossy_float_targets(&mut b);
-        b.loads_from_level_zero = !probe_loads_at_raised_base(&mut b);
         b.float_blits = !off.contains(&FLOAT_BLITS) && probe_float_blits(&mut b);
         b
     }
@@ -972,114 +966,22 @@ fn probe_float_blits<O: OpenGlEs>(gpu: &mut Gl<O>) -> bool {
     })
 }
 
-/// Writes both infinities, the largest half float and its negative.
+/// Writes both infinities, 2 and -0.5 (each a half float exactly, so a draw converting as Direct3D and Vulkan do
+/// keeps all four).
 const HALF_SPECIALS: &str = "#version 300 es
 precision highp float;
 out highp vec4 o;
 void main() {
-    o = uintBitsToFloat(uvec4(0x7f800000u, 0xff800000u, 0x477fe000u, 0xc77fe000u));
+    o = vec4(uintBitsToFloat(0x7f800000u), uintBitsToFloat(0xff800000u), 2.0, -0.5);
 }
 ";
 
-/// Loads texel (0, 0) of the level the base level makes level 0, as an `rgba8uint` texture's number.
-const LOAD_AT_BASE: &str = "#version 300 es
-precision highp float;
-uniform highp usampler2D t;
-out highp uint o;
-void main() {
-    o = texelFetch(t, ivec2(0), 0).x;
-}
-";
-
-/// Whether a load at level 0 of a 3-level `rgba8uint` texture whose base level is 1 and most level 2 reads
-/// level 1, as GL ES has it (the base level plus the level asked); each level holds its number. ANGLE on
-/// Vulkan (SwiftShader) reads level 2 there, and reads right where the most level is the base level. True
-/// where the probe could not run (a lost device says why).
-fn probe_loads_at_raised_base<O: OpenGlEs>(gpu: &mut Gl<O>) -> bool {
-    let program = match depth::link(&gpu.gl, LOAD_AT_BASE) {
-        Ok(program) => program,
-        Err(log) => {
-            own_program_failed(gpu, format!("webgl: the raised base level probe: {log}"));
-            return true;
-        }
-    };
-    let texture = |b: &mut Gl<O>, format, size, levels, usage| {
-        make_texture(
-            b,
-            &TextureDesc {
-                dimension: TextureDimension::D2,
-                format,
-                width: size,
-                height: size,
-                depth_or_layers: 1,
-                mip_levels: levels,
-                samples: 1,
-                usage,
-                cube: false,
-                reinterpret: false,
-            },
-        )
-    };
-    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
-    let made = (
-        texture(gpu, Format::Rgba8Uint, 4, 3, usage),
-        texture(gpu, Format::R32Uint, 1, 1, TextureUsage::RENDER),
-    );
-    // As a load reading right gives it, where the probe cannot run.
-    let mut word = [1u8, 0, 0, 0];
-    if let (Ok(t), Ok(out)) = &made {
-        let region = |texture: &TextureRef, mip| Region {
-            texture: texture.clone(),
-            mip,
-            layer: 0,
-            origin: Origin::default(),
-            stencil: false,
-        };
-        for mip in 0..3u32 {
-            let n = 4 >> mip;
-            let extent = Extent {
-                width: n,
-                height: n,
-                depth_or_layers: 1,
-            };
-            let bytes = vec![mip as u8; (n * n * 4) as usize];
-            write_texture_held(
-                gpu,
-                &region(t, mip),
-                extent,
-                &bytes,
-                n * 4,
-                n,
-                WriteMode::Ordered,
-            );
-        }
-        let fb = texture_framebuffer(gpu, out, 0, 0);
-        if bind_source(gpu, t, 1).is_ok() {
-            gpu.gl.tex_parameteri(t.target, gles::TEXTURE_MAX_LEVEL, 2);
-            t.levels.set((1, 2));
-            gpu.gl.use_program(program);
-            own_draw_into(gpu, fb, [0, 0, 1, 1]);
-            let one = Extent {
-                width: 1,
-                height: 1,
-                depth_or_layers: 1,
-            };
-            let _ = read_texture_now(gpu, &region(out, 0), one, &mut word);
-        }
-    }
-    for t in [made.0, made.1].into_iter().flatten() {
-        destroy_held(gpu, Held::Texture(t));
-    }
-    gpu.gl.delete_program(program);
-    word == [1, 0, 0, 0]
-}
-
-/// Writes an infinity, a NaN and 1.
+/// Writes an infinity, a NaN (all of whose mantissa bits are set) and 1 into the target's three components.
 const SMALL_SPECIALS: &str = "#version 300 es
 precision highp float;
-out highp vec4 o;
+out highp vec3 o;
 void main() {
-    o = uintBitsToFloat(uvec4(0x7f800000u, 0x7fc00000u, 0x3f800000u, 0u));
+    o = vec3(uintBitsToFloat(0x7f800000u), uintBitsToFloat(0x7fffffffu), 1.0);
 }
 ";
 
@@ -1154,7 +1056,7 @@ fn withdraw_lossy_float_targets<O: OpenGlEs>(gpu: &mut Gl<O>) {
 /// (`small`: an infinity, any NaN, and 1); None where that draw did not run (nothing to judge).
 fn lossy_float_targets(halves: Option<&[u8]>, small: Option<&[u8]>) -> Vec<Format> {
     let halves_kept =
-        halves.is_none_or(|got| got == [0x00, 0x7c, 0x00, 0xfc, 0xff, 0x7b, 0xff, 0xfb]);
+        halves.is_none_or(|got| got == [0x00, 0x7c, 0x00, 0xfc, 0x00, 0x40, 0x00, 0xb8]);
     let small_kept = small.is_none_or(|got| {
         let word = u32::from_le_bytes([got[0], got[1], got[2], got[3]]);
         let green = word >> 11 & 0x7ff;
@@ -3360,14 +3262,12 @@ fn variant<O: OpenGlEs>(gpu: &mut Gl<O>, program: &ProgramObj, key: u32) -> Opti
 }
 
 /// The base and most level a unit binds the view `desc` with: the view's own, but for a unit read only
-/// by loads (`loaded_only`) where loads at a raised base level misread (`from_zero`), which keeps base
-/// level 0 and adds the view's first level to its loads.
-fn unit_levels(from_zero: bool, desc: &TextureViewDesc, loaded_only: bool) -> (u32, u32) {
-    let first = if from_zero && loaded_only {
-        0
-    } else {
-        desc.base_mip
-    };
+/// by loads (`loaded_only`), which keeps base level 0 and adds the view's first level to its loads (see
+/// [`shader::Linked::bases`]): ANGLE on Vulkan (SwiftShader) loads another level once an immutable texture's
+/// base level is raised (MEASURED: base 1, lod 0 reads level 2), and a load at base level 0 reads the same
+/// texel on every device, so one route serves all.
+fn unit_levels(desc: &TextureViewDesc, loaded_only: bool) -> (u32, u32) {
+    let first = if loaded_only { 0 } else { desc.base_mip };
     (first, desc.base_mip + desc.mip_count - 1)
 }
 
@@ -3428,7 +3328,7 @@ fn apply_bindings<O: OpenGlEs>(
         let Some(raw) = t.tex() else {
             return Err(Unbindable::Multisampled(*texture));
         };
-        let levels = unit_levels(gpu.loads_from_level_zero, &v.desc, sampler.is_none());
+        let levels = unit_levels(&v.desc, sampler.is_none());
         let first = levels.0;
         let other_aspect = FORMAT_FACTS[t.desc.format as usize].depth_stencil
             && t.stencil_mode.get() != v.desc.stencil;
@@ -3480,7 +3380,7 @@ fn apply_bindings<O: OpenGlEs>(
             {
                 return Err(Unbindable::BothAspects);
             }
-            let levels = unit_levels(gpu.loads_from_level_zero, &v.desc, sampler.is_none());
+            let levels = unit_levels(&v.desc, sampler.is_none());
             if v.texture.levels.get() != levels {
                 return Err(Unbindable::TwoMipRanges(*texture));
             }
@@ -6683,8 +6583,8 @@ fn destroy_held<O: OpenGlEs>(gpu: &mut Gl<O>, object: Held) {
 mod tests {
     use super::*;
 
-    /// `rgba16float` as a draw of [`HALF_SPECIALS`] keeps it: +inf, -inf, 65504 and -65504.
-    const HALVES: [u8; 8] = [0x00, 0x7c, 0x00, 0xfc, 0xff, 0x7b, 0xff, 0xfb];
+    /// `rgba16float` as a draw of [`HALF_SPECIALS`] keeps it: +inf, -inf, 2 and -0.5.
+    const HALVES: [u8; 8] = [0x00, 0x7c, 0x00, 0xfc, 0x00, 0x40, 0x00, 0xb8];
 
     /// An `rg11b10float` word of its red, green and blue fields.
     fn small(red: u32, green: u32, blue: u32) -> [u8; 4] {

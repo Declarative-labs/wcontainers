@@ -1,8 +1,9 @@
 //! The back end's own checks that reach a route no shared suite test takes on this host, on the
 //! system's OpenGL ES 3 context (Mesa's, through the EGL library `WCONTAINERS_EGL_FOLDER` names, as
 //! tests/conformance.rs runs): signed normalised texels drawn into (EXT_render_snorm) and copied by
-//! a draw; loads of views from a raised base level on a device that loads them right (Chrome's
-//! SwiftShader takes the other route); and the GLSL ES 3.00 stand-ins for gathers and bit functions.
+//! a draw; a view from a raised base level loaded and sampled in one draw, which loads through the sampled
+//! unit (Chrome's SwiftShader loads another level there); the float targets of a device keeping special
+//! values; and the GLSL ES 3.00 stand-ins for gathers and bit functions.
 //! A check whose route ran nothing fails here, since these run for that route alone.
 #![cfg(target_os = "linux")]
 
