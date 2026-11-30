@@ -25,7 +25,7 @@ use wcontainers_random_source::RandomSource;
 use wcontainers_readiness::{Readiness, ReadinessReport, ReadyFor};
 use wcontainers_runtime_single_kernel::{System, TerminalSize, Turn};
 use wcontainers_system::{FallbackObserver, StreamTransport};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// The services' stream endpoints this policy names for the first process's standard output and
 /// error; it gives no input.
@@ -252,7 +252,7 @@ impl<H> wcontainers_clock::Clock for TestPolicy<H> {
 
 /// Randomness is the services' own.
 impl<H: RandomSource> RandomSource for TestPolicy<H> {
-    fn fill_random_bytes(&self, into: &impl VolatileBytes) -> Result<(), HostError> {
+    fn fill_random_bytes(&self, into: &mut impl VolatileBytesMut) -> Result<(), HostError> {
         self.services.fill_random_bytes(into)
     }
 }
@@ -272,7 +272,11 @@ impl<H: StreamTransport<Endpoint = u32>> StreamTransport for TestPolicy<H> {
         self.services.send_stream(peer, payload)
     }
 
-    fn receive_stream(&self, peer: &u32, into: &impl VolatileBytes) -> Result<usize, HostError> {
+    fn receive_stream(
+        &self,
+        peer: &u32,
+        into: &mut impl VolatileBytesMut,
+    ) -> Result<usize, HostError> {
         self.services.receive_stream(peer, into)
     }
 

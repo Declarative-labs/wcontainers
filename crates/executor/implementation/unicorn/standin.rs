@@ -1453,7 +1453,7 @@ mod tests {
         use wcontainers_processor_architecture_arm64::{
             AccessDirection, Exception, SystemAccess, ZERO_PROCESSOR,
         };
-        use wcontainers_volatile_bytes::VolatileBytes;
+        use wcontainers_volatile_bytes::VolatileBytesMut;
 
         /// Ends the execution at any trap a handler is given.
         struct Ending;

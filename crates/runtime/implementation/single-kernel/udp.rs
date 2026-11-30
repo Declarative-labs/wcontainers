@@ -18,7 +18,7 @@ use wcontainers_udp_sockets::{
     UdpSockets,
 };
 
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::VolatileBytesMut;
 
 use crate::LocalSystem;
 use crate::host_call::receive_into;
@@ -182,7 +182,7 @@ impl<E> UdpSockets for LocalSystem<E> {
     fn receive(
         &self,
         socket: &Self::Socket,
-        into: &impl VolatileBytes,
+        into: &mut impl VolatileBytesMut,
     ) -> Result<UdpReceived, HostError> {
         receive_into(into, |bytes| {
             self.state().network().receive_udp(socket.0, bytes)

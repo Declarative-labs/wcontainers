@@ -24,7 +24,7 @@ use wcontainers_tcp_sockets::{
 
 use crate::TestPolicy;
 use wcontainers_abi::Host;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// Returns the port a binding asks for, 0 where the exit node chooses it.
 fn binding_port(local: &LocalBinding<'_>) -> u16 {
@@ -89,7 +89,7 @@ impl<H: Host> TcpConnections for TestPolicy<H> {
         &self,
         connection: &Self::Connection,
         _request: TcpReceiveRequest,
-        _into: &impl VolatileBytes,
+        _into: &mut impl VolatileBytesMut,
     ) -> Result<TcpReceived, HostError> {
         match *connection {}
     }

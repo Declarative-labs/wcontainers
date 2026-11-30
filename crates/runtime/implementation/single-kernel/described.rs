@@ -26,7 +26,7 @@ use wcontainers_readiness::{Readiness, ReadinessReport, ReadyFor};
 use wcontainers_route_resolver::RouteResolver;
 use wcontainers_route_resolver_host::HostRouteResolver;
 use wcontainers_system::{FallbackObserver, MachineDescription, ProcessTracer, ProcessorInputs};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use crate::LocalSystem;
 
@@ -61,7 +61,7 @@ where
 
     fn read_random_number<P: ProcessOf<(), LocalKernel<E>>>(&self, _: P, _: TaskId) -> u64 {
         let mut bytes = u64::MIN.to_ne_bytes();
-        self.fill_random_bytes(&RefCell::new(&mut bytes[..]))
+        self.fill_random_bytes(&mut RefCell::new(&mut bytes[..]))
             .expect("the host gives random bytes");
         u64::from_ne_bytes(bytes)
     }
@@ -149,7 +149,7 @@ impl<E> IcmpSockets for LocalSystem<E> {
     fn receive(
         &self,
         socket: &HostIcmpSocket,
-        into: &impl VolatileBytes,
+        into: &mut impl VolatileBytesMut,
     ) -> Result<Received, HostError> {
         self.icmp()?.receive(socket, into)
     }
@@ -220,7 +220,7 @@ impl<E> RawSockets for LocalSystem<E> {
     fn receive(
         &self,
         socket: &HostRawSocket,
-        into: &impl VolatileBytes,
+        into: &mut impl VolatileBytesMut,
     ) -> Result<Received, HostError> {
         self.raw()?.receive(socket, into)
     }

@@ -15,7 +15,7 @@ use wcontainers_abi::{HostError, PAGE_SIZE, Warning};
 use wcontainers_kernel_linux::Standard;
 use wcontainers_readiness::{Readiness, ReadinessReport, ReadyFor, UnconditionalEvents};
 use wcontainers_system::StreamTransport;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use crate::arrivals::{Arrival, Arrivals};
 use crate::files::Files;
@@ -507,7 +507,7 @@ macro_rules! host_on_state {
         }
 
         impl<E> wcontainers_random_source::RandomSource for $host {
-            fn fill_random_bytes(&self, into: &impl VolatileBytes) -> Result<(), HostError> {
+            fn fill_random_bytes(&self, into: &mut impl VolatileBytesMut) -> Result<(), HostError> {
                 let $this = self;
                 crate::host_call::receive_into(into, |bytes| {
                     $state.fill_random(bytes);
@@ -532,7 +532,7 @@ macro_rules! host_on_state {
             fn receive_stream(
                 &self,
                 peer: &u32,
-                into: &impl VolatileBytes,
+                into: &mut impl VolatileBytesMut,
             ) -> Result<usize, HostError> {
                 let $this = self;
                 crate::host_call::receive_into(into, |bytes| $state.receive_stream(*peer, bytes))

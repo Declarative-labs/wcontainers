@@ -16,7 +16,7 @@ use wcontainers_udp_sockets::{
 };
 
 use crate::TestPolicy;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::VolatileBytesMut;
 
 impl<H: Host> UdpSockets for TestPolicy<H> {
     type Socket = Infallible;
@@ -65,7 +65,7 @@ impl<H: Host> UdpSockets for TestPolicy<H> {
     fn receive(
         &self,
         socket: &Self::Socket,
-        _into: &impl VolatileBytes,
+        _into: &mut impl VolatileBytesMut,
     ) -> Result<UdpReceived, HostError> {
         match *socket {}
     }

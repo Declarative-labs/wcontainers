@@ -29,7 +29,7 @@ use wcontainers_tcp_sockets::{
     TcpPushOverride, TcpReceiveRequest, TcpReceived, TcpSendRequest, TcpShutdown,
 };
 
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use crate::LocalSystem;
 use crate::host_call::{receive_into, send_from};
@@ -101,7 +101,7 @@ impl<E> TcpConnections for LocalSystem<E> {
         &self,
         connection: &Self::Connection,
         request: TcpReceiveRequest,
-        into: &impl VolatileBytes,
+        into: &mut impl VolatileBytesMut,
     ) -> Result<TcpReceived, HostError> {
         let peek = match request {
             TcpReceiveRequest::Read => false,

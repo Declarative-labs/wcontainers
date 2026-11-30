@@ -25,7 +25,7 @@ use wcontainers_kernel::UserId;
 use wcontainers_readiness::{Readiness, ReadinessReport, ReadyFor, UnconditionalEvents};
 use wcontainers_route_resolver::RouteResolver;
 use wcontainers_route_resolver_host::HostRouteResolver;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use crate::{HostIcmpSocket, HostIcmpSockets};
 use shared::datagram::addresses::local_address;
@@ -287,7 +287,12 @@ struct Sending<'a> {
 impl ByteSink for Sending<'_> {
     type Error = SendError;
 
-    fn write(&mut self, bytes: &[u8]) -> Result<usize, SendError> {
+    /// Sends a copy of the bytes, since bytes another party may change are never lent as a slice.
+    fn write<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> Result<usize, SendError> {
+        let mut copied =
+            vec![u8::MIN; usize::try_from(bytes.len()).expect("a buffer's length fits in memory")];
+        let count = bytes.read(&mut copied);
+        let bytes = &copied[..count];
         self.sent = true;
         self.sockets
             .send_bytes(self.socket, self.header.clone(), self.fields, bytes)
@@ -305,10 +310,15 @@ struct Receiving<'a> {
 impl ByteSource for Receiving<'_> {
     type Error = HostError;
 
-    fn read(&mut self, into: &mut [u8]) -> Result<usize, HostError> {
-        let received = self.sockets.receive_bytes(self.socket, into)?;
+    /// Receives into a buffer as long as the bytes and writes what came, since bytes another party may change are never
+    /// lent as a slice.
+    fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<usize, HostError> {
+        let mut buffer =
+            vec![u8::MIN; usize::try_from(into.len()).expect("a buffer's length fits in memory")];
+        let received = self.sockets.receive_bytes(self.socket, &mut buffer)?;
         self.received = Some(received);
-        Ok(written_length(&received, into.len()))
+        let count = written_length(&received, buffer.len());
+        Ok(into.write(&buffer[..count]))
     }
 }
 
@@ -414,7 +424,7 @@ impl IcmpSockets for HostIcmpSockets {
             fields,
             sent: false,
         };
-        message.read_to(&mut sending)?;
+        sending.write(message)?;
         if sending.sent {
             Ok(())
         } else {
@@ -426,14 +436,14 @@ impl IcmpSockets for HostIcmpSockets {
     fn receive(
         &self,
         socket: &Self::Socket,
-        into: &impl VolatileBytes,
+        into: &mut impl VolatileBytesMut,
     ) -> Result<Received, HostError> {
         let mut receiving = Receiving {
             sockets: self,
             socket,
             received: None,
         };
-        into.write_from(&mut receiving)?;
+        receiving.read(into)?;
         // Bytes with nothing to reach may never read from the source, and the packet is taken here instead.
         receiving
             .received
