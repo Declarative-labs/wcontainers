@@ -2031,3 +2031,73 @@ Still waiting on a translator-made slot page (READ, as the seventh run): nothing
 
 - No unsafe line added. UNSOUND marks: 1 (`entering`), its reason corrected: a resume now goes on only in the mapping it stopped in, by an identity, not an address.
 - No new dependency; no Cargo file changed. No lint table, exclusion, help text or skill file changed.
+
+## His main 23314f382 merged, the four weak tests around the resume, the mutation bar (run of 2026-11-30, ninth)
+
+His main 23314f382 is merged (c5884611f). Its volatile bytes implementations conflicted with the branch's older proven ones; they are taken whole from his main, as his new interface (`read_array_at`, `write_array_at`, `VolatileBytesMut`, `SharedVolatileBytes`) needs them. Every file beside a `crates/*/interface.rs` of his main: 90 compared, 0 differ (MEASURED).
+
+The native crates follow his interface (5a4204da6): a write takes a mutable view (`VolatileBytesMut`); `read_to` and `write_from` are gone, so the tests give the view to the sink or source; kvm's `UserMemory` and `DirtyRing` are `VolatileBytesMut`, and `vcpu_dirty_ring` hands the ring out by a mutable borrow of the vCPU; form I's and form P's bytes implement `read_array_at` and `write_array_at` (all of the array, or nothing: form P also says nothing when the host refuses the copy). Hypervisor.framework's crate is changed the same way but NOT built (macOS only, no Mac builds this run).
+
+Not built at his main and not this track's: crates/kernel, runtime, system, the socket and random-source implementations, the unicorn and wasmtime executors, gpu-webgl/webgpu, and his own `volatile-bytes-shared-mapping` tests `guard` and `mapping` (MEASURED, `cargo check --workspace --all-targets --keep-going`, job nr9 20261130-101923). Form P's tests behind `tests-on-other-tracks` wait on them.
+
+### (1) The four weak tests
+
+| Item | Test | Plant (MEASURED, job nr9-pl 20261130-105259, release, each alone) |
+|---|---|---|
+| C02 two live mappings in turn, then a resume of the first | `refuses_a_resume_of_a_mapping_after_another_one_ran`: A stops (signal from another thread), B exits, Resume A is `Refused` with the frame unchanged, Resume B goes on to the undefined instruction after its exit | caught |
+| C01 a resume after a refused start | `a_resume_after_a_refused_start_goes_on_from_the_last_run_that_ran`: the resume goes on from the exit, x0 the exit's, not the refused frame's | caught |
+| C05 a SIGTRAP past the resume place | `a_breakpoint_past_the_resume_s_place_ends_the_run`: a sent SIGTRAP and a `brk` at four places past the resume end the run | caught |
+| G1 the call site's entry | `a_stop_before_the_resume_of_a_float_status_read_leaves_it_to_go_on`: the piece `mrs x0, fpsr`; the start ends at the FloatBefore call, the resume at the FloatAfter call, with or without a stop before it | caught |
+
+The check's NONBLOCKING items: F08's arm is now `unreachable!` with its reason (form I's `Run::new` tracks the float status and nothing stops tracking); `ran_alone` loses its pc term (the count is exact); G3 and a second plant on it caught.
+
+### (2) The mutation bar
+
+cargo-mutants 27.1.0 on the machine, from a target folder, never in a lock file (MEASURED):
+
+| File | Commit | Mutants | Missed | Timeout | Unviable | Caught |
+|---|---|---|---|---|---|---|
+| kvm direct implementation.rs (whole) | f423084a6 | 166 | 4 | 2 | 15 | 145 |
+| form I execution.rs and memory.rs (whole) | f423084a6 | 254 | 0 | 14 | 64 | 176 |
+| kvm-single-step implementation.rs (whole, ignored KVM tests included) | 1274df55b | 414 | 63 | 20 | 58 | 273 |
+| kvm-single-step implementation.rs (whole, again) | dac7ebeda | 414 | 52 | 20 | 58 | 284 |
+| host-process execution.rs (this run's diff of it) | 9b30f341e | 12 | 0 | 0 | 0 | 12 |
+
+- kvm direct: the six open survivors of the eighth run are caught by tests that state the right value: `has_attribute` by `only_enxio_says_an_attribute_is_absent` (a constructed `kvm_ioctls::Error` for ENXIO, EINVAL, EFAULT); `set_slot`'s guard (two) by `a_slot_holds_its_memory_until_it_is_taken_away` (the mapping's `Arc` count: one hold while the slot has pages, none once a call of either kind takes it away); the second slot kind's `userspace_addr` by a guest run from such a slot (`gives_memory_as_a_slot_of_the_second_kind`); `guest_memfd` and `guest_memfd_offset` by `binds_each_range_of_a_guest_memfd_to_one_slot` (a second slot binding the same range is refused with EINVAL, `kvm_gmem_bind`'s error; MEASURED on this host: a VM without private memory binds only a guest_memfd made with `GUEST_MEMFD_FLAG_MMAP`). Plants KN1 to KN6 caught. The 4 left are `|` to `^` on disjoint bits (`_IOC_READ | _IOC_WRITE` three times, two memfd flags): the same value, equivalent. The 2 timeouts count as caught.
+- kvm-single-step: 95 open at the eighth run, 63 at 1274df55b, 52 at dac7ebeda. Since dac7ebeda, new tests catch 12 more by plant, each alone (MEASURED, job nr9-pl): KV1 to KV5 (a chip without SVE refuses a predicate or a first fault register), KW1 (a state after a whole load starts the resident pages anew), KW2 to KW5 (writable runs and when they keep their first frame), KA1 (where the arena starts), KA2 (where the resident frames start, now one named constant, so the dead copy in `with_loading` is gone). Before dac7ebeda, KR1 to KR7 (the pairing guard of an incremental load) and KC1 to KC3 (the checked load's check) were caught the same way. Of the rest, 17 are equivalent: 16 `|` to `^` on disjoint descriptor, register or flag bits, and `<` to `<=` where the extra run copies no byte. About 18 stay open, each a choice of path that gives the same guest bytes or a set-up bit this chip makes moot: the room check of an incremental load (512), entering a CPU already parked (765, 782), the set-up's ASID count, SVE and E0PD reads (383, 388, 407), the order of a batch's slots (489, 491, 819), the page mask of the check (685), the checked mode's switch (966), merging runs and windows (1143, 1285) and giving room back (1156).
+- linux-process direct: `dc_cvau` and `ic_ivau` still survive; only a Linux host whose CTR_EL0 has IDC or DIC clear can tell them, and Graviton4 has both set.
+- host-process execution.rs: its whole-file pass is not run: the unmutated baseline of the package's tests takes 1,164 s and fails on the known `moved.rs:311` (MEASURED, job nr9-muth 20261130-130145), so 231 mutants would take about 37 hours with two at a time (INFERRED). The pass ran over this run's diff of the file, with that one test skipped: 12 mutants, 12 caught (job nr9-muth 20261130-132326).
+- Not mutated: the conformance suites and test files (test code); Hypervisor.framework's direct crate (macOS only).
+
+### The bar at the pushed d2e8b9d76 (MEASURED, job nr9-bar 20261130-121459, debug, Graviton4, Linux 7.0.0-1018-aws)
+
+- fmt 0, clippy -D warnings 0 (the native packages, executor conformance and kvm conformance; his volatile bytes crates left out: their `guard` and `mapping` tests do not build at his main).
+- 62 binaries: 342 passed, 2 failed (kvm-single-step `measured_behavior_agrees_with_the_source`, and host-process `moved.rs:311`, both failing before this run, as the check saw), 18 ignored.
+- Form I plus linux-process direct, 3 rounds: 137 passed, 0 failed each.
+- The later commits change only kvm-single-step (tests and two constants); its unit tests with the KVM ones pass (jobs nr9 20261130-122621 and after).
+
+### Slot table pages
+
+Still waiting on a translator-made slot page (READ).
+
+### Next
+
+- kvm-single-step: the open path-choice survivors above.
+- `dc_cvau` and `ic_ivau`: a host with IDC or DIC clear.
+- host-process execution.rs whole-file pass: about 37 hours on the shared machine.
+- Hypervisor.framework's crate: build and test on the Mac at his word.
+- Not waiting on anyone: the full hostile suite on form I.
+- His `volatile-bytes-shared-mapping` tests `guard` and `mapping` do not build at 23314f382.
+
+### Security
+
+| Crate | 1ca479404 | tip |
+|---|---|---|
+| linux-process (all in direct) | 30 | 30 |
+| kvm direct | 21 | 21 |
+| hypervisor-framework direct | 94 | 94 |
+| volatile-bytes pointer / shared-mapping (his) | 11 / 1 | 7 / 1 (his main) |
+| in-process, host-process, kvm-single-step | 0 | 0 |
+
+- No unsafe line added by this track. UNSOUND marks: 1 (`entering`), unchanged and true; now also tested against two live mappings in turn (C02) and a refused start (C01).
+- No new dependency. Cargo files: byte-sink and byte-source dropped from kvm direct and Hypervisor.framework direct, moved to the tests of form I and form P. No lint table, exclusion, help text or skill file changed.
