@@ -12,8 +12,6 @@ publish = false
 path = "implementation.rs"
 
 [dependencies]
-wcontainers-byte-sink = { path = "../../../byte-sink" }
-wcontainers-byte-source = { path = "../../../byte-source" }
 wcontainers-volatile-bytes = { path = "../.." }
 # The C library's memcpy, which every copy calls.
 libc = { version = "0.2.191", default-features = false }

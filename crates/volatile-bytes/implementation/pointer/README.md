@@ -1,7 +1,7 @@
 # wcontainers-volatile-bytes-pointer
 
 `PointerBytes` is bytes at a pointer for a length that another party (a guest, a C caller, another thread or process)
-may change at any moment. It implements `VolatileBytes`. Every copy (`read_at`, `write_at`; `read` and `write` are the
+may change at any moment. It implements `VolatileBytesMut`. Every copy (`read_at`, `write_at`; `read` and `write` are the
 interface's, from offset 0) takes its range from `range`, whose checked arithmetic cannot wrap, goes through the C
 library's `memcpy`, and never forms a reference or a slice over the bytes. Its `Config` is `PointerAndLength`, made only
 by the `unsafe fn PointerAndLength::new`, so the promise is made once and `new` stays safe. It does NOT keep the memory
@@ -31,8 +31,6 @@ alive, map it, or free it: the caller does.
 - Tests: `cargo test -p wcontainers-volatile-bytes-pointer`
 - Miri: `cargo +nightly miri test -p wcontainers-volatile-bytes-pointer`
 - Kani (the range arithmetic, proofs.rs): `cargo kani -p wcontainers-volatile-bytes-pointer`
-- Plants (a wrong form of each bound and copy, each caught by a named test): `crates/volatile-bytes/implementation/pointer/plants.sh`
-  from the workspace root
 
 ## Open questions
 
