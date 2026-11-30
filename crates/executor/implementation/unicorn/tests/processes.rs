@@ -70,6 +70,17 @@ fn a_changed_frame_on_return_matches_reference() {
     assert_same_output(&out, "sigreturns", &[]);
 }
 
+/// The fault record of every fault signal's frame matches the reference.
+///
+/// A memory fault and an alignment fault leave their syndrome and address for every later frame of
+/// the thread and of the tasks it makes; an undefined instruction's SIGILL clears them; a
+/// breakpoint's SIGTRAP and a filter's SIGSYS keep what was there.
+#[test]
+fn every_fault_signals_record_matches_reference() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "faultrecords", &[]);
+}
+
 /// A fault whose signal is blocked or ignored, and alignment faults, match the reference.
 ///
 /// The first two end the process; the alignment faults are SIGBUS with BUS_ADRALN and their

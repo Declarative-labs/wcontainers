@@ -1284,12 +1284,17 @@ impl Kernel {
     }
 
     /// A fault the program's own handler may catch (`force_sig_fault`): a blocked or ignored signal
-    /// is let through with the default action; the thread then acts on it on its way back.
-    pub(crate) fn force_signal(&mut self, tid: Tid, info: [u8; 128], fault: (u64, u64)) {
+    /// is let through with the default action; the thread then acts on it on its way back. `fault`,
+    /// if given, becomes the thread's last fault address and syndrome; a signal Linux forces without
+    /// them (`arm64_force_sig_fault` alone, as for a breakpoint or a filter's trap) leaves those of
+    /// the thread's earlier fault, which every later frame shows.
+    pub(crate) fn force_signal(&mut self, tid: Tid, info: [u8; 128], fault: Option<(u64, u64)>) {
         let signal = signal_of(&info);
         let pid = self.threads[&tid].process;
         let thread = self.thread_mut(tid);
-        thread.fault = fault;
+        if let Some(fault) = fault {
+            thread.fault = fault;
+        }
         let blocked = thread.signal_mask & bit(signal) != 0;
         if blocked {
             thread.signal_mask &= !bit(signal);
@@ -1324,20 +1329,22 @@ impl Kernel {
         code: i32,
         address: u64,
     ) {
-        // The stand-in's only SIGBUS is an alignment fault (BUS_ADRALN).
-        let esr = match signal {
+        // The stand-in's only SIGBUS is an alignment fault (BUS_ADRALN). It and an undefined
+        // instruction's SIGILL go through `arm64_notify_die`, which keeps no fault address and the
+        // syndrome given (none for SIGILL); a breakpoint's SIGTRAP is sent without it.
+        let fault = match signal {
             SIGBUS => {
                 let class = if address == self.thread_pc_now(cx, tid) {
                     frame::ESR_EC_PC_ALIGN
                 } else {
                     frame::ESR_EC_SP_ALIGN
                 };
-                (class << frame::ESR_EC_SHIFT) | frame::ESR_IL
+                Some((0, (class << frame::ESR_EC_SHIFT) | frame::ESR_IL))
             }
-            _ => 0,
+            SIGTRAP => None,
+            _ => Some((0, 0)),
         };
-        // An alignment fault keeps no fault address in the frame (`arm64_notify_die`).
-        self.force_signal(tid, fault_info(signal, code, address), (0, esr));
+        self.force_signal(tid, fault_info(signal, code, address), fault);
         self.return_to_user(cx, tid, Resume::FromRegisters);
     }
 
@@ -1356,7 +1363,7 @@ impl Kernel {
     fn segfault_at(&mut self, tid: Tid, address: u64) {
         let mapped = self.process_of(tid).map.borrow().find(address).is_some();
         let code = if mapped { SEGV_ACCERR } else { SEGV_MAPERR };
-        self.force_signal(tid, fault_info(SIGSEGV, code as i32, address), (0, 0));
+        self.force_signal(tid, fault_info(SIGSEGV, code as i32, address), Some((0, 0)));
     }
 
     /// Meets the embedder's watches on what acting on the signal taken touches: the frame and
@@ -1560,7 +1567,7 @@ impl Kernel {
                         self.force_signal(
                             tid,
                             fault_info(SIGBUS, BUS_ADRERR as i32, address),
-                            (address, 0),
+                            Some((address, 0)),
                         );
                         self.return_to_user(cx, tid, Resume::FromRegisters);
                         return;
@@ -1653,7 +1660,7 @@ impl Kernel {
         self.force_signal(
             tid,
             fault_info(signal, code as i32, address),
-            (address, esr),
+            Some((address, esr)),
         );
         self.return_to_user(cx, tid, Resume::FromRegisters);
     }

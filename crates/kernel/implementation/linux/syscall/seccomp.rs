@@ -235,7 +235,7 @@ pub(super) fn filter_call<S: crate::System, C: Executor + 'static>(
         // registers left as they were (`seccomp_send_sigsys`, `syscall_rollback`).
         SECCOMP_RET_TRAP => {
             let info = sigsys_info(kernel, cx, tid, call.number.0, value);
-            kernel.force_signal(tid, info, (0, 0));
+            kernel.force_signal(tid, info, None);
             Some(Outcome::Restart)
         }
         // KILL_THREAD, KILL_PROCESS and anything unknown: the process dies of SIGSYS, whatever its
