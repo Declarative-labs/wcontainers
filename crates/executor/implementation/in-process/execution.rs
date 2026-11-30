@@ -41,7 +41,7 @@ use wcontainers_processor_architecture_arm64::{
 use wcontainers_translator::{
     LookAhead, NativeRequest, TranslatedInstructions, translate_instructions,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use crate::memory::{
     CreateMemoryError, GUEST_PAGE, InProcessMemory, InProcessPageTable, InProcessPool,
@@ -228,7 +228,7 @@ impl BehaviorSource for InProcess {
                     }
                 }
                 MemoryDelta::ValueAssignment { start, bytes } => {
-                    let into = space
+                    let mut into = space
                         .borrow(*start..*start + bytes.len() as u64)
                         .map_err(|_| SingleInstructionRefusal::Host)?;
                     into.write(bytes);
@@ -249,7 +249,7 @@ impl BehaviorSource for InProcess {
         let trap = sliced(&interruption, || {
             loop {
                 let trap = run.until_trap(&interruption, true);
-                if ran_alone(trap, run.state.pc, run.state.count, pc) {
+                if ran_alone(trap, run.state.count) {
                     break trap;
                 }
             }
@@ -354,11 +354,10 @@ impl Execution for InProcessExecution<'_> {
     }
 }
 
-/// Whether the instruction at `pc` run alone ran, its run ended at `trap` with the guest at `at` and `count`: not where
-/// a slice ended before it, which moved neither the pc nor the count. A slice that ended with the pc where it started
-/// and a count ended in a branch to itself, run once or more.
-fn ran_alone(trap: Trap, at: u64, count: u64, pc: u64) -> bool {
-    trap != Trap::Interrupt || at != pc || count != 0
+/// Whether the instruction run alone ran, its run ended at `trap` with `count`: not where a slice ended before it,
+/// which left the count at none. The count is exact, so an instruction that ran, a branch to itself among them, counts.
+fn ran_alone(trap: Trap, count: u64) -> bool {
+    trap != Trap::Interrupt || count != 0
 }
 
 /// Where a run stopped for the handler.
@@ -606,9 +605,10 @@ impl<'run> Run<'run> {
                 Some(Resolution::Resolved(resolved)) => match resolved {
                     // The thread goes on after its call into the floor: the hardware the stop crate gives, the call
                     // made, differs in nothing else while the float status is kept, and no page is changed.
-                    Resolved::Again(..)
-                    | Resolved::FloatStatusNotKept(..)
-                    | Resolved::LastTarget { .. } => entry = Entry::Resume,
+                    Resolved::Again(..) | Resolved::LastTarget { .. } => entry = Entry::Resume,
+                    Resolved::FloatStatusNotKept(..) => unreachable!(
+                        "form I keeps the float status exact: Run::new tracks it and nothing stops tracking"
+                    ),
                     Resolved::Clock { at, .. } => {
                         let word = word_at(self.memory, at.pc);
                         self.state = *at;
@@ -936,15 +936,13 @@ mod tests {
         assert_eq!(trap, Trap::Interrupt);
     }
 
-    /// An instruction run alone ran unless the slice ended before it, with neither its pc nor its count moved: a branch
-    /// to itself that ran leaves the pc where it started with a count, and any other trap is the instruction's.
+    /// An instruction run alone ran unless the slice ended before it, its count still none: an instruction that ran
+    /// counts, and any other trap is the instruction's.
     #[test]
     fn a_slice_that_ended_before_the_instruction_alone_is_not_a_run_of_it() {
-        let after = GUEST_CODE + INSTRUCTION_SIZE;
-        assert!(!ran_alone(Trap::Interrupt, GUEST_CODE, 0, GUEST_CODE));
-        assert!(ran_alone(Trap::Interrupt, GUEST_CODE, 1, GUEST_CODE));
-        assert!(ran_alone(Trap::Interrupt, after, 0, GUEST_CODE));
-        assert!(ran_alone(Trap::Landed, GUEST_CODE, 0, GUEST_CODE));
+        assert!(!ran_alone(Trap::Interrupt, 0));
+        assert!(ran_alone(Trap::Interrupt, 1));
+        assert!(ran_alone(Trap::Landed, 0));
     }
 
     /// The bytes of a place, and the area of four of them the placing tests use.
@@ -1024,6 +1022,67 @@ mod tests {
             (exit, thread.hardware())
         };
         let alone = resumed(false);
+        assert_eq!(resumed(true), alone);
+    }
+
+    /// `mrs x0, fpsr` ([Arm ARM, C6.2](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MRS--Move-System-register-to-general-purpose-register-)):
+    /// its piece calls the floor before the read and again after it.
+    const READ_FPSR: u32 = 0xd53b_4420;
+
+    /// A stop that comes before the resume of a float status read leaves it to go on: the resume runs the read and
+    /// makes the call after it, as the same resume does without the stop, with the same hardware; it never starts the
+    /// piece again, which would make the call before the read a second time.
+    #[test]
+    fn a_stop_before_the_resume_of_a_float_status_read_leaves_it_to_go_on() {
+        let mut executor =
+            InProcess::new(InProcessPool::new().expect("a host with the guest's pages"));
+        let (memory, _table) = executor.create_guest_memory().expect("a free slot");
+        let way = Way::InProcess {
+            slot: memory.slot(),
+            displaced: false,
+            kept: Kept::USUAL,
+        };
+        let (piece, _) = executor
+            .piece(way, GUEST_CODE, READ_FPSR)
+            .expect("translated");
+        let mut thread = InProcessThread::new().expect("a thread of its own");
+        let state = GuestState {
+            x: [HOSTILE; 31],
+            sp: STACK,
+            pc: GUEST_CODE,
+            flags: 0,
+            count: 0,
+            exclusive: [0; 4],
+        };
+        let float = FloatStatus {
+            fpsr: 0,
+            fpcr: 0,
+            tracking: false,
+        };
+        let mut resumed = |stopped: bool| {
+            thread.enter(way, &state, RegisterPage::default(), &float);
+            let first = thread.run(&piece.mapping, Entry::Start);
+            if stopped {
+                DirectLinuxProcess
+                    .tgkill(
+                        rustix::process::getpid(),
+                        rustix::thread::gettid(),
+                        RUN_STOP_SIGNAL,
+                    )
+                    .expect("this thread is signalled");
+            }
+            let exit = thread.run(&piece.mapping, Entry::Resume);
+            (first, exit, thread.hardware())
+        };
+        let alone = resumed(false);
+        let call = |call: wcontainers_guest_cpu::InsideCall| Exit::Call(call.code());
+        assert_eq!(
+            (alone.0, alone.1),
+            (
+                call(wcontainers_guest_cpu::InsideCall::FloatBefore),
+                call(wcontainers_guest_cpu::InsideCall::FloatAfter)
+            )
+        );
         assert_eq!(resumed(true), alone);
     }
 
