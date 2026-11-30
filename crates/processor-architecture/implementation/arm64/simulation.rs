@@ -8,18 +8,19 @@ use wcontainers_processor_architecture::{
 };
 
 use crate::encoding::{IMM16, RD, RDVL_IMM6, RT};
+use crate::listing::to_listed_encoding;
 use crate::load_store::scalable_access::{simulate_scalable_access, to_scalable_access};
 use crate::load_store::scalable_element_access::{
     simulate_element_access, to_element_access, to_suppressible_load,
 };
 use crate::operand::RegisterThirtyOne;
 use crate::registers::write_register;
-use crate::step::fetch;
+use crate::step::{complete, fetch, matches_any_pattern, raise};
 use crate::sve::simulate_scalable;
 use crate::system_register::{simulate_system_register_move, to_undecided_registers};
 use crate::{
-    AccessDirection, Arm64, ConditionFlags, Exception, INSTRUCTION_SIZE, Instruction,
-    PagePermission, PreciseInstruction, Processor, ProcessorExpectation, User, VectorLengthReading,
+    AccessDirection, Arm64, ConditionFlags, Exception, Instruction, PagePermission,
+    PreciseInstruction, Processor, ProcessorExpectation, User, VectorLengthReading,
     WaitForInterruptBehavior, WaitInstruction,
 };
 
@@ -218,21 +219,12 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
                 }
             },
         };
+        // The proven ends of a guest step, so that where the step relation puts the program counter and the exception
+        // is what every conformance suite checks.
         match outcome {
-            Ok(()) => {
-                processor.program_counter = branch_target
-                    .unwrap_or(processor.program_counter.wrapping_add(INSTRUCTION_SIZE));
-                processor.exception = None;
-            }
+            Ok(()) => complete(processor, branch_target),
             Err(exception) => {
-                if exception.is_taken_after_instruction()
-                    && !(crate::planted::is(30)
-                        && matches!(exception, Exception::SupervisorCall { .. }))
-                {
-                    processor.program_counter =
-                        processor.program_counter.wrapping_add(INSTRUCTION_SIZE);
-                }
-                processor.exception = Some(exception);
+                raise(processor, exception);
                 undecided = None;
             }
         }
@@ -263,12 +255,9 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
             Self::SystemInstruction(behavior) => behavior.to_instruction(),
             Self::MrsCtrEl0 { .. } | Self::LevelSpecific(_) => return false,
         };
-        instruction.to_record().is_some_and(|record| {
-            record
-                .reserved
-                .iter()
-                .any(|pattern| pattern.is_matching(word))
-        })
+        // The same proven test the step relation's reference applies.
+        to_listed_encoding(instruction)
+            .is_some_and(|encoding| matches_any_pattern(encoding.reserved, word))
     }
 }
 

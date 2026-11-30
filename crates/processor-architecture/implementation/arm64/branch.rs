@@ -636,7 +636,7 @@ const fn is_upper_half(address: u64) -> (upper: bool)
 
 /// Whether the address, its top byte left out where TBI0 applies, lies outside the lower half's 48 bits, which
 /// [faults at level 0](https://developer.arm.com/documentation/ddi0487/latest/#:~:text=Translation%20fault%20at%20level%200) as an address the translation tables do not cover.
-pub(crate) fn is_outside_lower_addresses(address: u64) -> (outside: bool)
+pub fn is_outside_lower_addresses(address: u64) -> (outside: bool)
     ensures
         outside == is_outside_lower(address),
 {

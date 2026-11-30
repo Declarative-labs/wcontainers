@@ -839,6 +839,143 @@ fn an_instruction_on_a_page_without_instruction_fetch_faults_before_it_runs() {
     );
 }
 
+/// The state about to run the words from `CODE` on, every register zero.
+fn to_program(words: &[u32]) -> ExecutionState<'static, Arm64<User>> {
+    let mut state = to_state(words[0], READ_WRITE, READ_WRITE);
+    state.memory_mutations.push(MemoryDelta::ValueAssignment {
+        start: CODE,
+        bytes: Cow::Owned(words.iter().flat_map(|word| word.to_le_bytes()).collect()),
+    });
+    state
+}
+
+/// ADD X1, X1, #1; SVC #0x1234; BR X1, as the manual encodes them.
+const ADD_X1_ONE: u32 = 0x9100_0421;
+const SVC_0X1234: u32 = 0xD402_4681;
+const BR_X1: u32 = 0xD61F_0020;
+const ADD_SVC_BR: [Instruction<Infallible>; 3] = [
+    Instruction::AddImmediate64,
+    Instruction::Svc,
+    Instruction::Br,
+];
+
+#[test]
+fn a_reference_run_completes_an_add_at_the_next_word_and_returns_from_svc_after_it() {
+    let mut state = to_program(&[ADD_X1_ONE, SVC_0X1234, BR_X1]);
+    let (count, stop) = crate::step::run_reference(
+        &mut state.processor,
+        &state.memory_mutations,
+        &ADD_SVC_BR,
+        10,
+    );
+    // ADD goes on at the next word; SVC's preferred return address is the instruction after it, and its immediate is
+    // the syndrome's.
+    assert_eq!((count, stop), (2, crate::step::ReferenceStop::Raised));
+    assert_eq!(state.processor.general_purpose_registers[1], 1);
+    assert_eq!(state.processor.program_counter, CODE + 8);
+    assert_eq!(
+        state.processor.exception,
+        Some(Exception::SupervisorCall { immediate: 0x1234 })
+    );
+}
+
+#[test]
+fn the_simulator_returns_from_svc_after_it() {
+    let after = run(to_documented(Instruction::Svc), to_program(&[SVC_0X1234])).0;
+    assert_eq!(after.program_counter, CODE + 4);
+    assert_eq!(
+        after.exception,
+        Some(Exception::SupervisorCall { immediate: 0x1234 })
+    );
+}
+
+/// A misaligned address in the upper half: bit 55 is set, so TBI1, which is off, would decide its top byte.
+const UPPER_MISALIGNED: u64 = 0xFFFF_0000_0000_0002;
+
+/// Arm's prioritization of synchronous exceptions puts the PC alignment fault above the Instruction Abort: the
+/// fetch checks the program counter's alignment (`AArch64.CheckPCAlignment`) before it translates its address.
+#[test]
+fn a_branch_to_a_misaligned_upper_address_raises_a_pc_alignment_fault_not_an_instruction_abort() {
+    let mut state = to_program(&[BR_X1]);
+    state.processor.general_purpose_registers[1] = UPPER_MISALIGNED;
+    let (count, stop) = crate::step::run_reference(
+        &mut state.processor,
+        &state.memory_mutations,
+        &ADD_SVC_BR,
+        10,
+    );
+    // BR completes at its target; the next fetch faults there and returns to it.
+    assert_eq!((count, stop), (2, crate::step::ReferenceStop::Raised));
+    assert_eq!(state.processor.program_counter, UPPER_MISALIGNED);
+    assert_eq!(
+        state.processor.exception,
+        Some(Exception::ProgramCounterAlignmentFault {
+            address: UPPER_MISALIGNED
+        })
+    );
+    // The Simulator's fetch at that address agrees.
+    let mut there = to_program(&[BR_X1]);
+    there.processor.program_counter = UPPER_MISALIGNED;
+    let after = run(PreciseInstruction::Brk, there).0;
+    assert_eq!(after.program_counter, UPPER_MISALIGNED);
+    assert_eq!(
+        after.exception,
+        Some(Exception::ProgramCounterAlignmentFault {
+            address: UPPER_MISALIGNED
+        })
+    );
+    // Aligned, the same upper address is an Instruction Abort: with E0PD1, an EL0 access to the upper half is a level 0
+    // translation fault.
+    let aligned = UPPER_MISALIGNED - 2;
+    assert_eq!(
+        crate::step::fetch(&to_program(&[BR_X1]).memory_mutations, aligned),
+        Err(Exception::InstructionAbort {
+            status: FaultStatus::TranslationFaultLevel0,
+            address: aligned
+        })
+    );
+}
+
+/// A fetch reads all four bytes of the word, so each byte's page must allow fetching it; on a chip the four share a
+/// page, and where permissions change inside a word, the first byte that may not be fetched is the faulting address.
+#[test]
+fn a_fetch_faults_at_the_first_byte_of_the_word_whose_page_forbids_fetching_it() {
+    let with = |changes: &[(u64, PagePermission)]| {
+        let mut state = to_program(&[BR_X1]);
+        for &(address, permission) in changes {
+            state
+                .memory_mutations
+                .push(MemoryDelta::PermissionAssignment {
+                    addresses: address..address + 1,
+                    permission,
+                });
+        }
+        crate::step::fetch(&state.memory_mutations, CODE)
+    };
+    assert_eq!(with(&[]), Ok(BR_X1));
+    assert_eq!(
+        with(&[(CODE + 2, READ_ONLY)]),
+        Err(Exception::InstructionAbort {
+            status: FaultStatus::PermissionFaultLevel3,
+            address: CODE + 2
+        })
+    );
+    assert_eq!(
+        with(&[(CODE + 3, PagePermission::Unmapped)]),
+        Err(Exception::InstructionAbort {
+            status: FaultStatus::TranslationFaultLevel3,
+            address: CODE + 3
+        })
+    );
+    assert_eq!(
+        with(&[(CODE + 3, PagePermission::Unmapped), (CODE + 1, READ_ONLY)]),
+        Err(Exception::InstructionAbort {
+            status: FaultStatus::PermissionFaultLevel3,
+            address: CODE + 1
+        })
+    );
+}
+
 #[test]
 fn mrs_reads_the_cache_type_the_chip_fixes() {
     let word = encode(Instruction::MrsCtrEl0, &[(RT, 3)]);

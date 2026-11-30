@@ -42,24 +42,63 @@ pub open spec fn word_at(memory: Memory<PagePermission>, address: u64) -> u32 {
         | ((memory(address.wrapping_add(3)).0 as u32) << (3 * u8::BITS))
 }
 
-/// The word at the address, or the exception its fetch raises where the address is misaligned, outside the lower
-/// addresses, or on a page that forbids fetching it.
+/// The Instruction Abort a fetch of the byte at the address raises where its permission forbids fetching it.
+pub open spec fn fetch_fault(permission: PagePermission, address: u64) -> Option<Exception> {
+    match permission {
+        PagePermission::Mapped { instruction_fetch: InstructionFetch::Allowed, .. } => None,
+        PagePermission::Mapped { instruction_fetch: InstructionFetch::Forbidden, .. } =>
+            Some(Exception::InstructionAbort { status: FaultStatus::PermissionFaultLevel3, address }),
+        PagePermission::Unmapped => Some(Exception::InstructionAbort { status: FaultStatus::TranslationFaultLevel3, address }),
+    }
+}
+
+/// The fault of the first of the word's bytes from the offset on whose permission forbids fetching it. On a chip the
+/// four share a page; a memory whose permissions change inside a word has each byte checked.
+pub open spec fn word_fetch_fault(memory: Memory<PagePermission>, address: u64, offset: u64) -> Option<Exception>
+    decreases INSTRUCTION_SIZE - offset,
+{
+    if offset >= INSTRUCTION_SIZE {
+        None
+    } else {
+        let at = address.wrapping_add(offset);
+        match fetch_fault(memory(at).1, at) {
+            Some(exception) => Some(exception),
+            None => word_fetch_fault(memory, address, (offset + 1) as u64),
+        }
+    }
+}
+
+/// The word at the address, or the exception its fetch raises: where the address is misaligned, outside the lower
+/// addresses, or where a byte of the word is on a page that forbids fetching it. Arm's prioritization of synchronous
+/// exceptions puts the PC alignment fault above every Instruction Abort: `AArch64.CheckPCAlignment` runs before the
+/// fetch translates its address.
 pub open spec fn fetched(memory: Memory<PagePermission>, address: u64) -> Result<u32, Exception> {
     if !address.is_multiple_of(INSTRUCTION_SIZE) {
         Err(Exception::ProgramCounterAlignmentFault { address })
     } else if is_outside_lower(address) {
         Err(Exception::InstructionAbort { status: FaultStatus::TranslationFaultLevel0, address })
     } else {
-        match memory(address).1 {
-            PagePermission::Mapped { instruction_fetch: InstructionFetch::Allowed, .. } => Ok(word_at(memory, address)),
-            PagePermission::Mapped { instruction_fetch: InstructionFetch::Forbidden, .. } =>
-                Err(Exception::InstructionAbort { status: FaultStatus::PermissionFaultLevel3, address }),
-            PagePermission::Unmapped => Err(Exception::InstructionAbort { status: FaultStatus::TranslationFaultLevel3, address }),
+        match word_fetch_fault(memory, address, 0) {
+            Some(exception) => Err(exception),
+            None => Ok(word_at(memory, address)),
         }
     }
 }
 
-/// Reads the instruction's word, or faults where its address is misaligned or its page forbids fetching it.
+/// Gives the fault a fetch of a byte with the permission raises, as `fetch_fault` states.
+pub fn to_fetch_fault(permission: PagePermission, address: u64) -> (fault: Option<Exception>)
+    ensures
+        fault == fetch_fault(permission, address),
+{
+    let status = match permission {
+        PagePermission::Mapped { instruction_fetch: InstructionFetch::Allowed, .. } => return None,
+        PagePermission::Mapped { instruction_fetch: InstructionFetch::Forbidden, .. } => FaultStatus::PermissionFaultLevel3,
+        PagePermission::Unmapped => FaultStatus::TranslationFaultLevel3,
+    };
+    Some(Exception::InstructionAbort { status, address })
+}
+
+/// Reads the instruction's word, or faults where its address is misaligned or a page of its bytes forbids fetching it.
 pub fn fetch<Architecture: ProcessorArchitecture<PagePermission = PagePermission>>(
     memory: &[MemoryDelta<'_, Architecture>],
     address: u64,
@@ -74,18 +113,26 @@ pub fn fetch<Architecture: ProcessorArchitecture<PagePermission = PagePermission
         let status = FaultStatus::TranslationFaultLevel0;
         return Err(Exception::InstructionAbort { status, address });
     }
-    let status = match read_permission(memory, address) {
-        PagePermission::Mapped { instruction_fetch: InstructionFetch::Allowed, .. } => {
-            // VERUS: no specification of `u32::from_le_bytes`, so the bytes are shifted into place.
-            return Ok((read_byte(memory, address) as u32)
-                | ((read_byte(memory, address.wrapping_add(1)) as u32) << u8::BITS)
-                | ((read_byte(memory, address.wrapping_add(2)) as u32) << (2 * u8::BITS))
-                | ((read_byte(memory, address.wrapping_add(3)) as u32) << (3 * u8::BITS)));
-        },
-        PagePermission::Mapped { instruction_fetch: InstructionFetch::Forbidden, .. } => FaultStatus::PermissionFaultLevel3,
-        PagePermission::Unmapped => FaultStatus::TranslationFaultLevel3,
-    };
-    Err(Exception::InstructionAbort { status, address })
+    let mut offset: u64 = 0;
+    while offset < INSTRUCTION_SIZE
+        invariant
+            offset <= INSTRUCTION_SIZE,
+            address.is_multiple_of(INSTRUCTION_SIZE),
+            !is_outside_lower(address),
+            word_fetch_fault(memory_of(memory@), address, 0) == word_fetch_fault(memory_of(memory@), address, offset),
+        decreases INSTRUCTION_SIZE - offset,
+    {
+        let at = address.wrapping_add(offset);
+        if let Some(exception) = to_fetch_fault(read_permission(memory, at), at) {
+            return Err(exception);
+        }
+        offset += 1;
+    }
+    // VERUS: no specification of `u32::from_le_bytes`, so the bytes are shifted into place.
+    Ok((read_byte(memory, address) as u32)
+        | ((read_byte(memory, address.wrapping_add(1)) as u32) << u8::BITS)
+        | ((read_byte(memory, address.wrapping_add(2)) as u32) << (2 * u8::BITS))
+        | ((read_byte(memory, address.wrapping_add(3)) as u32) << (3 * u8::BITS)))
 }
 
 /// What a documented instruction that completes does: the register it writes, as (number, value, what 31 names), the
@@ -268,17 +315,22 @@ pub open spec fn raised<L>(processor: Processor<L>, exception: Exception) -> Pro
     }
 }
 
-/// The processor once the instruction completed, before its register and flag writes: at the branch target, or at the
-/// next instruction, with no exception and its exclusive monitor as the effect leaves it.
-pub open spec fn completed<L>(processor: Processor<L>, effect: StatedEffect) -> Processor<L> {
+/// The processor once its instruction completed: at the branch target, or at the next instruction, with no exception.
+pub open spec fn finished<L>(processor: Processor<L>, target: Option<u64>) -> Processor<L> {
     Processor {
-        program_counter: match effect.target {
+        program_counter: match target {
             Some(target) => target,
             None => processor.program_counter.wrapping_add(INSTRUCTION_SIZE),
         },
         exception: None,
-        ..monitor_set(processor, effect)
+        ..processor
     }
+}
+
+/// The processor once the instruction completed, before its register and flag writes: at the branch target, or at the
+/// next instruction, with no exception and its exclusive monitor as the effect leaves it.
+pub open spec fn completed<L>(processor: Processor<L>, effect: StatedEffect) -> Processor<L> {
+    finished(monitor_set(processor, effect), effect.target)
 }
 
 /// Whether the processor goes from `before` to `after` by the listed instruction applied to the word: undefined where
@@ -325,7 +377,7 @@ pub open spec fn is_run<L>(states: Seq<Processor<L>>, memory: Memory<PagePermiss
 }
 
 /// Whether the word holds an operand value one of the patterns marks unallocated.
-fn matches_any_pattern(patterns: &[FixedBits], word: u32) -> (matching: bool)
+pub fn matches_any_pattern(patterns: &[FixedBits], word: u32) -> (matching: bool)
     ensures
         matching == matches_any(patterns@, word),
 {
@@ -344,15 +396,27 @@ fn matches_any_pattern(patterns: &[FixedBits], word: u32) -> (matching: bool)
     false
 }
 
-/// Raises the exception, as `raised` states.
-fn raise<LevelSpecific>(processor: &mut Processor<LevelSpecific>, exception: Exception)
+/// Raises the exception, as `raised` states. Every instruction the Simulator applies that raises one ends here.
+pub fn raise<LevelSpecific>(processor: &mut Processor<LevelSpecific>, exception: Exception)
     ensures
         *final(processor) == raised(*old(processor), exception),
 {
-    if exception.is_taken_after_instruction() {
+    if exception.is_taken_after_instruction() && !(crate::planted::is(30) && matches!(exception, Exception::SupervisorCall { .. })) {
         processor.program_counter = processor.program_counter.wrapping_add(INSTRUCTION_SIZE);
     }
     processor.exception = Some(exception);
+}
+
+/// Completes the instruction, as `finished` states. Every instruction the Simulator applies that completes ends here.
+pub fn complete<LevelSpecific>(processor: &mut Processor<LevelSpecific>, target: Option<u64>)
+    ensures
+        *final(processor) == finished(*old(processor), target),
+{
+    processor.program_counter = match target {
+        Some(target) => target,
+        None => processor.program_counter.wrapping_add(INSTRUCTION_SIZE),
+    };
+    processor.exception = None;
 }
 
 /// Applies the listed instruction the word decodes as: undefined where the word holds an operand value the list marks
@@ -377,7 +441,6 @@ fn apply_decoded<LevelSpecific>(
         raise(processor, Exception::UndefinedInstruction);
         return true;
     }
-    let next = processor.program_counter.wrapping_add(INSTRUCTION_SIZE);
     match simulate_stated(instruction, processor, word) {
         None => false,
         Some(Err(exception)) => {
@@ -385,11 +448,7 @@ fn apply_decoded<LevelSpecific>(
             true
         },
         Some(Ok(target)) => {
-            processor.program_counter = match target {
-                Some(target) => target,
-                None => next,
-            };
-            processor.exception = None;
+            complete(processor, target);
             true
         },
     }
@@ -406,19 +465,28 @@ pub fn step_reference<L, Architecture: ProcessorArchitecture<PagePermission = Pa
         stepped ==> is_guest_step(*old(processor), memory_of(memory@), *final(processor), memory_of(memory@)),
         !stepped ==> *final(processor) == *old(processor),
 {
-    let word = match fetch(memory, processor.program_counter) {
+    match fetch(memory, processor.program_counter) {
         Err(exception) => {
             raise(processor, exception);
-            return true;
+            true
         },
-        Ok(word) => word,
-    };
+        Ok(word) => step_word(processor, word, table),
+    }
+}
+
+/// Applies the first instruction of the table the fetched word decodes as; false, changing nothing, where it decodes as
+/// none of them or as one whose step is not stated. An executor that fetches through its own memory takes the rest of
+/// a guest step here.
+pub fn step_word<L>(processor: &mut Processor<L>, word: u32, table: &[Instruction<Infallible>]) -> (stepped: bool)
+    ensures
+        stepped ==> is_decoded_step(word, *old(processor), *final(processor)),
+        !stepped ==> *final(processor) == *old(processor),
+{
     let mut index: usize = 0;
     while index < table.len()
         invariant
             index <= table@.len(),
             *processor == *old(processor),
-            fetched(memory_of(memory@), processor.program_counter) == Ok::<u32, Exception>(word),
         decreases table@.len() - index,
     {
         let instruction = table[index];
