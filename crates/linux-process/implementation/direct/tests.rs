@@ -55,3 +55,25 @@ fn only_the_resume_s_breakpoint_resumes_and_a_stop_there_ends_the_run_before_its
         );
     }
 }
+
+/// A breakpoint at any other place past the resume's, as a `brk` in the run's instructions or a SIGTRAP sent to the
+/// thread, ends the run there with its address and no detail: it never resumes.
+#[test]
+fn a_breakpoint_past_the_resume_s_place_ends_the_run() {
+    let record = running();
+    let sent = (0, 0, libc::SI_TKILL);
+    let breakpoint = (INSTRUCTIONS, 0, libc::TRAP_BRKPT);
+    let cases = [
+        (RESUME + 4, sent, 0),
+        (INSTRUCTIONS, sent, 0),
+        (INSTRUCTIONS, breakpoint, INSTRUCTIONS),
+        (EXIT_END, breakpoint, INSTRUCTIONS),
+    ];
+    for (pc, fault, address) in cases {
+        assert_eq!(
+            handling(libc::SIGTRAP, pc, 0, Some(&record), fault),
+            Handling::End { address, detail: 0 },
+            "a breakpoint at {pc:#x}"
+        );
+    }
+}

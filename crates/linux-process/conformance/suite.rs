@@ -1058,6 +1058,128 @@ pub fn refuses_a_resume_after_a_fault(linux: impl LinuxProcess) {
     assert_eq!(frame, faulted);
 }
 
+#[cfg(target_arch = "aarch64")]
+const REFUSED_START_SEARCH_START: usize = SEARCH_START * 29;
+#[cfg(target_arch = "aarch64")]
+const LAST_RAN_SEARCH_START: usize = SEARCH_START * 31;
+
+/// A start that is refused runs nothing, so a resume after it goes on where the thread's last run that ran, an exit,
+/// ended: at the instruction after the branch to the exit, an undefined one, with the registers the exit left.
+#[cfg(target_arch = "aarch64")]
+pub fn a_resume_after_a_refused_start_goes_on_from_the_last_run_that_ran(linux: impl LinuxProcess) {
+    use wcontainers_linux_process::RunEnd;
+    let page = rustix::param::page_size() as u64;
+    let (pc, code) = mapped_in(
+        &linux,
+        REFUSED_START_SEARCH_START,
+        &TO_EXIT,
+        RUN_WINDOW,
+        false,
+    );
+    let mut thread = linux.prepare_run_thread().expect("the thread is prepared");
+    let mut frame = frame_at(pc, 0, RUN_WINDOW.start + page);
+    assert_eq!(
+        linux.run_instructions(&mut thread, &code, Entry::Start, &mut frame),
+        RunEnd::Exit(pc + EXIT_AT as u64)
+    );
+    let exited = frame.registers;
+    let mut refused = frame_at(pc, 0, RUN_WINDOW.end);
+    refused.registers.x[0] = !exited.x[0];
+    assert_eq!(
+        linux.run_instructions(&mut thread, &code, Entry::Start, &mut refused),
+        RunEnd::Refused,
+        "a start with its stack pointer outside the window"
+    );
+    let end = linux.run_instructions(&mut thread, &code, Entry::Resume, &mut refused);
+    assert_eq!(
+        (end, refused.registers.pc, refused.registers.x[0]),
+        (
+            RunEnd::Raised(Signal::ILL),
+            pc + (TO_EXIT.len() * size_of::<u32>()) as u64,
+            exited.x[0]
+        )
+    );
+}
+
+/// Runs the instructions again while a stop that came before keeps them from starting, and returns how the run ended.
+#[cfg(target_arch = "aarch64")]
+fn run_past_early_stops<L: LinuxProcess>(
+    linux: &L,
+    thread: &mut L::RunThread,
+    instructions: &L::InstructionMapping,
+    entry: Entry,
+    frame: &mut wcontainers_linux_process::RunFrame,
+) -> wcontainers_linux_process::RunEnd {
+    loop {
+        match linux.run_instructions(thread, instructions, entry, frame) {
+            wcontainers_linux_process::RunEnd::NotEntered => {}
+            end => break end,
+        }
+    }
+}
+
+/// A resume goes on only from the thread's last run that ran: after a stop in one mapping and then an exit in another,
+/// both mapped all along, a resume of the first is refused, changing nothing, and one of the second goes on from its
+/// exit, at the undefined instruction after its branch to the exit.
+#[cfg(target_arch = "aarch64")]
+pub fn refuses_a_resume_of_a_mapping_after_another_one_ran<L: LinuxProcess + Sync>(linux: L)
+where
+    L::InstructionMapping: Sync,
+{
+    use wcontainers_linux_process::{RUN_STOP_SIGNAL, RunEnd};
+    let page = rustix::param::page_size();
+    let (looping_at, looping) = code_of(&linux, LAST_RAN_SEARCH_START, &[BRANCH_TO_ITSELF]);
+    let (exiting_at, exiting) =
+        code_of(&linux, LAST_RAN_SEARCH_START + CODE_PAGES * page, &TO_EXIT);
+    let stopped = AtomicBool::new(false);
+    let quiet = AtomicBool::new(false);
+    let (tid_sender, tid) = std::sync::mpsc::channel();
+    let ends = std::thread::scope(|scope| {
+        let linux = &linux;
+        let (stopped, quiet) = (&stopped, &quiet);
+        let (looping, exiting) = (&looping, &exiting);
+        let runner = scope.spawn(move || {
+            let mut thread = linux.prepare_run_thread().expect("the thread is prepared");
+            tid_sender.send(own_thread()).expect("the test waits");
+            let mut frame = frame_at(looping_at, 0, CODE_STACK);
+            let first = run_past_early_stops(linux, &mut thread, looping, Entry::Start, &mut frame);
+            stopped.store(true, Ordering::Release);
+            while !quiet.load(Ordering::Acquire) {
+                std::thread::sleep(BETWEEN_STOPS);
+            }
+            let mut frame = frame_at(exiting_at, 0, CODE_STACK);
+            let second =
+                run_past_early_stops(linux, &mut thread, exiting, Entry::Start, &mut frame);
+            let exited = frame.clone();
+            let third = linux.run_instructions(&mut thread, looping, Entry::Resume, &mut frame);
+            let unchanged = frame == exited;
+            let fourth =
+                run_past_early_stops(linux, &mut thread, exiting, Entry::Resume, &mut frame);
+            (first, second, third, unchanged, fourth, frame.registers.pc)
+        });
+        let thread = tid.recv().expect("the runner's thread");
+        while !stopped.load(Ordering::Acquire) {
+            linux
+                .tgkill(own_process(), thread, RUN_STOP_SIGNAL)
+                .expect("the runner is signalled");
+            std::thread::sleep(BETWEEN_STOPS);
+        }
+        quiet.store(true, Ordering::Release);
+        runner.join().expect("the runner ends")
+    });
+    assert_eq!(
+        ends,
+        (
+            RunEnd::Stopped,
+            RunEnd::Exit(exiting_at + EXIT_AT as u64),
+            RunEnd::Refused,
+            true,
+            RunEnd::Raised(Signal::ILL),
+            exiting_at + (TO_EXIT.len() * size_of::<u32>()) as u64
+        )
+    );
+}
+
 /// `instructions` mapped displaced at the first of `CODE_PAGES` free pages at or above `from`, their exit at
 /// [`EXIT_AT`].
 #[cfg(target_arch = "aarch64")]
@@ -1710,6 +1832,18 @@ macro_rules! tests {
         #[test]
         fn refuses_a_resume_in_another_mapping_at_the_same_address() {
             $crate::refuses_a_resume_in_another_mapping_at_the_same_address($value);
+        }
+
+        #[cfg(target_arch = "aarch64")]
+        #[test]
+        fn a_resume_after_a_refused_start_goes_on_from_the_last_run_that_ran() {
+            $crate::a_resume_after_a_refused_start_goes_on_from_the_last_run_that_ran($value);
+        }
+
+        #[cfg(target_arch = "aarch64")]
+        #[test]
+        fn refuses_a_resume_of_a_mapping_after_another_one_ran() {
+            $crate::refuses_a_resume_of_a_mapping_after_another_one_ran($value);
         }
 
         #[cfg(target_arch = "aarch64")]
