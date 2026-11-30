@@ -1487,6 +1487,96 @@ fn a_restartable_sequences_abort_meets_the_watches_on_what_it_touches() {
     }
 }
 
+/// Watches, as each signal sent to itself is delivered to framewatched's child, what Linux writes
+/// for it or might be thought to: for SIGURG the page of the word set_tid_address names, for
+/// SIGUSR1 the alternate stack and the page above it. Records each access met.
+#[derive(Default)]
+struct FrameWatcher {
+    met: Arc<Mutex<Vec<(u64, AccessKind)>>>,
+}
+
+impl Hooks for FrameWatcher {
+    fn on_signal_delivering(
+        &mut self,
+        mut process: Process<'_>,
+        _: TaskId,
+        signal: &SignalInformation,
+    ) {
+        let SignalInformation::SentByProcess { signal, .. } = signal else {
+            return;
+        };
+        let pages = match signal {
+            Signal::SIGURG => 5..6,
+            Signal::SIGUSR1 => 1..5,
+            _ => return,
+        };
+        process.watch_memory(
+            BUFFER + pages.start * PAGE_SIZE..BUFFER + pages.end * PAGE_SIZE,
+            WatchesFor::All,
+        );
+    }
+
+    fn on_watched_memory_accessing(
+        &mut self,
+        mut process: Process<'_>,
+        _: TaskId,
+        address: u64,
+        access: AccessKind,
+    ) {
+        self.met.lock().unwrap().push((address, access));
+        process.watch_memory(page_of(address), WatchesFor::None);
+    }
+}
+
+/// Taking a signal meets the watches on what Linux writes for it and on nothing else.
+///
+/// A SIGURG with its default action writes nothing, not the thread's set_tid_address word, which
+/// only its end stores. A handler's frame on the alternate stack is written from its siginfo up to
+/// the stack's top (`get_sigframe`), so each page of that is met as a write and the page above the
+/// top is not met.
+#[test]
+fn taking_a_signal_meets_the_watches_on_what_it_writes_and_no_others() {
+    let address = format!("{BUFFER:#x}");
+    for seed in wcontainers_executor_unicorn::schedule_seeds() {
+        let hooks = FrameWatcher::default();
+        let met = hooks.met.clone();
+        let run = try_guest(
+            "framewatched",
+            &[&address],
+            Some(Box::new(hooks)),
+            seed,
+            None,
+        )
+        .expect("an outcome on our kernel");
+        let text = stdout(&run);
+        let frame = text
+            .lines()
+            .find_map(|line| line.strip_prefix("frame at 0x"))
+            .and_then(|hex| u64::from_str_radix(hex, 16).ok())
+            .unwrap_or_else(|| panic!("seed {seed}: no frame address in {text:?}"));
+        assert!(text.ends_with("child: exited 0\n"), "seed {seed}: {text:?}");
+        let met = met.lock().unwrap().clone();
+        let top = BUFFER + 4 * PAGE_SIZE;
+        let pages_met: BTreeSet<u64> = met.iter().map(|(at, _)| at / PAGE_SIZE).collect();
+        assert!(
+            !pages_met.contains(&((BUFFER + 5 * PAGE_SIZE) / PAGE_SIZE)),
+            "seed {seed}: the set_tid_address word's page met for an ignored signal: {met:x?}"
+        );
+        assert!(
+            !pages_met.contains(&(top / PAGE_SIZE)),
+            "seed {seed}: the page above the alternate stack met: {met:x?}"
+        );
+        for page in frame / PAGE_SIZE..top.div_ceil(PAGE_SIZE) {
+            assert!(
+                met.iter()
+                    .any(|(at, kind)| at / PAGE_SIZE == page && *kind == AccessKind::Write),
+                "seed {seed}: the frame's page {:#x} not met as a write: {met:x?}",
+                page * PAGE_SIZE
+            );
+        }
+    }
+}
+
 /// With `kill`, sends SIGKILL to a process as SIGABRT is delivered to it.
 ///
 /// The kernel sends it when it next settles, which, while the process's core dump waits on the
