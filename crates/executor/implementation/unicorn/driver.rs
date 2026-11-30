@@ -30,7 +30,7 @@ use crate::replay::{Entry, MemoryDigests, Tape};
 use crate::standin::Unsupported;
 use crate::streams::{StreamClient, Streams};
 use crate::{image, reference, streams};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 #[path = "tcp.rs"]
 mod tcp;
@@ -860,7 +860,7 @@ impl wcontainers_clock::Clock for TestHost {
 }
 
 impl wcontainers_random_source::RandomSource for TestHost {
-    fn fill_random_bytes(&self, into: &impl VolatileBytes) -> Result<(), HostError> {
+    fn fill_random_bytes(&self, into: &mut impl VolatileBytesMut) -> Result<(), HostError> {
         let bytes = self.answer(
             Entry::Random,
             |entry| match entry {
@@ -931,7 +931,7 @@ impl wcontainers_system::StreamTransport for TestHost {
     fn receive_stream(
         &self,
         peer: &crate::streams::End,
-        into: &impl VolatileBytes,
+        into: &mut impl VolatileBytesMut,
     ) -> Result<usize, HostError> {
         let (result, bytes) = self.answer(
             |(result, bytes)| Entry::StreamReceived(result, bytes),

@@ -16,7 +16,7 @@ use wcontainers_runtime_single_kernel::udp::received;
 use wcontainers_udp_sockets::{
     UdpDatagram, UdpLocalEnd, UdpProtocol, UdpReceived, UdpSocketSetting, UdpSockets,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::VolatileBytesMut;
 
 use super::tcp::Readied;
 use super::{TestHost, lock};
@@ -106,7 +106,7 @@ impl UdpSockets for TestHost {
     fn receive(
         &self,
         socket: &Self::Socket,
-        into: &impl VolatileBytes,
+        into: &mut impl VolatileBytesMut,
     ) -> Result<UdpReceived, HostError> {
         let (result, bytes) = self.answer(
             |(result, bytes)| Entry::Received(result, bytes),

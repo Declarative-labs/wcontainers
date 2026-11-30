@@ -16,7 +16,7 @@ use wcontainers_processor_architecture_arm64::{
     AccessDirection, Arm64, DataAccess, Exception, FaultStatus, INSTRUCTION_SIZE, InstructionFetch,
     PagePermission, User, ZERO_PROCESSOR,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// The processor's state at EL0.
 type Processor = wcontainers_processor_architecture_arm64::Processor<()>;
