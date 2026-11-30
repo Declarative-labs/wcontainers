@@ -11,6 +11,63 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## VI. Run of 2026-11-30: the check's four survivors, COM's code under plant, the fuzzing abort (logs d3d/evidence/run-1130/)
+
+His main (FETCH_HEAD 4406c0201) was already inside the branch: nothing to merge. Every job ran on the ARM64 machine but
+gacd30 to gacd32 (x86-64, which went away during gacd32 and stayed unreachable). Plant tools, lists, job scripts and logs
+are in d3d/evidence/run-1130/; none is in the repository.
+
+### VI.1 The check's survivors, each caught by a hostile test stating the right outcome
+| Check plant | Test (exact, through the serving glue's own exports, C calling) | Right outcome stated |
+|---|---|---|
+| m6, Lendings::reserve's busy check off | `the_serving_glue_lends_a_subresource_once_and_ends_only_what_it_lent`, `each_subresource_is_lent_and_ended_on_its_own` | a second Map of a mapped subresource answers E_INVALIDARG with a null pointer and never reaches the implementation; the first lending is written back at its one Unmap |
+| m10, an Unmap with nothing lent reaching the implementation | the same two | an Unmap before any Map, a second Unmap, and an Unmap of another subresource never reach the implementation |
+| m1, the alignment check off | `an_address_inside_one_of_our_objects_is_refused_at_every_entry`; COM `an_address_inside_one_of_our_objects_is_none_at_every_entry` | 1 to 7 bytes inside the device, the context or a buffer is no object as `this` of QueryInterface, AddRef, Release and Map and as Map's resource; no count changes |
+| m2, one word past a chunk accepted | COM `an_address_is_a_word_only_at_its_start_and_inside_its_chunk`, `the_address_past_a_chunk_is_none_at_every_entry` | with objects alive in a later chunk, the address just past a chunk is no object at any entry; the next chunk's first object keeps its one reference |
+
+### VI.2 The plant generator reaches COM's code and the serving glue's lending guards (`plants.py list-guards`)
+50 rows: every comparison of objects.rs's `index` and `locate` (alignment and bound, each moved one either way and
+switched off; the base and the chunk start moved), the quarantine, the table checks, `install`'s taken check, `add` and
+`release_exact`'s counts, the zero-count checks of `counted` and `upgrade`, `query`'s first word, `weak`'s same-object
+check; every guard of `Lendings` and `Reservation`; and in every serving glue the Map busy check, the refused lending's
+Unmap, the nothing-lent branch, the write-back both ways, and the shields of a refused device level.
+`plants.py check-list` proves every row lands where it names before a run.
+
+### VI.3 The C caller fuzzing abort (seed 13), located and closed
+The serving glue dropped the implementation's values the call handed over (D3D11CreateDevice's device and immediate
+context) one after another when it refused the level answered, before serving them: with a `Drop` that panics, the
+second drop ran while the first one's panic unwound, and Rust aborts there. Every value a call hands over is now held in
+a `Shield` from the moment the call returns (each drops alone, caught; an array's elements each alone). Test:
+`the_serving_glue_bounds_the_levels_and_checks_the_level_made_against_the_defaults` makes every hostile `Drop` panic and
+states E_FAIL for the refused level, S_OK for the other, and every object made dead, for both create-device exports;
+the plant taking the shields off is caught by it.
+
+### VI.5 The bar: 4,750 rows, every one run in this run
+Master list (gacd35, at d358c50c7): guard 50, the checks' 20, COM 8, lending 21, interface answers 270, descriptors 26,
+Direct3D 12 249, length rules 39, DXGI 866, Direct3D 11 3,201; every row lands where it names (check-list, 0 missing).
+Every baseline passed with no plant. Survivors on the way: guard rows 34 (`query`'s first word off) and 36 (`weak`'s
+same-object check off), each then given a test (`an_address_inside_one_of_our_objects_is_none_at_every_entry` states
+that IUnknown answers the object's own address; `a_dead_objects_found_never_makes_a_weak_of_the_later_object_in_its_word`)
+and caught (gacd37, gacd44).
+
+| Rows | Runner | Caught | Not caught |
+|---|---|---|---|
+| 1 to 70 (guards, the checks' 20) | gacd44, at 6a57b60bd | 70 | 0 |
+| 71 to 2039 | gacd35 | all, seen in its shard logs while it ran | 0 (34 and 36 above) |
+| 2040 to 2079 | gacd42 | 40 | 0 |
+| 2080 to 2299 | gacd41 | 220 | 0 |
+| 2300 to 2899 | gacd39 | 600 | 0 |
+| 2900 to 3999 | gacd38 | 1,100 | 0 |
+| 4000 to 4619 | gacd40 | 620 | 0 |
+| 4620 to 4750 | gacd43 | 131 | 0 |
+
+gacd35's own verdict files were deleted by a clean-up of mine before they were copied: rows 71 to 2039 are recorded
+only by the counts taken while it ran (every row not CAUGHT printed at each look; none but 34 and 36).
+
+### VI.4 Manifests
+Every generated interface, recorder, hostile and conformance crate takes `[lints] workspace = true`. Each direct crate
+keeps its own table only for `unsafe_code = "deny"`; every other line equals the workspace table, and its comment says so.
+
 ## V. Run of 2026-11-29: the check's seven survivors, every row run at the tip, the descriptor rules (logs d3d/evidence/run-1129/)
 
 His main (FETCH_HEAD of his checkout, 4406c0201, the new guest executor interface) merged with a normal merge
