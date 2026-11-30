@@ -5772,6 +5772,7 @@ restates_name = "The paragraph only says again what the name and the declaration
 "enum\tCover\tenum Cover {\tWhat a socket on a port takes: IPv4 addresses (all, or one) and IPv6 ones." = { answer = "adds_information", confidence = 0.9489177304381192, model = "perplexity/pplx-decider-v1.2-20261016" }
 "enum\tCullMode\tpub enum CullMode {\tWhich faces are dropped." = { answer = "adds_information", confidence = 0.42144093070730526, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 "enum\tData\tpub(crate) enum Data<'a> {\tWhere a call's bytes are: the caller's buffers, or the kernel's own (a splice or sendfile)." = { answer = "adds_information", confidence = 0.9715016027943992, model = "perplexity/pplx-decider-v1.2-20261016" }
+"enum\tDataPermission\tpub enum DataPermission {\tThe reading and writing that the instructions of a task may do with the bytes of a shard." = { answer = "adds_information", confidence = 0.941765721954358, model = "perplexity/pplx-decider-v1.2-20261016" }
 "enum\tDatum\tenum Datum {\tOne stored private datum: bytes, or an interface held with a reference (or none)." = { answer = "adds_information", confidence = 0.7840453609789317, model = "perplexity/pplx-decider-v1.2-20261016" }
 "enum\tDefault\tenum Default {\tWhat a signal does when its handler is the default." = { answer = "adds_information", confidence = 0.8895846151073408, model = "perplexity/pplx-decider-v1.2-20261016" }
 "enum\tDepth\tpub enum Depth {\tThe channel depth a picture is compared at." = { answer = "adds_information", confidence = 0.9082612330131544, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -23067,6 +23068,7 @@ other = 'Neither a noun phrase nor a clause, such as "Used for parsing."'
 "The rasterising block." = { answer = "noun_phrase", confidence = 0.956835008895424, model = "perplexity/pplx-decider-v1.2-20261016" }
 "The raw bits of a format's parts." = { answer = "noun_phrase", confidence = 0.9362891645101348, model = "perplexity/pplx-decider-v1.2-20261016" }
 "The readiness each TCP connection or listener reported and the waker of each wait, by number." = { answer = "noun_phrase", confidence = 0.8093734789605911, model = "perplexity/pplx-decider-v1.2-20261016" }
+"The reading and writing that the instructions of a task may do with the bytes of a shard." = { answer = "noun_phrase", confidence = 0.911637436818176, model = "perplexity/pplx-decider-v1.2-20261016" }
 "The real clocks' readings the clock starts from, each rounded up to a whole second." = { answer = "noun_phrase", confidence = 0.6529760998372598, model = "perplexity/pplx-decider-v1.2-20261016" }
 "The record of a converted shader: each module with its entry point and stage, and the reflection." = { answer = "noun_phrase", confidence = 0.9428073005848646, model = "perplexity/pplx-decider-v1.2-20261016" }
 "The recording back end's handles: a number per object." = { answer = "noun_phrase", confidence = 0.3163757435596597, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }

@@ -81,18 +81,7 @@ pub open spec fn memory_allows_access<
     MemoryView: VolatileBytes,
     Memory: GuestMemoryAccess<MemoryView>,
 >(memory: Memory, address: u64, access: Access) -> bool {
-    let shards = memory.shards();
-    exists|start: u64|
-        {
-            let shard = shards.index(start);
-            let permissions = shard.permissions;
-
-            &&& #[trigger] shards.contains_key(start)
-            &&& wcontainers_memory_capability_table::contains_address(start, shard, address)
-            &&& access is Read ==> permissions.read
-            &&& access is Write ==> permissions.write
-            &&& access is Execute ==> permissions.execute
-        }
+    wcontainers_memory_capability_table::shards_allow_access(memory.shards(), address, 1, access)
 }
 
 } // verus!

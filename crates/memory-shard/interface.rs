@@ -16,12 +16,18 @@ pub struct MemoryShard<MemoryView> {
 }
 
 /// What the instructions of a task may do with the bytes of a shard.
-// VERUS: no type made by the `bitflags` macro in a clause or in verified code, so each permission is a boolean.
+// VERUS: no type made by the `bitflags` macro in a clause or in verified code, so the permissions are plain fields.
 #[derive(Clone, Copy)]
 pub struct MemoryPermissions {
-    pub read: bool,
-    pub write: bool,
+    pub data: DataPermission,
     pub execute: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum DataPermission {
+    None,
+    Read,
+    ReadWrite,
 }
 
 pub enum Access {
