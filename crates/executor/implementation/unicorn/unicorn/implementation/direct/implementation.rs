@@ -459,10 +459,9 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
                 insn_type,
             )
         };
-        if let Err(error) = Result::<(), uc_error>::from(added) {
-            self.system_hooks.pop();
-            return Err(error);
-        }
+        // An ARM64 add is refused only when unicorn runs out of memory (it checks no instruction for ARM64); the hook
+        // refused then stays in `system_hooks` under no handle unicorn gives, unreached, until the engine goes.
+        Result::<(), uc_error>::from(added)?;
         let (handle, _) = self.system_hooks.last().expect("the hook just kept");
         Ok(DirectHookId::System(*handle))
     }
@@ -480,6 +479,8 @@ impl<Data: 'static> Unicorn<Data> for DirectUnicorn<Data> {
         else {
             return Ok(());
         };
+        // The hook deleted in unicorn is the one whose place is then emptied, both found by the handle kept there.
+        let (handle, _) = self.system_hooks[place];
         #[expect(
             unsafe_code,
             reason = "deletes a hook this engine added and still holds in `system_hooks`, as `uc_hook_del`: unicorn \

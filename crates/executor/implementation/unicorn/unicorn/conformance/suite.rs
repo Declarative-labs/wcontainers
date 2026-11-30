@@ -61,6 +61,9 @@ const READ_THREAD_ID_INTO_X2: u32 = 0xD53B_D042;
 const READ_THREAD_ID_INTO_X30: u32 = 0xD53B_D05E;
 /// The same MRS with Rt 31, which names XZR.
 const READ_THREAD_ID_INTO_XZR: u32 = 0xD53B_D05F;
+/// The markers the two system instruction hooks of the removal tests record, each in place of an encoding.
+const FIRST_HOOK: u32 = 1;
+const SECOND_HOOK: u32 = 2;
 
 /// [MOVZ](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MOVZ--Move-wide-with-zero-) of the
 /// 16-bit value into X1.
@@ -501,6 +504,59 @@ pub fn a_removed_system_instruction_hook_is_not_called<U: Unicorn<Seen>>() {
     );
 }
 
+/// Of two system instruction hooks, the second removed is called no more and the first still is.
+pub fn the_second_system_hook_removed_leaves_the_first<U: Unicorn<Seen>>() {
+    assert_eq!(
+        system_hooks_left_after_removing::<U>(SECOND_HOOK),
+        vec![(RegisterARM64::X1, [FIRST_HOOK, 0, 0, 0, 0])]
+    );
+}
+
+/// Of two system instruction hooks, the first removed is called no more and the second still is.
+pub fn the_first_system_hook_removed_leaves_the_second<U: Unicorn<Seen>>() {
+    assert_eq!(
+        system_hooks_left_after_removing::<U>(FIRST_HOOK),
+        vec![(RegisterARM64::X1, [SECOND_HOOK, 0, 0, 0, 0])]
+    );
+}
+
+/// Adds two system instruction hooks on MRS, which record their marker in place of the encoding and let the read run,
+/// removes the one with the marker given, runs [MRS X1, TPIDR_EL0; BRK] and returns what the hooks recorded.
+fn system_hooks_left_after_removing<U: Unicorn<Seen>>(
+    removed: u32,
+) -> Vec<(RegisterARM64, [u32; 5])> {
+    let memory = new_memory::<U>(1);
+    write_code::<U>(&memory, &[READ_THREAD_ID_INTO_X1, BREAKPOINT]);
+    let mut engine = engine::<U>();
+    map_code(&mut engine, &memory);
+    stop_at_exceptions(&mut engine);
+    let mut hooks = Vec::new();
+    for marker in [FIRST_HOOK, SECOND_HOOK] {
+        let hook = engine
+            .add_insn_sys_hook_arm64(
+                Arm64Insn::UC_ARM64_INS_MRS,
+                1,
+                0,
+                move |seen: &mut Seen, _: &mut Requests, register, _| {
+                    seen.system.push((register, [marker, 0, 0, 0, 0]));
+                    false
+                },
+            )
+            .expect("the system instruction hook");
+        hooks.push((marker, hook));
+    }
+    let place = hooks
+        .iter()
+        .position(|(marker, _)| *marker == removed)
+        .expect("a marker of the two hooks");
+    let (_, hook) = hooks.swap_remove(place);
+    engine.remove_hook(hook).expect("the hook removed");
+    engine
+        .emu_start(CODE, u64::MAX, NO_TIMEOUT, NO_LIMIT)
+        .expect("the run to the breakpoint");
+    engine.get_data().system.clone()
+}
+
 /// A memory hook on invalid stores sees the address, and its refusal ends the run with the store's error.
 pub fn a_memory_hook_sees_invalid_stores<U: Unicorn<Seen>>() {
     let memory = new_memory::<U>(1);
@@ -914,6 +970,16 @@ macro_rules! tests {
         #[test]
         fn a_removed_system_instruction_hook_is_not_called() {
             $crate::a_removed_system_instruction_hook_is_not_called::<$unicorn>();
+        }
+
+        #[test]
+        fn the_second_system_hook_removed_leaves_the_first() {
+            $crate::the_second_system_hook_removed_leaves_the_first::<$unicorn>();
+        }
+
+        #[test]
+        fn the_first_system_hook_removed_leaves_the_second() {
+            $crate::the_first_system_hook_removed_leaves_the_second::<$unicorn>();
         }
 
         #[test]
