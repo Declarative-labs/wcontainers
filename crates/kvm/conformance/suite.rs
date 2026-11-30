@@ -18,7 +18,7 @@ use kvm_bindings::{
     KVM_DEV_ARM_VGIC_CTRL_INIT, KVM_DEV_ARM_VGIC_GRP_ADDR, KVM_DEV_ARM_VGIC_GRP_CTRL,
     KVM_DEV_ARM_VGIC_GRP_DIST_REGS, KVM_DIRTY_LOG_MANUAL_PROTECT_ENABLE, KVM_EXIT_DEBUG,
     KVM_EXIT_MMIO, KVM_GUESTDBG_ENABLE, KVM_GUESTDBG_SINGLESTEP, KVM_IRQ_ROUTING_IRQCHIP,
-    KVM_IRQFD_FLAG_DEASSIGN, KVM_IRQFD_FLAG_RESAMPLE, KVM_MEM_LOG_DIRTY_PAGES,
+    KVM_IRQFD_FLAG_DEASSIGN, KVM_IRQFD_FLAG_RESAMPLE, KVM_MEM_GUEST_MEMFD, KVM_MEM_LOG_DIRTY_PAGES,
     KVM_MP_STATE_STOPPED, KVM_REG_ARM_CORE, KVM_REG_ARM64, KVM_REG_SIZE_U64,
     KVM_VGIC_V2_ADDR_TYPE_DIST, KVM_VGIC_V3_ADDR_TYPE_DIST, KVM_VGIC_V3_ADDR_TYPE_REDIST,
     PSR_A_BIT, PSR_D_BIT, PSR_F_BIT, PSR_I_BIT, PSR_MODE_EL1h,
@@ -32,7 +32,7 @@ use wcontainers_kvm::{
     CreateGuestMemfd, EnableCap, Errno, GuestDebug, IrqRoutingEntry, Kvm, MTE_GRANULE_BYTES,
     MemoryAttributes, MpState, Msi, PreFaultMemory,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// The guest-physical address of the memory each test gives a VM, inside the smallest address size KVM offers.
 ///
@@ -234,7 +234,7 @@ fn give_program<K: Kvm>(kvm: &K, vm: &K::Vm) -> K::UserMemory {
 
 /// Gives the VM one page of memory, holding the guest's two instructions, in slot 0 with the flags.
 fn give_program_with_flags<K: Kvm>(kvm: &K, vm: &K::Vm, flags: u32) -> K::UserMemory {
-    let memory = kvm
+    let mut memory = kvm
         .create_user_memory(page())
         .expect("the host must map a page");
     let program: Vec<u8> = [STORE_TO_MEMORY, STORE_TO_DEVICE]
@@ -670,7 +670,7 @@ pub fn keeps_a_pending_serror_it_is_given<K: Kvm>(kvm: K) {
 
 /// Gives the VM a page holding three stores: to memory, to the device, to the device's second word.
 fn give_three_stores<K: Kvm>(kvm: &K, vm: &K::Vm) -> K::UserMemory {
-    let memory = kvm
+    let mut memory = kvm
         .create_user_memory(page())
         .expect("the host must map a page");
     let program: Vec<u8> = [STORE_TO_MEMORY, STORE_TO_DEVICE, STORE_PAST_DEVICE]
@@ -913,12 +913,18 @@ pub fn refuses_to_run_a_vcpu_not_yet_initialized<K: Kvm>(kvm: K) {
     assert_eq!(kvm.run(&vcpu), Err(Errno::NOEXEC));
 }
 
-/// Checks the second kind of slot: its size, the refusals of a size the memory does not cover, and its removal.
+/// Checks the second kind of slot: its size, the refusals of a size the memory does not cover, a guest that runs from
+/// it and stores to it, and its removal.
 pub fn gives_memory_as_a_slot_of_the_second_kind<K: Kvm>(kvm: K) {
     let (_system, vm) = create_vm(&kvm);
-    let memory = kvm
+    let mut memory = kvm
         .create_user_memory(page() * LARGE_SLOT_PAGES)
         .expect("the host must map the pages");
+    let program: Vec<u8> = [STORE_TO_MEMORY, STORE_TO_DEVICE]
+        .iter()
+        .flat_map(|word| word.to_le_bytes())
+        .collect();
+    assert_eq!(memory.write(&program), program.len());
     let size = memory.len();
     let flags = KVM_MEM_LOG_DIRTY_PAGES;
     let set = |memory_size, memory| {
@@ -944,6 +950,15 @@ pub fn gives_memory_as_a_slot_of_the_second_kind<K: Kvm>(kvm: K) {
         kvm.get_dirty_log(&vm, SECOND_SLOT).map(|log| log.len()),
         Ok(LARGE_SLOT_PAGES / 2 / u64::BITS as usize)
     );
+    let vcpu = create_vcpu(&kvm, &vm);
+    point_at_program(&kvm, &vcpu);
+    kvm.run(&vcpu).expect("the guest runs from the slot");
+    assert_eq!(exit(&kvm, &vcpu), (KVM_EXIT_MMIO, DEVICE));
+    assert_eq!(
+        stored(&memory),
+        STORED,
+        "the guest stored to the slot's memory"
+    );
     let other = kvm
         .create_user_memory(page())
         .expect("the host must map a page");
@@ -954,6 +969,63 @@ pub fn gives_memory_as_a_slot_of_the_second_kind<K: Kvm>(kvm: K) {
     );
     set(u64::MIN, None).expect("the slot is taken away");
     assert_eq!(kvm.get_dirty_log(&vm, SECOND_SLOT), Err(Errno::NOENT));
+}
+
+/// `GUEST_MEMFD_FLAG_MMAP` ([include/uapi/linux/kvm.h](https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/kvm.h)),
+/// which kvm-bindings does not have: a VM without private memory binds only a guest_memfd the host may map.
+const GUEST_MEMFD_FLAG_MMAP: u64 = 1;
+
+/// Checks that a slot of the second kind binds the guest_memfd it names from the offset it names, and that a range of
+/// the file bound to one slot is refused to another with `EINVAL`
+/// ([KVM_SET_USER_MEMORY_REGION2](https://docs.kernel.org/virt/kvm/api.html#kvm-set-user-memory-region2); the error
+/// is `kvm_gmem_bind`'s in [virt/kvm/guest_memfd.c](https://github.com/torvalds/linux/blob/v7.0/virt/kvm/guest_memfd.c)).
+pub fn binds_each_range_of_a_guest_memfd_to_one_slot<K: Kvm>(kvm: K) {
+    let (_system, vm) = create_vm(&kvm);
+    let size = page() as u64;
+    let file = CreateGuestMemfd {
+        size: 2 * size,
+        flags: GUEST_MEMFD_FLAG_MMAP,
+        ..Default::default()
+    };
+    let Ok(file) = kvm.create_guest_memfd(&vm, &file) else {
+        assert_eq!(
+            kvm.vm_check_extension(&vm, KVM_CAP_GUEST_MEMFD),
+            Ok(i32::default()),
+            "a host with guest_memfd makes one"
+        );
+        return;
+    };
+    let memory = kvm
+        .create_user_memory(2 * page())
+        .expect("the host must map the pages");
+    let bind = |slot: u32, at: u64| {
+        kvm.set_user_memory_region2(
+            &vm,
+            slot,
+            KVM_MEM_GUEST_MEMFD,
+            GUEST_MEMORY + at,
+            size,
+            Some(&memory),
+            Some(file.as_fd()),
+            at,
+        )
+    };
+    bind(u32::MIN, u64::MIN).expect("the file's first page as a slot");
+    assert_eq!(
+        kvm.set_user_memory_region2(
+            &vm,
+            SECOND_SLOT,
+            KVM_MEM_GUEST_MEMFD,
+            GUEST_MEMORY + size,
+            size,
+            Some(&memory),
+            Some(file.as_fd()),
+            u64::MIN,
+        ),
+        Err(Errno::INVAL),
+        "the file's first page is bound already"
+    );
+    bind(SECOND_SLOT, size).expect("the file's second page as a slot");
 }
 
 /// Checks that a slot's dirty bits are cleared for whole words of pages, and that a bitmap too short is refused.
@@ -1018,8 +1090,8 @@ pub fn keeps_a_dirty_ring_of_the_pages_written<K: Kvm>(kvm: K) {
         .is_ok_and(|largest| largest as usize >= bytes);
     assert_eq!(kvm.enable_cap(&vm, &ring).is_ok(), has_ring);
     let memory = give_program_with_flags(&kvm, &vm, KVM_MEM_LOG_DIRTY_PAGES);
-    let vcpu = create_vcpu(&kvm, &vm);
-    let Some(entries) = kvm.vcpu_dirty_ring(&vcpu) else {
+    let mut vcpu = create_vcpu(&kvm, &vm);
+    let Some(entries) = kvm.vcpu_dirty_ring(&mut vcpu) else {
         assert!(
             !has_ring,
             "a vCPU made after the ring was turned on has one"
@@ -1030,6 +1102,9 @@ pub fn keeps_a_dirty_ring_of_the_pages_written<K: Kvm>(kvm: K) {
     point_at_program(&kvm, &vcpu);
     kvm.run(&vcpu).expect("the guest runs");
     assert_eq!(stored(&memory), STORED);
+    let entries = kvm
+        .vcpu_dirty_ring(&mut vcpu)
+        .expect("the ring it had before the run");
     let mut first = [u8::MIN; size_of::<kvm_dirty_gfn>()];
     assert_eq!(entries.read(&mut first), first.len());
     let word = |at: usize| {
@@ -1262,6 +1337,11 @@ macro_rules! tests {
         #[test]
         fn gives_memory_as_a_slot_of_the_second_kind() {
             $crate::gives_memory_as_a_slot_of_the_second_kind($value);
+        }
+
+        #[test]
+        fn binds_each_range_of_a_guest_memfd_to_one_slot() {
+            $crate::binds_each_range_of_a_guest_memfd_to_one_slot($value);
         }
 
         #[test]

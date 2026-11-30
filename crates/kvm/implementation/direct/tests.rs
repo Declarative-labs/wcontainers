@@ -24,3 +24,48 @@ fn the_numbers_no_host_here_answers_are_linux_s() {
         (PRE_FAULT_MEMORY, MTE_COPY_TAGS)
     );
 }
+
+/// An attribute call that fails with `ENXIO` says the attribute is absent; any other failure is the call's error
+/// ([KVM_HAS_DEVICE_ATTR](https://docs.kernel.org/virt/kvm/api.html#kvm-has-device-attr)).
+#[test]
+fn only_enxio_says_an_attribute_is_absent() {
+    use wcontainers_kvm::Errno;
+    let failed =
+        |number: Errno| crate::has_attribute(Err(kvm_ioctls::Error::new(number.raw_os_error())));
+    assert_eq!(crate::has_attribute(Ok(())), Ok(true));
+    assert_eq!(failed(Errno::NXIO), Ok(false));
+    assert_eq!(failed(Errno::INVAL), Err(Errno::INVAL));
+    assert_eq!(failed(Errno::FAULT), Err(Errno::FAULT));
+}
+
+/// A slot keeps a hold of the memory it is given for as long as it has pages, and none once a call of either kind
+/// takes it away with a size of 0, whether or not the call names the memory.
+#[test]
+fn a_slot_holds_its_memory_until_it_is_taken_away() {
+    use crate::DirectKvm;
+    use std::sync::Arc;
+    use wcontainers_kvm::Kvm;
+    let kvm = DirectKvm;
+    let system = kvm.open().expect("this host has KVM");
+    let vm = kvm.create_vm(&system, u64::MIN).expect("a VM");
+    let memory = kvm.create_user_memory(PAGES).expect("a memory");
+    let held = || Arc::strong_count(&memory.mapping) - 1;
+    let size = PAGES as u64;
+    let region2 = |memory_size, memory| {
+        kvm.set_user_memory_region2(&vm, SLOT, 0, ADDRESS, memory_size, memory, None, 0)
+    };
+    kvm.set_user_memory_region(&vm, SLOT, 0, ADDRESS, Some(&memory))
+        .expect("the memory as a slot");
+    assert_eq!(held(), 1);
+    region2(0, Some(&memory)).expect("the slot taken away, naming its memory");
+    assert_eq!(held(), 0);
+    region2(size, Some(&memory)).expect("the memory as a slot of the second kind");
+    assert_eq!(held(), 1);
+    region2(0, None).expect("the slot taken away");
+    assert_eq!(held(), 0);
+}
+
+/// The bytes of the slot's memory, its slot and its guest address.
+const PAGES: usize = 1 << 16;
+const SLOT: u32 = 3;
+const ADDRESS: u64 = 1 << 32;
