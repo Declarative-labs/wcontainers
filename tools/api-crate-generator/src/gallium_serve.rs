@@ -120,19 +120,25 @@ fn entry_name(structure: &str, pointer: &str) -> String {
 }
 
 /// The C and Rust types of one table entry: (C return, C parameters after the two keys, Rust parameters after the two
-/// keys, Rust return).
+/// keys, Rust return). An entry whose answer C reads returns it: a key made, or whether the object destroyed was live
+/// (C frees its own part only then); every other returns nothing, as the pointer Mesa calls does.
 fn entry_types(how: Served) -> (String, String, String, &'static str) {
     match how {
         Served::ContextCreate => ("uintptr_t".into(), "uintptr_t priv, uint32_t flags".into(), "private: usize, flags: u32".into(), "usize"),
         Served::ScreenDestroy | Served::ContextDestroy => ("uint8_t".into(), String::new(), String::new(), "u8"),
         Served::Make(_, structure) => ("uintptr_t".into(), format!("struct {} state", c_flat(structure)), format!("state: {}", rust_flat(structure)), "usize"),
         Served::MakeList(..) => ("uintptr_t".into(), "struct wc_vertex_elements list".into(), "list: VertexElementsList".into(), "usize"),
-        Served::Bind(_) | Served::Delete(_) => ("uint8_t".into(), "uintptr_t state".into(), "state: usize".into(), "u8"),
-        Served::BindSlots(..) => ("uint8_t".into(), "int32_t shader, uint32_t start_slot, struct wc_keys slots".into(), "shader: i32, start_slot: u32, slots: KeysList".into(), "u8"),
-        Served::Set(structure) | Served::SetValue(structure) => ("uint8_t".into(), format!("struct {} state", c_flat(structure)), format!("state: {}", rust_flat(structure)), "u8"),
-        Served::SetSlots(_, _, list) => ("uint8_t".into(), format!("uint32_t start_slot, struct wc_{list}_list list"), format!("start_slot: u32, list: {}", list_type(list)), "u8"),
-        Served::SetNumber(_, rust, parameter) => ("uint8_t".into(), format!("{} {parameter}", c_fixed(rust)), format!("{parameter}: {}", across(rust)), "u8"),
+        Served::Bind(_) | Served::Delete(_) => ("void".into(), "uintptr_t state".into(), "state: usize".into(), ""),
+        Served::BindSlots(..) => ("void".into(), "int32_t shader, uint32_t start_slot, struct wc_keys slots".into(), "shader: i32, start_slot: u32, slots: KeysList".into(), ""),
+        Served::Set(structure) | Served::SetValue(structure) => ("void".into(), format!("struct {} state", c_flat(structure)), format!("state: {}", rust_flat(structure)), ""),
+        Served::SetSlots(_, _, list) => ("void".into(), format!("uint32_t start_slot, struct wc_{list}_list list"), format!("start_slot: u32, list: {}", list_type(list)), ""),
+        Served::SetNumber(_, rust, parameter) => ("void".into(), format!("{} {parameter}", c_fixed(rust)), format!("{parameter}: {}", across(rust)), ""),
     }
+}
+
+/// ` -> {ret}`, or nothing for an entry that returns nothing.
+fn returning(ret: &str) -> String {
+    if ret.is_empty() { String::new() } else { format!(" -> {ret}") }
 }
 
 /// The C type of fixed size that carries a number of a Rust type across the table.
@@ -186,7 +192,9 @@ fn rust_function(structure: &str, pointer: &str, how: Served) -> String {
             "{find_screen}{find_context}    let held = Held::<G>::new();\n    let Some(elements) = list.elements.get(..usize::try_from(list.count).unwrap_or(usize::MAX)) else {{ return 0 }};\n    let Some(owned) = elements.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else {{ return 0 }};\n    context.{pointer}(start_slot, &owned);\n    1\n"
         ),
     };
-    format!("/// Mesa's `{structure}.{pointer}`, from its trampoline in serve.c.\nextern \"C\" fn {name}<G: Servable>({key_params}{params}) -> {ret} {{\n{body}}}\n")
+    // (An entry that returns nothing refuses by returning, and ends with the call.)
+    let body = if ret.is_empty() { body.replace("{ return 0 }", "{ return }").strip_suffix("    1\n").map(str::to_string).unwrap_or(body) } else { body };
+    format!("/// Mesa's `{structure}.{pointer}`, from its trampoline in serve.c.\nextern \"C\" fn {name}<G: Servable>({key_params}{params}){} {{\n{body}}}\n", returning(ret))
 }
 
 /// The C trampoline of one pointer.
@@ -266,7 +274,7 @@ pub fn generate(header: &Header) -> Result<(String, String, String), String> {
         let name = entry_name(structure, pointer);
         let (_, _, params, ret) = entry_types(*how);
         let params = if params.is_empty() { String::new() } else { format!(", {}", params.split(", ").map(|param| param.split(": ").nth(1).unwrap_or_default()).collect::<Vec<_>>().join(", ")) };
-        let _ = writeln!(table, "    /// `{structure}.{pointer}`.\n    {name}: extern \"C\" fn(usize, usize{params}) -> {ret},");
+        let _ = writeln!(table, "    /// `{structure}.{pointer}`.\n    {name}: extern \"C\" fn(usize, usize{params}){},", returning(ret));
         let _ = writeln!(filled, "            {name}: {name}::<G>,");
         rust.push_str(&rust_function(structure, pointer, *how));
         rust.push('\n');
