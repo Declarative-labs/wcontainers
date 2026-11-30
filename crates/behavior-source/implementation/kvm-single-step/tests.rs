@@ -968,3 +968,49 @@ fn a_state_needs_its_frames_tables_and_the_pages_its_values_reach() {
     );
     assert_eq!(count_resident_pages(&[], &[to_range(0, fitting + 1)]), None);
 }
+
+/// A page the reuse test maps in some states and not in others, far from the state's own.
+const ELSEWHERE: u64 = 64 * PAGE_SIZE;
+
+/// Returns `count` one-byte value assignments in the page at [`DATA`], past the stored word.
+fn to_values(count: usize) -> Vec<MemoryDelta<'static, Arm64<User>>> {
+    (0..count)
+        .map(|index| MemoryDelta::ValueAssignment {
+            start: DATA + 64 + index as u64,
+            bytes: Cow::Owned(vec![index as u8]),
+        })
+        .collect()
+}
+
+/// An incremental load keeps the frames earlier states gave while the changes it pairs, the guest's and the state's,
+/// are at most 64 together, and starts the resident pages anew once they are more: a page one state mapped keeps its
+/// frame through the next state that leaves it unmapped only in the first case. Each state runs as on a new machine.
+#[test]
+#[ignore = "needs KVM"]
+fn an_incremental_load_reuses_the_resident_pages_only_while_it_pairs_the_changes() {
+    let elsewhere = || to_permission(ELSEWHERE..ELSEWHERE + PAGE_SIZE, READ_WRITE);
+    let with_elsewhere = |values: usize| {
+        let mut extra = vec![elsewhere()];
+        extra.extend(to_values(values));
+        extra
+    };
+    // Each state, and whether the frame of the page elsewhere is still held after it: 44 changes, then 33 (77
+    // paired: anew), then 4 (38), then 33 (38).
+    let states = [
+        (with_elsewhere(40), true),
+        (to_values(30), false),
+        (with_elsewhere(0), true),
+        (to_values(30), true),
+    ];
+    let mut chip = to_machine(MemoryLoading::Incremental);
+    for (index, (extra, held)) in states.into_iter().enumerate() {
+        let state = to_store(DATA + 8, extra);
+        let expected = run_on(&mut to_machine(MemoryLoading::Full), &state);
+        assert_eq!(run_on(&mut chip, &state), expected, "state {index}");
+        assert_eq!(
+            chip.resident.frames.contains_key(&ELSEWHERE),
+            held,
+            "state {index}"
+        );
+    }
+}
