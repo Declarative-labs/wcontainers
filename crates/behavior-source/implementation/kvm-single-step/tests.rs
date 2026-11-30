@@ -1047,3 +1047,47 @@ fn the_check_of_a_checked_load_finds_a_byte_or_an_entry_the_state_does_not_give(
         "another permission"
     );
 }
+
+/// A chip without SVE refuses, before anything is written, a state whose first fault register or any predicate is not
+/// zero, which it could not hold; the states after it, all of theirs zero, run as on a fresh machine. The chips here
+/// have SVE, so the machine is told it has none.
+#[test]
+#[ignore = "needs KVM"]
+fn a_chip_without_sve_refuses_a_state_with_a_predicate_or_a_first_fault_register() {
+    let mut first_fault = to_store(DATA, Vec::new());
+    first_fault.processor.first_fault_register = 1;
+    let mut predicate = to_store(DATA, Vec::new());
+    predicate.processor.predicate_registers[3] = 1;
+    for state in [first_fault, predicate] {
+        let refusal = to_error(
+            MemoryLoading::Full,
+            |chip| chip.scalable_vectors = false,
+            &state,
+        );
+        assert!(
+            matches!(refusal, Refusal::PredicatesWithoutScalableVectors),
+            "{refusal:?}"
+        );
+    }
+}
+
+/// After a state loaded whole the incremental load no longer knows what the resident pages hold, so the next state
+/// starts them anew: a page an earlier state mapped there loses its frame.
+#[test]
+#[ignore = "needs KVM"]
+fn a_state_after_one_loaded_whole_starts_the_resident_pages_anew() {
+    let beyond = RESIDENT_ROOM + RESIDENT_ROOM / 4;
+    let mut chip = to_machine(MemoryLoading::Incremental);
+    run_on(
+        &mut chip,
+        &to_store(
+            DATA + 8,
+            vec![to_permission(ELSEWHERE..ELSEWHERE + PAGE_SIZE, READ_WRITE)],
+        ),
+    );
+    assert!(chip.resident.frames.contains_key(&ELSEWHERE));
+    let (exception, _, changes) = run_on(&mut chip, &to_large_store(beyond));
+    assert_eq!((exception, changes), to_stored());
+    run_on(&mut chip, &to_store(DATA + 8, Vec::new()));
+    assert!(!chip.resident.frames.contains_key(&ELSEWHERE));
+}
