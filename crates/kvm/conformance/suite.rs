@@ -2,7 +2,7 @@
 
 use kvm_ioctls::Kvm as KvmSystem;
 use wcontainers_kvm::Kvm;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// The guest-physical address and the length of the memory each test gives a machine.
 const GUEST_MEMORY: (u64, usize) = (1 << 30, 1 << 21);
@@ -13,7 +13,7 @@ pub fn gives_zeroed_memory_that_holds_what_is_written<T: Kvm>(_: T) {
         panic!("this host has no KVM");
     };
     let (start, length) = GUEST_MEMORY;
-    let Ok(memory) = T::set_user_memory_region(&machine, 0, start, length) else {
+    let Ok(mut memory) = T::set_user_memory_region(&machine, 0, start, length) else {
         panic!("KVM refused the memory");
     };
     assert_eq!(memory.len(), length as u64);
@@ -44,7 +44,7 @@ pub fn gives_memory_again_to_another_machine<T: Kvm>(_: T) {
     };
     let (start, length) = GUEST_MEMORY;
     let first = make_machine();
-    let Ok(memory) = T::set_user_memory_region(&first, 0, start, length) else {
+    let Ok(mut memory) = T::set_user_memory_region(&first, 0, start, length) else {
         panic!("KVM refused the memory");
     };
     let written: Vec<u8> = (0..length).map(|offset| !(offset as u8)).collect();

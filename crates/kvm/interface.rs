@@ -1,11 +1,11 @@
 //! The calls of [KVM](https://docs.kernel.org/virt/kvm/api.html) that kvm-ioctls leaves unsafe, made safe.
 
 use kvm_ioctls::VmFd;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::VolatileBytesMut;
 
 /// [KVM](https://docs.kernel.org/virt/kvm/api.html), whose guest memory stays mapped until the process ends once a machine is given it.
 pub trait Kvm {
-    type GuestMemory: VolatileBytes;
+    type GuestMemory: VolatileBytesMut;
     type SetUserMemoryRegionError;
     type SetUserMemoryRegionAgainError;
 
