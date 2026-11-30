@@ -160,6 +160,15 @@ fn a_core_dump_holds_memory_only_it_reads_as_on_linux() {
     assert_same_output(&out, "dumpread", &[]);
 }
 
+/// A signal pending for the thread and for its process at once ends sigsuspend, as on Linux.
+///
+/// The handler runs for each.
+#[test]
+fn a_signal_pending_twice_ends_sigsuspend_as_on_linux() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "pendingtwice", &[]);
+}
+
 /// Signals sent to a stopped process whose threads spin in their own code wait for SIGCONT.
 ///
 /// Then they are taken as Linux takes them, the lower-numbered first, so the handler of the last
