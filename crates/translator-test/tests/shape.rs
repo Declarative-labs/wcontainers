@@ -403,6 +403,27 @@ fn a_frame_is_checked_once_for_the_accesses_inside_it() {
     }
 }
 
+/// CBZ X0 two instructions on (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/CBZ--Compare-and-branch-on-zero->).
+const SKIP_ONE_IF_X0_ZERO: u32 = 0xB400_0040;
+
+/// A frame both ways to a point know stays known there: a store inside it after the ways meet needs no check of its
+/// own.
+#[test]
+fn a_frame_known_on_both_ways_to_a_point_holds_there() {
+    assert_eq!(
+        checked(&[
+            STACK_DOWN_32,
+            SKIP_ONE_IF_X0_ZERO,
+            ADD_ONE_TO_X1,
+            STORE_X0_AT_SP,
+            STACK_UP_32,
+            RETURN,
+        ]),
+        (0, 1),
+        "the accesses checked alone and the frame checks"
+    );
+}
+
 /// Plain accesses through one base register that is not the stack pointer, all reads or all writes, within
 /// one page of each other, are checked once as a group, and a lone access by itself; writing the base
 /// otherwise than by the access's own write back starts a new group, and the base moved by a write back counts.
