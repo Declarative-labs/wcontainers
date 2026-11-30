@@ -6,7 +6,7 @@ use std::os::fd::{AsFd, OwnedFd};
 
 use memmap2::{MmapOptions, MmapRaw};
 use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, ftruncate, memfd_create};
-use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes};
+use wcontainers_volatile_bytes::{VolatileBytes, StandaloneVolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_shared_mapping::{Mapped, SharedMapping};
 
 fn memory_file(name: &str, length: usize) -> OwnedFd {
