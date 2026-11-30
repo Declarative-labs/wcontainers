@@ -51,6 +51,11 @@ mod owned {
         assert_eq!(library.refusals(), before + 2, "both refused by the glue itself: their handles had ended");
     }
 
+    /// The variable set for the process `refused_make_current_reaches_no_context` runs itself in.
+    const ALONE_VARIABLE: &str = "WCONTAINERS_ES_TEST_ALONE";
+    /// How long that process is given.
+    const ALONE_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
     /// The blend color this thread's own context is given, and the one the refused binding asks for.
     const OWN_BLEND: [f32; 4] = [0.25, 0.5, 0.75, 1.0];
     const REFUSED_BLEND: [f32; 4] = [1.0, 0.0, 0.0, 0.5];
@@ -61,6 +66,29 @@ mod owned {
     /// thread keeps the blend color it was given.
     #[test]
     fn refused_make_current_reaches_no_context() {
+        // Alone in a process of its own (this test run again), so that no other test's thread shares the EGL library's
+        // state with its two threads, and ended by name when it does not finish in ALONE_LIMIT.
+        if std::env::var_os(ALONE_VARIABLE).is_none() {
+            let binary = std::env::current_exe().expect("the test binary");
+            let mut child = std::process::Command::new(binary)
+                .args(["--exact", "owned::refused_make_current_reaches_no_context", "--nocapture", "--test-threads=1"])
+                .env(ALONE_VARIABLE, "1")
+                .spawn()
+                .expect("the test's own process runs");
+            let started = std::time::Instant::now();
+            loop {
+                if let Some(status) = child.try_wait().expect("the test's own process is waited for") {
+                    assert!(status.success(), "refused_make_current_reaches_no_context, in its own process: {status}");
+                    return;
+                }
+                if started.elapsed() > ALONE_LIMIT {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    panic!("refused_make_current_reaches_no_context did not end in {ALONE_LIMIT:?}");
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        }
         let library = Library::load(super::folder().as_deref()).expect("EGL loads from the folder named");
         let display = library.get_display().expect("the default display");
         library.initialize(&display).expect("the display initializes");
@@ -77,9 +105,11 @@ mod owned {
         let (elsewhere, elsewhere_surface) = made();
         let (own, own_surface) = made();
         let (library, display) = (&library, &display);
-        let (current, current_there) = std::sync::mpsc::channel();
-        let (finished, finished_here) = std::sync::mpsc::channel::<()>();
         std::thread::scope(|scope| {
+            // (Made inside the scope, so that a failed assertion drops `finished` before the scope waits for the other
+            // thread: it then ends instead of waiting for ever.)
+            let (current, current_there) = std::sync::mpsc::channel();
+            let (finished, finished_here) = std::sync::mpsc::channel::<()>();
             let (context, surface) = (&elsewhere, &elsewhere_surface);
             scope.spawn(move || {
                 let there = <OpenGlEsContext as OnEgl<Library>>::new(library, display, context, Some(surface), Some(surface)).expect("a binding on the other thread");
