@@ -662,6 +662,84 @@ pub fn subdata<B: Gpu>(
     );
 }
 
+/// `pipe_context::resource_copy_region`: the box `area` of level `src_level` of `src` copied to level
+/// `dst_level` of `dst` at `at` (x, y, z), bytes unchanged; between buffers `area`'s x and width and `at`'s
+/// x are bytes. A texture held a layer a resource is copied a layer at a time, each between the layers'
+/// own resources; a copy between a buffer and a texture is refused by name, as Gallium has none.
+#[allow(clippy::too_many_arguments, reason = "Gallium's signature")]
+pub fn copy_region<B: Gpu>(
+    backend: &mut B,
+    dst: &Resource<B>,
+    dst_level: u32,
+    at: [u32; 3],
+    src: &Resource<B>,
+    src_level: u32,
+    area: &PipeBox,
+) {
+    let (x, y, z, depth) = (
+        unsigned(area.x),
+        unsigned(area.y),
+        unsigned(area.z),
+        unsigned(area.depth),
+    );
+    if !src.layers().is_empty() || !dst.layers().is_empty() {
+        for i in 0..depth {
+            let (from, from_z) = src.layer(z + i);
+            let (to, to_z) = dst.layer(at[2] + i);
+            let one = PipeBox {
+                z: from_z as i16,
+                depth: 1,
+                ..*area
+            };
+            copy_region(
+                backend,
+                to,
+                dst_level,
+                [at[0], at[1], to_z],
+                from,
+                src_level,
+                &one,
+            );
+        }
+        return;
+    }
+    match (src.buffer(), dst.buffer(), src.texture(), dst.texture()) {
+        (Some(from), Some(to), _, _) => backend.copy_buffer(
+            from,
+            u64::from(x),
+            to,
+            u64::from(at[0]),
+            u64::from(unsigned(area.width)),
+        ),
+        (_, _, Some((from, from_desc)), Some((to, to_desc))) => {
+            let corner = |texture, desc: &TextureDesc, mip, [x, y, z]: [u32; 3]| {
+                let three_d = desc.dimension == TextureDimension::D3;
+                TextureRegion {
+                    texture,
+                    mip,
+                    layer: if three_d { 0 } else { z },
+                    origin: Origin {
+                        x,
+                        y,
+                        z: if three_d { z } else { 0 },
+                    },
+                    stencil: false,
+                }
+            };
+            backend.copy_texture(
+                &corner(from, from_desc, src_level, [x, y, z]),
+                &corner(to, to_desc, dst_level, at),
+                Extent {
+                    width: unsigned(area.width),
+                    height: unsigned(area.height),
+                    depth_or_layers: depth,
+                },
+            );
+        }
+        _ => refuse(format_args!("a copy between a buffer and a texture")),
+    }
+}
+
 /// The resource a map is of.
 impl<B: Gpu> Mapping<B> {
     pub fn resource(&self) -> &Arc<Resource<B>> {
@@ -675,6 +753,316 @@ impl<B: Gpu> Mapping<B> {
             y: 0,
             z: 0,
             ..self.area
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::sync::Mutex;
+
+    use wcontainers_gallium::values::{Format as PipeFormat, ResourceUsage};
+    use wcontainers_gpu::{StandaloneGpu, resource::ReadSource};
+    use wcontainers_gpu_recording::{Recorder, RecorderConfig};
+
+    use super::*;
+
+    /// The bytes of a texel of test texture `mark`: its mark and level, layer (or depth), x and y.
+    pub(crate) fn texel(mark: u32, level: u32, layer: u32, x: u32, y: u32) -> [u8; 4] {
+        [mark * 16 + level, layer, x, y].map(|v| v as u8 + 1)
+    }
+
+    fn template(target: u32, size: [u32; 3], levels: u8) -> ResourceTemplate {
+        let three_d = target == PIPE_TEXTURE_3D;
+        ResourceTemplate {
+            width0: size[0],
+            height0: size[1],
+            depth0: if three_d { size[2] as u16 } else { 1 },
+            array_size: if three_d { 1 } else { size[2] as u16 },
+            format: PipeFormat(PIPE_FORMAT_R8G8B8A8_UINT),
+            target: TextureTarget(target),
+            last_level: levels - 1,
+            nr_samples: 0,
+            nr_storage_samples: 0,
+            nr_sparse_levels: 0,
+            compression_rate: 0,
+            usage: ResourceUsage(PIPE_USAGE_DEFAULT),
+            bind: 0,
+            flags: 0,
+        }
+    }
+
+    /// A recording device and the list its resources give their objects back to.
+    pub(crate) struct Device {
+        pub(crate) backend: Recorder,
+        pub(crate) retired: Retired<Recorder>,
+    }
+
+    impl Device {
+        pub(crate) fn new() -> Self {
+            Device {
+                backend: <Recorder as StandaloneGpu>::new(RecorderConfig { caps: None })
+                    .expect("a recorder"),
+                retired: Arc::new(Mutex::new(Vec::new())),
+            }
+        }
+
+        /// A texture of `size` whose every level and layer holds [`texel`]s of `mark`.
+        pub(crate) fn texture(
+            &mut self,
+            mark: u32,
+            target: u32,
+            size: [u32; 3],
+            levels: u8,
+        ) -> Resource<Recorder> {
+            let caps = self.backend.caps().clone();
+            let made = create(
+                &mut self.backend,
+                &caps,
+                &self.retired,
+                &template(target, size, levels),
+            )
+            .expect("a texture");
+            let (texture, desc) = made.texture().expect("a texture");
+            let three_d = desc.dimension == TextureDimension::D3;
+            for level in 0..u32::from(levels) {
+                let depth = if three_d { size[2] >> level } else { size[2] };
+                let [w, h, d] = [size[0] >> level, size[1] >> level, depth];
+                let mut bytes = Vec::new();
+                for layer in 0..d {
+                    for y in 0..h {
+                        for x in 0..w {
+                            bytes.extend(texel(mark, level, layer, x, y));
+                        }
+                    }
+                }
+                self.backend.write_texture(
+                    &TextureRegion {
+                        texture,
+                        mip: level,
+                        layer: 0,
+                        origin: Origin::default(),
+                        stencil: false,
+                    },
+                    Extent {
+                        width: w,
+                        height: h,
+                        depth_or_layers: d,
+                    },
+                    &bytes,
+                    w * 4,
+                    h,
+                    WriteMode::Ordered,
+                );
+            }
+            made
+        }
+
+        /// A buffer of 64 bytes holding `bytes`.
+        pub(crate) fn buffer(&mut self, bytes: &[u8; 64]) -> Resource<Recorder> {
+            let caps = self.backend.caps().clone();
+            let made = create(
+                &mut self.backend,
+                &caps,
+                &self.retired,
+                &template(PIPE_BUFFER, [64, 1, 1], 1),
+            )
+            .expect("a buffer");
+            let buffer = made.buffer().expect("a buffer");
+            self.backend
+                .write_buffer(buffer, 0, bytes, WriteMode::Ordered);
+            made
+        }
+    }
+
+    fn read(backend: &mut Recorder, source: &ReadSource<'_, Recorder>, size: usize) -> Vec<u8> {
+        let readback = backend.read_back(source).expect("a read back");
+        backend.wait_read(&readback);
+        let mut out = vec![0; size];
+        backend.finish_read(readback, &mut out);
+        out
+    }
+
+    /// Level `level` of `resource`, `size` texels by layer (or depth).
+    pub(crate) fn texels(
+        backend: &mut Recorder,
+        resource: &Resource<Recorder>,
+        level: u32,
+        size: [u32; 3],
+    ) -> Vec<u8> {
+        let (texture, _) = resource.texture().expect("a texture");
+        let extent = Extent {
+            width: size[0],
+            height: size[1],
+            depth_or_layers: size[2],
+        };
+        let region = TextureRegion {
+            texture,
+            mip: level,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        };
+        let bytes = (size[0] * size[1] * size[2] * 4) as usize;
+        read(backend, &ReadSource::Texture { region, extent }, bytes)
+    }
+
+    /// The 64 bytes of a buffer.
+    pub(crate) fn bytes(backend: &mut Recorder, resource: &Resource<Recorder>) -> Vec<u8> {
+        let buffer = resource.buffer().expect("a buffer");
+        let source = ReadSource::Buffer {
+            buffer,
+            offset: 0,
+            size: 64,
+        };
+        read(backend, &source, 64)
+    }
+
+    /// What level `level` (of `size`) of texture 0 holds after a copy of the box `area` (x, y, z, width,
+    /// height, depth) of level `from_level` of texture 1 to `at`.
+    pub(crate) fn copied(
+        level: u32,
+        size: [u32; 3],
+        from_level: u32,
+        area: [u32; 6],
+        at: [u32; 3],
+    ) -> Vec<u8> {
+        let inside = |c: u32, start: u32, extent: u32| c >= start && c < start + extent;
+        let mut want = Vec::new();
+        for layer in 0..size[2] {
+            for y in 0..size[1] {
+                for x in 0..size[0] {
+                    let moved = inside(x, at[0], area[3])
+                        && inside(y, at[1], area[4])
+                        && inside(layer, at[2], area[5]);
+                    want.extend(if moved {
+                        let (fx, fy) = (x - at[0] + area[0], y - at[1] + area[1]);
+                        texel(1, from_level, layer - at[2] + area[2], fx, fy)
+                    } else {
+                        texel(0, level, layer, x, y)
+                    });
+                }
+            }
+        }
+        want
+    }
+
+    /// Gallium's box of `area` (x, y, z, width, height, depth).
+    pub(crate) fn pipe_box(area: [u32; 6]) -> PipeBox {
+        PipeBox {
+            x: area[0] as i32,
+            y: area[1] as i32,
+            z: area[2] as i16,
+            width: area[3] as i32,
+            height: area[4] as i32,
+            depth: area[5] as i16,
+        }
+    }
+
+    /// The bytes of a buffer after a copy of `width` bytes from `x` of `from` to `at` of one holding 200s.
+    pub(crate) fn copied_bytes(from: &[u8; 64], x: usize, width: usize, at: usize) -> Vec<u8> {
+        let mut want = vec![200; 64];
+        want[at..at + width].copy_from_slice(&from[x..x + width]);
+        want
+    }
+
+    /// The source bytes of the buffer tests: each its own place.
+    pub(crate) fn numbered() -> [u8; 64] {
+        core::array::from_fn(|i| i as u8)
+    }
+
+    /// A box of a level of an array texture lands at a corner of another level of a 3D texture, layers
+    /// becoming depths, every other texel kept.
+    #[test]
+    fn a_box_of_an_array_level_is_copied_to_a_corner_of_a_3d_level() {
+        let mut device = Device::new();
+        let src = device.texture(1, PIPE_TEXTURE_2D_ARRAY, [8, 8, 4], 2);
+        let dst = device.texture(0, PIPE_TEXTURE_3D, [16, 16, 8], 2);
+        let area = [1, 2, 1, 2, 1, 2];
+        let at = [3, 4, 2];
+        copy_region(&mut device.backend, &dst, 1, at, &src, 1, &pipe_box(area));
+        let b = &mut device.backend;
+        assert_eq!(
+            texels(b, &dst, 1, [8, 8, 4]),
+            copied(1, [8, 8, 4], 1, area, at)
+        );
+        let untouched = copied(0, [16, 16, 8], 0, [0; 6], [0; 3]);
+        assert_eq!(texels(b, &dst, 0, [16, 16, 8]), untouched);
+    }
+
+    /// A box of a 3D level lands in layers of an array level: depths become layers.
+    #[test]
+    fn a_box_of_a_3d_level_is_copied_into_layers_of_an_array_level() {
+        let mut device = Device::new();
+        let src = device.texture(1, PIPE_TEXTURE_3D, [8, 8, 8], 1);
+        let dst = device.texture(0, PIPE_TEXTURE_2D_ARRAY, [8, 8, 4], 2);
+        let area = [2, 3, 4, 3, 2, 2];
+        let at = [4, 1, 1];
+        copy_region(&mut device.backend, &dst, 0, at, &src, 0, &pipe_box(area));
+        let got = texels(&mut device.backend, &dst, 0, [8, 8, 4]);
+        assert_eq!(got, copied(0, [8, 8, 4], 0, area, at));
+    }
+
+    /// Between buffers the box's x and width and the place's x are bytes.
+    #[test]
+    fn a_range_of_a_buffer_is_copied_into_another_at_its_place() {
+        let mut device = Device::new();
+        let src = device.buffer(&numbered());
+        let dst = device.buffer(&[200; 64]);
+        let area = pipe_box([5, 0, 0, 7, 1, 1]);
+        copy_region(&mut device.backend, &dst, 0, [9, 0, 0], &src, 0, &area);
+        let got = bytes(&mut device.backend, &dst);
+        assert_eq!(got, copied_bytes(&numbered(), 5, 7, 9));
+    }
+
+    /// A resource held a layer a resource (a multisampled array's) is copied a layer at a time between
+    /// the layers' own resources, the box's depth counting layers on both sides.
+    #[test]
+    fn layers_held_as_resources_are_copied_layer_by_layer() {
+        let mut device = Device::new();
+        let layered = |device: &mut Device, mark: u32| Resource {
+            template: template(PIPE_TEXTURE_2D_ARRAY, [4, 4, 4], 1),
+            storage: Storage::Layers(
+                (0..4)
+                    .map(|_| Arc::new(device.texture(mark, PIPE_TEXTURE_2D, [4, 4, 1], 1)))
+                    .collect(),
+            ),
+            retired: device.retired.clone(),
+        };
+        let src = layered(&mut device, 1);
+        let dst = layered(&mut device, 0);
+        // Each source layer's texel (0, 0) holds its number.
+        for (n, layer) in src.layers().iter().enumerate() {
+            let (texture, _) = layer.texture().expect("a texture");
+            let region = TextureRegion {
+                texture,
+                mip: 0,
+                layer: 0,
+                origin: Origin::default(),
+                stencil: false,
+            };
+            let one = Extent {
+                width: 1,
+                height: 1,
+                depth_or_layers: 1,
+            };
+            let marked = [100 + n as u8; 4];
+            device
+                .backend
+                .write_texture(&region, one, &marked, 4, 1, WriteMode::Ordered);
+        }
+        let area = pipe_box([0, 0, 2, 2, 1, 2]);
+        copy_region(&mut device.backend, &dst, 0, [1, 2, 1], &src, 0, &area);
+        for (n, layer) in dst.layers().iter().enumerate() {
+            let got = texels(&mut device.backend, layer, 0, [4, 4, 1]);
+            let mut want = copied(0, [4, 4, 1], 0, [0; 6], [0; 3]);
+            if n == 1 || n == 2 {
+                // Texel (1, 2) takes the source layer n + 1's texel (0, 0), texel (2, 2) its (1, 0).
+                let at = |x: usize, y: usize| (y * 4 + x) * 4;
+                want[at(1, 2)..at(2, 2)].copy_from_slice(&[101 + n as u8; 4]);
+                want[at(2, 2)..at(3, 2)].copy_from_slice(&texel(1, 0, 0, 1, 0));
+            }
+            assert_eq!(got, want, "layer {n}");
         }
     }
 }

@@ -1048,18 +1048,31 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
         });
     }
 
+    /// After the open pass, whose draws come first.
     fn resource_copy_region(
         &self,
-        _: &Arc<Resource<B>>,
-        _: u32,
-        _: u32,
-        _: u32,
-        _: u32,
-        _: &Arc<Resource<B>>,
-        _: u32,
-        _: &PipeBox,
+        dst: &Arc<Resource<B>>,
+        dst_level: u32,
+        dstx: u32,
+        dsty: u32,
+        dstz: u32,
+        src: &Arc<Resource<B>>,
+        src_level: u32,
+        src_box: &PipeBox,
     ) {
-        self.call((), || not_moved("resource_copy_region"));
+        self.call((), || {
+            let mut backend = self.shared.backend();
+            self.close_pass(&mut backend);
+            resources::copy_region(
+                &mut *backend,
+                dst,
+                dst_level,
+                [dstx, dsty, dstz],
+                src,
+                src_level,
+                src_box,
+            );
+        });
     }
 
     /// st/mesa's own draws count in no query while it is off.
@@ -1321,5 +1334,61 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
             }
             resources::write_mapped(&mut *backend, &self.shared.retired, ptrans, written, box_);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::c_void;
+
+    use wcontainers_gpu_recording::Recorder;
+
+    use super::*;
+    use crate::pipe::{PIPE_TEXTURE_2D_ARRAY, PIPE_TEXTURE_3D};
+    use crate::resources::tests::{
+        Device, bytes, copied, copied_bytes, numbered, pipe_box, texels,
+    };
+
+    /// The recorder shows no window.
+    impl HostWindows for Recorder {
+        fn add_window_of(&mut self, _: u32, _: *mut c_void) -> bool {
+            false
+        }
+    }
+
+    /// The driver over `device`'s recorder and a context of it.
+    fn context(device: Device) -> (Driver<Recorder>, DriverContext<Recorder>) {
+        let name = CString::new("recorder").expect("a name");
+        let driver = Driver::new(device.backend, name);
+        let context = driver.context_create(0, 0).expect("a context");
+        (driver, context)
+    }
+
+    /// Each of `resource_copy_region`'s places reaches the copy: the destination's level and corner, the
+    /// source's level and box.
+    #[test]
+    fn resource_copy_region_copies_the_box_of_the_source_level_to_the_destination_corner() {
+        let mut device = Device::new();
+        let src = Arc::new(device.texture(1, PIPE_TEXTURE_2D_ARRAY, [8, 8, 4], 2));
+        let dst = Arc::new(device.texture(0, PIPE_TEXTURE_3D, [16, 16, 8], 2));
+        let (driver, context) = context(device);
+        let area = [1, 2, 1, 2, 1, 2];
+        context.resource_copy_region(&dst, 1, 3, 4, 2, &src, 1, &pipe_box(area));
+        let mut backend = driver.shared.backend();
+        let got = texels(&mut backend, &dst, 1, [8, 8, 4]);
+        assert_eq!(got, copied(1, [8, 8, 4], 1, area, [3, 4, 2]));
+    }
+
+    /// Between buffers the destination's x and the box's x and width are bytes.
+    #[test]
+    fn resource_copy_region_copies_a_range_of_bytes_between_buffers() {
+        let mut device = Device::new();
+        let src = Arc::new(device.buffer(&numbered()));
+        let dst = Arc::new(device.buffer(&[200; 64]));
+        let (driver, context) = context(device);
+        let area = pipe_box([5, 0, 0, 7, 1, 1]);
+        context.resource_copy_region(&dst, 0, 9, 0, 0, &src, 0, &area);
+        let got = bytes(&mut driver.shared.backend(), &dst);
+        assert_eq!(got, copied_bytes(&numbered(), 5, 7, 9));
     }
 }
