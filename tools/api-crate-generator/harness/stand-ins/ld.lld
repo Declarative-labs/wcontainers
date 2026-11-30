@@ -1,4 +1,0 @@
-#!/bin/bash
-# The linker of the test programs whose C is built with AddressSanitizer (c-caller/build.rs): zig's lld. ld.bfd (binutils
-# 2.46) leaves caller.o's references to its instrumented case lists naming no symbol; lld links the same objects.
-exec zig ld.lld "$@"

@@ -2,8 +2,25 @@
 # The C compiler for the AddressSanitizer build of the stand-ins: zig's clang, whose instrumentation links with the
 # Rust toolchain's AddressSanitizer runtime (gcc's would bring its own runtime). Drops cc-rs's target flag, which zig
 # spells differently.
+#
+# zig 0.16.0's clang does not always write the same object for the same source under -fsanitize=address: of eight
+# compiles of the C caller, some objects name symbols with no name (undefined), which no linker resolves. An object
+# is compiled again until it names none (at most 16 times; then the compile fails).
 args=()
+output=""
+take_output=0
 for arg in "$@"; do
-    case $arg in --target=*) ;; *) args+=("$arg") ;; esac
+    case $arg in --target=*) continue ;; esac
+    args+=("$arg")
+    if [ $take_output = 1 ]; then output=$arg; take_output=0; fi
+    [ "$arg" = "-o" ] && take_output=1
 done
-exec zig cc "${args[@]}"
+for attempt in $(seq 1 16); do
+    zig cc "${args[@]}" || exit $?
+    [ -z "$output" ] || [ ! -f "$output" ] && exit 0
+    unnamed=$(readelf -sW "$output" 2>/dev/null | awk '$1 != "0:" && $7 == "UND" && $8 == ""' | wc -l)
+    [ "$unnamed" = 0 ] && exit 0
+    echo "zigcc: $output names $unnamed undefined symbols with no name (attempt $attempt); compiled again" >&2
+done
+echo "zigcc: $output still names undefined symbols with no name after 16 compiles" >&2
+exit 1
