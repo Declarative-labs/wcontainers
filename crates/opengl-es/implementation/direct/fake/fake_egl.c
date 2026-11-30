@@ -18,8 +18,8 @@
  * FAKE_LOG names with `.refuse` after it exists, each EGL command answering EGL_TRUE or EGL_FALSE refuses; while the one
  * with `.no-extensions` exists it names no extension, and while the one with `.many-extensions` exists MANY_EXTENSIONS
  * (each one it names again); while the one with `.second-display` exists eglGetDisplay gives its other display; with
- * `.null-config` the second configuration eglChooseConfig writes is null, and with `.fewer-found` it says it found one
- * fewer than it wrote.
+ * `.null-config` the second configuration eglChooseConfig writes is null, with `.fewer-found` it says it found one
+ * fewer than it wrote, and with `.negative-found` that it found -1.
  *
  * Built as libEGL.so.1; the OpenGL ES commands are reached through eglGetProcAddress (the part written after this
  * template holds the commands no state is kept for and the table of every name). */
@@ -591,8 +591,9 @@ uint32_t eglChooseConfig(void *display, const int32_t *list, void **configs, int
         if (written > 1 && fake_way("null-config")) configs[1] = NULL;
         fake_log("  wrote 2 %s", fake_handles(configs, (size_t)written));
     }
-    /* A lie: more found than written; while `fewer-found` is on, one fewer found than written. */
-    *found = fake.lies ? (int32_t)(fake_next() & 0x7FFFFFFF) : written > 0 && fake_way("fewer-found") ? written - 1 : written;
+    /* A lie: more found than written; while `fewer-found` is on, one fewer found than written; while `negative-found`
+     * is on, -1. */
+    *found = fake.lies ? (int32_t)(fake_next() & 0x7FFFFFFF) : fake_way("negative-found") ? -1 : written > 0 && fake_way("fewer-found") ? written - 1 : written;
     fake_log("  wrote 4 %s", fake_values(found, 1, 'i'));
     return answered(1);
 }

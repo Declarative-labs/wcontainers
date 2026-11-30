@@ -40,6 +40,8 @@ const MANY_EXTENSIONS: &str = "many-extensions";
 const SECOND_DISPLAY: &str = "second-display";
 const NULL_CONFIG: &str = "null-config";
 const FEWER_FOUND: &str = "fewer-found";
+/// The stand-in's way of saying eglChooseConfig found -1 configurations.
+const NEGATIVE_FOUND: &str = "negative-found";
 const SAME_HANDLE: &str = "same-handle";
 /// The stand-in's way of giving null for the client extensions (eglQueryString of no display).
 const NO_CLIENT_EXTENSIONS: &str = "no-client-extensions";
@@ -290,7 +292,7 @@ fn every_argument_reaches_the_library() {
     let Some(log) = std::env::var_os(LOG_VARIABLE).map(PathBuf::from) else {
         let folder = built();
         let log = folder.join("calls.log");
-        for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND, SAME_HANDLE, NO_CLIENT_EXTENSIONS, HOLD_MAKE_CURRENT, INSIDE, RELEASE] {
+        for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND, NEGATIVE_FOUND, SAME_HANDLE, NO_CLIENT_EXTENSIONS, HOLD_MAKE_CURRENT, INSIDE, RELEASE] {
             let _ = std::fs::remove_file(folder.join(format!("calls.log.{way}")));
         }
         let binary = std::env::current_exe().expect("the test binary");
@@ -508,8 +510,8 @@ fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
     let _ = library.make_current(&display, None, None, None);
     calls.read = calls.lines().len();
 
-    // Configurations the library wrote but did not count, or wrote null, are none.
-    for (way, given) in [(NULL_CONFIG, [true, false, true]), (FEWER_FOUND, [true, true, false])] {
+    // Configurations the library wrote but did not count (a count of -1 counts none), or wrote null, are none.
+    for (way, given) in [(NULL_CONFIG, [true, false, true]), (FEWER_FOUND, [true, true, false]), (NEGATIVE_FOUND, [false, false, false])] {
         calls.flag(way, true);
         let mut written = vec![None; 3];
         let found = library.choose_config(&display, &[egl::NONE], &mut written);
