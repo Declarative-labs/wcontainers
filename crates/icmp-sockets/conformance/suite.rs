@@ -23,8 +23,6 @@ use etherparse::{
 };
 use mitsein::slice1::Slice1;
 use wcontainers_abi::HostError;
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_icmp_sockets::{
     EchoBindAddress, EchoBinding, EchoIdentifier, IcmpSockets, IdentifierSharing, LocalIdentifier,
 };
@@ -43,7 +41,7 @@ use wcontainers_internet_protocol::{
 use wcontainers_kernel::UserId;
 use wcontainers_readiness::{ReadinessReport, ReadyFor, UnconditionalEvents};
 use wcontainers_readiness_conformance::{MANY_WAITS, Waiting};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 #[doc(hidden)]
 pub use wcontainers_configurable_conformance;
@@ -588,18 +586,15 @@ pub trait LentBuffers: IcmpSockets {
         socket: &Self::Socket,
         into: &mut [u8],
     ) -> Result<Received, HostError> {
-        self.receive(socket, &RefCell::new(into))
+        self.receive(socket, &mut RefCell::new(into))
     }
 }
 
 impl<S: IcmpSockets> LentBuffers for S {}
 
-/// A byte the buffer a source is given holds before it reads, which differs from what the suite's buffers start as.
-pub const UNREAD: u8 = u8::MAX;
-
-/// Bytes held in cells rather than a buffer, so that a source or a sink reaches them only through a buffer of its own.
+/// Bytes held in cells rather than a buffer, so that a receive reaches them only through the volatile bytes' methods.
 ///
-/// Only the bytes a source says it read reach the cells, so a receive that tells too few loses what it wrote.
+/// Only the bytes a receive writes through them reach the cells.
 pub struct CellBytes {
     cells: Vec<Cell<u8>>,
 }
@@ -621,36 +616,25 @@ impl VolatileBytes for CellBytes {
         self.cells.len() as u64
     }
 
-    fn read(&self, into: &mut [u8]) -> usize {
-        let count = into.len().min(self.cells.len());
-        for (byte, cell) in into.iter_mut().zip(&self.cells) {
-            *byte = cell.get();
-        }
-        count
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let start = usize::try_from(offset).ok()?;
+        let cells = self.cells.get(start..start.checked_add(LENGTH)?)?;
+        Some(core::array::from_fn(|index| cells[index].get()))
     }
+}
 
-    fn write(&self, bytes: &[u8]) -> usize {
-        let count = bytes.len().min(self.cells.len());
-        for (cell, &byte) in self.cells.iter().zip(bytes) {
+impl VolatileBytesMut for CellBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let Some(cells) = usize::try_from(offset)
+            .ok()
+            .and_then(|start| self.cells.get(start..start.checked_add(LENGTH)?))
+        else {
+            return false;
+        };
+        for (cell, byte) in cells.iter().zip(bytes) {
             cell.set(byte);
         }
-        count
-    }
-
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        sink.write(&self.to_vec())
-    }
-
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let mut buffer = vec![UNREAD; self.cells.len()];
-        let count = source.read(&mut buffer)?;
-        assert!(
-            count <= buffer.len(),
-            "a source read {count} bytes into {}",
-            buffer.len()
-        );
-        self.write(&buffer[..count]);
-        Ok(count)
+        true
     }
 }
 
@@ -658,7 +642,7 @@ impl VolatileBytes for CellBytes {
 fn receive_into<S: IcmpSockets>(
     sockets: &S,
     socket: &S::Socket,
-    into: &impl VolatileBytes,
+    into: &mut impl VolatileBytesMut,
 ) -> Received {
     let start = Instant::now();
     loop {
@@ -675,7 +659,7 @@ fn receive_into<S: IcmpSockets>(
 fn receive_packet_into<S: IcmpSockets>(
     sockets: &S,
     socket: &S::Socket,
-    into: &impl VolatileBytes,
+    into: &mut impl VolatileBytesMut,
 ) -> ReceivedPacketFields {
     match receive_into(sockets, socket, into) {
         Received::Packet(fields) => fields,
@@ -685,7 +669,7 @@ fn receive_packet_into<S: IcmpSockets>(
 
 /// Waits for what the socket receives next.
 fn receive<S: IcmpSockets>(sockets: &S, socket: &S::Socket, into: &mut [u8]) -> Received {
-    receive_into(sockets, socket, &RefCell::new(into))
+    receive_into(sockets, socket, &mut RefCell::new(into))
 }
 
 fn receive_packet<S: IcmpSockets>(
@@ -693,7 +677,7 @@ fn receive_packet<S: IcmpSockets>(
     socket: &S::Socket,
     into: &mut [u8],
 ) -> ReceivedPacketFields {
-    receive_packet_into(sockets, socket, &RefCell::new(into))
+    receive_packet_into(sockets, socket, &mut RefCell::new(into))
 }
 
 /// Answers whether nothing arrives at the socket for a while.
@@ -2898,14 +2882,14 @@ pub fn bytes_that_are_not_a_buffer_carry_what_a_buffer_does<S: IcmpSockets>(sock
         assert_eq!(length, header + message.len(), "{to}");
         assert_eq!(&seen(plain).payload[ICMP_HEADER..], payload, "{to}");
         send();
-        let cells = CellBytes::new(&buffer());
-        let fields = receive_packet_into(&sockets, &socket, &cells);
+        let mut cells = CellBytes::new(&buffer());
+        let fields = receive_packet_into(&sockets, &socket, &mut cells);
         assert_eq!(fields.length, length, "{to}");
         assert_eq!(&cells.to_vec()[..length], plain, "{to}");
         send();
         let short = header + ICMP_HEADER;
-        let cut = CellBytes::new(&vec![u8::MIN; short]);
-        let fields = receive_packet_into(&sockets, &socket, &cut);
+        let mut cut = CellBytes::new(&vec![u8::MIN; short]);
+        let fields = receive_packet_into(&sockets, &socket, &mut cut);
         assert_eq!(fields.length, length, "{to} into {short}");
         assert_eq!(cut.to_vec(), &plain[..short], "{to} into {short}");
     }
@@ -2925,8 +2909,8 @@ pub fn an_icmp_error_reaches_bytes_that_are_not_a_buffer<S: IcmpSockets>(sockets
         let plain = &plain[..length];
         assert!(is_unreachable(version, plain), "{to}: {plain:?}");
         provoke_icmp_error(&sockets, &socket, to, Quote::Whole);
-        let cells = CellBytes::new(&buffer());
-        let fields = receive_packet_into(&sockets, &socket, &cells);
+        let mut cells = CellBytes::new(&buffer());
+        let fields = receive_packet_into(&sockets, &socket, &mut cells);
         assert_eq!(fields.length, length, "{to}");
         assert_eq!(&cells.to_vec()[..length], plain, "{to}");
     }

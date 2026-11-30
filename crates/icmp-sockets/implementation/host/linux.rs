@@ -9,8 +9,6 @@ use etherparse::IpNumber;
 use linux_raw_sys::net as uapi;
 use rustix::net::{SocketType, ipproto};
 use wcontainers_abi::{CounterReading, HostError};
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_configurable::Configurable;
 use wcontainers_icmp_sockets::{
     EchoBindAddress, EchoBinding, EchoIdentifier, IcmpSockets, IdentifierSharing, LocalIdentifier,
@@ -275,51 +273,9 @@ fn routes_by_the_message(upper_layer: &UpperLayer, protocol: IpNumber, message: 
     upper_layer.protocol == protocol && upper_layer.selector == selector
 }
 
-/// One send of the bytes a message writes to it, which notes that it was made.
-struct Sending<'a> {
-    sockets: &'a HostIcmpSockets,
-    socket: &'a HostIcmpSocket,
-    header: IpHeaderFields<'a>,
-    fields: IpSendFields,
-    sent: bool,
-}
-
-impl ByteSink for Sending<'_> {
-    type Error = SendError;
-
-    /// Sends a copy of the bytes, since bytes another party may change are never lent as a slice.
-    fn write<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> Result<usize, SendError> {
-        let mut copied =
-            vec![u8::MIN; usize::try_from(bytes.len()).expect("a buffer's length fits in memory")];
-        let count = bytes.read(&mut copied);
-        let bytes = &copied[..count];
-        self.sent = true;
-        self.sockets
-            .send_bytes(self.socket, self.header.clone(), self.fields, bytes)
-            .map(|()| bytes.len())
-    }
-}
-
-/// One receive into the bytes it is given to read into, which keeps what came with them.
-struct Receiving<'a> {
-    sockets: &'a HostIcmpSockets,
-    socket: &'a HostIcmpSocket,
-    received: Option<Received>,
-}
-
-impl ByteSource for Receiving<'_> {
-    type Error = HostError;
-
-    /// Receives into a buffer as long as the bytes and writes what came, since bytes another party may change are never
-    /// lent as a slice.
-    fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<usize, HostError> {
-        let mut buffer =
-            vec![u8::MIN; usize::try_from(into.len()).expect("a buffer's length fits in memory")];
-        let received = self.sockets.receive_bytes(self.socket, &mut buffer)?;
-        self.received = Some(received);
-        let count = written_length(&received, buffer.len());
-        Ok(into.write(&buffer[..count]))
-    }
+/// Returns a length of bytes as a count of host bytes.
+fn count_of(length: u64) -> usize {
+    usize::try_from(length).expect("a buffer's length fits in memory")
 }
 
 /// Returns the number of bytes a receive wrote into a buffer of `room` bytes, the start of what it tells the length of.
@@ -417,20 +373,10 @@ impl IcmpSockets for HostIcmpSockets {
         fields: IpSendFields,
         message: &impl VolatileBytes,
     ) -> Result<(), SendError> {
-        let mut sending = Sending {
-            sockets: self,
-            socket,
-            header,
-            fields,
-            sent: false,
-        };
-        sending.write(message)?;
-        if sending.sent {
-            Ok(())
-        } else {
-            // Bytes with nothing to reach may never write to the sink, and the empty message is sent here instead.
-            self.send_bytes(socket, sending.header, fields, &[])
-        }
+        // A copy is sent, since bytes another party may change are never lent as a slice.
+        let mut copied = vec![u8::MIN; count_of(message.len())];
+        let count = message.read(&mut copied);
+        self.send_bytes(socket, header, fields, &copied[..count])
     }
 
     fn receive(
@@ -438,16 +384,12 @@ impl IcmpSockets for HostIcmpSockets {
         socket: &Self::Socket,
         into: &mut impl VolatileBytesMut,
     ) -> Result<Received, HostError> {
-        let mut receiving = Receiving {
-            sockets: self,
-            socket,
-            received: None,
-        };
-        receiving.read(into)?;
-        // Bytes with nothing to reach may never read from the source, and the packet is taken here instead.
-        receiving
-            .received
-            .map_or_else(|| self.receive_bytes(socket, &mut []), Ok)
+        // Into a buffer as long as the bytes, then what came is written to them, since bytes another party may change
+        // are never lent as a slice.
+        let mut buffer = vec![u8::MIN; count_of(into.len())];
+        let received = self.receive_bytes(socket, &mut buffer)?;
+        into.write(&buffer[..written_length(&received, buffer.len())]);
+        Ok(received)
     }
 
     fn count_unsent_bytes(&self, socket: &Self::Socket) -> ByteCount {

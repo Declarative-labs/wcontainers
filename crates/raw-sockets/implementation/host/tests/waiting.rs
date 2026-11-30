@@ -50,12 +50,12 @@ fn a_wait_allocates_nothing_once_warm() {
         },
         || {
             assert!(matches!(
-                sockets.receive(&socket, &RefCell::new(&mut into[..])),
+                sockets.receive(&socket, &mut RefCell::new(&mut into[..])),
                 Ok(Received::Packet(_))
             ));
             // The sender takes its own packet too.
             assert!(matches!(
-                sockets.receive(&sender, &RefCell::new(&mut into[..])),
+                sockets.receive(&sender, &mut RefCell::new(&mut into[..])),
                 Ok(Received::Packet(_))
             ));
         },

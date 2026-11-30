@@ -45,7 +45,7 @@ use wcontainers_raw_sockets::{
 };
 use wcontainers_readiness::{ReadinessReport, ReadyFor, UnconditionalEvents};
 use wcontainers_readiness_conformance::{MANY_WAITS, Waiting};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::VolatileBytesMut;
 
 #[doc(hidden)]
 pub use wcontainers_configurable_conformance;
@@ -243,7 +243,7 @@ pub trait LentBuffers: RawSockets {
         socket: &Self::Socket,
         into: &mut [u8],
     ) -> Result<Received, HostError> {
-        self.receive(socket, &RefCell::new(into))
+        self.receive(socket, &mut RefCell::new(into))
     }
 }
 
@@ -253,7 +253,7 @@ impl<S: RawSockets> LentBuffers for S {}
 fn receive_into<S: RawSockets>(
     sockets: &S,
     socket: &S::Socket,
-    into: &impl VolatileBytes,
+    into: &mut impl VolatileBytesMut,
 ) -> Received {
     let start = Instant::now();
     loop {
@@ -270,7 +270,7 @@ fn receive_into<S: RawSockets>(
 fn receive_packet_into<S: RawSockets>(
     sockets: &S,
     socket: &S::Socket,
-    into: &impl VolatileBytes,
+    into: &mut impl VolatileBytesMut,
 ) -> ReceivedPacketFields {
     match receive_into(sockets, socket, into) {
         Received::Packet(fields) => fields,
@@ -280,7 +280,7 @@ fn receive_packet_into<S: RawSockets>(
 
 /// Waits for what the socket receives next.
 fn receive<S: RawSockets>(sockets: &S, socket: &S::Socket, into: &mut [u8]) -> Received {
-    receive_into(sockets, socket, &RefCell::new(into))
+    receive_into(sockets, socket, &mut RefCell::new(into))
 }
 
 fn receive_packet<S: RawSockets>(
@@ -288,7 +288,7 @@ fn receive_packet<S: RawSockets>(
     socket: &S::Socket,
     into: &mut [u8],
 ) -> ReceivedPacketFields {
-    receive_packet_into(sockets, socket, &RefCell::new(into))
+    receive_packet_into(sockets, socket, &mut RefCell::new(into))
 }
 
 fn nothing_arrives<S: RawSockets>(sockets: &S, socket: &S::Socket) -> bool {
@@ -910,8 +910,8 @@ pub fn bytes_that_are_not_a_buffer_take_what_a_buffer_does<S: RawSockets>(socket
         assert_eq!(length, header + payload.len(), "{to}");
         assert_eq!(seen(&plain).payload, payload, "{to}");
         sent();
-        let cells = CellBytes::new(&buffer());
-        let fields = receive_packet_into(&sockets, &socket, &cells);
+        let mut cells = CellBytes::new(&buffer());
+        let fields = receive_packet_into(&sockets, &socket, &mut cells);
         assert_eq!(fields.length, length, "{to}");
         let mut whole = cells.to_vec();
         whole.truncate(length);
@@ -922,8 +922,8 @@ pub fn bytes_that_are_not_a_buffer_take_what_a_buffer_does<S: RawSockets>(socket
         );
         sent();
         let short = header + payload.len() / 2;
-        let cut = CellBytes::new(&vec![u8::MIN; short]);
-        let fields = receive_packet_into(&sockets, &socket, &cut);
+        let mut cut = CellBytes::new(&vec![u8::MIN; short]);
+        let fields = receive_packet_into(&sockets, &socket, &mut cut);
         assert_eq!(fields.length, length, "{to} into {short}");
         assert_eq!(
             unnumbered(version, cut.to_vec()),

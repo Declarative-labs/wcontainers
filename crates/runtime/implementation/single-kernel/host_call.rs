@@ -1,52 +1,30 @@
-//! A host call that takes a slice, made once on all of some volatile bytes, which decide how the call reaches them.
+//! A host call that takes a slice, made once on a copy of all of some volatile bytes, since bytes another party may
+//! change are never lent as a slice.
 
 use alloc::vec;
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
-/// A host call that takes the bytes to send, and whether the bytes have reached it.
-struct Sending<Call> {
-    call: Call,
-    made: bool,
+/// Makes the call on a copy of all of the payload and returns what the call returns, the bytes taken.
+pub(crate) fn send_from<Error>(
+    payload: &impl VolatileBytes,
+    mut call: impl FnMut(&[u8]) -> Result<usize, Error>,
+) -> Result<usize, Error> {
+    let mut copied = vec![u8::MIN; count_of(payload.len())];
+    let count = payload.read(&mut copied);
+    call(&copied[..count])
 }
 
-impl<Call, Error> ByteSink for Sending<Call>
-where
-    Call: FnMut(&[u8]) -> Result<usize, Error>,
-{
-    type Error = Error;
-
-    /// Makes the call on a copy, since bytes another party may change are never lent as a slice.
-    fn write<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> Result<usize, Error> {
-        let mut copied = vec![u8::MIN; count_of(bytes.len())];
-        let count = bytes.read(&mut copied);
-        self.made = true;
-        (self.call)(&copied[..count])
-    }
-}
-
-/// A host call that fills the bytes it receives into, and whether the bytes have reached it.
-struct Receiving<Call> {
-    call: Call,
-    made: bool,
-}
-
-impl<Call, Error> ByteSource for Receiving<Call>
-where
-    Call: FnMut(&mut [u8]) -> Result<usize, Error>,
-{
-    type Error = Error;
-
-    /// Makes the call into a buffer and writes what it gave, since bytes another party may change are never lent as a
-    /// slice.
-    fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<usize, Error> {
-        let mut buffer = vec![u8::MIN; count_of(into.len())];
-        self.made = true;
-        let count = (self.call)(&mut buffer)?;
-        Ok(into.write(&buffer[..count.min(buffer.len())]))
-    }
+/// Makes the call into a buffer as long as the bytes, writes to them as much of what it gave as they hold, and returns
+/// what the call returns, the bytes given.
+pub(crate) fn receive_into<Error>(
+    into: &mut impl VolatileBytesMut,
+    mut call: impl FnMut(&mut [u8]) -> Result<usize, Error>,
+) -> Result<usize, Error> {
+    let mut buffer = vec![u8::MIN; count_of(into.len())];
+    let count = call(&mut buffer)?;
+    into.write(&buffer[..count.min(buffer.len())]);
+    Ok(count)
 }
 
 /// Returns a length of bytes as a count of host bytes.
@@ -54,28 +32,64 @@ fn count_of(length: u64) -> usize {
     usize::try_from(length).expect("a buffer's length fits in memory")
 }
 
-/// Makes the call on all of the payload, or on none where it never reaches the call, and returns the bytes taken.
-pub(crate) fn send_from<Error>(
-    payload: &impl VolatileBytes,
-    call: impl FnMut(&[u8]) -> Result<usize, Error>,
-) -> Result<usize, Error> {
-    let mut sending = Sending { call, made: false };
-    let count = sending.write(payload)?;
-    match sending.made {
-        true => Ok(count),
-        false => (sending.call)(&[]),
-    }
-}
+#[cfg(test)]
+mod tests {
+    use core::cell::RefCell;
 
-/// Makes the call into all of the bytes, or into none where they never reach it, and returns the bytes given.
-pub(crate) fn receive_into<Error>(
-    into: &mut impl VolatileBytesMut,
-    call: impl FnMut(&mut [u8]) -> Result<usize, Error>,
-) -> Result<usize, Error> {
-    let mut receiving = Receiving { call, made: false };
-    let count = receiving.read(into)?;
-    match receiving.made {
-        true => Ok(count),
-        false => (receiving.call)(&mut []),
+    use super::{receive_into, send_from};
+
+    /// Checks that a send makes the call once on all of the payload and returns the call's count.
+    #[test]
+    fn a_send_makes_the_call_on_all_of_the_payload() {
+        let mut payload = [1, 2, 3, 4, 5];
+        let mut seen = Vec::new();
+        let taken = send_from(&RefCell::new(&mut payload[..]), |bytes| {
+            seen.push(bytes.to_vec());
+            Ok::<_, ()>(3)
+        });
+        assert_eq!(taken, Ok(3));
+        assert_eq!(seen, [vec![1, 2, 3, 4, 5]]);
+        let mut empty: [u8; 0] = [];
+        let mut calls = 0;
+        let taken = send_from(&RefCell::new(&mut empty[..]), |bytes| {
+            calls += 1;
+            assert!(bytes.is_empty());
+            Ok::<_, ()>(0)
+        });
+        assert_eq!((taken, calls), (Ok(0), 1));
+        assert_eq!(
+            send_from(&RefCell::new(&mut payload[..]), |_| Err::<usize, _>(7)),
+            Err(7)
+        );
+    }
+
+    /// Checks that a receive gives the call a buffer as long as the bytes, writes only what the call gave, and returns
+    /// the call's count, also when that is more than the bytes hold.
+    #[test]
+    fn a_receive_writes_what_the_call_gave() {
+        let mut into = [9u8; 5];
+        let given = receive_into(&mut RefCell::new(&mut into[..]), |buffer| {
+            assert_eq!(buffer, [0; 5]);
+            buffer[..2].copy_from_slice(&[7, 8]);
+            buffer[2] = 6;
+            Ok::<_, ()>(2)
+        });
+        assert_eq!(given, Ok(2));
+        assert_eq!(into, [7, 8, 9, 9, 9]);
+        let given = receive_into(&mut RefCell::new(&mut into[..]), |buffer| {
+            buffer.copy_from_slice(&[1, 2, 3, 4, 5]);
+            Ok::<_, ()>(12)
+        });
+        assert_eq!(given, Ok(12));
+        assert_eq!(into, [1, 2, 3, 4, 5]);
+        let mut untouched = [4u8; 3];
+        assert_eq!(
+            receive_into(&mut RefCell::new(&mut untouched[..]), |buffer| {
+                buffer[0] = 1;
+                Err::<usize, _>(5)
+            }),
+            Err(5)
+        );
+        assert_eq!(untouched, [4, 4, 4]);
     }
 }

@@ -9,7 +9,6 @@ use libc::c_int;
 use linux_raw_sys::net as uapi;
 use rustix::net::{Protocol, SocketType};
 use wcontainers_abi::{CounterReading, HostError};
-use wcontainers_byte_source::ByteSource;
 use wcontainers_configurable::Configurable;
 use wcontainers_internet_protocol::{
     BufferSizes, ByteCount, IcmpCode, IcmpType, InterfaceSelector, IpHeaderFields, IpSendFields,
@@ -311,26 +310,9 @@ fn clear_router_alert(fd: BorrowedFd<'_>, alert: RouterAlert) -> Result<(), Host
     }
 }
 
-/// One receive into the bytes it is given to read into, which keeps what came with them.
-struct Receiving<'a> {
-    sockets: &'a HostRawSockets,
-    socket: &'a HostRawSocket,
-    received: Option<Received>,
-}
-
-impl ByteSource for Receiving<'_> {
-    type Error = HostError;
-
-    /// Receives into a buffer as long as the bytes and writes what came, since bytes another party may change are never
-    /// lent as a slice.
-    fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<usize, HostError> {
-        let mut buffer =
-            vec![u8::MIN; usize::try_from(into.len()).expect("a buffer's length fits in memory")];
-        let received = self.sockets.receive_bytes(self.socket, &mut buffer)?;
-        self.received = Some(received);
-        let count = written_length(&received, buffer.len());
-        Ok(into.write(&buffer[..count]))
-    }
+/// Returns a length of bytes as a count of host bytes.
+fn count_of(length: u64) -> usize {
+    usize::try_from(length).expect("a buffer's length fits in memory")
 }
 
 /// Returns the number of bytes a receive wrote into a buffer of `room` bytes, the start of what it tells the length of.
@@ -586,16 +568,12 @@ impl RawSockets for HostRawSockets {
         socket: &Self::Socket,
         into: &mut impl VolatileBytesMut,
     ) -> Result<Received, HostError> {
-        let mut receiving = Receiving {
-            sockets: self,
-            socket,
-            received: None,
-        };
-        receiving.read(into)?;
-        // Bytes with nothing to reach may never read from the source, and the packet is taken here instead.
-        receiving
-            .received
-            .map_or_else(|| self.receive_bytes(socket, &mut []), Ok)
+        // Into a buffer as long as the bytes, then what came is written to them, since bytes another party may change
+        // are never lent as a slice.
+        let mut buffer = vec![u8::MIN; count_of(into.len())];
+        let received = self.receive_bytes(socket, &mut buffer)?;
+        into.write(&buffer[..written_length(&received, buffer.len())]);
+        Ok(received)
     }
 
     fn count_unsent_bytes(&self, socket: &Self::Socket) -> ByteCount {
