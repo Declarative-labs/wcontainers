@@ -748,11 +748,13 @@ impl Kernel {
         }
         // Linux reads a restart answer only in `do_signal`, which runs for a thread with a signal
         // pending. The kernel's own calls answer one only then, or for a stop, which acts at once
-        // here; a filter's SECCOMP_RET_ERRNO of 512, say, goes back as it is with none pending.
+        // here. A filter's SECCOMP_RET_ERRNO of 512, say, goes back as it is: here no signal can
+        // be pending as it returns, for the filter answers within the call, an embedder's signal
+        // waits for the kernel to settle, and one pending before the call was taken on the way
+        // back from the last one.
         let filtered = core::mem::take(&mut self.thread_mut(tid).answered_by_filter);
-        let pending = self.threads[&tid].signal_taken.is_some() || self.signal_pending(tid);
         let mut restart = match resume {
-            Resume::Return(value) if pending || !filtered => Errno::restart_of(value),
+            Resume::Return(value) if !filtered => Errno::restart_of(value),
             _ => None,
         };
         let mut resume = resume;
