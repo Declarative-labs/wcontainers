@@ -1045,10 +1045,15 @@ fn withdraw_lossy_float_targets<O: OpenGlEs>(gpu: &mut Gl<O>) {
     let halves = draw_reads(gpu, Format::Rgba16Float, HALF_SPECIALS);
     let small = draw_reads(gpu, Format::Rg11b10Float, SMALL_SPECIALS);
     for format in lossy_float_targets(halves.as_deref(), small.as_deref()) {
-        let at = format as usize;
-        gpu.caps.formats.uses[at] -= FormatUse::RENDER | FormatUse::BLEND | FormatUse::RESOLVE;
-        gpu.caps.formats.samples[at] = 1;
+        withdraw_drawing(&mut gpu.caps.formats, format);
     }
+}
+
+/// Withdraws drawing into `format`: no target, so no blending, no resolving and one sample only.
+fn withdraw_drawing(formats: &mut FormatCaps, format: Format) {
+    let at = format as usize;
+    formats.uses[at] -= FormatUse::RENDER | FormatUse::BLEND | FormatUse::RESOLVE;
+    formats.samples[at] = 1;
 }
 
 /// The float target formats whose draws lose special values, from what a draw of [`HALF_SPECIALS`] into
@@ -6612,6 +6617,32 @@ mod tests {
         // Any NaN of green is kept.
         let other_nan = small(0x7c0, 0x7c1, 0x1e0);
         assert_eq!(lossy_float_targets(Some(&HALVES), Some(&other_nan)), NONE);
+    }
+
+    /// A format whose drawing is withdrawn reports no drawing, blending or resolving and one sample only,
+    /// and keeps its other uses; every other format is untouched.
+    #[test]
+    fn a_withdrawn_target_reports_no_blending_resolving_or_samples() {
+        let all = FormatUse::SAMPLE
+            | FormatUse::FILTER
+            | FormatUse::RENDER
+            | FormatUse::BLEND
+            | FormatUse::RESOLVE
+            | FormatUse::COPY_OUT;
+        let mut formats = FormatCaps {
+            uses: [all; FORMAT_COUNT],
+            samples: [0b101; FORMAT_COUNT],
+        };
+        withdraw_drawing(&mut formats, Format::Rgba16Float);
+        let at = Format::Rgba16Float as usize;
+        assert_eq!(
+            formats.uses[at],
+            FormatUse::SAMPLE | FormatUse::FILTER | FormatUse::COPY_OUT
+        );
+        assert_eq!(formats.samples[at], 1);
+        let other = Format::Rg16Float as usize;
+        assert_eq!(formats.uses[other], all);
+        assert_eq!(formats.samples[other], 0b101);
     }
 
     /// A format that is no target was not drawn, so nothing is judged from it.

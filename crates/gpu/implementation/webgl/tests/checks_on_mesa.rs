@@ -3,7 +3,8 @@
 //! tests/conformance.rs runs): signed normalised texels drawn into (EXT_render_snorm) and copied by
 //! a draw; a view from a raised base level loaded and sampled in one draw, which loads through the sampled
 //! unit (Chrome's SwiftShader loads another level there); the float targets of a device keeping special
-//! values; and the GLSL ES 3.00 stand-ins for gathers and bit functions.
+//! values; that no format which is no target reports a target's uses; and the GLSL ES 3.00 stand-ins for
+//! gathers and bit functions.
 //! A check whose route ran nothing fails here, since these run for that route alone.
 #![cfg(target_os = "linux")]
 
@@ -89,8 +90,13 @@ fn gathers_equal_their_footprints() {
 }
 
 #[test]
-fn cube_gathers_at_ties_take_a_tied_faces_footprint() {
-    reached(checks::cube_gathers_at_ties_take_a_tied_faces_footprint);
+fn cube_gathers_at_ties_take_the_sampled_faces_footprint() {
+    reached(checks::cube_gathers_at_ties_take_the_sampled_faces_footprint);
+}
+
+#[test]
+fn formats_that_are_no_target_report_no_target_use() {
+    reached(checks::formats_that_are_no_target_report_no_target_use);
 }
 
 #[test]

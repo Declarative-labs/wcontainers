@@ -829,11 +829,15 @@ fn gathers_by_samples(source: String) -> String {
              textureLod(s, m + h.x * u + l.y * v, 0.0)[c], textureLod(s, m + l.x * u + l.y * v, 0.0)[c]); }}\n"
         ));
     }
+    // A cube direction's face. A tie of two components takes z's face before y's and y's before x's, as
+    // llvmpipe and SwiftShader sample (MEASURED by checks::cube_gathers_at_ties_take_the_sampled_faces_footprint);
+    // x's and z's tied footprints hold the same texels in the same order, so that tie is free. A tie of all
+    // three takes z's face, which no device's samples need to match (SwiftShader samples +x's at (1, 1, 1)).
     let face = "void _wc_face(highp vec3 d, out highp vec3 m, out highp vec3 u, out highp vec3 v) {\n\
         highp vec3 a = abs(d);\n\
-        if (a.x >= a.y && a.x >= a.z) { m = vec3(sign(d.x), 0.0, 0.0); u = vec3(0.0, 0.0, -sign(d.x)); v = vec3(0.0, -1.0, 0.0); }\n\
-        else if (a.y >= a.z) { m = vec3(0.0, sign(d.y), 0.0); u = vec3(1.0, 0.0, 0.0); v = vec3(0.0, 0.0, sign(d.y)); }\n\
-        else { m = vec3(0.0, 0.0, sign(d.z)); u = vec3(sign(d.z), 0.0, 0.0); v = vec3(0.0, -1.0, 0.0); } }\n\
+        if (a.z >= max(a.x, a.y)) { m = vec3(0.0, 0.0, sign(d.z)); u = vec3(sign(d.z), 0.0, 0.0); v = vec3(0.0, -1.0, 0.0); }\n\
+        else if (a.y >= a.x) { m = vec3(0.0, sign(d.y), 0.0); u = vec3(1.0, 0.0, 0.0); v = vec3(0.0, 0.0, sign(d.y)); }\n\
+        else { m = vec3(sign(d.x), 0.0, 0.0); u = vec3(0.0, 0.0, -sign(d.x)); v = vec3(0.0, -1.0, 0.0); } }\n\
         highp vec2 _wc_face_st(highp vec3 d, highp vec3 m, highp vec3 u, highp vec3 v) {\n\
         return (vec2(dot(d, u), dot(d, v)) / dot(d, m) + 1.0) * 0.5; }\n";
     // Comparisons; GLSL ES 3.00 has `textureLod` only for 2D shadow samplers.

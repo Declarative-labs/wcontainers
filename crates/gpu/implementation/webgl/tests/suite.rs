@@ -160,8 +160,8 @@ fn gathers_equal_their_footprints() {
 }
 
 #[test]
-fn cube_gathers_at_ties_take_a_tied_faces_footprint() {
-    sampled(checks::cube_gathers_at_ties_take_a_tied_faces_footprint);
+fn cube_gathers_at_ties_take_the_sampled_faces_footprint() {
+    sampled(checks::cube_gathers_at_ties_take_the_sampled_faces_footprint);
 }
 
 #[test]
@@ -227,6 +227,11 @@ fn strips_fans_loops_and_indexed_draws_captured_in_list_order() {
 #[test]
 fn absent_features_are_refused() {
     sampled(checks::absent_features_are_refused);
+}
+
+#[test]
+fn formats_that_are_no_target_report_no_target_use() {
+    sampled(checks::formats_that_are_no_target_report_no_target_use);
 }
 
 #[test]

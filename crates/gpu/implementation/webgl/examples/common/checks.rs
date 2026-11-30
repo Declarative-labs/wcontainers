@@ -2310,7 +2310,8 @@ pub fn gathers_equal_their_footprints() {
 
 /// Cube gathers towards an exact tie between two components: pixel i below 36 gathers towards the edge
 /// between the faces of components `i / 12` (x and y, x and z, y and z) with the signs of `(i / 3) % 4`, the
-/// third component one of three values, and the device's own nearest samples at the same direction.
+/// third component one of three values. The other draw takes the device's own nearest samples at the same
+/// directions.
 const CUBE_TIES: &str = "
 @group(0) @binding(16) var nearest: sampler;
 @group(0) @binding(34) var tc: texture_cube<f32>;
@@ -2335,31 +2336,29 @@ fn index(p: vec4<f32>) -> u32 { return u32(p.x) + u32(p.y) * 8u; }
 }
 ";
 
-/// The face (+x, -x, +y, -y, +z, -z as 0 to 5) and texel of a 4 by 4 cube a direction with one largest
-/// component points at, by GL's and Vulkan's table of faces.
+/// The face (+x, -x, +y, -y, +z, -z as 0 to 5) and texel of a 4 by 4 cube a direction points at, by GL's
+/// and Vulkan's table of faces; a tie of two components takes z's face before y's and y's before x's, as
+/// Mesa's llvmpipe and Chrome's SwiftShader sample (MEASURED by this check's nearest samples; their x and z
+/// footprints at a tie are the same, so that tie is not measured).
 fn cube_texel(d: [f64; 3]) -> (i32, i32, i32) {
     let a = d.map(f64::abs);
-    let (face, sc, tc, ma) = if a[0] > a[1] && a[0] > a[2] {
-        if d[0] > 0.0 {
-            (0, -d[2], -d[1], a[0])
+    let (face, sc, tc, ma) = if a[2] >= a[0] && a[2] >= a[1] {
+        if d[2] > 0.0 {
+            (4, d[0], -d[1], a[2])
         } else {
-            (1, d[2], -d[1], a[0])
+            (5, -d[0], -d[1], a[2])
         }
-    } else if a[1] > a[2] {
+    } else if a[1] >= a[0] {
         if d[1] > 0.0 {
             (2, d[0], d[2], a[1])
         } else {
             (3, d[0], -d[2], a[1])
         }
-    } else if d[2] > 0.0 {
-        (4, d[0], -d[1], a[2])
+    } else if d[0] > 0.0 {
+        (0, -d[2], -d[1], a[0])
     } else {
-        (5, -d[0], -d[1], a[2])
+        (1, d[2], -d[1], a[0])
     };
-    assert!(
-        a.iter().filter(|c| **c == ma).count() == 1,
-        "the direction {d:?} ties"
-    );
     let texel = |c: f64| (((c / ma + 1.0) * 0.5 * 4.0).floor() as i32).clamp(0, 3);
     (face, texel(sc), texel(tc))
 }
@@ -2387,12 +2386,13 @@ fn tie_footprint(d: [f64; 3], axis: usize) -> [[f64; 3]; 4] {
     ]
 }
 
-/// At an exact tie between two components a gather's face is either tied face's: GL, Vulkan and WebGPU name
-/// none, and a device without gathers (GLSL ES 3.00) shows its own choice by no sample. Each gather towards
-/// the twelve edges (both signs of each pair of components) equals the footprint on one of the two tied
-/// faces, whose texels are the same four in another order; and the device's own nearest sample at that
-/// direction is one of them. Every texel of the cube's red channel is distinct.
-pub fn cube_gathers_at_ties_take_a_tied_faces_footprint() {
+/// At an exact tie between the two largest components a gather reads the footprint on the face the
+/// device's own samples take there. Every texel's red value is distinct and names its face, so the
+/// device's nearest sample at the tie shows the face it chose, which must be a tied one. Each gather
+/// towards the twelve edges (both signs of each pair of components, the two tied faces' footprints holding
+/// the same four texels) equals the footprint on that face. A tie of all three components is left out: GL
+/// leaves the face to the device, and SwiftShader samples +x's at (1, 1, 1) where the rule of two takes z's.
+pub fn cube_gathers_at_ties_take_the_sampled_faces_footprint() {
     use crate::kit::{self, Kit};
     let mut b = host::make();
     let k = Kit::new(&mut b);
@@ -2505,15 +2505,12 @@ pub fn cube_gathers_at_ties_take_a_tied_faces_footprint() {
     let gathered = read(&mut b, "fs_gather");
     let sampled = read(&mut b, "fs_sample");
     let along = [-0.6f32, 0.1, 0.55];
+    let sign = |negative: bool| if negative { -1.0 } else { 1.0 };
     for i in 0..36usize {
         let s = (i / 3) % 4;
-        let (p, q) = (
-            if s & 1 != 0 { -1.0 } else { 1.0 },
-            if s & 2 != 0 { -1.0 } else { 1.0 },
-        );
+        let (p, q) = (sign(s & 1 != 0), sign(s & 2 != 0));
         let a = f64::from(along[i % 3]);
-        let pair = i / 12;
-        let (d, axes) = match pair {
+        let (d, axes) = match i / 12 {
             0 => ([p, q, a], [0, 1]),
             1 => ([p, a, q], [0, 2]),
             _ => ([a, p, q], [1, 2]),
@@ -2533,15 +2530,17 @@ pub fn cube_gathers_at_ties_take_a_tied_faces_footprint() {
             sets[0], sets[1],
             "pixel {i}: the tied faces' footprints hold the same texels"
         );
-        let got = gathered[i];
-        assert!(
-            faces.contains(&got),
-            "pixel {i} towards {d:?}: gathered {got:?}, the tied faces' footprints {faces:?}"
-        );
-        let own = sampled[i][0];
-        assert!(
-            got.contains(&own),
-            "pixel {i} towards {d:?}: the device's own sample {own} is not in the gather {got:?}"
+        let face_of = |axis: usize| 2 * axis as i32 + i32::from(d[axis] < 0.0);
+        let own_face = (sampled[i][0] as i32 - 7) / 2 / 16;
+        let Some(k) = axes.iter().position(|axis| face_of(*axis) == own_face) else {
+            panic!(
+                "pixel {i} towards {d:?}: the device sampled face {own_face}, no tied face ({:?})",
+                axes.map(face_of)
+            );
+        };
+        assert_eq!(
+            gathered[i], faces[k],
+            "pixel {i} towards {d:?}: the gather is not the footprint on face {own_face}, the one the device sampled (the tied faces' footprints {faces:?})"
         );
     }
     b.destroy(Object::TextureView(view));
@@ -3948,7 +3947,8 @@ const LEVEL_LOAD: &str = "
 /// Loads and sizes count levels from the view's first, as WGSL's `textureLoad` and
 /// `textureDimensions` do: each level of an `rgba8uint` texture holds its own number, and views
 /// starting at each level are loaded and sized at each of their levels, also by a program that only
-/// sizes the texture.
+/// sizes the texture. The views' first levels go up and then down again, so the same programs read a
+/// view from level 0 after one from a raised level.
 pub fn loads_count_levels_from_the_view() {
     use crate::kit::{self, Kit};
     let mut b = host::make();
@@ -3990,7 +3990,7 @@ pub fn loads_count_levels_from_the_view() {
         })
         .expect("create_buffer");
     let vp = [kit::viewport(0.0, 0.0, 1.0, 1.0)];
-    for base in 0..3u32 {
+    for base in [0u32, 1, 2, 1, 0] {
         let view = kit::view(&mut b, &t, f, ViewDimension::D2, base, 3 - base, 0, 1);
         let set = b
             .create_binding_set(&[
@@ -6588,6 +6588,36 @@ pub fn strips_fans_loops_and_indexed_draws_captured_in_list_order() {
         "the bottom right texel not drawn"
     );
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A format that is no target reports nothing a target does: no blending; and unless it is a depth or
+/// stencil format, no resolving and no sample count beyond one. This holds also for the float formats a
+/// device losing special values withdraws as targets (ANGLE on SwiftShader).
+pub fn formats_that_are_no_target_report_no_target_use() {
+    let b = host::make();
+    let formats = &b.caps().formats;
+    for i in 0..FORMAT_COUNT {
+        let uses = formats.uses[i];
+        if uses.contains(FormatUse::RENDER) {
+            continue;
+        }
+        assert!(
+            !uses.contains(FormatUse::BLEND),
+            "format {i} blends with no target: {uses:?}"
+        );
+        if uses.contains(FormatUse::DEPTH_STENCIL) {
+            continue;
+        }
+        assert!(
+            !uses.contains(FormatUse::RESOLVE),
+            "format {i} resolves with no target: {uses:?}"
+        );
+        assert!(
+            formats.samples[i] <= 1,
+            "format {i} takes sample counts {:#x} with no target",
+            formats.samples[i]
+        );
+    }
 }
 
 /// What WebGL 2 lacks is left out of the caps and refused as absent where it is asked for: blend,
