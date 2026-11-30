@@ -521,6 +521,101 @@ fn a_switch_in_a_loop_piece_to_another_loops_top_takes_the_slow_path() {
     );
 }
 
+/// A loop that reads through x4 and counts x5 down to its exit, with a choice inside it on x5's lowest bit between two
+/// ways that both go forward, to the jump back: through a switch (`switch`), or else by branches.
+fn a_loop_with_a_choice_forward(switch: bool) -> Program {
+    let mut ops = Ops::new(0);
+    let (top, out, join, table, first, second) = (
+        ops.new_dynamic_label(),
+        ops.new_dynamic_label(),
+        ops.new_dynamic_label(),
+        ops.new_dynamic_label(),
+        ops.new_dynamic_label(),
+        ops.new_dynamic_label(),
+    );
+    dynasm!(ops ; .arch aarch64
+        ; movz x5, #3
+        ; =>top
+        ; ldr x6, [x4]
+        ; subs x5, x5, #1
+        ; b.eq =>out
+        ; and x0, x5, #1
+    );
+    if switch {
+        dynasm!(ops ; .arch aarch64
+            ; cmp x0, #1
+            ; b.hi =>join
+            ; adr x1, =>table
+            ; ldrh w3, [x1, x0, lsl #1]
+            ; adr x2, =>first
+            ; add x2, x2, x3, lsl #2
+            ; br x2
+        );
+    } else {
+        dynasm!(ops ; .arch aarch64 ; cbnz x0, =>second ; b =>first);
+    }
+    dynasm!(ops ; .arch aarch64 ; =>first);
+    let first_at = ops.offset().0;
+    dynasm!(ops ; .arch aarch64 ; movz x7, #1 ; b =>join ; =>second);
+    let second_at = ops.offset().0;
+    dynasm!(ops ; .arch aarch64 ; movz x7, #2 ; =>join ; b =>top ; =>out ; movz x0, #0);
+    exit(&mut ops);
+    let code = ops.offset().0 as u64;
+    switch_table(
+        &mut ops,
+        table,
+        &[entry(first_at, first_at), entry(first_at, second_at)],
+    );
+    Program {
+        bytes: ops.finalize().expect("labels resolve"),
+        code,
+        starts: vec![0],
+    }
+}
+
+/// The loops in the code of a program translated at full look-ahead for size.
+fn loops_for_size(program: &Program) -> usize {
+    let translation = translate::<Arm64>(
+        &program.bytes,
+        0..program.code,
+        None,
+        &program.starts,
+        LookAhead::Full,
+        Optimise::Size,
+        ProgressCount::Absent,
+        HOST,
+        Offer::default(),
+    )
+    .expect("a translation");
+    let wasm = &translation.modules[0].wasm;
+    let mut loops = 0;
+    for payload in wasmparser::Parser::new(0).parse_all(wasm) {
+        if let wasmparser::Payload::CodeSectionEntry(body) =
+            payload.expect("a module the parser reads")
+        {
+            let mut operators = body.get_operators_reader().expect("operators");
+            while !operators.eof() {
+                if let wasmparser::Operator::Loop { .. } = operators.read().expect("an operator") {
+                    loops += 1;
+                }
+            }
+        }
+    }
+    loops
+}
+
+/// A loop whose switch only goes forward is proven as the same loop choosing by branches is (a stop at a switch's jump
+/// back would carry on where nothing is proven again, but it has none): its code has as many loops, the copy without
+/// the checks it proved among them.
+#[test]
+fn a_loop_whose_switch_goes_only_forward_is_proven() {
+    assert_eq!(
+        loops_for_size(&a_loop_with_a_choice_forward(true)),
+        loops_for_size(&a_loop_with_a_choice_forward(false)),
+        "the loops in the code, by a switch and by branches"
+    );
+}
+
 /// Where x86-64 code is loaded, and where its stack pointer starts.
 const STACK_X86_64: u64 = 0x80000;
 /// Linux's `exit` on x86-64 (<https://github.com/torvalds/linux/blob/master/arch/x86/entry/syscalls/syscall_64.tbl>).
