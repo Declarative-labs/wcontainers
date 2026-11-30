@@ -4,8 +4,8 @@ use kvm_ioctls::Kvm as KvmSystem;
 use wcontainers_kvm::Kvm;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
-/// The guest-physical address and the length of the memory each test gives a machine.
-const GUEST_MEMORY: (u64, usize) = (1 << 30, 1 << 21);
+/// The guest-physical address and the length of the memory each test gives a machine: 1 GiB and 2 MiB.
+const GUEST_MEMORY: (u64, usize) = (0x4000_0000, 0x20_0000);
 
 /// Memory given to a machine is zeroed, as long as asked, and holds what is written into it.
 pub fn gives_zeroed_memory_that_holds_what_is_written<T: Kvm>(_: T) {
@@ -47,7 +47,7 @@ pub fn gives_memory_again_to_another_machine<T: Kvm>(_: T) {
     let Ok(mut memory) = T::set_user_memory_region(&first, 0, start, length) else {
         panic!("KVM refused the memory");
     };
-    let written: Vec<u8> = (0..length).map(|offset| !(offset as u8)).collect();
+    let written: Vec<u8> = (0..length).map(|offset| (offset as u8).reverse_bits()).collect();
     assert_eq!(memory.write(&written), length);
     drop(first);
     let second = make_machine();
