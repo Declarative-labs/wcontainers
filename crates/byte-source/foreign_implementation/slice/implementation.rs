@@ -1,6 +1,7 @@
 use core::convert::Infallible;
 
 use vstd::prelude::*;
+use wcontainers_volatile_bytes::VolatileBytesMut;
 
 use crate::ByteSource;
 
@@ -10,11 +11,11 @@ verus! {
 impl ByteSource for &[u8] {
     type Error = Infallible;
 
-    fn read(&mut self, into: &mut [u8]) -> Result<usize, Infallible> {
-        let (read, rest) = self.split_at(into.len().min(self.len()));
-        into[..read.len()].copy_from_slice(read);
+    fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<usize, Infallible> {
+        let count = into.write(self);
+        let (_, rest) = self.split_at(count);
         *self = rest;
-        Ok(read.len())
+        Ok(count)
     }
 }
 
@@ -22,6 +23,8 @@ impl ByteSource for &[u8] {
 
 #[cfg(test)]
 mod tests {
+    use core::cell::RefCell;
+
     use super::*;
 
     #[test]
@@ -29,7 +32,7 @@ mod tests {
         let bytes = b"a slice to read";
         let mut slice: &[u8] = bytes;
         let mut buffer = [u8::MIN; size_of::<u64>()];
-        assert_eq!(slice.read(&mut buffer), Ok(buffer.len()));
+        assert_eq!(slice.read(&mut RefCell::new(&mut buffer[..])), Ok(size_of::<u64>()));
         assert_eq!(buffer, bytes[..buffer.len()]);
         assert_eq!(slice, &bytes[buffer.len()..]);
     }
@@ -39,7 +42,7 @@ mod tests {
         let bytes = b"short";
         let mut slice: &[u8] = bytes;
         let mut buffer = [u8::MIN; size_of::<u64>()];
-        assert_eq!(slice.read(&mut buffer), Ok(bytes.len()));
+        assert_eq!(slice.read(&mut RefCell::new(&mut buffer[..])), Ok(bytes.len()));
         assert_eq!(buffer[..bytes.len()], *bytes);
         assert!(buffer[bytes.len()..].iter().all(|&byte| byte == u8::MIN));
         assert!(slice.is_empty());

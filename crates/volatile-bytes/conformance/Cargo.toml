@@ -12,6 +12,8 @@ name = "ref_cell"
 path = "../foreign_implementation/ref_cell/conformance.rs"
 
 [dependencies]
+wcontainers-byte-sink = { path = "../../byte-sink" }
+wcontainers-byte-source = { path = "../../byte-source" }
 wcontainers-volatile-bytes = { path = ".." }
 
 [lints]
