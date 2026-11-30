@@ -7,9 +7,7 @@ mod proofs;
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicPtr, Ordering::Relaxed};
 
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
-use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes};
+use wcontainers_volatile_bytes::{SharedVolatileBytes, VolatileBytes, StandaloneVolatileBytes, VolatileBytesMut};
 
 // TODO: the copies call the C library's memcpy because Rust has no copy that tolerates a source another party changes. Check on https://github.com/rust-lang/rust/issues/158947 (volatile atomics), https://github.com/rust-lang/rfcs/pull/3301 (a per-byte atomic copy) and https://github.com/rust-lang/rfcs/pull/2728 (volatile atomics); replace the call with Rust's own copy when one is stable.
 
@@ -66,10 +64,17 @@ impl StandaloneVolatileBytes for PointerBytes {
     }
 }
 
-/// Reads and writes from an offset in the view, as many bytes as the shorter of the buffer and the rest of the view.
+/// Reads from an offset in the view, as many bytes as the shorter of the buffer and the rest of the view.
 impl VolatileBytes for PointerBytes {
     fn len(&self) -> u64 {
         self.length as u64
+    }
+
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        self.at(offset, LENGTH).filter(|&(_, count)| count == LENGTH)?;
+        let mut bytes = [u8::MIN; LENGTH];
+        self.read_at(offset, &mut bytes);
+        Some(bytes)
     }
 
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
@@ -85,8 +90,20 @@ impl VolatileBytes for PointerBytes {
         }
         count
     }
+}
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+/// Writes to an offset in the view, as many bytes as the shorter of the buffer and the rest of the view.
+impl VolatileBytesMut for PointerBytes {
+    /// Checks the whole range first, so that a write that does not fit writes nothing.
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        if self.at(offset, LENGTH).is_none_or(|(_, count)| count < LENGTH) {
+            return false;
+        }
+        self.write_at(offset, &bytes);
+        true
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let Some((to, count)) = self.at(offset, bytes.len()) else {
             return usize::MIN;
         };
@@ -99,20 +116,15 @@ impl VolatileBytes for PointerBytes {
         }
         count
     }
+}
 
-    // The sink and the source each take all the bytes as one slice, and no slice over the bytes may be formed, so both
-    // copy through a buffer as long as the view.
-
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        let mut bytes = vec![0; self.length];
-        let count = self.read(&mut bytes);
-        sink.write(&bytes[..count])
-    }
-
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let mut bytes = vec![0; self.length];
-        let count = source.read(&mut bytes)?;
-        Ok(self.write(&bytes[..count]))
+/// Narrows the pointer and length; the promise of `PointerAndLength::new` covers each part.
+impl SharedVolatileBytes for PointerBytes {
+    /// Cuts the part to what lies inside, which `narrow` never asks past; an offset past the end gives no bytes.
+    fn narrow(&mut self, offset: u64, length: u64) -> PointerBytes {
+        let wanted = usize::try_from(length).unwrap_or(usize::MAX);
+        let (pointer, length) = self.at(offset, wanted).unwrap_or((self.pointer.load(Relaxed), usize::MIN));
+        PointerBytes { pointer: AtomicPtr::new(pointer), length }
     }
 }
 

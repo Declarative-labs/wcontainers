@@ -2,7 +2,7 @@ use core::ops::Range;
 
 use thiserror::Error;
 use wcontainers_abi::{PAGE_SIZE, Permissions};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::VolatileBytesMut;
 
 #[allow(
     reviewable::explicit_shared_error::InvalidAddressError,
@@ -14,7 +14,7 @@ use wcontainers_volatile_bytes::VolatileBytes;
 #[allow(reviewable::trait_not_verified, reason = "the contract is not written yet")]
 pub trait MemorySpace: Sized {
     /// A borrowed part of the space, which its guest may be changing while it is held.
-    type Bytes<'space>: VolatileBytes
+    type Bytes<'space>: VolatileBytesMut
     where
         Self: 'space;
 
@@ -29,7 +29,7 @@ pub trait MemorySpace: Sized {
         let mut start = addresses.start;
         while start < addresses.end {
             let end = addresses.end.min(start.saturating_add(PAGE_SIZE));
-            let bytes = self.borrow(start..end)?;
+            let mut bytes = self.borrow(start..end)?;
             bytes.write(&ZEROS[..(end - start) as usize]);
             start = end;
         }

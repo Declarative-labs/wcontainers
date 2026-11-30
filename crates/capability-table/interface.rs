@@ -65,27 +65,27 @@ pub trait CapabilityTable<Identifier, Capability, Config: CapabilityConfig<Capab
 
     fn duplicate_from(
         &mut self,
-        other: &Self,
+        other: &mut Self,
         identifier: &Identifier,
         new_identifier: Identifier,
     ) -> (duplicated: Result<(), DuplicateError<Error>>)
         ensures
+            final(other).state() == old(other).state(),
             match duplicated {
-                Ok(_) => other.state().contains_key(*identifier) && !old(self).state().contains_key(
-                    new_identifier,
-                ) && final(self).state() == old(self).state().insert(
-                    new_identifier,
-                    other.state().index(*identifier),
-                ),
-                Err(DuplicateError::NothingHeld) => !other.state().contains_key(*identifier)
+                Ok(_) => old(other).state().contains_key(*identifier) && !old(
+                    self,
+                ).state().contains_key(new_identifier) && final(self).state() == old(
+                    self,
+                ).state().insert(new_identifier, old(other).state().index(*identifier)),
+                Err(DuplicateError::NothingHeld) => !old(other).state().contains_key(*identifier)
                     && final(self).state() == old(self).state(),
-                Err(DuplicateError::IdentifierTaken) => other.state().contains_key(*identifier)
+                Err(DuplicateError::IdentifierTaken) => old(other).state().contains_key(*identifier)
                     && old(self).state().contains_key(new_identifier) && final(self).state() == old(
                     self,
                 ).state(),
-                Err(DuplicateError::Failed(_)) => other.state().contains_key(*identifier) && !old(
-                    self,
-                ).state().contains_key(new_identifier) && final(self).state() == old(self).state(),
+                Err(DuplicateError::Failed(_)) => old(other).state().contains_key(*identifier)
+                    && !old(self).state().contains_key(new_identifier) && final(self).state()
+                    == old(self).state(),
             },
     ;
 }
