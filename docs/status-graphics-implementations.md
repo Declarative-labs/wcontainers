@@ -2272,6 +2272,67 @@ finds only the API track's plant-khronos.py and the owner's plants.sh and mutant
   reached only on a device that samples snorm low (none measured); GI8 part B's draw_vbo, blit and present on the
   Gallium trait; D1 on the Direct3D track's `system()` constructors.
 
+## The twenty-second run (2026-11-29): the suite measured reliable, the check's survivors given tests, the tie face measured
+
+Owner's main 4406c0201 is already in the branch (an ancestor of 1814f5de6). Evidence (job script, plant lists and
+runners, logs) is in scratch graphics-implementations/evidence/r22; nothing but source is committed. ARM64 only (the
+x86-64 machine did not answer).
+
+- (1) The suite with no plant. The r21 check saw two failing full browser runs of seven (the loads and level
+  checks reading level 0 where the view starts at 1) and one failing gather, each in a plant runner's baseline
+  while four baselines and the webgpu plants ran at once at a load of 120 to 200 and with the disk nearly full.
+  MEASURED here, none reproduced: 6 full runs with console reports of the probe and of every hidden base uniform
+  (the probe read level 2 in each of the 45 pages read back, so every page took the workaround), 18 on three separate clean
+  builds of 1814f5de6 (each wasm hashing 0684ef858a2653f4: the build is deterministic), 12 with three browsers at once
+  beside a loop of the webgpu suite on lavapipe, 8 with four browsers each pinned to two cores, and 20 of the plant
+  runners' own command (webgl's native tests, the full browser list, the linear checks without
+  NV_shader_noperspective_interpolation) on e02dbc67e in four streams of five, and 20 more on b9c45df23: 84 full
+  browser runs, 0 failed. No ordering or state fault was found in the probe or the hidden uniform: the uniform is
+  set only after the program is in use, is held per linked program (programs of one pair share one), and starts at
+  GL's 0. The probe is gone all the same (b9c45df23): a unit read only by loads keeps base level 0 and takes the
+  view's first level from its hidden uniform on every device, the one route SwiftShader needs and every device reads
+  right, so nothing at creation decides it.
+- (2) The check's survivors. `lossy_float_targets` now judges the probes' readings as a function of them, with unit
+  tests of every guard (a device keeping every special value withdraws nothing; each wrong half or small float
+  withdraws its formats alone); and on Mesa, which keeps them, `float_targets_of_a_device_keeping_special_values_report_drawing`
+  states the uses and sample counts reported. The special values the probes draw are each exact in the target
+  (infinities, 2 and -0.5; an infinity, a NaN of all mantissa bits and 1), so no plant of them is lost in rounding.
+  The loads route is one (above); `a_view_from_a_raised_level_is_loaded_and_sampled_in_one_draw` (on Mesa) loads
+  through a sampled unit, which keeps the view's base level. `present_shows_the_frame` presents frames whose sixteen
+  texels all differ, so a stretch, an offset or a flip shows.
+- (5), (6) Plant lists, each run to the end, the suite passing with no plant before each (MEASURED):
+
+  | List (test command) | Rows | Caught | Of them by a hang | Survived | Did not build | Never run |
+  |---|---|---|---|---|---|---|
+  | webgpu shader text (lavapipe) | 205 | 205 | 1 (`CONVERT_WGSL 28:34 i++`) | 0 | 0 | 0 |
+  | webgl shader.rs (Chrome) | 369 | 366 | 0 | 3 (`_wc_face`) | 0 | 0 |
+  | webgl probes and snorm text (Mesa and Chrome) | 12 | 12 | 0 | 0 | 0 | 0 |
+  | the r21 check's webgl plants, rewritten (full suites) | 9 | 9 | 0 | 0 | 0 | 0 |
+  | the r20 and r21 checks' webgpu plants (lavapipe) | 13 | 13 | 0 | 0 | 0 | 0 |
+
+  The webgl shader.rs list ran at e02dbc67e; b9c45df23 changes no shader text and no browser route (SwiftShader took
+  the hidden uniform at every page before it), so its verdicts stand. The three survivors are the cube face at exact
+  ties, measured above as unobservable by the device's own samples.
+- (3) Cube gathers at exact ties: `cube_gathers_at_ties_take_a_tied_faces_footprint` gathers towards all twelve
+  edges (each pair of components, both signs, three positions along the edge) and compares with the device's own
+  nearest samples. MEASURED: both tied faces' footprints hold the same four texels in another order, and the
+  device's own sample at the tie is among them on either; a device without gathers shows its face choice by no
+  sample. The three `>=` plants are run against it and reported apart.
+- (4) The snorm rule: `convert::snorm_bits`, tested natively on Mesa with readings 0.4 of a step below and above
+  each integer (`signed_normalised_readings_take_the_nearest_integer`), which catches `round` to `floor`.
+- Linter at e02dbc67e: 91,625 findings in all; ours 21,209 to 21,407, all text rules (magic_literal and the summary
+  rules in checks.rs, convert.rs, implementation.rs and checks_on_mesa.rs).
+
+### Milestones
+
+- Reached: the suite reliable with no plant (84 runs, 0 failed); the check's four survivors caught (ck1, ck2 by the
+  rule's unit tests and the Mesa report; ck3 gone with the probe, its replacement ck8 caught; ck6 and a flip and an
+  offset caught); the snorm plant caught; webgpu 0 survivors.
+- Not reached: webgl 0 survivors (3, the cube face at exact ties, which no sample of the device tells apart);
+  GI8 part B.
+- Next: GI8 part B's draw_vbo on the Gallium trait (waits on nothing); D1, GI4's window question and GI7 wait on
+  other tracks or the owner.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -2379,3 +2440,8 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   .rs diff adds no line naming `unsafe` (the naga patch is one condition); no marked exception written; no new
   dependency (no manifest or lock changed by the run's commits). Tools on the machine only: wasm-bindgen-cli
   0.2.130, playwright-core 1.55.0, deleted at the end. No hostile-guest suite exists, none was run.
+- Twenty-second run (ab5e608d4 to b9c45df23): the same 424 lines (MEASURED with count-unsafe.sh at 1814f5de6 and
+  b9c45df23: webgpu 19, shaders 71, shader-converters 5, nir 56, opengl 261, test-window 12, the rest 0; BLOCK 0);
+  the run's .rs diff adds no line naming `unsafe`; no marked exception written; no new dependency (no manifest or
+  lock changed). Tools on the machine only: wasm-bindgen-cli 0.2.130, playwright-core 1.55.0, the linter build,
+  deleted at the end. No hostile-guest suite exists, none was run.
