@@ -50,3 +50,26 @@ fn each_filter_code_matches_reference() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
     wcontainers_executor_unicorn::assert_same_output(&out, "filtercodes", &[]);
 }
+
+/// A filter's SECCOMP_RET_ERRNO leaves how a later call a signal interrupts ends as Linux has it.
+///
+/// signal(7): a read on a pipe interrupted by a handler is restarted with SA_RESTART, and takes the
+/// byte written after; without SA_RESTART it fails with EINTR. That holds after a call the filter
+/// answered with errno 5 as it does with no filter.
+#[test]
+fn a_filters_errno_leaves_a_later_restart_as_it_is() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    let run = wcontainers_executor_unicorn::assert_same_output(&out, "filterrestart", &[]);
+    let text = String::from_utf8_lossy(&run.outcome.stdout).into_owned();
+    let expected = [
+        "restart, no filter: getppid errno 0; read 1 errno 0 byte x",
+        "restart, no filter: child exited 0",
+        "restart, after a filter's errno: getppid errno 5; read 1 errno 0 byte x",
+        "restart, after a filter's errno: child exited 0",
+        "no restart, no filter: getppid errno 0; read -1 errno 4 byte -",
+        "no restart, no filter: child exited 0",
+        "no restart, after a filter's errno: getppid errno 5; read -1 errno 4 byte -",
+        "no restart, after a filter's errno: child exited 0",
+    ];
+    assert_eq!(text.lines().collect::<Vec<_>>(), expected);
+}
