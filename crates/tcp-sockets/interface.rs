@@ -18,7 +18,7 @@ use wcontainers_kernel::UserId;
 use wcontainers_kernel::errno::Errno;
 use wcontainers_negative_route_advisable::NegativeRouteAdvisable;
 use wcontainers_readiness::Readiness;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use crate::authentication::TcpAuthenticationCounters;
 use crate::repair::TcpTimestampClock;
@@ -69,7 +69,7 @@ pub trait TcpConnections:
         &self,
         connection: &Self::Connection,
         request: TcpReceiveRequest,
-        into: &impl VolatileBytes,
+        into: &mut impl VolatileBytesMut,
     ) -> Result<TcpReceived, HostError>;
     /// Takes the oldest entry of the connection's error queue, writing any ICMP packet it holds into the buffer.
     fn take_error_queue_entry(

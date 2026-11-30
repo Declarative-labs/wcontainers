@@ -11,7 +11,7 @@ use wcontainers_internet_protocol::{
 };
 use wcontainers_kernel::UserId;
 use wcontainers_readiness::Readiness;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 #[allow(
     reviewable::explicit_shared_error::HostError,
@@ -37,7 +37,7 @@ pub trait IcmpSockets:
     fn receive(
         &self,
         socket: &Self::Socket,
-        into: &impl VolatileBytes,
+        into: &mut impl VolatileBytesMut,
     ) -> Result<Received, HostError>;
     /// Returns the bytes sent on the socket that have not yet left its send buffer.
     fn count_unsent_bytes(&self, socket: &Self::Socket) -> ByteCount;

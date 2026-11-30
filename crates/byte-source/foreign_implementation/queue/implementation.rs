@@ -2,6 +2,7 @@ use alloc::collections::VecDeque;
 use core::convert::Infallible;
 
 use vstd::prelude::*;
+use wcontainers_volatile_bytes::VolatileBytesMut;
 
 use crate::ByteSource;
 
@@ -13,12 +14,10 @@ verus! {
 impl ByteSource for VecDeque<u8> {
     type Error = Infallible;
 
-    fn read(&mut self, into: &mut [u8]) -> Result<usize, Infallible> {
-        let count = into.len().min(self.len());
+    fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<usize, Infallible> {
         let (front, back) = self.as_slices();
-        let from_front = count.min(front.len());
-        into[..from_front].copy_from_slice(&front[..from_front]);
-        into[from_front..count].copy_from_slice(&back[..count - from_front]);
+        let from_front = into.write(front);
+        let count = from_front + into.write_at(from_front as u64, back);
         self.drain(..count);
         Ok(count)
     }
@@ -29,6 +28,7 @@ impl ByteSource for VecDeque<u8> {
 #[cfg(test)]
 mod tests {
     use alloc::vec::Vec;
+    use core::cell::RefCell;
 
     use super::*;
 
@@ -37,7 +37,7 @@ mod tests {
         let bytes = b"queued bytes";
         let mut queue = VecDeque::from(*bytes);
         let mut buffer = [u8::MIN; size_of::<u64>()];
-        assert_eq!(queue.read(&mut buffer), Ok(buffer.len()));
+        assert_eq!(queue.read(&mut RefCell::new(&mut buffer[..])), Ok(size_of::<u64>()));
         assert_eq!(buffer, bytes[..buffer.len()]);
         assert_eq!(queue, &bytes[buffer.len()..]);
     }
@@ -52,7 +52,7 @@ mod tests {
         queue.extend(&bytes[..moved]);
         let held: Vec<u8> = queue.iter().copied().collect();
         let mut buffer = [u8::MIN; b"queued bytes".len()];
-        assert_eq!(queue.read(&mut buffer), Ok(bytes.len()));
+        assert_eq!(queue.read(&mut RefCell::new(&mut buffer[..])), Ok(bytes.len()));
         assert_eq!(buffer, held.as_slice());
         assert!(queue.is_empty());
     }
