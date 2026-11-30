@@ -151,6 +151,15 @@ fn make_child<S: crate::System, C: Executor + 'static>(
     {
         return Err(Errno::EINVAL);
     }
+    // A new user namespace is the first thing `copy_creds` makes, and the reference's container may
+    // not make one whatever its powers or its process count (MEASURED: EACCES, with CAP_SYS_ADMIN
+    // too, with or without another namespace flag, and for a user over RLIMIT_NPROC, whose fork
+    // answers EAGAIN). The answer is AppArmor's: the reference's host restricts user namespaces
+    // (kernel.apparmor_restrict_unprivileged_userns is 1) and its containers run under the
+    // docker-default profile; unconfined by AppArmor, the same clone makes a child.
+    if flags & CLONE_NEWUSER != 0 {
+        return Err(Errno::EACCES);
+    }
     let thread = flags & CLONE_THREAD != 0;
     // RLIMIT_NPROC counts the child among its user's tasks; root and a caller with the powers to
     // pass it are not held (`copy_process`).
@@ -166,12 +175,6 @@ fn make_child<S: crate::System, C: Executor + 'static>(
         .get_mut(&pid)
         .expect("process exists")
         .nproc_exceeded = false;
-    // A new user namespace is the first thing `copy_creds` makes, and the reference's container may
-    // not make one whatever its powers (MEASURED: EACCES, with CAP_SYS_ADMIN too, and with or
-    // without another namespace flag).
-    if flags & CLONE_NEWUSER != 0 {
-        return Err(Errno::EACCES);
-    }
     // No more threads than `kernel.threads-max`, whoever asks.
     if kernel.threads.len() as u64 >= kernel.machine.threads_max() {
         return Err(Errno::EAGAIN);

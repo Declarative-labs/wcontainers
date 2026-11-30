@@ -1,12 +1,16 @@
-// clone with each namespace flag, alone and together with CLONE_NEWUSER: what it answers. The
-// harness runs it with and without CAP_SYS_ADMIN, both sides without the seccomp filter, which
-// would refuse the flags before Linux sees them. A child the call makes ends at once with 4; it
-// prints nothing, as a namespace it is in would show in what it printed.
+// clone with each namespace flag, alone and together with CLONE_NEWUSER: what it answers; then, as
+// a user drawn at random (whom nothing else on the host counts) over its RLIMIT_NPROC of 1, a fork,
+// CLONE_NEWUSER and another namespace flag. The harness runs it with and without CAP_SYS_ADMIN,
+// with and without the seccomp profile, which refuses the flags before Linux sees them in a
+// container made without CAP_SYS_ADMIN. A child the call makes ends at once with 4; it prints
+// nothing, as a namespace it is in would show in what it printed.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <sched.h>
 #include <signal.h>
 #include <stdio.h>
+#include <sys/random.h>
+#include <sys/resource.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -16,6 +20,7 @@ static const char *name(int error) {
     case EINVAL: return "EINVAL";
     case EPERM: return "EPERM";
     case EACCES: return "EACCES";
+    case EAGAIN: return "EAGAIN";
     case ENOSPC: return "ENOSPC";
     default: return "other";
     }
@@ -62,5 +67,20 @@ int main(void) {
         try_clone(label, namespaces[i].flag | CLONE_SIGHAND);
     }
     try_clone("CLONE_NEWUSER with CLONE_SIGHAND alone", CLONE_NEWUSER | CLONE_SIGHAND);
+
+    // Over the process limit: the user namespace's refusal comes first.
+    unsigned int drawn = 0;
+    if (getrandom(&drawn, sizeof drawn, 0) != sizeof drawn)
+        return 1;
+    uid_t user = 100000 + drawn % 1000000000;
+    struct rlimit one = {1, 1};
+    if (setrlimit(RLIMIT_NPROC, &one) || setresgid(user, user, user) ||
+        setresuid(user, user, user)) {
+        printf("could not change user\n");
+        return 1;
+    }
+    try_clone("over the process limit, a fork", 0);
+    try_clone("over the process limit, CLONE_NEWUSER", CLONE_NEWUSER);
+    try_clone("over the process limit, CLONE_NEWUTS", CLONE_NEWUTS);
     return 0;
 }
