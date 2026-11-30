@@ -1642,9 +1642,11 @@ fn frame_checked<G: Guest>(
     }
     let low = descent - red_zone;
     // A frame known before joins this check only where the two meet: a frame far above the stack pointer (left by a
-    // move down too large to check) leaves bytes between that neither tested.
+    // move down too large to check) leaves bytes between that neither tested. None lies below: every known frame
+    // reaches at least to the red zone's bottom (a check reaches to the stack pointer or above, a move up keeps what
+    // stays above that bottom and a join keeps what both reach), and this check reaches below it.
     let checked = match frame {
-        Some((lo, hi)) if lo <= high && hi >= low => (lo.min(low), hi.max(high)),
+        Some((lo, hi)) if lo <= high => (lo.min(low), hi.max(high)),
         _ => (low, high),
     };
     (Some((low, (high - low) as u32)), Some(checked))
@@ -1678,9 +1680,6 @@ enum AfterStop {
     /// Write back and go on at once in a new call of a piece whose entry check calls the stop hook, so the
     /// loop has no call that returns to it.
     Hand(u32),
-    /// Go on with every local as it is: the hook changes nothing when it says carry on. Used at the entry,
-    /// before any register but the passed ones is in a local.
-    Continue,
     /// Forget the kept runs of pages, which the stop may have changed, and go on: the registers are as they were.
     Forget,
     /// Forget the kept runs of pages and make the proof of the loop at this header again: the stop may have changed
@@ -1825,7 +1824,7 @@ impl<'a, G: Guest> FullEmitter<'a, G> {
         if e.entry_check {
             // One branch for both entry checks: the stop flag, and the stack budget.
             let depth = (!omit.depth).then_some(function.entry);
-            e.stop_check_or_deep(Pc::Offset(function.entry), AfterStop::Continue, depth);
+            e.stop_check_or_deep(Pc::Offset(function.entry), AfterStop::Forget, depth);
         }
         for bit in plan.live_in[0].bits() {
             let local = e.register(bit);
@@ -2389,7 +2388,7 @@ impl<'a, G: Guest> FullEmitter<'a, G> {
                 let depth = self.depth(Label::Reprove(header)) + 1;
                 self.sink().br(depth);
             }
-            AfterStop::Continue | AfterStop::Hand(_) => {}
+            AfterStop::Hand(_) => {}
         }
         self.sink().end();
     }
@@ -3169,9 +3168,9 @@ impl<G: Guest> Emitter<G> for FullEmitter<'_, G> {
         let block = self.fixed(G_THREAD_BLOCK);
         crate::code::save_passed_in_only::<G>(&mut self.sink(), block);
         // A return looks before the caller carries on, with every register and the flags still at hand to save; a stop
-        // that carries on changed none of them, and no kept page is used after a return.
+        // that carries on changed none of them.
         if !self.omit.stop {
-            self.stop_check(Pc::Local(target), AfterStop::Continue);
+            self.stop_check(Pc::Local(target), AfterStop::Forget);
         }
         // The flags go back only when the caller asks for them.
         let flags = self.at.flags;
