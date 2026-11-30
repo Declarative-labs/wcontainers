@@ -17,6 +17,15 @@ unsafe extern "C" {
     fn wc_caller_two_screens(first: usize, second: usize) -> i32;
     fn wc_caller_caps_filled(address: usize, seed: i32) -> i32;
     fn wc_caller_refused_context(address: usize) -> i32;
+    fn wc_caller_leaks_now() -> i32;
+}
+
+/// Whether memory nothing reaches is left now (LeakSanitizer's check, in a build with it; never in one without).
+fn leaks_now() -> bool {
+    #[expect(unsafe_code, reason = "caller.c: wc_caller_leaks_now reads nothing of ours and returns a number")]
+    // SAFETY: a plain call of our own C function.
+    let leaks = unsafe { wc_caller_leaks_now() };
+    leaks != 0
 }
 
 /// The environment variable naming the one case a child process runs.
@@ -1493,8 +1502,8 @@ fn screens_are_kept_apart() {
 }
 
 /// A context the implementation refuses: C is given none, the implementation received the call as C made it and then
-/// the screen's destroy, and nothing serve.c allocated for the context is left (run under AddressSanitizer's leak
-/// detector, as the bar runs it, a context's C half not freed is reported at the process's end).
+/// the screen's destroy, and nothing serve.c allocated for the context is left (under AddressSanitizer, as the bar runs
+/// it, LeakSanitizer is asked at the test's end).
 #[test]
 fn a_refused_context_is_none() {
     let recording = Recording::refusing_contexts();
@@ -1506,6 +1515,7 @@ fn a_refused_context_is_none() {
     assert_eq!(status, 0, "C was given a context the implementation refused");
     let calls = log.calls();
     assert_eq!(calls.get(SCREEN_MADE.len()..), Some(&[CONTEXT_CREATED.to_string(), "destroy".to_string()][..]), "after the screen was made: {calls:?}");
+    assert!(!leaks_now(), "memory serve.c allocated for the refused context is left");
 }
 
 /// Every case, each alone in a process of its own (this test binary run again for one case).
@@ -1530,7 +1540,7 @@ fn every_case_alone() {
 fn one_case() {
     let Ok(which) = std::env::var(CASE_VARIABLE) else { return };
     let which: i32 = which.parse().expect("a case number");
-    match holds(which) {
+    match holds(which).and_then(|()| if leaks_now() { Err(format!("case {which}: memory nothing reaches is left")) } else { Ok(()) }) {
         Ok(()) => println!("CASE {which} HELD"),
         Err(problem) => panic!("{problem}"),
     }

@@ -18,6 +18,7 @@ int wc_caller_case(uintptr_t address, int which);
 int wc_caller_caps(uintptr_t address);
 int wc_caller_two_screens(uintptr_t first, uintptr_t second);
 int wc_caller_refused_context(uintptr_t address);
+int wc_caller_leaks_now(void);
 int drmGetCap(int fd, uint64_t capability, uint64_t *value);
 
 /* FILLED */
@@ -238,6 +239,16 @@ int wc_caller_refused_context(uintptr_t address)
     struct pipe_context *ctx = screen->context_create(screen, (void *)(uintptr_t)0x5a5a, PIPE_CONTEXT_ROBUST_BUFFER_ACCESS);
     screen->destroy(screen);
     return ctx ? 2 : 0;
+}
+
+/* LeakSanitizer's check of the memory nothing reaches, linked only into a program built with it. */
+extern int __lsan_do_recoverable_leak_check(void) __attribute__((weak));
+
+/* 1 when memory nothing reaches is left now (LeakSanitizer's report printed), 0 when none is or the program is built
+ * without LeakSanitizer. */
+int wc_caller_leaks_now(void)
+{
+    return __lsan_do_recoverable_leak_check && __lsan_do_recoverable_leak_check() ? 1 : 0;
 }
 
 /* u_init_pipe_screen_caps's one call into libdrm, made only through a screen's get_screen_fd, which neither the served
