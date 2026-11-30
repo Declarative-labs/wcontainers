@@ -36,6 +36,7 @@ use crate::state::Stage;
 use crate::states::{self, Blend, DepthStencil, Elements, Raster, Retired, Sampler, retire};
 use crate::streams::{self, StreamTarget, Streams};
 use crate::views::{self, SamplerView};
+use crate::windows::{self, Windows};
 use wcontainers_nir::mesa::Staged;
 
 /// A kind of the Gallium trait whose calls are not yet moved onto it: no value of it is ever made,
@@ -59,6 +60,8 @@ pub struct Shared<B: Gpu> {
     /// Objects whose holders went, given back to the back end when it is next used.
     retired: Retired<B>,
     caps: Caps,
+    /// The host windows frames were shown in.
+    windows: Mutex<Windows<B>>,
     /// The device's name, as OpenGL's renderer string ends.
     name: CString,
 }
@@ -96,6 +99,7 @@ impl<B: HostWindows> Driver<B> {
                 backend: Mutex::new(backend),
                 retired: Arc::new(Mutex::new(Vec::new())),
                 caps,
+                windows: Mutex::new(Windows::default()),
                 name,
             }),
         }
@@ -140,6 +144,8 @@ struct Set<B: Gpu> {
     streams: Streams<B>,
     /// Each stage's uniform and storage buffers and images, and the vertex buffers.
     bound: Bound<B>,
+    /// The copy of a frame into a window, made at the context's first frame.
+    present: Option<windows::Copy<B>>,
 }
 
 impl<B: Gpu> Default for Set<B> {
@@ -163,6 +169,7 @@ impl<B: Gpu> Default for Set<B> {
             queries: Queries::default(),
             streams: Streams::default(),
             bound: Bound::default(),
+            present: None,
         }
     }
 }
@@ -355,16 +362,47 @@ impl<B: HostWindows> Gallium for Driver<B> {
         })
     }
 
+    /// Shows a level and layer of `resource` in the window the frontend names
+    /// `winsys_drawable_handle`, through the copy of the context that drew it; a frame shown without a
+    /// context is not shown.
     fn flush_frontbuffer(
         &self,
-        _: Option<&Self::Context>,
-        _: &Arc<Resource<B>>,
-        _: u32,
-        _: u32,
-        _: u64,
+        ctx: Option<&DriverContext<B>>,
+        resource: &Arc<Resource<B>>,
+        level: u32,
+        layer: u32,
+        winsys_drawable_handle: u64,
         _: Option<&PipeBox>,
     ) {
-        guest_call(guest::SCREEN, (), || not_moved("flush_frontbuffer"));
+        guest_call(guest::SCREEN, (), || {
+            let Some(context) = ctx else {
+                eprintln!(
+                    "{}: a frame shown without a context is not shown",
+                    DRIVER_NAME.to_string_lossy()
+                );
+                return;
+            };
+            let mut backend = self.shared.backend();
+            let mut set = context.set.borrow_mut();
+            let set = &mut *set;
+            let mut windows = whole(&self.shared.windows);
+            let shown = windows::show(
+                &mut *backend,
+                &mut set.tracker,
+                &mut windows,
+                &mut set.present,
+                resource,
+                level,
+                layer,
+                winsys_drawable_handle,
+            );
+            if let Err(why) = shown {
+                eprintln!(
+                    "{}: a frame not shown: {why}",
+                    DRIVER_NAME.to_string_lossy()
+                );
+            }
+        });
     }
 
     fn get_device_vendor(&self) -> Vec<u8> {
@@ -914,6 +952,9 @@ impl<B: HostWindows> GalliumContext for DriverContext<B> {
             .release(|object| retire(&self.shared.retired, object));
         old.queries.release(&self.shared.retired);
         old.streams.release(&self.shared.retired);
+        if let Some(copy) = old.present {
+            copy.release(|object| retire(&self.shared.retired, object));
+        }
         guest::forget_reset(self.key);
     }
 
