@@ -221,33 +221,6 @@ fn is_conditional(code: u16) -> bool {
         .any(|&test| code == jump(test, BPF_K) || code == jump(test, BPF_X))
 }
 
-/// Linux's `chk_code_allowed`: the codes classic BPF has.
-fn classic_code(code: u16) -> bool {
-    const LOADS: [u32; 14] = [
-        BPF_LD | BPF_W | BPF_ABS,
-        BPF_LD | BPF_H | BPF_ABS,
-        BPF_LD | BPF_B | BPF_ABS,
-        BPF_LD | BPF_W | BPF_LEN,
-        BPF_LD | BPF_W | BPF_IND,
-        BPF_LD | BPF_H | BPF_IND,
-        BPF_LD | BPF_B | BPF_IND,
-        BPF_LD | BPF_IMM,
-        BPF_LD | BPF_MEM,
-        BPF_LDX | BPF_W | BPF_LEN,
-        BPF_LDX | BPF_B | BPF_MSH,
-        BPF_LDX | BPF_IMM,
-        BPF_LDX | BPF_MEM,
-        BPF_ST,
-    ];
-    LOADS.iter().any(|&load| code == load as u16)
-        || [STX, TAX, TXA, RET_K, RET_A, JA, NEG].contains(&code)
-        || is_conditional(code)
-        || ARITHMETIC
-            .iter()
-            .chain(&[BPF_MOD])
-            .any(|&op| code == alu(op, BPF_K) || code == alu(op, BPF_X))
-}
-
 /// The codes seccomp takes (Linux's `seccomp_check_filter`).
 fn seccomp_code(code: u16) -> bool {
     [
@@ -269,18 +242,19 @@ impl Filter {
         for (pc, instruction) in program.iter().enumerate() {
             let code = instruction.code;
             let k = instruction.k;
-            let valid = classic_code(code)
-                && match code {
-                    _ if code == alu(BPF_DIV, BPF_K) || code == alu(BPF_MOD, BPF_K) => k != 0,
-                    _ if code == alu(BPF_LSH, BPF_K) || code == alu(BPF_RSH, BPF_K) => k < 32,
-                    LD_MEM | LDX_MEM | ST | STX => k < BPF_MEMWORDS,
-                    JA => (k as usize) < length - pc - 1,
-                    _ if is_conditional(code) => {
-                        pc + usize::from(instruction.jt) + 1 < length
-                            && pc + usize::from(instruction.jf) + 1 < length
-                    }
-                    _ => true,
-                };
+            // Linux's `chk_code_allowed` first takes the codes of classic BPF, some of which
+            // seccomp then refuses; both refusals are EINVAL, so only seccomp's list is kept.
+            let valid = match code {
+                _ if code == alu(BPF_DIV, BPF_K) => k != 0,
+                _ if code == alu(BPF_LSH, BPF_K) || code == alu(BPF_RSH, BPF_K) => k < 32,
+                LD_MEM | LDX_MEM | ST | STX => k < BPF_MEMWORDS,
+                JA => (k as usize) < length - pc - 1,
+                _ if is_conditional(code) => {
+                    pc + usize::from(instruction.jt) + 1 < length
+                        && pc + usize::from(instruction.jf) + 1 < length
+                }
+                _ => true,
+            };
             if !valid {
                 return Err(Errno::EINVAL);
             }
