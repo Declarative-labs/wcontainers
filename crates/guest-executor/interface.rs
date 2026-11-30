@@ -35,6 +35,7 @@ pub trait GuestExecutor<
         ensures
             prepared.0.processor_state() == processor_state,
             prepared.1.is_paired_with(prepared.0.interrupt_flag()),
+            prepared.1.may_request_interrupt(),
     ;
 }
 
