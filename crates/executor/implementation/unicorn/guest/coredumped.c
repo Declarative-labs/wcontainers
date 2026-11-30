@@ -312,7 +312,7 @@ static struct {
     const char *name;
     char *at;
     long pages;
-} regions[9];
+} regions[11];
 
 static char *map_file(const char *name, int mode, const char *first, int flags, int prot,
                       int unlinked) {
@@ -357,6 +357,11 @@ static void make_regions(void) {
     close(zero);
     strcpy(zeros, "zero private");
     regions[8] = (typeof(regions[8])){"/dev/zero private", zeros, 2};
+    // Executable by its owner and group only, and by its group and others only.
+    regions[9] = (typeof(regions[9])){
+        "file executable but by others", map_file("dumped-owner-group", 0750, "not ELF", MAP_PRIVATE, PROT_READ, 0), 2};
+    regions[10] = (typeof(regions[10])){
+        "file executable but by its owner", map_file("dumped-group-others", 0651, "not ELF", MAP_PRIVATE, PROT_READ, 0), 2};
 }
 
 static void filter(unsigned value) {
