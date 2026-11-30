@@ -23,9 +23,5 @@ object = { version = "0.40.0", default-features = false, features = ["read_core"
 wcontainers-processor-architecture = { path = "../processor-architecture" }
 wcontainers-processor-architecture-arm64 = { path = "../processor-architecture/implementation/arm64" }
 
-[target.'cfg(all(target_os = "linux", target_arch = "aarch64"))'.dev-dependencies]
-# Where the in-process pool puts a memory's slot, which the reservation test checks against what the pieces reach.
-wcontainers-executor-in-process = { path = "../executor/implementation/in-process" }
-
 [lints]
 workspace = true
