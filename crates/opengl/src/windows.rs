@@ -48,10 +48,10 @@ pub struct Copy<B: Gpu> {
 }
 
 /// The vertices of one triangle covering the target.
-const COPY_VERTICES: u32 = TRIANGLE_VERTICES;
+pub const COPY_VERTICES: u32 = TRIANGLE_VERTICES;
 /// The copy's entry points.
-const VERTEX_ENTRY: &str = "vs";
-const FRAGMENT_ENTRY: &str = "fs";
+pub const VERTEX_ENTRY: &str = "vs";
+pub const FRAGMENT_ENTRY: &str = "fs";
 
 impl<B: Gpu> Copy<B> {
     fn new(backend: &mut B) -> Result<Copy<B>, wcontainers_gpu::error::GpuError> {

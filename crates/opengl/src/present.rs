@@ -20,7 +20,7 @@ use crate::gallium::*;
 use crate::resource::Resource;
 use crate::screen::{DRIVER_NAME, Screen};
 use crate::state::refused;
-use wcontainers_shaders::stage::TRIANGLE_VERTICES;
+use crate::windows::{COPY_VERTICES, FRAGMENT_ENTRY, VERTEX_ENTRY};
 
 /// A host window the driver presents to, by the device context OpenGL names it with.
 pub struct Window<B: Gpu> {
@@ -37,12 +37,6 @@ pub struct Copy<B: Gpu> {
     raster: B::Raster,
     vertex_layout: B::VertexLayout,
 }
-
-/// The vertices of one triangle covering the target.
-const COPY_VERTICES: u32 = TRIANGLE_VERTICES;
-/// The copy's entry points.
-const VERTEX_ENTRY: &str = "vs";
-const FRAGMENT_ENTRY: &str = "fs";
 
 impl<B: Gpu> Copy<B> {
     fn new(backend: &mut B) -> Result<Copy<B>, wcontainers_gpu::error::GpuError> {
