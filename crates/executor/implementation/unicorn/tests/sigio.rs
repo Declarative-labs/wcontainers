@@ -26,3 +26,13 @@ fn io_signal_codes_and_bands_match_reference() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
     assert_same_output(&out, "iosignals", &[]);
 }
+
+/// Who a file owner's signal reaches matches the reference.
+///
+/// By the users of who named the owner against the target's, and for a group owner only its
+/// members.
+#[test]
+fn who_an_owners_signal_reaches_matches_reference() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "ownersignals", &[]);
+}
