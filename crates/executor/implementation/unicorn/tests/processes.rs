@@ -339,15 +339,45 @@ fn killing_own_group_matches_reference() {
 
 /// A fatal signal ends its target when the target next runs, so the sender's wait at once finds
 /// it still alive on one CPU.
+///
+/// Linux acts on a signal as its target returns to its own code (signal(7)), so on one CPU a
+/// sender that does not wait in between finds the target alive: "reaped at once 0" in each case,
+/// stated here. The reference's one CPU is shared with the rest of its machine, which may run the
+/// target before the sender's wait, so its "reaped at once" is left out; how each target ends is
+/// compared with it.
 #[test]
 fn killed_children_end_when_they_next_run_as_on_linux() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
     let program = wcontainers_executor_unicorn::guest::build("killorder", &[], &out);
     let theirs = wcontainers_executor_unicorn::reference::run_one_cpu(&program, &[]);
+    let stated = "sleeping, SIGTERM: reaped at once 0, killed by 15\n\
+                  sleeping, SIGKILL: reaped at once 0, killed by 9\n\
+                  stopped, SIGKILL: reaped at once 0, killed by 9\n\
+                  running, SIGTERM: reaped at once 0, killed by 15\n";
+    let ends = |text: &[u8]| -> Vec<String> {
+        String::from_utf8_lossy(text)
+            .lines()
+            .map(|line| {
+                let (case, rest) = line.split_once(": reaped at once ").unwrap_or((line, ""));
+                let end = rest.split_once(", ").map_or("", |(_, end)| end);
+                format!("{case}: {end}")
+            })
+            .collect()
+    };
     let path = "/wc/killorder";
     for seed in wcontainers_executor_unicorn::schedule_seeds() {
         let ours = wcontainers_executor_unicorn::run_ours_saving(&out, path, &[path], seed, 0);
-        assert_eq!(ours.outcome, theirs, "seed {seed}");
+        assert_eq!(
+            String::from_utf8_lossy(&ours.outcome.stdout),
+            stated,
+            "seed {seed}"
+        );
+        assert_eq!(
+            ends(&ours.outcome.stdout),
+            ends(&theirs.stdout),
+            "seed {seed}"
+        );
+        assert_eq!(ours.outcome.exit_code, theirs.exit_code, "seed {seed}");
     }
 }
 
