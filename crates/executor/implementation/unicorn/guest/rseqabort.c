@@ -155,6 +155,10 @@ int main(void) {
     in_child("an end that overflows", &overflowing);
     struct rseq_cs too_far = {0, 0, (uint64_t)signal_start, 1UL << 48, (uint64_t)signal_abort};
     in_child("an end past the address limit", &too_far);
+    // A section that starts past the call and whose end wraps round past the address limit to
+    // it: Linux takes the address's distance from the start as unsigned, so the call is inside.
+    struct rseq_cs wrapping = {0, 0, (uint64_t)signal_end, ~0UL, (uint64_t)signal_abort};
+    in_child("a section from past the call that wraps round to it", &wrapping);
     struct rseq_cs unsigned_abort = {0, 0, (uint64_t)signal_start, length, (uint64_t)fault_start};
     in_child("an abort address without the signature", &unsigned_abort);
     // A section that holds its own abort address, the signature before it.
