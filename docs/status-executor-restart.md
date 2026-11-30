@@ -831,3 +831,39 @@ evidence}; nothing of them in the repository):
   run only removed a line).
 - X3 is NOT reached: shm_test01 and hackbench01 still wait (unchanged by this run), the full LTP waits on a load under
   about 60 (130 to 165 during this run), the x86 run of the hook test waits on an x86 machine.
+
+## X3 run 46: his main merged (split volatile bytes), the second of two system hooks (2026-11-30)
+
+- His main c92aa9f65 merged (normal merge 02b0a8817). Every `crates/*/interface.rs` on it and every file beside them is
+  byte-identical on the branch, but for 7 files of the translator tracks left by earlier merges (none an interface).
+- Fit to the split `VolatileBytes` / `VolatileBytesMut`: the simulation's, the stand-in's and the direct crate's bytes
+  give `read_array_at` (none unless all of the array lies inside) and `write_array_at` (all or none); writes take
+  `&mut self`; `read_to` and `write_from` are gone, so the executor suite gives its sinks and sources the borrowed bytes
+  (`sink.write(&bytes)`, `source.read(&mut bytes)`). The direct crate's view is now a `PointerBytes` narrowed from the
+  memory's whole view, with no offset arithmetic of its own. The unicorn API crate's `Bytes` is `VolatileBytesMut`.
+- The seeded random source (no other track has fitted it) fills mutable bytes, so the simulation's tests build.
+- THE CHECK'S SURVIVOR (an add returning the first system hook's handle) now fails a suite test:
+  `the_second_system_hook_removed_leaves_the_first` (the check's demonstration: two MRS hooks recording markers 1 and 2,
+  the second removed, [MRS X1, TPIDR_EL0; BRK], only marker 1 seen) and its mirror
+  `the_first_system_hook_removed_leaves_the_second`, on direct, recording and hostile. `remove_hook` deletes in unicorn the
+  handle kept in the place it found, so a wrong lookup deletes and drops the same hook. A refused add is no longer
+  popped: an ARM64 add is refused only when unicorn runs out of memory, so that undo was unreachable by any test; the
+  refused hook stays, under no handle unicorn gives, until the engine goes.
+- Not mine and failing on his main: kernel-linux, icmp-sockets-host and raw-sockets-host (the old byte types), so the
+  stand-in's kernel harness does not build; the random source's suite; clippy's `needless_range_loop` in
+  crates/volatile-bytes/interface.rs:44 and :87 under `-D warnings` without `--no-deps`.
+
+MEASURED on the Graviton4 at pushed a4fd721c5 (runners and plant list in wcontainers-scratch/executor-restart/x3-run46/
+evidence; nothing of them in the repository):
+- rustfmt 0; clippy `--no-deps -D warnings` 0 for the API crates, the simulation, the executor suite, the seeded source
+  and the stand-in; API suites 27 each (direct, recording, hostile); stand-in unit 76, standin 7, volatile bytes 16;
+  simulation unit 27; the stand-in's executor suite in release 30 of 30 (1,206 s); simulation executor suite 26 of 30, the same 4 failing at adb3b29b1 before the merge (panics in
+  processor-architecture arm64 sve_remaining_elements.rs:21 and advanced_simd.rs:1180).
+- Plants: 13 of 13 fail a test (every place a system hook's handle is returned or looked up, the two wrappers' removal,
+  and cargo-mutants' three seeded mutants planted by hand, since the seeded crate's own tests do not build).
+- cargo-mutants 25.3.1: direct 63 caught, 16 unviable, 1 timeout (`answer` as `()`, which never asks a stop), 0 missed;
+  the simulation's changed lines 11 caught, 0 missed; the stand-in's and hostile's changed lines 9 caught, 5 unviable,
+  0 missed.
+- X3 is NOT reached: the kernel harness does not build on his main (the kernel and socket crates above), so
+  shm_test01, hackbench01 and the LTP run wait on the kernel and host-sockets tracks fitting those crates; the x86 run of
+  the hook test waits on an x86 machine.
