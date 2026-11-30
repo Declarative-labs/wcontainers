@@ -405,6 +405,8 @@ pub(crate) struct Thread {
     /// Taken off the CPU in its own code since it last went back to it, so its restartable
     /// sequence is checked first (`rseq_event_mask`).
     pub rseq_event: bool,
+    /// Its call's answer is a seccomp filter's SECCOMP_RET_ERRNO, not the call's own.
+    pub answered_by_filter: bool,
     /// The address and syndrome of the thread's last fault, which every later frame shows.
     pub fault: (u64, u64),
     /// Signals a fault forced on the thread, which even the first process acts on.
@@ -716,6 +718,7 @@ impl Thread {
             signal_taken: None,
             suspended_in_call: false,
             rseq_event: false,
+            answered_by_filter: false,
             fault: (0, 0),
             forced: 0,
             schedule: Schedule::default(),

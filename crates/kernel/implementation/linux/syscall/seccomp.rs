@@ -226,7 +226,10 @@ pub(super) fn filter_call<S: crate::System, C: Executor + 'static>(
     let value = answer & SECCOMP_RET_DATA;
     match answer & SECCOMP_RET_ACTION_FULL {
         SECCOMP_RET_ALLOW | SECCOMP_RET_LOG => None,
-        SECCOMP_RET_ERRNO => Some(Outcome::Return((-i64::from(value.min(MAX_ERRNO))) as u64)),
+        SECCOMP_RET_ERRNO => {
+            kernel.thread_mut(tid).answered_by_filter = true;
+            Some(Outcome::Return((-i64::from(value.min(MAX_ERRNO))) as u64))
+        }
         // No tracer and no listener can exist, so both are answered as Linux answers without one.
         SECCOMP_RET_TRACE | SECCOMP_RET_USER_NOTIF => {
             Some(Outcome::from(Err::<u64, _>(Errno::ENOSYS)))

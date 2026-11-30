@@ -41,3 +41,12 @@ fn filters_match_reference() {
         assert!(!theirs_text.is_empty(), "{ending}");
     }
 }
+
+/// Each classic BPF code a filter may hold, and the programs Linux refuses, match the reference.
+///
+/// Each program shows the value it works out as the errno of the call it stops.
+#[test]
+fn each_filter_code_matches_reference() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    wcontainers_executor_unicorn::assert_same_output(&out, "filtercodes", &[]);
+}
