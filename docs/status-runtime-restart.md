@@ -259,6 +259,11 @@ ends that run alone; a pipeline of 2 or 5 processes; a host thread panicking ins
 panics on its first write) ends the container as `Panicked` for every later run. Planted (MEASURED, ARM64): with the
 container's interrupter raising no executor's slot (before the kernel merge), and again at 7d6d0e11e with it ending no
 run, `an_interrupt_from_another_thread_stops_a_run` runs past the timeout at 1 and at 4 runners (exit 124). The image: alpine:3.22 for linux/arm64 from `docker export`.
+CORRECTION (2026-11-30): that plant result held only before the executors ended slices of their own (the stand-in since
+30ca724a8, wasmtime since its merge). Since then the same plant, and two more on the same path, pass the whole suite on
+both executors (MEASURED by the check, ARM64 job rt5cp/20261129-152424-2920041), because each slice's end returns the
+run anyway. Today they fail only a test on a stand-in with no slice of its own, and the slot's own tests (section "The
+interrupt path into the executors").
 
 RT2 IS NOT CLAIMED IN FULL (2026-11-27, evening): the five plants now each fail a test against a kernel double (section
 "The runtime's own end of a run" below), the whole LTP at full and the bounded targets alone have run; what differs from
@@ -678,7 +683,9 @@ The kernel harness with `--features runtime` at 210e20ac4, every target alone, a
 (MEASURED, ARM64 job rt5h/20261129-061254-1484154, 06:13 to 11:25 UTC, load 57-226; each target bounded at 1800 s; results
 SCRATCH/runtime-restart/rt5/harness/{full,none,bounded}, compared with SCRATCH/runtime-restart/harness/compare.py and j5f's
 v-*.txt). Exit statuses: full 76 pass / 36 fail / 2 timeout; none 75 / 34 / 5; bounded 76 / 36 / 2. Every target equals j5f's
-list but these, each failing test named:
+list but these, each failing test named. CORRECTION (2026-11-30): this sentence was false when written. The target
+`conformance` (j5f's `conformance_run`) was not in targets.txt, so it was in no comparison, and it gave no verdict in
+any mode. It now has its own row below and its bisection in section "The interrupt path into the executors".
 
 | Failing test(s) | full | none | bounded | Cause | Owner |
 |---|---|---|---|---|---|
@@ -690,8 +697,9 @@ list but these, each failing test named:
 | deadlines `deadlines_end_waits_while_others_compute` | fail | timeout | fail | "child done" before "parent woke": wake order under computing threads | kernel track (time model, brief question 3) |
 | threads, deadlines at none | | timeout | | look-ahead none translates one instruction per piece (slowness, no verdict) | executor/translator tracks |
 | java `start_up_matches_reference`, `threads_and_collections_match_reference`; python `system_test_modules_match_reference` | | fail | | the 4 GiB address ceiling (brief question 5); j5f had the same at full | owner question 5, kernel track |
-| posixmq `message_queues_match_reference` | | fail | | the reference made 3 default queues, ours 6, before EMFILE; alone it passes twice (MEASURED, job rt5h/20261129-120744-925998: 1 of 1 each). INFERRED the reference's per-user queue limit, shared by every root container on the machine, as with the pipe capacity | kernel track (harness reference) |
+| posixmq `message_queues_match_reference` | | fail | | the reference made 3 default queues, ours 6, before EMFILE; alone it passes twice (MEASURED, job rt5h/20261129-120744-925998: 1 of 1 each), and it passed in the check's own run (1 of 1, MEASURED by the check). INFERRED the reference's per-user queue limit, shared by every root container on the machine, as with the pipe capacity | kernel track (harness reference) |
 | layer1 (3), at every mode | timeout alone | timeout | timeout | takes about 1,630 to 1,790 s against the 1,800 s bound (last run, and at full in this run: 3 failed in 1,684 s, as j5f's 3); alone at load 136-189 all three modes passed the bound (same rerun job). No verdict change | executor/translator tracks (speed) |
+| conformance (the stand-in's own suite): `agrees_with_precise_instruction_set` (j5f ok); `behavior_source::next_state_after_an_error_executes_as_on_a_fresh_source`, `behavior_source::measured_behavior_agrees_with_the_source` (not in j5f); `behavior_source::execute_agrees_with_execute_in_place`, `behavior_source::execution_is_deterministic` (not in j5f, no verdict at 4 h) | fail | fail | fail | one run serves every mode, since the target never reads `LOOK_AHEAD`. The first: advanced_simd.rs:1228 "attempt to shift right with overflow", from arm64's 0d40b3baa, merged in 3eb33583f. The second: behavior-source suite.rs:135 "the source executed state 1, which it names as one it cannot", from c4113f822. Bisection and the rest in section "The interrupt path into the executors" | arm64 instruction track (first); executor track (the rest) |
 | turns at bounded | | | no build | the machine's disk was full while it linked ("No space left on device"); alone it builds and runs past 1,800 s as at full and none (same rerun job): the cpulimit and turns row | as that row |
 
 Better than j5f: counterclock 2 of 2 (j5f ignored one), standin 7 of 7 (j5f 6), outside `a_full_connection_hears_a_reset`
@@ -714,6 +722,138 @@ failing test:
 Better than the stand-in: dio30, ADSP037, ADSP038, ADSP073, ADSP074 pass where it timed out.
 
 So RT2's bar holds by this track's measurement, on these named differences; RT2's independent check is next.
+
+### The interrupt path into the executors, the clock reading, and the conformance target (2026-11-30)
+
+The check of aa971999d did not hold. What was wrong, plainly:
+- The interrupt path into the executors had no test. Three plants passed the whole suite on both executors: the
+  container's stop reaching no executor (S3, container.rs), `raise` marking the slot without interrupting the execution
+  running (S1), and `keep` not interrupting an execution prepared after the raise (S2). Each executor ends its own
+  slices, and each slice's end returns the run, so the interrupter was never needed. The status text about that plant
+  (section "RT2", "Planted") was stale; it now carries a correction.
+- `Signals::wait` could read the clock 300 ms or 1 ms early and pass every test: the only test of `wait` with a real
+  clock time had 600 ms of slack, and every boundary test kept the clock at zero, where `saturating_sub` hides a shift.
+- FALSE CLAIM: "every target equals j5f's list but these" left out the stand-in's `conformance` target (j5f's
+  `conformance_run`, 21 tests then, 29 now). It was in no comparison. It is now (section "RT2 closed", and below).
+
+What changed (c1c744674, f9ca9e4cd):
+- conformance_run.rs: a module `on_the_stand_in_with_no_slice` runs the suite's own
+  `an_interrupt_from_another_thread_stops_a_run` (`while :; do :; done`, two interrupted runs) on stand-ins configured
+  with `slice_instructions: u64::MAX`. No execution then ends by the executor's own clock. The test must end within a
+  stated bound, `TEST_BOUND` = 60 s, or it fails. It takes 0.16 to 0.17 s (MEASURED below), at 1 runner and at 4.
+- interruptible.rs: the slot's own tests, each stating the value its documentation gives:
+  - a raise ends the execution running;
+  - an execution prepared after a raise ends at once;
+  - a lowered slot lets the next execution run;
+  - a raise after the slot is lowered reaches no execution of the run that ended;
+  - the shared interrupter uses the execution's own;
+  - a thread watch is asked of the executor within: the stand-in answers `NotSupported`, its documented answer;
+  - one instruction runs on the executor within: `ADD X0, X0, #1` (0x91000400) from 41 gives 42 and the next program
+    counter.
+- interruptible.rs: the abi `Cpu` forwarding is gone. No bound asks it of the kernel's executor any more (READ:
+  `git grep -w Cpu` finds it in no kernel file). The crate builds and every test passes without it (MEASURED below).
+- runners.rs: `an_idle_runner_given_the_idle_poll_on_the_clock_is_not_told` and
+  `an_idle_runner_given_a_nanosecond_past_the_idle_poll_on_the_clock_is_told`. The clock stands at STANDING_TIME; an
+  `until` of STANDING_TIME + poll gives no warning, and STANDING_TIME + poll + 1 ns gives exactly one (count 1, the
+  poll as detail). The first replaces the old boundary test, which kept the clock at zero. Neither test reads time.
+- New dev-dependency of single-kernel: the workspace's processor-architecture-arm64, for the instruction test.
+
+What the interrupt test cannot show on this kernel, and why (READ, crates/kernel/implementation/linux/executing.rs):
+- An execution prepared after the raise (S2) is seen only by the slot's own test. Every turn runs under the kernel's
+  lock (lines 513-516). A run whose guest traps returns `Interrupted` once a tick of 1 ms has passed (lines 113 and
+  557-566), so `drive` leaves before any later execution matters. The one execution that matters, a never-trapping
+  guest's first, is prepared within microseconds of the run's start, so no test can time a raise into that window.
+- "A runner left running when another finishes" cannot be built with no slice either. A never-trapping guest holds the
+  kernel's lock for its whole turn, so the first process never gets a runner. MEASURED on the working tree (ARM64 job
+  rt6d/20261130-015718-775380): `(while :; do :; done) & sleep T; exit 255` on stand-ins with no slice at 4 runners
+  ran past T + 10 s in 3 of 3 rounds. It is the executor track's line 8 below, seen from the other side. The runtime's
+  own part, a finish ending runners that run until their executions end, is the double kernel's
+  `a_finish_ends_a_runner_that_runs_until_its_execution_is_ended`. The container's `stop` is the same closure for a
+  finish and an interrupt (runners.rs `Signals::stop` and `RunInterrupter::interrupt`), so S3 fails the no-slice test.
+
+Plants (MEASURED, ARM64 job rt6c2/20261130-040439-3694425 at f9ca9e4cd, 1 runner; the interrupt-path plants also at 4
+runners in rt6d/20261130-034528-1848837 on the same code). Each plant is an exact-string replacement that matched
+once:
+- "PLANTS 31 run, UNMATCHED [], UNVIABLE [], SURVIVORS []".
+- The check's S1 fails `a_raise_ends_the_execution_running` and the no-slice test. S2 fails
+  `an_execution_prepared_after_a_raise_ends_at_once`. S3 fails the no-slice test.
+- The check's C04 (300 ms early), C20 (1 ms early) and a 1 ns early shift fail
+  `an_idle_runner_given_the_idle_poll_on_the_clock_is_not_told`. A 1 ms or 1 ns late shift fails
+  `an_idle_runner_given_a_nanosecond_past_the_idle_poll_on_the_clock_is_told`.
+- Lower keeping the raise, lower keeping the last execution, the shared interrupter doing nothing, prepare keeping
+  nothing, the watch and the instruction not forwarded: each fails its named test.
+- The 17 runners.rs plants of the earlier rounds each fail again.
+- The list and its runner: SCRATCH/runtime-restart/rt6/evidence/plants.py, not in the repository.
+
+cargo-mutants 27.1.0 (MEASURED, same job; installed on the machine only, in no lock file):
+- runners.rs, with `--lib`: "22 mutants tested in 7m: 15 caught, 7 unviable".
+- interruptible.rs, with `--lib --test conformance -- --skip on_wasmtime`: "31 mutants tested in 3m: 7 caught, 24
+  unviable". The unviable ones replace functions that return a lock guard, an executor's space or an execution, which
+  have no default.
+- conformance_run.rs: no mutants (a test target; `--list` gives none).
+- 0 missed, 0 timeouts.
+
+Bar at f9ca9e4cd (MEASURED, ARM64 job rt6c2/20261130-040439-3694425, 04:04 to 05:30 UTC, load 80-187; x86-64 cannot be
+reached, it was ended on 2026-11-29):
+
+| | ARM64 |
+|---|---|
+| `cargo metadata --locked`; rustfmt `--check`, three packages | 0; 0 |
+| check and clippy `-D warnings --all-targets`: single-kernel, the runtime suite | 0, 0; 0, 0 |
+| clippy single-kernel `--no-default-features` | 0 |
+| single-kernel unit tests, three rounds | 45 of 45 each |
+| runtime suite on the stand-in, 1 runner and 4, three rounds each | 10 of 10 every time (0.71 to 0.90 s) |
+| the no-slice interrupt test, 1 runner and 4, three rounds each | 1 of 1 every time (0.16 to 0.17 s, bound 60 s) |
+| runtime suite on wasmtime, 1 runner and 4, three rounds each | 10 of 10 every time (338 to 339 s; 536 to 537 s) |
+| seeded-test-policy: `--lib` check; all targets | 0; 101 (crates/system/conformance/suite.rs:155 E0046, orchestrator line 12) |
+
+Linter (reviewable-rust da55b9d7, no model key; MEASURED, same job): runners.rs keeps its three findings. interruptible.rs
+has 7, all on items this run did not add: `public_outside_interface` on `Interruptible`, `SharedInterrupter` and
+`new`, and `implementation_folder` on its four trait impls. The abi `Cpu` impl and its finding are gone.
+conformance_run.rs keeps its three `conformance_not_run`.
+
+The stand-in's `conformance` target, put in the comparison. It is the executor track's: crates/executor/implementation/
+unicorn/conformance_run.rs. It never reads `LOOK_AHEAD` (only driver.rs does, which it does not use), so one run gives
+every mode's verdicts.
+- The run (MEASURED, ARM64 job rt6t/20261130-014554-228015 at aa971999d, `--features runtime`, `--test-threads 8`,
+  bounded at 14,400 s): exit 124 at the bound, 27 of 29 with a verdict, 24 pass and 3 fail.
+- Of j5f's 21 tests, 20 pass as in j5f. One is renamed: `interrupt_before_the_first_poll_is_answered_at_the_start` is
+  now `interrupt_before_the_run_is_answered_at_the_start`. `agrees_with_precise_instruction_set` fails.
+- Of the 8 tests j5f did not have, 4 pass: `a_guest_that_loops_forever_is_interrupted_by_its_slice`,
+  `executor_and_its_memory_move_between_threads`, `page_table_changes_its_own_space_only` and
+  `two_views_of_one_page_show_each_store`.
+- The other 4 are the behavior-source suite's. Two fail: `next_state_after_an_error_executes_as_on_a_fresh_source` and
+  `measured_behavior_agrees_with_the_source`. Two have no verdict at 4 hours: `execute_agrees_with_execute_in_place` and
+  `execution_is_deterministic`.
+
+Each difference, bisected on the first-parent commits of this branch. Every point ran the test alone, in debug as the
+harness does, and `--no-default-features` where the harness feature did not build.
+
+| Test | j5f | here | Changed at | Deciding line | Owner |
+|---|---|---|---|---|---|
+| `agrees_with_precise_instruction_set` | ok | FAILED | 3eb33583f (merge of executor-restart 9aaaf77a3), which brought the arm64 instruction track's 0d40b3baa ("the advanced simd instructions the chip has are modeled") | "panicked at crates/processor-architecture/implementation/arm64/advanced_simd.rs:1180:5 (1228 since b13147f46): attempt to shift right with overflow"; the backtrace runs `simulate_floating_point_lanes` from `find_shown_behavior`. READ: the `Across` shape reads 8 elements, `from_fn(\|index\| element(n, index as u32, esize))` (line 2847 today), whatever `esize`, so a 32-bit element 4 to 7 shifts by 128 or more. That panics only with overflow checks, as in a debug build | arm64 instruction track (crates/processor-architecture/implementation/arm64) |
+| the same, before 3eb33583f | ok | FAILED | f94a514ef (merge of executor-restart 62d137472, the stand-in on today's interfaces) | "disas_simd_three_reg_same_fp16: insn 0xec01dcd, fpop 0xb": QEMU aborts the process on an FP16 word of today's longer list (as executor-restart's status records at ccd4db9da). The overflow above now fails first | executor track (stand-in) |
+| `behavior_source::next_state_after_an_error_executes_as_on_a_fresh_source` | absent | FAILED | c4113f822, executor track ("a guest's read of the counter traps on the stand-in ..."), merged in b07c27008. Its first parent 30ca724a8 passes | "panicked at crates/behavior-source/conformance/suite.rs:135:13: the source executed state 1, which it names as one it cannot": after the change, the stand-in executes the second state of its own list of states it cannot execute | executor track (stand-in) |
+| `behavior_source::measured_behavior_agrees_with_the_source` | absent | FAILED | being measured: alone at the tip, job rt6t/20261130-054953-3037617 | (the job's deciding line) | executor track (stand-in suite) |
+| `behavior_source::execute_agrees_with_execute_in_place`, `behavior_source::execution_is_deterministic` | absent | no verdict at 4 h | being measured: alone at the tip, same job, 4 h each | | executor track |
+
+The bisect jobs (MEASURED, ARM64):
+- `agrees_with_precise_instruction_set` fails at each point:
+  - f94a514ef: QEMU abort, after 2,179 s (rt6pa/20261130-040746-3952623);
+  - 3eb33583f: overflow at line 1180, after 2,001 s (rt6pb/20261130-040812-3975941);
+  - 08028d218: overflow at line 1180, after 4,606 s (rt6pe/20261130-014645-278914);
+  - b13147f46: overflow at line 1228, after 4,693 s (rt6pi/20261130-014713-308587);
+  - a9e13fda7: overflow at line 1228, after 4,721 s (rt6pk/20261130-014738-333262).
+- Earlier first-parent commits do not build the target. f94a514ef with the harness: 75 errors in crates/wasmtime.
+- From a9e13fda7 to the tip, only his main's guest-executor, kernel-core and memory-capability-table and this track's
+  runners.rs change, none of them a crate the target builds (MEASURED, `git diff --stat`). So the tip's line is
+  a9e13fda7's (INFERRED from that diff).
+- `next_state_after_an_error_executes_as_on_a_fresh_source` (rt6pn, one job per point, 14 to 31 s each):
+  - ok at f94a514ef, 3eb33583f, deba6c650, dd899860a, 4c9d4f318 and 30ca724a8;
+  - FAILED at c4113f822, b07c27008 and 08028d218;
+  - also FAILED with the harness at 08028d218, b13147f46 and a9e13fda7.
+- Scripts: SCRATCH/runtime-restart/rt6/evidence (conf-point.sh, conf-one.sh, conf-whole.sh, conf-three.sh). Fetched
+  failure logs: SCRATCH/runtime-restart/rt6/results.
 
 ### RT2's remainder, measured (2026-11-27)
 
@@ -811,6 +951,11 @@ with the reference too (INFERRED: the same cause).
   dead patterns are gone; 17 of 17 plants, 0 cargo-mutants survivors at 210e20ac4. The false owner line 3 is withdrawn.
   RT2 is closed by this track's measurement on the named differences (section "RT2 closed"); next is RT2's independent check,
   at the tip, and the x86-64 suite runs again when that machine is back.
+- 2026-11-30: the check's three blocking points are answered. The interrupt path into the executors is tested on a
+  stand-in with no slice and in the slot itself, and the wait's clock reading is tested to the nanosecond: 31 of 31
+  plants, 0 cargo-mutants survivors at f9ca9e4cd. The `conformance` target is in the comparison. Its first two
+  differences are bisected to their commits and owners; the third and the two with no verdict are being measured alone.
+  Next is RT2's independent check, at the tip.
 - RT3: waits on KP2 and X4, and with his main's direction (crates/kernel to be removed) on the Linux kernel crate's
   executor interface; this track makes no structural investment in crates/kernel's traits meanwhile.
 
@@ -867,6 +1012,15 @@ with the reference too (INFERRED: the same cause).
 15. Executor and translator tracks: the harness's layer1 takes 1,630 to 1,790 s under `runtime`, against the 1,800 s bound,
    so it times out at moderate load (no verdict change: 3 failed at full, as j5f).
 
+16. Arm64 instruction track: `agrees_with_precise_instruction_set` on the stand-in panics in debug since 0d40b3baa:
+   crates/processor-architecture/implementation/arm64/advanced_simd.rs:2847, in the `Across` shape, reads 8 elements
+   whatever `esize` is, so `element` (line 1228) shifts a 32-bit element 4 to 7 by 128 or more ("attempt to shift
+   right with overflow"). Reading only `elements` of them, the count the line above it computes, would end it.
+17. Executor track (stand-in): since c4113f822 the stand-in executes the second state of the list of states its
+   conformance run names as ones it cannot ("the source executed state 1, which it names as one it cannot",
+   crates/behavior-source/conformance/suite.rs:135). Before that, f94a514ef's stand-in made QEMU abort the process on the
+   FP16 word 0xec01dcd in the agreement test.
+
 For the owner (his files unchanged):
 1. A system has no constructor. Before (crates/system/interface.rs:26):
    ```rust
@@ -915,6 +1069,9 @@ correction under "Branch".)
   2026-11-29, 19da880f4 -> 210e20ac4: single-kernel 0 -> 0, runtime suite 0 -> 0, seeded-test-policy 0 -> 0 (MEASURED, same
   command). Only runners.rs and this file changed; no Cargo.toml of this track; the lock file's new entries (crates/guest-executor)
   come with his main 4406c0201. cargo-mutants ran from a folder on the machine and is in no lock file.
+  2026-11-30, aa971999d -> f9ca9e4cd: single-kernel 0 -> 0, runtime suite 0 -> 0, seeded-test-policy 0 -> 0 (MEASURED,
+  same command). Changed: runners.rs, interruptible.rs, conformance_run.rs, single-kernel's Cargo.toml (one workspace
+  dev-dependency, processor-architecture-arm64), the lock file's line for it, and this file.
 - New dependencies: none from outside the workspace. Single-kernel adds workspace crates behavior-source and
   processor-architecture (for `Interruptible`) and, as dev-dependencies, the runtime suite and the unicorn stand-in
   (GPL-2.0-only, test-only, `publish = false`, without its harness), and since 4d868b54c the WebAssembly executor
