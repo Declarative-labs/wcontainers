@@ -2903,6 +2903,45 @@ mod tests {
         );
     }
 
+    /// DC ZVA zeroes its block (DZE) and WFI traps (nTWI clear) inside a turn that passes predicates, which runs the
+    /// helper at EL1 just before the guest.
+    #[test]
+    fn the_user_controls_hold_in_a_turn_that_passes_predicates() {
+        /// DC ZVA, X0.
+        const ZERO_BLOCK_AT_X0: u32 = 0xD50B_7420;
+        /// WFI.
+        const WAIT_FOR_INTERRUPT: u32 = 0xD503_207F;
+        /// The bytes DC ZVA zeroes on QEMU's max model, whose DCZID_EL0 gives 64.
+        const ZERO_BLOCK_BYTES: usize = 64;
+        let data = page(2);
+        let mut memory = with_code::<Direct>(&[ZERO_BLOCK_AT_X0, SYSTEM_CALL, WAIT_FOR_INTERRUPT]);
+        memory.set_permissions(data..data + PAGE_SIZE, read_write());
+        memory
+            .write(data, &[u8::MAX; PAGE_SIZE as usize])
+            .expect("the data written");
+        let mut turn = |from: u64| {
+            let mut registers = RegisterBlock::ZERO;
+            registers.pc = from;
+            registers.x[0] = data;
+            let mut predicates = distinct_predicates();
+            let (exit, _) = memory.run_turn(
+                &mut registers,
+                Some(&mut predicates),
+                Some(SLICE),
+                None,
+                None,
+            );
+            (exit, registers.pc)
+        };
+        let (exit, _) = turn(CODE);
+        assert!(matches!(exit, Ok(Exit::Syscall(_))), "{exit:?}");
+        let wait_at = CODE + 2 * super::INSTRUCTION_SIZE;
+        assert_eq!(turn(wait_at), (Ok(Exit::IllegalInstruction), wait_at));
+        let mut zeroed = [u8::MAX; ZERO_BLOCK_BYTES];
+        memory.read(data, &mut zeroed).expect("the zeroed block");
+        assert_eq!(zeroed, [0; ZERO_BLOCK_BYTES]);
+    }
+
     /// A space's CPU starts at EL0 with Linux's translation and access controls for its programs
     /// ([TCR_EL1](https://www.kernel.org/doc/html/latest/arch/arm64/memory.html) T0SZ 16 for 48-bit addresses and TBI0 set
     /// for [tagged addresses](https://www.kernel.org/doc/html/latest/arch/arm64/tagged-pointers.html); CPACR_EL1 FPEN and
