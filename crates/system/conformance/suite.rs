@@ -14,13 +14,11 @@ pub use wcontainers_readiness_conformance;
 use domain::base::iana::{Class, Rtype};
 use domain::base::{Name, Question};
 use wcontainers_abi::HostError;
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_kernel::TaskId;
 use wcontainers_readiness::{ReadinessReport, ReadyFor, UnconditionalEvents};
 use wcontainers_readiness_conformance::Waiting;
 use wcontainers_system::{DomainNameResolver, FuseServer, StreamTransport, TaskIdAllocator};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// The id today's kernel gives as the one before its first.
 const BEFORE_FIRST_TASK_ID: TaskId = TaskId(u32::MIN);
@@ -157,30 +155,25 @@ impl VolatileBytes for CellBytes {
         self.cells.len() as u64
     }
 
-    fn read(&self, into: &mut [u8]) -> usize {
-        into.iter_mut()
-            .zip(&self.cells)
-            .map(|(byte, cell)| *byte = cell.get())
-            .count()
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let start = usize::try_from(offset).ok()?;
+        let cells = self.cells.get(start..start.checked_add(LENGTH)?)?;
+        Some(core::array::from_fn(|index| cells[index].get()))
     }
+}
 
-    fn write(&self, bytes: &[u8]) -> usize {
-        self.cells
-            .iter()
-            .zip(bytes)
-            .map(|(cell, &byte)| cell.set(byte))
-            .count()
-    }
-
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        sink.write(&self.contents())
-    }
-
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let mut buffer = vec![u8::MIN; self.cells.len()];
-        let count = source.read(&mut buffer)?;
-        self.write(&buffer[..count]);
-        Ok(count)
+impl VolatileBytesMut for CellBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let Some(cells) = usize::try_from(offset)
+            .ok()
+            .and_then(|start| self.cells.get(start..start.checked_add(LENGTH)?))
+        else {
+            return false;
+        };
+        for (cell, byte) in cells.iter().zip(bytes) {
+            cell.set(byte);
+        }
+        true
     }
 }
 
@@ -230,12 +223,12 @@ fn receive_once<T: StreamTransport>(
     let mut buffer = vec![u8::MIN; length];
     let (count, bytes) = match holder {
         Holder::Buffer => {
-            let count = transport.receive_stream(receiving, &RefCell::new(&mut buffer[..]))?;
+            let count = transport.receive_stream(receiving, &mut RefCell::new(&mut buffer[..]))?;
             (count, buffer)
         }
         Holder::Cells => {
-            let cells = CellBytes::new(&buffer);
-            let count = transport.receive_stream(receiving, &cells)?;
+            let mut cells = CellBytes::new(&buffer);
+            let count = transport.receive_stream(receiving, &mut cells)?;
             (count, cells.contents())
         }
     };
@@ -666,7 +659,7 @@ mod suite {
     use wcontainers_abi::HostError;
     use wcontainers_readiness::{Readiness, ReadinessReport, ReadyFor, UnconditionalEvents};
     use wcontainers_system::StreamTransport;
-    use wcontainers_volatile_bytes::VolatileBytes;
+    use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
     use crate::{LARGEST_PAGE_LENGTH, ONE_BYTE};
 
@@ -819,7 +812,7 @@ mod suite {
         fn receive_stream(
             &self,
             peer: &End,
-            into: &impl VolatileBytes,
+            into: &mut impl VolatileBytesMut,
         ) -> Result<usize, HostError> {
             if *peer != End::Receiving {
                 return Err(HostError::NotSupported);

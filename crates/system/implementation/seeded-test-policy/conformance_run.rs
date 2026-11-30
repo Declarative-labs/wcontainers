@@ -7,10 +7,11 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 
 use wcontainers_abi::{Host, HostError, Warning};
+use wcontainers_random_source::RandomSource;
 use wcontainers_readiness::{Readiness, ReadinessReport, ReadyFor, UnconditionalEvents};
 use wcontainers_system::StreamTransport;
 use wcontainers_system_seeded_test_policy::{REPEATABLE_START_NANOSECONDS, TestPolicy};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// The endpoint the loop's bytes are sent to.
 const SENDING: u32 = 1;
@@ -92,9 +93,10 @@ impl StreamTransport for LoopServices {
             if state.sending_closed {
                 return Err(HostError::Closed);
             }
-            payload
-                .read_to(&mut state.queue)
-                .map_err(|_| HostError::WouldBlock)?
+            let mut bytes = vec![u8::MIN; count_of(payload.len())];
+            let taken = payload.read(&mut bytes);
+            state.queue.extend(&bytes[..taken]);
+            taken
         };
         if taken > usize::MIN {
             self.wake(RECEIVING);
@@ -103,7 +105,11 @@ impl StreamTransport for LoopServices {
     }
 
     /// Gives what is held; with nothing held, the end once sending is closed, else that a receive would block.
-    fn receive_stream(&self, peer: &u32, into: &impl VolatileBytes) -> Result<usize, HostError> {
+    fn receive_stream(
+        &self,
+        peer: &u32,
+        into: &mut impl VolatileBytesMut,
+    ) -> Result<usize, HostError> {
         if *peer != RECEIVING {
             return Err(HostError::NotSupported);
         }
@@ -114,10 +120,9 @@ impl StreamTransport for LoopServices {
                 false => Err(HostError::WouldBlock),
             };
         }
-        match into.write_from(&mut state.queue) {
-            Ok(count) => Ok(count),
-            Err(never) => match never {},
-        }
+        let count = count_of(into.len()).min(state.queue.len());
+        let bytes: Vec<u8> = state.queue.drain(..count).collect();
+        Ok(into.write(&bytes))
     }
 
     /// Ends the stream after what sending sent and wakes its waits, or drops what receiving had yet to receive.
@@ -131,6 +136,35 @@ impl StreamTransport for LoopServices {
             _ => {}
         }
     }
+}
+
+/// Returns a length of bytes as a count of host bytes.
+fn count_of(length: u64) -> usize {
+    usize::try_from(length).expect("a buffer's length fits in memory")
+}
+
+/// The loop's random bytes count up from 1, so what the policy gives shows where it came from.
+impl RandomSource for LoopServices {
+    fn fill_random_bytes(&self, into: &mut impl VolatileBytesMut) -> Result<(), HostError> {
+        let counting: Vec<u8> = (1..=u8::MAX).cycle().take(count_of(into.len())).collect();
+        into.write(&counting);
+        Ok(())
+    }
+}
+
+/// Checks that the policy's random bytes are its services' own ("Randomness is the services' own").
+#[test]
+fn random_bytes_are_the_services_own() {
+    let policy = TestPolicy::new(
+        LoopServices::default(),
+        u64::MIN,
+        REPEATABLE_START_NANOSECONDS,
+    );
+    let mut bytes = [u8::MIN; 5];
+    policy
+        .fill_random_bytes(&mut core::cell::RefCell::new(&mut bytes[..]))
+        .expect("the services give random bytes");
+    assert_eq!(bytes, [1, 2, 3, 4, 5]);
 }
 
 /// A wait on one endpoint of the loop, kept in one slot of its waits until it finishes or is dropped.
