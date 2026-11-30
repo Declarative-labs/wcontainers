@@ -8,13 +8,15 @@ use std::sync::Arc;
 use wcontainers_abi::Permissions;
 use wcontainers_arm64::Way;
 use wcontainers_arm64::way::{DISPLACED_SLOTS, Kept, OUTSIDE, SLOT_BITS};
+use wcontainers_byte_sink::ByteSink;
+use wcontainers_byte_source::ByteSource;
 use wcontainers_executor::memory_space::{
     CopyMemoryError, InvalidAddressError, MapMemoryError, MemorySpace, PageTable,
 };
 use wcontainers_executor_in_process::memory::{
     GUEST_PAGE, InProcessMemory, InProcessPageTable, InProcessPool, WINDOW_END,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// A page of data, far from the window's edges.
 const DATA: u64 = 0x10_0000;
@@ -64,7 +66,7 @@ fn read(memory: &InProcessMemory, addresses: Range<u64>) -> Vec<u8> {
 }
 
 fn write(memory: &InProcessMemory, at: u64, bytes: &[u8]) {
-    let borrowed = memory
+    let mut borrowed = memory
         .borrow(at..at + bytes.len() as u64)
         .expect("inside the window");
     assert_eq!(borrowed.write(bytes), bytes.len(), "the bytes written");
@@ -506,14 +508,14 @@ fn bytes_across_the_own_file_and_a_shown_block_are_read_and_written_whole() {
         read(&first, page(middle)),
         bytes[GUEST_PAGE as usize..2 * GUEST_PAGE as usize]
     );
-    let borrowed = second.borrow(three.clone()).expect("inside the window");
+    let mut borrowed = second.borrow(three.clone()).expect("inside the window");
     assert_eq!(borrowed.len(), 3 * GUEST_PAGE);
     let mut sink = Vec::new();
-    assert_eq!(borrowed.read_to(&mut sink), Ok(bytes.len()));
+    assert_eq!(sink.write(&borrowed), Ok(bytes.len()));
     assert_eq!(sink, bytes);
     let again = pattern(11, bytes.len());
     let mut source: &[u8] = &again;
-    assert_eq!(borrowed.write_from(&mut source), Ok(again.len()));
+    assert_eq!(source.read(&mut borrowed), Ok(again.len()));
     assert_eq!(window_bytes(&second, three), again);
     let inner = second
         .borrow(DATA + 1..DATA + 9)

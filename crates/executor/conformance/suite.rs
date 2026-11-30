@@ -35,7 +35,7 @@ use wcontainers_processor_architecture::{
     ExecutionState, ExecutionStateExpectation, MemoryDelta, ProcessorArchitecture, Simulator,
 };
 use wcontainers_processor_architecture_arm64::{DataAccess, InstructionFetch, PagePermission};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 mod arm64;
 
@@ -854,7 +854,7 @@ pub fn borrowed_bytes_have_the_length_of_their_addresses<Chip: Executor>(executo
 /// Checks that read and write copy as many bytes as the shorter of borrow and buffer holds, across pages too.
 pub fn read_and_write_copy_as_many_as_the_shorter_holds<Chip: Executor>(executor: Chip) {
     let (memory, _table) = create_memory(&executor);
-    let bytes = memory
+    let mut bytes = memory
         .borrow(LONG)
         .expect("the suite's addresses lie inside the space");
     let long = length(&LONG);
@@ -1198,7 +1198,7 @@ where
     let bytes = space
         .borrow(LONG)
         .expect("the suite's addresses lie inside the space");
-    let count = bytes.read_to(sink).expect("the sink took the bytes");
+    let count = sink.write(&bytes).expect("the sink took the bytes");
     assert_eq!(count, length(&LONG), "the bytes one read to a sink gave");
 }
 
@@ -1207,10 +1207,10 @@ fn write_all_from<Space: MemorySpace, Source: ByteSource>(space: &Space, source:
 where
     Source::Error: Debug,
 {
-    let bytes = space
+    let mut bytes = space
         .borrow(LONG)
         .expect("the suite's addresses lie inside the space");
-    let count = bytes.write_from(source).expect("the source gave the bytes");
+    let count = source.read(&mut bytes).expect("the source gave the bytes");
     assert_eq!(
         count,
         length(&LONG),
@@ -1220,7 +1220,7 @@ where
 
 fn write_bytes<Space: MemorySpace>(space: &Space, start: u64, bytes: &[u8]) {
     let end = start + u64::try_from(bytes.len()).expect("a count of bytes fits in an address");
-    let borrowed = space
+    let mut borrowed = space
         .borrow(start..end)
         .expect("the suite's addresses lie inside the space");
     assert_eq!(

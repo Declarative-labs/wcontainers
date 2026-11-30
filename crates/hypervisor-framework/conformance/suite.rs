@@ -11,7 +11,7 @@ use applevisor_sys::{
     hv_sme_p_reg_t, hv_sme_z_reg_t, hv_sys_reg_t,
 };
 use wcontainers_hypervisor_framework::{HypervisorFramework, SmeState, SmeZt0};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// The framework gives a process one VM at a time, so the tests that make one take turns.
 static ONE_VM: Mutex<()> = Mutex::new(());
@@ -129,7 +129,7 @@ pub fn reads_the_configuration_and_its_limits<H: HypervisorFramework>(framework:
 pub fn runs_a_guest_that_stores_and_exits<H: HypervisorFramework>(framework: H) {
     let _turn = take_turn();
     let vm = framework.vm_create(None).expect("the VM");
-    let memory = framework.create_user_memory(PAGE_SIZE).expect("a page");
+    let mut memory = framework.create_user_memory(PAGE_SIZE).expect("a page");
     let program: Vec<u8> = [STORE_TO_MEMORY, STORE_TO_DEVICE]
         .iter()
         .flat_map(|word| word.to_le_bytes())

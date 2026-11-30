@@ -8,7 +8,7 @@ use kvm_bindings::{
     kvm_memory_attributes, kvm_mp_state, kvm_msi, kvm_pre_fault_memory, kvm_vcpu_events,
     kvm_vcpu_init,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// One method for each ARM64 ioctl of [the API](https://docs.kernel.org/virt/kvm/api.html), on the object it is made on.
 #[allow(
@@ -20,11 +20,11 @@ pub trait Kvm {
     type Vm;
     type Vcpu;
     type Device;
-    type UserMemory: VolatileBytes;
+    type UserMemory: VolatileBytesMut;
     /// A vCPU's [`kvm_run`](https://docs.kernel.org/virt/kvm/api.html#the-kvm-run-structure) page and [coalesced MMIO ring](https://docs.kernel.org/virt/kvm/api.html#kvm-un-register-coalesced-mmio).
     type RunPage: VolatileBytes;
     /// A vCPU's [dirty ring](https://docs.kernel.org/virt/kvm/api.html#kvm-cap-dirty-log-ring-kvm-cap-dirty-log-ring-acq-rel).
-    type DirtyRing: VolatileBytes;
+    type DirtyRing: VolatileBytesMut;
 
     /// Opens [`/dev/kvm`](https://docs.kernel.org/virt/kvm/api.html#general-description).
     fn open(&self) -> Result<Self::System, Errno>;
@@ -215,7 +215,10 @@ pub trait Kvm {
     fn vcpu_run_page<'vcpu>(&self, vcpu: &'vcpu Self::Vcpu) -> &'vcpu Self::RunPage;
 
     /// Returns the vCPU's dirty ring, if dirty rings were on.
-    fn vcpu_dirty_ring<'vcpu>(&self, vcpu: &'vcpu Self::Vcpu) -> Option<&'vcpu Self::DirtyRing>;
+    fn vcpu_dirty_ring<'vcpu>(
+        &self,
+        vcpu: &'vcpu mut Self::Vcpu,
+    ) -> Option<&'vcpu mut Self::DirtyRing>;
 
     /// Runs [the vCPU](https://docs.kernel.org/virt/kvm/api.html#kvm-run) until it exits.
     fn run(&self, vcpu: &Self::Vcpu) -> Result<(), Errno>;

@@ -15,8 +15,6 @@ use wcontainers_abi::{
     SystemCallRequest, ThreadId,
 };
 use wcontainers_behavior_source::BehaviorSource;
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_executor::memory_space::{
     CopyMemoryError, InvalidAddressError, MapMemoryError, MemorySpace, PageTable,
 };
@@ -36,7 +34,7 @@ use wcontainers_processor_architecture_arm64::{
     AccessDirection, Arm64, ConditionFlags, DataAccess, Exception, ExclusiveMonitor, FaultStatus,
     INSTRUCTION_SIZE, InstructionFetch, PagePermission, Processor, User, ZERO_PROCESSOR,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use super::native::Ran;
 use super::{GUEST, HostProcessExecutor, data_extents, page_cover, pieces};
@@ -385,6 +383,13 @@ impl VolatileBytes for HostProcessBytes<'_> {
         self.addresses.end - self.addresses.start
     }
 
+    /// Reads all the bytes or, when they do not fit or the host refuses, none.
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let mut bytes = [u8::MIN; LENGTH];
+        (holds(self.len(), offset, LENGTH) && self.read_at(offset, &mut bytes) == LENGTH)
+            .then_some(bytes)
+    }
+
     /// A host refusal to read the stub's memfd reads none, counted and warned as "guest bytes refused".
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         let count = copied(self.len(), offset, into.len());
@@ -404,9 +409,16 @@ impl VolatileBytes for HostProcessBytes<'_> {
             }
         }
     }
+}
+
+impl VolatileBytesMut for HostProcessBytes<'_> {
+    /// Writes all the bytes or, when they do not fit or the host refuses, says none were written.
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        holds(self.len(), offset, LENGTH) && self.write_at(offset, &bytes) == LENGTH
+    }
 
     /// A host refusal to write the stub's memfd writes none, counted and warned as "guest bytes refused".
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let count = copied(self.len(), offset, bytes.len());
         if count == usize::MIN {
             return count;
@@ -419,20 +431,6 @@ impl VolatileBytes for HostProcessBytes<'_> {
                 0
             }
         }
-    }
-
-    /// The bytes are copied out of the stub's memory first, so the sink is given them in one write.
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        let mut buffer = vec![u8::MIN; self.len() as usize];
-        let count = self.read(&mut buffer);
-        sink.write(&buffer[..count])
-    }
-
-    /// The source fills a buffer in one read, which is then copied into the stub's memory.
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let mut buffer = vec![u8::MIN; self.len() as usize];
-        let count = source.read(&mut buffer)?;
-        Ok(self.write(&buffer[..count]))
     }
 }
 
@@ -1136,6 +1134,14 @@ fn untagged(address: u64) -> u64 {
 }
 
 /// How many bytes a copy at the offset moves: the shorter of the buffer and what lies from the offset to the end.
+/// Returns whether all `count` bytes from the offset lie inside `length` bytes.
+fn holds(length: u64, offset: u64, count: usize) -> bool {
+    u64::try_from(count)
+        .ok()
+        .and_then(|count| offset.checked_add(count))
+        .is_some_and(|end| end <= length)
+}
+
 fn copied(length: u64, offset: u64, buffer: usize) -> usize {
     length.checked_sub(offset).map_or(usize::MIN, |left| {
         buffer.min(usize::try_from(left).unwrap_or(usize::MAX))

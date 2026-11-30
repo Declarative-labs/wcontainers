@@ -27,7 +27,7 @@ use wcontainers_processor_architecture_arm64::{
     Arm64, ConditionFlags, DataAccess, ExclusiveMonitor, InstructionFetch, PagePermission,
     Processor, User,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use zerocopy::{FromZeros, IntoBytes};
 
 use crate::boot::{
@@ -876,7 +876,7 @@ impl KvmSingleStepMachine {
         table + level_index(page, LEAF_LEVEL) * ENTRY_BYTES
     }
 
-    fn fill_table(&self, table: u64, entry: u64) {
+    fn fill_table(&mut self, table: u64, entry: u64) {
         let entries = [entry; ENTRIES as usize];
         self.write_bytes(table, entries.as_bytes());
     }
@@ -893,7 +893,7 @@ impl KvmSingleStepMachine {
         u64::from_le_bytes(entry)
     }
 
-    fn write_entry(&self, at: u64, entry: u64) {
+    fn write_entry(&mut self, at: u64, entry: u64) {
         self.write_bytes(at, &entry.to_le_bytes());
     }
 
@@ -906,7 +906,7 @@ impl KvmSingleStepMachine {
         );
     }
 
-    fn write_bytes(&self, at: u64, bytes: &[u8]) {
+    fn write_bytes(&mut self, at: u64, bytes: &[u8]) {
         let written = self.memory.write_at(Self::offset(at), bytes);
         assert_eq!(
             written,
@@ -922,7 +922,7 @@ impl KvmSingleStepMachine {
     }
 
     /// Writes a slot's contents into its page.
-    fn write_slot(&self, slot: u64, contents: &Slot) {
+    fn write_slot(&mut self, slot: u64, contents: &Slot) {
         assert!(
             (ARENA.start..RESIDENT.end).contains(&slot) && slot.is_multiple_of(PAGE_SIZE),
             "a slot is a page of the arena or the resident pages"

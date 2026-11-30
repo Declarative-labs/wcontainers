@@ -19,14 +19,12 @@ use wcontainers_abi::Permissions;
 use wcontainers_arm64::Way;
 use wcontainers_arm64::mirror::SLOT_SHIFT;
 use wcontainers_arm64::way::{DISPLACED_SLOTS, IN_PROCESS_SLOTS, Kept, OUTSIDE, SLOT_BITS};
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_executor::memory_space::{
     CopyMemoryError, InvalidAddressError, MapMemoryError, MemorySpace, PageTable,
 };
 use wcontainers_linux_process::{LinuxProcess, ProtFlags};
 use wcontainers_linux_process_direct::{DirectFixedMapping, DirectLinuxProcess};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// The end of every memory's guest addresses: its window, from address zero to the never mapped bytes.
 pub const WINDOW_END: u64 = OUTSIDE;
@@ -410,6 +408,14 @@ impl VolatileBytes for InProcessBytes<'_> {
         self.addresses.end - self.addresses.start
     }
 
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let mut bytes = [u8::MIN; LENGTH];
+        holds(self.len(), offset, LENGTH).then(|| {
+            self.read_at(offset, &mut bytes);
+            bytes
+        })
+    }
+
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         let count = copied(self.len(), offset, into.len());
         if count == usize::MIN {
@@ -419,8 +425,18 @@ impl VolatileBytes for InProcessBytes<'_> {
             .borrow()
             .read(self.addresses.start + offset, &mut into[..count])
     }
+}
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+impl VolatileBytesMut for InProcessBytes<'_> {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let fits = holds(self.len(), offset, LENGTH);
+        if fits {
+            self.write_at(offset, &bytes);
+        }
+        fits
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let count = copied(self.len(), offset, bytes.len());
         if count == usize::MIN {
             return count;
@@ -428,20 +444,6 @@ impl VolatileBytes for InProcessBytes<'_> {
         self.window
             .borrow()
             .write(self.addresses.start + offset, &bytes[..count])
-    }
-
-    /// The bytes are copied out first, so the sink is given them in one write.
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        let mut buffer = vec![u8::MIN; self.len() as usize];
-        let count = self.read(&mut buffer);
-        sink.write(&buffer[..count])
-    }
-
-    /// The source fills a buffer in one read, which is then copied in.
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let mut buffer = vec![u8::MIN; self.len() as usize];
-        let count = source.read(&mut buffer)?;
-        Ok(self.write(&buffer[..count]))
     }
 }
 
@@ -681,6 +683,14 @@ fn host_change<T, Refusal: core::fmt::Display>(changed: Result<T, Refusal>) -> T
 }
 
 /// How many bytes a copy at the offset moves: the shorter of the buffer and what lies from the offset to the end.
+/// Returns whether all `count` bytes from the offset lie inside `length` bytes.
+fn holds(length: u64, offset: u64, count: usize) -> bool {
+    u64::try_from(count)
+        .ok()
+        .and_then(|count| offset.checked_add(count))
+        .is_some_and(|end| end <= length)
+}
+
 fn copied(length: u64, offset: u64, buffer: usize) -> usize {
     length.checked_sub(offset).map_or(usize::MIN, |left| {
         buffer.min(usize::try_from(left).unwrap_or(usize::MAX))

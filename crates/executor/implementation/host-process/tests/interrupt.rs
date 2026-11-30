@@ -16,7 +16,7 @@ use wcontainers_executor::{
 use wcontainers_executor_host_process::executor::{HostProcess, HostProcessConfig};
 use wcontainers_executor_host_process::host::HostProcessHost;
 use wcontainers_processor_architecture_arm64::{Processor, ZERO_PROCESSOR};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 static HOST: OnceLock<Arc<HostProcessHost>> = OnceLock::new();
 

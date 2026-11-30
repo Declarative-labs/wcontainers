@@ -16,7 +16,7 @@ use wcontainers_executor_host_process::executor::{
 };
 use wcontainers_executor_host_process::host::HostProcessHost;
 use wcontainers_processor_architecture_arm64::{Processor, ZERO_PROCESSOR};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 static HOST: OnceLock<Arc<HostProcessHost>> = OnceLock::new();
 
@@ -58,7 +58,7 @@ fn ended<Wait>(stop: ExecutionStop<Processor<()>, Wait>) -> Processor<()> {
 }
 
 fn write_word(memory: &impl MemorySpace, address: u64, value: u64) {
-    let bytes = memory.borrow(address..address + WORD).expect("a word");
+    let mut bytes = memory.borrow(address..address + WORD).expect("a word");
     assert_eq!(bytes.write(&value.to_le_bytes()), WORD as usize);
 }
 
@@ -77,7 +77,7 @@ fn storing_space(executor: &HostProcess) -> (HostProcessMemory, HostProcessPageT
         encode::exception(form::SVC, 0),
     ];
     let code: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
-    let bytes = memory.borrow(CODE..CODE + code.len() as u64).expect("code");
+    let mut bytes = memory.borrow(CODE..CODE + code.len() as u64).expect("code");
     assert_eq!(bytes.write(&code), code.len());
     table
         .set_permissions(CODE..CODE + PAGE, Permissions::READ | Permissions::EXECUTE)

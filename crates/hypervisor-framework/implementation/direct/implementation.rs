@@ -38,15 +38,13 @@ use applevisor_sys::{
     hv_vm_destroy, hv_vm_get_max_vcpu_count, hv_vm_map, hv_vm_protect, hv_vm_unmap, os_release,
 };
 use memmap2::{MmapOptions, MmapRaw};
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_hypervisor_framework::{
     CACHE_LEVELS, CacheSizes, CacheType, Failure, FeatureReg, GicDistributorReg, GicIccReg,
     GicIchReg, GicIcvReg, GicIntId, GicMsiReg, GicRedistributorReg, HypervisorFramework,
     InterruptType, IpaGranule, MemoryFlags, Reg, SimdFpReg, SmePReg, SmeState, SmeZReg, SmeZt0,
     SysReg, VcpuExit, VcpuId,
 };
-use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes};
+use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 // The framework takes a vector register's value in a vector register, as C passes a 16-byte vector, and applevisor-sys
@@ -106,20 +104,22 @@ impl VolatileBytes for HvfMemory {
         self.bytes.len()
     }
 
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        self.bytes.read_array_at(offset)
+    }
+
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         self.bytes.read_at(offset, into)
     }
+}
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+impl VolatileBytesMut for HvfMemory {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        self.bytes.write_array_at(offset, bytes)
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         self.bytes.write_at(offset, bytes)
-    }
-
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        self.bytes.read_to(sink)
-    }
-
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        self.bytes.write_from(source)
     }
 }
 

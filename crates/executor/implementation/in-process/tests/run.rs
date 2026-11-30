@@ -23,7 +23,7 @@ use wcontainers_processor_architecture_arm64::{
     AccessDirection, ConditionFlags, Exception, FaultStatus, Processor, SystemAccess,
     ZERO_PROCESSOR,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// Where the guest's instructions, data, read-only page, write-only page and stack page are.
 const CODE: u64 = 0x4_0000;
@@ -247,7 +247,7 @@ impl TrapHandler for Handler<'_> {
 }
 
 fn write_word(memory: &InProcessMemory, at: u64, word: u64) {
-    let bytes = memory.borrow(at..at + 8).expect("inside the window");
+    let mut bytes = memory.borrow(at..at + 8).expect("inside the window");
     assert_eq!(bytes.write(&word.to_le_bytes()), 8);
 }
 

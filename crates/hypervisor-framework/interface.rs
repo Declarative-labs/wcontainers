@@ -8,7 +8,7 @@ use applevisor_sys::{
     hv_return_t, hv_simd_fp_reg_t, hv_sme_p_reg_t, hv_sme_z_reg_t, hv_sme_zt0_uchar64_t,
     hv_sys_reg_t, hv_vcpu_exit_t, hv_vcpu_sme_state_t, hv_vcpu_t,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// Every function of [Hypervisor.framework](https://developer.apple.com/documentation/hypervisor) on ARM64, each one method named without its `hv_` prefix.
 ///
@@ -25,7 +25,7 @@ pub trait HypervisorFramework {
     type Vm;
     /// A vCPU, which only the thread that made it may use or end.
     type Vcpu;
-    type Memory: VolatileBytes;
+    type Memory: VolatileBytesMut;
 
     fn vm_config_create(&self) -> Result<Self::VmConfig, Failure>;
     fn vm_config_get_max_ipa_size(&self) -> Result<u32, Failure>;

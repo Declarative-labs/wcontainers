@@ -24,13 +24,11 @@ use vmm_sys_util::ioctl::{
     _IOC_NONE, _IOC_READ, _IOC_WRITE, ioctl, ioctl_expr, ioctl_with_mut_ref, ioctl_with_ptr,
     ioctl_with_ref,
 };
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_kvm::{
     CreateGuestMemfd, EnableCap, Errno, GuestDebug, IrqRoutingEntry, Kvm, MTE_GRANULE_BYTES,
     MemoryAttributes, MpState, Msi, PreFaultMemory, VcpuEvents, VcpuInit,
 };
-use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes};
+use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 #[cfg(test)]
@@ -213,20 +211,22 @@ impl VolatileBytes for UserMemory {
         self.bytes.len()
     }
 
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        self.bytes.read_array_at(offset)
+    }
+
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         self.bytes.read_at(offset, into)
     }
+}
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+impl VolatileBytesMut for UserMemory {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        self.bytes.write_array_at(offset, bytes)
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         self.bytes.write_at(offset, bytes)
-    }
-
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        self.bytes.read_to(sink)
-    }
-
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        self.bytes.write_from(source)
     }
 }
 
@@ -878,8 +878,8 @@ impl Kvm for DirectKvm {
         &vcpu.run.bytes
     }
 
-    fn vcpu_dirty_ring<'vcpu>(&self, vcpu: &'vcpu KvmVcpu) -> Option<&'vcpu PointerBytes> {
-        vcpu.dirty_ring.as_ref().map(|ring| &ring.bytes)
+    fn vcpu_dirty_ring<'vcpu>(&self, vcpu: &'vcpu mut KvmVcpu) -> Option<&'vcpu mut PointerBytes> {
+        vcpu.dirty_ring.as_mut().map(|ring| &mut ring.bytes)
     }
 
     fn run(&self, vcpu: &KvmVcpu) -> Result<(), Errno> {
