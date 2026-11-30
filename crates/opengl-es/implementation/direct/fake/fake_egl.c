@@ -200,6 +200,15 @@ static int fake_way(const char *way) {
     return access(path, F_OK) == 0;
 }
 
+/* Makes FAKE_LOG's file with `.` and `way` after it, which a test waits for. */
+static void fake_mark(const char *way) {
+    if (!fake.logging) return;
+    char path[4096];
+    snprintf(path, sizeof path, "%s.%s", getenv("FAKE_LOG"), way);
+    FILE *file = fopen(path, "w");
+    if (file) fclose(file);
+}
+
 /* Whether an EGL command refuses. */
 static int fake_refusing(void) {
     return fake_way("refuse");
@@ -621,6 +630,11 @@ int32_t eglGetError(void) {
 uint32_t eglMakeCurrent(void *display, void *draw_surface, void *read_surface, void *context) {
     fake_log("eglMakeCurrent %s %s %s %s", fake_handle_name(display), fake_handle_name(draw_surface), fake_handle_name(read_surface), fake_handle_name(context));
     if (fake.lies && fake_next() % 16 == 0) return 0;
+    /* In the way "hold-make-current": says it is inside ("inside"), then waits for "release" (at most 2 s). */
+    if (fake_way("hold-make-current")) {
+        fake_mark("inside");
+        for (int waited = 0; waited < 400 && !fake_way("release"); waited++) usleep(5000);
+    }
     uint32_t answer = answered(1);
     if (answer) {
         fake.current = context;
@@ -636,7 +650,8 @@ const char *eglQueryString(void *display, int32_t name) {
     fake_start();
     fake_log("eglQueryString %s %lld", fake_handle_name(display), (long long)name);
     const char *text = "fake";
-    if (display == NULL) text = "EGL_KHR_client_get_all_proc_addresses";
+    /* The client extensions: null in the way "no-client-extensions". */
+    if (display == NULL) text = fake_way("no-client-extensions") ? NULL : "EGL_KHR_client_get_all_proc_addresses";
     else if (fake_refusing() || (fake.lies && fake_next() % 4 == 0)) text = NULL;
     fake_log("  returned %s", fake_text(text));
     return text;

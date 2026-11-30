@@ -101,9 +101,19 @@ mod runtime {
     }
 }
 
+/// The entry points the glue itself calls, which every library it loads has (EGL 1.0's core, and eglGetProcAddress
+/// for EGL_KHR_client_get_all_proc_addresses): a library without one is refused at its load.
+struct Own {
+    make_current: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void, *mut c_void) -> u32,
+    get_current_context: unsafe extern "system" fn() -> *mut c_void,
+    get_current_surface: unsafe extern "system" fn(i32) -> *mut c_void,
+    get_proc_address: unsafe extern "system" fn(*const u8) -> *mut c_void,
+}
+
 /// The library loaded, its entry points, and the gate that keeps a destroy from running beside any other call.
 struct Loaded {
     entries: calls::Entries,
+    own: Own,
     /// Every call holds this for reading while it runs; a destroy holds it for writing.
     gate: RwLock<()>,
     /// Kept loaded while any handle, binding or library value of it lives.
@@ -145,20 +155,25 @@ impl Library {
             let symbol = unsafe { library.get::<unsafe extern "system" fn()>(name.to_bytes_with_nul()) };
             symbol.map_or(core::ptr::null(), |symbol| *symbol as *const c_void)
         });
-        let loaded = Arc::new(Loaded { entries, gate: RwLock::new(()), _library: library });
-        keep(folder, &loaded);
-        let library = Library { loaded };
-        // Every client API entry point must come by name (EGL 1.5, or EGL_KHR_client_get_all_proc_addresses).
-        let extensions = {
-            let _gate = library.reading();
-            let query = library.entries().query_string?;
-            #[expect(unsafe_code, reason = "egl.xml: eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS) reads nothing of ours and returns the client extensions or null")]
-            // SAFETY: no pointer of ours is passed.
-            let text = unsafe { query(core::ptr::null_mut(), constants::EXTENSIONS) };
-            runtime::copied_text(text).unwrap_or_default()
+        // Every client API entry point must come by name (EGL 1.5, or EGL_KHR_client_get_all_proc_addresses). (No
+        // handle of this library exists yet, so nothing can be destroyed beside the query.)
+        let query = entries.query_string?;
+        #[expect(unsafe_code, reason = "egl.xml: eglQueryString(EGL_NO_DISPLAY, EGL_EXTENSIONS) reads nothing of ours and returns the client extensions or null")]
+        // SAFETY: no pointer of ours is passed.
+        let text = unsafe { query(core::ptr::null_mut(), constants::EXTENSIONS) };
+        let extensions = runtime::copied_text(text).unwrap_or_default();
+        if !extensions.split(|&byte| byte == b' ').any(|name| name == b"EGL_KHR_client_get_all_proc_addresses") {
+            return None;
+        }
+        let own = Own {
+            make_current: entries.make_current?,
+            get_current_context: entries.get_current_context?,
+            get_current_surface: entries.get_current_surface?,
+            get_proc_address: entries.get_proc_address?,
         };
-        let names_all = extensions.split(|&byte| byte == b' ').any(|name| name == b"EGL_KHR_client_get_all_proc_addresses");
-        (names_all && library.entries().get_proc_address.is_some() && library.entries().get_current_context.is_some() && library.entries().get_current_surface.is_some()).then_some(library)
+        let loaded = Arc::new(Loaded { entries, own, gate: RwLock::new(()), _library: library });
+        keep(folder, &loaded);
+        Some(Library { loaded })
     }
 
     /// How many calls the glue itself refused on the calling thread, before reaching the library: a test tells the
@@ -169,6 +184,10 @@ impl Library {
 
     fn entries(&self) -> &calls::Entries {
         &self.loaded.entries
+    }
+
+    fn own(&self) -> &Own {
+        &self.loaded.own
     }
 
     fn identity(&self) -> Address {
@@ -307,8 +326,10 @@ pub struct Binding {
 
 impl Binding {
     /// Makes the context current on this thread when it is not; false when it cannot be (a handle destroyed, or EGL
-    /// refusing), and then no OpenGL ES call may be made.
+    /// refusing), and then no OpenGL ES call may be made. Every handle's liveness is read once, under the gate no
+    /// destroy passes, so that none is destroyed between that reading and eglMakeCurrent.
     pub fn enter(&self) -> bool {
+        let _gate = self.library.reading();
         let alive = |held: &Option<Arc<Held>>| held.as_ref().is_none_or(|held| held.alive.load(Ordering::Acquire));
         if !self.context.alive.load(Ordering::Acquire) || !alive(&self.draw) || !alive(&self.read) {
             return false;
@@ -316,17 +337,11 @@ impl Binding {
         if self.current() {
             return true;
         }
-        let entries = self.library.entries();
-        let _gate = self.library.reading();
-        if !self.context.alive.load(Ordering::Acquire) || !alive(&self.draw) || !alive(&self.read) {
-            return false;
-        }
-        let Some(make_current) = entries.make_current else { return false };
         let address = |held: &Option<Arc<Held>>| held.as_ref().map_or(core::ptr::null_mut(), |held| core::ptr::with_exposed_provenance_mut(held.address));
         #[expect(unsafe_code, reason = "egl.xml: eglMakeCurrent takes a display, two surfaces and a context, here all alive handles of this library, read under the gate no destroy passes")]
         // SAFETY: every handle is one EGL made and has not destroyed (alive, checked under the gate).
         let made = unsafe {
-            make_current(
+            (self.library.own().make_current)(
                 core::ptr::with_exposed_provenance_mut(self.display),
                 address(&self.draw),
                 address(&self.read),
@@ -340,8 +355,7 @@ impl Binding {
     /// §3.7.4: eglGetCurrentSurface of each, eglGetCurrentContext; a context is current with its own display only, so
     /// the display is the binding's when the context is); a binding of no surface is current with none.
     fn current(&self) -> bool {
-        let entries = self.library.entries();
-        let (Some(surface), Some(context)) = (entries.get_current_surface, entries.get_current_context) else { return false };
+        let Own { get_current_surface: surface, get_current_context: context, .. } = *self.library.own();
         #[expect(unsafe_code, reason = "egl.xml: eglGetCurrentSurface takes EGL_DRAW or EGL_READ and returns the thread's current surface of it or EGL_NO_SURFACE")]
         // SAFETY: no pointer is passed.
         let draw = unsafe { surface(constants::DRAW) };
@@ -357,10 +371,9 @@ impl Binding {
 
     /// The address of a client API entry point, or null; only ever typed by the registry's declaration.
     pub fn entry_address(&self, name: &CStr) -> *const c_void {
-        let Some(get_proc_address) = self.library.entries().get_proc_address else { return core::ptr::null() };
         #[expect(unsafe_code, reason = "egl.xml: eglGetProcAddress reads a zero-ended name and returns an address or null")]
         // SAFETY: the name is zero-ended.
-        let address = unsafe { get_proc_address(name.as_ptr().cast()) };
+        let address = unsafe { (self.library.own().get_proc_address)(name.as_ptr().cast()) };
         address.cast_const()
     }
 }

@@ -41,6 +41,14 @@ const SECOND_DISPLAY: &str = "second-display";
 const NULL_CONFIG: &str = "null-config";
 const FEWER_FOUND: &str = "fewer-found";
 const SAME_HANDLE: &str = "same-handle";
+/// The stand-in's way of giving null for the client extensions (eglQueryString of no display).
+const NO_CLIENT_EXTENSIONS: &str = "no-client-extensions";
+/// The stand-in's way of holding eglMakeCurrent: it makes INSIDE, then waits for RELEASE before it answers.
+const HOLD_MAKE_CURRENT: &str = "hold-make-current";
+const INSIDE: &str = "inside";
+const RELEASE: &str = "release";
+/// How long a destroy beside a held eglMakeCurrent is given to reach the library before the hold is released.
+const DESTROY_GIVEN: std::time::Duration = std::time::Duration::from_millis(200);
 /// The extensions the stand-in names while MANY_EXTENSIONS is on (fake_egl.c's MANY_EXTENSIONS).
 const MANY: usize = 5000;
 /// The most extensions the glue reads of a library (implementation.rs's MOST_EXTENSIONS).
@@ -50,13 +58,43 @@ const GIVEN_BACK: &str = "  ";
 
 /// The stand-in library built from fake/fake_egl.c, as libEGL.so.1 in a folder of this test's.
 fn built() -> PathBuf {
-    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("fake-egl");
+    built_as("fake-egl", &[])
+}
+
+/// The stand-in library built with the C definitions `defines`, as libEGL.so.1 in the folder `name` of this test's.
+fn built_as(name: &str, defines: &[String]) -> PathBuf {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     std::fs::create_dir_all(&folder).expect("the stand-in's folder made");
     let compiler = std::env::var_os("WCONTAINERS_CC").unwrap_or_else(|| "cc".into());
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("fake").join("fake_egl.c");
-    let status = Command::new(compiler).args(["-O1", "-std=c11", "-shared", "-fPIC", "-o"]).arg(folder.join("libEGL.so.1")).arg(&source).arg("-ldl").status().expect("the C compiler runs");
+    let status = Command::new(compiler).args(["-O1", "-std=c11", "-shared", "-fPIC"]).args(defines).arg("-o").arg(folder.join("libEGL.so.1")).arg(&source).arg("-ldl").status().expect("the C compiler runs");
     assert!(status.success(), "the stand-in builds from {}", source.display());
     folder
+}
+
+/// The EGL entry points the glue itself calls (implementation.rs's `Own`, and eglQueryString for the client extensions):
+/// a library without any one of them is refused at its load.
+const OWN_ENTRIES: [&str; 5] = ["eglQueryString", "eglMakeCurrent", "eglGetCurrentContext", "eglGetCurrentSurface", "eglGetProcAddress"];
+
+/// A library is refused at its load when it lacks an entry point the glue itself calls (the stand-in built with that
+/// export renamed), or when its client extensions do not name EGL_KHR_client_get_all_proc_addresses (none named: the
+/// stand-in gives null for them); the stand-in as it is loads.
+fn libraries_refused(folder: &Path, calls: &mut Calls) {
+    for entry in OWN_ENTRIES {
+        let without = built_as(&format!("fake-egl-without-{entry}"), &[format!("-D{entry}=fake_without_{entry}")]);
+        if Library::load(Some(&without)).is_some() {
+            calls.failed(&format!("a library without {entry} was loaded"));
+        }
+    }
+    calls.flag(NO_CLIENT_EXTENSIONS, true);
+    if Library::load(Some(folder)).is_some() {
+        calls.failed("a library naming no client extension was loaded");
+    }
+    calls.flag(NO_CLIENT_EXTENSIONS, false);
+    if Library::load(Some(folder)).is_none() {
+        calls.failed("the stand-in, naming EGL_KHR_client_get_all_proc_addresses and having every entry point, was refused");
+    }
+    calls.read = calls.lines().len();
 }
 
 /// A byte range as the stand-in logs it: its count and FNV-1a hash.
@@ -252,7 +290,7 @@ fn every_argument_reaches_the_library() {
     let Some(log) = std::env::var_os(LOG_VARIABLE).map(PathBuf::from) else {
         let folder = built();
         let log = folder.join("calls.log");
-        for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND, SAME_HANDLE] {
+        for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND, SAME_HANDLE, NO_CLIENT_EXTENSIONS, HOLD_MAKE_CURRENT, INSIDE, RELEASE] {
             let _ = std::fs::remove_file(folder.join(format!("calls.log.{way}")));
         }
         let binary = std::env::current_exe().expect("the test binary");
@@ -270,6 +308,7 @@ fn every_argument_reaches_the_library() {
     let folder = PathBuf::from(std::env::var_os(FOLDER_VARIABLE).expect("the stand-in's folder named"));
     let library = Library::load(Some(&folder)).expect("the stand-in loads");
     let mut calls = Calls { log, read: 0, checked: 0, given_back: 0, after: Vec::new(), failures: Vec::new() };
+    libraries_refused(&folder, &mut calls);
     let other = Library::load(Some(&folder)).expect("the stand-in loads as another library");
     every_egl_method(&library, &other, &mut calls);
     drop(other);
@@ -457,6 +496,17 @@ fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
     bind_refused(library, &other_display, &first, [&draw, &read], "a context and surfaces of this library on another library's display", calls);
     // Of live handles of its display, each surface reaches eglMakeCurrent in its own place when the context is entered.
     bind_made(library, &display, &first, [&draw, &read], [&shown, &draw_shown, &read_shown, &first_shown], calls);
+    // A binding of no surface (EGL_KHR_surfaceless_context) is made current with none, once: current with no surface,
+    // its next call reaches no eglMakeCurrent.
+    let surfaceless = <OpenGlEsContext as OnEgl<Library>>::new(library, &display, &first, None, None).expect("a binding of no surface");
+    calls.read = calls.lines().len();
+    surfaceless.flush();
+    calls.expect("eglMakeCurrent", &format!("eglMakeCurrent {shown} null null {first_shown}"));
+    surfaceless.flush();
+    calls.not_reached("eglMakeCurrent");
+    drop(surfaceless);
+    let _ = library.make_current(&display, None, None, None);
+    calls.read = calls.lines().len();
 
     // Configurations the library wrote but did not count, or wrote null, are none.
     for (way, given) in [(NULL_CONFIG, [true, false, true]), (FEWER_FOUND, [true, true, false])] {
@@ -549,7 +599,71 @@ fn every_egl_method(library: &Library, other: &Library, calls: &mut Calls) {
         gl.flush();
         calls.not_reached("eglMakeCurrent");
     }
+    // A binding whose eglMakeCurrent the library refuses (as EGL does for a context current on another thread,
+    // EGL_BAD_ACCESS, EGL 1.5 §3.7.3) is not entered: its call reaches no context, neither its own nor the one the
+    // library keeps current on the thread (`one`'s, EGL 1.5 §3.7.3: a refused eglMakeCurrent changes nothing), and the
+    // glue records CONTEXT_LOST for it. `one` is then still current, and `both` asks again once the library accepts.
+    calls.refusing(true);
+    calls.read = calls.lines().len();
+    let refusals_before = both.refusals();
+    both.flush();
+    let asked = format!("eglMakeCurrent {shown} {draw_shown} {read_shown} {first_shown}");
+    let reached: Vec<String> = calls.lines().get(calls.read..).unwrap_or_default().iter().filter(|line| line.starts_with("eglMakeCurrent ") || line.starts_with("gl")).cloned().collect();
+    if reached != [asked.clone()] {
+        calls.failed(&format!("a binding whose eglMakeCurrent was refused: the library received {reached:?}, expected only {asked:?}"));
+    }
+    let (refusals, error) = (both.refusals(), both.get_error());
+    if refusals != refusals_before + 1 || error != constants::CONTEXT_LOST {
+        calls.failed(&format!("a binding whose eglMakeCurrent was refused: refusals {refusals_before} -> {refusals}, error {error:#x}, expected one more and CONTEXT_LOST"));
+    }
+    calls.refusing(false);
+    calls.read = calls.lines().len();
+    one.flush();
+    let reached: Vec<String> = calls.lines().get(calls.read..).unwrap_or_default().iter().filter(|line| line.starts_with("eglMakeCurrent ") || line.starts_with("gl")).cloned().collect();
+    if reached != ["glFlush"] {
+        calls.failed(&format!("the binding current before a refused eglMakeCurrent: the library received {reached:?}, expected only glFlush"));
+    }
+    both.flush();
+    calls.expect("eglMakeCurrent", &asked);
     let _ = library.make_current(&display, None, None, None);
+    calls.read = calls.lines().len();
+
+    // A surface destroyed while a binding of it is being made current, on another thread, reaches the library only
+    // after eglMakeCurrent has answered: entering holds the gate a destroy takes (implementation.rs), so the library
+    // never receives a handle the glue has destroyed. (The stand-in holds eglMakeCurrent until the destroy has had
+    // DESTROY_GIVEN to reach it.)
+    let held_surface = library.create_pbuffer_surface(&display, &config, &[egl::WIDTH, 10, egl::HEIGHT, 11, egl::NONE]).expect("a surface to destroy beside eglMakeCurrent");
+    calls.read = calls.lines().len();
+    calls.flag(HOLD_MAKE_CURRENT, true);
+    std::thread::scope(|scope| {
+        let (library, display, first, surface) = (library, &display, &first, &held_surface);
+        let entering = scope.spawn(move || {
+            let gl = <OpenGlEsContext as OnEgl<Library>>::new(library, display, first, Some(surface), Some(surface)).expect("a binding of the surface to destroy");
+            gl.flush();
+            drop(gl);
+            let _ = library.make_current(display, None, None, None);
+        });
+        let inside = PathBuf::from(format!("{}.{INSIDE}", calls.log.display()));
+        let waited = std::time::Instant::now();
+        while !inside.exists() && waited.elapsed() < std::time::Duration::from_secs(5) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let destroying = scope.spawn(move || library.destroy_surface(display, surface));
+        std::thread::sleep(DESTROY_GIVEN);
+        calls.flag(RELEASE, true);
+        let _ = entering.join();
+        let _ = destroying.join();
+    });
+    for way in [HOLD_MAKE_CURRENT, INSIDE, RELEASE] {
+        calls.flag(way, false);
+    }
+    let lines: Vec<String> = calls.lines().get(calls.read..).unwrap_or_default().to_vec();
+    let made = lines.iter().position(|line| line.starts_with("eglMakeCurrent ")).map(|at| at + 1);
+    let answered = made.filter(|at| lines.get(*at).is_some_and(|line| line.starts_with("  returned ")));
+    let destroyed = lines.iter().position(|line| line.starts_with("eglDestroySurface "));
+    if answered.is_none() || destroyed.is_none() || destroyed < answered {
+        calls.failed(&format!("a surface destroyed beside eglMakeCurrent of it: the library received {lines:?}, the destroy only after eglMakeCurrent answered"));
+    }
     calls.read = calls.lines().len();
 
     // Each destroyed, then refused by the glue before the library: the read surface first, so that a context with a
