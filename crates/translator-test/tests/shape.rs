@@ -1,7 +1,7 @@
 //! What a translation is made of, as the translator documents it: the pieces the lookup table holds, the loop
 //! pieces that follow them, and the blob bytes it read.
 
-use wasmparser::{ElementItems, ElementKind, Parser, Payload, TypeRef};
+use wasmparser::{ElementItems, ElementKind, Operator, Parser, Payload, TypeRef};
 use wcontainers_arm64::{Arm64, Host, Offer};
 use wcontainers_guest_cpu::Guest;
 use wcontainers_guest_cpu::Reason;
@@ -421,6 +421,91 @@ fn a_frame_known_on_both_ways_to_a_point_holds_there() {
         ]),
         (0, 1),
         "the accesses checked alone and the frame checks"
+    );
+}
+
+/// MOVZ X9, #7 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MOVZ--Move-wide-with-zero->).
+const SEVEN_INTO_X9: u32 = 0xD280_00E9;
+/// MOVZ X0, #3.
+const THREE_INTO_X0: u32 = 0xD280_0060;
+/// ADD X9, X9, #1.
+const ADD_ONE_TO_X9: u32 = 0x9100_0529;
+/// Where x9 is kept in the thread block: its place in [`wcontainers_abi::RegisterBlock`].
+const X9_IN_THE_BLOCK: u64 =
+    (std::mem::offset_of!(wcontainers_abi::RegisterBlock, x) + 9 * 8) as u64;
+
+/// In the code of the words translated at full look-ahead for size: the stores of x9 to the thread block and its
+/// loads from it between a loop's start and its last branch back to it (each turn runs those), and its loads in all.
+fn x9_in_the_block(words: &[u32]) -> (usize, usize, usize) {
+    let wasm = translated(words, LookAhead::Full, Optimise::Size).modules[0]
+        .wasm
+        .clone();
+    let mut counts = (0, 0, 0);
+    for payload in Parser::new(0).parse_all(&wasm) {
+        let Payload::CodeSectionEntry(body) = payload.expect("a module the parser reads") else {
+            continue;
+        };
+        // The blocks open, innermost last: where each starts, and for a loop where its last branch back is so far.
+        let mut open: Vec<(bool, usize)> = Vec::new();
+        let mut turns: Vec<(usize, usize)> = Vec::new();
+        let mut back = std::collections::HashMap::new();
+        let (mut stored, mut loaded) = (Vec::new(), Vec::new());
+        let mut operators = body.get_operators_reader().expect("operators");
+        let mut at = 0;
+        while !operators.eof() {
+            let mut branch = |depth: u32, open: &[(bool, usize)]| {
+                let (is_loop, start) = open[open.len() - 1 - depth as usize];
+                if is_loop {
+                    back.insert(start, at);
+                }
+            };
+            match operators.read().expect("an operator") {
+                Operator::Loop { .. } => open.push((true, at)),
+                Operator::Block { .. } | Operator::If { .. } | Operator::TryTable { .. } => {
+                    open.push((false, at))
+                }
+                Operator::End => {
+                    if let Some((true, start)) = open.pop()
+                        && let Some(&last) = back.get(&start)
+                    {
+                        turns.push((start, last));
+                    }
+                }
+                Operator::Br { relative_depth } | Operator::BrIf { relative_depth } => {
+                    branch(relative_depth, &open)
+                }
+                Operator::I64Store { memarg } if memarg.offset == X9_IN_THE_BLOCK => {
+                    stored.push(at)
+                }
+                Operator::I64Load { memarg } if memarg.offset == X9_IN_THE_BLOCK => loaded.push(at),
+                _ => {}
+            }
+            at += 1;
+        }
+        let in_a_turn = |at: &usize| turns.iter().any(|&(start, last)| start < *at && *at < last);
+        counts.0 += stored.iter().filter(|at| in_a_turn(at)).count();
+        counts.1 += loaded.iter().filter(|at| in_a_turn(at)).count();
+        counts.2 += loaded.len();
+    }
+    counts
+}
+
+/// A register a loop neither reads nor writes is written back before the loop and loaded again where the loop is
+/// left, so no turn of the loop stores or loads it: x9, set before a loop that counts x0 down and added to after, is
+/// loaded once, after the loop.
+#[test]
+fn a_register_a_loop_leaves_alone_stays_in_the_thread_block_through_it() {
+    assert_eq!(
+        x9_in_the_block(&[
+            SEVEN_INTO_X9,
+            THREE_INTO_X0,
+            SUBTRACT_ONE,
+            BRANCH_BACK_UNLESS_ZERO,
+            ADD_ONE_TO_X9,
+            RETURN,
+        ]),
+        (0, 0, 1),
+        "x9's stores and loads in a turn of the loop, and its loads in all"
     );
 }
 
