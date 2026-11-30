@@ -1049,3 +1049,165 @@ executor) still does not build here (executor-wasmtime's fix not merged).
 ### Next
 KP2 and KF wait on the owner's Linux kernel crate. The owner question on the fault address. The
 three gaps above. x86-64: not measured (the machine could not be reached).
+
+## 2026-11-30, run 39: the check's three plants, the fault byte settled, the bugs the new tests found
+
+His main is still `4406c0201` (fetched again at the start and the end), an ancestor of the branch;
+every owner file beside an `interface.rs` (90) and the root files are byte-identical to it.
+
+### The check's three plants, each now caught by a test against the reference (MEASURED)
+- q_force_esr_on_sigill: new guest faultrecords reads the fault record (ESR record, class, write
+  bit, fault address) of every fault signal's frame: SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGSYS and
+  a sent SIGUSR1, alone and after an earlier fault of the thread, in a fork child and a new thread
+  (processes::every_fault_signals_record_matches_reference). Under the plant: ours "signal 4 code
+  1: esr record 1 class 22", theirs "esr record 0 class 0".
+- q_rseq_inside_no_wrap: rseqabort runs a section that starts past the call and wraps round the
+  address space to it. Under the plant: ours "returned 1 ... after the call", theirs "returned 2
+  ... the abort address".
+- q_wait4_negative_process: waits runs wait4 for the group of a leader already reaped. Under the
+  plant: ours "No child process", theirs "the member, killed by 9".
+
+### Bugs the new tests found, each fixed with its test against the reference (MEASURED)
+- A thread's last fault record is Linux's thread state (`thread.fault_code`, `fault_address`): a
+  breakpoint's SIGTRAP and a filter's SIGSYS keep it (they go through `arm64_force_sig_fault`
+  alone), an undefined instruction's SIGILL clears it (`arm64_notify_die` with no syndrome), and
+  every later frame of the thread, a sent signal's too, shows it. Here SIGTRAP and SIGSYS cleared it.
+- CLONE_NEWUSER's EACCES came after the RLIMIT_NPROC check (EAGAIN for a user over its limit); the
+  reference answers EACCES first. Where the reference's EACCES comes from (MEASURED,
+  kpnewuser probe): AppArmor. The host sets kernel.apparmor_restrict_unprivileged_userns to 1 and
+  the container runs under the docker-default profile; with `--security-opt apparmor=unconfined`
+  (or `--privileged`) the same clone makes a child. user.max_user_namespaces is 1430995.
+- Docker's profile is built for the container's powers: with CAP_SYS_ADMIN it lets clone's
+  namespace flags and clone3 through and 20 calls more; 11 other powers each let their calls
+  through (MEASURED with `--cap-add` for 24 powers and ALL; no power refuses more). Ours refused
+  them whatever the powers. The table and its unit tests are in seccomp.rs; clonepowers runs under
+  an administrator's profile against the reference.
+- A filter's SECCOMP_RET_ERRNO of 512 to 516 (the kernel's restart answers) made the call run
+  again for ever; Linux reads those only in `do_signal`, which runs with a signal pending, and
+  returns them as they are (filtercodes, MEASURED: "call errno 512"). Here no signal can be
+  pending as a filter's answer returns (READ: the filter answers within the call; an embedder's
+  `send_signal` waits for the kernel to settle; a signal pending before the call was taken on the
+  way back from the last one; only a parked thread is marked suspended in its call), so a filter's
+  answer is never a restart answer; the test for a pending signal was unreachable (its mutant
+  survived) and is not written (`f2f442a30`).
+- filtercodes is new: every classic BPF code a filter may hold, by the value it computes, and the
+  programs Linux refuses, against the reference (the whole-file mutation of seccomp.rs found the
+  BPF interpreter covered by no comparison). Linux's first code check (`chk_code_allowed`, the
+  codes of classic BPF) refuses nothing seccomp's own list does not, with the same EINVAL, so it is
+  gone here (`classic_code`: 51 mutants, the 36 that survived each let more codes through it,
+  which the second check refuses).
+- ownersignals is new: who a file owner's SIGIO reaches by the namer's real and effective users
+  against the target's real and saved ones (`sigio_perm`), and for a group owner only the group.
+- A core dump did not meet the embedder's watches on the memory it reads (lazy memory dumped the
+  cleared stand-ins): the fix of `a28c4e7c5` is back, with dumpread (program data nothing touches)
+  plain and under lazy memory (MEASURED: with the watch taken back, ours "starts  ends ", theirs
+  "starts abcdefgh ends stuvwxyz"). That brings coredump.rs into the mutation bar; its content
+  test core_dumps_match_reference stays on fails16, so a new test,
+  processes::dumped_cores_match_reference_but_for_the_written_gaps, compares every line of coredump.c
+  but three written gaps: the SVE note (0x405), auxv keys 27 to 29 (AT_RSEQ_FEATURE_SIZE,
+  AT_RSEQ_ALIGN, AT_HWCAP3) and the psinfo flag bit 0x800000 the reference sets (MEASURED, its
+  name not found here).
+- The whole-file mutation of coredump.rs then found what no test compared; coredumped.c is new
+  (processes::core_dump_fields_match_reference, and embedder::a_core_dump_on_a_backend_volume_
+  matches_reference for the stages that wait on the backend). It found two more bugs, fixed:
+  every thread's NT_ARM_SYSTEM_CALL is -1 on the reference (`do_signal`'s `forget_syscall` comes
+  before the dump), where we gave the call of a thread in one; and a first thread that waits for
+  another thread's dump shows PF_POSTCOREDUMP and neither PF_EXITING nor PF_SUPERPRIV (MEASURED
+  0x400448 less the 0x800000 bit). Checks the dump makes that cannot fail here are gone: the new
+  file's link count, type, owner and writability (made just now with O_EXCL and O_WRONLY by this
+  user; files::open gives a new node the caller's fsuid), O_NOFOLLOW and O_LARGEFILE, an empty
+  layout (the ELF header is always written), a write of no bytes, and the pending skip in
+  `dump_align` (one is pending only once the writer stopped). A third bug: a private mapping of
+  /dev/zero was dumped as anonymous memory; Linux keeps the device's file for it (`mmap_zero`), so
+  MAPPED_PRIVATE alone writes it (MEASURED: 2 of 2 pages there, 0 here). Fixed.
+
+### The fault address (settled by the orchestrator from his guest executor clause)
+A memory fault names a byte the access may not touch. embedder_fault's path for an executor that
+names an allowed first byte of a crossing access was unreachable under that statement: REMOVED
+(the smaller of the two choices), with LARGEST_ACCESS and the record's `holds_back_write`.
+
+### The other survivors of run 38
+- frame_touched 1379:17 and 1387:38: framewatched (embedder::taking_a_signal_meets_the_watches_on_
+  what_it_writes_and_no_others) asserts that an ignored SIGURG meets no watch on the set_tid_address
+  word and that a handler's frame meets the watches of exactly its pages, not the page above the
+  alternate stack's top.
+- q_stopped_in_line_acts: stoppedsignals sends SIGUSR2 then SIGUSR1 to a stopped process; Linux
+  takes the lower first, so SIGUSR2's handler runs first ("21", 12 of 12 reference runs). Under the
+  plant: ours "12".
+- `thread.vfork_parent = None` in make_child and make_thread: removed. A copy names the vfork
+  parent of the task it copies, which never waits on the copy's channel (a task is never its own
+  vfork parent, READ: vfork_wait and release_vfork key on the child).
+- The two tests flaky under load, made exact: usercounts runs as a user drawn at random from a
+  billion, as pipeusers does (the reference counts a user's pipes across the host, so any other
+  run as user 54321 at the same moment changes its answers; INFERRED as the check's one failure:
+  three runs at once in my probe gave the same lines); killorder states its "reaped at once 0"
+  lines from documented behavior (signal(7): a signal is acted on as its target returns to its own
+  code) and compares only how each child ends with the reference, whose one CPU is shared with the
+  machine (16 of 16 reference runs gave 0; the check saw a 1 under load).
+- A signal pending for the thread and for its process at once: pendingtwice (the mutant of
+  `signal_pending` that takes the two sets' exclusive or, and so makes sigsuspend sleep for ever).
+
+### The mutation bar (cargo-mutants 27.1.0, ARM64 only, never in a lock file; runner in scratch)
+Whole files, every function: signal.rs, syscall/clone.rs, seccomp.rs (all at `5d07c99a0`) and
+syscall/coredump.rs (at `d140a123f`, then its survivors' functions again at `9165720a8`); the
+lines this run changed in memory.rs, implementation.rs, container.rs, syscall/mod.rs,
+syscall/seccomp.rs, process.rs and signal.rs's later lines (`--in-diff`); every survivor that is not
+an exclusive or of disjoint bits again on the wide set with the backend targets (`257bf20dd`).
+Results merged per mutant (MEASURED; SCRATCH/kernel-port/evidence/r39/mutants-out):
+
+| File | Mutants | Caught or timed out | Unviable | Survived |
+|---|---|---|---|---|
+| signal.rs | 654 | 575 + 15 on retry | 38 | 26 |
+| syscall/clone.rs | 330 | 296 | 13 | 21 |
+| seccomp.rs | 229 | 158 + 11 on retry | 1 | 22, and 37 gone with `classic_code` |
+| syscall/coredump.rs | 217, and 4 on a later line | 194 + 5 on retry + 2 by plant | 6 | 14 |
+| in-diff (other files) | 22 | 15 | 6 | 1, then its code removed |
+
+The survivors, each with why it changes nothing (READ, the code at the line):
+- Exclusive or for or between disjoint bits (same value): signal.rs 19 (signal sets, poll bands,
+  NZCV and PSTATE controls, syndrome fields), clone.rs 21 (flag masks; wait4's own check refuses
+  WEXITED and WNOWAIT in its options), seccomp.rs 20 (BPF codes, and `alu`/`jump` whose class,
+  operation and source are disjoint fields), coredump.rs 11 (wait status, open flags, flag bits,
+  execute bits, a register's halves, segment flags). seccomp.rs 186:31 and 189:29 (`|` to `&`) give the same code.
+- signal.rs: die_when_met's guard and rseq_touched 1444:47 (agreed by the last check); the
+  readahead and refresh window sizes about a backend file's fault, 5 (agreed by the last check).
+- coredump.rs: CHUNK's size (39:23) only splits the same bytes into other writes; `bytes_at`'s
+  offset into a page (290:58) is 0, as chunks and the data both start on pages; read_memory's end
+  for the backend (329:40, `*`) reads in more of the mapping, which the dump reads next.
+- coredump.rs `S_IXUSR | S_IXGRP | S_IXOTH` (`|` to `&`, 2): caught after `9165720a8` by the files
+  executable by some only (MEASURED by plant in the job copy: ours 0 pages, theirs 1).
+
+### Plants (SCRATCH/kernel-port/evidence/r39/plants.py and run-plants.sh; none in the repository)
+The check's three and q_stopped_in_line_acts, and this run's fixes taken back one at a time: 11,
+each caught at `dccab217e` (MEASURED; deciding lines in plants-dccab217e.log), the filter's restart
+answer by a hang (status 137 at the 900 s bound).
+
+### Linter (reviewable-rust da55b9d7, no key) on this run's added lines
+20 findings at `9ecd3a69c`, 4 at `0585d9992`, 10 at `e5fed4d6a`; each fixed (summaries, named
+constants with links, a shorter comment). Not re-linted after `9165720a8` (tests and a guest only).
+
+### His main
+`4406c0201` at the start. At the end (~17:30 UTC) it is `23314f382` ("refactored to support the
+new kernel core", VolatileBytes split into VolatileBytes and VolatileBytesMut, the system, socket
+and random interfaces taking it): a merge is clean in git, but neither the kernel library
+(ends.rs:421, guest_machine.rs:161, socket/outside.rs:732,867,877, implementation.rs:137) nor the
+harness's dependencies (executor conformance suite.rs, icmp and raw sockets' host implementations,
+other tracks') build on it, so the merge is not pushed: it is the next run's first work.
+
+### KS at `dccab217e` (job kp39w/20261130-173534-3315921, 17:35 to 19:24 UTC, load 54 to 120)
+clippy all targets 0, clippy library 0, fmt 0, `cargo metadata --locked` 0, kernel units 37,
+kernel conformance 22; 116 targets: 92 pass, 24 fail; tests 432 passed, 35 failed, 8 ignored; the
+failing names are exactly fails16's 35. node 130 s, python 5,236 s, embedder 51 of 51, tracing,
+identity 2. The runtime feature (WebAssembly executor) still does not build here (101).
+
+### What carries over to his Linux kernel crate
+Linux behavior, each pinned by a guest compared with the reference: fault records of every fault
+signal, the restartable sequence wrap, wait4's group, signal order on a stopped process, a signal
+pending twice, Docker's profile by power, CLONE_NEWUSER's order, filter codes and restart answers,
+owner signals, and what a core dump holds. The crate's generic traits do not.
+
+### Next
+Merge his main `23314f382` and fit the kernel library to VolatileBytesMut and the changed system,
+socket and random interfaces; the harness builds again once the executor conformance suite and
+the host sockets follow it (other tracks). Then the independent check of this run. KP2 and KF
+wait on his Linux kernel crate. x86-64: not measured (no machine).
