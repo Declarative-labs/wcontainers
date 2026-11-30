@@ -1,5 +1,7 @@
 //! The tests every implementation of wcontainers-byte-source runs, written against its traits alone.
 
+use core::cell::RefCell;
+
 use wcontainers_byte_source::ByteSource;
 
 /// The length of the buffer read into, the size of a `u16`: shorter than what each tested source holds.
@@ -8,14 +10,14 @@ const BUFFER_LENGTH: usize = size_of::<u16>();
 /// Checks that a read returns no more bytes than its buffer holds.
 pub fn reads_at_most_the_buffer<T: ByteSource>(mut subject: T) {
     let mut buffer = [u8::MIN; BUFFER_LENGTH];
-    if let Ok(count) = subject.read(&mut buffer) {
+    if let Ok(count) = subject.read(&mut RefCell::new(&mut buffer[..])) {
         assert!(count <= buffer.len(), "a read returned {count} bytes for a buffer of {}", buffer.len());
     }
 }
 
 /// Checks that a read into an empty buffer returns zero.
 pub fn reads_nothing_into_an_empty_buffer<T: ByteSource>(mut subject: T) {
-    if let Ok(count) = subject.read(&mut []) {
+    if let Ok(count) = subject.read(&mut RefCell::new(&mut [][..])) {
         assert_eq!(count, usize::MIN);
     }
 }

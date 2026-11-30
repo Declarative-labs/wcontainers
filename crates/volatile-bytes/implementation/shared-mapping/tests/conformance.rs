@@ -8,6 +8,7 @@ fn anonymous(length: usize) -> SharedMapping {
 
 mod whole {
     wcontainers_volatile_bytes_conformance::tests!(super::anonymous(u16::MAX as usize));
+    wcontainers_volatile_bytes_conformance::shared_tests!(super::anonymous(u16::MAX as usize));
 }
 
 #[cfg(all(target_os = "linux", not(miri)))]
@@ -26,4 +27,5 @@ mod file {
     }
 
     wcontainers_volatile_bytes_conformance::tests!(mapped());
+    wcontainers_volatile_bytes_conformance::shared_tests!(mapped());
 }
