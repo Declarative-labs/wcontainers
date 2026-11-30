@@ -88,7 +88,7 @@ fn every_fault_signals_record_matches_reference() {
 /// flag holds bit 0x800000, which this kernel does not set. Every other field is compared as it
 /// is, under several limits, with threads, by a fault, and the file's mode and owner.
 #[test]
-fn core_dumps_match_reference_but_for_the_written_gaps() {
+fn dumped_cores_match_reference_but_for_the_written_gaps() {
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
     let program = wcontainers_executor_unicorn::guest::build("coredump", &[], &out);
     let (ours, theirs) = wcontainers_executor_unicorn::run_both(&program, &[]);
