@@ -11,6 +11,47 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## VII. Run of 2026-11-30 evening: his new byte traits, no unshielded value across a call, the check's six survivors (logs d3d/evidence/run-1201/)
+
+His main 23314f382 merged first (e1604c945, a normal merge, no conflict); every owner interface file is byte-identical to
+it. Every job ran on the ARM64 machine (the x86-64 one was ended on 2026-11-29). Plant tools, lists, job scripts and logs
+are in d3d/evidence/run-1201/; none is in the repository.
+
+### VII.1 His new VolatileBytes (the merge broke every API crate)
+His main replaced `VolatileBytes` (reads by `&self`, writes now `VolatileBytesMut`, `&mut self`; no `read_to`/`write_from`).
+The generator follows it: caller's bytes out are `&mut impl VolatileBytesMut` (MAPPING.md rows BytesOut, BytesOutCounted,
+Unmapped), `type Mapped: VolatileBytesMut`; the serving glue fills a shadow by one `read` of the implementation's Mapped
+(count clamped to our buffer) and writes back by one `write`; `ForeignLent` keeps its length after a revoke and then reads
+zeros and keeps no write (the trait's promises: a length that never changes, every copy as long as both hold). The
+sink/source lending (and the spike's sink-calls-Unmap hang test) is gone with the sinks; byte-sink and byte-source are no
+longer dependencies of any API crate. src/trust.rs's models: len once, read once at Map, write once at Unmap.
+
+### VII.2 No value of the implementation's held unshielded across a call into it
+- Unmap: the Mapped is shielded as it leaves the lendings, across its write and the implementation's Unmap.
+- Handed-out-again objects (GetImmediateContext and the like): served before `found` drops.
+- Records drop part by part, each caught; `Lendings` drops each lending alone, caught; a value refused a word drops apart
+  from its record. (The new COM test of a record with two panicking parts aborted the process before this.)
+- Hostile tests: lies.rs `a_call_and_the_held_values_drop_panic_at_once` (Map: len, read, a refused lending's Unmap;
+  Unmap: the write back, the implementation's Unmap; each with every Drop panicking): each answers, the process lives,
+  every object dies. COM: `a_panicking_drop_at_the_last_release_leaves_the_counts_right`,
+  `a_value_refused_a_word_drops_and_its_panic_is_caught`, `lendings_left_at_the_objects_death_drop_one_by_one`,
+  `a_panic_payload_whose_drop_panics_does_not_escape_the_guard`.
+- Fuzzing: `FUZZ_TWO=1` plans two lies at once (a method or the bytes lent panic, and the drops panic, strides 1 to 5).
+
+### VII.3 The check's other survivors
+n10 (order): the recorder notes what its memory holds at its Unmap (`RecordedBytes::at_last_unmap`), lending.rs states the
+written bytes are there. n9: QueryInterface through a null result answers E_POINTER and the one Release ends the object.
+n5: two GetImmediateContext after the context died answer one object. n7: the text reader's bounds (pointers_tests.rs).
+Siblings planted (guard rows): every guarded drop, every null check of COM's pointers, the relation update, the shields
+of Map and Unmap, the write back after Unmap. Every null check of an out pointer in the serving glues (209 rows): a
+required one is now refused first; the C caller's sweep passes each out pointer null (E_POINTER for a required one, no
+reference through an optional one: every object dies with the run).
+
+### VII.4 The C caller under AddressSanitizer
+Cause: zig 0.16.0's clang does not write the same object for caller.c under -fsanitize=address: of eight compiles, three
+named undefined symbols with no name (job gacd58 20261130-195548 job62); ld.bfd and lld both refuse those. zigcc now
+compiles again until the object names none: five fresh builds linked and passed.
+
 ## VI. Run of 2026-11-30: the check's four survivors, COM's code under plant, the fuzzing abort (logs d3d/evidence/run-1130/)
 
 His main (FETCH_HEAD 4406c0201) was already inside the branch: nothing to merge. Every job ran on the ARM64 machine but
