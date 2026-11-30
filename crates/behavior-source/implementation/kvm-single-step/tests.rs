@@ -18,7 +18,9 @@ use wcontainers_volatile_bytes::VolatileBytes;
 use crate::guest_layout::{HANDLER_HALF, linear};
 use crate::syndrome::{to_exception, to_syndrome};
 use crate::{
-    ARENA, HANDLER, KvmSingleStepMachine, MemoryLoading, Refusal, WINDOW_BYTES, untrapping_sme,
+    ARENA, HANDLER, KvmSingleStepMachine, MappedRange, MemoryLoading, Refusal, UNMAPPED_TABLES,
+    WINDOW_BYTES, count_resident_pages, count_tables, to_page_entry, to_table_entry,
+    to_unmapped_entry, unmapped_table, untrapping_sme,
 };
 
 /// Class-specific bits that each name something in some class: none, a level 0 write fault, the most a BRK comment
@@ -809,4 +811,160 @@ fn bytes_across_a_page_boundary_are_where_the_state_puts_them() {
             );
         }
     }
+}
+
+/// The bits of a VMSAv8-64 stage 1 descriptor with 4 KiB pages
+/// ([Arm ARM D8.3](https://developer.arm.com/documentation/ddi0487/latest)): valid, table or page, AP[1] (EL0 may
+/// reach it), AP[2] (read only), SH as inner shareable, AF, nG, PXN and UXN; AttrIndx stays 0, normal memory.
+const VALID_PAGE: u64 = 0b11;
+const EL0_REACHES: u64 = 1 << 6;
+const READ_ONLY: u64 = 1 << 7;
+const INNER_SHAREABLE: u64 = 0b11 << 8;
+const ACCESSED: u64 = 1 << 10;
+const NOT_GLOBAL: u64 = 1 << 11;
+const PRIVILEGED_NEVER_RUNS: u64 = 1 << 53;
+const EL0_NEVER_RUNS: u64 = 1 << 54;
+/// A frame's address, and what every page entry holds beside it and its permission.
+const FRAME: u64 = 0x4123_4000;
+const EVERY_PAGE: u64 =
+    VALID_PAGE | INNER_SHAREABLE | ACCESSED | NOT_GLOBAL | PRIVILEGED_NEVER_RUNS;
+
+/// A page entry holds its frame, the guest's permission in AP and UXN, and normal memory that EL1 never runs, tagged
+/// with the slot's ASID; a table entry holds its table and the two low bits; an unmapped place leads, through one
+/// empty table a level, to a last-level entry of 0.
+#[test]
+fn entries_hold_the_descriptor_bits_the_architecture_gives_them() {
+    let pages = [
+        (
+            DataAccess::ReadWrite,
+            InstructionFetch::Allowed,
+            EL0_REACHES,
+        ),
+        (
+            DataAccess::ReadOnly,
+            InstructionFetch::Allowed,
+            EL0_REACHES | READ_ONLY,
+        ),
+        (
+            DataAccess::ReadOnly,
+            InstructionFetch::Forbidden,
+            EL0_REACHES | READ_ONLY | EL0_NEVER_RUNS,
+        ),
+        (DataAccess::Forbidden, InstructionFetch::Allowed, 0),
+        (
+            DataAccess::Forbidden,
+            InstructionFetch::Forbidden,
+            EL0_NEVER_RUNS,
+        ),
+    ];
+    for (data_access, instruction_fetch, permission) in pages {
+        assert_eq!(
+            to_page_entry(FRAME, data_access, instruction_fetch),
+            FRAME | EVERY_PAGE | permission,
+            "{data_access:?} {instruction_fetch:?}"
+        );
+    }
+    assert_eq!(to_table_entry(FRAME), FRAME | VALID_PAGE);
+    assert_eq!(
+        [unmapped_table(1), unmapped_table(2), unmapped_table(3)],
+        [
+            UNMAPPED_TABLES,
+            UNMAPPED_TABLES + PAGE_SIZE,
+            UNMAPPED_TABLES + 2 * PAGE_SIZE
+        ]
+    );
+    assert_eq!(
+        [
+            to_unmapped_entry(0),
+            to_unmapped_entry(1),
+            to_unmapped_entry(2),
+            to_unmapped_entry(3)
+        ],
+        [
+            UNMAPPED_TABLES | VALID_PAGE,
+            (UNMAPPED_TABLES + PAGE_SIZE) | VALID_PAGE,
+            (UNMAPPED_TABLES + 2 * PAGE_SIZE) | VALID_PAGE,
+            0
+        ]
+    );
+}
+
+/// Returns pages from the page numbered `first`, `count` of them, mapped readable and writable.
+fn to_range(first: u64, count: u64) -> MappedRange {
+    MappedRange {
+        addresses: first * PAGE_SIZE..(first + count) * PAGE_SIZE,
+        data_access: DataAccess::ReadWrite,
+        instruction_fetch: InstructionFetch::Allowed,
+    }
+}
+
+/// Pages in one last-level table: one table of level 3 covers 2 MiB.
+const TABLE_PAGES: u64 = 512;
+/// The bytes of the value assignments the counting test makes.
+const TWO_BYTES: [u8; 2] = [0xab, 0xcd];
+
+/// A range's pages lie under one table of each level while they stay inside 2 MiB, a range across the end of a table
+/// takes the next table too, and a range that starts in the table the previous one ended in takes no new one.
+#[test]
+fn ranges_take_one_table_a_level_for_each_place_they_reach() {
+    let cases = [
+        (vec![to_range(1, 2)], [1, 1, 1]),
+        (vec![to_range(1, 1), to_range(3, 1)], [1, 1, 1]),
+        (vec![to_range(1, 1), to_range(TABLE_PAGES, 1)], [1, 1, 2]),
+        (vec![to_range(TABLE_PAGES - 1, 2)], [1, 1, 2]),
+        (
+            vec![to_range(1, 1), to_range(TABLE_PAGES * TABLE_PAGES, 1)],
+            [1, 2, 2],
+        ),
+        (vec![to_range(0, 3 * TABLE_PAGES)], [1, 1, 3]),
+    ];
+    for (mapped, wanted) in cases {
+        assert_eq!(
+            [
+                count_tables(&mapped, 1),
+                count_tables(&mapped, 2),
+                count_tables(&mapped, 3)
+            ],
+            wanted,
+            "{mapped:?}"
+        );
+    }
+}
+
+/// The resident pages a state needs are its frames and the tables under the top one, plus each page a value assignment
+/// reaches; an empty one reaches none. A value past the addresses a program can use, or more pages than the resident
+/// pages hold, gives none.
+#[test]
+fn a_state_needs_its_frames_tables_and_the_pages_its_values_reach() {
+    let end = Arm64::<User>::ADDRESSABLE.end;
+    let mapped = [to_range(1, 2)];
+    let value = |start: u64, bytes: &'static [u8]| MemoryDelta::ValueAssignment {
+        start,
+        bytes: Cow::Borrowed(bytes),
+    };
+    let cases: [(Vec<MemoryDelta<'static, Arm64<User>>>, Option<u64>); 6] = [
+        (vec![], Some(2 + 3)),
+        (vec![value(PAGE_SIZE - 1, &TWO_BYTES)], Some(2 + 3 + 2)),
+        (vec![value(PAGE_SIZE + 1, &[])], Some(2 + 3)),
+        (vec![value(end - 1, &TWO_BYTES[..1])], Some(2 + 3 + 1)),
+        (vec![value(end, &TWO_BYTES[..1])], None),
+        (vec![value(u64::MAX, &TWO_BYTES)], None),
+    ];
+    for (case, (memory, wanted)) in cases.into_iter().enumerate() {
+        assert_eq!(
+            count_resident_pages(&memory, &mapped),
+            wanted,
+            "case {case}"
+        );
+    }
+    // The most frames with their tables that fit, and one frame more.
+    let needed = |frames: u64| frames + frames.div_ceil(TABLE_PAGES) + 2;
+    let fitting = (1..)
+        .find(|&frames| needed(frames + 1) > RESIDENT_ROOM)
+        .expect("a count that does not fit");
+    assert_eq!(
+        count_resident_pages(&[], &[to_range(0, fitting)]),
+        Some(needed(fitting))
+    );
+    assert_eq!(count_resident_pages(&[], &[to_range(0, fitting + 1)]), None);
 }
