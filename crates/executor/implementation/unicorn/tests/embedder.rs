@@ -1488,10 +1488,9 @@ fn a_restartable_sequences_abort_meets_the_watches_on_what_it_touches() {
     }
 }
 
-/// Watches what Linux writes for each signal framewatched's child sends itself, and records each
-/// access met.
+/// Watches what Linux writes for the signals framewatched's child sends itself.
 ///
-/// For SIGURG it watches the page of the word set_tid_address names, for SIGUSR1 the alternate
+/// It records each access met. For SIGURG it watches the page of the word set_tid_address names, for SIGUSR1 the alternate
 /// stack and the page above it.
 #[derive(Default)]
 struct FrameWatcher {

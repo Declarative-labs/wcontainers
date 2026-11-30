@@ -1786,13 +1786,15 @@ const RECORD_ALIGNMENT: u64 = 16;
 /// The bytes of a `siginfo_t`.
 const SIGINFO_SIZE: usize = size_of::<crate::linux::general::siginfo>();
 
-/// The fault address `arm64_notify_die` leaves a thread: none
-/// (<https://elixir.bootlin.com/linux/v7.0/source/arch/arm64/kernel/traps.c>).
+/// The fault address `arm64_notify_die` leaves a thread: none.
+///
+/// <https://elixir.bootlin.com/linux/v7.0/source/arch/arm64/kernel/traps.c>
 const NO_FAULT_ADDRESS: u64 = 0;
 
-/// A syndrome of nothing, for which a frame holds no ESR record (`setup_sigframe` writes one only
-/// for a thread's `fault_code` other than 0,
-/// <https://elixir.bootlin.com/linux/v7.0/source/arch/arm64/kernel/signal.c>).
+/// A syndrome of nothing, for which a frame holds no ESR record.
+///
+/// `setup_sigframe` writes one only for a thread's `fault_code` other than 0:
+/// <https://elixir.bootlin.com/linux/v7.0/source/arch/arm64/kernel/signal.c>
 const NO_SYNDROME: u64 = 0;
 
 /// The fault record `arm64_notify_die` leaves a thread when it is given no syndrome.
