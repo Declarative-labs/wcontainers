@@ -8,7 +8,56 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-11-29 (evening) to 11-30: the frame-check regression fixed, every removed condition tested (newest)
+## X2, 2026-11-30 (day): his main 23314f382 merged, the frame join tested, full.rs at 0 survivors (newest)
+
+His main `23314f382` merged (`d0ca077b5`, no conflict); every file beside his `crates/*/interface.rs` is byte-identical
+to it (MEASURED, `git diff --quiet` per file, 0 differ). His new `VolatileBytes` (reads by array, writes in
+`VolatileBytesMut` through `&mut`, no sink or source methods) is followed in `419589f0c`: `DirectBytes` and
+`WasmtimeBytes` implement both traits (an array is read or written only when all of it lies inside), the executor and
+wasmtime suites write through mutable views, and a sink or source now takes the view. `crates/wasmtime/interface.rs`
+still bounds `Bytes` by `VolatileBytes` only, so its suite asks `VolatileBytesMut` where it writes (an owner file, not
+changed). `0f16459e7` runs the volatile bytes suite on `DirectBytes` too (16 tests).
+
+The frame join (`full.rs` `a.max(c) < b.min(d)`) is reachable, against what the last run said: the check's probe is now
+`shape.rs` `frames_that_only_touch_where_ways_meet_leave_nothing_known_x86_64` (two ways whose frames only touch; the
+load after the join needs no check of its own, 0 sites). Both survivors (`true`, `<=`) fail it (plants MEASURED).
+
+The frame check's upper half (`hi >= low`) is unreachable and removed (`00642e098`), with the reason at the code: every
+known frame reaches up to at least the red zone's bottom (a check reaches the stack pointer or above, a move up keeps
+only what stays above that bottom, a join keeps what both reach) and a check reaches below it. A probe that asserts it
+in place ran the whole translator and executor test set without one failure (MEASURED, plant `u00`).
+
+`AfterStop::Continue` is gone: every stop that carries on in place forgets the kept runs of pages, as any stop may change
+the table (the general rule; the check's f04 and f05 planted the other choice at a system call and after a raised
+stop, where no kept run exists today). The resets sit inside the stop branch, so the hot path is unchanged: CALL COST
+15.01 ns, as at the last tip.
+
+Left as stated reasons, not tests: d01 (the old "a call leaves nothing dirty" special case) and s02 (a case inside the
+piece also counted elsewhere) change no result; d01 only skips write backs after a call, which the general rule keeps,
+and s02 only adds an unused block and lookup way out (MEASURED survived, plant runner).
+
+Mutation (cargo-mutants 27.1.0, ARM64):
+- whole `full.rs` at `73b86588d` (job `xw-mut/20261130-104218-4036886`, 8 h): 653 mutants, 552 caught, 64 unviable,
+  37 timeouts, 0 missed.
+  The 37 again with a 1500 s limit (job `xw-mut/20261130-185546-1730330`, tree `0f16459e7`, `full.rs` unchanged): the same
+  test set unplanted passes in 151 s (exit 0); 9 now fail a test, 30 still run past 1500 s (10 times the unplanted
+  time), so each counts as caught by hanging. Survivors 0.
+- the last pass's 38 timeouts, again at `aaa8350e4` with a 1500 s limit (job `xw-to/20261130-102732-3104796`): the
+  same test set unplanted passes in 213 s (exit 0); 8 now fail a test, 30 still run past 1500 s (7 times the unplanted
+  time), so each counts as caught by hanging.
+- the run's changes to `space.rs`, `single_instruction.rs` and the direct `implementation.rs` (`--in-diff`, job
+  `xw-me/20261130-134259-3812307` at `0f16459e7`): 21 caught, 0 missed (5 `DirectBytes` array mutants missed before the
+  direct suite run was added).
+
+Bar at `0f16459e7` (MEASURED, job `xw-bar/20261130-185624-1754648`, exit 0): FMT 0 x6, CLIPPY 0, CLIPPY_SHAPE 0, TRANS
+0, TT 0 (shape 24, full_runs 14, jumps 8, smoke 14, test_guest 17, valid 14), RANDOM 0 (changes 6, programs 25,
+progress_count 5, binaries 3, layer2 1, seeded 1; the x86-64 cases that need a real x86-64 Linux skipped, no x86
+machine), SUITE 0 (conformance 23, interrupt_bound 9, space_changes 26, stack_pointer 5, time_slice 4, volatile_bytes 16,
+windows 21, direct conformance 6, direct volatile_bytes 16), CALL COST 15.01 ns.
+
+Plant lists and runners are in scratch only (`executor-wasmtime/evidence/run31/`); none is in the repository.
+
+## X2, 2026-11-29 (evening) to 11-30: the frame-check regression fixed, every removed condition tested
 
 His main is still `4406c0201`, an ancestor of the tip (MEASURED, fetched again); the 90 files beside his
 `crates/*/interface.rs` are byte-identical at the tip (MEASURED, `git diff --quiet` per file).
