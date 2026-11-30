@@ -2310,8 +2310,10 @@ pub fn gathers_equal_their_footprints() {
 
 /// Cube gathers towards an exact tie between two components: pixel i below 36 gathers towards the edge
 /// between the faces of components `i / 12` (x and y, x and z, y and z) with the signs of `(i / 3) % 4`, the
-/// third component one of three values. The other draw takes the device's own nearest samples at the same
-/// directions.
+/// third component one of three values. Pixels 36 to 47 gather off the ties, towards the face of component
+/// `(i - 36) / 4` with the signs of `(i - 36) % 4`, the third component lying between the other two and far
+/// enough from the largest that another face's footprint lands on other texels. The other draw takes the
+/// device's own nearest samples at the same directions.
 const CUBE_TIES: &str = "
 @group(0) @binding(16) var nearest: sampler;
 @group(0) @binding(34) var tc: texture_cube<f32>;
@@ -2319,6 +2321,13 @@ const CUBE_TIES: &str = "
     return vec4<f32>(f32((v & 1u) << 2u) - 1.0, f32((v & 2u) << 1u) - 1.0, 0.0, 1.0);
 }
 fn tie(i: u32) -> vec3<f32> {
+    if (i >= 36u) {
+        let j = i - 36u;
+        let p = select(1.0, -1.0, (j & 1u) != 0u);
+        let q = select(1.0, -1.0, (j & 2u) != 0u);
+        var off = array(vec3<f32>(p, 0.1 * q, 0.3), vec3<f32>(0.1 * q, p, 0.3), vec3<f32>(0.3 * q, 0.1, p));
+        return off[min(j / 4u, 2u)] * 2.5;
+    }
     var along = array(-0.6, 0.1, 0.55);
     let a = along[i % 3u];
     let s = (i / 3u) % 4u;
@@ -2390,7 +2399,8 @@ fn tie_footprint(d: [f64; 3], axis: usize) -> [[f64; 3]; 4] {
 /// device's own samples take there. Every texel's red value is distinct and names its face, so the
 /// device's nearest sample at the tie shows the face it chose, which must be a tied one. Each gather
 /// towards the twelve edges (both signs of each pair of components, the two tied faces' footprints holding
-/// the same four texels) equals the footprint on that face. A tie of all three components is left out: GL
+/// the same four texels) equals the footprint on that face, as each gather off the ties equals the footprint
+/// on the face of its largest component, the one the device samples. A tie of all three components is left out: GL
 /// leaves the face to the device, and SwiftShader samples +x's at (1, 1, 1) where the rule of two takes z's.
 pub fn cube_gathers_at_ties_take_the_sampled_faces_footprint() {
     use crate::kit::{self, Kit};
@@ -2506,14 +2516,21 @@ pub fn cube_gathers_at_ties_take_the_sampled_faces_footprint() {
     let sampled = read(&mut b, "fs_sample");
     let along = [-0.6f32, 0.1, 0.55];
     let sign = |negative: bool| if negative { -1.0 } else { 1.0 };
-    for i in 0..36usize {
-        let s = (i / 3) % 4;
+    let (near, between) = (f64::from(0.1f32), f64::from(0.3f32));
+    for i in 0..48usize {
+        let s = if i < 36 { (i / 3) % 4 } else { (i - 36) % 4 };
         let (p, q) = (sign(s & 1 != 0), sign(s & 2 != 0));
         let a = f64::from(along[i % 3]);
-        let (d, axes) = match i / 12 {
-            0 => ([p, q, a], [0, 1]),
-            1 => ([p, a, q], [0, 2]),
-            _ => ([a, p, q], [1, 2]),
+        // Off the ties both entries name the largest component's face.
+        let (d, axes) = match (i / 12, i < 36) {
+            (0, true) => ([p, q, a], [0, 1]),
+            (1, true) => ([p, a, q], [0, 2]),
+            (_, true) => ([a, p, q], [1, 2]),
+            _ => match (i - 36) / 4 {
+                0 => ([p, near * q, between], [0, 0]),
+                1 => ([near * q, p, between], [1, 1]),
+                _ => ([between * q, near, p], [2, 2]),
+            },
         };
         let values = |axis| {
             tie_footprint(d, axis).map(|t| {
