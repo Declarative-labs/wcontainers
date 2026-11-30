@@ -189,6 +189,15 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "pub unsafe extern \"system\" fn {fn_name}<{generic}>({}){returns} {{", c_list.join(", "));
         let _ = writeln!(text, "    #[deny(unsafe_code)]\n    let body = move || {{");
         let mut inner = String::new();
+        // Required out-parameters must be writable before anything else is judged or made: a null one is answered
+        // E_POINTER first, whatever the other arguments are.
+        let mut refused_null: Vec<String> = Vec::new();
+        for ((name, part), param) in glued.parts.iter().zip(&method.params) {
+            if matches!(part, Part::ObjectOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. }) && !param.is_optional && status {
+                let _ = writeln!(inner, "            if {name}.is_null() {{ return Err(E_POINTER); }}");
+                refused_null.push(name.clone());
+            }
+        }
         // Before the call: the bytes each array out takes, from the count C passed (or the room a count by pointer
         // holds), none past the glue's limit; then nothing of it is written.
         let mut pre = String::new();
@@ -213,12 +222,6 @@ impl Writer<'_, '_> {
             }
             let _ = writeln!(inner, "            let {name}_length = {};", fail(&format!("{name}_length"), "E_INVALIDARG"));
             let _ = param;
-        }
-        // Required out-parameters must be writable before anything is made.
-        for ((name, part), param) in glued.parts.iter().zip(&method.params) {
-            if matches!(part, Part::ObjectOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. }) && !param.is_optional && status {
-                let _ = writeln!(inner, "            if {name}.is_null() {{ return Err(E_POINTER); }}");
-            }
         }
         let this_lookup = match bound {
             Some(_) => format!("let found = {};", fail("object::<V>(KEY, this.addr())", "E_POINTER")),
@@ -897,7 +900,11 @@ impl Writer<'_, '_> {
             for ((name, part, _), value) in outs.iter().zip(&written) {
                 // A reference is handed to the C side only through a pointer it gave: for a null one (Direct3D's
                 // validation-only call) the object made is given back here, so that no reference is lost.
+                // A pointer refused for null above is not null here: its reference is handed over as is.
+                let refused = refused_null.contains(name);
                 match part {
+                    Part::ObjectOut { made: true, .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } if refused => finals.push(format!("{value}.into_address().get().to_ne_bytes()")),
+                    Part::ObjectOut { made: false, .. } if refused => finals.push(format!("{value}.map_or(0, |served| served.into_address().get()).to_ne_bytes()")),
                     Part::ObjectOut { made: true, .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } => finals.push(format!("(if {name}.is_null() {{ 0 }} else {{ {value}.into_address().get() }}).to_ne_bytes()")),
                     Part::ObjectOut { made: false, .. } => finals.push(format!("(if {name}.is_null() {{ 0 }} else {{ {value}.map_or(0, |served| served.into_address().get()) }}).to_ne_bytes()")),
                     _ => finals.push(value.clone()),

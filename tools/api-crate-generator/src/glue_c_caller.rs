@@ -25,8 +25,8 @@ use crate::metadata::Method;
 const MOST: u64 = 1 << 16;
 
 /// What one run counts, in the order the C writes them.
-const COUNTED: [&str; 19] = [
-    "calls", "swept", "skipped", "succeeded", "failed", "adopted", "released", "stale_this", "wrong_this", "null_this", "garbage_this", "big_counts", "past_limit", "null_pointers", "exports_called", "query_interfaces", "query_left_pointer", "refused", "refused_wrong",
+const COUNTED: [&str; 21] = [
+    "calls", "swept", "skipped", "succeeded", "failed", "adopted", "released", "stale_this", "wrong_this", "null_this", "garbage_this", "big_counts", "past_limit", "null_pointers", "exports_called", "query_interfaces", "query_left_pointer", "refused", "refused_wrong", "null_outs", "null_out_accepted",
 ];
 
 /// Whether a glued entry takes the id of the interface it hands out (`REFIID riid, void** ppv`).
@@ -251,9 +251,22 @@ impl Writer<'_, '_> {
             }
             args.push(a);
         }
+        // While the sweep passes one out-pointer null: that one is null.
+        for (position, (_, part)) in glued.parts.iter().enumerate() {
+            if is_out_pointer(part) && position < 32 {
+                let a = format!("a{position}");
+                let _ = writeln!(text, "        if (s->null_out == {position}) {{ free((void *){a}); {a} = NULL; }}");
+            }
+        }
         let call = format!("f({})", args.join(", "));
         if glued.status {
-            let _ = writeln!(text, "        int ok = {call} >= 0;");
+            let _ = writeln!(text, "        int32_t st = {call};\n        int ok = st >= 0;");
+            // A required out-pointer passed null is answered E_POINTER before anything else.
+            for (position, ((_, part), param)) in glued.parts.iter().zip(&method.params).enumerate() {
+                if position < 32 && matches!(part, Part::ObjectOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. }) && !param.is_optional {
+                    let _ = writeln!(text, "        if (s->null_out == {position} && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;");
+                }
+            }
         } else if ret == "void" {
             let _ = writeln!(text, "        {call};\n        int ok = 1;");
         } else {
@@ -301,6 +314,7 @@ impl Writer<'_, '_> {
         let mut case_makes: Vec<Vec<usize>> = Vec::new();
         let mut case_riid: Vec<bool> = Vec::new();
         let mut case_object_out: Vec<bool> = Vec::new();
+        let mut case_outs: Vec<u32> = Vec::new();
         let mut export_riid: Vec<bool> = Vec::new();
         let mut export_makes: Vec<usize> = Vec::new();
         let mut called = 0_usize;
@@ -321,6 +335,7 @@ impl Writer<'_, '_> {
                 case_makes.push(slot.glued.as_ref().map(|glued| self.kinds_made(glued, g.interface_api[key])).unwrap_or_default());
                 case_riid.push(slot.glued.as_ref().is_some_and(takes_riid));
                 case_object_out.push(slot.glued.as_ref().is_some_and(|glued| glued.parts.iter().any(|(_, part)| matches!(part, Part::ObjectOut { .. } | Part::ObjectsOut { .. }))));
+                case_outs.push(slot.glued.as_ref().map_or(0, |glued| glued.parts.iter().enumerate().filter(|(position, (_, part))| *position < 32 && is_out_pointer(part)).fold(0_u32, |mask, (position, _)| mask | (1 << position))));
                 match &slot.glued {
                     Some(glued) => {
                         cases.push_str(&self.c_call(plan, glued, slot.method, &format!("(*(void ***)right)[{place}]"), Some("this"))?);
@@ -381,6 +396,8 @@ impl Writer<'_, '_> {
         let of: Vec<String> = (0..plan.interfaces.len()).map(|at| format!("CASES_OF_{at}")).collect();
         let counts: Vec<String> = (0..plan.interfaces.len()).map(|at| format!("COUNT_OF_{at}")).collect();
         let _ = writeln!(c, "static const uint16_t *const CASES_OF[INTERFACES] = {{{}}};\nstatic const uint32_t CASE_COUNT[INTERFACES] = {{{}}};\n", of.join(", "), counts.join(", "));
+        let outs: Vec<String> = case_outs.iter().map(|mask| format!("{mask:#x}u")).collect();
+        let _ = writeln!(c, "/* Each case's out-pointers, by parameter position (bit n: parameter n). */\nstatic const uint32_t CASE_OUTS[CASES ? CASES : 1] = {{{}}};\n", if outs.is_empty() { "0".to_string() } else { outs.join(", ") });
         c.push_str(C_RUN);
         let _ = writeln!(c, "static void call_slot(State *s, uint64_t which, void *right) {{\n    switch (which) {{\n{cases}    default: break;\n    }}\n}}\n");
         let _ = writeln!(c, "static void call_export(State *s, const uintptr_t *exports, uint64_t which) {{\n    if (which < EXPORTS) s->reached[CASES + which]++;\n    switch (which) {{\n{export_cases}    default: (void)exports; break;\n    }}\n}}\n");
@@ -472,6 +489,11 @@ impl Writer<'_, '_> {
             .filter(|function| spec.only.is_empty() || spec.only.contains(&function.name.as_str()))
             .collect()
     }
+}
+
+/// Whether a part is a pointer the callee writes through (an out-pointer, which the sweep passes null).
+fn is_out_pointer(part: &Part) -> bool {
+    matches!(part, Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::LentOut { .. } | Part::FixedOut { .. } | Part::BytesOut { .. } | Part::ValuesOut { .. } | Part::ObjectsOut { .. } | Part::CountByPointer)
 }
 
 /// A call of an entry that refuses its method: arguments of the right types and any values where it reads and writes
@@ -669,7 +691,7 @@ const C_PRELUDE: &str = r#"#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, COUNTED };
+enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, COUNTED };
 
 typedef struct GuidAbi { uint32_t data1; uint16_t data2, data3; uint8_t data4[8]; } GuidAbi;
 
@@ -703,6 +725,8 @@ struct State {
        (when not negative). */
     int exact;
     int forced_riid;
+    /* While sweeping the out-pointers: the parameter passed as null (none when negative). */
+    int null_out;
 };
 
 static uint64_t next(State *s) {
@@ -1055,6 +1079,23 @@ static void sweep(State *s, const uintptr_t *exports) {
         }
         quiet = interfaces_held(s) == before ? quiet + 1 : 0;
     }
+    /* Each case once with each of its out-pointers null: a required one is answered E_POINTER before anything else
+       (counted NULL_OUT_ACCEPTED otherwise), and no reference is handed through a null one (the run's end sees every
+       object the implementation made released). */
+    for (uint64_t which = 0; which < CASES; which++) {
+        if (!CASE_OUTS[which]) continue;
+        void *right = NULL;
+        for (uint64_t at = 0; at < INTERFACES && !right; at++)
+            if (s->count[at] && is_a((int)at, CASE_INTERFACE[which])) right = s->held[at][0];
+        if (!right) continue;
+        for (int position = 0; position < 32; position++) {
+            if (!(CASE_OUTS[which] >> position & 1)) continue;
+            s->null_out = position;
+            call_slot(s, which, right);
+            s->null_out = -1;
+            s->counted[NULL_OUTS]++;
+        }
+    }
     s->exact = 0;
 }
 
@@ -1065,6 +1106,7 @@ static void *run_thread(void *argument) {
     State *s = job->state;
     s->rng = job->seed;
     s->forced_riid = -1;
+    s->null_out = -1;
     /* The exports first, until some object is held. */
     for (int tries = 0; tries < 4096; tries++) {
         call_export(s, job->exports, below(s, EXPORTS ? EXPORTS : 1));
