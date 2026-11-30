@@ -546,13 +546,6 @@ impl Watches {
         self.watch_for(Some(by), page_down(address))
     }
 
-    /// Whether the record of written pages holds back writing the page of `address`.
-    pub(crate) fn holds_back_write(&self, address: u64) -> bool {
-        self.written
-            .as_ref()
-            .is_some_and(|written| !written.contains(&page_down(address)))
-    }
-
     /// Finds the first address in `[start, end)` where thread `by` meets a watch for `access`.
     pub(crate) fn first_watched(
         &self,

@@ -1457,23 +1457,13 @@ impl Kernel {
     ) -> bool {
         use crate::system::WatchesFor;
         let pid = self.threads[&tid].process;
-        // The fault names an access's first byte; the access reached into the next page only when
-        // the CPU side allows it all of the first.
-        let last = address.saturating_add(LARGEST_ACCESS - 1);
-        let (watch, at, held_here) = {
-            let map = self.processes[&pid].map.borrow();
-            let page = crate::memory::page_down(address);
-            let held_here = map.watches.holds_back_write(address)
-                || map
-                    .find(address)
-                    .is_some_and(|mapping| mapping.copies_on_write(address))
-                || map.readable_whole(page..page + wcontainers_abi::PAGE_SIZE)
-                    == Err(crate::system::MemoryError::NotRead);
-            match map.watches.watch_at(tid, address) {
-                WatchesFor::None if !held_here => (map.watches.watch_at(tid, last), last, false),
-                watch => (watch, address, true),
-            }
-        };
+        // The fault names a byte the access may not touch (the executor interface's memory fault),
+        // so its page is the one held back.
+        let watch = self.processes[&pid]
+            .map
+            .borrow()
+            .watches
+            .watch_at(tid, address);
         // A page whose reading the CPU side allows faults only on a write, whatever the CPU side
         // calls it (an atomic's read and write in one).
         let touch = match (access, watch) {
@@ -1489,7 +1479,7 @@ impl Kernel {
             WatchesFor::None => false,
         };
         if watched {
-            if self.watch_touched(cx, tid, pid, at, touch) {
+            if self.watch_touched(cx, tid, pid, address, touch) {
                 self.return_to_user(cx, tid, Resume::FromRegisters);
             } else {
                 self.wait_on_watch(tid, Some(Resume::FromRegisters), false);
@@ -1497,14 +1487,12 @@ impl Kernel {
             return true;
         }
         let process = &self.processes[&pid];
-        // The access's next page only once its first page is all allowed.
-        if access != Access::Execute && {
-            let mut map = process.map.borrow_mut();
-            map.written_fault(cx.cpu, process.memory, address)
-                || (!held_here
-                    && crate::memory::page_down(last) != crate::memory::page_down(address)
-                    && map.written_fault(cx.cpu, process.memory, last))
-        } {
+        if access != Access::Execute
+            && process
+                .map
+                .borrow_mut()
+                .written_fault(cx.cpu, process.memory, address)
+        {
             self.return_to_user(cx, tid, Resume::FromRegisters);
             return true;
         }
@@ -1775,9 +1763,6 @@ pub(crate) use wcontainers_abi::STACK_ALIGNMENT;
 /// What the records of a frame start at a multiple of (`parse_user_sigframe`'s `IS_ALIGNED(offset,
 /// 16)`, <https://elixir.bootlin.com/linux/v7.0/source/arch/arm64/kernel/signal.c>).
 const RECORD_ALIGNMENT: u64 = 16;
-
-/// The most bytes one ARM64 instruction accesses: four vector registers (`st4`, `ld4`).
-const LARGEST_ACCESS: u64 = 4 * size_of::<u128>() as u64;
 
 /// Where `struct rseq` holds its current sequence's address.
 const RSEQ_CS_FIELD: u64 = core::mem::offset_of!(crate::linux_extra::rseq, rseq_cs) as u64;
