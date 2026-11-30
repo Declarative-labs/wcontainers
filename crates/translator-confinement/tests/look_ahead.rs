@@ -6,6 +6,7 @@
 //! - The same shapes, written here from the proofs' functions, are what it emits for lines, accesses followed by
 //!   instructions of their part, counted loops and tested loops drawn over the registers named directly.
 
+use wcontainers_arm64::encode::retarget;
 use wcontainers_arm64::way::{Kept, SLOT_BITS};
 use wcontainers_arm64::{Arm64, Way};
 use wcontainers_guest_cpu::{HostCode, PIECE_BYTES_MOST, Stopping};
@@ -417,4 +418,21 @@ fn a_loop_whose_copy_is_far_is_made_shorter() {
         assert_eq!(n, 1875, "displaced {displaced}, {bytes} bytes");
         assert!(bytes <= PIECE_BYTES_MOST, "{bytes}");
     }
+}
+
+/// Every branch the translator writes inside a piece but `tbz` and `tbnz` reaches across five times the cap, the most a
+/// piece's code holds, either way (Arm ARM: `b` imm26 words, `cbz`, `cbnz` and `b.cond` imm19 words, `tbz` imm14): so
+/// the branches carry.rs expects to reach do, and only a `tbz` or `tbnz` may make a piece too long.
+#[test]
+fn every_branch_but_a_bit_test_reaches_across_a_piece() {
+    let most = i64::try_from(5 * PIECE_BYTES_MOST).expect("an offset");
+    // `b`, `cbz x0`, `cbnz x15`, `b.ne`; then a `cbz` past its span, and `tbz x0, #0` (0x3600_0000) past and within.
+    for word in [0x1400_0000, 0xb400_0000, 0xb500_000f, 0x5400_0001] {
+        for offset in [-most, most] {
+            assert!(retarget(word, offset).is_ok(), "{word:#x} by {offset}");
+        }
+    }
+    assert!(retarget(0xb400_0000, 1 << 20).is_err());
+    assert!(retarget(0x3600_0000, 1 << 15).is_err());
+    assert!(retarget(0x3600_0000, (1 << 15) - 4).is_ok());
 }
