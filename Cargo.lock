@@ -4845,6 +4845,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-kernel-core-plain"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-kernel-core",
+ "wcontainers-memory-capability-table",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-kernel-linux"
 version = "0.1.0"
 dependencies = [

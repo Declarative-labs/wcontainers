@@ -1,0 +1,24 @@
+[package]
+name = "wcontainers-kernel-core-plain"
+description = "A kernel core that gives each new task an empty memory capability table from the function it was made with."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "implementation.rs"
+
+[dependencies]
+wcontainers-kernel-core = { path = "../.." }
+wcontainers-memory-capability-table = { path = "../../../memory-capability-table" }
+wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false, features = ["alloc"] }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true
