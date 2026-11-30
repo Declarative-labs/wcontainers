@@ -1,7 +1,9 @@
-// What a core dump holds of memory only the dump reads: three pages, the middle one filled with a
-// pattern by the parent, then a child that never touches them aborts, dumping core in /tmp. The
-// parent finds the segment that holds the pages in the core file and prints the middle page's
-// first and last bytes as the file has them.
+// What a core dump holds of memory only the dump reads: the middle of three pages of the program's
+// own data, whose first and last eight bytes the program file gives and which nothing touches
+// once the program runs. Another variable of the data is written, so the dump holds the data's
+// whole mapping (`vma_dump_size`); then a child aborts, dumping core in /tmp. The parent finds the
+// segment that holds the middle page in the core file and prints its first and last eight bytes
+// as the file has them.
 #define _GNU_SOURCE
 #include <dirent.h>
 #include <elf.h>
@@ -10,12 +12,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #define PAGE 4096
+
+static char marker[3 * PAGE] __attribute__((aligned(PAGE))) = {
+    [PAGE] = 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h',
+    [2 * PAGE - 8] = 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
+};
+static volatile int written = 1;
 
 // Removes every file of /tmp whose name starts with "core"; gives the last one's name in `found`.
 static int cores(char *found, size_t size, int remove) {
@@ -44,9 +51,7 @@ int main(void) {
     if (chdir("/tmp"))
         return 1;
     cores(0, 0, 1);
-    unsigned char *pages = mmap(0, 3 * PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    for (int i = 0; i < PAGE; i++)
-        pages[PAGE + i] = (unsigned char)('a' + i % 26);
+    written = 2;
     struct rlimit unlimited = {RLIM_INFINITY, RLIM_INFINITY};
     setrlimit(RLIMIT_CORE, &unlimited);
     fflush(stdout);
@@ -65,7 +70,7 @@ int main(void) {
         printf("no core read\n");
         return 0;
     }
-    unsigned long wanted = (unsigned long)pages + PAGE;
+    unsigned long wanted = (unsigned long)marker + PAGE;
     for (int i = 0; i < header.e_phnum; i++) {
         Elf64_Phdr segment;
         pread(fd, &segment, sizeof segment, header.e_phoff + (off_t)i * header.e_phentsize);
