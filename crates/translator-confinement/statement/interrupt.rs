@@ -1298,6 +1298,28 @@ proof fn what_a_look_in_the_code_is(p: Piece)
     assert(!is_look_test(0x350000d7u32)) by (compute);
 }
 
+/// What a look test is, field by field (Arm ARM, CBNZ: sf<31> 1, 011010<30:25>, op<24> 1, imm19<23:5>, Rt<4:0> 23):
+/// `cbnz x23` to every offset is one, and a word that differs from it in any one other field is none: every other
+/// register, the 32-bit form, `cbz`, and every other value of bits 30:25.
+proof fn what_a_look_test_is(imm19: u32, field: u32)
+    requires
+        imm19 < 0x8_0000,
+    ensures
+        is_look_test(0xb500_0017u32 | (imm19 << 5u32)),
+        field < 32 && field != 23 ==> !is_look_test(0xb500_0000u32 | (imm19 << 5u32) | field),
+        !is_look_test(0x3500_0017u32 | (imm19 << 5u32)),
+        !is_look_test(0xb400_0017u32 | (imm19 << 5u32)),
+        field < 64 && field != 0x1a ==> !is_look_test(0x8100_0017u32 | (field << 25u32) | (imm19 << 5u32)),
+{
+    assert(imm19 < 0x8_0000u32 ==> ((0xb500_0017u32 | (imm19 << 5u32)) & 0xff00_001fu32) == 0xb500_0017u32) by (bit_vector);
+    assert(imm19 < 0x8_0000u32 && field < 32u32 && field != 23u32
+        ==> ((0xb500_0000u32 | (imm19 << 5u32) | field) & 0xff00_001fu32) != 0xb500_0017u32) by (bit_vector);
+    assert(imm19 < 0x8_0000u32 ==> ((0x3500_0017u32 | (imm19 << 5u32)) & 0xff00_001fu32) != 0xb500_0017u32) by (bit_vector);
+    assert(imm19 < 0x8_0000u32 ==> ((0xb400_0017u32 | (imm19 << 5u32)) & 0xff00_001fu32) != 0xb500_0017u32) by (bit_vector);
+    assert(imm19 < 0x8_0000u32 && field < 64u32 && field != 0x1au32
+        ==> ((0x8100_0017u32 | (field << 25u32) | (imm19 << 5u32)) & 0xff00_001fu32) != 0xb500_0017u32) by (bit_vector);
+}
+
 /// The look's load as the piece's last word, even marked, is no look: no `cbnz x23` follows it in the piece.
 proof fn a_load_last_in_the_piece_is_no_look(p: Piece)
     requires
