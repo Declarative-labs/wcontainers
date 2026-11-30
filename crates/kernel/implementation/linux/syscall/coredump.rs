@@ -617,7 +617,7 @@ fn dump_size<S: crate::System, C: Executor + 'static>(
         };
         return Ok(if wants(bit) { whole } else { 0 });
     }
-    let (node, offset, written) = match &mapping.backing {
+    let (executable, offset, written) = match &mapping.backing {
         // The vDSO and the like are always written whole.
         Backing::Special(_) => return Ok(whole),
         Backing::File {
@@ -625,14 +625,17 @@ fn dump_size<S: crate::System, C: Executor + 'static>(
             offset,
             copied,
             ..
-        } => (node.clone(), *offset, !copied.is_empty()),
+        } => (node.borrow().mode & 0o111 != 0, *offset, !copied.is_empty()),
+        // A private mapping of /dev/zero keeps the device's file, not executable, and its pages
+        // are anonymous (`mmap_zero`; MEASURED: written under MAPPED_PRIVATE alone).
+        Backing::Zero { offset, .. } => (false, *offset, true),
         _ => return Ok(if wants(DUMP_ANON_PRIVATE) { whole } else { 0 }),
     };
     if written && wants(DUMP_ANON_PRIVATE) || wants(DUMP_MAPPED_PRIVATE) {
         return Ok(whole);
     }
     if wants(DUMP_ELF_HEADERS) && offset == 0 && mapping.permissions.contains(Permissions::READ) {
-        if node.borrow().mode & 0o111 != 0 {
+        if executable {
             return Ok(PAGE_SIZE);
         }
         // A file not executable is written from if it starts as ELF files do.
