@@ -860,17 +860,17 @@ const ADD_SVC_BR: [Instruction<Infallible>; 3] = [
 ];
 
 #[test]
-fn a_reference_run_completes_an_add_at_the_next_word_and_returns_from_svc_after_it() {
+fn reference_steps_complete_an_add_at_the_next_word_and_return_from_svc_after_it() {
     let mut state = to_program(&[ADD_X1_ONE, SVC_0X1234, BR_X1]);
-    let (count, stop) = crate::step::run_reference(
-        &mut state.processor,
-        &state.memory_mutations,
-        &ADD_SVC_BR,
-        10,
-    );
     // ADD goes on at the next word; SVC's preferred return address is the instruction after it, and its immediate is
     // the syndrome's.
-    assert_eq!((count, stop), (2, crate::step::ReferenceStop::Raised));
+    for _ in 0..2 {
+        assert!(crate::step::step_reference(
+            &mut state.processor,
+            &state.memory_mutations,
+            &ADD_SVC_BR
+        ));
+    }
     assert_eq!(state.processor.general_purpose_registers[1], 1);
     assert_eq!(state.processor.program_counter, CODE + 8);
     assert_eq!(
@@ -898,14 +898,14 @@ const UPPER_MISALIGNED: u64 = 0xFFFF_0000_0000_0002;
 fn a_branch_to_a_misaligned_upper_address_raises_a_pc_alignment_fault_not_an_instruction_abort() {
     let mut state = to_program(&[BR_X1]);
     state.processor.general_purpose_registers[1] = UPPER_MISALIGNED;
-    let (count, stop) = crate::step::run_reference(
-        &mut state.processor,
-        &state.memory_mutations,
-        &ADD_SVC_BR,
-        10,
-    );
     // BR completes at its target; the next fetch faults there and returns to it.
-    assert_eq!((count, stop), (2, crate::step::ReferenceStop::Raised));
+    for _ in 0..2 {
+        assert!(crate::step::step_reference(
+            &mut state.processor,
+            &state.memory_mutations,
+            &ADD_SVC_BR
+        ));
+    }
     assert_eq!(state.processor.program_counter, UPPER_MISALIGNED);
     assert_eq!(
         state.processor.exception,

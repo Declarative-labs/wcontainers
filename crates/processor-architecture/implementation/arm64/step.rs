@@ -1,5 +1,5 @@
-//! One guest instruction as a relation an executor can refine, the instruction fetch and the documented instructions
-//! whose simulation is proven, and a reference interpreter proven to count the steps it takes.
+//! One guest instruction as a relation an executor can refine, the instruction fetch, the documented instructions whose
+//! simulation is proven, and a step proven to be one guest instruction, which the Simulator ends every instruction with.
 
 use core::convert::Infallible;
 
@@ -369,13 +369,6 @@ pub open spec fn is_decoded_step<L>(word: u32, before: Processor<L>, after: Proc
     exists|instruction: Instruction<Infallible>| #[trigger] decodes_as(word, instruction) && is_applied(instruction, before, word, after)
 }
 
-/// Whether the states are a run on the memory: each but the last completed its instruction, and each is one guest
-/// instruction from the one before.
-pub open spec fn is_run<L>(states: Seq<Processor<L>>, memory: Memory<PagePermission>) -> bool {
-    forall|index: int| #![trigger states[index]] 0 <= index < states.len() - 1
-        ==> states[index].exception is None && is_guest_step(states[index], memory, states[index + 1], memory)
-}
-
 /// Whether the word holds an operand value one of the patterns marks unallocated.
 pub fn matches_any_pattern(patterns: &[FixedBits], word: u32) -> (matching: bool)
     ensures
@@ -508,98 +501,6 @@ pub fn step_word<L>(processor: &mut Processor<L>, word: u32, table: &[Instructio
         return stepped;
     }
     false
-}
-
-/// How a reference run ended.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum ReferenceStop {
-    /// It took as many steps as it was allowed.
-    StepLimit,
-    /// Its last step raised an exception, which the processor holds.
-    Raised,
-    /// The word at the program counter decodes as no instruction of the table whose step is stated: no step was taken.
-    Unstated,
-}
-
-/// THE REFERENCE INTERPRETER: takes guest instructions until the step limit, an exception, or a word whose step is not
-/// stated, and gives how many it took: exactly the steps of a run from the processor before to the processor after.
-pub fn run_reference<L, Architecture: ProcessorArchitecture<PagePermission = PagePermission>>(
-    processor: &mut Processor<L>,
-    memory: &[MemoryDelta<'_, Architecture>],
-    table: &[Instruction<Infallible>],
-    step_limit: u64,
-) -> (ended: (u64, ReferenceStop))
-    requires
-        old(processor).exception is None,
-    ensures
-        ended.0 <= step_limit,
-        exists|states: Seq<Processor<L>>| #[trigger] is_run(states, memory_of(memory@)) && states.len() == ended.0 + 1
-            && states[0] == *old(processor) && states.last() == *final(processor),
-        ended.1 is StepLimit ==> ended.0 == step_limit,
-        (ended.1 is Raised) == (final(processor).exception is Some),
-{
-    let ghost mut states = seq![*processor];
-    let mut count: u64 = 0;
-    while count < step_limit
-        invariant
-            count <= step_limit,
-            states.len() == count + 1,
-            states[0] == *old(processor),
-            states.last() == *processor,
-            is_run(states, memory_of(memory@)),
-            processor.exception is None,
-        decreases step_limit - count,
-    {
-        if !step_reference(processor, memory, table) {
-            return (count, ReferenceStop::Unstated);
-        }
-        proof {
-            let longer = states.push(*processor);
-            assert(is_run(longer, memory_of(memory@)));
-            states = longer;
-        }
-        count += 1;
-        if processor.exception.is_some() {
-            return (count, ReferenceStop::Raised);
-        }
-    }
-    (count, ReferenceStop::StepLimit)
-}
-
-/// What a step promises: memory as it was, and from a fetched word, a listed instruction whose fixed bits the word
-/// holds, applied as stated or undefined for an operand value the list marks unallocated.
-pub proof fn lemma_guest_step_is_a_listed_instruction<L>(
-    before: Processor<L>,
-    memory: Memory<PagePermission>,
-    after: Processor<L>,
-    after_memory: Memory<PagePermission>,
-)
-    requires
-        is_guest_step(before, memory, after, after_memory),
-    ensures
-        after_memory == memory,
-        fetched(memory, before.program_counter) matches Ok(word) ==> exists|instruction: Instruction<Infallible>|
-            !(instruction is MrsCtrEl0) && word & fixed_bits(instruction).mask == fixed_bits(instruction).value && (
-                #[trigger] stated_effect(instruction, before, word) is Some || matches_any(listed_reserved(instruction), word)),
-{
-    reveal(is_applied);
-}
-
-/// A reference run allowed one step took one guest instruction, or none and changed nothing.
-pub fn step_reference_counted<L, Architecture: ProcessorArchitecture<PagePermission = PagePermission>>(
-    processor: &mut Processor<L>,
-    memory: &[MemoryDelta<'_, Architecture>],
-    table: &[Instruction<Infallible>],
-) -> (count: u64)
-    requires
-        old(processor).exception is None,
-    ensures
-        count <= 1,
-        count == 1 ==> is_guest_step(*old(processor), memory_of(memory@), *final(processor), memory_of(memory@)),
-        count == 0 ==> *final(processor) == *old(processor),
-{
-    let (count, _) = run_reference(processor, memory, table, 1);
-    count
 }
 
 } // verus!
