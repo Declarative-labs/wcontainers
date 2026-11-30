@@ -463,7 +463,7 @@ fn piece<G: Native>(
             retarget: Some(0),
             condition: None,
         };
-        // The test's branch reaches: no piece's code is longer than four times its cap (HostCode::push), 1 MiB.
+        // The test's branch reaches: no piece's code is longer than five times its cap (HostCode::push), 960 KiB.
         assert!(
             G::link(&mut out, &test, start),
             "a piece's own copy is near"
@@ -477,9 +477,6 @@ fn piece<G: Native>(
     // Where each part that needs code to be entered from a part of another way is entered from one, by part.
     let mut entered_at: BTreeMap<usize, usize> = BTreeMap::new();
     for (n, exit) in std::mem::take(&mut out.exits).into_iter().enumerate() {
-        if !out.reaches() {
-            return Some((out, held.len()));
-        }
         // A look's exit goes to its own part's guest address, and must leave the piece for the executor.
         if out.leaves_only(&exit) {
             if let Some(exit) = out.for_loader(exit) {

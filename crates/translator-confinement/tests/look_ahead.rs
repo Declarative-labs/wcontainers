@@ -321,10 +321,10 @@ fn made(code: &[u32], displaced: bool) -> (usize, usize) {
     (n, out.bytes().len())
 }
 
-/// A piece's code is too long once it holds more than its cap (`PIECE_BYTES_MOST`, 256 KiB) and not before.
+/// A piece's code is too long once it holds more than its cap (`PIECE_BYTES_MOST`, 192 KiB) and not before.
 #[test]
 fn a_piece_is_too_long_past_its_cap_and_not_at_it() {
-    assert_eq!(PIECE_BYTES_MOST, 256 << 10);
+    assert_eq!(PIECE_BYTES_MOST, 192 << 10);
     let mut code = HostCode::new();
     code.start(GUEST, false, Stopping::Plain);
     let nop = 0xd503_201fu32.to_le_bytes();
@@ -359,24 +359,24 @@ fn no_code_out_of_line_is_placed_once_a_piece_is_too_long() {
     }
 }
 
-/// No piece's code is ever longer than four times its cap, 1 MiB, what `cbz` and `b.cond` span: the translator writes
-/// no more of a piece once it is too long, and `HostCode::push` refuses to go on past that.
+/// No piece's code is ever longer than five times its cap, 960 KiB, within what `cbz` and `b.cond` span: the
+/// translator writes no more of a piece once it is too long, and `HostCode::push` refuses to go on past that.
 #[test]
 #[should_panic(expected = "the translator writes no more of a piece once it is too long")]
-fn no_piece_s_code_is_longer_than_four_times_its_cap() {
+fn no_piece_s_code_is_longer_than_five_times_its_cap() {
     let mut code = HostCode::new();
     code.start(GUEST, false, Stopping::Plain);
     let nop = 0xd503_201fu32.to_le_bytes();
-    for _ in 0..PIECE_BYTES_MOST {
+    for _ in 0..5 * PIECE_BYTES_MOST / 4 {
         code.push(&nop);
     }
-    assert_eq!(code.offset(), 4 * PIECE_BYTES_MOST);
+    assert_eq!(code.offset(), 5 * PIECE_BYTES_MOST);
     code.push(&nop);
 }
 
 /// A piece whose code passes its cap is made again with half as many instructions, until it fits. `svc #0` is a call
 /// into the floor: one `b` in line and 7 words out of line (carry.rs `process_call`), 32 bytes. Of 39999 of them and a
-/// `ret`, the pieces of 40000, 20000 and 10000 instructions pass the 262144 bytes; the piece of 5000 is made.
+/// `ret`, the pieces of 40000, 20000 and 10000 instructions pass the 196608 bytes; the piece of 5000 is made.
 #[test]
 fn a_piece_over_its_cap_is_made_shorter() {
     let mut code = vec![0xd400_0001u32; 39_999];
@@ -389,15 +389,15 @@ fn a_piece_over_its_cap_is_made_shorter() {
 }
 
 /// A main line past the cap stops being written: 50000 loads (`ldr x2, [x1]`: 6 words in line and 12 out of line,
-/// 72 bytes) and a `ret` are 1.2 MB in line alone; the pieces of 50001, 25000, 12500 and 6250 instructions pass the cap,
-/// and the piece of 3125 is made.
+/// 72 bytes) and a `ret` are 1.2 MB in line alone; the pieces of 50001, 25000, 12500, 6250 and 3125 instructions pass
+/// the cap, and the piece of 1562 is made.
 #[test]
 fn a_main_line_past_the_cap_is_made_shorter() {
     let mut code = vec![0xf940_0022u32; 50_000];
     code.push(0xd65f_03c0);
     for displaced in [false, true] {
         let (n, bytes) = made(&code, displaced);
-        assert_eq!(n, 3125, "displaced {displaced}, {bytes} bytes");
+        assert_eq!(n, 1562, "displaced {displaced}, {bytes} bytes");
         assert!(bytes <= PIECE_BYTES_MOST, "{bytes}");
     }
 }

@@ -150,13 +150,14 @@ pub trait Native: Guest {
     fn look(_: &Self::Way, _: &mut HostCode) {}
 }
 
-/// THE CAP on a piece's code: a piece whose code grows past it is noted too long ([`HostCode::reaches`]) and made
-/// again shorter. Once its main line or its code out of line passes the cap, the translator writes no more of it,
-/// so no piece's code is ever longer than four times the cap (main line, code out of line, loop copies of the main
-/// line, and the entries of its exits), which [`HostCode::push`] enforces. Four times the cap is 1 MiB, what
-/// ARM64's `cbz`, `cbnz` and `b.cond` span (2^20 bytes back, 2^20 - 4 on), so these and `b` (2^27) reach from any
-/// word of a piece to any other.
-pub const PIECE_BYTES_MOST: usize = 1 << 18;
+/// THE CAP on a piece's code, 192 KiB: a piece whose code grows past it is noted too long ([`HostCode::reaches`])
+/// and made again shorter. The translator writes no more of a piece's main line or of its code out of line once it
+/// is too long, so these end within one instruction or one placement past the cap; its loop copies are no longer
+/// than its main line, and the entries of its exits into parts of another way (six words, for a part of at least
+/// three) no longer than twice it. So no piece's code is ever longer than five times the cap, which
+/// [`HostCode::push`] enforces: 960 KiB, within the 1 MiB that ARM64's `cbz`, `cbnz` and `b.cond` span (2^20 bytes
+/// back, 2^20 - 4 on), so these and `b` (2^27) reach from any word of a piece to any other.
+pub const PIECE_BYTES_MOST: usize = 3 << 16;
 
 /// Host code with its position map, written one guest instruction after another.
 #[derive(Debug, Default)]
@@ -324,7 +325,7 @@ impl HostCode {
             self.too_far();
         }
         assert!(
-            self.bytes.len() <= 4 * PIECE_BYTES_MOST,
+            self.bytes.len() <= 5 * PIECE_BYTES_MOST,
             "the translator writes no more of a piece once it is too long"
         );
     }
@@ -568,11 +569,9 @@ impl HostCode {
     pub fn finish(&mut self) {
         while !self.deferred.0.is_empty() {
             for place in std::mem::take(&mut self.deferred.0) {
-                if !self.reaches() {
-                    self.deferred.0.clear();
-                    return;
+                if self.reaches() {
+                    place(self);
                 }
-                place(self);
             }
         }
     }
