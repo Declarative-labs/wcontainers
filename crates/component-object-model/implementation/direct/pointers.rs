@@ -11,7 +11,7 @@
 
 use core::ffi::c_void;
 
-use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes};
+use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 /// The C library's `memcpy`, read back by a volatile load so that the compiler cannot know which function it calls
@@ -146,10 +146,14 @@ pub unsafe fn write_bytes(pointer: *mut u8, bytes: &[u8]) -> bool {
     let body = move || {
         #[expect(unsafe_code, reason = "an out-parameter the C side passes in")]
         // SAFETY: the caller's promise.
-        let Some(view) = (unsafe { writable_at(pointer, bytes.len()) }) else {
+        let Some(mut view) = (unsafe { writable_at(pointer, bytes.len()) }) else {
             return false;
         };
         view.write(bytes) == bytes.len()
     };
     body()
 }
+
+#[cfg(test)]
+#[path = "pointers_tests.rs"]
+mod tests;

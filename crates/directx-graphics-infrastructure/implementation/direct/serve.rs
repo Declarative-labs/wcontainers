@@ -4853,10 +4853,10 @@ pub unsafe extern "system" fn factory5_check_feature_support<
             // SAFETY: the metadata's `MemorySize` names `FeatureSupportDataSize` as the byte count of `pFeatureSupportData`, which is `Out`: that many bytes, writable for the call.
             let feature_support_data =
                 unsafe { writable_at(feature_support_data, feature_support_data_length) };
-            let feature_support_data = feature_support_data.ok_or(E_INVALIDARG)?;
+            let mut feature_support_data = feature_support_data.ok_or(E_INVALIDARG)?;
             let () = found
                 .value()
-                .check_feature_support(feature, &feature_support_data)?;
+                .check_feature_support(feature, &mut feature_support_data)?;
             drop(found);
             Ok(())
         });
@@ -7777,9 +7777,10 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_dirty_rects<
             // SAFETY: the metadata's `MemorySize` names `DirtyRectsBufferSize` as the byte count of `pDirtyRectsBuffer`, which is `Out`: that many bytes, writable for the call.
             let dirty_rects_buffer =
                 unsafe { writable_at(dirty_rects_buffer, dirty_rects_buffer_length) };
-            let dirty_rects_buffer = dirty_rects_buffer.ok_or(E_INVALIDARG)?;
-            let dirty_rects_buffer_size_required_value =
-                found.value().get_frame_dirty_rects(&dirty_rects_buffer)?;
+            let mut dirty_rects_buffer = dirty_rects_buffer.ok_or(E_INVALIDARG)?;
+            let dirty_rects_buffer_size_required_value = found
+                .value()
+                .get_frame_dirty_rects(&mut dirty_rects_buffer)?;
             drop(found);
             let mut dirty_rects_buffer_size_required_bytes = [u8::MIN; 4];
             put_u32(
@@ -7842,9 +7843,9 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_move_rects<
             // SAFETY: the metadata's `MemorySize` names `MoveRectsBufferSize` as the byte count of `pMoveRectBuffer`, which is `Out`: that many bytes, writable for the call.
             let move_rect_buffer =
                 unsafe { writable_at(move_rect_buffer, move_rect_buffer_length) };
-            let move_rect_buffer = move_rect_buffer.ok_or(E_INVALIDARG)?;
+            let mut move_rect_buffer = move_rect_buffer.ok_or(E_INVALIDARG)?;
             let move_rects_buffer_size_required_value =
-                found.value().get_frame_move_rects(&move_rect_buffer)?;
+                found.value().get_frame_move_rects(&mut move_rect_buffer)?;
             drop(found);
             let mut move_rects_buffer_size_required_bytes = [u8::MIN; 4];
             put_u32(
@@ -7911,10 +7912,10 @@ pub(crate) unsafe extern "system" fn output_duplication_get_frame_pointer_shape<
             // SAFETY: the metadata's `MemorySize` names `PointerShapeBufferSize` as the byte count of `pPointerShapeBuffer`, which is `Out`: that many bytes, writable for the call.
             let pointer_shape_buffer =
                 unsafe { writable_at(pointer_shape_buffer, pointer_shape_buffer_length) };
-            let pointer_shape_buffer = pointer_shape_buffer.ok_or(E_INVALIDARG)?;
+            let mut pointer_shape_buffer = pointer_shape_buffer.ok_or(E_INVALIDARG)?;
             let (pointer_shape_buffer_size_required_value, pointer_shape_info_value) = found
                 .value()
-                .get_frame_pointer_shape(&pointer_shape_buffer)?;
+                .get_frame_pointer_shape(&mut pointer_shape_buffer)?;
             drop(found);
             let mut pointer_shape_buffer_size_required_bytes = [u8::MIN; 4];
             put_u32(

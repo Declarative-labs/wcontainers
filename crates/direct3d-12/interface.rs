@@ -357,7 +357,7 @@ pub trait Resource: Pageable {
         &self,
         subresource: u32,
         read_range: Option<&structures::Range>,
-        data: &impl wcontainers_volatile_bytes::VolatileBytes,
+        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
     ) -> Result<(), HResult>;
     /// The header's `Unmap`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12resource-unmap).
     fn unmap(&self, subresource: u32, written_range: Option<&structures::Range>);

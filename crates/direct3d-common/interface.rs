@@ -29,7 +29,7 @@ pub trait DestructionNotifier: Clone + Eq + core::hash::Hash + Send + Sync + 'st
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &impl wcontainers_volatile_bytes::VolatileBytes,
+        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
     ) -> Result<u32, HResult>;
     /// The header's `UnregisterDestructionCallback`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3dcommon/nf-d3dcommon-id3ddestructionotifier-unregisterdestructioncallback).
     fn unregister_destruction_callback(&self, callback_id: u32) -> Result<(), HResult>;

@@ -5731,8 +5731,8 @@ pub(crate) unsafe extern "system" fn authenticated_channel_get_certificate<
             )]
             // SAFETY: the metadata's `MemorySize` names `CertificateSize` as the byte count of `pCertificate`, which is `Out`: that many bytes, writable for the call.
             let certificate = unsafe { writable_at(certificate, certificate_length) };
-            let certificate = certificate.ok_or(E_INVALIDARG)?;
-            let () = found.value().get_certificate(&certificate)?;
+            let mut certificate = certificate.ok_or(E_INVALIDARG)?;
+            let () = found.value().get_certificate(&mut certificate)?;
             drop(found);
             Ok(())
         });
@@ -5948,13 +5948,13 @@ pub(crate) unsafe extern "system" fn class_instance_get_class_linkage<
             let Some(made) = made else {
                 return Some((0_usize.to_ne_bytes(),));
             };
-            drop(found);
             let linkage = serve(
                 KEY,
                 made,
                 record(),
                 class_linkage_interfaces::<<V::Api as direct3d_11::Direct3D11>::ClassLinkage>,
             )?;
+            drop(found);
             if let Some(this_counted) = counted::<V>(KEY, this.addr()) {
                 relate::<<V::Api as direct3d_11::Direct3D11>::ClassLinkage>(
                     KEY,
@@ -6415,8 +6415,8 @@ pub(crate) unsafe extern "system" fn crypto_session_get_certificate<
             )]
             // SAFETY: the metadata's `MemorySize` names `CertificateSize` as the byte count of `pCertificate`, which is `Out`: that many bytes, writable for the call.
             let certificate = unsafe { writable_at(certificate, certificate_length) };
-            let certificate = certificate.ok_or(E_INVALIDARG)?;
-            let () = found.value().get_certificate(&certificate)?;
+            let mut certificate = certificate.ok_or(E_INVALIDARG)?;
+            let () = found.value().get_certificate(&mut certificate)?;
             drop(found);
             Ok(())
         });
@@ -10054,10 +10054,10 @@ pub unsafe extern "system" fn device_check_feature_support<V: direct3d_11::Devic
             // SAFETY: the metadata's `MemorySize` names `FeatureSupportDataSize` as the byte count of `pFeatureSupportData`, which is `Out`: that many bytes, writable for the call.
             let feature_support_data =
                 unsafe { writable_at(feature_support_data, feature_support_data_length) };
-            let feature_support_data = feature_support_data.ok_or(E_INVALIDARG)?;
+            let mut feature_support_data = feature_support_data.ok_or(E_INVALIDARG)?;
             let () = found
                 .value()
-                .check_feature_support(feature, &feature_support_data)?;
+                .check_feature_support(feature, &mut feature_support_data)?;
             drop(found);
             Ok(())
         });
@@ -10272,13 +10272,13 @@ pub unsafe extern "system" fn device_get_immediate_context<V: direct3d_11::Devic
             let Some(made) = made else {
                 return Some((0_usize.to_ne_bytes(),));
             };
-            drop(found);
             let immediate_context = serve(
                 KEY,
                 made,
                 record(),
                 device_context_interfaces::<<V::Api as direct3d_11::Direct3D11>::DeviceContext>,
             )?;
+            drop(found);
             if let Some(this_counted) = counted::<V>(KEY, this.addr()) {
                 relate::<<V::Api as direct3d_11::Direct3D11>::DeviceContext>(
                     KEY,
@@ -10433,13 +10433,13 @@ pub unsafe extern "system" fn device1_get_immediate_context1<V: direct3d_11::Dev
             let Some(made) = made else {
                 return Some((0_usize.to_ne_bytes(),));
             };
-            drop(found);
             let immediate_context = serve(
                 KEY,
                 made,
                 record(),
                 device_context_interfaces::<<V::Api as direct3d_11::Direct3D11>::DeviceContext>,
             )?;
+            drop(found);
             if let Some(this_counted) = counted::<V>(KEY, this.addr()) {
                 relate::<<V::Api as direct3d_11::Direct3D11>::DeviceContext>(
                     KEY,
@@ -12570,13 +12570,13 @@ pub unsafe extern "system" fn device2_get_immediate_context2<V: direct3d_11::Dev
             let Some(made) = made else {
                 return Some((0_usize.to_ne_bytes(),));
             };
-            drop(found);
             let immediate_context = serve(
                 KEY,
                 made,
                 record(),
                 device_context_interfaces::<<V::Api as direct3d_11::Direct3D11>::DeviceContext>,
             )?;
+            drop(found);
             if let Some(this_counted) = counted::<V>(KEY, this.addr()) {
                 relate::<<V::Api as direct3d_11::Direct3D11>::DeviceContext>(
                     KEY,
@@ -13143,13 +13143,13 @@ pub unsafe extern "system" fn device3_get_immediate_context3<V: direct3d_11::Dev
             let Some(made) = made else {
                 return Some((0_usize.to_ne_bytes(),));
             };
-            drop(found);
             let immediate_context = serve(
                 KEY,
                 made,
                 record(),
                 device_context_interfaces::<<V::Api as direct3d_11::Direct3D11>::DeviceContext>,
             )?;
+            drop(found);
             if let Some(this_counted) = counted::<V>(KEY, this.addr()) {
                 relate::<<V::Api as direct3d_11::Direct3D11>::DeviceContext>(
                     KEY,
@@ -15141,13 +15141,13 @@ pub unsafe extern "system" fn device_child_get_device<V: direct3d_11::DeviceChil
             let Some(made) = made else {
                 return Some((0_usize.to_ne_bytes(),));
             };
-            drop(found);
             let device = serve(
                 KEY,
                 made,
                 record(),
                 device_interfaces::<<V::Api as direct3d_11::Direct3D11>::Device>,
             )?;
+            drop(found);
             if let Some(this_counted) = counted::<V>(KEY, this.addr()) {
                 relate::<V>(KEY, this.addr(), "Device", device.weak());
             }
@@ -15756,7 +15756,7 @@ pub unsafe extern "system" fn device_context_map<V: direct3d_11::DeviceContext>(
             let past_implementation = lent_length.is_some_and(|length| {
                 u64::try_from(length).unwrap_or(u64::MAX) > implementation_length
             });
-            let Some(shadow) = lent_length.and_then(Shadow::allocate) else {
+            let Some(mut shadow) = lent_length.and_then(Shadow::allocate) else {
                 found.value().unmap(resource_found.get(), subresource);
                 return Err(E_FAIL);
             };
@@ -15832,9 +15832,11 @@ pub unsafe extern "system" fn device_context_unmap<V: direct3d_11::DeviceContext
                 .ok()
                 .map(|held| *held);
             let data = lent.map(|(shadow, data, written_back)| {
-                // Memory lent for reading only has nothing to write back (an exception line of src/api.rs).
+                let mut data = Shield::new(data);
+                // Written back before the implementation's Unmap, which ends the memory it lent; memory lent for reading only
+                // has nothing to write back (an exception line of src/api.rs).
                 if written_back {
-                    shadow.empty_into(&data);
+                    shadow.empty_into(data.get_mut());
                 }
                 shadow.give_back();
                 data
@@ -16593,12 +16595,12 @@ pub unsafe extern "system" fn device_context_get_data<V: direct3d_11::DeviceCont
                 reason = "ID3D11DeviceContext::GetData: pData, as the header declares it for the C side"
             )]
             // SAFETY: the metadata's `MemorySize` names `DataSize` as the byte count of `pData`, which is `Out`: that many bytes, writable for the call.
-            let data = unsafe { writable_at(data, data_length) };
+            let mut data = unsafe { writable_at(data, data_length) };
             let get_data_flags = get_data_flags;
             let ready =
                 found
                     .value()
-                    .get_data(async__found.get(), data.as_ref(), get_data_flags)?;
+                    .get_data(async__found.get(), data.as_mut(), get_data_flags)?;
             drop(found);
             Ok(ready)
         });
@@ -19367,13 +19369,13 @@ pub unsafe extern "system" fn device_context_ia_get_input_layout<V: direct3d_11:
             let Some(made) = made else {
                 return Some((0_usize.to_ne_bytes(),));
             };
-            drop(found);
             let input_layout = serve(
                 KEY,
                 made,
                 record(),
                 input_layout_interfaces::<<V::Api as direct3d_11::Direct3D11>::InputLayout>,
             )?;
+            drop(found);
             if let Some(this_counted) = counted::<V>(KEY, this.addr()) {
                 relate::<<V::Api as direct3d_11::Direct3D11>::InputLayout>(
                     KEY,
@@ -20740,13 +20742,13 @@ pub unsafe extern "system" fn device_context_rs_get_state<V: direct3d_11::Device
             let Some(made) = made else {
                 return Some((0_usize.to_ne_bytes(),));
             };
-            drop(found);
             let rasterizer_state = serve(
                 KEY,
                 made,
                 record(),
                 rasterizer_state_interfaces::<<V::Api as direct3d_11::Direct3D11>::RasterizerState>,
             )?;
+            drop(found);
             if let Some(this_counted) = counted::<V>(KEY, this.addr()) {
                 relate::<<V::Api as direct3d_11::Direct3D11>::RasterizerState>(
                     KEY,
@@ -23868,7 +23870,6 @@ pub unsafe extern "system" fn device_context1_swap_device_context_state<
             let Some(made) = made else {
                 return Some((0_usize.to_ne_bytes(),));
             };
-            drop(found);
             let previous_state = serve(
                 KEY,
                 made,
@@ -23877,6 +23878,7 @@ pub unsafe extern "system" fn device_context1_swap_device_context_state<
                     <V::Api as direct3d_11::Direct3D11>::DeviceContextState,
                 >,
             )?;
+            drop(found);
             if let Some(this_counted) = counted::<V>(KEY, this.addr()) {
                 relate::<<V::Api as direct3d_11::Direct3D11>::DeviceContextState>(
                     KEY,
@@ -28036,11 +28038,11 @@ pub unsafe extern "system" fn video_context_video_processor_get_output_extension
             )]
             // SAFETY: the metadata's `MemorySize` names `DataSize` as the byte count of `pData`, which is `Out`: that many bytes, writable for the call.
             let data = unsafe { writable_at(data, data_length) };
-            let data = data?;
+            let mut data = data?;
             let returned = found.value().video_processor_get_output_extension(
                 video_processor_found.value(),
                 &extension_guid,
-                &data,
+                &mut data,
             );
             drop(found);
             Some((returned,))
@@ -29553,12 +29555,12 @@ pub unsafe extern "system" fn video_context_video_processor_get_stream_extension
             )]
             // SAFETY: the metadata's `MemorySize` names `DataSize` as the byte count of `pData`, which is `Out`: that many bytes, writable for the call.
             let data = unsafe { writable_at(data, data_length) };
-            let data = data?;
+            let mut data = data?;
             let returned = found.value().video_processor_get_stream_extension(
                 video_processor_found.value(),
                 stream_index,
                 &extension_guid,
-                &data,
+                &mut data,
             );
             drop(found);
             Some((returned,))
@@ -29601,10 +29603,10 @@ pub unsafe extern "system" fn video_context_negotiate_crypto_session_key_exchang
             )]
             // SAFETY: the metadata's `MemorySize` names `DataSize` as the byte count of `pData`, which is `Out`: that many bytes, writable for the call.
             let data = unsafe { writable_at(data, data_length) };
-            let data = data.ok_or(E_INVALIDARG)?;
+            let mut data = data.ok_or(E_INVALIDARG)?;
             let () = found
                 .value()
-                .negotiate_crypto_session_key_exchange(crypto_session_found.value(), &data)?;
+                .negotiate_crypto_session_key_exchange(crypto_session_found.value(), &mut data)?;
             drop(found);
             Ok(())
         });
@@ -29647,12 +29649,12 @@ pub unsafe extern "system" fn video_context_encryption_blt<V: direct3d_11::Video
                 reason = "ID3D11VideoContext::EncryptionBlt: pIV, as the header declares it for the C side"
             )]
             // SAFETY: the metadata's `MemorySize` names `IVSize` as the byte count of `pIV`, which is `Out`: that many bytes, writable for the call.
-            let iv = unsafe { writable_at(iv, iv_length) };
+            let mut iv = unsafe { writable_at(iv, iv_length) };
             let () = found.value().encryption_blt(
                 crypto_session_found.value(),
                 src_surface_found.value(),
                 dst_surface_found.value(),
-                iv.as_ref(),
+                iv.as_mut(),
             );
             drop(found);
             Some(())
@@ -29739,14 +29741,14 @@ pub unsafe extern "system" fn video_context_decryption_blt<V: direct3d_11::Video
                 reason = "ID3D11VideoContext::DecryptionBlt: pIV, as the header declares it for the C side"
             )]
             // SAFETY: the metadata's `MemorySize` names `IVSize` as the byte count of `pIV`, which is `Out`: that many bytes, writable for the call.
-            let iv = unsafe { writable_at(iv, iv_length) };
+            let mut iv = unsafe { writable_at(iv, iv_length) };
             let () = found.value().decryption_blt(
                 crypto_session_found.value(),
                 src_surface_found.value(),
                 dst_surface_found.value(),
                 encrypted_block_info.as_ref(),
                 (!content_key_absent).then_some(&content_key[..]),
-                iv.as_ref(),
+                iv.as_mut(),
             );
             drop(found);
             Some(())
@@ -29787,10 +29789,10 @@ pub unsafe extern "system" fn video_context_start_session_key_refresh<
             )]
             // SAFETY: the metadata's `MemorySize` names `RandomNumberSize` as the byte count of `pRandomNumber`, which is `Out`: that many bytes, writable for the call.
             let random_number = unsafe { writable_at(random_number, random_number_length) };
-            let random_number = random_number?;
+            let mut random_number = random_number?;
             let () = found
                 .value()
-                .start_session_key_refresh(crypto_session_found.value(), &random_number);
+                .start_session_key_refresh(crypto_session_found.value(), &mut random_number);
             drop(found);
             Some(())
         });
@@ -29863,10 +29865,10 @@ pub unsafe extern "system" fn video_context_get_encryption_blt_key<V: direct3d_1
             )]
             // SAFETY: the metadata's `MemorySize` names `KeySize` as the byte count of `pReadbackKey`, which is `Out`: that many bytes, writable for the call.
             let readback_key = unsafe { writable_at(readback_key, readback_key_length) };
-            let readback_key = readback_key.ok_or(E_INVALIDARG)?;
+            let mut readback_key = readback_key.ok_or(E_INVALIDARG)?;
             let () = found
                 .value()
-                .get_encryption_blt_key(crypto_session_found.value(), &readback_key)?;
+                .get_encryption_blt_key(crypto_session_found.value(), &mut readback_key)?;
             drop(found);
             Ok(())
         });
@@ -29908,10 +29910,10 @@ pub unsafe extern "system" fn video_context_negotiate_authenticated_channel_key_
             )]
             // SAFETY: the metadata's `MemorySize` names `DataSize` as the byte count of `pData`, which is `Out`: that many bytes, writable for the call.
             let data = unsafe { writable_at(data, data_length) };
-            let data = data.ok_or(E_INVALIDARG)?;
+            let mut data = data.ok_or(E_INVALIDARG)?;
             let () = found
                 .value()
-                .negotiate_authenticated_channel_key_exchange(channel_found.value(), &data)?;
+                .negotiate_authenticated_channel_key_exchange(channel_found.value(), &mut data)?;
             drop(found);
             Ok(())
         });
@@ -29978,11 +29980,11 @@ pub unsafe extern "system" fn video_context_query_authenticated_channel<
             )]
             // SAFETY: the metadata's `MemorySize` names `OutputSize` as the byte count of `pOutput`, which is `Out`: that many bytes, writable for the call.
             let output = unsafe { writable_at(output, output_length) };
-            let output = output.ok_or(E_INVALIDARG)?;
+            let mut output = output.ok_or(E_INVALIDARG)?;
             let () = found.value().query_authenticated_channel(
                 channel_found.value(),
                 &input,
-                &output,
+                &mut output,
             )?;
             drop(found);
             Ok(())
@@ -31080,10 +31082,10 @@ pub unsafe extern "system" fn video_context2_video_processor_get_output_hdr_meta
                 reason = "ID3D11VideoContext2::VideoProcessorGetOutputHDRMetaData: pMetaData, as the header declares it for the C side"
             )]
             // SAFETY: the metadata's `MemorySize` names `Size` as the byte count of `pMetaData`, which is `Out`: that many bytes, writable for the call.
-            let meta_data = unsafe { writable_at(meta_data, meta_data_length) };
+            let mut meta_data = unsafe { writable_at(meta_data, meta_data_length) };
             let type__value = found.value().video_processor_get_output_hdr_meta_data(
                 video_processor_found.value(),
-                meta_data.as_ref(),
+                meta_data.as_mut(),
             );
             drop(found);
             let mut type__bytes = [u8::MIN; 4];
@@ -31200,11 +31202,11 @@ pub unsafe extern "system" fn video_context2_video_processor_get_stream_hdr_meta
                 reason = "ID3D11VideoContext2::VideoProcessorGetStreamHDRMetaData: pMetaData, as the header declares it for the C side"
             )]
             // SAFETY: the metadata's `MemorySize` names `Size` as the byte count of `pMetaData`, which is `Out`: that many bytes, writable for the call.
-            let meta_data = unsafe { writable_at(meta_data, meta_data_length) };
+            let mut meta_data = unsafe { writable_at(meta_data, meta_data_length) };
             let type__value = found.value().video_processor_get_stream_hdr_meta_data(
                 video_processor_found.value(),
                 stream_index,
-                meta_data.as_ref(),
+                meta_data.as_mut(),
             );
             drop(found);
             let mut type__bytes = [u8::MIN; 4];
@@ -33140,10 +33142,10 @@ pub(crate) unsafe extern "system" fn video_device2_check_feature_support<
             // SAFETY: the metadata's `MemorySize` names `FeatureSupportDataSize` as the byte count of `pFeatureSupportData`, which is `Out`: that many bytes, writable for the call.
             let feature_support_data =
                 unsafe { writable_at(feature_support_data, feature_support_data_length) };
-            let feature_support_data = feature_support_data.ok_or(E_INVALIDARG)?;
+            let mut feature_support_data = feature_support_data.ok_or(E_INVALIDARG)?;
             let () = found
                 .value()
-                .check_feature_support(feature, &feature_support_data)?;
+                .check_feature_support(feature, &mut feature_support_data)?;
             drop(found);
             Ok(())
         });
@@ -33187,11 +33189,11 @@ pub(crate) unsafe extern "system" fn video_device2_negotiate_crypto_session_key_
             )]
             // SAFETY: the metadata's `MemorySize` names `DataSize` as the byte count of `pData`, which is `Out`: that many bytes, writable for the call.
             let data = unsafe { writable_at(data, data_length) };
-            let data = data.ok_or(E_INVALIDARG)?;
+            let mut data = data.ok_or(E_INVALIDARG)?;
             let () = found.value().negotiate_crypto_session_key_exchange_mt(
                 crypto_session_found.value(),
                 flags,
-                &data,
+                &mut data,
             )?;
             drop(found);
             Ok(())

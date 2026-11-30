@@ -248,6 +248,21 @@ pub fn related_of<V>(found: &Found<V>, role: &'static str, index: u32) -> Option
 #[derive(Default)]
 pub struct Lendings(std::sync::Mutex<Vec<(u32, Option<Box<dyn core::any::Any + Send + Sync>>)>>);
 
+/// Each lending still recorded holds an implementation's value: each drops alone and caught, so that a second panicking
+/// drop never runs while the first one's panic unwinds.
+impl Drop for Lendings {
+    fn drop(&mut self) {
+        let held = core::mem::take(
+            self.0
+                .get_mut()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        for entry in held {
+            guarded((), move || drop(entry));
+        }
+    }
+}
+
 impl Lendings {
     /// Marks the subresource busy, or returns none when it is lent or busy.
     pub fn reserve(&self, subresource: u32) -> Option<Reservation<'_>> {
@@ -300,7 +315,6 @@ impl Reservation<'_> {
     /// Records what is lent for the subresource, until a call that ends the lending takes it. The reservation's entry is
     /// there while the reservation lives (only its drop or `settle` takes it).
     pub fn settle(self, lent: Box<dyn core::any::Any + Send + Sync>) {
-        let mut lent = Some(lent);
         {
             let mut held = self
                 .lendings
@@ -311,12 +325,10 @@ impl Reservation<'_> {
                 .iter_mut()
                 .find(|(other, _)| *other == self.subresource)
             {
-                entry.1 = lent.take();
+                entry.1 = Some(lent);
             }
         }
         core::mem::forget(self);
-        // An implementation's value (none once recorded), dropped after the lock.
-        guarded((), move || drop(lent));
     }
 }
 
@@ -332,7 +344,8 @@ impl Drop for Reservation<'_> {
                 .position(|(other, _)| *other == self.subresource)
                 .map(|at| held.swap_remove(at))
         };
-        guarded((), move || drop(removed));
+        // What the entry held is nothing: `settle` forgets its reservation, and `begin_end` took what was lent.
+        drop(removed);
     }
 }
 

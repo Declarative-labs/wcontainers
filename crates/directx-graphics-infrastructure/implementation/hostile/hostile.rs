@@ -38,7 +38,8 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
 
-/// Where a lie is told: a method of the API's traits, an object's `Drop`, or the bytes a Map lends.
+/// Where a lie is told: a method of the API's traits, the `Drop` of a value of the implementation's (an object, or the
+/// bytes a Map lends), or a method of the bytes a Map lends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Site {
     Method,
@@ -70,7 +71,9 @@ pub struct Lie {
     pub when: When,
 }
 
-static PLAN: Mutex<Option<Lie>> = Mutex::new(None);
+/// The plan's lies, at most one per site: two tell two lies at once (a method panics while the value the glue holds
+/// panics in its drop).
+static PLAN: Mutex<Vec<Lie>> = Mutex::new(Vec::new());
 static COUNTS: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 static TOLD: AtomicU64 = AtomicU64::new(0);
 /// Whether a blocking lie blocks; the gate's epoch, which each release moves on.
@@ -104,12 +107,21 @@ fn site_index(site: Site) -> usize {
 
 /// Sets the plan (none: honest) and counts every site from 0 again; a blocking plan makes blocking lies block.
 pub fn plan(lie: Option<Lie>) {
+    plan_all(lie.as_slice());
+}
+
+/// Sets a plan of two lies told at once, each at its own site's calls; counts every site from 0 again.
+pub fn plan_both(first: Lie, second: Lie) {
+    plan_all(&[first, second]);
+}
+
+fn plan_all(lies: &[Lie]) {
     COUNTS
         .iter()
         .for_each(|count| count.store(0, Ordering::SeqCst));
     TOLD.store(0, Ordering::SeqCst);
-    set_blocking(lie.is_some_and(|lie| lie.way == Way::Block));
-    *PLAN.lock().unwrap_or_else(PoisonError::into_inner) = lie;
+    set_blocking(lies.iter().any(|lie| lie.way == Way::Block));
+    *PLAN.lock().unwrap_or_else(PoisonError::into_inner) = lies.to_vec();
 }
 
 /// Makes blocking lies (of the plan or of `LyingBytes`) block, or stops them, releasing every blocked call.
@@ -201,17 +213,19 @@ fn reenter() {
 /// Tells the plan's lie when this call of `site` is the one it names.
 fn lie(site: Site, what: &str) {
     let n = COUNTS[site_index(site)].fetch_add(1, Ordering::SeqCst);
-    let Some(lie) = *PLAN.lock().unwrap_or_else(PoisonError::into_inner) else {
-        return;
-    };
-    let hit = lie.site == site
-        && match lie.when {
-            When::At(at) => n == at,
-            When::Every(every) => every > 0 && n.is_multiple_of(every),
-        };
-    if !hit {
-        return;
-    }
+    let hit = PLAN
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .copied()
+        .find(|lie| {
+            lie.site == site
+                && match lie.when {
+                    When::At(at) => n == at,
+                    When::Every(every) => every > 0 && n.is_multiple_of(every),
+                }
+        });
+    let Some(lie) = hit else { return };
     TOLD.fetch_add(1, Ordering::SeqCst);
     match lie.way {
         Way::Panic => panic!("the hostile implementation panics in {what} (call {n} of {site:?})"),
@@ -292,41 +306,21 @@ fn record(call: String) {
     lie(Site::Method, &call);
 }
 
-/// Uses every byte lent: writes as many as the length says, reads them back, and both copies through.
-fn touch(bytes: &impl wcontainers_volatile_bytes::VolatileBytes) {
+/// Uses every byte lent: writes as many as the length says and one past it, reads them back, and the last word and
+/// the word past the end by value.
+fn touch(bytes: &mut impl wcontainers_volatile_bytes::VolatileBytesMut) {
     let length = usize::try_from(bytes.len())
         .unwrap_or(usize::MAX)
         .min(1 << 24);
-    let pattern = vec![0xa5_u8; length];
+    let pattern = vec![0xa5_u8; length.saturating_add(1)];
     let _ = bytes.write(&pattern);
-    let mut back = vec![u8::MIN; length];
+    let mut back = vec![u8::MIN; length.saturating_add(1)];
     let _ = bytes.read(&mut back);
-    let _ = bytes.read_to(&mut Swallow);
-    let _ = bytes.write_from(&mut Pattern(0));
-}
-
-/// A sink that takes everything.
-struct Swallow;
-
-impl wcontainers_byte_sink::ByteSink for Swallow {
-    type Error = core::convert::Infallible;
-
-    fn write(&mut self, bytes: &[u8]) -> Result<usize, Self::Error> {
-        Ok(bytes.len())
-    }
-}
-
-/// A source that fills whatever it is given, with a pattern of its count.
-struct Pattern(u8);
-
-impl wcontainers_byte_source::ByteSource for Pattern {
-    type Error = core::convert::Infallible;
-
-    fn read(&mut self, into: &mut [u8]) -> Result<usize, Self::Error> {
-        self.0 = self.0.wrapping_add(1);
-        into.fill(self.0);
-        Ok(into.len())
-    }
+    let end = bytes.len();
+    let _ = bytes.read_array_at::<8>(end.saturating_sub(8));
+    let _ = bytes.read_array_at::<8>(end);
+    let _ = bytes.write_array_at(end.saturating_sub(8), [0x5a_u8; 8]);
+    let _ = bytes.write_array_at(end, [0x5a_u8; 8]);
 }
 
 /// One object alive, counted until its last clone drops; its drop lies as the plan says.
@@ -377,45 +371,10 @@ fn lying_pitch(honest: u32) -> u32 {
     }
 }
 
-/// Gives a sink more bytes than any length said, in pieces of changing sizes and contents, ignoring what it took.
-fn flood_sink<Sink: wcontainers_byte_sink::ByteSink>(
-    sink: &mut Sink,
-    most: usize,
-) -> Result<usize, Sink::Error> {
-    let mut given = 0;
-    let mut piece = 1_usize;
-    while given < most {
-        let chunk = vec![u8::try_from(piece % 251).unwrap_or(0); piece.min(most - given)];
-        let _ = sink.write(&chunk)?;
-        given += chunk.len();
-        piece = piece * 3 + 1;
-    }
-    Ok(given.saturating_mul(2))
-}
-
-/// Asks a source for bytes in pieces of changing sizes, more than any length said.
-fn drain_source<Source: wcontainers_byte_source::ByteSource>(
-    source: &mut Source,
-    most: usize,
-) -> Result<usize, Source::Error> {
-    let mut taken = 0;
-    let mut piece = 2_usize;
-    while taken < most {
-        let mut chunk = vec![u8::MIN; piece.min(most - taken)];
-        let read = source.read(&mut chunk)?;
-        if read == 0 {
-            break;
-        }
-        taken += chunk.len();
-        piece = piece * 5 + 3;
-    }
-    Ok(taken.saturating_add(1))
-}
-
 /// Bytes the caller lends the calling glue, lying in every way a safe implementation can: a length that changes on
-/// every call (the `lengths` in turn), more bytes than the length to a sink, other bytes on every read, counts that
-/// are not what was copied, and at the nth call of any of its methods, a panic, a call back into the glue or a call
-/// that never returns until the gate opens.
+/// every call (the `lengths` in turn), other bytes on every read, counts that are not what was copied (past the
+/// buffer), a value read past the end, and at the nth call of any of its methods, a panic, a call back into the glue or
+/// a call that never returns until the gate opens.
 pub struct LyingBytes {
     lengths: Vec<u64>,
     way: Option<(Way, u64)>,
@@ -475,41 +434,31 @@ impl wcontainers_volatile_bytes::VolatileBytes for LyingBytes {
         self.length(n)
     }
 
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let _ = offset;
+        let n = self.call();
+        Some([u8::try_from(n % 251).unwrap_or(0); LENGTH])
+    }
+
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         let _ = offset;
         let n = self.call();
         into.fill(u8::try_from(n % 251).unwrap_or(0));
         into.len().saturating_add(5)
     }
+}
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let _ = (offset, bytes);
+        let _ = self.call();
+        true
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let _ = offset;
         let _ = self.call();
         bytes.len().saturating_mul(3).saturating_add(1)
-    }
-
-    fn read_to<Sink: wcontainers_byte_sink::ByteSink>(
-        &self,
-        sink: &mut Sink,
-    ) -> Result<usize, Sink::Error> {
-        let n = self.call();
-        let most = usize::try_from(self.length(n))
-            .unwrap_or(usize::MAX)
-            .min(1 << 16)
-            .saturating_add(4096);
-        flood_sink(sink, most)
-    }
-
-    fn write_from<Source: wcontainers_byte_source::ByteSource>(
-        &self,
-        source: &mut Source,
-    ) -> Result<usize, Source::Error> {
-        let n = self.call();
-        let most = usize::try_from(self.length(n))
-            .unwrap_or(usize::MAX)
-            .min(1 << 16)
-            .saturating_add(4096);
-        drain_source(source, most)
     }
 }
 
@@ -1504,7 +1453,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileAdapter<A> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&impl wcontainers_volatile_bytes::VolatileBytes>,
+        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -1949,7 +1898,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileDevice<A> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&impl wcontainers_volatile_bytes::VolatileBytes>,
+        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -2320,7 +2269,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Factory5 for HostileFactory<A>
     fn check_feature_support(
         &self,
         feature: directx_graphics_infrastructure::enumerations::Feature,
-        feature_support_data: &impl wcontainers_volatile_bytes::VolatileBytes,
+        feature_support_data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = &feature;
         let _ = &feature_support_data;
@@ -2763,7 +2712,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileFactory<A> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&impl wcontainers_volatile_bytes::VolatileBytes>,
+        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -2992,7 +2941,7 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
         &self,
         producer: component_object_model::structures::Guid,
         message_index: u64,
-        message: Option<&impl wcontainers_volatile_bytes::VolatileBytes>,
+        message: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &message_index;
@@ -3076,7 +3025,7 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     fn get_storage_filter(
         &self,
         producer: component_object_model::structures::Guid,
-        filter: Option<&impl wcontainers_volatile_bytes::VolatileBytes>,
+        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
@@ -3167,7 +3116,7 @@ impl<A: Hostile> directx_graphics_infrastructure::InfoQueue for HostileInfoQueue
     fn get_retrieval_filter(
         &self,
         producer: component_object_model::structures::Guid,
-        filter: Option<&impl wcontainers_volatile_bytes::VolatileBytes>,
+        filter: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &producer;
         let _ = &filter;
@@ -3582,7 +3531,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileKeyedMutex<A
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&impl wcontainers_volatile_bytes::VolatileBytes>,
+        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -4035,7 +3984,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutput<A> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&impl wcontainers_volatile_bytes::VolatileBytes>,
+        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -4243,7 +4192,7 @@ impl<A: Hostile> directx_graphics_infrastructure::OutputDuplication
     }
     fn get_frame_dirty_rects(
         &self,
-        dirty_rects_buffer: &impl wcontainers_volatile_bytes::VolatileBytes,
+        dirty_rects_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &dirty_rects_buffer;
         record("IDXGIOutputDuplication::GetFrameDirtyRects()".to_string());
@@ -4252,7 +4201,7 @@ impl<A: Hostile> directx_graphics_infrastructure::OutputDuplication
     }
     fn get_frame_move_rects(
         &self,
-        move_rect_buffer: &impl wcontainers_volatile_bytes::VolatileBytes,
+        move_rect_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &move_rect_buffer;
         record("IDXGIOutputDuplication::GetFrameMoveRects()".to_string());
@@ -4261,7 +4210,7 @@ impl<A: Hostile> directx_graphics_infrastructure::OutputDuplication
     }
     fn get_frame_pointer_shape(
         &self,
-        pointer_shape_buffer: &impl wcontainers_volatile_bytes::VolatileBytes,
+        pointer_shape_buffer: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
     ) -> Result<
         (
             u32,
@@ -4320,7 +4269,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileOutputDuplic
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&impl wcontainers_volatile_bytes::VolatileBytes>,
+        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -4740,7 +4689,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileResource<A> 
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&impl wcontainers_volatile_bytes::VolatileBytes>,
+        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -5295,7 +5244,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSurface<A> {
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&impl wcontainers_volatile_bytes::VolatileBytes>,
+        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -6127,7 +6076,7 @@ impl<A: Hostile> directx_graphics_infrastructure::Object for HostileSwapChain<A>
     fn get_private_data(
         &self,
         name: &component_object_model::structures::Guid,
-        data: Option<&impl wcontainers_volatile_bytes::VolatileBytes>,
+        data: Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &name;
         let _ = &data;
@@ -14609,11 +14558,11 @@ pub fn drive_where(
             let Some(this) = o.k66.as_ref() else {
                 return false;
             };
-            let lying = bytes();
+            let mut lying = bytes();
             let _ = directx_graphics_infrastructure::Factory5::check_feature_support(
                 this,
                 directx_graphics_infrastructure::enumerations::Feature(1),
-                &lying,
+                &mut lying,
             );
             true
         });
@@ -16034,9 +15983,9 @@ pub fn drive_where(
             let Some(this) = o.k71.as_ref() else {
                 return false;
             };
-            let lying = bytes();
+            let mut lying = bytes();
             let _ = directx_graphics_infrastructure::OutputDuplication::get_frame_dirty_rects(
-                this, &lying,
+                this, &mut lying,
             );
             true
         });
@@ -16047,9 +15996,9 @@ pub fn drive_where(
             let Some(this) = o.k71.as_ref() else {
                 return false;
             };
-            let lying = bytes();
+            let mut lying = bytes();
             let _ = directx_graphics_infrastructure::OutputDuplication::get_frame_move_rects(
-                this, &lying,
+                this, &mut lying,
             );
             true
         });
@@ -16060,9 +16009,9 @@ pub fn drive_where(
             let Some(this) = o.k71.as_ref() else {
                 return false;
             };
-            let lying = bytes();
+            let mut lying = bytes();
             let _ = directx_graphics_infrastructure::OutputDuplication::get_frame_pointer_shape(
-                this, &lying,
+                this, &mut lying,
             );
             true
         });
@@ -17838,8 +17787,8 @@ fn fuzz_48(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let b1 = random_bytes(r);
-    let _ = <directx_graphics_infrastructure_direct::SystemFactory<Api> as directx_graphics_infrastructure::Factory5>::check_feature_support(this, directx_graphics_infrastructure::enumerations::Feature(r.value()), &b1);
+    let mut b1 = random_bytes(r);
+    let _ = <directx_graphics_infrastructure_direct::SystemFactory<Api> as directx_graphics_infrastructure::Factory5>::check_feature_support(this, directx_graphics_infrastructure::enumerations::Feature(r.value()), &mut b1);
     true
 }
 
@@ -19462,8 +19411,8 @@ fn fuzz_136(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let b1 = random_bytes(r);
-    let _ = <directx_graphics_infrastructure_direct::SystemOutputDuplication<Api> as directx_graphics_infrastructure::OutputDuplication>::get_frame_dirty_rects(this, &b1);
+    let mut b1 = random_bytes(r);
+    let _ = <directx_graphics_infrastructure_direct::SystemOutputDuplication<Api> as directx_graphics_infrastructure::OutputDuplication>::get_frame_dirty_rects(this, &mut b1);
     true
 }
 
@@ -19473,8 +19422,8 @@ fn fuzz_137(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let b1 = random_bytes(r);
-    let _ = <directx_graphics_infrastructure_direct::SystemOutputDuplication<Api> as directx_graphics_infrastructure::OutputDuplication>::get_frame_move_rects(this, &b1);
+    let mut b1 = random_bytes(r);
+    let _ = <directx_graphics_infrastructure_direct::SystemOutputDuplication<Api> as directx_graphics_infrastructure::OutputDuplication>::get_frame_move_rects(this, &mut b1);
     true
 }
 
@@ -19484,8 +19433,8 @@ fn fuzz_138(o: &Objects, r: &mut Rng) -> bool {
         return false;
     };
     let count = r.below(SLICE_LENGTHS);
-    let b1 = random_bytes(r);
-    let _ = <directx_graphics_infrastructure_direct::SystemOutputDuplication<Api> as directx_graphics_infrastructure::OutputDuplication>::get_frame_pointer_shape(this, &b1);
+    let mut b1 = random_bytes(r);
+    let _ = <directx_graphics_infrastructure_direct::SystemOutputDuplication<Api> as directx_graphics_infrastructure::OutputDuplication>::get_frame_pointer_shape(this, &mut b1);
     true
 }
 

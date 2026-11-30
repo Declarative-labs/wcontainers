@@ -11,8 +11,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_component_object_model::structures::{Foreign, Guid, Handle, Hmodule, Hwnd};
 use wcontainers_direct3d_11 as d3d11;
 use wcontainers_direct3d_11::constants::{
@@ -48,7 +46,7 @@ use wcontainers_directx_graphics_infrastructure::{
 };
 use wcontainers_directx_graphics_infrastructure_direct::SystemDirectXGraphicsInfrastructure;
 use wcontainers_directx_graphics_infrastructure_recorder as dxgi_recorder;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 const LEVELS: [FeatureLevel; 1] = [FeatureLevel(0xb000)];
 /// D3D11_SDK_VERSION.
@@ -175,7 +173,24 @@ impl VolatileBytes for Bytes {
         count
     }
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let held = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let from = usize::try_from(offset)
+            .ok()
+            .and_then(|offset| held.get(offset..offset.checked_add(LENGTH)?))?;
+        from.try_into().ok()
+    }
+}
+
+impl VolatileBytesMut for Bytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        self.write_at(offset, &bytes) == LENGTH
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let mut held = self
             .0
             .lock()
@@ -187,27 +202,6 @@ impl VolatileBytes for Bytes {
         let count = bytes.len().min(to.len());
         to[..count].copy_from_slice(&bytes[..count]);
         count
-    }
-
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        let copy = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        sink.write(&copy)
-    }
-
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let mut copy = vec![
-            0_u8;
-            self.0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .len()
-        ];
-        let count = source.read(&mut copy)?;
-        Ok(self.write(&copy[..count.min(copy.len())]))
     }
 }
 
@@ -228,18 +222,24 @@ impl VolatileBytes for Lying {
         0
     }
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let _ = offset;
+        self.touched.fetch_add(LENGTH, Ordering::SeqCst);
+        None
+    }
+}
+
+impl VolatileBytesMut for Lying {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let _ = (offset, bytes);
+        self.touched.fetch_add(LENGTH, Ordering::SeqCst);
+        false
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let _ = offset;
         self.touched.fetch_add(bytes.len(), Ordering::SeqCst);
         0
-    }
-
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        sink.write(&[])
-    }
-
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        source.read(&mut [])
     }
 }
 
@@ -921,12 +921,12 @@ fn probe_17_cpu_writes_through_a_raw_pointer() {
     let buffer = device
         .create_buffer(&buffer_desc(256), None)
         .expect("a buffer");
-    let lying = Lying {
+    let mut lying = Lying {
         length: 1 << 40,
         touched: AtomicUsize::new(0),
     };
-    device.write_to_subresource(ResourceRef::Buffer(&buffer), 0, None, &lying, 0, 0);
-    device.read_from_subresource(&lying, 0, 0, ResourceRef::Buffer(&buffer), 0, None);
+    device.write_to_subresource(ResourceRef::Buffer(&buffer), 0, None, &mut lying, 0, 0);
+    device.read_from_subresource(&mut lying, 0, 0, ResourceRef::Buffer(&buffer), 0, None);
     let reached = reached("ID3D11Device3::WriteToSubresource")
         + reached("ID3D11Device3::ReadFromSubresource");
     let touched = lying.touched.load(Ordering::SeqCst);
@@ -1006,8 +1006,8 @@ fn probe_31_create_query_hands_out_a_query_or_a_predicate() {
         d3d11::QueryObject::Query(query) => query,
         d3d11::QueryObject::Predicate(_) => panic!("the recorder's query crossed as a predicate"),
     };
-    let data = Bytes(std::sync::Mutex::new(vec![0x5a; 4]));
-    let ready = context.get_data(AsynchronousRef::Query(&query), Some(&data), 0);
+    let mut data = Bytes(std::sync::Mutex::new(vec![0x5a; 4]));
+    let ready = context.get_data(AsynchronousRef::Query(&query), Some(&mut data), 0);
     assert_eq!(
         ready,
         Ok(true),
@@ -1064,13 +1064,13 @@ fn probe_19_get_data_into_bytes_that_lie() {
             context_type: ContextType(0),
         })
         .expect("a query");
-    let lying = Lying {
+    let mut lying = Lying {
         length: u64::MAX,
         touched: AtomicUsize::new(0),
     };
     let before = reached("ID3D11DeviceContext::GetData");
     let refused = context
-        .get_data(AsynchronousRef::Query(&query), Some(&lying), 0)
+        .get_data(AsynchronousRef::Query(&query), Some(&mut lying), 0)
         .is_err();
     let reached = reached("ID3D11DeviceContext::GetData") - before;
     let touched = lying.touched.load(Ordering::SeqCst);
@@ -1219,7 +1219,7 @@ fn probe_27_lent_memory_after_its_unmap() {
     let buffer = device
         .create_buffer(&buffer_desc(256), None)
         .expect("a buffer");
-    let mapped = context
+    let mut mapped = context
         .map(ResourceRef::Buffer(&buffer), 0, Map(3), 0)
         .expect("a Map");
     // The description's 256 bytes raised to the pitches the system gave (lengths.rs `at_least_pitches`), which the
@@ -1232,16 +1232,17 @@ fn probe_27_lent_memory_after_its_unmap() {
         "no more than lent"
     );
     context.unmap(ResourceRef::Buffer(&buffer), 0);
-    let mut read = [0_u8; 256];
-    let after = (
-        mapped.data.read(&mut read),
-        mapped.data.write(&[9; 256]),
-        mapped.data.len(),
-    );
-    let through = (after != (0, 0, 0)).then(|| {
+    // After it the view keeps its length and stands for nobody's memory: a write is kept nowhere, a read gives zeros.
+    let written = mapped.data.write(&[9; 256]);
+    let mut read = [7_u8; 256];
+    let after = (mapped.data.read(&mut read), written, mapped.data.len());
+    let through = (after != (256, 256, lent as u64) || read != [0; 256]).then(|| {
         format!(
-            "after Unmap: read {}, wrote {}, length {}",
-            after.0, after.1, after.2
+            "after Unmap: read {}, wrote {}, length {}, bytes read {:?}",
+            after.0,
+            after.1,
+            after.2,
+            &read[..8]
         )
     });
     assert!(outcome(
@@ -1257,7 +1258,7 @@ fn probe_28_lent_memory_outliving_every_object() {
     let buffer = device
         .create_buffer(&buffer_desc(256), None)
         .expect("a buffer");
-    let mapped = context
+    let mut mapped = context
         .map(ResourceRef::Buffer(&buffer), 0, Map(3), 0)
         .expect("a Map");
     let live = recorder::live();
@@ -1342,13 +1343,13 @@ fn probes_of_calls_never_made() {
     let UnknownObject::VideoDecoder(decoder) = object(&device, &IID_ID3D11_VIDEO_DECODER) else {
         panic!("a video decoder")
     };
-    let lying = Lying {
+    let mut lying = Lying {
         length: 1 << 20,
         touched: AtomicUsize::new(0),
     };
     assert!(
         video
-            .get_decoder_buffer(&decoder, VideoDecoderBufferType(0), &lying)
+            .get_decoder_buffer(&decoder, VideoDecoderBufferType(0), &mut lying)
             .is_err()
     );
     let texture = device
@@ -1444,13 +1445,13 @@ fn decoder_buffers_are_never_lent() {
     let UnknownObject::VideoDecoder(decoder) = object(&device, &IID_ID3D11_VIDEO_DECODER) else {
         panic!("a video decoder")
     };
-    let lying = Lying {
+    let mut lying = Lying {
         length: 64,
         touched: AtomicUsize::new(0),
     };
     assert!(
         video
-            .get_decoder_buffer(&decoder, VideoDecoderBufferType(0), &lying)
+            .get_decoder_buffer(&decoder, VideoDecoderBufferType(0), &mut lying)
             .is_err()
     );
     assert!(
@@ -1828,8 +1829,12 @@ fn a_video_devices_feature_and_key_exchange_flags_reach_the_system_as_given() {
     let UnknownObject::CryptoSession(session) = object(&device, &IID_ID3D11_CRYPTO_SESSION) else {
         panic!("a crypto session")
     };
-    let data = Bytes(std::sync::Mutex::new(vec![0; 16]));
-    assert!(video.check_feature_support(FeatureVideo(1), &data).is_ok());
+    let mut data = Bytes(std::sync::Mutex::new(vec![0; 16]));
+    assert!(
+        video
+            .check_feature_support(FeatureVideo(1), &mut data)
+            .is_ok()
+    );
     assert_eq!(
         recorder::calls("ID3D11VideoDevice2::CheckFeatureSupport")
             .pop()
@@ -1841,7 +1846,7 @@ fn a_video_devices_feature_and_key_exchange_flags_reach_the_system_as_given() {
             .negotiate_crypto_session_key_exchange_mt(
                 &session,
                 CryptoSessionKeyExchangeFlags(1),
-                &data
+                &mut data
             )
             .is_ok()
     );
@@ -1850,5 +1855,27 @@ fn a_video_devices_feature_and_key_exchange_flags_reach_the_system_as_given() {
             .pop()
             .unwrap_or_default(),
         "ID3D11VideoDevice2::NegotiateCryptoSessionKeyExchangeMT(flags=CryptoSessionKeyExchangeFlags(1))"
+    );
+}
+
+/// An object handed out again comes from the glue's record while it lives (GetImmediateContext answers the context the
+/// device was made with); once it died, the next one the implementation hands out takes the dead one's place in the
+/// record, so that two GetImmediateContext after its last Release answer one object, as COM's identity asks.
+#[test]
+fn a_dead_relation_gives_way_to_the_next_object_handed_out() {
+    let (device, context) = device();
+    let first = d3d11::Device::get_immediate_context(&device).expect("an immediate context");
+    assert!(
+        first == context,
+        "the context the device was made with, from the record"
+    );
+    drop((first, context));
+    let again =
+        d3d11::Device::get_immediate_context(&device).expect("an immediate context, made again");
+    let once_more = d3d11::Device::get_immediate_context(&device)
+        .expect("an immediate context, from the record");
+    assert!(
+        again == once_more,
+        "after the first context died, two GetImmediateContext answered two objects"
     );
 }

@@ -74,6 +74,17 @@ impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
             .len() as u64
     }
 
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let held = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let from = usize::try_from(offset)
+            .ok()
+            .and_then(|offset| held.get(offset..offset.checked_add(LENGTH)?))?;
+        from.try_into().ok()
+    }
+
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         let held = self
             .0
@@ -87,8 +98,25 @@ impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
         into[..count].copy_from_slice(&from[..count]);
         count
     }
+}
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+impl wcontainers_volatile_bytes::VolatileBytesMut for SuiteBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let mut held = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(to) = usize::try_from(offset)
+            .ok()
+            .and_then(|offset| held.get_mut(offset..offset.checked_add(LENGTH)?))
+        else {
+            return false;
+        };
+        to.copy_from_slice(&bytes);
+        true
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let mut held = self
             .0
             .lock()
@@ -100,33 +128,6 @@ impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
         let count = bytes.len().min(to.len());
         to[..count].copy_from_slice(&bytes[..count]);
         count
-    }
-
-    fn read_to<Sink: wcontainers_byte_sink::ByteSink>(
-        &self,
-        sink: &mut Sink,
-    ) -> Result<usize, Sink::Error> {
-        let copy = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        sink.write(&copy)
-    }
-
-    fn write_from<Source: wcontainers_byte_source::ByteSource>(
-        &self,
-        source: &mut Source,
-    ) -> Result<usize, Source::Error> {
-        let mut copy = vec![
-            u8::MIN;
-            self.0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .len()
-        ];
-        let count = source.read(&mut copy)?;
-        Ok(self.write(&copy[..count.min(copy.len())]))
     }
 }
 
@@ -4024,10 +4025,10 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k1.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -4834,7 +4835,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k59.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_12::Resource::map(
             this,
             64_u32,
@@ -4842,7 +4843,7 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
                 begin: 120_usize,
                 end: 1_usize,
             }),
-            &lying,
+            &mut lying,
         ))
     });
     // ID3D12Resource::Unmap on Resource

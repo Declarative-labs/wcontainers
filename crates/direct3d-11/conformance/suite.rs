@@ -74,6 +74,17 @@ impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
             .len() as u64
     }
 
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let held = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let from = usize::try_from(offset)
+            .ok()
+            .and_then(|offset| held.get(offset..offset.checked_add(LENGTH)?))?;
+        from.try_into().ok()
+    }
+
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         let held = self
             .0
@@ -87,8 +98,25 @@ impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
         into[..count].copy_from_slice(&from[..count]);
         count
     }
+}
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+impl wcontainers_volatile_bytes::VolatileBytesMut for SuiteBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let mut held = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(to) = usize::try_from(offset)
+            .ok()
+            .and_then(|offset| held.get_mut(offset..offset.checked_add(LENGTH)?))
+        else {
+            return false;
+        };
+        to.copy_from_slice(&bytes);
+        true
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let mut held = self
             .0
             .lock()
@@ -100,33 +128,6 @@ impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
         let count = bytes.len().min(to.len());
         to[..count].copy_from_slice(&bytes[..count]);
         count
-    }
-
-    fn read_to<Sink: wcontainers_byte_sink::ByteSink>(
-        &self,
-        sink: &mut Sink,
-    ) -> Result<usize, Sink::Error> {
-        let copy = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        sink.write(&copy)
-    }
-
-    fn write_from<Source: wcontainers_byte_source::ByteSource>(
-        &self,
-        source: &mut Source,
-    ) -> Result<usize, Source::Error> {
-        let mut copy = vec![
-            u8::MIN;
-            self.0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .len()
-        ];
-        let count = source.read(&mut copy)?;
-        Ok(self.write(&copy[..count.min(copy.len())]))
     }
 }
 
@@ -18275,10 +18276,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k1.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -18330,9 +18331,9 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k2.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative({
-            let answer = direct3d_11::AuthenticatedChannel::get_certificate(this, &lying);
+            let answer = direct3d_11::AuthenticatedChannel::get_certificate(this, &mut lying);
             answers.push(format!(
                 "ID3D11AuthenticatedChannel::GetCertificate -> {}",
                 format!("{:?}", &answer)
@@ -18393,7 +18394,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k2.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -18402,7 +18403,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on AuthenticatedChannel
@@ -18569,10 +18570,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k2.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -18656,7 +18657,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k3.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -18665,7 +18666,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on BlendState
@@ -18829,10 +18830,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k3.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -18927,7 +18928,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k4.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -18936,7 +18937,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on Buffer
@@ -19191,7 +19192,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k4.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(directx_graphics_infrastructure::Object::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -19200,7 +19201,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 19_u16,
                 data4: core::array::from_fn(|_| 26_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // IDXGIObject::GetParent on Buffer
@@ -19365,10 +19366,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k4.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -19472,7 +19473,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k5.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -19481,7 +19482,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on ClassInstance
@@ -19645,10 +19646,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k5.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -19746,7 +19747,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k6.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -19755,7 +19756,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on ClassLinkage
@@ -19919,10 +19920,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k6.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -19989,7 +19990,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k7.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -19998,7 +19999,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on CommandList
@@ -20162,10 +20163,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k7.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -20215,7 +20216,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k8.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -20224,7 +20225,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on ComputeShader
@@ -20388,10 +20389,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k8.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -20465,7 +20466,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k9.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -20474,7 +20475,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on Counter
@@ -20638,10 +20639,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k9.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -20730,9 +20731,9 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k10.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative({
-            let answer = direct3d_11::CryptoSession::get_certificate(this, &lying);
+            let answer = direct3d_11::CryptoSession::get_certificate(this, &mut lying);
             answers.push(format!(
                 "ID3D11CryptoSession::GetCertificate -> {}",
                 format!("{:?}", &answer)
@@ -20790,7 +20791,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k10.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -20799,7 +20800,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on CryptoSession
@@ -20963,10 +20964,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k10.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -21167,10 +21168,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k11.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -21240,7 +21241,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k12.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -21249,7 +21250,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on DepthStencilState
@@ -21416,10 +21417,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k12.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -21493,7 +21494,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k13.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -21502,7 +21503,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on DepthStencilView
@@ -21669,10 +21670,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k13.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -21928,7 +21929,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         }) else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         answered(direct3d_11::Device3::write_to_subresource(
             this,
             v1,
@@ -21941,7 +21942,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 bottom: 107_u32,
                 back: 114_u32,
             }),
-            &lying,
+            &mut lying,
             58_u32,
             14_u32,
         ))
@@ -21951,7 +21952,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k14.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         let Some(v1) = (if let Some(x) = o.k4.as_ref() {
             Some(direct3d_11::ResourceRef::Buffer(x))
         } else if let Some(x) = o.k35.as_ref() {
@@ -21967,7 +21968,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         };
         answered(direct3d_11::Device3::read_from_subresource(
             this,
-            &lying,
+            &mut lying,
             12_u32,
             39_u32,
             v1,
@@ -22975,12 +22976,12 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k14.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative({
             let answer = direct3d_11::Device::check_feature_support(
                 this,
                 direct3d_11::enumerations::D3D11_FEATURE_DOUBLES,
-                &lying,
+                &mut lying,
             );
             answers.push(format!(
                 "ID3D11Device::CheckFeatureSupport -> {}",
@@ -22996,7 +22997,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k14.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::Device::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -23005,7 +23006,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11Device::SetPrivateData on Device
@@ -23362,7 +23363,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k14.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(directx_graphics_infrastructure::Object::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -23371,7 +23372,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 19_u16,
                 data4: core::array::from_fn(|_| 26_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // IDXGIObject::GetParent on Device
@@ -23628,10 +23629,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k14.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -23950,7 +23951,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         }) else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         answered(direct3d_11::DeviceContext2::update_tiles(
             this,
             v1,
@@ -23967,7 +23968,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 height: 110_u16,
                 depth: 117_u16,
             },
-            &lying,
+            &mut lying,
             31_u32,
         ))
     });
@@ -25364,9 +25365,9 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         }) else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative({
-            let answer = direct3d_11::DeviceContext::get_data(this, v1, Some(&lying), 121_u32);
+            let answer = direct3d_11::DeviceContext::get_data(this, v1, Some(&mut lying), 121_u32);
             answers.push(format!(
                 "ID3D11DeviceContext::GetData -> {}",
                 format!("{:?}", &answer)
@@ -27422,7 +27423,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k15.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -27431,7 +27432,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on DeviceContext
@@ -27715,10 +27716,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k15.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -27768,7 +27769,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k16.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -27777,7 +27778,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on DomainShader
@@ -27941,10 +27942,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k16.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -28048,7 +28049,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k17.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -28057,7 +28058,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on Fence
@@ -28218,10 +28219,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k17.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -28271,7 +28272,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k18.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -28280,7 +28281,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on GeometryShader
@@ -28444,10 +28445,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k18.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -28497,7 +28498,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k19.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -28506,7 +28507,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on HullShader
@@ -28670,10 +28671,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k19.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -28734,11 +28735,11 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k20.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::InfoQueue::get_message(
             this,
             115_u64,
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11InfoQueue::GetNumMessagesAllowedByStorageFilter on InfoQueue
@@ -28867,10 +28868,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k20.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::InfoQueue::get_storage_filter(
             this,
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11InfoQueue::ClearStorageFilter on InfoQueue
@@ -28976,10 +28977,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k20.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::InfoQueue::get_retrieval_filter(
             this,
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11InfoQueue::ClearRetrievalFilter on InfoQueue
@@ -29278,10 +29279,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k20.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -29331,7 +29332,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k21.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -29340,7 +29341,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on InputLayout
@@ -29504,10 +29505,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k21.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -29580,10 +29581,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k22.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -29633,7 +29634,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k23.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -29642,7 +29643,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on PixelShader
@@ -29806,10 +29807,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k23.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -29873,7 +29874,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k24.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -29882,7 +29883,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on Predicate
@@ -30046,10 +30047,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k24.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -30130,7 +30131,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k25.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -30139,7 +30140,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on Query
@@ -30300,10 +30301,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k25.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -30404,7 +30405,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k26.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -30413,7 +30414,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on RasterizerState
@@ -30580,10 +30581,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k26.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -30634,10 +30635,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k27.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -30687,10 +30688,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k28.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -30784,7 +30785,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k29.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -30793,7 +30794,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on RenderTargetView
@@ -30960,10 +30961,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k29.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -31030,7 +31031,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k30.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -31039,7 +31040,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on SamplerState
@@ -31203,10 +31204,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k30.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -31303,7 +31304,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k31.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -31312,7 +31313,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on ShaderResourceView
@@ -31479,10 +31480,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k31.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -31662,10 +31663,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k32.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -31859,10 +31860,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k33.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -31916,10 +31917,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k34.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -32014,7 +32015,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k35.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -32023,7 +32024,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on Texture1D
@@ -32278,7 +32279,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k35.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(directx_graphics_infrastructure::Object::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -32287,7 +32288,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 19_u16,
                 data4: core::array::from_fn(|_| 26_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // IDXGIObject::GetParent on Texture1D
@@ -32455,10 +32456,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k35.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -32570,7 +32571,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k36.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -32579,7 +32580,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on Texture2D
@@ -32834,7 +32835,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k36.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(directx_graphics_infrastructure::Object::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -32843,7 +32844,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 19_u16,
                 data4: core::array::from_fn(|_| 26_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // IDXGIObject::GetParent on Texture2D
@@ -33090,10 +33091,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k36.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -33205,7 +33206,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k37.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -33214,7 +33215,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on Texture3D
@@ -33469,7 +33470,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k37.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(directx_graphics_infrastructure::Object::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -33478,7 +33479,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 19_u16,
                 data4: core::array::from_fn(|_| 26_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // IDXGIObject::GetParent on Texture3D
@@ -33646,10 +33647,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k37.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -33824,10 +33825,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k38.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -33924,7 +33925,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k39.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -33933,7 +33934,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on UnorderedAccessView
@@ -34100,10 +34101,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k39.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -34153,7 +34154,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k40.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -34162,7 +34163,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on VertexShader
@@ -34326,10 +34327,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k40.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -34454,12 +34455,12 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(v1) = o.k45.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         answered({
             let answer = direct3d_11::VideoContext2::video_processor_get_output_hdr_meta_data(
                 this,
                 v1,
-                Some(&lying),
+                Some(&mut lying),
             );
             answers.push(format!(
                 "ID3D11VideoContext2::VideoProcessorGetOutputHDRMetaData -> {}",
@@ -34514,13 +34515,13 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(v1) = o.k45.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         answered({
             let answer = direct3d_11::VideoContext2::video_processor_get_stream_hdr_meta_data(
                 this,
                 v1,
                 118_u32,
-                Some(&lying),
+                Some(&mut lying),
             );
             answers.push(format!(
                 "ID3D11VideoContext2::VideoProcessorGetStreamHDRMetaData -> {}",
@@ -34823,12 +34824,12 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(v1) = o.k42.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::VideoContext::get_decoder_buffer(
             this,
             v1,
             direct3d_11::enumerations::D3D11_VIDEO_DECODER_BUFFER_MACROBLOCK_CONTROL,
-            &lying,
+            &mut lying,
         ))
     });
     // ID3D11VideoContext::ReleaseDecoderBuffer on VideoContext
@@ -35104,7 +35105,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(v1) = o.k45.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         answered(
             direct3d_11::VideoContext::video_processor_set_output_extension(
                 this,
@@ -35116,7 +35117,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     data4: core::array::from_fn(|_| 13_u8),
                 },
                 37_u32,
-                &lying,
+                &mut lying,
             ),
         )
     });
@@ -35274,7 +35275,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(v1) = o.k45.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         answered({
             let answer = direct3d_11::VideoContext::video_processor_get_output_extension(
                 this,
@@ -35285,7 +35286,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     data3: 6_u16,
                     data4: core::array::from_fn(|_| 13_u8),
                 },
-                &lying,
+                &mut lying,
             );
             answers.push(format!(
                 "ID3D11VideoContext::VideoProcessorGetOutputExtension -> {}",
@@ -35653,7 +35654,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(v1) = o.k45.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         answered(
             direct3d_11::VideoContext::video_processor_set_stream_extension(
                 this,
@@ -35666,7 +35667,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     data4: core::array::from_fn(|_| 13_u8),
                 },
                 37_u32,
-                &lying,
+                &mut lying,
             ),
         )
     });
@@ -35980,7 +35981,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(v1) = o.k45.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         answered({
             let answer = direct3d_11::VideoContext::video_processor_get_stream_extension(
                 this,
@@ -35992,7 +35993,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     data3: 6_u16,
                     data4: core::array::from_fn(|_| 13_u8),
                 },
-                &lying,
+                &mut lying,
             );
             answers.push(format!(
                 "ID3D11VideoContext::VideoProcessorGetStreamExtension -> {}",
@@ -36038,10 +36039,11 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(v1) = o.k10.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative({
-            let answer =
-                direct3d_11::VideoContext::negotiate_crypto_session_key_exchange(this, v1, &lying);
+            let answer = direct3d_11::VideoContext::negotiate_crypto_session_key_exchange(
+                this, v1, &mut lying,
+            );
             answers.push(format!(
                 "ID3D11VideoContext::NegotiateCryptoSessionKeyExchange -> {}",
                 format!("{:?}", &answer)
@@ -36073,9 +36075,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(v3) = o.s36.as_ref().or(o.k36.as_ref()) else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         answered({
-            let answer = direct3d_11::VideoContext::encryption_blt(this, v1, v2, v3, Some(&lying));
+            let answer =
+                direct3d_11::VideoContext::encryption_blt(this, v1, v2, v3, Some(&mut lying));
             answers.bytes("ID3D11VideoContext::EncryptionBlt", &lying);
             answer
         })
@@ -36097,7 +36100,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(v3) = o.s36.as_ref().or(o.k36.as_ref()) else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         answered({
             let answer = direct3d_11::VideoContext::decryption_blt(
                 this,
@@ -36110,7 +36113,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     num_bytes_in_encrypt_pattern: 103_u32,
                 }),
                 Some(&[32_u8]),
-                Some(&lying),
+                Some(&mut lying),
             );
             answers.bytes("ID3D11VideoContext::DecryptionBlt", &lying);
             answer
@@ -36127,9 +36130,9 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(v1) = o.k10.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         answered({
-            let answer = direct3d_11::VideoContext::start_session_key_refresh(this, v1, &lying);
+            let answer = direct3d_11::VideoContext::start_session_key_refresh(this, v1, &mut lying);
             answers.bytes("ID3D11VideoContext::StartSessionKeyRefresh", &lying);
             answer
         })
@@ -36168,9 +36171,9 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(v1) = o.k10.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative({
-            let answer = direct3d_11::VideoContext::get_encryption_blt_key(this, v1, &lying);
+            let answer = direct3d_11::VideoContext::get_encryption_blt_key(this, v1, &mut lying);
             answers.push(format!(
                 "ID3D11VideoContext::GetEncryptionBltKey -> {}",
                 format!("{:?}", &answer)
@@ -36193,10 +36196,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(v1) = o.k2.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative({
             let answer = direct3d_11::VideoContext::negotiate_authenticated_channel_key_exchange(
-                this, v1, &lying,
+                this, v1, &mut lying,
             );
             answers.push(format!(
                 "ID3D11VideoContext::NegotiateAuthenticatedChannelKeyExchange -> {}",
@@ -36223,10 +36226,14 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(v1) = o.k2.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative({
-            let answer =
-                direct3d_11::VideoContext::query_authenticated_channel(this, v1, &[109_u8], &lying);
+            let answer = direct3d_11::VideoContext::query_authenticated_channel(
+                this,
+                v1,
+                &[109_u8],
+                &mut lying,
+            );
             answers.push(format!(
                 "ID3D11VideoContext::QueryAuthenticatedChannel -> {}",
                 format!("{:?}", &answer)
@@ -36339,7 +36346,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k41.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -36348,7 +36355,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on VideoContext
@@ -36512,10 +36519,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k41.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -36602,7 +36609,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k42.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -36611,7 +36618,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on VideoDecoder
@@ -36775,10 +36782,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k42.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -36858,7 +36865,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k43.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -36867,7 +36874,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on VideoDecoderOutputView
@@ -37034,10 +37041,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k43.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -37069,12 +37076,12 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k44.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative({
             let answer = direct3d_11::VideoDevice2::check_feature_support(
                 this,
                 direct3d_11::enumerations::D3D11_FEATURE_VIDEO_DECODER_HISTOGRAM,
-                &lying,
+                &mut lying,
             );
             answers.push(format!(
                 "ID3D11VideoDevice2::CheckFeatureSupport -> {}",
@@ -37098,13 +37105,13 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(v1) = o.k10.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative({
             let answer = direct3d_11::VideoDevice2::negotiate_crypto_session_key_exchange_mt(
                 this,
                 v1,
                 direct3d_11::enumerations::D3D11_CRYPTO_SESSION_KEY_EXCHANGE_FLAG_NONE,
-                &lying,
+                &mut lying,
             );
             answers.push(format!(
                 "ID3D11VideoDevice2::NegotiateCryptoSessionKeyExchangeMT -> {}",
@@ -37824,10 +37831,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k44.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -37917,7 +37924,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k45.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -37926,7 +37933,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on VideoProcessor
@@ -38090,10 +38097,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k45.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -38283,7 +38290,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k46.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -38292,7 +38299,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on VideoProcessorEnumerator
@@ -38459,10 +38466,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k46.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -38542,7 +38549,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k47.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -38551,7 +38558,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on VideoProcessorInputView
@@ -38718,10 +38725,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k47.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -38801,7 +38808,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k48.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -38810,7 +38817,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on VideoProcessorOutputView
@@ -38977,10 +38984,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k48.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -39030,7 +39037,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k49.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(direct3d_11::DeviceChild::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -39039,7 +39046,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 74_u16,
                 data4: core::array::from_fn(|_| 81_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // ID3D11DeviceChild::SetPrivateData on DeviceContextState
@@ -39206,10 +39213,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k49.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -39316,10 +39323,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k50.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             direct3d_common::DestructionNotifier::register_destruction_callback(
-                this, 97_usize, &lying,
+                this, 97_usize, &mut lying,
             ),
         )
     });
@@ -39640,7 +39647,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k61.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(directx_graphics_infrastructure::Object::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -39649,7 +39656,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 19_u16,
                 data4: core::array::from_fn(|_| 26_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // IDXGIObject::GetParent on Adapter
@@ -40225,7 +40232,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k64.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(directx_graphics_infrastructure::Object::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -40234,7 +40241,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 19_u16,
                 data4: core::array::from_fn(|_| 26_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // IDXGIObject::GetParent on Device
@@ -40379,12 +40386,12 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k66.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative({
             let answer = directx_graphics_infrastructure::Factory5::check_feature_support(
                 this,
                 directx_graphics_infrastructure::enumerations::Feature(1),
-                &lying,
+                &mut lying,
             );
             answers.push(format!(
                 "IDXGIFactory5::CheckFeatureSupport -> {}",
@@ -40867,7 +40874,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k66.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(directx_graphics_infrastructure::Object::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -40876,7 +40883,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 19_u16,
                 data4: core::array::from_fn(|_| 26_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // IDXGIObject::GetParent on Factory
@@ -40980,7 +40987,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k68.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(directx_graphics_infrastructure::InfoQueue::get_message(
             this,
             component_object_model::structures::Guid {
@@ -40990,7 +40997,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data4: core::array::from_fn(|_| 105_u8),
             },
             115_u64,
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // IDXGIInfoQueue::GetNumStoredMessagesAllowedByRetrievalFilters on InfoQueue
@@ -41097,7 +41104,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k68.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             directx_graphics_infrastructure::InfoQueue::get_storage_filter(
                 this,
@@ -41107,7 +41114,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     data3: 98_u16,
                     data4: core::array::from_fn(|_| 105_u8),
                 },
-                Some(&lying),
+                Some(&mut lying),
             ),
         )
     });
@@ -41279,7 +41286,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k68.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(
             directx_graphics_infrastructure::InfoQueue::get_retrieval_filter(
                 this,
@@ -41289,7 +41296,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                     data3: 98_u16,
                     data4: core::array::from_fn(|_| 105_u8),
                 },
-                Some(&lying),
+                Some(&mut lying),
             ),
         )
     });
@@ -41758,7 +41765,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k69.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(directx_graphics_infrastructure::Object::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -41767,7 +41774,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 19_u16,
                 data4: core::array::from_fn(|_| 26_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // IDXGIObject::GetParent on KeyedMutex
@@ -42406,7 +42413,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k70.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(directx_graphics_infrastructure::Object::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -42415,7 +42422,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 19_u16,
                 data4: core::array::from_fn(|_| 26_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // IDXGIObject::GetParent on Output
@@ -42496,10 +42503,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k71.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative({
             let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_dirty_rects(
-                this, &lying,
+                this, &mut lying,
             );
             answers.push(format!(
                 "IDXGIOutputDuplication::GetFrameDirtyRects -> {}",
@@ -42520,10 +42527,10 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k71.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative({
             let answer = directx_graphics_infrastructure::OutputDuplication::get_frame_move_rects(
-                this, &lying,
+                this, &mut lying,
             );
             answers.push(format!(
                 "IDXGIOutputDuplication::GetFrameMoveRects -> {}",
@@ -42544,11 +42551,11 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k71.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative({
             let answer =
                 directx_graphics_infrastructure::OutputDuplication::get_frame_pointer_shape(
-                    this, &lying,
+                    this, &mut lying,
                 );
             answers.push(format!(
                 "IDXGIOutputDuplication::GetFramePointerShape -> {}",
@@ -42699,7 +42706,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k71.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(directx_graphics_infrastructure::Object::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -42708,7 +42715,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 19_u16,
                 data4: core::array::from_fn(|_| 26_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // IDXGIObject::GetParent on OutputDuplication
@@ -42967,7 +42974,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k72.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(directx_graphics_infrastructure::Object::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -42976,7 +42983,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 19_u16,
                 data4: core::array::from_fn(|_| 26_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // IDXGIObject::GetParent on Resource
@@ -43200,7 +43207,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k73.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(directx_graphics_infrastructure::Object::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -43209,7 +43216,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 19_u16,
                 data4: core::array::from_fn(|_| 26_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // IDXGIObject::GetParent on Surface
@@ -43985,7 +43992,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
         let Some(this) = o.k74.as_ref() else {
             return false;
         };
-        let lying = bytes();
+        let mut lying = bytes();
         failure_is_negative(directx_graphics_infrastructure::Object::get_private_data(
             this,
             &component_object_model::structures::Guid {
@@ -43994,7 +44001,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 data3: 19_u16,
                 data4: core::array::from_fn(|_| 26_u8),
             },
-            Some(&lying),
+            Some(&mut lying),
         ))
     });
     // IDXGIObject::GetParent on SwapChain

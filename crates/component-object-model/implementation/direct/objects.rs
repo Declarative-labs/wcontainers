@@ -102,6 +102,10 @@ impl<T> Shield<T> {
         self.0.as_ref().expect("a shielded value lives until taken")
     }
 
+    pub fn get_mut(&mut self) -> &mut T {
+        self.0.as_mut().expect("a shielded value lives until taken")
+    }
+
     pub fn take(mut self) -> T {
         self.0.take().expect("a shielded value lives until taken")
     }
@@ -146,8 +150,15 @@ impl<V> Drop for Served<V> {
         // The value before the record, which may hold the object's device: a child dies before its device.
         let value = self.value.take();
         guarded((), move || drop(value));
-        let record = core::mem::take(&mut self.record);
-        guarded((), move || drop(record));
+        drop_record(core::mem::take(&mut self.record));
+    }
+}
+
+/// Drops a record part by part, each alone and caught: a part may hold an implementation's value (a Map's lent memory),
+/// and a second panicking drop while the first one's panic unwinds would abort the process.
+fn drop_record(record: Record) {
+    for part in record {
+        guarded((), move || drop(part));
     }
 }
 
@@ -486,12 +497,11 @@ pub fn serve<V: Send + Sync + 'static>(
     interfaces: Interfaces,
 ) -> Option<Counted> {
     let table: &ObjectTable = &OBJECTS;
-    let Some(first_table) = interfaces(&IID_IUNKNOWN) else {
-        guarded((), move || drop((value, record)));
-        return None;
-    };
-    let Some(index) = table.claim(first_table) else {
-        guarded((), move || drop((value, record)));
+    let claimed = interfaces(&IID_IUNKNOWN)
+        .and_then(|first_table| Some((first_table, table.claim(first_table)?)));
+    let Some((first_table, index)) = claimed else {
+        guarded((), move || drop(value));
+        drop_record(record);
         return None;
     };
     let served = Served {

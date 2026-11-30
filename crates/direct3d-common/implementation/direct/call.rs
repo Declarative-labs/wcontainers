@@ -27,7 +27,7 @@ use wcontainers_component_object_model_direct::{
     Adopt, Aligned, ForeignLent, ForeignObject, ForeignUnknown, Raw, UnknownTable, guid_bytes,
     succeeded,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use crate::abi::*;
 use crate::data::*;
@@ -299,7 +299,7 @@ impl<A: System> direct3d_common::DestructionNotifier for SystemDestructionNotifi
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &impl wcontainers_volatile_bytes::VolatileBytes,
+        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = callback_fn;
         let _ = data;

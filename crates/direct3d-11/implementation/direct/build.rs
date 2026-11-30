@@ -29,6 +29,10 @@ fn c_tests() {
             .flag("-fsanitize=address")
             .flag("-fno-omit-frame-pointer")
             .flag("-fno-sanitize=undefined");
+        // Each instrumented global sits in a COMDAT group of its own with its AddressSanitizer record; the linker's
+        // section collection (ld.bfd, binutils 2.46) drops some such sections another still names (caller.o's case
+        // lists), leaving references to no symbol. The test programs link with no section collection.
+        println!("cargo:rustc-link-arg-tests=-Wl,--no-gc-sections");
     }
     build.compile("direct_c_tests");
     let out = std::env::var("OUT_DIR").unwrap_or_default();

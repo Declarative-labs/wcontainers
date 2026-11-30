@@ -1,20 +1,12 @@
 //! Written by tools/api-crate-generator from the Win32 metadata, version 63.0.31, and never by hand.
 //!
-//! A sink or source that calls Unmap (the calling glue's revoke) from inside `read_to` or `write_from` must not hang:
-//! the spike's form held its lock while the sink ran. Each case runs on its own thread under a 10 s limit.
+//! The calling glue's lent memory before and after a revoke, and the serving glue's shadows.
 
-use std::sync::mpsc;
-use std::thread;
-use std::time::Duration;
-
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use super::{ForeignLent, Shadow};
 use crate::key::GlueKey;
 
-const LIMIT: Duration = Duration::from_secs(10);
 const LENGTH: usize = 256;
 const FILL: u8 = 0x5a;
 
@@ -31,85 +23,81 @@ fn lent() -> ForeignLent {
     }
 }
 
-/// A sink that revokes the memory it is being given, as a sink calling the calling glue's Unmap does.
-struct Revoking(ForeignLent, usize);
-
-impl ByteSink for Revoking {
-    type Error = ();
-
-    fn write(&mut self, bytes: &[u8]) -> Result<usize, ()> {
-        self.0.revoke(GlueKey::OWN);
-        self.1 = bytes.len();
-        Ok(bytes.len())
-    }
-}
-
-impl ByteSource for Revoking {
-    type Error = ();
-
-    fn read(&mut self, into: &mut [u8]) -> Result<usize, ()> {
-        self.0.revoke(GlueKey::OWN);
-        into.fill(FILL);
-        self.1 = into.len();
-        Ok(into.len())
-    }
-}
-
-/// Runs `body` on its own thread and returns its answer, or none when it has not ended within the limit.
-fn within_limit<R: Send + 'static>(body: impl FnOnce() -> R + Send + 'static) -> Option<R> {
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = sender.send(body());
-    });
-    receiver.recv_timeout(LIMIT).ok()
-}
-
+/// Before the revoke a clone reads and writes the system's bytes; after it, the length stays, a read gives zeros as
+/// long as both hold, and a write is counted and kept nowhere: the system's bytes are never reached again.
 #[test]
-fn a_sink_that_unmaps_inside_read_to_ends() {
-    let answer = within_limit(|| {
-        let memory = lent();
-        let mut sink = Revoking(memory.clone(), 0);
-        let read = memory.read_to(&mut sink);
-        (read, sink.1, memory.len())
-    });
-    assert_eq!(
-        answer,
-        Some((Ok(LENGTH), LENGTH, 0)),
-        "read_to with a sink that unmaps did not end within 10 s"
-    );
-}
-
-#[test]
-fn a_source_that_unmaps_inside_write_from_ends() {
-    let answer = within_limit(|| {
-        let memory = lent();
-        let mut source = Revoking(memory.clone(), 0);
-        let written = memory.write_from(&mut source);
-        (written, source.1, memory.len())
-    });
-    // Revoked before the copy in: nothing reaches the memory, and the call ends.
-    assert_eq!(
-        answer,
-        Some((Ok(0), LENGTH, 0)),
-        "write_from with a source that unmaps did not end within 10 s"
-    );
-}
-
-#[test]
-fn revoked_memory_reads_and_writes_nothing() {
-    let memory = lent();
+fn revoked_memory_keeps_its_length_reads_zeros_and_keeps_no_write() {
+    let mut memory = lent();
+    let kept = memory.clone();
     let mut into = [0_u8; LENGTH];
     assert_eq!(memory.read(&mut into), LENGTH);
     assert!(into.iter().all(|&byte| byte == FILL));
+    assert_eq!(memory.write_at(1, &[7, 8]), 2);
+    assert_eq!(
+        kept.read_array_at::<3>(0),
+        Some([FILL, 7, 8]),
+        "a clone sees the write"
+    );
+    assert_eq!(
+        memory.read_array_at::<2>(LENGTH as u64 - 1),
+        None,
+        "past the end"
+    );
     memory.revoke(GlueKey::OWN);
-    assert_eq!(memory.read(&mut into), 0);
-    assert_eq!(memory.write(&into), 0);
+    assert_eq!(kept.len(), LENGTH as u64);
     assert_eq!(memory.length(), LENGTH);
+    assert_eq!(
+        kept.read_at(LENGTH as u64 - 4, &mut into),
+        4,
+        "as many as both hold"
+    );
+    assert!(
+        into[..4].iter().all(|&byte| byte == 0),
+        "a revoked view reads zeros"
+    );
+    assert_eq!(kept.read_array_at::<2>(0), Some([0, 0]));
+    assert_eq!(
+        kept.read_array_at::<2>(LENGTH as u64 - 1),
+        None,
+        "past the end, also revoked"
+    );
+    assert_eq!(memory.write_at(LENGTH as u64 - 3, &[1; 8]), 3);
+    assert!(memory.write_array_at(0, [1_u8; 4]));
+    assert!(
+        !memory.write_array_at(LENGTH as u64 - 1, [1_u8; 2]),
+        "past the end, also revoked"
+    );
+    assert_eq!(
+        memory.read_array_at::<4>(0),
+        Some([0; 4]),
+        "no write is kept"
+    );
+    assert_eq!(memory.read_at(LENGTH as u64 + 1, &mut into), 0);
+}
+
+/// The shadow copies an implementation's bytes in by one read, as many as both hold (a count past the buffer read as
+/// the buffer), and out by one write of every byte lent.
+#[test]
+fn a_shadow_fills_from_one_read_and_empties_by_one_write() {
+    let mut source = lent();
+    source.write_at(0, &[1, 2, 3]);
+    let mut shadow = Shadow::allocate(4).expect("a small block");
+    shadow.fill_from(&source);
+    assert_eq!(shadow.contents(), Some(vec![1, 2, 3, FILL]));
+    shadow.fill(&[9, 9]);
+    let mut target = lent();
+    shadow.empty_into(&mut target);
+    assert_eq!(
+        target.read_array_at::<5>(0),
+        Some([9, 9, 3, FILL, FILL]),
+        "the 4 bytes lent, not one more"
+    );
+    shadow.give_back();
 }
 
 #[test]
 fn a_shadow_keeps_what_was_filled_and_goes_back_to_the_pool_only_at_unmap() {
-    let shadow = Shadow::allocate(LENGTH).expect("a small block");
+    let mut shadow = Shadow::allocate(LENGTH).expect("a small block");
     assert_eq!(shadow.fill(&[FILL; LENGTH]), LENGTH);
     assert_eq!(shadow.contents(), Some(vec![FILL; LENGTH]));
     let address = shadow.address();
@@ -136,11 +124,11 @@ fn a_shadow_keeps_what_was_filled_and_goes_back_to_the_pool_only_at_unmap() {
 #[test]
 fn a_cleared_shadow_holds_zeros_in_every_byte_lent() {
     for length in [1, 4095, 4096, 4097, 8193] {
-        let earlier = Shadow::allocate(length).expect("a small block");
+        let mut earlier = Shadow::allocate(length).expect("a small block");
         assert_eq!(earlier.fill(&vec![FILL; length]), length);
         let address = earlier.address();
         earlier.give_back();
-        let lent = Shadow::allocate(length).expect("a small block");
+        let mut lent = Shadow::allocate(length).expect("a small block");
         assert_eq!(
             lent.address(),
             address,

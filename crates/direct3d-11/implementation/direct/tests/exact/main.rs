@@ -35,7 +35,7 @@ use wcontainers_direct3d_11_direct::{
 };
 use wcontainers_direct3d_11_recorder::Recorder;
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 #[expect(
     unsafe_code,
@@ -956,7 +956,7 @@ fn the_calling_glue_passes_and_views_exactly_the_documented_bytes() {
                 };
                 let mapped = context.map(made.as_ref(), index, Map(READ_WRITE), 0);
                 match (view, mapped) {
-                    (Some(view), Ok(mapped)) => {
+                    (Some(view), Ok(mut mapped)) => {
                         // Every byte the glue views is read and written first, so that a view past the stand-in's block is
                         // an AddressSanitizer report; then its length is the reference's.
                         let viewed = usize::try_from(mapped.data.len()).unwrap_or(0);
@@ -2197,7 +2197,7 @@ fn a_subresource_mapped_twice_never_reaches_the_system() {
         exact_system_map_with(256, 256, u64::try_from(view).unwrap_or(0))
     };
     let before = seen();
-    let first = context
+    let mut first = context
         .map(made.as_ref(), 0, Map(READ_WRITE), 0)
         .expect("the first Map");
     assert_eq!(first.data.write(&vec![7; view]), view);

@@ -29,7 +29,7 @@ use wcontainers_component_object_model_direct::{
     Adopt, Aligned, ForeignLent, ForeignObject, ForeignUnknown, Raw, UnknownTable, guid_bytes,
     succeeded,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use crate::abi::*;
 use crate::data::*;
@@ -2613,7 +2613,7 @@ impl<A: System> direct3d_12::Resource for SystemResource<A> {
         &self,
         subresource: u32,
         read_range: Option<&direct3d_12::structures::Range>,
-        data: &impl wcontainers_volatile_bytes::VolatileBytes,
+        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = subresource;
         let _ = read_range;

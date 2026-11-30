@@ -117,8 +117,8 @@ mod known {
     /// Writes known bytes over all of the caller's bytes (the first `KNOWN_MOST` of them), as the system writes what it
     /// is told of; the conformance suite compares what reaches the caller through both glues with the same call made
     /// directly.
-    pub(super) fn known_fill<Bytes: wcontainers_volatile_bytes::VolatileBytes>(
-        bytes: &Bytes,
+    pub(super) fn known_fill<Bytes: wcontainers_volatile_bytes::VolatileBytesMut>(
+        bytes: &mut Bytes,
         salt: usize,
     ) {
         let length = usize::try_from(bytes.len())
@@ -280,7 +280,7 @@ impl<A: Recorded> direct3d_common::DestructionNotifier for RecordedDestructionNo
     fn register_destruction_callback(
         &self,
         callback_fn: usize,
-        data: &impl wcontainers_volatile_bytes::VolatileBytes,
+        data: &mut impl wcontainers_volatile_bytes::VolatileBytesMut,
     ) -> Result<u32, component_object_model::structures::HResult> {
         let _ = &callback_fn;
         let _ = &data;
