@@ -1,5 +1,7 @@
 #![no_std]
 
+pub mod memory_allocation;
+
 mod foreign_implementation {
     #[path = "ref_cell/implementation.rs"]
     mod ref_cell;
@@ -122,23 +124,11 @@ pub trait SharedVolatileBytes: VolatileBytesMut {
 /// The memory target that a memory view points to.
 pub ghost struct MemoryViewTarget {
     /// Which allocation of memory the bytes are a view of, and never what it holds.
-    pub allocation: MemoryAllocationIdentity,
+    pub allocation: crate::memory_allocation::MemoryAllocationIdentity,
     /// How many bytes into that allocation the view starts.
     pub start: nat,
     /// How many bytes there are, which never changes.
     pub length: u64,
-}
-
-pub ghost struct MemoryAllocationIdentity(pub int);
-
-/// Whether the byte at the position in the allocation ever holds the value, which only bytes that read or wrote it there can claim.
-// VERUS: no spec function without a body in strict mode, so this one has the body `true`, which only code in this crate can see.
-pub closed spec fn allocation_ever_holds(
-    allocation: MemoryAllocationIdentity,
-    position: int,
-    value: u8,
-) -> bool {
-    true
 }
 
 /// Whether each of the first `count` values was, at some moment, in its own byte of the target from the offset on.
@@ -149,7 +139,7 @@ pub open spec fn ever_holds(
     count: usize,
 ) -> bool {
     forall|index: int|
-        0 <= index < count ==> allocation_ever_holds(
+        0 <= index < count ==> crate::memory_allocation::allocation_ever_holds(
             target.allocation,
             target.start as int + offset + index,
             bytes[index],
