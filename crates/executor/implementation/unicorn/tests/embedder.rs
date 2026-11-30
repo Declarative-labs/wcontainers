@@ -1375,8 +1375,9 @@ fn a_fatal_signals_end_store_under_lazy_memory_matches_reference() {
     lazy_guest_as_the_reference("endstore");
 }
 
-/// A core dump of memory only the dump reads meets its watches first, so the core holds what the
-/// memory held, as the reference's does.
+/// A core dump of memory only the dump reads meets its watches first, as the reference shows.
+///
+/// So the core holds what the memory held.
 #[test]
 fn a_core_dump_under_lazy_memory_matches_reference() {
     lazy_guest_as_the_reference("dumpread");
@@ -1487,9 +1488,11 @@ fn a_restartable_sequences_abort_meets_the_watches_on_what_it_touches() {
     }
 }
 
-/// Watches, as each signal sent to itself is delivered to framewatched's child, what Linux writes
-/// for it or might be thought to: for SIGURG the page of the word set_tid_address names, for
-/// SIGUSR1 the alternate stack and the page above it. Records each access met.
+/// Watches what Linux writes for each signal framewatched's child sends itself, and records each
+/// access met.
+///
+/// For SIGURG it watches the page of the word set_tid_address names, for SIGUSR1 the alternate
+/// stack and the page above it.
 #[derive(Default)]
 struct FrameWatcher {
     met: Arc<Mutex<Vec<(u64, AccessKind)>>>,

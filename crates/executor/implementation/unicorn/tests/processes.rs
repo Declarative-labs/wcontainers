@@ -188,8 +188,7 @@ fn clone_namespace_flags_under_the_seccomp_profile_match_reference() {
     assert_same_output(&out, "clonepowers", &[]);
 }
 
-/// The same calls under the seccomp profile of a container made with CAP_SYS_ADMIN match the
-/// reference.
+/// The same calls under the profile of a container made with CAP_SYS_ADMIN match the reference.
 ///
 /// Docker builds that profile to let the namespace flags through, so Linux answers them.
 #[test]

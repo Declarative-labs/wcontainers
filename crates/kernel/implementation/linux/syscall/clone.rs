@@ -151,12 +151,8 @@ fn make_child<S: crate::System, C: Executor + 'static>(
     {
         return Err(Errno::EINVAL);
     }
-    // A new user namespace is the first thing `copy_creds` makes, and the reference's container may
-    // not make one whatever its powers or its process count (MEASURED: EACCES, with CAP_SYS_ADMIN
-    // too, with or without another namespace flag, and for a user over RLIMIT_NPROC, whose fork
-    // answers EAGAIN). The answer is AppArmor's: the reference's host restricts user namespaces
-    // (kernel.apparmor_restrict_unprivileged_userns is 1) and its containers run under the
-    // docker-default profile; unconfined by AppArmor, the same clone makes a child.
+    // The reference's container may not make a user namespace, whatever its powers or its process
+    // count: AppArmor answers EACCES before the limit (MEASURED; docs/status-kernel.md, run 39).
     if flags & CLONE_NEWUSER != 0 {
         return Err(Errno::EACCES);
     }

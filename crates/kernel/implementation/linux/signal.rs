@@ -1288,7 +1288,12 @@ impl Kernel {
     /// if given, becomes the thread's last fault address and syndrome; a signal Linux forces without
     /// them (`arm64_force_sig_fault` alone, as for a breakpoint or a filter's trap) leaves those of
     /// the thread's earlier fault, which every later frame shows.
-    pub(crate) fn force_signal(&mut self, tid: Tid, info: [u8; 128], fault: Option<(u64, u64)>) {
+    pub(crate) fn force_signal(
+        &mut self,
+        tid: Tid,
+        info: [u8; SIGINFO_SIZE],
+        fault: Option<(u64, u64)>,
+    ) {
         let signal = signal_of(&info);
         let pid = self.threads[&tid].process;
         let thread = self.thread_mut(tid);
@@ -1339,10 +1344,10 @@ impl Kernel {
                 } else {
                     frame::ESR_EC_SP_ALIGN
                 };
-                Some((0, (class << frame::ESR_EC_SHIFT) | frame::ESR_IL))
+                Some((NO_FAULT_ADDRESS, (class << frame::ESR_EC_SHIFT) | frame::ESR_IL))
             }
             SIGTRAP => None,
-            _ => Some((0, 0)),
+            _ => Some(NO_FAULT),
         };
         self.force_signal(tid, fault_info(signal, code, address), fault);
         self.return_to_user(cx, tid, Resume::FromRegisters);
@@ -1363,7 +1368,7 @@ impl Kernel {
     fn segfault_at(&mut self, tid: Tid, address: u64) {
         let mapped = self.process_of(tid).map.borrow().find(address).is_some();
         let code = if mapped { SEGV_ACCERR } else { SEGV_MAPERR };
-        self.force_signal(tid, fault_info(SIGSEGV, code as i32, address), Some((0, 0)));
+        self.force_signal(tid, fault_info(SIGSEGV, code as i32, address), Some(NO_FAULT));
     }
 
     /// Meets the embedder's watches on what acting on the signal taken touches: the frame and
@@ -1567,7 +1572,7 @@ impl Kernel {
                         self.force_signal(
                             tid,
                             fault_info(SIGBUS, BUS_ADRERR as i32, address),
-                            Some((address, 0)),
+                            Some((address, NO_SYNDROME)),
                         );
                         self.return_to_user(cx, tid, Resume::FromRegisters);
                         return;
@@ -1770,6 +1775,21 @@ pub(crate) use wcontainers_abi::STACK_ALIGNMENT;
 /// What the records of a frame start at a multiple of (`parse_user_sigframe`'s `IS_ALIGNED(offset,
 /// 16)`, <https://elixir.bootlin.com/linux/v7.0/source/arch/arm64/kernel/signal.c>).
 const RECORD_ALIGNMENT: u64 = 16;
+
+/// The bytes of a `siginfo_t`.
+const SIGINFO_SIZE: usize = size_of::<crate::linux::general::siginfo>();
+
+/// The fault address `arm64_notify_die` leaves a thread: none
+/// (<https://elixir.bootlin.com/linux/v7.0/source/arch/arm64/kernel/traps.c>).
+const NO_FAULT_ADDRESS: u64 = 0;
+
+/// A syndrome of nothing, for which a frame holds no ESR record (`setup_sigframe` writes one only
+/// for a thread's `fault_code` other than 0,
+/// <https://elixir.bootlin.com/linux/v7.0/source/arch/arm64/kernel/signal.c>).
+const NO_SYNDROME: u64 = 0;
+
+/// The fault record `arm64_notify_die` leaves a thread when it is given no syndrome.
+const NO_FAULT: (u64, u64) = (NO_FAULT_ADDRESS, NO_SYNDROME);
 
 /// Where `struct rseq` holds its current sequence's address.
 const RSEQ_CS_FIELD: u64 = core::mem::offset_of!(crate::linux_extra::rseq, rseq_cs) as u64;

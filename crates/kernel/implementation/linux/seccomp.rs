@@ -35,9 +35,10 @@ const REFUSED: &[u32] = &[
     __NR_io_uring_register,
 ];
 
-/// Calls the profile refuses unless the container was made with one of the powers listed with
-/// them (its sections that include a capability), measured on the reference by adding each power
-/// in turn with `--cap-add`.
+/// Calls the profile refuses unless the container was made with a power listed with them.
+///
+/// They are the profile's sections that include a capability, measured on the reference by adding
+/// each power in turn with `--cap-add`.
 const UNLESS_POWERED: &[(u32, &[u32])] = &[
     (
         CAP_SYS_ADMIN,
@@ -99,8 +100,9 @@ fn holds(powers: u64, capability: u32) -> bool {
 /// The personalities the profile lets through; the last only asks.
 const PERSONALITIES: [u64; 5] = [0, 8, 0x20000, 0x20008, 0xffff_ffff];
 
-/// The `clone` flags that make namespaces, which the profile lets through only for a container made
-/// with CAP_SYS_ADMIN.
+/// The `clone` flags that make namespaces, which the profile lets through only for an administrator.
+///
+/// That is a container made with CAP_SYS_ADMIN.
 const NAMESPACE_FLAGS: u64 = (CLONE_NEWNS
     | CLONE_NEWCGROUP
     | CLONE_NEWUTS
@@ -124,7 +126,7 @@ pub(crate) fn mode(docker_profile: bool, filters: usize) -> u32 {
 #[allow(non_upper_case_globals, reason = "Linux's names for call numbers")]
 pub(crate) fn docker_default(
     number: u32,
-    arguments: &[u64; 6],
+    arguments: &crate::syscall::Args,
     known: bool,
     powers: u64,
 ) -> Option<Errno> {
@@ -416,8 +418,9 @@ mod tests {
         425, 426, 427, 428, 429, 430, 431, 432, 433, 438, 440, 442, 443, 450,
     ];
 
-    /// The calls of [`MEASURED`] the profile lets through for a container made with one more
-    /// power, measured the same way with `--cap-add` (Docker 29.9.3); no power refuses more.
+    /// The calls of [`MEASURED`] the profile lets through for a container made with one more power.
+    ///
+    /// Measured the same way with `--cap-add` (Docker 29.9.3); no power refuses more.
     const MEASURED_POWERS: &[(u32, &[u32])] = &[
         (
             CAP_SYS_ADMIN,
@@ -451,8 +454,9 @@ mod tests {
         (CAP_CHECKPOINT_RESTORE, &[]),
     ];
 
-    /// The calls the profile built for `powers` refuses with EPERM when called with zero
-    /// arguments, as [`MEASURED`] counts them.
+    /// The calls the profile built for `powers` refuses with EPERM, as [`MEASURED`] counts them.
+    ///
+    /// Each is called with zero arguments.
     fn refused(powers: u64) -> alloc::vec::Vec<u32> {
         (0..1100u32)
             .filter(|number| *number != __NR_write && *number != __NR_exit_group)
@@ -484,9 +488,10 @@ mod tests {
         }
     }
 
-    /// With CAP_SYS_ADMIN the profile lets clone make namespaces and lets clone3 through (measured:
-    /// clone with each namespace flag made a child, and clone3 of size 0 answered EINVAL, not
-    /// ENOSYS); without it, it refuses both.
+    /// With CAP_SYS_ADMIN the profile lets clone make namespaces and lets clone3 through.
+    ///
+    /// Measured: clone with each namespace flag made a child, and clone3 of size 0 answered EINVAL,
+    /// not ENOSYS. Without the power the profile refuses both.
     #[test]
     fn profile_lets_namespaces_through_only_for_an_administrator() {
         let administrator = crate::DOCKER_CAPABILITIES | 1 << CAP_SYS_ADMIN;
