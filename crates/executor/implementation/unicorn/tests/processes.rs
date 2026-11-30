@@ -88,6 +88,13 @@ fn a_core_dump_holds_memory_only_it_reads_as_on_linux() {
     assert_same_output(&out, "dumpread", &[]);
 }
 
+/// A signal sent to a stopped process whose threads spin in their own code waits for SIGCONT.
+#[test]
+fn a_stopped_process_acts_on_its_signals_only_once_continued_as_on_linux() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "stoppedsignals", &[]);
+}
+
 /// A fault whose signal is blocked or ignored, and alignment faults, match the reference.
 ///
 /// The first two end the process; the alignment faults are SIGBUS with BUS_ADRALN and their
