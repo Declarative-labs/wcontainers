@@ -16,66 +16,91 @@ use crate::linux::ptrace::*;
 /// call would, so that programs fall back.
 const LAST_KNOWN: u32 = __NR_futex_requeue;
 
-/// Calls the profile refuses whatever their arguments.
+/// Calls the profile refuses whatever their arguments and the container's powers.
 const REFUSED: &[u32] = &[
-    __NR_lookup_dcookie,
-    __NR_umount2,
-    __NR_mount,
     __NR_pivot_root,
     __NR_nfsservctl,
-    __NR_quotactl,
-    __NR_unshare,
     __NR_kexec_load,
-    __NR_delete_module,
-    __NR_clock_settime,
-    __NR_settimeofday,
     __NR_add_key,
     __NR_request_key,
     __NR_keyctl,
     __NR_swapon,
-    __NR_mbind,
-    __NR_get_mempolicy,
-    __NR_set_mempolicy,
+    __NR_swapoff,
     __NR_migrate_pages,
     __NR_move_pages,
-    __NR_perf_event_open,
-    __NR_open_by_handle_at,
-    __NR_setns,
-    __NR_kcmp,
-    __NR_bpf,
     __NR_userfaultfd,
     __NR_kexec_file_load,
     __NR_io_uring_setup,
     __NR_io_uring_enter,
     __NR_io_uring_register,
-    __NR_open_tree,
-    __NR_fsconfig,
-    __NR_pidfd_getfd,
-    __NR_process_madvise,
-    __NR_mount_setattr,
-    __NR_quotactl_fd,
-    __NR_set_mempolicy_home_node,
-    // The profile's sections for powers a default container lacks.
-    __NR_vhangup,
-    __NR_acct,
-    __NR_init_module,
-    __NR_finit_module,
-    __NR_syslog,
-    __NR_reboot,
-    __NR_sethostname,
-    __NR_setdomainname,
-    __NR_swapoff,
-    __NR_fanotify_init,
-    __NR_move_mount,
-    __NR_fsopen,
-    __NR_fsmount,
-    __NR_fspick,
 ];
+
+/// Calls the profile refuses unless the container was made with one of the powers listed with
+/// them (its sections that include a capability), measured on the reference by adding each power
+/// in turn with `--cap-add`.
+const UNLESS_POWERED: &[(u32, &[u32])] = &[
+    (
+        CAP_SYS_ADMIN,
+        &[
+            __NR_lookup_dcookie,
+            __NR_umount2,
+            __NR_mount,
+            __NR_quotactl,
+            __NR_unshare,
+            __NR_syslog,
+            __NR_sethostname,
+            __NR_setdomainname,
+            __NR_perf_event_open,
+            __NR_fanotify_init,
+            __NR_setns,
+            __NR_bpf,
+            __NR_open_tree,
+            __NR_move_mount,
+            __NR_fsopen,
+            __NR_fsconfig,
+            __NR_fsmount,
+            __NR_fspick,
+            __NR_mount_setattr,
+            __NR_quotactl_fd,
+        ],
+    ),
+    (
+        CAP_SYS_PTRACE,
+        &[__NR_kcmp, __NR_pidfd_getfd, __NR_process_madvise],
+    ),
+    (CAP_SYS_BOOT, &[__NR_reboot]),
+    (
+        CAP_SYS_MODULE,
+        &[__NR_init_module, __NR_delete_module, __NR_finit_module],
+    ),
+    (CAP_SYS_TIME, &[__NR_clock_settime, __NR_settimeofday]),
+    (CAP_SYS_TTY_CONFIG, &[__NR_vhangup]),
+    (
+        CAP_SYS_NICE,
+        &[
+            __NR_mbind,
+            __NR_get_mempolicy,
+            __NR_set_mempolicy,
+            __NR_set_mempolicy_home_node,
+        ],
+    ),
+    (CAP_SYSLOG, &[__NR_syslog]),
+    (CAP_SYS_PACCT, &[__NR_acct]),
+    (CAP_DAC_READ_SEARCH, &[__NR_open_by_handle_at]),
+    (CAP_BPF, &[__NR_bpf]),
+    (CAP_PERFMON, &[__NR_perf_event_open]),
+];
+
+/// Whether the container's powers `powers` (a bit per capability) hold `capability`.
+fn holds(powers: u64, capability: u32) -> bool {
+    powers & 1 << capability != 0
+}
 
 /// The personalities the profile lets through; the last only asks.
 const PERSONALITIES: [u64; 5] = [0, 8, 0x20000, 0x20008, 0xffff_ffff];
 
-/// The `clone` flags that make namespaces, which need powers a default container lacks.
+/// The `clone` flags that make namespaces, which the profile lets through only for a container made
+/// with CAP_SYS_ADMIN.
 const NAMESPACE_FLAGS: u64 = (CLONE_NEWNS
     | CLONE_NEWCGROUP
     | CLONE_NEWUTS
@@ -94,18 +119,33 @@ pub(crate) fn mode(docker_profile: bool, filters: usize) -> u32 {
 }
 
 /// What the profile answers in place of Linux, if it stops the call. `known` says whether Linux has a
-/// call with this number.
+/// call with this number; `powers` are the capabilities the container was made with, which Docker
+/// builds the profile for.
 #[allow(non_upper_case_globals, reason = "Linux's names for call numbers")]
-pub(crate) fn docker_default(number: u32, arguments: &[u64; 6], known: bool) -> Option<Errno> {
-    if number > LAST_KNOWN || number == __NR_clone3 {
+pub(crate) fn docker_default(
+    number: u32,
+    arguments: &[u64; 6],
+    known: bool,
+    powers: u64,
+) -> Option<Errno> {
+    let administrator = holds(powers, CAP_SYS_ADMIN);
+    if number > LAST_KNOWN || (number == __NR_clone3 && !administrator) {
         return Some(Errno::ENOSYS);
     }
     let refused = match number {
         _ if !known => true,
         __NR_personality => !PERSONALITIES.contains(&arguments[0]),
         __NR_socket => arguments[0] == u64::from(AF_VSOCK) || arguments[0] >= u64::from(AF_MAX),
-        __NR_clone => arguments[0] & NAMESPACE_FLAGS != 0,
-        _ => REFUSED.contains(&number),
+        __NR_clone => arguments[0] & NAMESPACE_FLAGS != 0 && !administrator,
+        _ => {
+            REFUSED.contains(&number)
+                || (UNLESS_POWERED
+                    .iter()
+                    .any(|(_, calls)| calls.contains(&number))
+                    && !UNLESS_POWERED.iter().any(|(capability, calls)| {
+                        calls.contains(&number) && holds(powers, *capability)
+                    }))
+        }
     };
     refused.then_some(Errno::EPERM)
 }
@@ -357,6 +397,8 @@ impl Filter {
 
 #[cfg(test)]
 mod tests {
+    use crate::linux::general::*;
+
     /// The calls Docker's profile refuses with EPERM when called with zero arguments, measured on the
     /// reference by stacking a filter that answers SECCOMP_RET_TRACE for everything: the profile's
     /// ERRNO outranks it, while a call the profile lets through ends as TRACE does with no tracer.
@@ -374,21 +416,108 @@ mod tests {
         425, 426, 427, 428, 429, 430, 431, 432, 433, 438, 440, 442, 443, 450,
     ];
 
+    /// The calls of [`MEASURED`] the profile lets through for a container made with one more
+    /// power, measured the same way with `--cap-add` (Docker 29.9.3); no power refuses more.
+    const MEASURED_POWERS: &[(u32, &[u32])] = &[
+        (
+            CAP_SYS_ADMIN,
+            &[
+                18, 39, 40, 60, 97, 116, 161, 162, 241, 262, 268, 280, 428, 429, 430, 431, 432,
+                433, 442, 443,
+            ],
+        ),
+        (CAP_SYS_PTRACE, &[272, 438, 440]),
+        (CAP_SYS_BOOT, &[142]),
+        (CAP_SYS_MODULE, &[105, 106, 273]),
+        (CAP_SYS_TIME, &[112, 170]),
+        (CAP_SYS_TTY_CONFIG, &[58]),
+        (CAP_SYS_NICE, &[235, 236, 237, 450]),
+        (CAP_SYSLOG, &[116]),
+        (CAP_SYS_PACCT, &[89]),
+        (CAP_DAC_READ_SEARCH, &[265]),
+        (CAP_BPF, &[280]),
+        (CAP_PERFMON, &[241]),
+        (CAP_SYS_RAWIO, &[]),
+        (CAP_SYS_RESOURCE, &[]),
+        (CAP_NET_ADMIN, &[]),
+        (CAP_IPC_LOCK, &[]),
+        (CAP_SYS_CHROOT, &[]),
+        (CAP_WAKE_ALARM, &[]),
+        (CAP_BLOCK_SUSPEND, &[]),
+        (CAP_MAC_ADMIN, &[]),
+        (CAP_LEASE, &[]),
+        (CAP_AUDIT_CONTROL, &[]),
+        (CAP_AUDIT_READ, &[]),
+        (CAP_CHECKPOINT_RESTORE, &[]),
+    ];
+
+    /// The calls the profile built for `powers` refuses with EPERM when called with zero
+    /// arguments, as [`MEASURED`] counts them.
+    fn refused(powers: u64) -> alloc::vec::Vec<u32> {
+        (0..1100u32)
+            .filter(|number| *number != __NR_write && *number != __NR_exit_group)
+            .filter(|number| {
+                let known = crate::syscall::name((*number).into()).is_some();
+                super::docker_default(*number, &[0; 6], known, powers) == Some(crate::Errno::EPERM)
+            })
+            .collect()
+    }
+
     #[test]
     fn profile_refuses_what_the_reference_refuses() {
-        let mut wrong = alloc::vec::Vec::new();
-        for number in 0..1100u32 {
-            if number == crate::linux::general::__NR_write
-                || number == crate::linux::general::__NR_exit_group
-            {
-                continue;
-            }
-            let known = crate::syscall::name(number.into()).is_some();
-            let ours = super::docker_default(number, &[0; 6], known) == Some(crate::Errno::EPERM);
-            if ours != MEASURED.contains(&number) {
-                wrong.push(number);
-            }
+        assert_eq!(refused(crate::DOCKER_CAPABILITIES), MEASURED);
+    }
+
+    #[test]
+    fn profile_made_with_one_more_power_refuses_what_the_reference_refuses() {
+        for (capability, let_through) in MEASURED_POWERS {
+            let expected: alloc::vec::Vec<u32> = MEASURED
+                .iter()
+                .copied()
+                .filter(|number| !let_through.contains(number))
+                .collect();
+            assert_eq!(
+                refused(crate::DOCKER_CAPABILITIES | 1 << capability),
+                expected,
+                "capability {capability}"
+            );
         }
-        assert!(wrong.is_empty(), "differ from the reference: {wrong:?}");
+    }
+
+    /// With CAP_SYS_ADMIN the profile lets clone make namespaces and lets clone3 through (measured:
+    /// clone with each namespace flag made a child, and clone3 of size 0 answered EINVAL, not
+    /// ENOSYS); without it, it refuses both.
+    #[test]
+    fn profile_lets_namespaces_through_only_for_an_administrator() {
+        let administrator = crate::DOCKER_CAPABILITIES | 1 << CAP_SYS_ADMIN;
+        for flag in [
+            CLONE_NEWNS,
+            CLONE_NEWUTS,
+            CLONE_NEWIPC,
+            CLONE_NEWPID,
+            CLONE_NEWNET,
+            CLONE_NEWCGROUP,
+            CLONE_NEWUSER,
+        ] {
+            let arguments = [u64::from(flag | SIGCHLD), 0, 0, 0, 0, 0];
+            assert_eq!(
+                super::docker_default(__NR_clone, &arguments, true, crate::DOCKER_CAPABILITIES),
+                Some(crate::Errno::EPERM),
+                "flag {flag:#x}"
+            );
+            assert_eq!(
+                super::docker_default(__NR_clone, &arguments, true, administrator),
+                None,
+                "flag {flag:#x}"
+            );
+        }
+        assert_eq!(
+            super::docker_default(__NR_clone3, &[0; 6], true, crate::DOCKER_CAPABILITIES),
+            Some(crate::Errno::ENOSYS)
+        );
+        assert_eq!(
+            super::docker_default(__NR_clone3, &[0; 6], true, administrator),
+            None
+        );
     }
 }

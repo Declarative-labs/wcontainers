@@ -370,6 +370,8 @@ pub struct Kernel {
     domainname: Vec<u8>,
     /// Whether Docker's default seccomp profile answers every call before the threads' filters.
     docker_profile: bool,
+    /// The capabilities the container was made with, which Docker builds its profile for.
+    profile_powers: u64,
     /// The offsets of the container's own time namespace, when it has one.
     time_offsets: Option<TimeOffsets>,
     /// The wall clock time and the monotonic clock when the container started.
@@ -512,6 +514,7 @@ impl Kernel {
             hostname: Vec::new(),
             domainname: container::DOCKER_DOMAIN_NAME.to_vec(),
             docker_profile: true,
+            profile_powers: DOCKER_CAPABILITIES,
             time_offsets: None,
             boot: Time::default(),
             boot_monotonic: 0,

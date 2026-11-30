@@ -1015,6 +1015,7 @@ impl Kernel {
         self.hostname = start.hostname.to_vec();
         self.domainname = start.options.domain_name.to_vec();
         self.docker_profile = matches!(start.options.seccomp, Seccomp::DockerProfile);
+        self.profile_powers = start.options.capabilities.bounding;
         let standard = self.name_ends::<S>(start.standard);
         if let Some(path) = start.backend {
             self.mount_backend(path);

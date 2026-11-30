@@ -462,7 +462,9 @@ pub(crate) fn dispatch<S: crate::System, C: Executor + 'static>(
     }
     let docker = kernel
         .docker_profile
-        .then(|| crate::seccomp::docker_default(number, &call.arguments, known))
+        .then(|| {
+            crate::seccomp::docker_default(number, &call.arguments, known, kernel.profile_powers)
+        })
         .flatten();
     if !kernel.threads[&tid].filters.is_empty() {
         if let Some(outcome) = seccomp::filter_call(kernel, cx, tid, &call, docker) {

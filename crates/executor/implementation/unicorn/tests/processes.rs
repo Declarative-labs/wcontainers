@@ -163,6 +163,26 @@ fn clone_namespace_flags_under_the_seccomp_profile_match_reference() {
     assert_same_output(&out, "clonepowers", &[]);
 }
 
+/// The same calls under the seccomp profile of a container made with CAP_SYS_ADMIN match the
+/// reference.
+///
+/// Docker builds that profile to let the namespace flags through, so Linux answers them.
+#[test]
+fn clone_namespace_flags_under_an_administrators_profile_match_reference() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    let options = StartOptions {
+        capabilities: with_capabilities(DOCKER_CAPABILITIES | 1 << CAP_SYS_ADMIN),
+        ..Default::default()
+    };
+    assert_same_output_with(
+        &out,
+        "clonepowers",
+        options,
+        &[docker::CAP_ADD_OPTION, "SYS_ADMIN"],
+        &[],
+    );
+}
+
 /// Runs clonepowers with `capabilities` here and `cap_options` for Docker, both unconfined.
 ///
 /// Neither side runs the seccomp filter.
