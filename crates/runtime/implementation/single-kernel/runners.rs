@@ -856,13 +856,38 @@ mod tests {
     }
 
     #[test]
-    fn an_idle_runner_run_again_at_the_idle_poll_itself_is_not_early() {
-        let setup = setup(
-            vec![vec![Step::Idles(Some(SHORT_POLL)), FINISHES_NOW]],
+    fn an_idle_runner_given_the_idle_poll_on_the_clock_is_not_told() {
+        let setup = setup_at(
+            vec![vec![
+                Step::Idles(Some(STANDING_TIME + SHORT_POLL)),
+                FINISHES_NOW,
+            ]],
             SHORT_POLL,
+            STANDING_TIME,
         );
         assert_eq!(stopped(setup.container), Some(FINISHED));
         assert_eq!(setup.system.warnings(), vec![]);
+    }
+
+    #[test]
+    fn an_idle_runner_given_a_nanosecond_past_the_idle_poll_on_the_clock_is_told() {
+        let setup = setup_at(
+            vec![vec![
+                Step::Idles(Some(STANDING_TIME + SHORT_POLL + Duration::from_nanos(1))),
+                FINISHES_NOW,
+            ]],
+            SHORT_POLL,
+            STANDING_TIME,
+        );
+        assert_eq!(stopped(setup.container), Some(FINISHED));
+        assert_eq!(
+            setup.system.warnings(),
+            vec![(
+                IDLE_WITHOUT_WAKE.to_owned(),
+                1,
+                SHORT_POLL.as_nanos() as u64
+            )]
+        );
     }
 
     #[test]

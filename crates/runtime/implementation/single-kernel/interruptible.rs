@@ -5,9 +5,7 @@
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use wcontainers_abi::{
-    AddressSpace, Cpu, CpuError, MemoryId, Permissions, RegisterBlock, SharedId, ThreadId,
-};
+use wcontainers_abi::{CpuError, Permissions, ThreadId};
 use wcontainers_behavior_source::BehaviorSource;
 use wcontainers_executor::{ExecutionInterrupter, Executor, PageTableOf, PerThreadWatch};
 use wcontainers_processor_architecture::{MemorySink, MemorySnapshot, ProcessorArchitecture};
@@ -149,106 +147,142 @@ impl<E: PerThreadWatch> PerThreadWatch for Interruptible<E> {
     }
 }
 
-/// The kernel still reads the size of its spaces through the abi's `Cpu`; every call goes to `E`.
-impl<E: Executor + Cpu> Cpu for Interruptible<E> {
-    fn address_space(&self) -> AddressSpace {
-        self.executor.address_space()
+#[cfg(test)]
+mod tests {
+    use std::borrow::Cow;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use wcontainers_abi::{CpuError, LOWEST_ADDRESS, PAGE_SIZE, Permissions, ThreadId};
+    use wcontainers_behavior_source::BehaviorSource;
+    use wcontainers_executor::{ExecutionInterrupter, PerThreadWatch};
+    use wcontainers_executor_unicorn::standin::StandIn;
+    use wcontainers_processor_architecture::{MemoryDelta, MemorySnapshot};
+    use wcontainers_processor_architecture_arm64::{
+        DataAccess, INSTRUCTION_SIZE, InstructionFetch, PagePermission, Processor, ZERO_PROCESSOR,
+    };
+
+    use super::{InterruptSlot, Interruptible, SharedInterrupter};
+
+    /// `ADD X0, X0, #1`, as the Arm Architecture Reference Manual encodes ADD (immediate) of 64 bits.
+    const ADD_ONE_TO_X0: u32 = 0x9100_0400;
+
+    /// What X0 holds before the addition.
+    const BEFORE: u64 = 41;
+
+    /// An execution's interrupter that counts how many times it is used.
+    #[derive(Default)]
+    struct Counted(AtomicUsize);
+
+    impl Counted {
+        fn times(&self) -> usize {
+            self.0.load(Ordering::SeqCst)
+        }
     }
 
-    fn memory_new(&mut self) -> Result<MemoryId, CpuError> {
-        self.executor.memory_new()
+    impl ExecutionInterrupter for Counted {
+        fn interrupt(&self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
     }
 
-    fn memory_duplicate(&mut self, source: MemoryId) -> Result<MemoryId, CpuError> {
-        self.executor.memory_duplicate(source)
+    /// Returns an interrupter that counts, and the share of it a slot keeps.
+    fn counted() -> (Arc<Counted>, Arc<Counted>) {
+        let interrupter = Arc::new(Counted::default());
+        (Arc::clone(&interrupter), interrupter)
     }
 
-    fn memory_drop(&mut self, memory: MemoryId) {
-        self.executor.memory_drop(memory);
+    #[test]
+    fn a_raise_ends_the_execution_running() {
+        let slot = InterruptSlot::new();
+        let (running, kept) = counted();
+        slot.keep(kept);
+        assert_eq!(running.times(), 0, "keeping alone ends nothing");
+        slot.raise();
+        assert_eq!(running.times(), 1);
     }
 
-    fn read(&mut self, memory: MemoryId, address: u64, into: &mut [u8]) -> Result<(), CpuError> {
-        self.executor.read(memory, address, into)
+    #[test]
+    fn an_execution_prepared_after_a_raise_ends_at_once() {
+        let slot = InterruptSlot::new();
+        slot.raise();
+        let (later, kept) = counted();
+        slot.keep(kept);
+        assert_eq!(later.times(), 1);
     }
 
-    fn write(&mut self, memory: MemoryId, address: u64, from: &[u8]) -> Result<(), CpuError> {
-        self.executor.write(memory, address, from)
+    #[test]
+    fn a_lowered_slot_lets_the_next_execution_run() {
+        let slot = InterruptSlot::new();
+        slot.raise();
+        slot.lower();
+        let (next, kept) = counted();
+        slot.keep(kept);
+        assert_eq!(next.times(), 0);
     }
 
-    fn zero(&mut self, memory: MemoryId, address: u64, length: u64) -> Result<(), CpuError> {
-        self.executor.zero(memory, address, length)
+    #[test]
+    fn a_raise_after_the_slot_is_lowered_reaches_no_execution_of_the_run_that_ended() {
+        let slot = InterruptSlot::new();
+        let (ended, kept) = counted();
+        slot.keep(kept);
+        slot.lower();
+        slot.raise();
+        assert_eq!(ended.times(), 0);
     }
 
-    fn set_permissions(
-        &mut self,
-        memory: MemoryId,
-        address: u64,
-        length: u64,
-        permissions: Permissions,
-    ) -> Result<(), CpuError> {
-        self.executor
-            .set_permissions(memory, address, length, permissions)
+    #[test]
+    fn the_shared_interrupter_uses_the_execution_s_own() {
+        let (own, shared) = counted();
+        SharedInterrupter(shared).interrupt();
+        assert_eq!(own.times(), 1);
     }
 
-    fn code_changed(&mut self, memory: MemoryId, address: u64, length: u64, starts: &[u64]) {
-        self.executor.code_changed(memory, address, length, starts);
+    #[test]
+    fn a_thread_watch_is_asked_of_the_executor_within() {
+        let mut executor = Interruptible::new(StandIn::new());
+        // The stand-in has no watch of its own: the kernel watches a thread itself.
+        assert_eq!(
+            executor.set_thread_permissions(
+                ThreadId(0),
+                LOWEST_ADDRESS..LOWEST_ADDRESS + PAGE_SIZE,
+                Permissions::READ
+            ),
+            Err(CpuError::NotSupported)
+        );
     }
 
-    fn shared_new(&mut self, length: u64) -> Result<SharedId, CpuError> {
-        self.executor.shared_new(length)
-    }
-
-    fn shared_map(
-        &mut self,
-        shared: SharedId,
-        offset: u64,
-        memory: MemoryId,
-        address: u64,
-        length: u64,
-    ) -> Result<(), CpuError> {
-        self.executor
-            .shared_map(shared, offset, memory, address, length)
-    }
-
-    fn shared_unmap(
-        &mut self,
-        memory: MemoryId,
-        address: u64,
-        length: u64,
-    ) -> Result<(), CpuError> {
-        self.executor.shared_unmap(memory, address, length)
-    }
-
-    fn shared_read(
-        &mut self,
-        shared: SharedId,
-        offset: u64,
-        into: &mut [u8],
-    ) -> Result<(), CpuError> {
-        self.executor.shared_read(shared, offset, into)
-    }
-
-    fn shared_write(&mut self, shared: SharedId, offset: u64, from: &[u8]) -> Result<(), CpuError> {
-        self.executor.shared_write(shared, offset, from)
-    }
-
-    fn shared_drop(&mut self, shared: SharedId) {
-        self.executor.shared_drop(shared);
-    }
-
-    fn thread_new(&mut self, memory: MemoryId) -> Result<ThreadId, CpuError> {
-        self.executor.thread_new(memory)
-    }
-
-    fn thread_drop(&mut self, thread: ThreadId) {
-        self.executor.thread_drop(thread);
-    }
-
-    fn registers(&mut self, thread: ThreadId, into: &mut RegisterBlock) {
-        self.executor.registers(thread, into);
-    }
-
-    fn set_registers(&mut self, thread: ThreadId, from: &RegisterBlock) {
-        self.executor.set_registers(thread, from);
+    #[test]
+    fn one_instruction_runs_on_the_executor_within() {
+        let mut executor = Interruptible::new(StandIn::new());
+        let code = ADD_ONE_TO_X0.to_le_bytes();
+        let memory = [
+            MemoryDelta::ValueAssignment {
+                start: LOWEST_ADDRESS,
+                bytes: Cow::Borrowed(&code),
+            },
+            MemoryDelta::PermissionAssignment {
+                addresses: LOWEST_ADDRESS..LOWEST_ADDRESS + PAGE_SIZE,
+                permission: PagePermission::Mapped {
+                    data_access: DataAccess::ReadOnly,
+                    instruction_fetch: InstructionFetch::Allowed,
+                },
+            },
+        ];
+        let mut processor: Processor<()> = Processor {
+            program_counter: LOWEST_ADDRESS,
+            ..ZERO_PROCESSOR
+        };
+        processor.general_purpose_registers[0] = BEFORE;
+        executor
+            .execute_single_instruction_in_place(
+                &mut processor,
+                MemorySnapshot { mutations: &memory },
+                &mut Vec::new(),
+            )
+            .expect("the stand-in runs an addition");
+        assert_eq!(processor.general_purpose_registers[0], BEFORE + 1);
+        assert_eq!(processor.program_counter, LOWEST_ADDRESS + INSTRUCTION_SIZE);
+        assert_eq!(processor.exception, None);
     }
 }
