@@ -81,6 +81,13 @@ fn every_fault_signals_record_matches_reference() {
     assert_same_output(&out, "faultrecords", &[]);
 }
 
+/// What a core dump holds of memory only the dump reads matches the reference.
+#[test]
+fn a_core_dump_holds_memory_only_it_reads_as_on_linux() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    assert_same_output(&out, "dumpread", &[]);
+}
+
 /// A fault whose signal is blocked or ignored, and alignment faults, match the reference.
 ///
 /// The first two end the process; the alignment faults are SIGBUS with BUS_ADRALN and their

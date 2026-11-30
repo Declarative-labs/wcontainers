@@ -1375,6 +1375,13 @@ fn a_fatal_signals_end_store_under_lazy_memory_matches_reference() {
     lazy_guest_as_the_reference("endstore");
 }
 
+/// A core dump of memory only the dump reads meets its watches first, so the core holds what the
+/// memory held, as the reference's does.
+#[test]
+fn a_core_dump_under_lazy_memory_matches_reference() {
+    lazy_guest_as_the_reference("dumpread");
+}
+
 /// Frames read back and fatal signals' ends under lazy memory match the reference.
 #[test]
 fn returns_from_changed_frames_under_lazy_memory_match_reference() {
