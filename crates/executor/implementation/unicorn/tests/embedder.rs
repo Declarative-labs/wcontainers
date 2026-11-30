@@ -1579,15 +1579,16 @@ fn taking_a_signal_meets_the_watches_on_what_it_writes_and_no_others() {
     }
 }
 
-/// A core dump into a backend volume replaces an old core and is whole, as one in the reference's
-/// /tmp is.
+/// Core dumps into a backend volume match ones in the reference's /tmp.
 ///
-/// Removing the old core, making the new one and writing it each wait for the backend.
+/// An old core is replaced and the new one is whole, and a backend file never touched is read in
+/// for the dump. Removing the old core, making the new one, reading and writing each wait for the
+/// backend.
 #[test]
 fn a_core_dump_on_a_backend_volume_matches_reference() {
     const VOLUME: &str = "/data";
     let program = wcontainers_executor_unicorn::guest::build("coredumped", &[], &out());
-    let theirs = reference::run(&program, &["/tmp", "short"]);
+    let theirs = reference::run(&program, &["/tmp", "backend"]);
     let theirs = String::from_utf8_lossy(&theirs.stdout).into_owned();
     let mut files = wcontainers_executor_unicorn::image::reference_image().to_vec();
     files.extend(wcontainers_executor_unicorn::image::host_directory(
@@ -1599,7 +1600,7 @@ fn a_core_dump_on_a_backend_volume_matches_reference() {
         let container = driver::Container {
             files: &files,
             path: &path,
-            arguments: &[path.as_str(), VOLUME, "short"],
+            arguments: &[path.as_str(), VOLUME, "backend"],
             environment: reference::ENVIRONMENT,
             working_directory: VOLUME,
             backend: Some(VOLUME),

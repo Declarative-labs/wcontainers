@@ -5,8 +5,9 @@
 // coredump_filter value writes of each kind of mapping, the segments' flags and sizes and the
 // NT_FILE entries of files under DIR and of shared anonymous memory; a core size limit at the end
 // of the first page of memory and a byte under it; an old core replaced; the arguments shown once
-// past 80 bytes; and a dump whose last segment ends in pages of zeros. A second argument names
-// the one part to do ("short" is the old core, for a directory on a backend volume).
+// past 80 bytes; a dump whose last segment ends in pages of zeros; and a file mapped and never
+// touched. A second argument names the one part to do ("backend" is the old core and the untouched
+// file, for a directory on a backend volume).
 // The notes of features the described machine lacks are not read, and the psinfo flag bit
 // 0x800000, which the reference sets, is left out.
 #define _GNU_SOURCE
@@ -474,6 +475,28 @@ static void long_arguments(const char *self) {
     printf("  shown %.80s|\n", info + 56);
 }
 
+// A file mapped and never touched, which the dump is the first to read (on a backend volume, from
+// the backend): the core holds its bytes.
+static void untouched_file(void) {
+    unlink("core");
+    char *mapped = map_file("dumped-untouched", 0644, "untouched file bytes", MAP_PRIVATE, PROT_READ, 0);
+    pid_t child = fork();
+    if (child == 0) {
+        int fd = open("/proc/self/coredump_filter", O_WRONLY);
+        write(fd, "0x4", 3);
+        close(fd);
+        trap();
+    }
+    int ended = finish(child);
+    printf("an untouched file: signal %d core %d", ended / 2, ended % 2);
+    Elf64_Phdr *segment = read_core() ? segment_of((unsigned long)mapped) : 0;
+    if (segment && segment->p_filesz && segment->p_offset + 20 <= (unsigned long)core.size)
+        printf(", the core holds %.20s\n", core.bytes + segment->p_offset);
+    else
+        printf(", its bytes not in the core\n");
+    munmap(mapped, 2 * PAGE);
+}
+
 // A segment above the others but the stack, whose last page is zeros, with only private file
 // mappings written: the dump ends in a hole, and the file still reaches the segment's end.
 static void ending_in_a_hole(void) {
@@ -531,11 +554,13 @@ int main(int argc, char **argv) {
     if (chdir(directory))
         return 1;
     core_limit(-1);
-    // A second argument names the one part to do; "short" is the old core alone.
+    // A second argument names the one part to do; "backend" is the old core and the untouched file.
     const char *only = argc > 2 ? argv[2] : "";
 #define PART(name) (!*only || !strcmp(only, name))
-    if (PART("old") || PART("short"))
+    if (PART("old") || PART("backend"))
         old_core();
+    if (PART("untouched") || PART("backend"))
+        untouched_file();
     if (PART("signals"))
         registers_and_signals();
     if (PART("second"))
