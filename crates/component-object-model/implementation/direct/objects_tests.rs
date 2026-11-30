@@ -31,12 +31,16 @@ struct Device(u32);
 /// The value of the address tests, of a table of its own.
 struct Edge(u32);
 
+/// The value of the found-handle test, of a table of its own: its quarantine starts empty.
+struct Kept(u32);
+
 /// The probe's table, the count test's, the weak test's and the address tests': each type's own.
-static ENTRY_POINTS: [UnknownTable; 4] = [
+static ENTRY_POINTS: [UnknownTable; 5] = [
     unknown_table::<Probe>(),
     unknown_table::<Counting>(),
     unknown_table::<Device>(),
     unknown_table::<Edge>(),
+    unknown_table::<Kept>(),
 ];
 
 /// Every test serves into the process's one table: each holds this while it runs, so that the chunk test knows that the
@@ -76,6 +80,10 @@ fn device_interfaces(interface: &Guid) -> Option<Table> {
 
 fn edge_interfaces(interface: &Guid) -> Option<Table> {
     (*interface == IID_IUNKNOWN).then(|| table(3))
+}
+
+fn kept_interfaces(interface: &Guid) -> Option<Table> {
+    (*interface == IID_IUNKNOWN).then(|| table(4))
 }
 
 /// The first index of chunk `chunk`.
@@ -337,6 +345,13 @@ fn an_address_inside_one_of_our_objects_is_none_at_every_entry() {
         (Some(7), true, 2, 1, Some(7), true),
         "the object's own address, holding one reference"
     );
+    let unknown =
+        query::<Edge>(GlueKey::OWN, address, &IID_IUNKNOWN).map(|queried| queried.address());
+    assert_eq!(
+        unknown,
+        Some(address),
+        "IUnknown is answered by the object's own address (COM's identity)"
+    );
     drop(served);
     assert_eq!(answers(address), NONE, "the dead object");
 }
@@ -455,4 +470,49 @@ fn an_object_whose_count_is_zero_takes_and_gives_no_reference() {
     );
     drop(served);
     assert_eq!(answers(address), NONE, "and dies at its last Release");
+}
+
+/// A `Found` of an object that died while it was held makes no `Weak`, and once the object's word holds a later object
+/// of the same type, still none: never a handle of the later object.
+#[test]
+fn a_dead_objects_found_never_makes_a_weak_of_the_later_object_in_its_word() {
+    let _serial = serial();
+    let key = GlueKey::OWN;
+    let kept = serve(key, Kept(1), Vec::new(), kept_interfaces).expect("served");
+    let found = object::<Kept>(key, kept.address()).expect("the object");
+    let address = kept.into_address().get();
+    assert_eq!(
+        release::<Kept>(key, address),
+        0,
+        "the C side gives back the one reference: the object dies"
+    );
+    assert!(
+        found.weak().is_none(),
+        "a dead object's word holds it no more"
+    );
+    for at in 0..QUARANTINE {
+        let passing = serve(key, Kept(2), Vec::new(), kept_interfaces).expect("served");
+        assert_ne!(
+            passing.address(),
+            address,
+            "word reused at {at}, inside its quarantine"
+        );
+    }
+    let later = serve(key, Kept(3), Vec::new(), kept_interfaces).expect("served");
+    assert_eq!(
+        later.address(),
+        address,
+        "the word holds a later object of the same type"
+    );
+    assert!(
+        found.weak().is_none(),
+        "the dead object's found handle makes no handle of the later object"
+    );
+    assert_eq!(
+        found.value().0,
+        1,
+        "and still holds the dead object's value"
+    );
+    drop(found);
+    drop(later);
 }
