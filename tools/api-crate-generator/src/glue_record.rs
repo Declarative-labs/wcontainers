@@ -133,7 +133,7 @@ mod known {
     /// Writes known bytes over all of the caller's bytes (the first `KNOWN_MOST` of them), as the system writes what it
     /// is told of; the conformance suite compares what reaches the caller through both glues with the same call made
     /// directly.
-    pub(super) fn known_fill<Bytes: wcontainers_volatile_bytes::VolatileBytes>(bytes: &Bytes, salt: usize) {
+    pub(super) fn known_fill<Bytes: wcontainers_volatile_bytes::VolatileBytesMut>(bytes: &mut Bytes, salt: usize) {
         let length = usize::try_from(bytes.len()).unwrap_or(KNOWN_MOST).min(KNOWN_MOST);
         let known: Vec<u8> = (0..length).map(|at| known_byte(salt, at)).collect();
         let _ = bytes.write(&known);
@@ -171,6 +171,8 @@ thread_local! {
     static NEXT_LENT: core::cell::RefCell<Option<Vec<u8>>> = const { core::cell::RefCell::new(None) };
     /// The bytes the last Map on this thread lent, which a test reads after its Unmap.
     static LAST_LENT: core::cell::RefCell<Option<RecordedBytes>> = const { core::cell::RefCell::new(None) };
+    /// What those bytes held when the recorder's Unmap ran, on this thread.
+    static AT_UNMAP: core::cell::RefCell<Option<Vec<u8>>> = const { core::cell::RefCell::new(None) };
     /// The row and depth pitches the next Map on this thread answers, when a test chose them.
     static NEXT_PITCHES: core::cell::Cell<Option<(u32, u32)>> = const { core::cell::Cell::new(None) };
 }
@@ -189,6 +191,18 @@ impl RecordedBytes {
     /// Returns what the bytes the last Map on this thread lent hold now, none before any Map.
     pub fn last_lent() -> Option<Vec<u8>> {
         LAST_LENT.with(|last| last.borrow().as_ref().map(|bytes| bytes.0.lock().unwrap_or_else(PoisonError::into_inner).clone()))
+    }
+
+    /// Returns what the bytes the last Map on this thread lent held when the recorder's Unmap ran (none before any
+    /// Unmap): the glue writes the program's bytes back before it, while the memory is still lent.
+    pub fn at_last_unmap() -> Option<Vec<u8>> {
+        AT_UNMAP.with(|seen| seen.borrow().clone())
+    }
+
+    /// Notes what the bytes the last Map lent hold, at the recorder's Unmap.
+    pub fn unmapped() {
+        let held = RecordedBytes::last_lent();
+        AT_UNMAP.with(|seen| *seen.borrow_mut() = held);
     }
 
     /// Has the next Map on this thread answer these row and depth pitches, in place of the recorder's own.
@@ -221,6 +235,12 @@ impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64
     }
 
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let from = usize::try_from(offset).ok().and_then(|offset| held.get(offset..offset.checked_add(LENGTH)?))?;
+        from.try_into().ok()
+    }
+
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         let held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let from = usize::try_from(offset).ok().and_then(|offset| held.get(offset..)).unwrap_or_default();
@@ -228,24 +248,24 @@ impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
         into[..count].copy_from_slice(&from[..count]);
         count
     }
+}
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(to) = usize::try_from(offset).ok().and_then(|offset| held.get_mut(offset..offset.checked_add(LENGTH)?)) else {
+            return false;
+        };
+        to.copy_from_slice(&bytes);
+        true
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let to = usize::try_from(offset).ok().and_then(|offset| held.get_mut(offset..)).unwrap_or_default();
         let count = bytes.len().min(to.len());
         to[..count].copy_from_slice(&bytes[..count]);
         count
-    }
-
-    fn read_to<Sink: wcontainers_byte_sink::ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        let copy = self.0.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        sink.write(&copy)
-    }
-
-    fn write_from<Source: wcontainers_byte_source::ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let mut copy = vec![u8::MIN; self.0.lock().unwrap_or_else(PoisonError::into_inner).len()];
-        let count = source.read(&mut copy)?;
-        Ok(self.write(&copy[..count.min(copy.len())]))
     }
 }
 "#;
@@ -389,6 +409,10 @@ impl Writer<'_, '_> {
         let value_names: Vec<String> = glued
             .map(|glued| glued.parts.iter().filter(|(name, part)| matches!(part, Part::Value { .. }) && inputs.iter().any(|(input, _)| input == name)).map(|(name, _)| name.clone()).collect())
             .unwrap_or_default();
+        // The call that ends a lending notes what the memory lent holds when it runs.
+        if !self.hostile.get() && self.g.exceptions().any(|exception| matches!(exception, Exception::Lent { until, .. } if *until == place)) {
+            let _ = writeln!(text, "        RecordedBytes::unmapped();");
+        }
         if value_names.is_empty() {
             let _ = writeln!(text, "        record(\"{place}()\".to_string());");
         } else {
@@ -840,7 +864,7 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
             let _ = writeln!(manifest, "{}-recorder = {{ path = \"../../../{}/implementation/recorder\" }}", package(other_spec), other_spec.folder);
         }
     }
-    let _ = writeln!(manifest, "wcontainers-byte-sink = {{ path = \"../../../byte-sink\" }}\nwcontainers-byte-source = {{ path = \"../../../byte-source\" }}\nwcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
+    let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
     // The direct crates of the set: their data modules make structures, and the hostile tests reach the recorder
     // through both glues.
     for other_spec in g.apis.iter() {

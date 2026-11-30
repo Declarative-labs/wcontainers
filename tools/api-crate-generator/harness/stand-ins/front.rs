@@ -9,8 +9,6 @@ use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_component_object_model::constants::{E_INVALIDARG, E_NOTIMPL};
 use wcontainers_component_object_model::structures::{Foreign, Guid, HResult, Hmodule};
 use wcontainers_direct3d_11 as d3d11;
@@ -25,7 +23,7 @@ use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 use wcontainers_directx_graphics_infrastructure as dxgi;
 use wcontainers_directx_graphics_infrastructure::enumerations::{Format, Present};
 use wcontainers_directx_graphics_infrastructure::structures::{SampleDesc, SurfaceDesc, SwapChainDesc};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 const SDK_VERSION: u32 = 7;
 const LEVEL_9_1: i32 = 0x9100;
@@ -201,6 +199,10 @@ impl VolatileBytes for FrontMapped {
     fn len(&self) -> u64 {
         lock(&self.0).len() as u64
     }
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let mut bytes = [0_u8; LENGTH];
+        (self.read_at(offset, &mut bytes) == LENGTH).then_some(bytes)
+    }
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         let held = lock(&self.0);
         let from = usize::try_from(offset).ok().and_then(|offset| held.get(offset..)).unwrap_or_default();
@@ -208,21 +210,21 @@ impl VolatileBytes for FrontMapped {
         into[..count].copy_from_slice(&from[..count]);
         count
     }
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+}
+
+impl VolatileBytesMut for FrontMapped {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        if offset.checked_add(LENGTH as u64).is_none_or(|end| end > self.len()) {
+            return false;
+        }
+        self.write_at(offset, &bytes) == LENGTH
+    }
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let mut held = lock(&self.0);
         let to = usize::try_from(offset).ok().and_then(|offset| held.get_mut(offset..)).unwrap_or_default();
         let count = bytes.len().min(to.len());
         to[..count].copy_from_slice(&bytes[..count]);
         count
-    }
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        let copy = lock(&self.0).clone();
-        sink.write(&copy)
-    }
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let mut copy = vec![0_u8; lock(&self.0).len()];
-        let count = source.read(&mut copy)?.min(copy.len());
-        Ok(self.write(&copy[..count]))
     }
 }
 
@@ -385,7 +387,7 @@ impl d3dcommon::Blob for FrontNothing {
 }
 
 impl d3dcommon::DestructionNotifier for FrontNothing {
-    fn register_destruction_callback(&self, _callback_fn: usize, _data: &impl VolatileBytes) -> Result<u32, HResult> {
+    fn register_destruction_callback(&self, _callback_fn: usize, _data: &mut impl VolatileBytesMut) -> Result<u32, HResult> {
         Err(E_NOTIMPL)
     }
     fn unregister_destruction_callback(&self, _callback_id: u32) -> Result<(), HResult> {
@@ -674,7 +676,7 @@ impl d3d11::DeviceContext for FrontContext {
         *lock(&query.0.result) = result;
     }
 
-    fn get_data(&self, asynchronous: AsynchronousRef<'_, Front>, data: Option<&impl VolatileBytes>, _get_data_flags: u32) -> Result<bool, HResult> {
+    fn get_data(&self, asynchronous: AsynchronousRef<'_, Front>, data: Option<&mut impl VolatileBytesMut>, _get_data_flags: u32) -> Result<bool, HResult> {
         let AsynchronousRef::Query(query) = asynchronous;
         if data.is_some_and(|data| data.len() != u64::from(d3d11::Asynchronous::get_data_size(query))) {
             return Err(E_INVALIDARG);

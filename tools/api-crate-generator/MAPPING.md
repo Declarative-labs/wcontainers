@@ -24,8 +24,8 @@ Written by tools/api-crate-generator from src/mapping.rs; do not edit.
 | ArrayOut | _Out_writes_(n) array, n given in -> n kept, Vec<T> returned |
 | ArrayOutCounted | _Out_writes_ array whose count is an _Inout_ pointer -> Vec<T> returned, count dropped |
 | BytesIn | const void* + byte count -> &[u8], copied once by the serving glue |
-| BytesOut | void* _Out_writes_bytes_(n) -> &impl VolatileBytes, n dropped (its len) |
-| BytesOutCounted | void* out + _Inout_ size -> Option<&impl VolatileBytes>, the size returned |
+| BytesOut | void* _Out_writes_bytes_(n) -> &mut impl VolatileBytesMut, n dropped (its len) |
+| BytesOutCounted | void* out + _Inout_ size -> Option<&mut impl VolatileBytesMut>, the size returned |
 | StringIn | PCSTR in -> &CStr |
 | WideStringIn | PCWSTR in -> &[u16] (no terminator) |
 | CountDropped | a count another parameter's annotation names -> dropped (the slice's len) |
@@ -37,4 +37,4 @@ Written by tools/api-crate-generator from src/mapping.rs; do not edit.
 | ObjectField | interface pointer field -> Option<owned object kind>, the struct generic over the API |
 | UnionField | C union -> a struct of every member, each read from the same bytes |
 | LargeInteger | LARGE_INTEGER -> i64 |
-| Unmapped | no row: written as &impl VolatileBytes (caller bytes) or Vec<u8>, and listed |
+| Unmapped | no row: written as &mut impl VolatileBytesMut (caller bytes) or Vec<u8>, and listed |

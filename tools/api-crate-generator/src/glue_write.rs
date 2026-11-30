@@ -378,12 +378,13 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "            let {name}_length = {};", fail(&self.to_usize(method, *count, count_name), "E_INVALIDARG"));
                     let _ = writeln!(inner, "            #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
                     let _ = writeln!(inner, "            // SAFETY: the metadata's `MemorySize` names `{}` as the byte count of `{metadata}`, which is `Out`: that many bytes, writable for the call.", method.params[*count].name);
-                    let _ = writeln!(inner, "            let {name} = unsafe {{ writable_at({name}, {name}_length) }};");
                     if *optional {
-                        args.push(format!("{name}.as_ref()"));
+                        let _ = writeln!(inner, "            let mut {name} = unsafe {{ writable_at({name}, {name}_length) }};");
+                        args.push(format!("{name}.as_mut()"));
                     } else {
-                        let _ = writeln!(inner, "            let {name} = {};", fail(name, "E_INVALIDARG"));
-                        args.push(format!("&{name}"));
+                        let _ = writeln!(inner, "            let {name} = unsafe {{ writable_at({name}, {name}_length) }};");
+                        let _ = writeln!(inner, "            let mut {name} = {};", fail(name, "E_INVALIDARG"));
+                        args.push(format!("&mut {name}"));
                     }
                 }
                 Part::InitialData { desc, shape, per_subresource, size, bytes_at, pitch_at, slice_at, path, fields } => {
@@ -535,9 +536,13 @@ impl Writer<'_, '_> {
             let _ = writeln!(inner, "            let ending = {resource}_found.part::<Lendings>().and_then(|lendings| lendings.begin_end({subresource}));");
             let _ = writeln!(inner, "            let Some((lent, busy)) = ending else {{ return {}; }};", if status { "Ok(())" } else { "Some(())" });
             let _ = writeln!(inner, "            let lent = lent.downcast::<(Shadow, <{api_type} as {top_of_api}>::Mapped, bool)>().ok().map(|held| *held);");
+            // The implementation's Mapped is shielded at once and held so to the end of the entry: its write and the
+            // implementation's Unmap run while it is held, and a panic of either drops it alone and caught.
             let _ = writeln!(inner, "            let data = lent.map(|(shadow, data, written_back)| {{");
-            let _ = writeln!(inner, "                // Memory lent for reading only has nothing to write back (an exception line of src/api.rs).");
-            let empty = model.ask("the Mapped lent at Map, ended here", "mapped", "write_from", "shadow.empty_into(&data);");
+            let _ = writeln!(inner, "                let mut data = Shield::new(data);");
+            let _ = writeln!(inner, "                // Written back before the implementation's Unmap, which ends the memory it lent; memory lent for reading only");
+            let _ = writeln!(inner, "                // has nothing to write back (an exception line of src/api.rs).");
+            let empty = model.ask("the Mapped lent at Map, ended here", "mapped", "write", "shadow.empty_into(data.get_mut());");
             let _ = writeln!(inner, "                if written_back {{ {empty} }}");
             let _ = writeln!(inner, "                shadow.give_back();\n                data\n            }});");
         }
@@ -604,10 +609,12 @@ impl Writer<'_, '_> {
                 let _ = writeln!(inner, "            if {name}.is_null() {{ return None; }}");
                 let _ = writeln!(inner, "            if let Some(recorded) = related_of(&found, \"{role}\", 0) {{");
                 let _ = writeln!(inner, "                return Some((recorded.into_address().get().to_ne_bytes(),));\n            }}");
+                // The object the implementation hands out is served at once, before `found` (whose drop may run the
+                // implementation's `Drop`) goes: no value of the implementation's is held across its code.
                 let _ = writeln!(inner, "            let made = {call};");
                 let _ = writeln!(inner, "            let Some(made) = made else {{ return Some((0_usize.to_ne_bytes(),)); }};");
-                let _ = writeln!(inner, "            drop(found);");
                 let _ = writeln!(inner, "            let {name} = serve(KEY, made, record(), {}::<{kind_type}>)?;", self.interfaces_fn(kinds[0], self.current.get()));
+                let _ = writeln!(inner, "            drop(found);");
                 let _ = writeln!(inner, "            if let Some(this_counted) = counted::<V>(KEY, this.addr()) {{");
                 if let Some(this_role) = &this_role {
                     let _ = writeln!(inner, "                relate::<{kind_type}>(KEY, {name}.address(), \"{this_role}\", this_counted.weak());");
@@ -685,7 +692,7 @@ impl Writer<'_, '_> {
                     let length = model.ask(&mapped, "mapped", "len", format!("wcontainers_volatile_bytes::VolatileBytes::len(&{name}_value.get().{data})"));
                     let _ = writeln!(inner, "            let implementation_length = {length};");
                     let _ = writeln!(inner, "            let past_implementation = lent_length.is_some_and(|length| u64::try_from(length).unwrap_or(u64::MAX) > implementation_length);");
-                    let _ = writeln!(inner, "            let Some(shadow) = lent_length.and_then(Shadow::allocate) else {{");
+                    let _ = writeln!(inner, "            let Some(mut shadow) = lent_length.and_then(Shadow::allocate) else {{");
                     let unmap = model.ask("the implementation's object of the entry", "api-trait", &until, format!("found.value().{until}({resource}_found.get(), {subresource});"));
                     let _ = writeln!(inner, "                {unmap}\n                return Err(E_FAIL);\n            }};");
                     let (how, read_only, discard) = self.g.lent_of(place).and_then(|exception| match exception {
@@ -693,7 +700,7 @@ impl Writer<'_, '_> {
                         _ => None,
                     }).unwrap_or_default();
                     let _ = writeln!(inner, "            // Contents the API leaves undefined are cleared, not read; memory lent for reading only is not written back (an exception line of src/api.rs).");
-                    let fill = model.ask(&mapped, "mapped", "read_to", format!("shadow.fill_from(&{name}_value.get().{data});"));
+                    let fill = model.ask(&mapped, "mapped", "read", format!("shadow.fill_from(&{name}_value.get().{data});"));
                     let _ = writeln!(inner, "            if {how}.0 == {discard} || past_implementation {{ shadow.clear(); }}");
                     let _ = writeln!(inner, "            if {how}.0 != {discard} {{ {fill} }}");
                     let _ = writeln!(inner, "            let written_back = {how}.0 != {read_only};");

@@ -30,7 +30,8 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
 
-/// Where a lie is told: a method of the API's traits, an object's `Drop`, or the bytes a Map lends.
+/// Where a lie is told: a method of the API's traits, the `Drop` of a value of the implementation's (an object, or the
+/// bytes a Map lends), or a method of the bytes a Map lends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Site {
     Method,
@@ -62,7 +63,9 @@ pub struct Lie {
     pub when: When,
 }
 
-static PLAN: Mutex<Option<Lie>> = Mutex::new(None);
+/// The plan's lies, at most one per site: two tell two lies at once (a method panics while the value the glue holds
+/// panics in its drop).
+static PLAN: Mutex<Vec<Lie>> = Mutex::new(Vec::new());
 static COUNTS: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 static TOLD: AtomicU64 = AtomicU64::new(0);
 /// Whether a blocking lie blocks; the gate's epoch, which each release moves on.
@@ -96,10 +99,19 @@ fn site_index(site: Site) -> usize {
 
 /// Sets the plan (none: honest) and counts every site from 0 again; a blocking plan makes blocking lies block.
 pub fn plan(lie: Option<Lie>) {
+    plan_all(lie.as_slice());
+}
+
+/// Sets a plan of two lies told at once, each at its own site's calls; counts every site from 0 again.
+pub fn plan_both(first: Lie, second: Lie) {
+    plan_all(&[first, second]);
+}
+
+fn plan_all(lies: &[Lie]) {
     COUNTS.iter().for_each(|count| count.store(0, Ordering::SeqCst));
     TOLD.store(0, Ordering::SeqCst);
-    set_blocking(lie.is_some_and(|lie| lie.way == Way::Block));
-    *PLAN.lock().unwrap_or_else(PoisonError::into_inner) = lie;
+    set_blocking(lies.iter().any(|lie| lie.way == Way::Block));
+    *PLAN.lock().unwrap_or_else(PoisonError::into_inner) = lies.to_vec();
 }
 
 /// Makes blocking lies (of the plan or of `LyingBytes`) block, or stops them, releasing every blocked call.
@@ -188,15 +200,14 @@ fn reenter() {
 /// Tells the plan's lie when this call of `site` is the one it names.
 fn lie(site: Site, what: &str) {
     let n = COUNTS[site_index(site)].fetch_add(1, Ordering::SeqCst);
-    let Some(lie) = *PLAN.lock().unwrap_or_else(PoisonError::into_inner) else { return };
-    let hit = lie.site == site
-        && match lie.when {
-            When::At(at) => n == at,
-            When::Every(every) => every > 0 && n.is_multiple_of(every),
-        };
-    if !hit {
-        return;
-    }
+    let hit = PLAN.lock().unwrap_or_else(PoisonError::into_inner).iter().copied().find(|lie| {
+        lie.site == site
+            && match lie.when {
+                When::At(at) => n == at,
+                When::Every(every) => every > 0 && n.is_multiple_of(every),
+            }
+    });
+    let Some(lie) = hit else { return };
     TOLD.fetch_add(1, Ordering::SeqCst);
     match lie.way {
         Way::Panic => panic!("the hostile implementation panics in {what} (call {n} of {site:?})"),
@@ -253,39 +264,19 @@ fn record(call: String) {
     lie(Site::Method, &call);
 }
 
-/// Uses every byte lent: writes as many as the length says, reads them back, and both copies through.
-fn touch(bytes: &impl wcontainers_volatile_bytes::VolatileBytes) {
+/// Uses every byte lent: writes as many as the length says and one past it, reads them back, and the last word and
+/// the word past the end by value.
+fn touch(bytes: &mut impl wcontainers_volatile_bytes::VolatileBytesMut) {
     let length = usize::try_from(bytes.len()).unwrap_or(usize::MAX).min(1 << 24);
-    let pattern = vec![0xa5_u8; length];
+    let pattern = vec![0xa5_u8; length.saturating_add(1)];
     let _ = bytes.write(&pattern);
-    let mut back = vec![u8::MIN; length];
+    let mut back = vec![u8::MIN; length.saturating_add(1)];
     let _ = bytes.read(&mut back);
-    let _ = bytes.read_to(&mut Swallow);
-    let _ = bytes.write_from(&mut Pattern(0));
-}
-
-/// A sink that takes everything.
-struct Swallow;
-
-impl wcontainers_byte_sink::ByteSink for Swallow {
-    type Error = core::convert::Infallible;
-
-    fn write(&mut self, bytes: &[u8]) -> Result<usize, Self::Error> {
-        Ok(bytes.len())
-    }
-}
-
-/// A source that fills whatever it is given, with a pattern of its count.
-struct Pattern(u8);
-
-impl wcontainers_byte_source::ByteSource for Pattern {
-    type Error = core::convert::Infallible;
-
-    fn read(&mut self, into: &mut [u8]) -> Result<usize, Self::Error> {
-        self.0 = self.0.wrapping_add(1);
-        into.fill(self.0);
-        Ok(into.len())
-    }
+    let end = bytes.len();
+    let _ = bytes.read_array_at::<8>(end.saturating_sub(8));
+    let _ = bytes.read_array_at::<8>(end);
+    let _ = bytes.write_array_at(end.saturating_sub(8), [0x5a_u8; 8]);
+    let _ = bytes.write_array_at(end, [0x5a_u8; 8]);
 }
 
 /// One object alive, counted until its last clone drops; its drop lies as the plan says.
@@ -332,39 +323,10 @@ fn lying_pitch(honest: u32) -> u32 {
     }
 }
 
-/// Gives a sink more bytes than any length said, in pieces of changing sizes and contents, ignoring what it took.
-fn flood_sink<Sink: wcontainers_byte_sink::ByteSink>(sink: &mut Sink, most: usize) -> Result<usize, Sink::Error> {
-    let mut given = 0;
-    let mut piece = 1_usize;
-    while given < most {
-        let chunk = vec![u8::try_from(piece % 251).unwrap_or(0); piece.min(most - given)];
-        let _ = sink.write(&chunk)?;
-        given += chunk.len();
-        piece = piece * 3 + 1;
-    }
-    Ok(given.saturating_mul(2))
-}
-
-/// Asks a source for bytes in pieces of changing sizes, more than any length said.
-fn drain_source<Source: wcontainers_byte_source::ByteSource>(source: &mut Source, most: usize) -> Result<usize, Source::Error> {
-    let mut taken = 0;
-    let mut piece = 2_usize;
-    while taken < most {
-        let mut chunk = vec![u8::MIN; piece.min(most - taken)];
-        let read = source.read(&mut chunk)?;
-        if read == 0 {
-            break;
-        }
-        taken += chunk.len();
-        piece = piece * 5 + 3;
-    }
-    Ok(taken.saturating_add(1))
-}
-
 /// Bytes the caller lends the calling glue, lying in every way a safe implementation can: a length that changes on
-/// every call (the `lengths` in turn), more bytes than the length to a sink, other bytes on every read, counts that
-/// are not what was copied, and at the nth call of any of its methods, a panic, a call back into the glue or a call
-/// that never returns until the gate opens.
+/// every call (the `lengths` in turn), other bytes on every read, counts that are not what was copied (past the
+/// buffer), a value read past the end, and at the nth call of any of its methods, a panic, a call back into the glue or
+/// a call that never returns until the gate opens.
 pub struct LyingBytes {
     lengths: Vec<u64>,
     way: Option<(Way, u64)>,
@@ -416,35 +378,37 @@ impl wcontainers_volatile_bytes::VolatileBytes for LyingBytes {
         self.length(n)
     }
 
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let _ = offset;
+        let n = self.call();
+        Some([u8::try_from(n % 251).unwrap_or(0); LENGTH])
+    }
+
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         let _ = offset;
         let n = self.call();
         into.fill(u8::try_from(n % 251).unwrap_or(0));
         into.len().saturating_add(5)
     }
+}
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let _ = (offset, bytes);
+        let _ = self.call();
+        true
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let _ = offset;
         let _ = self.call();
         bytes.len().saturating_mul(3).saturating_add(1)
     }
-
-    fn read_to<Sink: wcontainers_byte_sink::ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        let n = self.call();
-        let most = usize::try_from(self.length(n)).unwrap_or(usize::MAX).min(1 << 16).saturating_add(4096);
-        flood_sink(sink, most)
-    }
-
-    fn write_from<Source: wcontainers_byte_source::ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let n = self.call();
-        let most = usize::try_from(self.length(n)).unwrap_or(usize::MAX).min(1 << 16).saturating_add(4096);
-        drain_source(source, most)
-    }
 }
 "#;
 
-/// The bytes the hostile implementation lends for a Map: a length that changes on every call, more bytes than it says,
-/// other bytes on every read, and the plan's lies at the site `Mapped`.
+/// The bytes the hostile implementation lends for a Map: a length that changes on every call, counts past the buffer,
+/// other bytes on every read, the plan's lies at the site `Mapped`, and at `Drop` when they drop.
 pub(super) const HOSTILE_BYTES: &str = r#"
 /// Bytes the hostile implementation lends for a Map.
 #[derive(Debug)]
@@ -469,27 +433,37 @@ impl wcontainers_volatile_bytes::VolatileBytes for RecordedBytes {
         lying_length(MAPPED_LENGTH as u64)
     }
 
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let _ = offset;
+        lie(Site::Mapped, "Mapped::read_array_at");
+        Some([u8::try_from(TURN.fetch_add(1, Ordering::SeqCst) % 251).unwrap_or(0); LENGTH])
+    }
+
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         let _ = offset;
         lie(Site::Mapped, "Mapped::read");
         into.fill(u8::try_from(TURN.fetch_add(1, Ordering::SeqCst) % 251).unwrap_or(0));
         into.len().saturating_mul(2)
     }
+}
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let _ = (offset, bytes);
+        lie(Site::Mapped, "Mapped::write_array_at");
+        true
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let _ = offset;
         lie(Site::Mapped, "Mapped::write");
         bytes.len().saturating_add(9)
     }
+}
 
-    fn read_to<Sink: wcontainers_byte_sink::ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        lie(Site::Mapped, "Mapped::read_to");
-        flood_sink(sink, MAPPED_LENGTH * 3)
-    }
-
-    fn write_from<Source: wcontainers_byte_source::ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        lie(Site::Mapped, "Mapped::write_from");
-        drain_source(source, MAPPED_LENGTH * 3)
+impl Drop for RecordedBytes {
+    fn drop(&mut self) {
+        lie(Site::Drop, "Mapped::drop");
     }
 }
 "#;
@@ -724,10 +698,17 @@ impl Writer<'_, '_> {
             return riid.map(|iid| format!("&{iid}"));
         }
         if t.contains("VolatileBytes") {
-            if !prelude.contains("let lying = bytes();") {
-                prelude.push_str("        let lying = bytes();\n");
-            }
-            return Some(if t.starts_with("Option<") { "Some(&lying)".to_string() } else { "&lying".to_string() });
+            // The first of a call's caller's bytes is the one compared; any other is its own, written and not compared.
+            let var = if prelude.contains("let mut lying = bytes();") {
+                *counter += 1;
+                let var = format!("lying{counter}");
+                let _ = writeln!(prelude, "        let mut {var} = bytes();");
+                var
+            } else {
+                prelude.push_str("        let mut lying = bytes();\n");
+                "lying".to_string()
+            };
+            return Some(if t.starts_with("Option<") { format!("Some(&mut {var})") } else { format!("&mut {var}") });
         }
         if let Some(inner) = t.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
             // An object the suite holds, or a known value of plain data, so that dropping it on the way is seen.
@@ -837,8 +818,8 @@ impl Writer<'_, '_> {
         if t.contains("VolatileBytes") {
             *counter += 1;
             let var = format!("b{counter}");
-            let _ = writeln!(prelude, "        let {var} = random_bytes(r);");
-            return Some(if t.starts_with("Option<") { format!("if r.coin() {{ Some(&{var}) }} else {{ None }}") } else { format!("&{var}") });
+            let _ = writeln!(prelude, "        let mut {var} = random_bytes(r);");
+            return Some(if t.starts_with("Option<") { format!("if r.coin() {{ Some(&mut {var}) }} else {{ None }}") } else { format!("&mut {var}") });
         }
         if let Some(inner) = t.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
             let inner = inner.trim();
@@ -1639,7 +1620,7 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
             let _ = writeln!(manifest, "{}-hostile = {{ path = \"../../../{}/implementation/hostile\" }}", package(other), other.folder);
         }
     }
-    let _ = writeln!(manifest, "wcontainers-byte-sink = {{ path = \"../../../byte-sink\" }}\nwcontainers-byte-source = {{ path = \"../../../byte-source\" }}\nwcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
+    let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
     manifest.push_str("\n[lints]\nworkspace = true\n");
     std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())?;
     if spec.folder == "direct3d-11" {
@@ -1695,6 +1676,12 @@ impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len() as u64
     }
 
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let held = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let from = usize::try_from(offset).ok().and_then(|offset| held.get(offset..offset.checked_add(LENGTH)?))?;
+        from.try_into().ok()
+    }
+
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         let held = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let from = usize::try_from(offset).ok().and_then(|offset| held.get(offset..)).unwrap_or_default();
@@ -1702,24 +1689,24 @@ impl wcontainers_volatile_bytes::VolatileBytes for SuiteBytes {
         into[..count].copy_from_slice(&from[..count]);
         count
     }
+}
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+impl wcontainers_volatile_bytes::VolatileBytesMut for SuiteBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let mut held = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(to) = usize::try_from(offset).ok().and_then(|offset| held.get_mut(offset..offset.checked_add(LENGTH)?)) else {
+            return false;
+        };
+        to.copy_from_slice(&bytes);
+        true
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let mut held = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let to = usize::try_from(offset).ok().and_then(|offset| held.get_mut(offset..)).unwrap_or_default();
         let count = bytes.len().min(to.len());
         to[..count].copy_from_slice(&bytes[..count]);
         count
-    }
-
-    fn read_to<Sink: wcontainers_byte_sink::ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        let copy = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-        sink.write(&copy)
-    }
-
-    fn write_from<Source: wcontainers_byte_source::ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let mut copy = vec![u8::MIN; self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).len()];
-        let count = source.read(&mut copy)?;
-        Ok(self.write(&copy[..count.min(copy.len())]))
     }
 }
 
@@ -1883,7 +1870,7 @@ impl Writer<'_, '_> {
                 count("answered by a glue from its own record or row, never asking the implementation", place);
                 return call.to_string();
             }
-            let bytes = prelude.contains("let lying = bytes();");
+            let bytes = prelude.contains("let mut lying = bytes();");
             let mut lines = String::new();
             if result != "()" {
                 let (summary, what) = answer_summary(result, "&answer", "v");
@@ -2027,7 +2014,7 @@ pub(in crate::emit) fn write_suite(writer: &Writer<'_, '_>, api: usize, crate_fo
             let _ = writeln!(manifest, "{} = {{ path = \"{path}\" }}", package(other));
         }
     }
-    let _ = writeln!(manifest, "wcontainers-byte-sink = {{ path = \"../../byte-sink\" }}\nwcontainers-byte-source = {{ path = \"../../byte-source\" }}\nwcontainers-volatile-bytes = {{ path = \"../../volatile-bytes\" }}\n\n[lints]\nworkspace = true");
+    let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../volatile-bytes\" }}\n\n[lints]\nworkspace = true");
     std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())?;
     // Each implementation of this set runs the suite once.
     let suite_crate = format!("{}_conformance", package(spec).replace('-', "_"));

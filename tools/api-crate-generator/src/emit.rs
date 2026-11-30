@@ -957,14 +957,14 @@ impl<'a> Generator<'a> {
                 }
                 if depth != 1 {
                     self.unmapped(Row::Unmapped, format!("{place}: pointer of depth {depth} to {inner:?}"));
-                    return Passed::In("&impl wcontainers_volatile_bytes::VolatileBytes".to_string());
+                    return Passed::In("&mut impl wcontainers_volatile_bytes::VolatileBytesMut".to_string());
                 }
                 if let Some(array) = array {
                     if *inner == Type::Void {
                         // An array of void is bytes: the count is a byte count.
                         if is_out || (is_in_out && !is_const) {
                             self.count(Row::BytesOut);
-                            return Passed::In(optional("&impl wcontainers_volatile_bytes::VolatileBytes".to_string()));
+                            return Passed::In(optional("&mut impl wcontainers_volatile_bytes::VolatileBytesMut".to_string()));
                         }
                         self.count(Row::BytesIn);
                         return Passed::In(optional("&[u8]".to_string()));
@@ -1005,10 +1005,10 @@ impl<'a> Generator<'a> {
                     if is_out || (is_in_out && !is_const) {
                         if count.is_some_and(|c| returned_counts.contains(&c)) {
                             self.count(Row::BytesOutCounted);
-                            return Passed::InAndOut("Option<&impl wcontainers_volatile_bytes::VolatileBytes>".to_string(), "u32".to_string());
+                            return Passed::InAndOut("Option<&mut impl wcontainers_volatile_bytes::VolatileBytesMut>".to_string(), "u32".to_string());
                         }
                         self.count(Row::BytesOut);
-                        return Passed::In(optional("&impl wcontainers_volatile_bytes::VolatileBytes".to_string()));
+                        return Passed::In(optional("&mut impl wcontainers_volatile_bytes::VolatileBytesMut".to_string()));
                     }
                     self.count(Row::BytesIn);
                     return Passed::In(optional("&[u8]".to_string()));
@@ -1023,11 +1023,11 @@ impl<'a> Generator<'a> {
                         return Passed::Out(if made { owned } else { format!("Option<{owned}>") });
                     }
                     self.unmapped(Row::Unmapped, format!("{place}: interface pointer by pointer, not out"));
-                    return Passed::In("&impl wcontainers_volatile_bytes::VolatileBytes".to_string());
+                    return Passed::In("&mut impl wcontainers_volatile_bytes::VolatileBytesMut".to_string());
                 }
                 if *inner == Type::Void {
                     self.unmapped(Row::Unmapped, format!("{place}: void pointer with no size annotation"));
-                    return Passed::In(optional("&impl wcontainers_volatile_bytes::VolatileBytes".to_string()));
+                    return Passed::In(optional("&mut impl wcontainers_volatile_bytes::VolatileBytesMut".to_string()));
                 }
                 if let Some(named_key) = named(inner) {
                     if named_key == key(GUID.0, GUID.1) {
@@ -1041,7 +1041,7 @@ impl<'a> Generator<'a> {
                         && matches!(self.typedef_form(&named_key), Typedef::String | Typedef::WideString)
                     {
                         self.unmapped(Row::Unmapped, format!("{place}: pointer to a string pointer"));
-                        return Passed::In("&impl wcontainers_volatile_bytes::VolatileBytes".to_string());
+                        return Passed::In("&mut impl wcontainers_volatile_bytes::VolatileBytesMut".to_string());
                     }
                 }
                 let value = self.value(inner, at, None, place);
@@ -1170,7 +1170,7 @@ impl<'a> Generator<'a> {
         if spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. })) {
             let _ = writeln!(out, "    /// Memory a Map lends until its Unmap, which the caller may read and write meanwhile (an exception line of");
             let _ = writeln!(out, "    /// src/api.rs).");
-            let _ = writeln!(out, "    type Mapped: wcontainers_volatile_bytes::VolatileBytes + Send + Sync + 'static;");
+            let _ = writeln!(out, "    type Mapped: wcontainers_volatile_bytes::VolatileBytesMut + Send + Sync + 'static;");
         }
         let at = At { api, api_type: "Self" };
         let mut first = true;
@@ -1776,8 +1776,6 @@ pub fn generate(index: &TypeIndex, apis: &[&Api], out: &Path, writes_glue: bool)
             let manifest = direct.join("Cargo.toml");
             let text = std::fs::read_to_string(&manifest).map_err(|error| error.to_string())?;
             let dev = [
-                "wcontainers-byte-sink = { path = \"../../../byte-sink\" }",
-                "wcontainers-byte-source = { path = \"../../../byte-source\" }",
                 "wcontainers-volatile-bytes = { path = \"../../../volatile-bytes\" }",
                 "wcontainers-direct3d-common = { path = \"../../../direct3d-common\" }",
                 "wcontainers-directx-graphics-infrastructure = { path = \"../../../directx-graphics-infrastructure\" }",

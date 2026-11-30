@@ -22,7 +22,7 @@ use wcontainers_direct3d_11::{Device as _, DeviceContext as _, Direct3D11, Resou
 use wcontainers_direct3d_11_direct::{SystemDevice, SystemDeviceContext, SystemDirect3D11, served};
 use wcontainers_direct3d_11_recorder::{self as recorder, RecordedBytes, Recorder};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// D3D11_MAP's five kinds.
 const READ: Map = Map(1);
@@ -61,7 +61,7 @@ fn buffer_desc() -> BufferDesc {
 /// Maps the buffer for writing, writes `EARLIER` over every byte lent, and unmaps it: the pool's block for this length
 /// then holds `EARLIER` in every byte, for the next Map to take. Returns the length lent.
 fn leave_earlier_bytes(context: &SystemDeviceContext<SystemDirect3D11>, buffer: &Buffer) -> usize {
-    let mapped = context.map(ResourceRef::Buffer(buffer), 0, WRITE, 0).expect("a Map");
+    let mut mapped = context.map(ResourceRef::Buffer(buffer), 0, WRITE, 0).expect("a Map");
     assert!(mapped.data.len() >= u64::from(WIDTH), "at least the description's bytes are lent");
     let lent = usize::try_from(mapped.data.len()).expect("a length");
     assert_eq!(mapped.data.write(&vec![EARLIER; lent]), lent);
@@ -116,11 +116,13 @@ fn only_a_reading_map_gives_nothing_back_at_unmap() {
     for kind in [READ, WRITE, READ_WRITE, WRITE_DISCARD, WRITE_NO_OVERWRITE] {
         let lent = leave_earlier_bytes(&context, &buffer);
         RecordedBytes::lend_next(vec![OWN; lent]);
-        let mapped = context.map(ResourceRef::Buffer(&buffer), 0, kind, 0).expect("a Map");
+        let mut mapped = context.map(ResourceRef::Buffer(&buffer), 0, kind, 0).expect("a Map");
         assert_eq!(mapped.data.write(&vec![WRITTEN; lent]), lent);
         drop(mapped);
         context.unmap(ResourceRef::Buffer(&buffer), 0);
         let wanted = if kind.0 == READ.0 { vec![OWN; lent] } else { vec![WRITTEN; lent] };
+        // In order: the program's bytes reach the implementation's memory before its Unmap, which ends that memory.
+        assert_eq!(RecordedBytes::at_last_unmap(), Some(wanted.clone()), "{kind:?}: what the implementation's memory holds when its Unmap runs");
         assert_eq!(RecordedBytes::last_lent(), Some(wanted), "{kind:?}: what the implementation holds after the Unmap");
     }
 }

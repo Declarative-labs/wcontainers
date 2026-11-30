@@ -102,8 +102,8 @@ impl Row {
             Row::ArrayOut => "_Out_writes_(n) array, n given in -> n kept, Vec<T> returned",
             Row::ArrayOutCounted => "_Out_writes_ array whose count is an _Inout_ pointer -> Vec<T> returned, count dropped",
             Row::BytesIn => "const void* + byte count -> &[u8], copied once by the serving glue",
-            Row::BytesOut => "void* _Out_writes_bytes_(n) -> &impl VolatileBytes, n dropped (its len)",
-            Row::BytesOutCounted => "void* out + _Inout_ size -> Option<&impl VolatileBytes>, the size returned",
+            Row::BytesOut => "void* _Out_writes_bytes_(n) -> &mut impl VolatileBytesMut, n dropped (its len)",
+            Row::BytesOutCounted => "void* out + _Inout_ size -> Option<&mut impl VolatileBytesMut>, the size returned",
             Row::StringIn => "PCSTR in -> &CStr",
             Row::WideStringIn => "PCWSTR in -> &[u16] (no terminator)",
             Row::CountDropped => "a count another parameter's annotation names -> dropped (the slice's len)",
@@ -116,7 +116,7 @@ impl Row {
             Row::UnionField => "C union -> a struct of every member, each read from the same bytes",
             Row::LargeInteger => "LARGE_INTEGER -> i64",
             Row::ExceptionLine => "a form the metadata alone does not describe -> as its exception line in src/api.rs says",
-            Row::Unmapped => "no row: written as &impl VolatileBytes (caller bytes) or Vec<u8>, and listed",
+            Row::Unmapped => "no row: written as &mut impl VolatileBytesMut (caller bytes) or Vec<u8>, and listed",
         }
     }
 }

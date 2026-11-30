@@ -2,9 +2,10 @@
 //!
 //! `ForeignLent` is the system's memory, which the calling glue receives from Map: it holds the objects the memory
 //! depends on, so it cannot die while any clone lives, and the calling glue revokes it before the system's Unmap. A
-//! revoke waits only for a copy under way, never for code of either side: `read_to` copies the bytes out before the
-//! sink runs, and `write_from` lets the source fill a buffer of ours before the bytes are copied in. (The spike's
-//! form held its lock while the sink or source ran, so a sink that called Unmap hung.)
+//! revoke waits only for a copy under way, never for code of either side: only memcpy runs under the view's lock. Once
+//! revoked, the view keeps its length and stands for memory of nobody's: a read gives zeros and a write goes nowhere,
+//! so that the owner's `VolatileBytes` promises (a length that never changes, every copy as long as both hold) still
+//! hold for a clone kept past the Unmap.
 //!
 //! `Shadow` is memory of ours the serving glue lends the C side from Map to Unmap, from a pool Rust's allocator never
 //! gets back: the C side writes it at any moment, also after its Unmap, and only ever through its address. Blocks
@@ -14,9 +15,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
-use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes};
+use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 use crate::key::GlueKey;
@@ -25,7 +24,7 @@ use crate::key::GlueKey;
 #[cfg(not(feature = "exact-shadow"))]
 const SMALLEST: usize = 64;
 
-/// The system's lent memory, shared by its clones; reached only through `VolatileBytes`, and empty once revoked.
+/// The system's lent memory, shared by its clones; reached only through `VolatileBytes`, and nobody's once revoked.
 #[derive(Clone)]
 pub struct ForeignLent(Arc<ForeignBlock>);
 
@@ -62,14 +61,24 @@ impl ForeignLent {
         self.0.length
     }
 
-    /// Empties the view of every clone, waiting only for a copy under way.
+    /// Takes the system's memory from the view of every clone, waiting only for a copy under way.
     pub fn revoke(&self, _key: GlueKey) {
         *self.0.view.write().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
-    /// Runs `body` on the view under the lock: only copies by memcpy run there.
-    fn with_view<R>(&self, empty: R, body: impl FnOnce(&PointerBytes) -> R) -> R {
-        self.0.view.read().unwrap_or_else(PoisonError::into_inner).as_ref().map_or(empty, body)
+    /// Runs `body` on the view under the read lock, or `revoked` once revoked: only copies by memcpy run there.
+    fn with_view<R>(&self, revoked: impl FnOnce() -> R, body: impl FnOnce(&PointerBytes) -> R) -> R {
+        self.0.view.read().unwrap_or_else(PoisonError::into_inner).as_ref().map_or_else(revoked, body)
+    }
+
+    /// Runs `body` on the view under the write lock, or `revoked` once revoked: only copies by memcpy run there.
+    fn with_view_mut<R>(&mut self, revoked: impl FnOnce() -> R, body: impl FnOnce(&mut PointerBytes) -> R) -> R {
+        self.0.view.write().unwrap_or_else(PoisonError::into_inner).as_mut().map_or_else(revoked, body)
+    }
+
+    /// How many bytes a copy of `buffer` bytes at `offset` moves: the shorter of the buffer and the rest of the view.
+    fn copied(&self, offset: u64, buffer: usize) -> usize {
+        usize::try_from(offset).ok().and_then(|at| self.0.length.checked_sub(at)).map_or(0, |rest| rest.min(buffer))
     }
 }
 
@@ -81,38 +90,39 @@ fn buffer(length: usize) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// The length is the one lent, also after a revoke; a revoked view reads zeros.
 impl VolatileBytes for ForeignLent {
     fn len(&self) -> u64 {
-        self.with_view(0, VolatileBytes::len)
+        self.0.length as u64
+    }
+
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        if self.copied(offset, LENGTH) < LENGTH {
+            return None;
+        }
+        self.with_view(|| Some([u8::MIN; LENGTH]), |view| view.read_array_at(offset))
     }
 
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
-        self.with_view(0, |view| view.read_at(offset, into))
+        let count = self.copied(offset, into.len());
+        let read = self.with_view(|| None, |view| Some(view.read_at(offset, &mut *into)));
+        read.unwrap_or_else(|| {
+            into[..count].fill(u8::MIN);
+            count
+        })
+    }
+}
+
+/// A revoked view takes a write and keeps none of it.
+impl VolatileBytesMut for ForeignLent {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let fits = self.copied(offset, LENGTH) == LENGTH;
+        self.with_view_mut(|| fits, |view| view.write_array_at(offset, bytes))
     }
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
-        self.with_view(0, |view| view.write_at(offset, bytes))
-    }
-
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        // The bytes are copied out under the lock and the sink runs after it: a sink may revoke.
-        let copied = self.with_view(None, |view| {
-            let mut bytes = buffer(usize::try_from(view.len()).ok()?)?;
-            let read = view.read(&mut bytes);
-            bytes.truncate(read);
-            Some(bytes)
-        });
-        match copied {
-            Some(bytes) => sink.write(&bytes),
-            None => Ok(0),
-        }
-    }
-
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        // The source fills a buffer of ours under no lock; the bytes are copied in after it, unless revoked meanwhile.
-        let Some(mut bytes) = buffer(self.0.length) else { return Ok(0) };
-        let filled = source.read(&mut bytes)?.min(bytes.len());
-        Ok(self.with_view(0, |view| view.write(&bytes[..filled])))
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
+        let count = self.copied(offset, bytes.len());
+        self.with_view_mut(|| count, |view| view.write_at(offset, bytes))
     }
 }
 
@@ -199,25 +209,25 @@ impl Shadow {
         self.1
     }
 
-    /// Copies the bytes in from `source`'s `read_to`, with no copy of ours between, as many as both hold.
-    pub fn fill_from(&self, source: &impl VolatileBytes) {
-        let Some(block) = self.0.as_ref() else { return };
-        let mut writer = Filling { view: &block.view, at: 0, end: self.1 as u64 };
-        let _ = source.read_to(&mut writer);
+    /// Copies the bytes in from `source`'s one `read` into a buffer of ours the length lent, as many as both hold (a
+    /// count past the buffer is the buffer's).
+    pub fn fill_from(&mut self, source: &impl VolatileBytes) {
+        let Some(mut bytes) = buffer(self.1) else { return };
+        let read = source.read(&mut bytes).min(bytes.len());
+        self.fill(&bytes[..read]);
     }
 
-    /// Copies the bytes the C side left out to `target`'s `write_from`, with no copy of ours between.
-    pub fn empty_into(&self, target: &impl VolatileBytes) {
-        let Some(block) = self.0.as_ref() else { return };
-        let mut reader = Emptying { view: &block.view, at: 0, end: self.1 as u64 };
-        let _ = target.write_from(&mut reader);
+    /// Copies the bytes the C side left out to `target` by its one `write`, from a copy of ours.
+    pub fn empty_into(&self, target: &mut impl VolatileBytesMut) {
+        let Some(bytes) = self.contents() else { return };
+        let _ = target.write(&bytes);
     }
 
     /// Writes zeros over the bytes lent, so that memory whose contents the API leaves undefined (a discarding Map)
     /// shows nothing of an earlier lending, with no read of the implementation's bytes.
-    pub fn clear(&self) {
+    pub fn clear(&mut self) {
         const ZEROS: [u8; 4096] = [0; 4096];
-        let Some(block) = self.0.as_ref() else { return };
+        let Some(block) = self.0.as_mut() else { return };
         let mut at = 0_u64;
         let end = self.1 as u64;
         while at < end {
@@ -230,8 +240,9 @@ impl Shadow {
     }
 
     /// Copies the bytes in from `bytes`, as many as both hold, and returns how many.
-    pub fn fill(&self, bytes: &[u8]) -> usize {
-        self.0.as_ref().map_or(0, |block| block.view.write(&bytes[..within(bytes.len(), 0, self.1 as u64)]))
+    pub fn fill(&mut self, bytes: &[u8]) -> usize {
+        let length = self.1 as u64;
+        self.0.as_mut().map_or(0, |block| block.view.write(&bytes[..within(bytes.len(), 0, length)]))
     }
 
     /// Returns a copy of the bytes the C side left, or none when the allocator cannot give it.
@@ -287,39 +298,4 @@ mod tests;
 /// How many of a buffer's `count` bytes fit from `at` to `end`.
 fn within(count: usize, at: u64, end: u64) -> usize {
     usize::try_from(end.saturating_sub(at)).map_or(count, |room| count.min(room))
-}
-
-/// A sink writing a shadow's bytes in order, as many as its first `end` bytes hold; past them it takes nothing.
-struct Filling<'block> {
-    view: &'block PointerBytes,
-    at: u64,
-    end: u64,
-}
-
-impl ByteSink for Filling<'_> {
-    type Error = core::convert::Infallible;
-
-    fn write(&mut self, bytes: &[u8]) -> Result<usize, Self::Error> {
-        let written = self.view.write_at(self.at, &bytes[..within(bytes.len(), self.at, self.end)]);
-        self.at += written as u64;
-        Ok(written)
-    }
-}
-
-/// A source reading a shadow's first `end` bytes in order; past them it gives nothing.
-struct Emptying<'block> {
-    view: &'block PointerBytes,
-    at: u64,
-    end: u64,
-}
-
-impl ByteSource for Emptying<'_> {
-    type Error = core::convert::Infallible;
-
-    fn read(&mut self, into: &mut [u8]) -> Result<usize, Self::Error> {
-        let count = within(into.len(), self.at, self.end);
-        let read = self.view.read_at(self.at, &mut into[..count]);
-        self.at += read as u64;
-        Ok(read)
-    }
 }

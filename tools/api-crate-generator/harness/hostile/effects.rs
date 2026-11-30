@@ -12,7 +12,7 @@ use wcontainers_direct3d_11::enumerations::{Map, Usage};
 use wcontainers_direct3d_11::structures::BufferDesc;
 use wcontainers_direct3d_11::{Buffer as _, Device as _, DeviceContext as _, ResourceRef};
 use wcontainers_direct3d_11_hostile::{self as hostile, ANSWERED, EFFECTS, LyingBytes, NEVER_REACHED, Objects, drive_where, make_all};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// How long one group's drive may take before it counts as a call that never returned.
 const DRIVE_WITHIN: Duration = Duration::from_secs(120);
@@ -66,7 +66,7 @@ fn every_group_of_interfaces_keeps_the_facts_the_marks_rely_on() {
         make_all(&mut objects);
         // The hostile implementation's Map answers lying pitches and lengths, which the glue refuses: asked until it
         // answers honestly.
-        let lent = (0..MAP_TRIES).find_map(|_| context.map(ResourceRef::Buffer(&buffer), 0, WRITE_DISCARD, 0).ok()).expect("the buffer mapped");
+        let mut lent = (0..MAP_TRIES).find_map(|_| context.map(ResourceRef::Buffer(&buffer), 0, WRITE_DISCARD, 0).ok()).expect("the buffer mapped");
         // The glue lends the description's bytes raised to the pitches the system answered (lengths.rs).
         let length = usize::try_from(lent.data.len()).unwrap_or(0);
         assert!(length >= LENT_BYTES, "the memory lent is shorter than the buffer");
@@ -99,7 +99,10 @@ fn every_group_of_interfaces_keeps_the_facts_the_marks_rely_on() {
             assert_eq!((written, read), (length, length), "{interfaces:?}: the memory lent was ended by no Unmap");
             assert_eq!(back, pattern, "{interfaces:?}: the memory lent changed under its view");
         } else {
-            assert!(written == 0 || written == length, "{interfaces:?}: the memory lent was cut short");
+            // An Unmap reached the implementation: the view kept its length, and either it was ended (it reads zeros and
+            // keeps no write) or the Unmap was another subresource's and it is intact.
+            assert_eq!((written, read), (length, length), "{interfaces:?}: the memory lent was cut short");
+            assert!(back.iter().all(|&byte| byte == 0) || back == pattern, "{interfaces:?}: the memory lent is neither ended nor intact");
         }
         // The objects held before still answer as they did.
         assert_eq!(buffer.get_desc(), desc_before, "{interfaces:?}: the buffer's description changed");

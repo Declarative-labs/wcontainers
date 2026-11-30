@@ -28,7 +28,7 @@ use wcontainers_direct3d_11::{Device as _, DeviceContext as _, Direct3D11 as _, 
 use wcontainers_direct3d_11_direct::{Library, SystemDevice, SystemDeviceContext, SystemDirect3D11, exports};
 use wcontainers_direct3d_11_recorder::Recorder;
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 #[expect(unsafe_code, reason = "exact.c, which build.rs compiles under the c-caller feature")]
 unsafe extern "C" {
@@ -435,7 +435,7 @@ fn the_calling_glue_passes_and_views_exactly_the_documented_bytes() {
                 unsafe { exact_system_map_with(row_pitch, depth_pitch, view.map_or(0, |view| u64::try_from(view).unwrap_or(0))) };
                 let mapped = context.map(made.as_ref(), index, Map(READ_WRITE), 0);
                 match (view, mapped) {
-                    (Some(view), Ok(mapped)) => {
+                    (Some(view), Ok(mut mapped)) => {
                         // Every byte the glue views is read and written first, so that a view past the stand-in's block is
                         // an AddressSanitizer report; then its length is the reference's.
                         let viewed = usize::try_from(mapped.data.len()).unwrap_or(0);
@@ -1127,7 +1127,7 @@ fn a_subresource_mapped_twice_never_reaches_the_system() {
     // SAFETY: plain numbers.
     unsafe { exact_system_map_with(256, 256, u64::try_from(view).unwrap_or(0)) };
     let before = seen();
-    let first = context.map(made.as_ref(), 0, Map(READ_WRITE), 0).expect("the first Map");
+    let mut first = context.map(made.as_ref(), 0, Map(READ_WRITE), 0).expect("the first Map");
     assert_eq!(first.data.write(&vec![7; view]), view);
     let second = context.map(made.as_ref(), 0, Map(READ_WRITE), 0);
     assert_eq!(second.err(), Some(wcontainers_component_object_model::constants::E_INVALIDARG), "a second Map is refused");

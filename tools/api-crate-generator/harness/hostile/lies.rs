@@ -12,8 +12,6 @@ use std::sync::{Arc, Once};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_component_object_model::structures::Hmodule;
 use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, Map, Usage};
 use wcontainers_direct3d_11::structures::{BufferDesc, Texture2DDesc};
@@ -22,7 +20,7 @@ use wcontainers_direct3d_11_hostile::{self as hostile, Driven, Fuzzed, Lie, Lyin
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 use wcontainers_directx_graphics_infrastructure::enumerations::Format;
 use wcontainers_directx_graphics_infrastructure::structures::SampleDesc;
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// How long other calls may take while one is blocked by a lie.
 const OTHERS_WITHIN: Duration = Duration::from_secs(60);
@@ -371,29 +369,6 @@ fn the_implementations_drops_lie() {
     settle("implementation's Drop", before);
 }
 
-/// A sink and a source of the test's, for the bytes a Map lends.
-struct Sink(usize);
-
-impl ByteSink for Sink {
-    type Error = core::convert::Infallible;
-
-    fn write(&mut self, bytes: &[u8]) -> Result<usize, Self::Error> {
-        self.0 += bytes.len();
-        Ok(bytes.len())
-    }
-}
-
-struct Source;
-
-impl ByteSource for Source {
-    type Error = core::convert::Infallible;
-
-    fn read(&mut self, into: &mut [u8]) -> Result<usize, Self::Error> {
-        into.fill(0x3c);
-        Ok(into.len())
-    }
-}
-
 fn new_device() -> (hostile::Objects, Option<(wcontainers_direct3d_11_direct::SystemDevice<hostile::Api>, wcontainers_direct3d_11_direct::SystemDeviceContext<hostile::Api>)>) {
     let objects = Objects::new();
     let made = objects.api.create_device(None, DriverType(1), Hmodule(0), CreateDeviceFlag(0), &LEVELS, SDK_VERSION).ok().map(|(device, _, context)| (device, context));
@@ -411,19 +386,87 @@ fn use_mapped(
 ) -> usize {
     let mut mapped = 0;
     for map_type in MAP_TYPES {
-        let Ok(lent) = context.map(ResourceRef::Buffer(buffer), 0, map_type, 0) else { continue };
+        let Ok(mut lent) = context.map(ResourceRef::Buffer(buffer), 0, map_type, 0) else { continue };
         mapped += 1;
         let length = usize::try_from(lent.data.len()).unwrap_or(0).min(1 << 20);
         let _ = lent.data.write(&vec![0x5a; length]);
         let mut back = vec![0; length];
         let _ = lent.data.read(&mut back);
-        let _ = lent.data.read_to(&mut Sink(0));
-        let _ = lent.data.write_from(&mut Source);
+        let _ = lent.data.read_array_at::<8>(0);
+        let _ = lent.data.write_array_at(0, [0x3c_u8; 8]);
         context.unmap(ResourceRef::Buffer(buffer), 0);
-        // After its Unmap the memory is gone: reads and writes reach nothing.
-        assert_eq!(lent.data.write(&[1; 16]), 0, "lent memory written after its Unmap");
+        // After its Unmap the memory is gone: a write is kept nowhere and a read gives zeros.
+        let _ = lent.data.write(&[1; 16]);
+        assert!(lent.data.read_array_at::<16>(0).is_none_or(|bytes| bytes == [0; 16]), "lent memory written after its Unmap");
     }
     mapped
+}
+
+/// Two lies at once: from the call that hands a value over (Map's `Mapped`) to the end of the entry that last holds it
+/// (Unmap), every call into the implementation made while the glue holds that value panics, and the value's `Drop`
+/// panics too. Each entry answers a failure (Map: E_FAIL; Unmap: nothing, and the subresource is free again) and the
+/// process lives: the value drops alone and caught, never while the call's panic unwinds (which aborts the process).
+#[test]
+fn a_call_and_the_held_values_drop_panic_at_once() {
+    quiet();
+    let before = hostile::live();
+    // The hostile implementation answers the levels 11_0 and 11_1 in turn, and 11_1 is refused: the second try is 11_0.
+    let (objects, made) = new_device();
+    let (objects, made) = if made.is_some() { (objects, made) } else { new_device() };
+    let Some((device, context)) = made else { panic!("no device") };
+    let buffer = device.create_buffer(&buffer_desc(), None).expect("a buffer");
+    let failed = Err(wcontainers_component_object_model::constants::E_FAIL);
+    let drops = Lie { site: Site::Drop, way: Way::Panic, when: When::Every(1) };
+    let unmaps = || hostile::reached("ID3D11DeviceContext::Unmap");
+    // Map: the Mapped's `len`, then its `read` (a reading Map fills the memory lent from it), each with its drop. A pitch
+    // the hostile implementation lies about may refuse the lending before `read`: tried until `read` is reached.
+    for (at, what, map_type) in [(0, "len", Map(2)), (1, "read", Map(1))] {
+        let mut reached = false;
+        for _ in 0..32 {
+            hostile::plan_both(Lie { site: Site::Mapped, way: Way::Panic, when: When::At(at) }, drops);
+            let answer = within("a Map whose bytes and their drop panic", OTHERS_WITHIN, || context.map(ResourceRef::Buffer(&buffer), 0, map_type, 0).map(drop));
+            let calls = hostile::calls_at(Site::Mapped);
+            hostile::plan(None);
+            println!("LIE AT ONCE Map, {what}: answered {answer:?}, calls of the Mapped {calls}");
+            assert_eq!(answer, failed, "Map, {what} and the Mapped's drop panicking, answers E_FAIL");
+            if calls > at {
+                reached = true;
+                break;
+            }
+        }
+        assert!(reached, "Map reached the Mapped's {what}");
+    }
+    // Map whose lending is refused (no length for a buffer's subresource 1): the implementation's Unmap, with the drop.
+    hostile::plan_both(Lie { site: Site::Method, way: Way::Panic, when: When::At(1) }, drops);
+    let unmapped = unmaps();
+    let answer = within("a refused Map whose Unmap and drop panic", OTHERS_WITHIN, || context.map(ResourceRef::Buffer(&buffer), 1, Map(2), 0).map(drop));
+    hostile::plan(None);
+    println!("LIE AT ONCE a refused Map: answered {answer:?}, Unmaps {} (before {unmapped})", unmaps());
+    assert_eq!((answer, unmaps()), (failed, unmapped + 1), "a refused lending is given back by the implementation's Unmap, which panics");
+    // Unmap: the write back of a writing Map's bytes, then the implementation's Unmap, each with the drop.
+    for (site, what) in [(Site::Mapped, "the write back"), (Site::Method, "the implementation's Unmap")] {
+        // The hostile implementation's lying pitches refuse some lendings: an honest Map is tried until one is lent.
+        let lent = (0..32).map(|_| context.map(ResourceRef::Buffer(&buffer), 0, Map(2), 0)).find(Result::is_ok).unwrap_or(Err(wcontainers_component_object_model::constants::E_FAIL));
+        println!("LIE AT ONCE an honest Map before {what}: {}", if lent.is_ok() { "lent" } else { "refused" });
+        assert!(lent.is_ok(), "an honest Map before {what}");
+        let unmapped = unmaps();
+        hostile::plan_both(Lie { site, way: Way::Panic, when: When::At(0) }, drops);
+        within("an Unmap whose call and drop panic", OTHERS_WITHIN, || context.unmap(ResourceRef::Buffer(&buffer), 0));
+        let (told, unmapped_now) = (hostile::lies_told(), unmaps());
+        hostile::plan(None);
+        drop(lent);
+        println!("LIE AT ONCE Unmap, {what}: lies told {told}, Unmaps {unmapped_now} (before {unmapped})");
+        assert_eq!(told, 2, "Unmap: {what} panicked, and so did the Mapped's drop");
+        assert_eq!(unmapped_now, unmapped + u64::from(site == Site::Method), "Unmap: {what}");
+        // The lending ended: the subresource maps again (a Map refused for a lying pitch is tried again).
+        let again = (0..32).map(|_| context.map(ResourceRef::Buffer(&buffer), 0, Map(2), 0)).find(Result::is_ok);
+        assert!(again.is_some(), "the subresource is free after {what} panicked");
+        context.unmap(ResourceRef::Buffer(&buffer), 0);
+    }
+    println!("LIE a call and the held value's drop at once: Map (len, read, a refused lending's Unmap) and Unmap (write back, Unmap) each answered, the process lives");
+    drop((buffer, context, device, objects));
+    settle("a call and the held value's drop at once", before);
+    assert_eq!(hostile::live(), before, "every object made died");
 }
 
 #[test]
@@ -505,6 +548,8 @@ fn fuzz_every_method() {
     let number = |name: &str, default: u64| std::env::var(name).ok().and_then(|value| value.parse().ok()).unwrap_or(default);
     let seed = number("FUZZ_SEED", 1);
     let calls = number("FUZZ_CALLS", 100_000);
+    // FUZZ_TWO=1: every round tells two lies at once, a panic of a call and of the drops of the values held.
+    let two_at_once = number("FUZZ_TWO", 0) == 1;
     let before = hostile::live();
     let mut rng = Rng::new(seed);
     let mut lies = Rng::new(seed ^ 0x5eed_0f11e5);
@@ -519,7 +564,15 @@ fn fuzz_every_method() {
     let started = Instant::now();
     while done < calls {
         let round = (calls - done).min(50_000);
-        if lies.below(3) == 0 {
+        if two_at_once {
+            // A method or the bytes lent panic, and every few drops of the implementation's values panic too, often in
+            // the same entry (the strides are small, so the two meet).
+            let site = [Site::Method, Site::Mapped][lies.below(2)];
+            hostile::plan_both(
+                Lie { site, way: Way::Panic, when: When::Every(1 + lies.step() % 5) },
+                Lie { site: Site::Drop, way: Way::Panic, when: When::Every(1 + lies.step() % 3) },
+            );
+        } else if lies.below(3) == 0 {
             hostile::plan(None);
         } else {
             let site = [Site::Method, Site::Drop, Site::Mapped][lies.below(3)];
@@ -537,7 +590,8 @@ fn fuzz_every_method() {
     hostile::plan(None);
     hostile::on_reentry(None);
     println!(
-        "FUZZ seed {seed}: calls {calls} in {:?}; called {}, skipped {}, panicked back {}; lies told {told}; objects made again {} times; kinds held at the end {}",
+        "FUZZ seed {seed}{}: calls {calls} in {:?}; called {}, skipped {}, panicked back {}; lies told {told}; objects made again {} times; kinds held at the end {}",
+        if two_at_once { " (two lies at once)" } else { "" },
         started.elapsed(),
         total.driven.called,
         total.driven.skipped,

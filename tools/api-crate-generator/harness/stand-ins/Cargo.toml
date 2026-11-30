@@ -12,8 +12,6 @@ path = "lib.rs"
 small-table = ["wcontainers-component-object-model-direct/small-table"]
 
 [dependencies]
-wcontainers-byte-sink = { path = "../../../../byte-sink" }
-wcontainers-byte-source = { path = "../../../../byte-source" }
 wcontainers-component-object-model = { path = "../../../../component-object-model" }
 wcontainers-component-object-model-direct = { path = "../../../../component-object-model/implementation/direct" }
 wcontainers-direct3d-11 = { path = "../../.." }

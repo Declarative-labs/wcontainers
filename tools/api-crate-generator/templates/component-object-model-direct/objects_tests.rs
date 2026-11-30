@@ -10,9 +10,10 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use wcontainers_component_object_model::structures::Guid;
 
 use super::{
-    CHUNKS, Counted, Entry, FIRST_CHUNK, OBJECTS, ObjectTable, QUARANTINE, Record, Served, Table, add, add_reference, counted, locate,
-    lock, object, peek, query, release, serve,
+    CHUNKS, Counted, Entry, FIRST_CHUNK, OBJECTS, ObjectTable, QUARANTINE, Record, Served, Table, add, add_reference, alive, counted,
+    guarded, locate, lock, object, peek, query, release, serve,
 };
+use wcontainers_component_object_model::constants::E_POINTER;
 use crate::IID_IUNKNOWN;
 use crate::key::GlueKey;
 use crate::unknown::{UnknownTable, unknown_table};
@@ -32,13 +33,27 @@ struct Edge(u32);
 /// The value of the found-handle test, of a table of its own: its quarantine starts empty.
 struct Kept(u32);
 
+/// An implementation's value, or a part of a record, whose drop panics (counted first): the glue must catch it.
+struct Exploding;
+
+/// How many `Exploding` values have dropped.
+static EXPLODED: AtomicU32 = AtomicU32::new(0);
+
+impl Drop for Exploding {
+    fn drop(&mut self) {
+        EXPLODED.fetch_add(1, Ordering::SeqCst);
+        panic!("an implementation's drop panics");
+    }
+}
+
 /// The probe's table, the count test's, the weak test's and the address tests': each type's own.
-static ENTRY_POINTS: [UnknownTable; 5] = [
+static ENTRY_POINTS: [UnknownTable; 6] = [
     unknown_table::<Probe>(),
     unknown_table::<Counting>(),
     unknown_table::<Device>(),
     unknown_table::<Edge>(),
     unknown_table::<Kept>(),
+    unknown_table::<Exploding>(),
 ];
 
 /// Every test serves into the process's one table: each holds this while it runs, so that the chunk test knows that the
@@ -79,6 +94,10 @@ fn edge_interfaces(interface: &Guid) -> Option<Table> {
 
 fn kept_interfaces(interface: &Guid) -> Option<Table> {
     (*interface == IID_IUNKNOWN).then(|| table(4))
+}
+
+fn exploding_interfaces(interface: &Guid) -> Option<Table> {
+    (*interface == IID_IUNKNOWN).then(|| table(5))
 }
 
 /// The first index of chunk `chunk`.
@@ -361,4 +380,76 @@ fn a_dead_objects_found_never_makes_a_weak_of_the_later_object_in_its_word() {
     assert_eq!(found.value().0, 1, "and still holds the dead object's value");
     drop(found);
     drop(later);
+}
+
+/// QueryInterface with a null result pointer answers E_POINTER and makes no reference: the object's one reference is
+/// still its only one, so that one Release ends it.
+#[test]
+fn query_interface_through_a_null_result_answers_e_pointer_and_makes_no_reference() {
+    let _serial = serial();
+    let key = GlueKey::OWN;
+    let address = serve(key, Kept(9), Vec::new(), kept_interfaces).expect("served").into_address().get();
+    let iid = crate::guid_bytes(&IID_IUNKNOWN);
+    let entry = ENTRY_POINTS[4].query_interface;
+    #[expect(unsafe_code, reason = "a test standing for the C side's call of IUnknown::QueryInterface")]
+    // SAFETY: the address of one of our objects, a GUID of ours readable for the call, and a null result pointer, which
+    // the entry refuses before writing through it.
+    let status = unsafe { entry(core::ptr::with_exposed_provenance_mut(address), iid.as_ptr(), core::ptr::null_mut()) };
+    assert_eq!(status, E_POINTER.0, "a null result pointer");
+    assert_eq!(release::<Kept>(key, address), 0, "no reference was made: the one Release ends the object");
+    assert!(object::<Kept>(key, address).is_none());
+}
+
+/// At the last Release, the value's drop and both of the record's parts' drops panic: each is caught alone, Release
+/// answers 0, the object is counted dead and its words are free, and each dropped once.
+#[test]
+fn a_panicking_drop_at_the_last_release_leaves_the_counts_right() {
+    let _serial = serial();
+    let key = GlueKey::OWN;
+    let (living, exploded) = (alive(), EXPLODED.load(Ordering::SeqCst));
+    let record: Record = vec![Box::new(Exploding), Box::new(Exploding)];
+    let address = serve(key, Exploding, record, exploding_interfaces).expect("served").into_address().get();
+    assert_eq!(alive(), living + 1);
+    assert_eq!(release::<Exploding>(key, address), 0, "the last Release answers 0");
+    assert_eq!(alive(), living, "the object is counted dead");
+    assert_eq!(EXPLODED.load(Ordering::SeqCst), exploded + 3, "the value and the record's two parts each dropped once");
+    assert!(object::<Exploding>(key, address).is_none(), "its word holds it no more");
+    assert_eq!(add_reference::<Exploding>(key, address), 0);
+}
+
+/// A value no word is found for (its kind answers no IUnknown) is dropped with its record's two parts, each alone and
+/// each panic caught.
+#[test]
+fn a_value_refused_a_word_drops_and_its_panic_is_caught() {
+    let _serial = serial();
+    let (living, exploded) = (alive(), EXPLODED.load(Ordering::SeqCst));
+    let record: Record = vec![Box::new(Exploding), Box::new(Exploding)];
+    assert!(serve(GlueKey::OWN, Exploding, record, |_| None).is_none(), "no IUnknown, no object");
+    assert_eq!(EXPLODED.load(Ordering::SeqCst), exploded + 3, "the value and the record's two parts each dropped once");
+    assert_eq!(alive(), living, "nothing was served");
+}
+
+/// A panic whose payload's own drop panics: `guarded` answers its failure and never drops the payload (a drop that
+/// panicked there would escape the guard into C).
+#[test]
+fn a_panic_payload_whose_drop_panics_does_not_escape_the_guard() {
+    let _serial = serial();
+    let exploded = EXPLODED.load(Ordering::SeqCst);
+    let answer = guarded(7_u32, || std::panic::panic_any(Exploding));
+    assert_eq!(answer, 7, "the failure answer");
+    assert_eq!(EXPLODED.load(Ordering::SeqCst), exploded, "the payload was never dropped");
+}
+
+/// Lendings still recorded when their object dies (two subresources mapped, never unmapped) each hold an implementation's
+/// value whose drop panics: each drops alone and caught.
+#[test]
+fn lendings_left_at_the_objects_death_drop_one_by_one() {
+    let _serial = serial();
+    let exploded = EXPLODED.load(Ordering::SeqCst);
+    let lendings = crate::Lendings::default();
+    for subresource in [0, 1] {
+        lendings.reserve(subresource).expect("free").settle(Box::new(Exploding));
+    }
+    drop(lendings);
+    assert_eq!(EXPLODED.load(Ordering::SeqCst), exploded + 2, "both lent values dropped once");
 }

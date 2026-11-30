@@ -206,7 +206,7 @@ impl Writer<'_, '_> {
             let Part::BytesOut { optional, .. } = part else { continue };
             // The value is the method's parameter at this place in the metadata, whatever the text calls it.
             let value = format!("parameter {position} ({})", method.params.get(position).map_or("", |param| param.name.as_str()));
-            let length = model.ask(&value, "caller-bytes", "len", if *optional { format!("{name}.map_or(0, |bytes| bytes.len())") } else { format!("{name}.len()") });
+            let length = model.ask(&value, "caller-bytes", "len", if *optional { format!("{name}.as_ref().map_or(0, |bytes| bytes.len())") } else { format!("{name}.len()") });
             let _ = writeln!(body, "        let Ok({name}_length) = usize::try_from({length}) else {{ {fail} }};");
             let _ = writeln!(body, "        let mut {name}_buffer = Vec::new();\n        if {name}_buffer.try_reserve_exact({name}_length).is_err() {{ {} }}\n        {name}_buffer.resize({name}_length, u8::MIN);", if status { "return Err(E_OUTOFMEMORY);" } else { &fail });
             let write = model.ask(&value, "caller-bytes", "write", if *optional { format!("if let Some(bytes) = {name} {{ bytes.write(&{name}_buffer); }}") } else { format!("{name}.write(&{name}_buffer);") });
@@ -776,7 +776,7 @@ impl Writer<'_, '_> {
         text.push_str("use wcontainers_component_object_model::constants::{E_FAIL, E_INVALIDARG, E_NOINTERFACE, E_NOTIMPL, E_OUTOFMEMORY};\n");
         text.push_str("use wcontainers_component_object_model::structures::{Guid, HResult};\n");
         text.push_str("use wcontainers_component_object_model_direct::{Adopt, Aligned, ForeignLent, ForeignObject, ForeignUnknown, Raw, UnknownTable, guid_bytes, succeeded};\n");
-        text.push_str("use wcontainers_volatile_bytes::VolatileBytes;\n\nuse crate::abi::*;\nuse crate::data::*;\nuse crate::serve::*;\n\n");
+        text.push_str("use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};\n\nuse crate::abi::*;\nuse crate::data::*;\nuse crate::serve::*;\n\n");
         // Memory the system lends from Map to Unmap, by context, resource and subresource.
         if spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. })) {
             text.push_str(LENT_BOOKKEEPING);

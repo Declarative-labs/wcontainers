@@ -15,6 +15,7 @@ const FILES: &[(&str, &str)] = &[
     ("objects.rs", include_str!("../templates/component-object-model-direct/objects.rs")),
     ("objects_tests.rs", include_str!("../templates/component-object-model-direct/objects_tests.rs")),
     ("pointers.rs", include_str!("../templates/component-object-model-direct/pointers.rs")),
+    ("pointers_tests.rs", include_str!("../templates/component-object-model-direct/pointers_tests.rs")),
     ("unknown.rs", include_str!("../templates/component-object-model-direct/unknown.rs")),
 ];
 
@@ -37,8 +38,6 @@ small-table = []
 exact-shadow = []
 
 [dependencies]
-wcontainers-byte-sink = { path = "../../../byte-sink" }
-wcontainers-byte-source = { path = "../../../byte-source" }
 wcontainers-component-object-model = { path = "../.." }
 wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
 wcontainers-volatile-bytes-pointer = { path = "../../../volatile-bytes/implementation/pointer" }
