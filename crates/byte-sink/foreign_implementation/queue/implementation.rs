@@ -1,6 +1,7 @@
 use alloc::collections::{TryReserveError, VecDeque};
 
 use vstd::prelude::*;
+use wcontainers_volatile_bytes::VolatileBytes;
 
 use crate::ByteSink;
 
@@ -13,10 +14,22 @@ impl ByteSink for VecDeque<u8> {
     /// The queue could not grow by the bytes.
     type Error = TryReserveError;
 
-    fn write(&mut self, bytes: &[u8]) -> Result<usize, TryReserveError> {
-        self.try_reserve(bytes.len())?;
-        self.extend(bytes);
-        Ok(bytes.len())
+    fn write<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> Result<usize, TryReserveError> {
+        let held = self.len();
+        let free = usize::MAX - held;
+        let length = if bytes.len() <= free as u64 { bytes.len() as usize } else { free };
+        self.try_reserve(length)?;
+        self.resize(held + length, u8::MIN);
+        let (front, back) = self.as_mut_slices();
+        let (count, rest) = if held < front.len() {
+            let from_front = bytes.read(&mut front[held..]);
+            (from_front, back)
+        } else {
+            (usize::MIN, &mut back[held - front.len()..])
+        };
+        let count = count + bytes.read_at(count as u64, rest);
+        self.truncate(held + count);
+        Ok(count)
     }
 }
 
@@ -25,6 +38,7 @@ impl ByteSink for VecDeque<u8> {
 #[cfg(test)]
 mod tests {
     use alloc::vec::Vec;
+    use core::cell::RefCell;
 
     use super::*;
 
@@ -37,7 +51,8 @@ mod tests {
         queue.resize(capacity, u8::MIN);
         queue.drain(..moved);
         let held: Vec<u8> = queue.iter().copied().collect();
-        assert_eq!(queue.write(&bytes[..moved]), Ok(moved));
+        let mut pushed = *bytes;
+        assert_eq!(queue.write(&RefCell::new(&mut pushed[..moved])), Ok(moved));
         assert_eq!(queue.capacity(), capacity, "the write fit in the room the drain left at the front");
         assert!(!queue.as_slices().1.is_empty(), "the queue wraps around its buffer");
         assert_eq!(queue, [held.as_slice(), &bytes[..moved]].concat());

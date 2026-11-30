@@ -4203,6 +4203,7 @@ name = "wcontainers-byte-sink"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -4217,6 +4218,7 @@ name = "wcontainers-byte-source"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -5057,8 +5059,10 @@ name = "wcontainers-guest-executor"
 version = "0.1.0"
 dependencies = [
  "vstd",
+ "wcontainers-interrupter",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
+ "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -5166,6 +5170,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-interrupter"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+]
+
+[[package]]
 name = "wcontainers-kernel"
 version = "0.1.0"
 dependencies = [
@@ -5186,9 +5197,9 @@ name = "wcontainers-kernel-core"
 version = "0.1.0"
 dependencies = [
  "vstd",
- "wcontainers-guest-executor",
  "wcontainers-memory-capability-table",
  "wcontainers-memory-shard",
+ "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -5230,16 +5241,15 @@ dependencies = [
  "vstd",
  "wcontainers-capability-table",
  "wcontainers-memory-shard",
+ "wcontainers-volatile-bytes",
 ]
 
 [[package]]
 name = "wcontainers-memory-shard"
 version = "0.1.0"
 dependencies = [
- "thiserror",
  "vstd",
  "wcontainers-capability-table",
- "wcontainers-volatile-bytes",
 ]
 
 [[package]]
@@ -5934,14 +5944,14 @@ name = "wcontainers-volatile-bytes"
 version = "0.1.0"
 dependencies = [
  "vstd",
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
 ]
 
 [[package]]
 name = "wcontainers-volatile-bytes-conformance"
 version = "0.1.0"
 dependencies = [
+ "wcontainers-byte-sink",
+ "wcontainers-byte-source",
  "wcontainers-volatile-bytes",
 ]
 
@@ -5950,8 +5960,6 @@ name = "wcontainers-volatile-bytes-pointer"
 version = "0.1.0"
 dependencies = [
  "libc",
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-volatile-bytes",
  "wcontainers-volatile-bytes-conformance",
 ]
@@ -5964,8 +5972,6 @@ dependencies = [
  "memmap2",
  "rustix",
  "thiserror",
- "wcontainers-byte-sink",
- "wcontainers-byte-source",
  "wcontainers-volatile-bytes",
  "wcontainers-volatile-bytes-conformance",
  "wcontainers-volatile-bytes-pointer",

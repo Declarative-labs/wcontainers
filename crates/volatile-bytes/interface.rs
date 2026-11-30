@@ -1,83 +1,178 @@
 #![no_std]
 
+pub mod memory_allocation;
+
 mod foreign_implementation {
     #[path = "ref_cell/implementation.rs"]
     mod ref_cell;
 }
 
 use vstd::prelude::*;
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 
 verus! {
 
 /// Bytes that something else may be changing while they are held.
 pub trait VolatileBytes {
-    /// How many bytes there are, which never changes.
-    spec fn spec_len(&self) -> nat;
+    /// Which memory the bytes are a view of.
+    spec fn spec_view_target(&self) -> MemoryViewTarget;
 
     fn len(&self) -> (length: u64)
         ensures
-            length == self.spec_len(),
+            length == self.spec_view_target().length,
     ;
 
     fn is_empty(&self) -> (empty: bool)
         ensures
-            empty == (self.spec_len() == 0),
+            empty == (self.spec_view_target().length == 0),
     {
         self.len() == u64::MIN
     }
 
+    /// Returns the bytes from the offset by value; none if any lies past the end.
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> (bytes: Option<[u8; LENGTH]>)
+        ensures
+            bytes is Some <==> offset + LENGTH <= self.spec_view_target().length,
+            bytes matches Some(read) ==> ever_holds(self.spec_view_target(), offset, read@, LENGTH),
+    ;
+
     /// Copies bytes from the offset into the buffer, as many as the shorter of the two holds, and returns how many; none from past the end.
     fn read_at(&self, offset: u64, into: &mut [u8]) -> (count: usize)
         ensures
-            reads(self.spec_len(), offset, old(into)@, final(into)@, count),
-    ;
-
-    /// Copies bytes from the buffer to the offset, as many as the shorter of the two holds, and returns how many; none to past the end.
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> (count: usize)
-        ensures
-            count == copied(self.spec_len(), offset, bytes@.len()),
-    ;
+            reads(self.spec_view_target().length, offset, old(into)@, final(into)@, count),
+            ever_holds(self.spec_view_target(), offset, final(into)@, count),
+    {
+        for index in usize::MIN..into.len()
+            invariant
+                into@.len() == old(into)@.len(),
+                index as nat <= copied(self.spec_view_target().length, offset, into@.len()),
+                forall|later: int|
+                    index as int <= later < into@.len() ==> into@[later] == old(into)@[later],
+                ever_holds(self.spec_view_target(), offset, into@, index),
+        {
+            match self.read_array_at(offset + index as u64) {
+                Some([byte]) => into[index] = byte,
+                None => return index,
+            }
+        }
+        into.len()
+    }
 
     /// Copies bytes from the start into the buffer, as many as the shorter of the two holds, and returns the number of bytes read.
     fn read(&self, into: &mut [u8]) -> (count: usize)
         ensures
-            reads(self.spec_len(), 0, old(into)@, final(into)@, count),
+            reads(self.spec_view_target().length, 0, old(into)@, final(into)@, count),
+            ever_holds(self.spec_view_target(), 0, final(into)@, count),
     {
         self.read_at(u64::MIN, into)
     }
+}
+
+pub trait VolatileBytesMut: VolatileBytes + Sized {
+    /// Stores the bytes by value at the offset, all of them or, if any would lie past the end, none.
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> (written:
+        bool)
+        ensures
+            views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
+            written <==> offset + LENGTH <= old(self).spec_view_target().length,
+            written ==> ever_holds(old(self).spec_view_target(), offset, bytes@, LENGTH),
+    ;
+
+    /// Copies bytes from the buffer to the offset, as many as the shorter of the two holds, and returns how many; none to past the end.
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> (count: usize)
+        ensures
+            views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
+            count == copied(old(self).spec_view_target().length, offset, bytes@.len()),
+            ever_holds(old(self).spec_view_target(), offset, bytes@, count),
+    {
+        for index in usize::MIN..bytes.len()
+            invariant
+                views_bytes_of(*self, *old(self), 0, old(self).spec_view_target().length as int),
+                index as nat <= copied(old(self).spec_view_target().length, offset, bytes@.len()),
+                ever_holds(old(self).spec_view_target(), offset, bytes@, index),
+        {
+            if !self.write_array_at(offset + index as u64, [bytes[index]]) {
+                return index;
+            }
+        }
+        bytes.len()
+    }
 
     /// Copies bytes from the buffer to the start, as many as the shorter of the two holds, and returns the number of bytes written.
-    fn write(&self, bytes: &[u8]) -> (count: usize)
+    fn write(&mut self, bytes: &[u8]) -> (count: usize)
         ensures
-            count == copied(self.spec_len(), 0, bytes@.len()),
+            views_bytes_of(*final(self), *old(self), 0, old(self).spec_view_target().length as int),
+            count == copied(old(self).spec_view_target().length, 0, bytes@.len()),
+            ever_holds(old(self).spec_view_target(), 0, bytes@, count),
     {
         self.write_at(u64::MIN, bytes)
     }
+}
 
-    /// Reads to the sink in one write of all the bytes, and returns the number of bytes read.
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> (read: Result<usize, Sink::Error>)
+/// Volatile bytes whose memory several views may hold at once.
+pub trait SharedVolatileBytes: VolatileBytesMut {
+    /// Returns another view of `length` of the bytes from `offset`, which is this same view when it is all of them.
+    fn narrow(&mut self, offset: u64, length: u64) -> (narrowed: Self)
+        requires
+            offset + length <= old(self).spec_view_target().length,
         ensures
-            read matches Ok(count) ==> count <= self.spec_len(),
-    ;
-
-    /// Writes from the source in one read into all the bytes, and returns the number of bytes written.
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> (written: Result<usize, Source::Error>)
-        ensures
-            written matches Ok(count) ==> count <= self.spec_len(),
+            *final(self) == *old(self),
+            views_bytes_of(narrowed, *old(self), offset as int, length as int),
+            offset == 0 && length == old(self).spec_view_target().length ==> narrowed == *old(self),
     ;
 }
 
+/// The memory target that a memory view points to.
+pub ghost struct MemoryViewTarget {
+    /// Which allocation of memory the bytes are a view of, and never what it holds.
+    pub allocation: crate::memory_allocation::MemoryAllocationIdentity,
+    /// How many bytes into that allocation the view starts.
+    pub start: nat,
+    /// How many bytes there are, which never changes.
+    pub length: u64,
+}
+
+/// Whether each of the first `count` values was, at some moment, in its own byte of the target from the offset on.
+pub open spec fn ever_holds(
+    target: MemoryViewTarget,
+    offset: u64,
+    bytes: Seq<u8>,
+    count: usize,
+) -> bool {
+    forall|index: int|
+        0 <= index < count ==> crate::memory_allocation::allocation_ever_holds(
+            target.allocation,
+            target.start as int + offset + index,
+            bytes[index],
+        )
+}
+
+/// Whether bytes are a view of `length` bytes of other bytes, starting `offset` bytes in.
+pub open spec fn views_bytes_of<Bytes: VolatileBytes, Other: VolatileBytes>(
+    bytes: Bytes,
+    other: Other,
+    offset: int,
+    length: int,
+) -> bool {
+    &&& bytes.spec_view_target().length == length
+    &&& bytes.spec_view_target().allocation == other.spec_view_target().allocation
+    &&& bytes.spec_view_target().start == other.spec_view_target().start + offset
+}
+
 /// What a read at the offset does: it moves exactly `copied` bytes and leaves the rest of the buffer as it was.
-pub open spec fn reads(length: nat, offset: u64, before: Seq<u8>, after: Seq<u8>, count: usize) -> bool {
+pub open spec fn reads(
+    length: u64,
+    offset: u64,
+    before: Seq<u8>,
+    after: Seq<u8>,
+    count: usize,
+) -> bool {
     &&& count == copied(length, offset, before.len())
     &&& after.len() == before.len()
     &&& forall|index: int| count <= index < before.len() ==> after[index] == before[index]
 }
 
 /// How many bytes a copy at the offset moves: the shorter of the buffer and what lies from the offset to the end.
-pub open spec fn copied(length: nat, offset: u64, buffer: nat) -> nat {
+pub open spec fn copied(length: u64, offset: u64, buffer: nat) -> nat {
     if offset >= length {
         0
     } else if buffer <= length - offset {
@@ -87,13 +182,12 @@ pub open spec fn copied(length: nat, offset: u64, buffer: nat) -> nat {
     }
 }
 
-}
-
+} // verus!
 #[allow(
     reviewable::trait_not_verified,
     reason = "the contract is not written yet"
 )]
-pub trait StandaloneVolatileBytes: VolatileBytes {
+pub trait StandaloneVolatileBytes: VolatileBytesMut {
     type Config;
 
     fn new(config: Self::Config) -> Self;

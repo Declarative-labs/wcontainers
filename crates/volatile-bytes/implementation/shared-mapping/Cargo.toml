@@ -13,8 +13,6 @@ path = "implementation.rs"
 
 [dependencies]
 thiserror = { version = "2.0.21", default-features = false }
-wcontainers-byte-sink = { path = "../../../byte-sink" }
-wcontainers-byte-source = { path = "../../../byte-source" }
 wcontainers-volatile-bytes = { path = "../.." }
 wcontainers-volatile-bytes-pointer = { path = "../pointer" }
 # Maps and unmaps with safe calls; its raw mapping hands out the address and nothing else.
