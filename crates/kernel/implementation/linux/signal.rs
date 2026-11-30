@@ -1344,7 +1344,10 @@ impl Kernel {
                 } else {
                     frame::ESR_EC_SP_ALIGN
                 };
-                Some((NO_FAULT_ADDRESS, (class << frame::ESR_EC_SHIFT) | frame::ESR_IL))
+                Some((
+                    NO_FAULT_ADDRESS,
+                    (class << frame::ESR_EC_SHIFT) | frame::ESR_IL,
+                ))
             }
             SIGTRAP => None,
             _ => Some(NO_FAULT),
@@ -1368,7 +1371,11 @@ impl Kernel {
     fn segfault_at(&mut self, tid: Tid, address: u64) {
         let mapped = self.process_of(tid).map.borrow().find(address).is_some();
         let code = if mapped { SEGV_ACCERR } else { SEGV_MAPERR };
-        self.force_signal(tid, fault_info(SIGSEGV, code as i32, address), Some(NO_FAULT));
+        self.force_signal(
+            tid,
+            fault_info(SIGSEGV, code as i32, address),
+            Some(NO_FAULT),
+        );
     }
 
     /// Meets the embedder's watches on what acting on the signal taken touches: the frame and
