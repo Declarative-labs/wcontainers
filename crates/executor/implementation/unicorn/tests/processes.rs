@@ -81,6 +81,67 @@ fn every_fault_signals_record_matches_reference() {
     assert_same_output(&out, "faultrecords", &[]);
 }
 
+/// A core dump's headers, notes and memory match the reference but for three written gaps.
+///
+/// The described machine has no SVE, so its dump has no SVE note (0x405); its auxiliary vector
+/// lacks AT_RSEQ_FEATURE_SIZE, AT_RSEQ_ALIGN and AT_HWCAP3 (27 to 29); and the reference's psinfo
+/// flag holds bit 0x800000, which this kernel does not set. Every other field is compared as it
+/// is, under several limits, with threads, by a fault, and the file's mode and owner.
+#[test]
+fn core_dumps_match_reference_but_for_the_written_gaps() {
+    let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("guest");
+    let program = wcontainers_executor_unicorn::guest::build("coredump", &[], &out);
+    let (ours, theirs) = wcontainers_executor_unicorn::run_both(&program, &[]);
+    let without_gaps = |text: &[u8]| -> Vec<String> {
+        String::from_utf8_lossy(text)
+            .lines()
+            .filter(|line| !line.starts_with(SVE_NOTE))
+            .map(|line| {
+                if let Some(keys) = line.strip_prefix(AUXV_NOTE) {
+                    let kept: Vec<&str> = keys
+                        .split_once(" keys ")
+                        .map_or("", |(_, keys)| keys)
+                        .split(' ')
+                        .filter(|key| !AUXV_KEYS_NOT_PRESENTED.contains(key))
+                        .collect();
+                    format!("{AUXV_NOTE}keys {}", kept.join(" "))
+                } else if let Some((head, rest)) = line.split_once(" flag ")
+                    && head.starts_with(PSINFO_NOTE)
+                {
+                    let (flag, tail) = rest.split_once(' ').unwrap_or((rest, ""));
+                    let flag = u64::from_str_radix(flag, 16).unwrap_or(u64::MAX);
+                    format!("{head} flag {:x} {tail}", flag & !PSINFO_FLAG_NOT_SET)
+                } else {
+                    line.to_string()
+                }
+            })
+            .collect()
+    };
+    assert_eq!(
+        without_gaps(&ours.outcome.stdout),
+        without_gaps(&theirs.stdout)
+    );
+    assert_eq!(ours.outcome.exit_code, theirs.exit_code);
+}
+
+/// How coredump.c prints the SVE note, which the described machine has no SVE for.
+const SVE_NOTE: &str = "  note LINUX 405 ";
+
+/// How coredump.c starts the auxiliary vector's note, whose size the missing keys change.
+const AUXV_NOTE: &str = "  note CORE 6 ";
+
+/// The auxiliary vector's keys the reference has and this kernel does not give.
+///
+/// AT_RSEQ_FEATURE_SIZE, AT_RSEQ_ALIGN and AT_HWCAP3
+/// (<https://elixir.bootlin.com/linux/v7.0/source/include/uapi/linux/auxvec.h>).
+const AUXV_KEYS_NOT_PRESENTED: [&str; 3] = ["27", "28", "29"];
+
+/// How coredump.c starts the psinfo note.
+const PSINFO_NOTE: &str = "  note CORE 3 ";
+
+/// The psinfo flag bit the reference sets and this kernel does not (MEASURED, not named here).
+const PSINFO_FLAG_NOT_SET: u64 = 0x80_0000;
+
 /// What a core dump holds of memory only the dump reads matches the reference.
 #[test]
 fn a_core_dump_holds_memory_only_it_reads_as_on_linux() {
