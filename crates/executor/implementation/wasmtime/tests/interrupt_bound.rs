@@ -20,7 +20,7 @@ use wcontainers_executor::{
 use wcontainers_executor_wasmtime::{WasmtimeExecutor, WasmtimeTranslatorConfig};
 use wcontainers_processor_architecture_arm64::{Exception, Processor, ZERO_PROCESSOR};
 use wcontainers_translator::{BOUND, LookAhead};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::VolatileBytesMut;
 
 /// RET (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/RET--Return-from-subroutine->).
 const RETURN: u32 = 0xD65F_03C0;
@@ -172,7 +172,7 @@ fn space_with(
 ) -> <WasmtimeExecutor as Executor>::GuestMemory {
     let (memory, mut table) = executor.create_guest_memory().expect("a space");
     let bytes: Vec<u8> = code.iter().flat_map(|word| word.to_le_bytes()).collect();
-    let view = memory
+    let mut view = memory
         .borrow(LOWEST_ADDRESS..LOWEST_ADDRESS + bytes.len() as u64)
         .expect("addresses inside the space");
     assert_eq!(view.write(&bytes), bytes.len(), "the code written");
@@ -441,7 +441,7 @@ fn a_recursion_deeper_than_the_engine_stack_returns_through_every_frame() {
     });
     let (memory, mut table) = executor.create_guest_memory().expect("a space");
     let bytes: Vec<u8> = code.iter().flat_map(|word| word.to_le_bytes()).collect();
-    let view = memory
+    let mut view = memory
         .borrow(LOWEST_ADDRESS..LOWEST_ADDRESS + bytes.len() as u64)
         .expect("addresses inside the space");
     assert_eq!(view.write(&bytes), bytes.len(), "the code written");

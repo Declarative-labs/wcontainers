@@ -15,10 +15,8 @@ use wasm_encoder::{ExportKind, ExportSection, MemorySection};
 use wasmtime::{
     AsContextMut, Config, Engine, Instance, LinearMemory, Memory, MemoryCreator, MemoryType, Module,
 };
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_executor::TrapHandler;
-use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes};
+use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes, VolatileBytesMut};
 use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 use wcontainers_wasmtime::{Errno, Wasmtime};
 
@@ -499,19 +497,21 @@ impl VolatileBytes for DirectBytes {
         self.bytes.len()
     }
 
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        self.bytes.read_array_at(offset)
+    }
+
     fn read_at(&self, offset: u64, into: &mut [u8]) -> usize {
         self.bytes.read_at(offset, into)
     }
+}
 
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+impl VolatileBytesMut for DirectBytes {
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        self.bytes.write_array_at(offset, bytes)
+    }
+
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         self.bytes.write_at(offset, bytes)
-    }
-
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        self.bytes.read_to(sink)
-    }
-
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        self.bytes.write_from(source)
     }
 }

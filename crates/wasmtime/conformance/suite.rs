@@ -13,7 +13,7 @@ use wcontainers_abi::{Access, SystemCallRequest};
 use wcontainers_executor::{
     InterruptResponse, MemoryFaultResponse, SystemCallResponse, TrapHandler,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use wcontainers_wasmtime::{Errno, Wasmtime};
 
 /// Tuning number: how many host pages each test's files and memories hold.
@@ -86,8 +86,11 @@ fn read_word<W: Wasmtime>(wasmtime: &W, memory: &W::HostMemory, at: u64) -> u64 
     u64::from_le_bytes(word)
 }
 
-fn write_word<W: Wasmtime>(wasmtime: &W, memory: &W::HostMemory, at: u64, value: u64) {
-    let bytes = wasmtime
+fn write_word<W: Wasmtime>(wasmtime: &W, memory: &W::HostMemory, at: u64, value: u64)
+where
+    W::Bytes: VolatileBytesMut,
+{
+    let mut bytes = wasmtime
         .host_memory_bytes(memory, at..at + size_of::<u64>() as u64)
         .expect("offsets inside the memory");
     assert_eq!(
@@ -98,7 +101,10 @@ fn write_word<W: Wasmtime>(wasmtime: &W, memory: &W::HostMemory, at: u64, value:
 }
 
 /// Checks that a host memory shows its file's bytes, both ways, and lends nothing past its length or for reversed offsets.
-pub fn host_memory_shows_its_file<W: Wasmtime>(wasmtime: W) {
+pub fn host_memory_shows_its_file<W: Wasmtime>(wasmtime: W)
+where
+    W::Bytes: VolatileBytesMut,
+{
     let length = PAGES * page();
     let file = sealed_file(length);
     let at = page() as u64;
@@ -145,7 +151,10 @@ pub fn host_memory_shows_its_file<W: Wasmtime>(wasmtime: W) {
 }
 
 /// Checks that a file mapped into two memories shows each one's writes in the other.
-pub fn map_file_shares_pages_between_memories<W: Wasmtime>(wasmtime: W) {
+pub fn map_file_shares_pages_between_memories<W: Wasmtime>(wasmtime: W)
+where
+    W::Bytes: VolatileBytesMut,
+{
     let length = PAGES * page();
     let (first_file, second_file) = (sealed_file(length), sealed_file(length));
     let guard = GUARD_PAGES * page();
@@ -228,7 +237,10 @@ pub fn mappings_that_could_fault_are_refused<W: Wasmtime>(wasmtime: W) {
 }
 
 /// Checks that a store's memory over a host memory is that memory: guest loads and stores meet the bytes lent.
-pub fn store_memory_is_the_host_memory<W: Wasmtime>(wasmtime: W) {
+pub fn store_memory_is_the_host_memory<W: Wasmtime>(wasmtime: W)
+where
+    W::Bytes: VolatileBytesMut,
+{
     let mut config = Config::new();
     config
         .wasm_memory64(true)

@@ -13,7 +13,7 @@ use wcontainers_processor_architecture_arm64::memory::report_changed_bytes;
 use wcontainers_processor_architecture_arm64::{
     Arm64, DataAccess, InstructionFetch, PagePermission, Processor, User,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use wcontainers_wasmtime::Wasmtime;
 
 use crate::space::SLOTS_COVER;
@@ -165,7 +165,7 @@ impl WasmtimeExecutor {
                     let end = start
                         .checked_add(bytes.len() as u64)
                         .ok_or(WasmtimeError::AddressOutsideSpace)?;
-                    let view = space
+                    let mut view = space
                         .borrow(*start..end)
                         .map_err(|_| WasmtimeError::AddressOutsideSpace)?;
                     view.write(bytes);

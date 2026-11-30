@@ -12,7 +12,7 @@ use wcontainers_executor::{
 };
 use wcontainers_executor_wasmtime::{WasmtimeExecutor, WasmtimeTranslatorConfig};
 use wcontainers_processor_architecture_arm64::{Processor, ZERO_PROCESSOR};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::VolatileBytesMut;
 
 /// SVC #0 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SVC--Supervisor-call->).
 const SUPERVISOR_CALL: u32 = 0xD400_0001;
@@ -81,7 +81,7 @@ fn system_call_answered_inside_the_run() {
         .iter()
         .flat_map(|word| word.to_le_bytes())
         .collect();
-    let bytes = memory
+    let mut bytes = memory
         .borrow(LOWEST_ADDRESS..LOWEST_ADDRESS + code.len() as u64)
         .expect("addresses inside the space");
     assert_eq!(bytes.write(&code), code.len(), "the code written");

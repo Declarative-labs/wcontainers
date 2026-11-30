@@ -16,7 +16,7 @@ use wcontainers_processor_architecture::{ExecutionState, MemoryDelta};
 use wcontainers_processor_architecture_arm64::{
     DataAccess, ExclusiveMonitor, InstructionFetch, PagePermission, Processor, ZERO_PROCESSOR,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// LDR X1, [X0] (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDR--immediate---Load-register--immediate-->).
 const LOAD: u32 = 0xF940_0001;
@@ -72,7 +72,7 @@ fn fill(memory: &Memory, start: u64) {
     let words: Vec<u8> = (start / WORD..(start + FILL) / WORD)
         .flat_map(u64::to_le_bytes)
         .collect();
-    let bytes = memory
+    let mut bytes = memory
         .borrow(start..start + FILL)
         .expect("the filled addresses");
     assert_eq!(bytes.write(&words), words.len());
@@ -118,7 +118,7 @@ fn with_code(words: &[u32]) -> (WasmtimeExecutor, Memory, Table) {
         .chain(&[SUPERVISOR_CALL])
         .flat_map(|word| word.to_le_bytes())
         .collect();
-    let bytes = memory
+    let mut bytes = memory
         .borrow(LOWEST_ADDRESS..LOWEST_ADDRESS + code.len() as u64)
         .expect("the code's addresses");
     assert_eq!(bytes.write(&code), code.len(), "the code written");
@@ -166,7 +166,7 @@ fn run_counted(
 
 /// Writes the word at the address through a borrow.
 fn write_word(memory: &Memory, address: u64, word: u64) {
-    let bytes = memory
+    let mut bytes = memory
         .borrow(address..address + size_of::<u64>() as u64)
         .expect("the word's addresses");
     assert_eq!(bytes.write(&word.to_le_bytes()), size_of::<u64>());
@@ -578,7 +578,7 @@ fn a_borrow_across_a_window_end_past_the_64_kib_after_it_holds_each_address_once
                 let words: Vec<u8> = (part / WORD..(part + half) / WORD)
                     .flat_map(u64::to_le_bytes)
                     .collect();
-                let bytes = memory
+                let mut bytes = memory
                     .borrow(part..part + half)
                     .expect("one window's addresses");
                 assert_eq!(bytes.write(&words), words.len());
@@ -624,7 +624,7 @@ fn reads_and_writes_at_an_offset_past_a_window_end_reach_that_offset() {
     let start = WINDOW - PAGE_SIZE;
     writable_range(&mut table, start..start + FILL);
     fill(&memory, start);
-    let bytes = memory
+    let mut bytes = memory
         .borrow(start..WINDOW + PAGE_SIZE)
         .expect("addresses across the end of window 0");
     // Past the part in window 0, into the part in window 1.

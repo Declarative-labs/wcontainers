@@ -12,8 +12,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use rustix::fs::{FallocateFlags, MemfdFlags, SealFlags, SeekFrom};
 use wcontainers_abi::{PAGE_SIZE, Permissions};
 use wcontainers_arm64::Arm64;
-use wcontainers_byte_sink::ByteSink;
-use wcontainers_byte_source::ByteSource;
 use wcontainers_executor::memory_space::{
     CopyMemoryError, InvalidAddressError, MapMemoryError, MemorySpace, PageTable,
 };
@@ -22,7 +20,7 @@ use wcontainers_translator::contract::{
     self, SLOT_BYTES, VIRTUAL_ADDRESS_BITS, WASM_PAGE_BYTES, WINDOW_BYTES, WINDOW_TABLE_BYTES,
     WINDOWS, permission_byte, progress_count_offset, progress_limit_offset, thread_state_size,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use wcontainers_wasmtime::Wasmtime;
 use wcontainers_wasmtime_direct::{DirectBytes, DirectHostMemory};
 
@@ -1092,7 +1090,7 @@ impl MemorySpace for WasmtimeMemory {
                         usize::try_from(cleared.end - cleared.start)
                             .expect("part of a page")
                     ];
-                    for view in space.bytes(cleared).into_iter().flatten() {
+                    for mut view in space.bytes(cleared).into_iter().flatten() {
                         view.write(&zeros[..usize::try_from(view.len()).expect("part of a page")]);
                     }
                 }
@@ -1299,6 +1297,13 @@ impl PageTable for WasmtimePageTable {
 }
 
 impl WasmtimeBytes<'_> {
+    /// Whether all of `length` bytes from the offset lie inside the parts.
+    fn holds(&self, offset: u64, length: usize) -> bool {
+        offset
+            .checked_add(length as u64)
+            .is_some_and(|end| end <= self.len())
+    }
+
     /// Drops the code the bytes held after a write to them; [`Space::drop_code`] does nothing where none is held.
     fn written(&self) {
         self.space.drop_code(self.addresses.clone());
@@ -1308,6 +1313,15 @@ impl WasmtimeBytes<'_> {
 impl VolatileBytes for WasmtimeBytes<'_> {
     fn len(&self) -> u64 {
         self.parts.iter().map(DirectBytes::len).sum()
+    }
+
+    /// Reads the bytes when they all lie inside the parts.
+    fn read_array_at<const LENGTH: usize>(&self, offset: u64) -> Option<[u8; LENGTH]> {
+        let mut bytes = [u8::MIN; LENGTH];
+        self.holds(offset, LENGTH).then(|| {
+            self.read_at(offset, &mut bytes);
+            bytes
+        })
     }
 
     /// Reads each part from where the offset falls in it, until the buffer is full or the parts end.
@@ -1324,12 +1338,23 @@ impl VolatileBytes for WasmtimeBytes<'_> {
         }
         done
     }
+}
+
+impl VolatileBytesMut for WasmtimeBytes<'_> {
+    /// Writes the bytes when they all lie inside the parts, and nothing otherwise.
+    fn write_array_at<const LENGTH: usize>(&mut self, offset: u64, bytes: [u8; LENGTH]) -> bool {
+        let fits = self.holds(offset, LENGTH);
+        if fits {
+            self.write_at(offset, &bytes);
+        }
+        fits
+    }
 
     /// Writes each part from where the offset falls in it, until the bytes are all written or the parts end.
-    fn write_at(&self, offset: u64, bytes: &[u8]) -> usize {
+    fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let mut done = usize::MIN;
         let mut skip = offset;
-        for part in &self.parts {
+        for part in &mut self.parts {
             let written = part.write_at(skip, &bytes[done..]);
             done += written;
             skip = skip.saturating_sub(part.len());
@@ -1339,38 +1364,5 @@ impl VolatileBytes for WasmtimeBytes<'_> {
         }
         self.written();
         done
-    }
-
-    fn read_to<Sink: ByteSink>(&self, sink: &mut Sink) -> Result<usize, Sink::Error> {
-        let mut done = usize::MIN;
-        for part in &self.parts {
-            let read = part.read_to(sink)?;
-            done += read;
-            if u64::try_from(read).ok() != Some(part.len()) {
-                break;
-            }
-        }
-        Ok(done)
-    }
-
-    fn write_from<Source: ByteSource>(&self, source: &mut Source) -> Result<usize, Source::Error> {
-        let mut done = usize::MIN;
-        let mut failed = None;
-        for part in &self.parts {
-            match part.write_from(source) {
-                Ok(written) => {
-                    done += written;
-                    if u64::try_from(written).ok() != Some(part.len()) {
-                        break;
-                    }
-                }
-                Err(error) => {
-                    failed = Some(error);
-                    break;
-                }
-            }
-        }
-        self.written();
-        failed.map_or(Ok(done), Err)
     }
 }

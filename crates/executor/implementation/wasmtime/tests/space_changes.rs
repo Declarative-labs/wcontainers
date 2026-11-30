@@ -7,6 +7,8 @@ use std::borrow::Cow;
 use std::collections::VecDeque;
 use wcontainers_abi::{Access, LOWEST_ADDRESS, PAGE_SIZE, Permissions, SystemCallRequest};
 use wcontainers_behavior_source::BehaviorSource;
+use wcontainers_byte_sink::ByteSink;
+use wcontainers_byte_source::ByteSource;
 use wcontainers_executor::memory_space::{MapMemoryError, MemorySpace, PageTable};
 use wcontainers_executor::{
     Execution, ExecutionStop, Executor, InterruptResponse, MemoryFaultResponse, SystemCallResponse,
@@ -17,7 +19,7 @@ use wcontainers_processor_architecture::{ExecutionState, MemoryDelta};
 use wcontainers_processor_architecture_arm64::{
     DataAccess, Exception, InstructionFetch, PagePermission, Processor, ZERO_PROCESSOR,
 };
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// ADD X1, X1, #1 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/ADD--immediate---Add-immediate-value->).
 const ADD_ONE: u32 = 0x9100_0421;
@@ -103,7 +105,7 @@ fn code_bytes(words: &[u32]) -> Vec<u8> {
 
 /// Writes the bytes at the address through a borrow.
 fn write(memory: &Memory, address: u64, bytes: &[u8]) {
-    let view = memory
+    let mut view = memory
         .borrow(address..address + bytes.len() as u64)
         .expect("the bytes' addresses");
     assert_eq!(view.write(bytes), bytes.len());
@@ -212,11 +214,11 @@ fn new_code_written_over_run_code_runs() {
         (2, 1),
         "written through a borrow"
     );
-    let view = memory
+    let mut view = memory
         .borrow(LOWEST_ADDRESS..LOWEST_ADDRESS + INSTRUCTION)
         .expect("the code's addresses");
     let mut source: VecDeque<u8> = ADD_ONE.to_le_bytes().into_iter().collect();
-    assert_eq!(view.write_from(&mut source), Ok(size_of::<u32>()));
+    assert_eq!(source.read(&mut view), Ok(size_of::<u32>()));
     assert_eq!(
         added(&mut executor, &memory),
         (1, 1),
@@ -840,15 +842,15 @@ fn bytes_across_a_window_end_go_to_a_sink_and_come_from_a_source() {
         Permissions::READ | Permissions::WRITE,
     );
     fill(&memory, around.clone(), STORED);
-    let view = memory.borrow(around.clone()).expect("the addresses");
+    let mut view = memory.borrow(around.clone()).expect("the addresses");
     let mut sink = Vec::new();
-    assert_eq!(view.read_to(&mut sink), Ok(4 * size_of::<u64>()));
+    assert_eq!(sink.write(&view), Ok(4 * size_of::<u64>()));
     let expected: Vec<u8> = (around.start / WORD..around.end / WORD)
         .flat_map(|word| (STORED + word).to_le_bytes())
         .collect();
     assert_eq!(sink, expected);
     let mut source: VecDeque<u8> = (0..4 * WORD).map(|byte| byte as u8).collect();
-    assert_eq!(view.write_from(&mut source), Ok(4 * size_of::<u64>()));
+    assert_eq!(source.read(&mut view), Ok(4 * size_of::<u64>()));
     assert_eq!(read_word(&memory, WINDOW + WORD), 0x1F1E_1D1C_1B1A_1918);
 }
 

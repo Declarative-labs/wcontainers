@@ -12,7 +12,7 @@ use wcontainers_executor::{
 };
 use wcontainers_executor_wasmtime::{WasmtimeExecutor, WasmtimeTranslatorConfig};
 use wcontainers_processor_architecture_arm64::{Processor, ZERO_PROCESSOR};
-use wcontainers_volatile_bytes::VolatileBytes;
+use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 /// LDR X1, [X0] (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDR--immediate---Load-register--immediate-->).
 const LOAD: u32 = 0xF940_0001;
@@ -120,7 +120,7 @@ fn fastest(case: &Case) -> Option<Duration> {
         .chain(&[SUPERVISOR_CALL])
         .flat_map(|word| word.to_le_bytes())
         .collect();
-    let bytes = memory
+    let mut bytes = memory
         .borrow(LOWEST_ADDRESS..LOWEST_ADDRESS + code.len() as u64)
         .expect("addresses inside the space");
     assert_eq!(bytes.write(&code), code.len(), "the code written");
