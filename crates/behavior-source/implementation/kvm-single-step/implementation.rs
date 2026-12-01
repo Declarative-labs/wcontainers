@@ -13,7 +13,8 @@ use std::mem;
 use std::ops::Range;
 
 use aarch64_cpu::registers::{
-    CPACR_EL1, ID_AA64MMFR2_EL1, ID_AA64PFR0_EL1, MDSCR_EL1, SCTLR_EL1, SPSR_EL1,
+    CPACR_EL1, FieldValue, ID_AA64MMFR2_EL1, ID_AA64PFR0_EL1, MDSCR_EL1, SCTLR_EL1, SPSR_EL1,
+    TCR_EL1,
 };
 use aarch64_paging::descriptor::El1Attributes;
 use wcontainers_abi::PAGE_SIZE;
@@ -156,7 +157,8 @@ fn untrapping_sme(cpacr: u64, features1: u64) -> u64 {
 }
 
 /// [E0PD1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/TCR-EL1--Translation-Control-Register--EL1-#:~:text=E0PD1%2C%20bit%20%5B56%5D), which makes every EL0 access to the handler's half fault at level 0, as Linux sets it on a chip with FEAT_E0PD.
-const E0PD1: u64 = 1 << 56;
+const E0PD1: FieldValue<u64, TCR_EL1::Register> =
+    FieldValue::<u64, TCR_EL1::Register>::new(1, 56, 1);
 
 /// A slot loaded for the next run, and the pages of it that EL0 may write.
 struct LoadedSlot {
@@ -368,14 +370,14 @@ impl KvmSingleStepMachine {
         self.entry_pstate = pstate;
         let has_e0pd =
             ID_AA64MMFR2_EL1::E0PD.read(self.machine.get(Register::MemoryModelFeatures2)?) != 0;
-        let tcr = if has_e0pd { tcr | E0PD1 } else { tcr };
+        let tcr = if has_e0pd { E0PD1.modify(tcr) } else { tcr };
         // CTR_EL0 is readable at EL0, as Linux has it.
-        let sctlr = sctlr | SCTLR_EL1::UCT::DontTrap.value;
+        let sctlr = SCTLR_EL1::UCT::DontTrap.modify(sctlr);
         let has_sve =
             ID_AA64PFR0_EL1::SVE.read(self.machine.get(Register::ProcessorFeatures)?) != 0;
         self.scalable_vectors = has_sve;
         let cpacr = if has_sve {
-            cpacr | CPACR_EL1::ZEN::TrapNothing.value
+            CPACR_EL1::ZEN::TrapNothing.modify(cpacr)
         } else {
             cpacr
         };
@@ -713,7 +715,7 @@ impl KvmSingleStepMachine {
                 continue;
             }
             let address =
-                base | index << (PAGE_SIZE.trailing_zeros() + (LEAF_LEVEL - level) * LEVEL_BITS);
+                base + (index << (PAGE_SIZE.trailing_zeros() + (LEAF_LEVEL - level) * LEVEL_BITS));
             if level == LEAF_LEVEL {
                 leaves.insert(address, entry);
             } else {
@@ -1307,13 +1309,17 @@ fn to_unmapped_entry(level: u32) -> u64 {
 }
 
 fn to_table_entry(table: u64) -> u64 {
-    table | (El1Attributes::VALID | El1Attributes::TABLE_OR_PAGE).bits() as u64
+    // The table is a page, so its address holds none of the attribute bits.
+    table
+        + El1Attributes::VALID
+            .union(El1Attributes::TABLE_OR_PAGE)
+            .bits() as u64
 }
 
 fn to_page_entry(frame: u64, data_access: DataAccess, instruction_fetch: InstructionFetch) -> u64 {
     let access = match data_access {
         DataAccess::Forbidden => El1Attributes::empty(),
-        DataAccess::ReadOnly => El1Attributes::USER | El1Attributes::READ_ONLY,
+        DataAccess::ReadOnly => El1Attributes::USER.union(El1Attributes::READ_ONLY),
         DataAccess::ReadWrite => El1Attributes::USER,
     };
     let fetch = match instruction_fetch {
@@ -1323,12 +1329,13 @@ fn to_page_entry(frame: u64, data_access: DataAccess, instruction_fetch: Instruc
     let normal = to_handler_attributes(ATTRIBUTE_NORMAL).difference(El1Attributes::UXN);
     // Not global, as Linux maps a program's pages.
     let attributes = normal
-        | El1Attributes::TABLE_OR_PAGE
-        | El1Attributes::PXN
-        | El1Attributes::NON_GLOBAL
-        | access
-        | fetch;
-    frame | attributes.bits() as u64
+        .union(El1Attributes::TABLE_OR_PAGE)
+        .union(El1Attributes::PXN)
+        .union(El1Attributes::NON_GLOBAL)
+        .union(access)
+        .union(fetch);
+    // The frame is a page, so its address holds none of the attribute bits.
+    frame + attributes.bits() as u64
 }
 
 // A page no delta gives a permission to is left as fresh tables leave it, which must be the architecture's default.
@@ -1387,9 +1394,9 @@ fn to_registers(processor: &Processor<()>) -> Registers {
         stack_pointer: processor.stack_pointer,
         program_counter: processor.program_counter,
         // Only NZCV: any other bit would put EL0 in another state, which the handler does not expect.
-        saved_program_status: u64::from(
+        saved_program_status: el0.modify(u64::from(
             ConditionFlags::from_bits_truncate(processor.condition_flags.bits()).bits(),
-        ) | el0.value,
+        )),
         software_thread_id: processor.software_thread_id,
         floating_point_control: processor.floating_point_control,
         floating_point_status: processor.floating_point_status,
