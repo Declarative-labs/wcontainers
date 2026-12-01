@@ -1351,7 +1351,7 @@ fn compose_bytes(
     let first = values.partition_point(|run| run.addresses.end <= address);
     for run in values[first..]
         .iter()
-        .take_while(|run| run.addresses.start < end)
+        .take_while(|run| (..end).contains(&run.addresses.start))
     {
         let Some(run_bytes) = to_run_bytes(run, memory) else {
             continue;
