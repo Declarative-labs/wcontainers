@@ -39,6 +39,9 @@ use crate::views::{self, SamplerView};
 use crate::windows::{self, Windows};
 use wcontainers_nir::mesa::Staged;
 
+/// The timeout Gallium gives for a wait without limit (`OS_TIMEOUT_INFINITE`), in nanoseconds.
+const WAIT_WITHOUT_LIMIT: u64 = u64::MAX;
+
 /// A kind of the Gallium trait whose calls are not yet moved onto it: no value of it is ever made,
 /// so every call taking one cannot be made, and every call making one is refused.
 #[derive(Clone, Debug)]
@@ -342,7 +345,8 @@ impl<B: HostWindows> Gallium for Driver<B> {
         });
     }
 
-    /// Done at once when the work is; otherwise waited for, unless the caller gives no time.
+    /// Done at once when the work is; otherwise waited for: without limit for Gallium's infinite
+    /// timeout, else polled until `timeout` nanoseconds have passed.
     fn fence_finish(
         &self,
         _: Option<&Self::Context>,
@@ -351,14 +355,23 @@ impl<B: HostWindows> Gallium for Driver<B> {
     ) -> bool {
         guest_call(guest::SCREEN, true, || {
             let mut backend = self.shared.backend();
-            if backend.fence_done(&fence.fence) {
+            let now = std::time::Instant::now();
+            let Some(deadline) = (timeout != WAIT_WITHOUT_LIMIT)
+                .then(|| now.checked_add(std::time::Duration::from_nanos(timeout)))
+                .flatten()
+            else {
+                backend.wait_fence(&fence.fence);
                 return true;
+            };
+            loop {
+                if backend.fence_done(&fence.fence) {
+                    return true;
+                }
+                if std::time::Instant::now() >= deadline {
+                    return false;
+                }
+                std::thread::yield_now();
             }
-            if timeout == 0 {
-                return false;
-            }
-            backend.wait_fence(&fence.fence);
-            true
         })
     }
 
