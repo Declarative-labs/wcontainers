@@ -124,8 +124,8 @@ const ENTRY_SWITCH: &str = "SINGLE_STEP_ENTRY";
 enum EntryPath {
     /// Writes TPIDR_EL1, PC and PSTATE through KVM, and the handler opens the OS lock, every run.
     Plain,
-    /// Leaves the CPU where the last run's doorbell left it, parked at the entry past the OS lock with TPIDR_EL1 at
-    /// the slot, which is the same for every state a machine runs; writes all three after a run that did not end there.
+    /// Leaves the CPU where the last run's doorbell left it, parked at the entry past the OS lock, and writes only
+    /// TPIDR_EL1; writes all three after a run that did not end there.
     Incremental,
 }
 
@@ -250,9 +250,9 @@ pub struct KvmSingleStepMachine {
     resolved: Resolved,
     loading: MemoryLoading,
     entry_path: EntryPath,
-    /// Whether the CPU waits at the doorbell of a run that ended there, with TPIDR_EL1 at the slot, which goes on to the
-    /// entry with the OS lock open, PSTATE that of the handler and every other system register as the setup left it;
-    /// false when the CPU may be anywhere else.
+    /// Whether the CPU waits at the doorbell of a run that ended there, which goes on to the entry with the OS lock open,
+    /// PSTATE that of the handler and every other system register as the setup left it; false when the CPU may be
+    /// anywhere else.
     parked: bool,
     resident: Resident,
     /// Set during a run and after a failed one, when the CPU may be anywhere: the next state makes a new machine.
@@ -724,7 +724,7 @@ impl KvmSingleStepMachine {
         }
     }
 
-    /// Enters the handler at the slot, the same for every state the machine runs, and waits until it leaves.
+    /// Enters the handler at the slot and waits until it leaves.
     fn run(&mut self, slot: u64) -> Result<(), Refusal> {
         let all = [
             (Register::HandlerThread, linear(slot)),
@@ -732,7 +732,7 @@ impl KvmSingleStepMachine {
             (Register::Pstate, self.entry_pstate),
         ];
         let writes = if self.entry_path == EntryPath::Incremental && self.parked {
-            &all[..0]
+            &all[..1]
         } else {
             &all[..]
         };

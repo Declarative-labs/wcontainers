@@ -1253,32 +1253,40 @@ fn the_resolving_keeps_room_for_its_kept_entries_only() {
     assert_eq!(rooms, [KEPT_ENTRIES; 6]);
 }
 
-/// An incremental entry leaves the CPU where the last run parked it and writes no register, so a program counter
-/// changed there sends the run to it; a plain entry writes it anew and runs the state. Either way the next state runs as
-/// on a fresh machine.
+/// An incremental entry leaves the CPU where the last run parked it and writes only TPIDR_EL1, so a program counter
+/// changed there sends the run to it, whether the next state's slot is the last one's or another; a plain entry writes
+/// all three anew and runs the state. Without the change, and after it, each state runs as on a fresh machine.
 #[test]
 #[ignore = "needs KVM"]
 fn an_incremental_entry_runs_on_from_where_the_cpu_parked_and_a_plain_one_writes_it_anew() {
-    let state = to_store(DATA + 8, Vec::new());
-    let expected = run_on(&mut to_machine(MemoryLoading::Full), &state);
+    let small = to_store(DATA + 8, Vec::new());
+    // Loaded whole into the arena's slot, where an incremental load puts a small state into the resident slot.
+    let whole = to_large_store(RESIDENT_ROOM + RESIDENT_ROOM / 4);
+    let cases = [
+        (MemoryLoading::Full, &small, &small),
+        (MemoryLoading::Incremental, &small, &small),
+        (MemoryLoading::Checked, &small, &small),
+        (MemoryLoading::Incremental, &small, &whole),
+        (MemoryLoading::Incremental, &whole, &small),
+    ];
     for entry_path in [EntryPath::Plain, EntryPath::Incremental] {
-        for loading in LOADINGS {
+        for (index, (loading, first, second)) in cases.into_iter().enumerate() {
+            let expected =
+                [first, second, second].map(|state| run_on(&mut to_machine(loading), state));
             let mut chip = to_machine(loading);
             chip.entry_path = entry_path;
-            assert_eq!(
-                run_on(&mut chip, &state),
-                expected,
-                "{entry_path:?} {loading:?}"
-            );
+            let case = format!("{entry_path:?} {loading:?} case {index}");
+            assert_eq!(run_on(&mut chip, first), expected[0], "{case}");
+            assert_eq!(run_on(&mut chip, second), expected[1], "{case}");
             // Address 0, which no state here maps, so that EL1 running from it takes an instruction abort.
             if let Err(error) = chip.machine.set(Register::Pc, u64::MIN) {
                 panic!("{error:?}");
             }
-            let answer = chip.execute_single_instruction(state.clone());
+            let answer = chip.execute_single_instruction(second.clone());
             match entry_path {
                 EntryPath::Plain => {
-                    let after = answer.unwrap_or_else(|refusal| panic!("{refusal:?}"));
-                    assert_eq!(after.processor.program_counter, CODE + 4, "{loading:?}");
+                    let after = answer.unwrap_or_else(|refusal| panic!("{case}: {refusal:?}"));
+                    assert_eq!(after.processor.program_counter, CODE + 4, "{case}");
                 }
                 EntryPath::Incremental => {
                     let Err(Refusal::UnexpectedException {
@@ -1287,20 +1295,16 @@ fn an_incremental_entry_runs_on_from_where_the_cpu_parked_and_a_plain_one_writes
                         ..
                     }) = answer
                     else {
-                        panic!("{loading:?}: an incremental entry wrote the program counter");
+                        panic!("{case}: the entry wrote the program counter or not the slot");
                     };
                     assert_eq!(
                         (ESR_EL1::EC.read_as_enum::<Class>(syndrome), return_address),
                         (Some(Class::InstrAbortCurrentEL), u64::MIN),
-                        "{loading:?}"
+                        "{case}"
                     );
                 }
             }
-            assert_eq!(
-                run_on(&mut chip, &state),
-                expected,
-                "{entry_path:?} {loading:?} after"
-            );
+            assert_eq!(run_on(&mut chip, second), expected[2], "{case} after");
         }
     }
 }
