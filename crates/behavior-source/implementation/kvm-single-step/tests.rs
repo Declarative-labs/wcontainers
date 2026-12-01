@@ -16,11 +16,14 @@ use wcontainers_processor_architecture_arm64::{
 use wcontainers_volatile_bytes::VolatileBytes;
 
 use crate::guest_layout::{HANDLER_HALF, linear};
+use crate::machine::Register;
 use crate::syndrome::{to_exception, to_syndrome};
 use crate::{
-    ARENA, ARENA_START, HANDLER, KvmSingleStepMachine, MappedRange, MemoryLoading, Refusal,
-    Resolved, UNMAPPED_TABLES, WINDOW_BYTES, count_resident_pages, count_tables, resolve_memory,
-    to_page_entry, to_table_entry, to_unmapped_entry, unmapped_table, untrapping_sme,
+    ARENA, ARENA_START, BOOT_MAP, EntryPath, HANDLER, HANDLER_STACK, KEPT_ENTRIES,
+    KvmSingleStepMachine, MappedRange, MemoryLoading, Reach, Refusal, Resolved, UNMAPPED_TABLES,
+    WINDOW_BYTES, count_resident_pages, count_tables, find_latest, join_across_windows,
+    release_excess_room, resolve_memory, to_page_entry, to_table_entry, to_unmapped_entry,
+    unmapped_table, untrapping_sme,
 };
 
 /// Class-specific bits that each name something in some class: none, a level 0 write fault, the most a BRK comment
@@ -477,6 +480,9 @@ fn a_large_writable_range_reports_each_change_once() {
                 "{loading:?} {address:#x}"
             );
         }
+        // The host held one window of each side at a time, never the whole range.
+        let held = [chip.bytes_before.capacity(), chip.bytes_after.capacity()];
+        assert_eq!(held, [WINDOW_BYTES as usize; 2], "{loading:?}");
     }
 }
 
@@ -1138,4 +1144,277 @@ fn writable_pages_are_runs_with_their_first_frame_while_their_frames_follow_on()
     run_on(&mut chip, &to_store(DATA + 8, vec![second]));
     run_on(&mut chip, &both);
     assert_eq!(to_writable_runs(&chip), [(data, true), (joined, false)]);
+}
+
+/// Each run of addresses is held by the latest change that reaches it, pieces of one change join only where they meet,
+/// and a change an earlier one hides cuts nothing.
+#[test]
+fn the_latest_change_holds_each_run_and_its_pieces_join_only_where_they_meet() {
+    let cases = [
+        (
+            vec![(0..2, 5), (4..6, 5), (5..8, 1)],
+            vec![(0..2, 5), (4..6, 5), (6..8, 1)],
+        ),
+        (vec![(0..10, 1), (2..4, 0)], vec![(0..10, 1)]),
+        (
+            vec![(0..10, 0), (2..4, 1)],
+            vec![(0..2, 0), (2..4, 1), (4..10, 0)],
+        ),
+    ];
+    let (mut bounds, mut open, mut latest) =
+        (Vec::new(), std::collections::BinaryHeap::new(), Vec::new());
+    for (given, wanted) in cases {
+        let mut reaches: Vec<Reach> = given
+            .iter()
+            .map(|(addresses, change)| Reach {
+                addresses: addresses.clone(),
+                change: *change,
+            })
+            .collect();
+        find_latest(&mut reaches, &mut bounds, &mut open, &mut latest);
+        let runs: Vec<_> = latest
+            .iter()
+            .map(|reach| (reach.addresses.clone(), reach.change))
+            .collect();
+        assert_eq!(runs, wanted, "{given:?}");
+    }
+}
+
+/// The runs of bytes a hook receives, in order.
+#[derive(Default)]
+struct Received(Vec<(u64, Vec<u8>)>);
+
+impl wcontainers_processor_architecture::MemorySink<Arm64<User>> for Received {
+    fn on_memory_mutated(&mut self, mutation: MemoryDelta<'_, Arm64<User>>) {
+        match mutation {
+            MemoryDelta::ValueAssignment { start, bytes } => self.0.push((start, bytes.to_vec())),
+            MemoryDelta::PermissionAssignment { .. } => panic!("a window changed a permission"),
+        }
+    }
+}
+
+/// The end of the first of two windows the joining test passes changes through, and of the second.
+const FIRST_WINDOW_END: u64 = 16;
+const SECOND_WINDOW_END: u64 = 32;
+
+/// A change that runs to the end of its window waits for the next window: it joins a change that starts where it ends,
+/// and is passed on alone before one that starts later; a change that ends before its window's end is passed on at once.
+#[test]
+fn a_change_at_a_window_s_end_joins_only_the_change_that_starts_where_it_ends() {
+    let value = |start: u64, bytes: &[u8]| MemoryDelta::ValueAssignment {
+        start,
+        bytes: Cow::Owned(bytes.to_vec()),
+    };
+    let cases = [
+        (16, vec![(14, vec![1, 2, 3, 4])]),
+        (20, vec![(14, vec![1, 2]), (20, vec![3, 4])]),
+    ];
+    for (second_start, wanted) in cases {
+        let mut pending = None;
+        let mut received = Received::default();
+        join_across_windows(
+            &mut pending,
+            value(14, &[1, 2]),
+            FIRST_WINDOW_END,
+            &mut received,
+        );
+        assert_eq!(received.0, [], "held at the first window's end");
+        join_across_windows(
+            &mut pending,
+            value(second_start, &[3, 4]),
+            SECOND_WINDOW_END,
+            &mut received,
+        );
+        assert_eq!((received.0, pending), (wanted, None), "{second_start}");
+    }
+}
+
+/// Once a state is done, each of the resolving's buffers keeps room for at most its kept entries, however many the
+/// state needed.
+#[test]
+fn the_resolving_keeps_room_for_its_kept_entries_only() {
+    let mut resolved = Resolved::default();
+    let many = 4 * KEPT_ENTRIES;
+    resolved.mapped.reserve(many);
+    resolved.values.reserve(many);
+    resolved.reaches.reserve(many);
+    resolved.latest.reserve(many);
+    resolved.bounds.reserve(many);
+    resolved.open.reserve(many);
+    release_excess_room(&mut resolved);
+    let rooms = [
+        resolved.mapped.capacity(),
+        resolved.values.capacity(),
+        resolved.reaches.capacity(),
+        resolved.latest.capacity(),
+        resolved.bounds.capacity(),
+        resolved.open.capacity(),
+    ];
+    assert_eq!(rooms, [KEPT_ENTRIES; 6]);
+}
+
+/// An incremental entry leaves the CPU where the last run parked it and writes no register, so a program counter
+/// changed there sends the run to it; a plain entry writes it anew and runs the state. Either way the next state runs as
+/// on a fresh machine.
+#[test]
+#[ignore = "needs KVM"]
+fn an_incremental_entry_runs_on_from_where_the_cpu_parked_and_a_plain_one_writes_it_anew() {
+    let state = to_store(DATA + 8, Vec::new());
+    let expected = run_on(&mut to_machine(MemoryLoading::Full), &state);
+    for entry_path in [EntryPath::Plain, EntryPath::Incremental] {
+        for loading in LOADINGS {
+            let mut chip = to_machine(loading);
+            chip.entry_path = entry_path;
+            assert_eq!(
+                run_on(&mut chip, &state),
+                expected,
+                "{entry_path:?} {loading:?}"
+            );
+            // Address 0, which no state here maps, so that EL1 running from it takes an instruction abort.
+            if let Err(error) = chip.machine.set(Register::Pc, u64::MIN) {
+                panic!("{error:?}");
+            }
+            let answer = chip.execute_single_instruction(state.clone());
+            match entry_path {
+                EntryPath::Plain => {
+                    let after = answer.unwrap_or_else(|refusal| panic!("{refusal:?}"));
+                    assert_eq!(after.processor.program_counter, CODE + 4, "{loading:?}");
+                }
+                EntryPath::Incremental => {
+                    let Err(Refusal::UnexpectedException {
+                        syndrome,
+                        return_address,
+                        ..
+                    }) = answer
+                    else {
+                        panic!("{loading:?}: an incremental entry wrote the program counter");
+                    };
+                    assert_eq!(
+                        (ESR_EL1::EC.read_as_enum::<Class>(syndrome), return_address),
+                        (Some(Class::InstrAbortCurrentEL), u64::MIN),
+                        "{loading:?}"
+                    );
+                }
+            }
+            assert_eq!(
+                run_on(&mut chip, &state),
+                expected,
+                "{entry_path:?} {loading:?} after"
+            );
+        }
+    }
+}
+
+/// A checked load panics when the guest lacks a page a value of the state reaches, here one no permission maps.
+#[test]
+#[ignore = "needs KVM"]
+#[should_panic(expected = "checked loading: the guest holds memory other than the state's")]
+fn a_checked_load_panics_where_the_guest_lacks_the_page_of_a_value() {
+    let state = to_store(
+        DATA + 8,
+        vec![MemoryDelta::ValueAssignment {
+            start: ELSEWHERE + 8,
+            bytes: Cow::Borrowed(&TWO_BYTES),
+        }],
+    );
+    let mut chip = to_machine(MemoryLoading::Checked);
+    run_on(&mut chip, &state);
+    chip.resident.frames.remove(&ELSEWHERE);
+    run_on(&mut chip, &state);
+}
+
+/// Returns the bytes of guest memory at the addresses.
+fn to_guest_bytes(chip: &KvmSingleStepMachine, addresses: std::ops::Range<u64>) -> Vec<u8> {
+    let mut bytes = vec![0; (addresses.end - addresses.start) as usize];
+    chip.read_bytes(addresses.start, &mut bytes);
+    bytes
+}
+
+/// A run writes nothing of the set-up's own pages but the handler's stack: the boot map, the handler and the tables
+/// that lead nowhere hold what the set-up wrote.
+#[test]
+#[ignore = "needs KVM"]
+fn a_run_leaves_the_set_up_s_pages_but_the_handler_s_stack_as_they_were() {
+    let below = BOOT_MAP..HANDLER_STACK;
+    let above = HANDLER_STACK + PAGE_SIZE..ARENA_START;
+    for loading in LOADINGS {
+        let mut chip = to_machine(loading);
+        let before = [
+            to_guest_bytes(&chip, below.clone()),
+            to_guest_bytes(&chip, above.clone()),
+        ];
+        run_on(&mut chip, &to_store(DATA + 8, Vec::new()));
+        let after = [
+            to_guest_bytes(&chip, below.clone()),
+            to_guest_bytes(&chip, above.clone()),
+        ];
+        assert!(after == before, "{loading:?}");
+    }
+}
+
+/// [RDVL X0, #1](https://developer.arm.com/documentation/ddi0602/latest/SVE-Instructions/RDVL--Read-multiple-of-vector-register-size-to-scalar-register-):
+/// the vector length in bytes.
+const READ_VECTOR_LENGTH: u32 = 0x04BF_5020;
+
+/// Bytes of the shortest vector length, 128 bits, which the machine sets.
+const SHORTEST_VECTOR_BYTES: u64 = 16;
+
+/// On a host with SVE, EL0 runs SVE at the shortest vector length; without it the word is undefined.
+#[test]
+#[ignore = "needs KVM"]
+fn sve_runs_at_el0_at_the_shortest_vector_length_where_the_host_has_it() {
+    for loading in LOADINGS {
+        let mut chip = to_machine(loading);
+        let after = to_after(
+            &mut chip,
+            to_state(READ_VECTOR_LENGTH, DATA, ConditionFlags::empty()),
+        );
+        let processor = after.processor;
+        let wanted = if std::arch::is_aarch64_feature_detected!("sve") {
+            (None, SHORTEST_VECTOR_BYTES, CODE + 4)
+        } else {
+            (Some(Exception::UndefinedInstruction), u64::MIN, CODE)
+        };
+        assert_eq!(
+            (
+                processor.exception,
+                processor.general_purpose_registers[0],
+                processor.program_counter
+            ),
+            wanted,
+            "{loading:?}"
+        );
+    }
+}
+
+/// Where the next page lies apart from the large states' own: a gibibyte after them.
+const FAR_START: u64 = 2 * FIRST_LEVEL_BLOCK;
+
+/// A state that fits the resident pages alone, but not beside the frames an earlier state left there, starts them anew
+/// and runs as on a fresh machine.
+#[test]
+#[ignore = "needs KVM"]
+fn a_state_that_fits_the_resident_pages_only_when_they_are_empty_starts_them_anew() {
+    let writable = RESIDENT_ROOM * 3 / 5;
+    let first = to_large_undefined(writable);
+    let mut second = to_large_undefined(0);
+    second.memory_mutations.push(to_permission(
+        FAR_START..FAR_START + writable * PAGE_SIZE,
+        READ_WRITE,
+    ));
+    for loading in [MemoryLoading::Incremental, MemoryLoading::Checked] {
+        let expected = run_on(&mut to_machine(loading), &second);
+        let mut chip = to_machine(loading);
+        run_on(&mut chip, &first);
+        assert!(
+            chip.resident.frames.contains_key(&LARGE_START),
+            "{loading:?}"
+        );
+        assert_eq!(run_on(&mut chip, &second), expected, "{loading:?}");
+        let held = [
+            chip.resident.frames.contains_key(&LARGE_START),
+            chip.resident.frames.contains_key(&FAR_START),
+        ];
+        assert_eq!(held, [false, true], "{loading:?}");
+    }
 }

@@ -1596,6 +1596,50 @@ pub fn cleans_and_invalidates_the_lines_of_a_buffer(linux: impl LinuxProcess) {
     assert!(held.iter().all(|word| *word == WORD));
 }
 
+/// Where the test of line operations on an unmapped address searches: apart from the others.
+#[cfg(target_arch = "aarch64")]
+const LINE_SEARCH_START: usize = SEARCH_START * 33;
+/// The variable that makes a run of a test's binary do one line operation on an unmapped address and exit, and its two
+/// values.
+#[cfg(target_arch = "aarch64")]
+const LINE_OPERATION: &str = "WCONTAINERS_LINUX_PROCESS_LINE_OPERATION";
+#[cfg(target_arch = "aarch64")]
+const DATA_LINE: &str = "data";
+#[cfg(target_arch = "aarch64")]
+const INSTRUCTION_LINE: &str = "instruction";
+
+/// Cleaning a data line or invalidating an instruction line at an address the process does not map faults, as a load
+/// there does: Linux ends the process with SIGSEGV. Each operation runs in a new run of the test's own binary, the
+/// test named `test`, which exits normally only when the operation does not fault.
+#[cfg(target_arch = "aarch64")]
+pub fn a_line_operation_on_an_unmapped_address_faults(linux: impl LinuxProcess, test: &str) {
+    if let Ok(operation) = std::env::var(LINE_OPERATION) {
+        let (address, mapping) = fixed_pages(&linux, LINE_SEARCH_START, 1);
+        drop(mapping);
+        match operation.as_str() {
+            DATA_LINE => linux.dc_cvau(address),
+            INSTRUCTION_LINE => linux.ic_ivau(address),
+            other => panic!("no line operation {other}"),
+        }
+        std::process::exit(0);
+    }
+    let binary = std::env::current_exe().expect("the test's own binary");
+    for operation in [DATA_LINE, INSTRUCTION_LINE] {
+        let status = Command::new(&binary)
+            .args([test, "--exact", "--include-ignored", "--test-threads=1"])
+            .env(LINE_OPERATION, operation)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .expect("the test's own binary runs");
+        assert_eq!(
+            status.signal(),
+            Some(NixSignal::SIGSEGV as i32),
+            "{operation}"
+        );
+    }
+}
+
 /// The bytes of the longest predicate register.
 ///
 /// One bit for each byte of the longest vector SVE allows, 2048 bits
@@ -1897,6 +1941,15 @@ macro_rules! tests {
         #[test]
         fn cleans_and_invalidates_the_lines_of_a_buffer() {
             $crate::cleans_and_invalidates_the_lines_of_a_buffer($value);
+        }
+
+        #[cfg(target_arch = "aarch64")]
+        #[test]
+        fn a_line_operation_on_an_unmapped_address_faults() {
+            $crate::a_line_operation_on_an_unmapped_address_faults(
+                $value,
+                "a_line_operation_on_an_unmapped_address_faults",
+            );
         }
 
         #[cfg(target_arch = "aarch64")]

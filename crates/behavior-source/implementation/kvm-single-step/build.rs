@@ -68,7 +68,6 @@ fn assemble() -> (Vec<u8>, u64) {
             "SLOT_TRANSLATION_TABLE",
             offset_of!(Slot, translation_table) as u64,
         ),
-        ("SLOT_NEXT", offset_of!(Slot, next) as u64),
         ("SLOT_ENDING", offset_of!(Slot, ending) as u64),
         (
             "SLOT_SCALABLE_VECTORS",

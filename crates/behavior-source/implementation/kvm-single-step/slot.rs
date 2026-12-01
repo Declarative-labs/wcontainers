@@ -45,19 +45,18 @@ const PREDICATE_ALIGNMENT: usize = 7;
 /// FFR's place among the predicates, in units of one predicate.
 pub(crate) const FIRST_FAULT_PLACE: usize = PREDICATE_REGISTERS;
 
-/// One state in guest memory: its registers before and after, and where the handler goes next.
+/// One state in guest memory: its registers before and after, and how its run ended.
 #[repr(C)]
 #[derive(Clone, Copy, IntoBytes, FromBytes, Immutable, KnownLayout)]
 pub(crate) struct Slot {
-    /// TTBR0_EL1 while the instruction runs: the slot's top-level table and its ASID.
+    /// TTBR0_EL1 while the instruction runs: the slot's top-level table, with ASID 0.
     pub(crate) translation_table: u64,
-    /// The linear address of the next slot of the batch, zero after the last.
-    pub(crate) next: u64,
     /// An [`Ending`], which the handler writes.
     pub(crate) ending: u64,
-    /// Not zero where the chip has SVE, so that the handler loads and saves the predicates and FFR; it also puts
-    /// `before` where the alignment of its vector registers puts it.
+    /// Not zero where the chip has SVE, so that the handler loads and saves the predicates and FFR.
     pub(crate) scalable_vectors: u64,
+    /// Unused: it puts `before` where the alignment of its vector registers puts it.
+    pub(crate) alignment: u64,
     pub(crate) before: Registers,
     pub(crate) after: Registers,
 }
@@ -69,7 +68,7 @@ pub(crate) enum Ending {
     NotRun,
     /// An exception from EL0: the software step after the instruction, or the instruction's own.
     ExceptionFromEl0,
-    /// Any other exception, which the handler does not expect: the batch stops there.
+    /// Any other exception, which the handler does not expect.
     Unexpected,
 }
 

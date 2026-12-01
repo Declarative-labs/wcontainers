@@ -1,8 +1,8 @@
 // The handler at EL1 of the single step machine's guest, assembled by build.rs into the bytes the machine copies
 // into guest memory. The build script defines every name in capitals from the slot's layout and the guest's.
 //
-// Every exception but a synchronous one from EL0 is unexpected. The handler keeps the current slot in TPIDR_EL1,
-// and leaves the guest by the doorbell's hypervisor call once a slot's `next` is zero.
+// Every exception but a synchronous one from EL0 is unexpected. The handler keeps the slot in TPIDR_EL1, and leaves
+// the guest by the doorbell's hypervisor call once the slot has ended.
 
     .arch_extension sve
     .text
@@ -21,7 +21,7 @@ handler_vectors:
     .balign VECTOR_BYTES
     .endr
 // The entry: unlock the OS lock, which stops software step, forget the translations and instructions of the frames
-// the last batch used, then run the slot. Within a batch each slot has its own ASID and frames.
+// the last run used, then run the slot.
 handler_entry:
     msr oslar_el1, xzr
 // Where a CPU left at the doorbell goes on to, its OS lock already open.
@@ -30,7 +30,6 @@ handler_entry:
     ic ialluis
     dsb ish
     isb
-3:
     mrs x0, tpidr_el1
     ldr x1, [x0, #SLOT_TRANSLATION_TABLE]
     msr ttbr0_el1, x1
@@ -102,7 +101,7 @@ handler_entry:
     ldr x30, [x1, #240]
     ldp x0, x1, [x1, #0]
     eret
-// A synchronous exception from EL0: save everything into the slot, then run the next one.
+// A synchronous exception from EL0: save everything into the slot, then ring the doorbell.
 5:
     str x0, [sp, #-16]!
     mrs x0, tpidr_el1
@@ -180,11 +179,8 @@ handler_entry:
     mrs x0, tpidr_el1
     mov x1, #ENDING_EXCEPTION_FROM_EL0
     str x1, [x0, #SLOT_ENDING]
-    ldr x1, [x0, #SLOT_NEXT]
-    cbz x1, 6f
-    msr tpidr_el1, x1
-    b 3b
-// Any other exception: record what the syndrome registers say, and stop the batch.
+    b 6f
+// Any other exception: record what the syndrome registers say, and ring the doorbell.
 8:
     mrs x0, tpidr_el1
     mov x1, #ENDING_UNEXPECTED
