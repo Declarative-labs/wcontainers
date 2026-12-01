@@ -715,21 +715,30 @@ fn a_loop_whose_piece_stands_in_is_written_for_a_way_of_its_own() {
             })
             .unwrap_or_else(|| panic!("{what}: a b.ne back to a look"));
         for (k, &w) in words.iter().enumerate().take(back).skip(look + 2) {
-            assert!(!uses_the_page(w), "{what}: word {k} of the turn uses the page");
+            assert!(
+                !uses_the_page(w),
+                "{what}: word {k} of the turn uses the page"
+            );
         }
     }
 }
 
-/// `add x0, x0, #1`, then a loop that names every register but x0, x1, x3, x18, x23 and x28 (looks_run.rs
-/// `moved_loop`): the loop's part keeps u in x3 and the base in x1 (way.rs `for_parts`), and is entered from the first
-/// part, of the usual way, by falling through. At each of its instructions in the main line the position map says
-/// where the guest's registers are (carry.rs `entered`): x3's and x1's values in the words after the page that keep
-/// them (way.rs `IN_PROCESS_WITHHELD_AT` 128, then x15's, the base's, x3's and x1's words: 144 and 152), and x15's and
-/// x24's in their own registers.
+/// `add x1, x1, #1; add x3, x3, #1`, then a loop that names every register but x1, x3, x18, x23 and x28 (`subs x2, x2,
+/// #1`, an add of x0 and of each of x4 up, `b.ne` back): the piece as a whole names every register, so its first part
+/// stands in for u and the base, and the loop's part keeps u in x3 and the base in x1 (way.rs `for_parts`) and is
+/// entered from the first part by falling through. At each of the loop's instructions in the main line the position map says where the guest's
+/// registers are (carry.rs `entered`): x3's and x1's values in the words after the page that keep them (way.rs
+/// `IN_PROCESS_WITHHELD_AT` 128, then x15's, the base's, x3's and x1's words: 144 and 152), and x15's and x24's in
+/// their own registers.
 #[test]
 fn a_part_entered_from_another_way_says_where_the_guest_s_registers_are() {
-    let mut code = vec![0x9100_0400];
-    code.extend(moved_loop());
+    let named: Vec<u32> = (0..31)
+        .filter(|r| ![1, 2, 3, 18, 23, 28].contains(r))
+        .collect();
+    let mut code = vec![0x9100_0421, 0x9100_0463, 0xf100_0442];
+    code.extend(named.iter().map(|&r| 0x9100_0400 | (r << 5) | r));
+    let back = -(code.len() as i64 - 2);
+    code.push(0x5400_0001 | ((back as u32) & 0x7_ffff) << 5);
     let t = translated(&code, LookAhead::Full, &WINDOW_WAY);
     let what = format!("{:08x?}", t.words);
     let held = [
