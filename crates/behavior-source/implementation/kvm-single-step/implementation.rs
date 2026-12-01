@@ -458,15 +458,7 @@ impl KvmSingleStepMachine {
             }
         }
         self.next_free_page = next_free_page;
-        let slot_contents = Slot {
-            translation_table: top,
-            ending: Ending::NotRun as u64,
-            scalable_vectors: u64::from(self.scalable_vectors),
-            before: to_registers(processor),
-            after: to_registers(processor),
-            ..Slot::new_zeroed()
-        };
-        self.write_slot(slot, &slot_contents);
+        self.write_slot(slot, &to_slot(top, self.scalable_vectors, processor));
         Some(LoadedSlot {
             slot,
             writable: writable_start..self.writable_runs.len(),
@@ -530,15 +522,10 @@ impl KvmSingleStepMachine {
             held.extend(memory.iter().cloned().map(MemoryDelta::into_owned));
             held
         });
-        let slot_contents = Slot {
-            translation_table: RESIDENT_TOP,
-            ending: Ending::NotRun as u64,
-            scalable_vectors: u64::from(self.scalable_vectors),
-            before: to_registers(processor),
-            after: to_registers(processor),
-            ..Slot::new_zeroed()
-        };
-        self.write_slot(RESIDENT_SLOT, &slot_contents);
+        self.write_slot(
+            RESIDENT_SLOT,
+            &to_slot(RESIDENT_TOP, self.scalable_vectors, processor),
+        );
         let loaded = LoadedSlot {
             slot: RESIDENT_SLOT,
             writable: 0..self.writable_runs.len(),
@@ -689,18 +676,29 @@ impl KvmSingleStepMachine {
                 }
             }
         }
+        // Each message names the first page that differs, so that a broken table never prints all it maps.
         if leaves != wanted || frameless {
+            let first = leaves
+                .iter()
+                .zip(&wanted)
+                .find(|(held, given)| held != given);
             eprintln!(
-                "checked loading: the guest's tables map {leaves:#x?}, the state {wanted:#x?}"
+                "checked loading: the guest's tables map {} pages, the state {}, first apart {first:x?}",
+                leaves.len(),
+                wanted.len()
             );
             same = false;
         }
         // Every page the tables map is one the machine knows to unmap.
         if !leaves.keys().eq(self.resident.mapped.keys()) {
+            let first = leaves
+                .keys()
+                .zip(self.resident.mapped.keys())
+                .find(|(held, known)| held != known);
             eprintln!(
-                "checked loading: the guest's tables map {:#x?}, the machine knows of {:#x?}",
-                leaves.keys(),
-                self.resident.mapped.keys()
+                "checked loading: the guest's tables map {} pages, the machine knows of {}, first apart {first:x?}",
+                leaves.len(),
+                self.resident.mapped.len()
             );
             same = false;
         }
@@ -1364,6 +1362,17 @@ fn compose_bytes(
         bytes[(reached.start - address) as usize..][..length].copy_from_slice(
             &run_bytes[(reached.start - run.addresses.start) as usize..][..length],
         );
+    }
+}
+
+/// Returns the slot of a state about to run under the top-level table, which has not run: its ending and every register
+/// after are zero, and the handler writes each register after that it reads back.
+fn to_slot(translation_table: u64, scalable_vectors: bool, processor: &Processor<()>) -> Slot {
+    Slot {
+        translation_table,
+        scalable_vectors: u64::from(scalable_vectors),
+        before: to_registers(processor),
+        ..Slot::new_zeroed()
     }
 }
 

@@ -1439,3 +1439,45 @@ fn only_a_signal_s_error_lets_a_run_go_on() {
         assert_eq!(goes_on(Err(number)), Err(number), "error number {raw}");
     }
 }
+
+/// [PFALSE P3.B](https://developer.arm.com/documentation/ddi0602/latest/SVE-Instructions/PFALSE--Set-all-predicate-elements-to-false-).
+const CLEAR_PREDICATE_3: u32 = 0x2518_E403;
+/// The predicate the instruction clears.
+const CLEARED: usize = 3;
+/// Every byte element of the shortest vector, and every other one.
+const EVERY_ELEMENT: u16 = u16::MAX;
+const EVERY_OTHER_ELEMENT: u16 = 0x5555;
+
+/// On a host with SVE the predicates go into the guest and come back: the one the instruction clears is clear after, and
+/// each other holds what the state gave it; without SVE the state is refused.
+#[test]
+#[ignore = "needs KVM"]
+fn predicates_go_in_and_come_back_where_the_host_has_sve() {
+    let mut state = to_state(CLEAR_PREDICATE_3, DATA, ConditionFlags::empty());
+    let mut predicates = [EVERY_OTHER_ELEMENT; _];
+    predicates[CLEARED] = EVERY_ELEMENT;
+    state.processor.predicate_registers = predicates;
+    let mut wanted = predicates;
+    wanted[CLEARED] = u16::MIN;
+    for loading in LOADINGS {
+        let answer = to_machine(loading).execute_single_instruction(state.clone());
+        if std::arch::is_aarch64_feature_detected!("sve") {
+            let after = answer.unwrap_or_else(|refusal| panic!("{loading:?}: {refusal:?}"));
+            let processor = after.processor;
+            assert_eq!(
+                (
+                    processor.exception,
+                    processor.program_counter,
+                    processor.predicate_registers
+                ),
+                (None, CODE + 4, wanted),
+                "{loading:?}"
+            );
+        } else {
+            assert!(
+                matches!(answer, Err(Refusal::PredicatesWithoutScalableVectors)),
+                "{loading:?}"
+            );
+        }
+    }
+}

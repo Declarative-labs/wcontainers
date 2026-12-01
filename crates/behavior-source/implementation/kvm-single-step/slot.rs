@@ -72,8 +72,9 @@ pub(crate) enum Ending {
     Unexpected,
 }
 
-// The handler moves registers in pairs, and the general registers from the start of the block.
+// The handler moves registers in pairs, and the general registers from the start of the block; a zeroed slot has not run.
 const _: () = {
+    assert!(Ending::NotRun as u64 == 0);
     assert!(offset_of!(Registers, general_purpose) == 0);
     assert!(
         offset_of!(Registers, program_counter)
