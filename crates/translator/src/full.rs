@@ -1481,7 +1481,6 @@ fn checks<G: Guest>(function: &Function, decoded: &Decodes<G>, frame_in: &[Frame
             if d.effects.calls && frame.is_some() {
                 frame_across.insert(o);
             }
-            let movement = stack_move(d);
             // An access that is not plain has no plan: it is checked by itself each time.
             let accesses = G::accesses(&d.instruction);
             let plain = accesses
@@ -1513,16 +1512,11 @@ fn checks<G: Guest>(function: &Function, decoded: &Decodes<G>, frame_in: &[Frame
                     _ => None,
                 };
                 let plan = match (base, grouped) {
+                    // Measured, as the frame is, from the stack pointer before the instruction: an access's address
+                    // is its base before the instruction with any write back before it.
                     (Some(bit), _) if bit == G::SP_BIT && segment.is_none() => {
-                        let at = access.displacement;
-                        let known = match movement {
-                            StackMove::By {
-                                delta,
-                                before_access: true,
-                            } => shift::<G>(frame, delta),
-                            _ => frame,
-                        };
-                        if covers(known, at, at + i64::from(bytes)) {
+                        let at = ahead + access.displacement;
+                        if covers(frame, at, at + i64::from(bytes)) {
                             CheckPlan::Skip
                         } else {
                             CheckPlan::Exact
@@ -1616,7 +1610,10 @@ fn frame_checked<G: Guest>(
         return (None, frame);
     };
     let red_zone = G::RED_ZONE as i64;
-    if delta >= 0 || pushes_return(d) || covers(frame, delta - red_zone, 0) {
+    // Only the frame's bottom is compared: a skip keeps the frame as it is, so it claims nothing new, and a frame that
+    // reaches this low was made by a check over this move, which reached the stack pointer.
+    let reached = frame.is_some_and(|(lo, _)| lo <= delta - red_zone);
+    if delta >= 0 || pushes_return(d) || reached {
         return (None, frame);
     }
     let high = match (frame, G::RETURN_ADDRESS) {
