@@ -164,12 +164,11 @@ pub(crate) fn goes_on(answer: Result<(), Errno>) -> Result<bool, Errno> {
     }
 }
 
-/// Returns the little-endian word of the length at the offset in the bytes.
+/// Returns the little-endian word of the length, at most eight bytes, at the offset in the bytes.
 fn word(bytes: &[u8], at: usize, length: usize) -> u64 {
-    bytes[at..at + length]
-        .iter()
-        .rev()
-        .fold(u64::MIN, |all, &byte| all << u8::BITS | u64::from(byte))
+    let mut word = [u8::MIN; size_of::<u64>()];
+    word[..length].copy_from_slice(&bytes[at..at + length]);
+    u64::from_le_bytes(word)
 }
 
 impl Machine {
