@@ -12,13 +12,14 @@ use wcontainers_gpu::{
     Gpu, MAX_VERTEX_STREAMS, caps::Features, caps::FormatUse, draw::AspectOps,
     draw::ColorAttachment, draw::DepthAttachment, draw::DrawCall, draw::DrawRange, draw::LoadOp,
     draw::PassDesc, draw::StoreOp, draw::Viewport, error::DeviceStatus, error::GpuError,
-    format::Format, resource::AddressMode, resource::BindingEntry, resource::BindingResource,
-    resource::BorderColor, resource::BufferDesc, resource::BufferRange, resource::BufferUsage,
-    resource::CompareFn, resource::Extent, resource::Filter, resource::MapIntent, resource::Origin,
-    resource::ReadSource, resource::SamplerDesc, resource::TextureRegion, resource::TextureUsage,
-    resource::TextureViewDesc, resource::ViewDimension, resource::WriteMode, shader::Program,
-    shader::ShaderModule, shader::ShaderStage, shader::StageSet, state::BlendComponent,
-    state::BlendFactor, state::BlendOp, state::DepthStencilDesc, state::StepMode, state::Topology,
+    error::LossReason, format::Format, resource::AddressMode, resource::BindingEntry,
+    resource::BindingResource, resource::BorderColor, resource::BufferDesc, resource::BufferRange,
+    resource::BufferUsage, resource::CompareFn, resource::Extent, resource::Filter,
+    resource::MapIntent, resource::Origin, resource::ReadSource, resource::SamplerDesc,
+    resource::TextureRegion, resource::TextureUsage, resource::TextureViewDesc,
+    resource::ViewDimension, resource::WriteMode, shader::Program, shader::ShaderModule,
+    shader::ShaderStage, shader::StageSet, state::BlendComponent, state::BlendFactor,
+    state::BlendOp, state::DepthStencilDesc, state::StepMode, state::Topology,
     state::VertexAttribute, state::VertexFormat, state::VertexLayoutDesc, state::VertexStream,
 };
 use wcontainers_gpu_webgpu::WebGpu;
@@ -864,9 +865,9 @@ fn layouts_follow_each_views_filterability() {
             assert_eq!(b.status(), DeviceStatus::Ok);
         } else {
             sample_middle(&mut b, &k, &r32, &linear);
-            assert_ne!(
+            assert_eq!(
                 b.status(),
-                DeviceStatus::Ok,
+                DeviceStatus::Lost(LossReason::Error),
                 "a linear sampler on an unfilterable view"
             );
         }

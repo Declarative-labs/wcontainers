@@ -5476,10 +5476,14 @@ pub fn buffer_writes_from_changing_bytes_land_as_held<B: Gpu>(mut b: B) {
     let guest = Drifting::new(first.clone());
     let dst = buffer(&mut b, N, BufferUsage::COPY_DST | BufferUsage::COPY_SRC);
     b.write_buffer_from(&dst, 0, &guest, WriteMode::Ordered);
-    assert_ne!(
-        guest.bytes.borrow()[0],
-        first[0],
+    assert!(
+        guest.drifts.get() > 0,
         "the bytes were read during the call"
+    );
+    assert_eq!(
+        guest.bytes.borrow()[0],
+        first[0].wrapping_add(guest.drifts.get()),
+        "each read drifted every byte by one"
     );
     guest.held(&first, &read_buffer(&mut b, &dst, 0, N));
     ok(&mut b);
@@ -5506,10 +5510,14 @@ pub fn texture_writes_from_changing_bytes_land_as_held<B: Gpu>(mut b: B) {
         N,
         WriteMode::Ordered,
     );
-    assert_ne!(
-        guest.bytes.borrow()[0],
-        first[0],
+    assert!(
+        guest.drifts.get() > 0,
         "the texels were read during the call"
+    );
+    assert_eq!(
+        guest.bytes.borrow()[0],
+        first[0].wrapping_add(guest.drifts.get()),
+        "each read drifted every byte by one"
     );
     let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
     guest.held(&first, &got);
