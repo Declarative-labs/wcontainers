@@ -103,15 +103,16 @@ pub(crate) fn to_boot_registers(root: u64, memory_model_features: u64) -> BootRe
     let mair = MAIR_EL1::Attr0_Normal_Outer::WriteBack_NonTransient_ReadWriteAlloc
         + MAIR_EL1::Attr0_Normal_Inner::WriteBack_NonTransient_ReadWriteAlloc
         + MAIR_EL1::Attr1_Device::nonGathering_nonReordering_EarlyWriteAck;
-    // EL0 as the native back end's inside presents it: cache maintenance and `dc zva` allowed, unaligned plain
-    // accesses allowed, the stack pointer's alignment checked, no pointer authentication or branch targets; `wfi`,
-    // `wfe` and CTR_EL0 trap. Exception entry and return synchronize context.
+    // EL0 as Linux presents it: cache maintenance, `dc zva` and CTR_EL0 allowed, unaligned plain accesses allowed,
+    // the stack pointer's alignment checked, no pointer authentication or branch targets; `wfi`, `wfe` and
+    // SCXTNUM_EL0 trap. Exception entry and return synchronize context.
     let sctlr = SctlrEl1::M
         .union(SctlrEl1::C)
         .union(SctlrEl1::I)
         .union(SctlrEl1::SA)
         .union(SctlrEl1::SA0)
         .union(SctlrEl1::UCI)
+        .union(SctlrEl1::UCT)
         .union(SctlrEl1::DZE)
         .union(SctlrEl1::EIS)
         .union(SctlrEl1::EOS)

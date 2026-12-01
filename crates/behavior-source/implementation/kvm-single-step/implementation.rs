@@ -13,8 +13,7 @@ use std::mem;
 use std::ops::Range;
 
 use aarch64_cpu::registers::{
-    CPACR_EL1, FieldValue, ID_AA64MMFR2_EL1, ID_AA64PFR0_EL1, MDSCR_EL1, SCTLR_EL1, SPSR_EL1,
-    TCR_EL1,
+    CPACR_EL1, FieldValue, ID_AA64MMFR2_EL1, ID_AA64PFR0_EL1, MDSCR_EL1, SPSR_EL1, TCR_EL1,
 };
 use aarch64_paging::descriptor::El1Attributes;
 use wcontainers_abi::PAGE_SIZE;
@@ -253,8 +252,8 @@ pub struct KvmSingleStepMachine {
     loading: MemoryLoading,
     entry_path: EntryPath,
     /// Whether the CPU waits at the doorbell of a run that ended there, which goes on to the entry with the OS lock open,
-    /// PSTATE that of the handler and every other system register as the setup left it; false when the CPU may be
-    /// anywhere else.
+    /// PSTATE that of the handler and every other system register as the setup left it; false before the first run.
+    /// Read only while the machine is not to be renewed, since a renewed machine starts it false.
     parked: bool,
     resident: Resident,
     /// Set during a run and after a failed one, when the CPU may be anywhere: the next state makes a new machine.
@@ -371,8 +370,6 @@ impl KvmSingleStepMachine {
         let has_e0pd =
             ID_AA64MMFR2_EL1::E0PD.read(self.machine.get(Register::MemoryModelFeatures2)?) != 0;
         let tcr = if has_e0pd { E0PD1.modify(tcr) } else { tcr };
-        // CTR_EL0 is readable at EL0, as Linux has it.
-        let sctlr = SCTLR_EL1::UCT::DontTrap.modify(sctlr);
         let has_sve =
             ID_AA64PFR0_EL1::SVE.read(self.machine.get(Register::ProcessorFeatures)?) != 0;
         self.scalable_vectors = has_sve;
@@ -729,7 +726,6 @@ impl KvmSingleStepMachine {
             &all[..]
         };
         // Until the doorbell, the CPU is wherever the run took it.
-        self.parked = false;
         self.renew_machine = true;
         for &(register, value) in writes {
             self.machine

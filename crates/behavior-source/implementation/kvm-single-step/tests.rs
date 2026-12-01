@@ -1651,3 +1651,164 @@ fn each_modeled_syndrome_is_the_exception_the_architecture_names() {
         );
     }
 }
+
+/// Pages a full load of a small state takes from the arena: its slot and top-level table, the frames of CODE and DATA,
+/// and one table at each of the three levels below the top.
+const SMALL_STATE_PAGES: u64 = SLOT_AND_TOP_TABLE + OWN_FRAMES + UPPER_TABLES;
+
+/// Every state starts the arena at its start again. So a state that fills the arena runs a second time on the same
+/// machine, and a state after it reaches nothing the earlier one mapped: a store where that one's writable pages lay
+/// faults at the last level, which the unmapped tables lead to, only the new state's own page is writable, and a full
+/// load takes the arena's first pages, in every loading mode.
+#[test]
+#[ignore = "needs KVM"]
+fn each_state_starts_the_arena_anew_and_reaches_nothing_an_earlier_one_mapped() {
+    let whole = |writable| SLOT_AND_TOP_TABLE + to_mapped_pages(writable);
+    let (filling, _) = to_filling(whole, ARENA_ROOM);
+    let fault = Exception::DataAbort {
+        status: FaultStatus::TranslationFaultLevel3,
+        access: AccessDirection::Write,
+        address: LARGE_START,
+    };
+    for loading in LOADINGS {
+        let mut chip = to_machine(loading);
+        for round in 0..2 {
+            let (exception, _, changes) = run_on(&mut chip, &to_large_store(filling));
+            assert_eq!(
+                (exception, changes),
+                to_stored(),
+                "{loading:?} round {round}"
+            );
+        }
+        assert_eq!(
+            run_on(&mut chip, &to_store(LARGE_START, Vec::new())),
+            (Some(fault), CODE, Vec::new()),
+            "{loading:?}"
+        );
+        assert_eq!(
+            to_writable_runs(&chip),
+            [(DATA..DATA + PAGE_SIZE, true)],
+            "{loading:?}"
+        );
+    }
+    let mut chip = to_machine(MemoryLoading::Full);
+    run_on(&mut chip, &to_large_store(filling));
+    run_on(&mut chip, &to_store(DATA + 8, Vec::new()));
+    assert_eq!(
+        chip.next_free_page,
+        ARENA_START + SMALL_STATE_PAGES * PAGE_SIZE
+    );
+}
+
+/// [LDR X0, \[SP\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDR--immediate---Load-register--immediate--):
+/// a load whose base is the stack pointer.
+const LOAD_FROM_STACK: u32 = 0xF940_03E0;
+/// [MRS X0, DCZID_EL0](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/DCZID-EL0--Data-Cache-Zero-ID-Register).
+const READ_ZERO_BLOCK_ID: u32 = 0xD53B_00E0;
+/// [DC ZVA, X1](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/DC--Data-cache-operation--an-alias-of-SYS-).
+const ZERO_BLOCK: u32 = 0xD50B_7421;
+/// [MRS X0, CTR_EL0](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/CTR-EL0--Cache-Type-Register).
+const READ_CACHE_TYPE: u32 = 0xD53B_0020;
+/// [MRS X0, SCXTNUM_EL0](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/SCXTNUM-EL0--EL0-Read-Write-Software-Context-Number):
+/// op0 3, op1 3, CRn 13, CRm 0, op2 7.
+const READ_CONTEXT_NUMBER: u32 = 0xD53B_D0E0;
+
+/// The stack pointer's alignment the architecture checks: 16 bytes.
+const STACK_ALIGNMENT: u64 = 16;
+/// DCZID_EL0.DZP, bit 4: set when `dc zva` is prohibited.
+const ZERO_PROHIBITED: u64 = 1 << 4;
+/// DCZID_EL0.BS, bits 3 to 0: the log2 of the block's size in words.
+const BLOCK_SIZE_FIELD: u64 = 0b1111;
+/// Bytes of the word the block size counts.
+const WORD_BYTES: u64 = 4;
+/// Runs the word at CODE with the stack pointer and DATA's bytes, and gives what the instruction does and X0 after.
+fn run_with(
+    chip: &mut KvmSingleStepMachine,
+    word: u32,
+    stack_pointer: u64,
+    data: Option<u8>,
+) -> (Outcome, u64) {
+    let mut state = to_state(word, DATA, ConditionFlags::empty());
+    state.processor.stack_pointer = stack_pointer;
+    if let Some(byte) = data {
+        state.memory_mutations.push(MemoryDelta::ValueAssignment {
+            start: DATA,
+            bytes: Cow::Owned(vec![byte; PAGE_SIZE as usize]),
+        });
+    }
+    let own = state.memory_mutations.len();
+    let after = to_after(chip, state);
+    let changes = after.memory_mutations[own..]
+        .iter()
+        .map(|mutation| match mutation {
+            MemoryDelta::ValueAssignment { start, bytes } => (*start, bytes.to_vec()),
+            MemoryDelta::PermissionAssignment { .. } => panic!("the chip changed a permission"),
+        })
+        .collect();
+    let processor = after.processor;
+    (
+        (processor.exception, processor.program_counter, changes),
+        processor.general_purpose_registers[0],
+    )
+}
+
+/// EL0 has the controls Linux gives a program
+/// ([INIT_SCTLR_EL1_MMU_ON](https://github.com/torvalds/linux/blob/v7.0/arch/arm64/include/asm/sysreg.h)): a load
+/// through a stack pointer off 16 bytes takes an SP alignment fault and one on 16 bytes runs (SA0); `dc zva` is
+/// allowed, so DCZID_EL0.DZP reads 0 and the instruction zeroes its block (DZE); CTR_EL0 reads (UCT); and SCXTNUM_EL0
+/// traps where the chip has it, and is undefined where it does not (TSCXT).
+#[test]
+#[ignore = "needs KVM"]
+fn el0_has_the_controls_linux_gives_a_program() {
+    for loading in LOADINGS {
+        let mut chip = to_machine(loading);
+        let case = format!("{loading:?}");
+        let misaligned = DATA + STACK_ALIGNMENT / 2;
+        assert_eq!(
+            run_with(&mut chip, LOAD_FROM_STACK, misaligned, None).0,
+            (
+                Some(Exception::StackPointerAlignmentFault),
+                CODE,
+                Vec::new()
+            ),
+            "{case}"
+        );
+        assert_eq!(
+            run_with(&mut chip, LOAD_FROM_STACK, DATA, None),
+            ((None, CODE + 4, Vec::new()), u64::MIN),
+            "{case}"
+        );
+        let ((exception, program_counter, _), zero_block_id) =
+            run_with(&mut chip, READ_ZERO_BLOCK_ID, DATA, None);
+        assert_eq!((exception, program_counter), (None, CODE + 4), "{case}");
+        assert_eq!(zero_block_id & ZERO_PROHIBITED, u64::MIN, "{case}");
+        let block = WORD_BYTES << (zero_block_id & BLOCK_SIZE_FIELD);
+        assert_eq!(
+            run_with(&mut chip, ZERO_BLOCK, DATA, Some(u8::MAX)).0,
+            (None, CODE + 4, vec![(DATA, vec![0; block as usize])]),
+            "{case}"
+        );
+        let ((exception, program_counter, _), _) = run_with(&mut chip, READ_CACHE_TYPE, DATA, None);
+        assert_eq!((exception, program_counter), (None, CODE + 4), "{case}");
+        // A chip with SCXTNUM_EL0 traps the access, and one without has no such register; Linux sends SIGILL for both.
+        let trapped = Exception::SystemAccessTrapped(
+            wcontainers_processor_architecture_arm64::SystemAccess {
+                op0: 3,
+                op1: 3,
+                crn: 13,
+                crm: 0,
+                op2: 7,
+                rt: 0,
+                direction: AccessDirection::Read,
+            },
+        );
+        let (exception, program_counter, changes) =
+            run_with(&mut chip, READ_CONTEXT_NUMBER, DATA, None).0;
+        println!("{case}: SCXTNUM_EL0 gives {exception:?}");
+        assert!(
+            exception == Some(trapped) || exception == Some(Exception::UndefinedInstruction),
+            "{case}: {exception:?}"
+        );
+        assert_eq!((program_counter, changes), (CODE, Vec::new()), "{case}");
+    }
+}
