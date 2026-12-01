@@ -1994,13 +1994,13 @@ fn known_targets(
     let Reg::X(e) = index else {
         return None;
     };
-    // From the add on, which itself writes xN alone.
+    // Nothing from the add on writes xE: the add writes xN, so xE is no other register.
     let written_from = |from: usize, r: Register| {
         before[from..]
             .iter()
             .any(|(_, later)| touched(later).1.has_bit(bit(r)))
     };
-    if e == n || [n, e].iter().any(|r| way.withheld().contains(r)) || written_from(add, e) {
+    if [n, e].iter().any(|r| way.withheld().contains(r)) || written_from(add, e) {
         return None;
     }
     let load = habits::last_def(before, index, add)?;
