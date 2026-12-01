@@ -259,6 +259,10 @@ const CAPS_RUST: &str = "/// Mesa's `pipe_screen.shader_caps[stage]`, asked once
 /// fills once), each stage's first, as u_init_pipe_screen_caps reads them.
 const CAPS_C: &str = "    for (int32_t stage = 0; stage < MESA_SHADER_MESH_STAGES; stage++) {\n        const struct wc_flat_pipe_shader_caps flat = table->shader_caps(key, 0, stage);\n        wc_flat_pipe_shader_caps_to(&flat, (struct pipe_shader_caps *)&screen->shader_caps[stage]);\n    }\n    const struct pipe_shader_caps *geometry = &screen->shader_caps[MESA_SHADER_GEOMETRY];\n    const struct wc_flat_pipe_caps caps = table->caps(key, 0, screen->shader_caps[MESA_SHADER_FRAGMENT].max_const_buffer0_size, geometry->indirect_temp_addr && geometry->max_shader_buffers);\n    wc_flat_pipe_caps_to(&caps, (struct pipe_caps *)&screen->caps);\n    const struct wc_flat_pipe_compute_caps compute = table->compute_caps(key, 0);\n    wc_flat_pipe_compute_caps_to(&compute, (struct pipe_compute_caps *)&screen->compute_caps);\n";
 
+/// serve.rs's own tests: a destroy of a key not held (which serve.c's trampolines pass only after a destroy of the same
+/// object, or one racing it) answers that nothing was live, so C frees nothing.
+const DESTROY_TESTS: &str = "\n#[cfg(test)]\nmod tests {\n    use std::sync::Arc;\n\n    use wcontainers_gallium_recording::Recording;\n\n    use super::{Served, context_destroy, screen_destroy};\n    use crate::registry;\n\n    /// A key no call handed out.\n    const NEVER_HANDED_OUT: usize = usize::MAX;\n\n    /// A destroy of a key not held answers 0 (nothing live; C frees nothing) and reaches no implementation: a context's on\n    /// a screen being served, a screen's; the screen's own destroy then answers 1 and reaches its implementation once.\n    #[test]\n    fn a_destroy_of_a_key_not_held_answers_nothing_live() {\n        let recording = Recording::new();\n        let log = Arc::clone(&recording.log);\n        let key = registry::keep_screen(Arc::new(Served::new(recording)));\n        assert_eq!(context_destroy::<Recording>(key, NEVER_HANDED_OUT), 0, \"a context's destroy of a key not held\");\n        assert_eq!(screen_destroy::<Recording>(NEVER_HANDED_OUT, 0), 0, \"a screen's destroy of a key not held\");\n        assert_eq!(screen_destroy::<Recording>(key, 0), 1, \"the screen's own destroy\");\n        assert_eq!(log.calls(), [\"destroy\"], \"the implementation received the screen's destroy alone\");\n        assert_eq!(log.alive(), 0, \"the screen died with its destroy\");\n    }\n}\n";
+
 pub fn generate(header: &Header) -> Result<(String, String, String), String> {
     let bound = |name: &str| header.known_numbers.get(name).copied().ok_or_else(|| format!("no value for {name}"));
     // That each pointer of the slice is planned and the implementation's is a fact of the two tables: a test holds it.
@@ -300,7 +304,7 @@ pub fn generate(header: &Header) -> Result<(String, String, String), String> {
         kinds_bound.join(", "),
         kinds_bound.join(", "),
         rust_flat("pipe_vertex_element"),
-    );
+    ) + DESTROY_TESTS;
     // C.
     let mut c = String::new();
     let _ = writeln!(c, "/* Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit. */\n/* The serving glue's first slice: one trampoline per pointer, flattening what Mesa passes and calling Rust's table\n * by value; C frees what it allocated only when Rust answers that it was live. */\n#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n\n#include \"pipe/p_context.h\"\n#include \"pipe/p_defines.h\"\n#include \"pipe/p_screen.h\"\n#include \"pipe/p_state.h\"\n\n#include \"flat.h\"\n");
