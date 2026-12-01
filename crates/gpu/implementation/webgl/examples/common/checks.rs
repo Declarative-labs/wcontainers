@@ -4472,20 +4472,17 @@ pub fn lists_draw_the_largest_index_as_a_vertex() {
         draw(&mut b, &ib, (span / 2 / width) as u32);
         assert_eq!(covered(&mut b), 16, "{format:?}: a long clear");
         assert_eq!(rewrites(&mut b), before, "{format:?}: a long clear");
-        // The largest value copied from a texture's texels: the draw keeps it as a vertex.
-        let texel_format = match format {
-            IndexFormat::U8 => Format::R8Uint,
-            IndexFormat::U16 => Format::R16Uint,
-            IndexFormat::U32 => Format::R32Uint,
-        };
+        // The largest value copied from a texture's texels: the draw keeps it as a vertex. The
+        // texels are `rgba8unorm`, which `readPixels` reads as stored, so a buffer that also holds
+        // vertices takes them on the GPU; the four indices are `width` texels.
         let texels = bytes(&[1, 2, largest, 3]);
         let row = (4 * width) as u32;
         let usage = TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
         let source = kit::texture(
             &mut b,
             TextureDimension::D2,
-            texel_format,
-            [4, 1, 1],
+            Format::Rgba8Unorm,
+            [width as u32, 1, 1],
             1,
             usage,
             false,
@@ -4498,7 +4495,7 @@ pub fn lists_draw_the_largest_index_as_a_vertex() {
             stencil: false,
         };
         let extent = Extent {
-            width: 4,
+            width: width as u32,
             height: 1,
             depth_or_layers: 1,
         };
@@ -4510,8 +4507,14 @@ pub fn lists_draw_the_largest_index_as_a_vertex() {
             1,
             WriteMode::Ordered,
         );
-        // Into an index-only buffer (read on the host) and one holding vertices too (on the GPU).
-        for usage in [BufferUsage::INDEX, BufferUsage::INDEX | BufferUsage::VERTEX] {
+        // Into an index-only buffer (read on the host, `HostCopyReadBack`) and one holding
+        // vertices too (on the GPU, by `readPixels` into it).
+        let host_reads =
+            |b: &mut host::Backend| b.slow_paths().counts[SlowPath::HostCopyReadBack as usize];
+        for (usage, on_host) in [
+            (BufferUsage::INDEX, 1),
+            (BufferUsage::INDEX | BufferUsage::VERTEX, 0),
+        ] {
             let ib = buffer(&mut b, usage, &vec![0; texels.len()]);
             let into = CopyBufferTexture {
                 buffer: &ib,
@@ -4519,7 +4522,13 @@ pub fn lists_draw_the_largest_index_as_a_vertex() {
                 row_pitch: row,
                 rows_per_layer: 1,
             };
+            let reads_before = host_reads(&mut b);
             b.copy_texture_to_buffer(&whole_row, &into, extent);
+            assert_eq!(
+                host_reads(&mut b) - reads_before,
+                on_host,
+                "{format:?}: the route of a copy from a texture, {usage:?}"
+            );
             let before = rewrites(&mut b);
             draw(&mut b, &ib, 0);
             assert_eq!(
