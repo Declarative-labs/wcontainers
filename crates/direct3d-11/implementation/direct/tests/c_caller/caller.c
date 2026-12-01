@@ -612,6 +612,9 @@ static const uint32_t CASE_COUNT[INTERFACES] = {COUNT_OF_0, COUNT_OF_1, COUNT_OF
 /* Each case's out-pointers, by parameter position (bit n: parameter n). */
 static const uint32_t CASE_OUTS[CASES ? CASES : 1] = {0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x1u, 0x2u, 0x1u, 0x1u, 0x1u, 0x1u, 0x1u, 0x1u, 0x0u, 0x0u, 0x4u, 0x20u, 0x0u, 0x1u, 0x1u, 0x1u, 0x1u, 0x2u, 0x1u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x1u, 0x0u, 0x0u, 0x0u, 0x1u, 0x1u, 0x4u, 0x4u, 0x4u, 0x4u, 0x4u, 0x4u, 0x4u, 0x4u, 0x10u, 0x8u, 0x8u, 0x100u, 0x8u, 0x8u, 0x8u, 0x8u, 0x1u, 0x2u, 0x2u, 0x2u, 0x2u, 0x2u, 0x2u, 0x2u, 0x2u, 0x4u, 0x2u, 0x4u, 0x1u, 0x0u, 0x2u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x1u, 0x0u, 0x0u, 0x1u, 0x2u, 0x2u, 0x2u, 0x60u, 0x4u, 0x8u, 0x1u, 0x2u, 0x0u, 0x8u, 0x0u, 0x0u, 0x2u, 0x4u, 0x4u, 0x4u, 0x2u, 0x1u, 0x2u, 0x0u, 0x0u, 0x2u, 0x0u, 0x4u, 0x8u, 0x1u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x10u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x2u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x4u, 0x4u, 0x0u, 0x4u, 0x0u, 0x4u, 0x1u, 0x1cu, 0x7u, 0x4u, 0x0u, 0x1u, 0x4u, 0x4u, 0x3u, 0x4u, 0x4u, 0x6u, 0x26u, 0x7u, 0x3u, 0x2u, 0x1u, 0x3u, 0x3u, 0x4u, 0x0u, 0x4u, 0x4u, 0x4u, 0x0u, 0x4u, 0x4u, 0x4u, 0x4u, 0x0u, 0x4u, 0x4u, 0x0u, 0x0u, 0x0u, 0x0u, 0x2u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x1cu, 0x1cu, 0x1cu, 0x1cu, 0x1cu, 0x1cu, 0x2u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x1u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x1u, 0x1u, 0x1u, 0x1u, 0x1u, 0x0u, 0x0u, 0x1u, 0x1u, 0x1u, 0x0u, 0x0u, 0x1u, 0x1u, 0x1u, 0x1u, 0x0u, 0x1u, 0x0u, 0x2u, 0x2u, 0xcu, 0xcu, 0x4u, 0x0u, 0x0u, 0x1u, 0x1u, 0x1u, 0x1u, 0x1u, 0x0u, 0x0u, 0x1u, 0x1u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x6u, 0x6u, 0x2u, 0x6u, 0x6u, 0x2u, 0x8u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x4u, 0x4u, 0x1cu, 0xcu, 0xcu, 0xcu, 0x8u, 0x1cu, 0x1cu, 0xfcu, 0x4u, 0x18u, 0x10u, 0x0u, 0x4u, 0x10u, 0x80u, 0x4u, 0x0u, 0x4u, 0x4u, 0x10u, 0x8u, 0x0u, 0xcu, 0x0u, 0x8u, 0x2u, 0x0u, 0x0u, 0x0u, 0x0u, 0x2u, 0x2u, 0x0u, 0x0u, 0x4u, 0x1cu, 0x40u, 0x0u, 0xau, 0x0u, 0x14u, 0x0u, 0x0u, 0x3u, 0x1u, 0x1u, 0x4u, 0x4u, 0x2u, 0x8u, 0x4u, 0x8u, 0x8u, 0x2u, 0x0u, 0x2u, 0x4u, 0x2u, 0x4u, 0x4u, 0x8u, 0x0u, 0x0u, 0x18u, 0x40u, 0x60u, 0x10u, 0x2u, 0x8u, 0x1u, 0x1u, 0x1u, 0x2u, 0x1u, 0x2u, 0x4u, 0x2u, 0x10u, 0x1u, 0x1u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x1u, 0x0u, 0x0u, 0x0u, 0x4u, 0x4u, 0x0u, 0x0u, 0x20u, 0x0u, 0x4u, 0x0u, 0x10u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x40u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x8u, 0x0u, 0xf0u, 0x4u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x1u, 0x0u, 0x0u, 0x0u, 0x0u, 0x2u, 0x1u, 0x2u, 0x1u, 0x1u, 0x2u, 0x0u, 0x4u, 0x0u, 0x2u, 0x0u, 0x1u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x1u, 0x1u, 0x3u, 0x0u, 0x0u, 0x1u, 0x10u, 0x0u, 0x0u, 0x1u, 0x0u, 0x1u, 0x0u, 0x4u, 0x0u, 0x0u, 0x0u, 0x4u, 0x2u, 0x0u, 0x0u, 0x2u, 0x0u, 0x1u, 0x4u, 0x2u, 0x2u, 0x0u, 0x0u, 0x20u, 0x10u, 0x2u, 0x4u, 0x2u, 0x0u, 0x4u, 0x2u, 0x0u, 0x8u, 0x0u, 0x0u, 0x2u, 0x2u, 0x8u, 0x2u, 0x0u, 0x10u, 0x20u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x0u, 0x2u, 0x1u, 0xcu, 0x2u, 0x0u, 0x0u, 0x0u, 0x1u, 0x0u, 0x1u, 0x0u, 0x0u, 0x1u, 0xcu, 0x2u, 0x0u, 0x2u, 0x0u, 0x4u, 0x8u, 0x10u, 0x1u, 0x1u, 0x1u, 0x6u, 0x6u, 0x6u, 0xeu, 0x0u, 0x0u, 0x0u, 0x1u, 0x1u, 0x0u, 0x1u, 0x2u, 0x0u, 0x1u, 0x0u, 0x0u, 0x2u, 0x0u, 0x6u, 0x0u, 0x4u, 0x0u, 0x3u, 0x1u, 0x0u, 0x0u, 0x1u, 0x1u, 0x1u, 0x1u, 0x1u, 0x1u, 0x2u, 0x0u, 0x0u, 0x1u, 0x0u, 0x1u, 0x0u, 0x1u, 0x0u, 0x3u, 0x0u, 0x1u, 0x0u, 0x0u, 0x1u, 0x0u, 0x2u, 0x0u, 0x0u, 0x0u, 0x1u, 0x0u, 0x6u, 0x0u, 0x0u};
 
+/* Each export's out-pointers, by parameter position. */
+static const uint32_t EXPORT_OUTS[EXPORTS ? EXPORTS : 1] = {0x2u, 0x2u, 0x4u, 0x0u, 0x0u, 0x4u, 0x380u, 0xf00u, 0x8u};
+
 
 struct State {
     uint64_t rng;
@@ -626,8 +629,10 @@ struct State {
        (when not negative). */
     int exact;
     int forced_riid;
-    /* While sweeping the out-pointers: the parameter passed as null (none when negative). */
+    /* While sweeping the out-pointers: the parameter passed as null (none when negative), and whether the last call
+       succeeded. */
     int null_out;
+    int last_ok;
 };
 
 static uint64_t next(State *s) {
@@ -920,6 +925,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 2: { /* ID3DDestructionNotifier::RegisterDestructionCallback */
@@ -944,6 +950,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 4: { /* ID3D11Asynchronous::GetDataSize */
@@ -955,6 +962,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 5: { /* ID3D11AuthenticatedChannel::GetCertificateSize */
@@ -969,6 +977,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -985,6 +994,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -999,6 +1009,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -1013,6 +1024,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -1027,6 +1039,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -1041,6 +1054,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -1055,6 +1069,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a0) adopt(s, ok ? *a0 : NULL, 8);
         free((void *)a0);
         break;
@@ -1070,6 +1085,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -1107,6 +1123,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 7);
         free((void *)a0);
         free((void *)a2);
@@ -1129,6 +1146,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 5 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a5) adopt(s, ok ? *a5 : NULL, 7);
         free((void *)a0);
         free((void *)a5);
@@ -1143,6 +1161,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 18: { /* ID3D11Counter::GetDesc */
@@ -1156,6 +1175,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -1170,6 +1190,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -1184,6 +1205,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -1199,6 +1221,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -1215,6 +1238,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -1229,6 +1253,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -1242,6 +1267,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 25: { /* ID3D11Debug::GetFeatureMask */
@@ -1253,6 +1279,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 26: { /* ID3D11Debug::SetPresentPerRenderOpDelay */
@@ -1265,6 +1292,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 27: { /* ID3D11Debug::GetPresentPerRenderOpDelay */
@@ -1276,6 +1304,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 28: { /* ID3D11Debug::SetSwapChain */
@@ -1288,6 +1317,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 29: { /* ID3D11Debug::GetSwapChain */
@@ -1302,6 +1332,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a0) adopt(s, ok ? *a0 : NULL, 133);
         free((void *)a0);
         break;
@@ -1316,6 +1347,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 31: { /* ID3D11Debug::ReportLiveDeviceObjects */
@@ -1328,6 +1360,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 32: { /* ID3D11Debug::ValidateContextForDispatch */
@@ -1340,6 +1373,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 33: { /* ID3D11DepthStencilState::GetDesc */
@@ -1353,6 +1387,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -1367,6 +1402,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -1383,6 +1419,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 6);
         free((void *)a0);
         free((void *)a2);
@@ -1401,6 +1438,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 53);
         free((void *)a0);
         free((void *)a2);
@@ -1419,6 +1457,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 54);
         free((void *)a0);
         free((void *)a2);
@@ -1437,6 +1476,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 56);
         free((void *)a0);
         free((void *)a2);
@@ -1455,6 +1495,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 48);
         free((void *)a1);
         free((void *)a2);
@@ -1473,6 +1514,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 59);
         free((void *)a1);
         free((void *)a2);
@@ -1491,6 +1533,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 44);
         free((void *)a1);
         free((void *)a2);
@@ -1509,6 +1552,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 15);
         free((void *)a1);
         free((void *)a2);
@@ -1532,6 +1576,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3, a4);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a4) adopt(s, ok ? *a4 : NULL, 33);
         free((void *)a0);
         free((void *)a2);
@@ -1553,6 +1598,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a3) adopt(s, ok ? *a3 : NULL, 61);
         free((void *)a0);
         free((void *)a3);
@@ -1573,6 +1619,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a3) adopt(s, ok ? *a3 : NULL, 30);
         free((void *)a0);
         free((void *)a3);
@@ -1601,6 +1648,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3, a4, a5, a6, a7, a8);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a8) adopt(s, ok ? *a8 : NULL, 30);
         free((void *)a0);
         free((void *)a2);
@@ -1623,6 +1671,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a3) adopt(s, ok ? *a3 : NULL, 35);
         free((void *)a0);
         free((void *)a3);
@@ -1643,6 +1692,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a3) adopt(s, ok ? *a3 : NULL, 31);
         free((void *)a0);
         free((void *)a3);
@@ -1663,6 +1713,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a3) adopt(s, ok ? *a3 : NULL, 28);
         free((void *)a0);
         free((void *)a3);
@@ -1683,6 +1734,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a3) adopt(s, ok ? *a3 : NULL, 10);
         free((void *)a0);
         free((void *)a3);
@@ -1700,6 +1752,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a0) adopt(s, ok ? *a0 : NULL, 8);
         free((void *)a0);
         break;
@@ -1716,6 +1769,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 4);
         free((void *)a0);
         free((void *)a1);
@@ -1733,6 +1787,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 14);
         free((void *)a0);
         free((void *)a1);
@@ -1750,6 +1805,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 39);
         free((void *)a0);
         free((void *)a1);
@@ -1767,6 +1823,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 47);
         free((void *)a0);
         free((void *)a1);
@@ -1784,6 +1841,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 37);
         free((void *)a0);
         free((void *)a1);
@@ -1801,6 +1859,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 36);
         free((void *)a0);
         free((void *)a1);
@@ -1818,6 +1877,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 11);
         free((void *)a0);
         free((void *)a1);
@@ -1835,6 +1895,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 23);
         free((void *)a1);
         break;
@@ -1853,6 +1914,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a1);
         free((void *)a2);
@@ -1871,6 +1933,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -1888,6 +1951,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -1902,6 +1966,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -1933,6 +1998,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -1959,6 +2025,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a2);
         break;
@@ -1974,6 +2041,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -1986,6 +2054,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 70: { /* ID3D11Device::GetCreationFlags */
@@ -1997,6 +2066,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 71: { /* ID3D11Device::GetDeviceRemovedReason */
@@ -2008,6 +2078,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 72: { /* ID3D11Device::GetImmediateContext */
@@ -2021,6 +2092,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a0) adopt(s, ok ? *a0 : NULL, 23);
         free((void *)a0);
         break;
@@ -2035,6 +2107,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 74: { /* ID3D11Device::GetExceptionMode */
@@ -2046,6 +2119,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 75: { /* ID3D11Device1::GetImmediateContext1 */
@@ -2059,6 +2133,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a0) adopt(s, ok ? *a0 : NULL, 24);
         free((void *)a0);
         break;
@@ -2075,6 +2150,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 24);
         free((void *)a1);
         break;
@@ -2091,6 +2167,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 5);
         free((void *)a0);
         free((void *)a1);
@@ -2108,6 +2185,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 40);
         free((void *)a0);
         free((void *)a1);
@@ -2132,6 +2210,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3, a4, a5, a6);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a6) adopt(s, ok ? *a6 : NULL, 77);
         free((void *)a1);
         free((void *)a4);
@@ -2154,6 +2233,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a1);
         free((void *)a2);
@@ -2175,6 +2255,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a3) adopt(s, ok ? *a3 : NULL, a2_interface);
         free((void *)a0);
         free((void *)a2);
@@ -2192,6 +2273,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a0) adopt(s, ok ? *a0 : NULL, 25);
         free((void *)a0);
         break;
@@ -2208,6 +2290,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 25);
         free((void *)a1);
         break;
@@ -2243,6 +2326,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a3);
         break;
     }
@@ -2282,6 +2366,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 41);
         free((void *)a0);
         free((void *)a1);
@@ -2300,6 +2385,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 49);
         free((void *)a1);
         free((void *)a2);
@@ -2318,6 +2404,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 60);
         free((void *)a1);
         free((void *)a2);
@@ -2336,6 +2423,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 45);
         free((void *)a1);
         free((void *)a2);
@@ -2353,6 +2441,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 38);
         free((void *)a0);
         free((void *)a1);
@@ -2369,6 +2458,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a0) adopt(s, ok ? *a0 : NULL, 26);
         free((void *)a0);
         break;
@@ -2385,6 +2475,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 26);
         free((void *)a1);
         break;
@@ -2422,6 +2513,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -2435,6 +2527,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 99: { /* ID3D11Device5::OpenSharedFence */
@@ -2451,6 +2544,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a1);
         free((void *)a2);
@@ -2471,6 +2565,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a3) adopt(s, ok ? *a3 : NULL, a2_interface);
         free((void *)a2);
         free((void *)a3);
@@ -2487,6 +2582,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a0) adopt(s, ok ? *a0 : NULL, 16);
         free((void *)a0);
         break;
@@ -2514,6 +2610,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a2);
         break;
@@ -2529,6 +2626,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -2546,6 +2644,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -2563,6 +2662,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -2580,6 +2680,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -2597,6 +2698,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -2614,6 +2716,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -2629,6 +2732,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 111: { /* ID3D11DeviceContext::Draw */
@@ -2642,6 +2746,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 112: { /* ID3D11DeviceContext::Map */
@@ -2659,6 +2764,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3, a4);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a4);
         break;
     }
@@ -2673,6 +2779,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 114: { /* ID3D11DeviceContext::PSSetConstantBuffers */
@@ -2689,6 +2796,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -2702,6 +2810,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 116: { /* ID3D11DeviceContext::IASetVertexBuffers */
@@ -2720,6 +2829,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         free((void *)a4);
@@ -2737,6 +2847,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 118: { /* ID3D11DeviceContext::DrawIndexedInstanced */
@@ -2753,6 +2864,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 119: { /* ID3D11DeviceContext::DrawInstanced */
@@ -2768,6 +2880,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 120: { /* ID3D11DeviceContext::GSSetConstantBuffers */
@@ -2784,6 +2897,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -2801,6 +2915,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -2814,6 +2929,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 123: { /* ID3D11DeviceContext::VSSetShaderResources */
@@ -2830,6 +2946,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -2847,6 +2964,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -2860,6 +2978,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 126: { /* ID3D11DeviceContext::End */
@@ -2872,6 +2991,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 127: { /* ID3D11DeviceContext::GetData */
@@ -2889,6 +3009,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -2903,6 +3024,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 129: { /* ID3D11DeviceContext::GSSetShaderResources */
@@ -2919,6 +3041,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -2936,6 +3059,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -2953,6 +3077,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -2976,6 +3101,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4, a5, a6);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         free((void *)a5);
         free((void *)a6);
@@ -2993,6 +3119,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -3007,6 +3134,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 135: { /* ID3D11DeviceContext::SOSetTargets */
@@ -3023,6 +3151,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         free((void *)a2);
         break;
@@ -3036,6 +3165,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 137: { /* ID3D11DeviceContext::DrawIndexedInstancedIndirect */
@@ -3049,6 +3179,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 138: { /* ID3D11DeviceContext::DrawInstancedIndirect */
@@ -3062,6 +3193,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 139: { /* ID3D11DeviceContext::Dispatch */
@@ -3076,6 +3208,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 140: { /* ID3D11DeviceContext::DispatchIndirect */
@@ -3089,6 +3222,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 141: { /* ID3D11DeviceContext::RSSetState */
@@ -3101,6 +3235,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 142: { /* ID3D11DeviceContext::RSSetViewports */
@@ -3115,6 +3250,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -3130,6 +3266,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -3150,6 +3287,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4, a5, a6, a7);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a7);
         break;
     }
@@ -3164,6 +3302,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 146: { /* ID3D11DeviceContext::UpdateSubresource */
@@ -3181,6 +3320,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4, a5);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -3196,6 +3336,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 148: { /* ID3D11DeviceContext::ClearRenderTargetView */
@@ -3209,6 +3350,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -3223,6 +3365,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -3237,6 +3380,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -3253,6 +3397,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 152: { /* ID3D11DeviceContext::GenerateMips */
@@ -3265,6 +3410,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 153: { /* ID3D11DeviceContext::SetResourceMinLOD */
@@ -3278,6 +3424,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 154: { /* ID3D11DeviceContext::GetResourceMinLOD */
@@ -3290,6 +3437,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 155: { /* ID3D11DeviceContext::ResolveSubresource */
@@ -3306,6 +3454,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 156: { /* ID3D11DeviceContext::ExecuteCommandList */
@@ -3319,6 +3468,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 157: { /* ID3D11DeviceContext::HSSetShaderResources */
@@ -3335,6 +3485,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -3352,6 +3503,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -3369,6 +3521,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -3386,6 +3539,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -3403,6 +3557,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -3420,6 +3575,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -3437,6 +3593,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -3454,6 +3611,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -3471,6 +3629,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -3489,6 +3648,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         break;
@@ -3507,6 +3667,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -3524,6 +3685,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -3541,6 +3703,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -3558,6 +3721,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 6);
         free((void *)a2);
         break;
@@ -3576,6 +3740,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 48);
         free((void *)a2);
         break;
@@ -3606,6 +3771,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 47);
         free((void *)a2);
         break;
@@ -3636,6 +3802,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 6);
         free((void *)a2);
         break;
@@ -3651,6 +3818,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a0) adopt(s, ok ? *a0 : NULL, 33);
         free((void *)a0);
         break;
@@ -3673,6 +3841,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 6);
         free((void *)a2);
         free((void *)a3);
@@ -3694,6 +3863,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a0) adopt(s, ok ? *a0 : NULL, 6);
         free((void *)a0);
         free((void *)a1);
@@ -3714,6 +3884,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 6);
         free((void *)a2);
         break;
@@ -3741,6 +3912,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -3758,6 +3930,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 48);
         free((void *)a2);
         break;
@@ -3776,6 +3949,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 47);
         free((void *)a2);
         break;
@@ -3793,6 +3967,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a0) adopt(s, ok ? *a0 : NULL, 36);
         free((void *)a0);
         free((void *)a1);
@@ -3812,6 +3987,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 48);
         free((void *)a2);
         break;
@@ -3830,6 +4006,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 47);
         free((void *)a2);
         break;
@@ -3849,6 +4026,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1 && n0 <= MOST) for (uint64_t i = 0; i < n0; i++) adopt(s, ok ? a1[i] : NULL, 44);
         if (a2) adopt(s, ok ? *a2 : NULL, 15);
         free((void *)a1);
@@ -3875,6 +4053,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4, a5);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1 && n0 <= MOST) for (uint64_t i = 0; i < n0; i++) adopt(s, ok ? a1[i] : NULL, 44);
         if (a2) adopt(s, ok ? *a2 : NULL, 15);
         if (a5 && n4 <= MOST) for (uint64_t i = 0; i < n4; i++) adopt(s, ok ? a5[i] : NULL, 59);
@@ -3898,6 +4077,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a0) adopt(s, ok ? *a0 : NULL, 4);
         free((void *)a0);
         free((void *)a1);
@@ -3917,6 +4097,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a0) adopt(s, ok ? *a0 : NULL, 14);
         free((void *)a0);
         free((void *)a1);
@@ -3935,6 +4116,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1 && n0 <= MOST) for (uint64_t i = 0; i < n0; i++) adopt(s, ok ? a1[i] : NULL, 6);
         free((void *)a1);
         break;
@@ -3950,6 +4132,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a0) adopt(s, ok ? *a0 : NULL, 39);
         free((void *)a0);
         break;
@@ -3968,6 +4151,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a1);
         break;
@@ -3986,6 +4170,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a1);
         break;
@@ -4004,6 +4189,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 48);
         free((void *)a2);
         break;
@@ -4034,6 +4220,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 47);
         free((void *)a2);
         break;
@@ -4052,6 +4239,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 6);
         free((void *)a2);
         break;
@@ -4070,6 +4258,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 48);
         free((void *)a2);
         break;
@@ -4100,6 +4289,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 47);
         free((void *)a2);
         break;
@@ -4118,6 +4308,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 6);
         free((void *)a2);
         break;
@@ -4136,6 +4327,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 48);
         free((void *)a2);
         break;
@@ -4154,6 +4346,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 59);
         free((void *)a2);
         break;
@@ -4184,6 +4377,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 47);
         free((void *)a2);
         break;
@@ -4202,6 +4396,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 6);
         free((void *)a2);
         break;
@@ -4215,6 +4410,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 209: { /* ID3D11DeviceContext::Flush */
@@ -4226,6 +4422,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 210: { /* ID3D11DeviceContext::GetType */
@@ -4237,6 +4434,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 211: { /* ID3D11DeviceContext::GetContextFlags */
@@ -4248,6 +4446,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 212: { /* ID3D11DeviceContext::FinishCommandList */
@@ -4262,6 +4461,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 9);
         free((void *)a1);
         break;
@@ -4284,6 +4484,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4, a5, a6, a7, a8);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a7);
         break;
     }
@@ -4303,6 +4504,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4, a5, a6);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -4316,6 +4518,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 216: { /* ID3D11DeviceContext1::DiscardView */
@@ -4328,6 +4531,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 217: { /* ID3D11DeviceContext1::VSSetConstantBuffers1 */
@@ -4346,6 +4550,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         free((void *)a4);
@@ -4367,6 +4572,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         free((void *)a4);
@@ -4388,6 +4594,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         free((void *)a4);
@@ -4409,6 +4616,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         free((void *)a4);
@@ -4430,6 +4638,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         free((void *)a4);
@@ -4451,6 +4660,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         free((void *)a4);
@@ -4474,6 +4684,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 6);
         free((void *)a2);
         free((void *)a3);
@@ -4498,6 +4709,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 6);
         free((void *)a2);
         free((void *)a3);
@@ -4522,6 +4734,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 6);
         free((void *)a2);
         free((void *)a3);
@@ -4546,6 +4759,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 6);
         free((void *)a2);
         free((void *)a3);
@@ -4570,6 +4784,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 6);
         free((void *)a2);
         free((void *)a3);
@@ -4594,6 +4809,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a2[i] : NULL, 6);
         free((void *)a2);
         free((void *)a3);
@@ -4612,6 +4828,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 77);
         free((void *)a1);
         break;
@@ -4630,6 +4847,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         free((void *)a2);
         break;
@@ -4647,6 +4865,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -4671,6 +4890,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         free((void *)a6);
@@ -4693,6 +4913,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3, a4, a5);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         free((void *)a3);
         free((void *)a4);
@@ -4713,6 +4934,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4, a5);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         free((void *)a2);
         break;
@@ -4738,6 +4960,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 237: { /* ID3D11DeviceContext2::TiledResourceBarrier */
@@ -4751,6 +4974,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 238: { /* ID3D11DeviceContext2::IsAnnotationEnabled */
@@ -4762,6 +4986,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 239: { /* ID3D11DeviceContext2::SetMarkerInt */
@@ -4775,6 +5000,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -4789,6 +5015,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -4801,6 +5028,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 242: { /* ID3D11DeviceContext3::Flush1 */
@@ -4814,6 +5042,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 243: { /* ID3D11DeviceContext3::SetHardwareProtectionState */
@@ -4826,6 +5055,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 244: { /* ID3D11DeviceContext3::GetHardwareProtectionState */
@@ -4839,6 +5069,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -4853,6 +5084,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 246: { /* ID3D11DeviceContext4::Wait */
@@ -4866,6 +5098,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 247: { /* ID3D11Fence::CreateSharedHandle */
@@ -4889,6 +5122,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 249: { /* ID3D11Fence::SetEventOnCompletion */
@@ -4902,6 +5136,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 250: { /* ID3D11InfoQueue::SetMessageCountLimit */
@@ -4914,6 +5149,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 251: { /* ID3D11InfoQueue::ClearStoredMessages */
@@ -4925,6 +5161,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 252: { /* ID3D11InfoQueue::GetMessage */
@@ -4946,6 +5183,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 254: { /* ID3D11InfoQueue::GetNumMessagesDeniedByStorageFilter */
@@ -4957,6 +5195,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 255: { /* ID3D11InfoQueue::GetNumStoredMessages */
@@ -4968,6 +5207,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 256: { /* ID3D11InfoQueue::GetNumStoredMessagesAllowedByRetrievalFilter */
@@ -4979,6 +5219,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 257: { /* ID3D11InfoQueue::GetNumMessagesDiscardedByMessageCountLimit */
@@ -4990,6 +5231,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 258: { /* ID3D11InfoQueue::GetMessageCountLimit */
@@ -5001,6 +5243,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 259: { /* ID3D11InfoQueue::AddStorageFilterEntries */
@@ -5032,6 +5275,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 262: { /* ID3D11InfoQueue::PushEmptyStorageFilter */
@@ -5043,6 +5287,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 263: { /* ID3D11InfoQueue::PushCopyOfStorageFilter */
@@ -5054,6 +5299,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 264: { /* ID3D11InfoQueue::PushStorageFilter */
@@ -5075,6 +5321,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 266: { /* ID3D11InfoQueue::GetStorageFilterStackSize */
@@ -5086,6 +5333,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 267: { /* ID3D11InfoQueue::AddRetrievalFilterEntries */
@@ -5117,6 +5365,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 270: { /* ID3D11InfoQueue::PushEmptyRetrievalFilter */
@@ -5128,6 +5377,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 271: { /* ID3D11InfoQueue::PushCopyOfRetrievalFilter */
@@ -5139,6 +5389,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 272: { /* ID3D11InfoQueue::PushRetrievalFilter */
@@ -5160,6 +5411,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 274: { /* ID3D11InfoQueue::GetRetrievalFilterStackSize */
@@ -5171,6 +5423,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 275: { /* ID3D11InfoQueue::AddMessage */
@@ -5186,6 +5439,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a3);
         break;
     }
@@ -5200,6 +5454,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -5214,6 +5469,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 278: { /* ID3D11InfoQueue::SetBreakOnSeverity */
@@ -5227,6 +5483,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 279: { /* ID3D11InfoQueue::SetBreakOnID */
@@ -5240,6 +5497,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 280: { /* ID3D11InfoQueue::GetBreakOnCategory */
@@ -5252,6 +5510,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 281: { /* ID3D11InfoQueue::GetBreakOnSeverity */
@@ -5264,6 +5523,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 282: { /* ID3D11InfoQueue::GetBreakOnID */
@@ -5276,6 +5536,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 283: { /* ID3D11InfoQueue::SetMuteDebugOutput */
@@ -5288,6 +5549,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 284: { /* ID3D11InfoQueue::GetMuteDebugOutput */
@@ -5299,6 +5561,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 285: { /* ID3D11Multithread::Enter */
@@ -5310,6 +5573,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 286: { /* ID3D11Multithread::Leave */
@@ -5321,6 +5585,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 287: { /* ID3D11Multithread::SetMultithreadProtected */
@@ -5333,6 +5598,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 288: { /* ID3D11Multithread::GetMultithreadProtected */
@@ -5344,6 +5610,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 289: { /* ID3D11Query::GetDesc */
@@ -5357,6 +5624,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5371,6 +5639,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5385,6 +5654,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5399,6 +5669,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5413,6 +5684,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5427,6 +5699,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 295: { /* ID3D11RefTrackingOptions::SetTrackingOptions */
@@ -5439,6 +5712,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 296: { /* ID3D11RenderTargetView::GetDesc */
@@ -5452,6 +5726,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5466,6 +5741,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5480,6 +5756,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5493,6 +5770,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 300: { /* ID3D11Resource::GetEvictionPriority */
@@ -5504,6 +5782,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 301: { /* ID3D11SamplerState::GetDesc */
@@ -5517,6 +5796,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5531,6 +5811,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5545,6 +5826,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5559,6 +5841,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5571,6 +5854,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 306: { /* ID3D11ShaderTrace::GetTraceStats */
@@ -5585,6 +5869,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5598,6 +5883,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 308: { /* ID3D11ShaderTrace::GetInitialRegisterContents */
@@ -5613,6 +5899,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a1);
         break;
@@ -5630,6 +5917,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -5650,6 +5938,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         break;
@@ -5671,6 +5960,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         break;
@@ -5689,6 +5979,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 50);
         free((void *)a1);
         free((void *)a2);
@@ -5704,6 +5995,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 314: { /* ID3D11SwitchToRef::GetUseRef */
@@ -5715,6 +6007,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 315: { /* ID3D11Texture1D::GetDesc */
@@ -5728,6 +6021,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5742,6 +6036,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5756,6 +6051,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5770,6 +6066,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5784,6 +6081,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5798,6 +6096,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 321: { /* ID3D11TracingDevice::SetShaderTrackingOptions */
@@ -5811,6 +6110,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 322: { /* ID3D11UnorderedAccessView::GetDesc */
@@ -5824,6 +6124,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5838,6 +6139,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -5866,6 +6168,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 326: { /* ID3D11VideoContext::DecoderBeginFrame */
@@ -5882,6 +6185,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a3);
         break;
     }
@@ -5895,6 +6199,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 328: { /* ID3D11VideoContext::SubmitDecoderBuffers */
@@ -5929,6 +6234,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -5944,6 +6250,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -5958,6 +6265,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -5973,6 +6281,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 334: { /* ID3D11VideoContext::VideoProcessorSetOutputConstriction */
@@ -5996,6 +6305,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 336: { /* ID3D11VideoContext::VideoProcessorSetOutputExtension */
@@ -6022,6 +6332,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         free((void *)a2);
         break;
@@ -6040,6 +6351,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         free((void *)a2);
         break;
@@ -6056,6 +6368,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -6073,6 +6386,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         free((void *)a2);
         break;
@@ -6091,6 +6405,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         free((void *)a2);
         break;
@@ -6107,6 +6422,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -6125,6 +6441,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         free((void *)a3);
         break;
@@ -6141,6 +6458,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 345: { /* ID3D11VideoContext::VideoProcessorSetStreamColorSpace */
@@ -6155,6 +6473,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -6172,6 +6491,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a4);
         break;
     }
@@ -6188,6 +6508,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a3);
         break;
     }
@@ -6204,6 +6525,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a3);
         break;
     }
@@ -6220,6 +6542,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 350: { /* ID3D11VideoContext::VideoProcessorSetStreamPalette */
@@ -6236,6 +6559,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a3);
         break;
     }
@@ -6253,6 +6577,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a3);
         free((void *)a4);
         break;
@@ -6271,6 +6596,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 353: { /* ID3D11VideoContext::VideoProcessorSetStreamStereoFormat */
@@ -6290,6 +6616,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4, a5, a6, a7);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 354: { /* ID3D11VideoContext::VideoProcessorSetStreamAutoProcessingMode */
@@ -6304,6 +6631,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 355: { /* ID3D11VideoContext::VideoProcessorSetStreamFilter */
@@ -6320,6 +6648,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 356: { /* ID3D11VideoContext::VideoProcessorSetStreamExtension */
@@ -6345,6 +6674,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -6361,6 +6691,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -6381,6 +6712,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         free((void *)a4);
@@ -6401,6 +6733,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         break;
@@ -6420,6 +6753,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         break;
@@ -6439,6 +6773,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         break;
@@ -6458,6 +6793,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a3);
         break;
     }
@@ -6478,6 +6814,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         free((void *)a4);
@@ -6500,6 +6837,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         free((void *)a4);
@@ -6528,6 +6866,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4, a5, a6, a7);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         free((void *)a4);
@@ -6549,6 +6888,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -6568,6 +6908,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a3);
         free((void *)a4);
         break;
@@ -6588,6 +6929,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a4);
         break;
@@ -6616,6 +6958,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -6635,6 +6978,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a4);
         break;
     }
@@ -6658,6 +7002,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4, a5, a6, a7);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a3);
         free((void *)a5);
         free((void *)a7);
@@ -6677,6 +7022,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -6690,6 +7036,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 376: { /* ID3D11VideoContext::GetEncryptionBltKey */
@@ -6706,6 +7053,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -6723,6 +7071,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -6743,6 +7092,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3, a4);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a4);
         break;
@@ -6763,6 +7113,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         break;
@@ -6780,6 +7131,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 381: { /* ID3D11VideoContext::VideoProcessorGetStreamRotation */
@@ -6797,6 +7149,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         break;
@@ -6827,6 +7180,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         break;
@@ -6844,6 +7198,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -6860,6 +7215,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -6874,6 +7230,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -6888,6 +7245,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 388: { /* ID3D11VideoContext1::VideoProcessorSetOutputShaderUsage */
@@ -6901,6 +7259,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 389: { /* ID3D11VideoContext1::VideoProcessorGetOutputColorSpace1 */
@@ -6915,6 +7274,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -6930,6 +7290,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -6945,6 +7306,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 392: { /* ID3D11VideoContext1::VideoProcessorSetStreamMirror */
@@ -6961,6 +7323,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 393: { /* ID3D11VideoContext1::VideoProcessorGetStreamColorSpace1 */
@@ -6976,6 +7339,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -6996,6 +7360,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         free((void *)a4);
@@ -7020,6 +7385,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 6 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a5);
         free((void *)a6);
         break;
@@ -7038,6 +7404,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a3);
         break;
     }
@@ -7057,6 +7424,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         free((void *)a3);
         break;
@@ -7076,6 +7444,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a4);
         break;
     }
@@ -7096,6 +7465,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a4);
         break;
@@ -7119,6 +7489,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3, a4, a5, a6);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a3);
         free((void *)a5);
         free((void *)a6);
@@ -7149,6 +7520,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a1);
         break;
@@ -7165,6 +7537,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -7179,6 +7552,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -7196,6 +7570,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 66);
         free((void *)a0);
         free((void *)a1);
@@ -7216,6 +7591,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 71);
         free((void *)a2);
         break;
@@ -7233,6 +7609,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 3);
         free((void *)a1);
         break;
@@ -7252,6 +7629,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a3) adopt(s, ok ? *a3 : NULL, 12);
         free((void *)a0);
         free((void *)a1);
@@ -7272,6 +7650,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 67);
         free((void *)a1);
         free((void *)a2);
@@ -7291,6 +7670,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a3) adopt(s, ok ? *a3 : NULL, 74);
         free((void *)a2);
         free((void *)a3);
@@ -7310,6 +7690,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a3) adopt(s, ok ? *a3 : NULL, 75);
         free((void *)a2);
         free((void *)a3);
@@ -7328,6 +7709,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 72);
         free((void *)a0);
         free((void *)a1);
@@ -7342,6 +7724,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 414: { /* ID3D11VideoDevice::GetVideoDecoderProfile */
@@ -7357,6 +7740,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -7374,6 +7758,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a2);
         break;
@@ -7391,6 +7776,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a1);
         break;
@@ -7409,6 +7795,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a2);
         break;
@@ -7427,6 +7814,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a1);
         free((void *)a2);
@@ -7447,6 +7835,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a1);
         free((void *)a3);
@@ -7465,6 +7854,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a2);
         break;
@@ -7480,6 +7870,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -7501,6 +7892,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a1);
         free((void *)a2);
@@ -7526,6 +7918,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 6 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a3);
         free((void *)a5);
@@ -7552,6 +7945,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 5 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         if (s->null_out == 6 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a2);
         free((void *)a3);
@@ -7576,6 +7970,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a2);
         free((void *)a3);
@@ -7596,6 +7991,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -7614,6 +8010,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a3);
         break;
     }
@@ -7628,6 +8025,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -7642,6 +8040,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -7657,6 +8056,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -7673,6 +8073,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -7688,6 +8089,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -7704,6 +8106,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -7721,6 +8124,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -7737,6 +8141,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -7756,6 +8161,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a4);
         break;
     }
@@ -7770,6 +8176,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -7784,6 +8191,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -7809,6 +8217,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -7821,6 +8230,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 442: { /* ID3DUserDefinedAnnotation::SetMarker */
@@ -7833,6 +8243,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -7845,6 +8256,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 444: { /* ID3D12CommandAllocator::Reset */
@@ -7856,6 +8268,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 445: { /* ID3D12CommandList::GetType */
@@ -7939,6 +8352,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 453: { /* ID3D12CommandQueue::Wait */
@@ -8000,6 +8414,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -8052,6 +8467,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a0);
         free((void *)a1);
@@ -8073,6 +8489,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a1);
         free((void *)a2);
@@ -8120,6 +8537,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 5 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a5) adopt(s, ok ? *a5 : NULL, a4_interface);
         free((void *)a4);
         free((void *)a5);
@@ -8150,6 +8568,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a0);
         free((void *)a1);
@@ -8166,6 +8585,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 469: { /* ID3D12Device::CreateRootSignature */
@@ -8186,6 +8606,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a4) adopt(s, ok ? *a4 : NULL, a3_interface);
         free((void *)a1);
         free((void *)a3);
@@ -8314,6 +8735,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3, a4, a5, a6);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a6) adopt(s, ok ? *a6 : NULL, a5_interface);
         free((void *)a0);
         free((void *)a2);
@@ -8430,6 +8852,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a3) adopt(s, ok ? *a3 : NULL, a2_interface);
         free((void *)a2);
         free((void *)a3);
@@ -8467,6 +8890,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4, a5, a6, a7);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a4);
         free((void *)a5);
@@ -8488,6 +8912,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a0);
         free((void *)a1);
@@ -8565,6 +8990,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 499: { /* ID3D12Fence::SetEventOnCompletion */
@@ -8578,6 +9004,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 500: { /* ID3D12Fence::Signal */
@@ -8599,6 +9026,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 502: { /* ID3D12GraphicsCommandList::Reset */
@@ -8612,6 +9040,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 503: { /* ID3D12GraphicsCommandList::ClearState */
@@ -8637,6 +9066,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 505: { /* ID3D12GraphicsCommandList::DrawIndexedInstanced */
@@ -8653,6 +9083,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 506: { /* ID3D12GraphicsCommandList::Dispatch */
@@ -8667,6 +9098,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 507: { /* ID3D12GraphicsCommandList::CopyBufferRegion */
@@ -8683,6 +9115,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 508: { /* ID3D12GraphicsCommandList::CopyTextureRegion */
@@ -8735,6 +9168,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 513: { /* ID3D12GraphicsCommandList::RSSetViewports */
@@ -8787,6 +9221,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 518: { /* ID3D12GraphicsCommandList::ResourceBarrier */
@@ -8822,6 +9257,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -8835,6 +9271,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 522: { /* ID3D12GraphicsCommandList::SetGraphicsRootSignature */
@@ -8847,6 +9284,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 523: { /* ID3D12GraphicsCommandList::SetComputeRootDescriptorTable */
@@ -9071,6 +9509,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 545: { /* ID3D12GraphicsCommandList::EndQuery */
@@ -9085,6 +9524,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 546: { /* ID3D12GraphicsCommandList::ResolveQueryData */
@@ -9102,6 +9542,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1, a2, a3, a4, a5);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 547: { /* ID3D12GraphicsCommandList::SetPredication */
@@ -9229,6 +9670,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -9243,6 +9685,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -9303,6 +9746,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 120);
         free((void *)a1);
         break;
@@ -9319,6 +9763,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -9335,6 +9780,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a1);
         break;
@@ -9351,6 +9797,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -9366,6 +9813,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -9382,6 +9830,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -9395,6 +9844,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 571: { /* IDXGIAdapter3::QueryVideoMemoryInfo */
@@ -9411,6 +9861,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -9426,6 +9877,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 573: { /* IDXGIAdapter3::RegisterVideoMemoryBudgetChangeNotificationEvent */
@@ -9441,6 +9893,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -9454,6 +9907,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 575: { /* IDXGIAdapter4::GetDesc3 */
@@ -9468,6 +9922,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -9482,6 +9937,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 577: { /* IDXGIDebug1::EnableLeakTrackingForThread */
@@ -9493,6 +9949,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 578: { /* IDXGIDebug1::DisableLeakTrackingForThread */
@@ -9504,6 +9961,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 579: { /* IDXGIDebug1::IsLeakTrackingEnabledForThread */
@@ -9515,6 +9973,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 580: { /* IDXGIDecodeSwapChain::PresentBuffer */
@@ -9529,6 +9988,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 581: { /* IDXGIDecodeSwapChain::SetSourceRect */
@@ -9541,6 +10001,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -9554,6 +10015,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -9568,6 +10030,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 584: { /* IDXGIDecodeSwapChain::GetSourceRect */
@@ -9582,6 +10045,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -9597,6 +10061,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -9615,6 +10080,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a1);
         break;
@@ -9629,6 +10095,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 588: { /* IDXGIDecodeSwapChain::GetColorSpace */
@@ -9640,6 +10107,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 589: { /* IDXGIDevice::GetAdapter */
@@ -9654,6 +10122,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a0) adopt(s, ok ? *a0 : NULL, 93);
         free((void *)a0);
         break;
@@ -9674,6 +10143,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3, a4);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a4 && n1 <= MOST) for (uint64_t i = 0; i < n1; i++) adopt(s, ok ? a4[i] : NULL, 130);
         free((void *)a0);
         free((void *)a3);
@@ -9700,6 +10170,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 593: { /* IDXGIDevice::GetGPUThreadPriority */
@@ -9714,6 +10185,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -9727,6 +10199,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 595: { /* IDXGIDevice1::GetMaximumFrameLatency */
@@ -9741,6 +10214,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -9758,6 +10232,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -9776,6 +10251,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         free((void *)a2);
         break;
@@ -9790,6 +10266,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 599: { /* IDXGIDevice3::Trim */
@@ -9801,6 +10278,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 600: { /* IDXGIDevice4::OfferResources1 */
@@ -9818,6 +10296,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -9836,6 +10315,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         free((void *)a2);
         break;
@@ -9854,6 +10334,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, a0_interface);
         free((void *)a0);
         free((void *)a1);
@@ -9868,6 +10349,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 604: { /* IDXGIDisplayControl::SetStereoEnabled */
@@ -9880,6 +10362,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 605: { /* IDXGIFactory::EnumAdapters */
@@ -9895,6 +10378,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 93);
         free((void *)a1);
         break;
@@ -9910,6 +10394,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 607: { /* IDXGIFactory::GetWindowAssociation */
@@ -9924,6 +10409,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -9941,6 +10427,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 133);
         free((void *)a1);
         free((void *)a2);
@@ -9959,6 +10446,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 93);
         free((void *)a1);
         break;
@@ -9976,6 +10464,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 94);
         free((void *)a1);
         break;
@@ -9989,6 +10478,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 612: { /* IDXGIFactory2::IsWindowedStereoEnabled */
@@ -10000,6 +10490,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 613: { /* IDXGIFactory2::CreateSwapChainForHwnd */
@@ -10019,6 +10510,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 5 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a5) adopt(s, ok ? *a5 : NULL, 134);
         free((void *)a2);
         free((void *)a3);
@@ -10041,6 +10533,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a4) adopt(s, ok ? *a4 : NULL, 134);
         free((void *)a2);
         free((void *)a4);
@@ -10059,6 +10552,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -10076,6 +10570,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -10092,6 +10587,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -10105,6 +10601,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 619: { /* IDXGIFactory2::RegisterOcclusionStatusWindow */
@@ -10121,6 +10618,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -10137,6 +10635,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -10150,6 +10649,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 622: { /* IDXGIFactory2::CreateSwapChainForComposition */
@@ -10167,6 +10667,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a3) adopt(s, ok ? *a3 : NULL, 134);
         free((void *)a1);
         free((void *)a3);
@@ -10181,6 +10682,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 624: { /* IDXGIFactory4::EnumAdapterByLuid */
@@ -10209,6 +10711,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, a0_interface);
         free((void *)a0);
         free((void *)a1);
@@ -10228,6 +10731,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -10247,6 +10751,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a3) adopt(s, ok ? *a3 : NULL, a2_interface);
         free((void *)a2);
         free((void *)a3);
@@ -10265,6 +10770,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -10278,6 +10784,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 630: { /* IDXGIFactoryMedia::CreateSwapChainForCompositionSurfaceHandle */
@@ -10296,6 +10803,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a4) adopt(s, ok ? *a4 : NULL, 134);
         free((void *)a2);
         free((void *)a4);
@@ -10318,6 +10826,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 5 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a5) adopt(s, ok ? *a5 : NULL, 100);
         free((void *)a2);
         free((void *)a5);
@@ -10334,6 +10843,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 633: { /* IDXGIInfoQueue::ClearStoredMessages */
@@ -10346,6 +10856,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 634: { /* IDXGIInfoQueue::GetMessage */
@@ -10368,6 +10879,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 636: { /* IDXGIInfoQueue::GetNumStoredMessages */
@@ -10380,6 +10892,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 637: { /* IDXGIInfoQueue::GetNumMessagesDiscardedByMessageCountLimit */
@@ -10392,6 +10905,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 638: { /* IDXGIInfoQueue::GetMessageCountLimit */
@@ -10404,6 +10918,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 639: { /* IDXGIInfoQueue::GetNumMessagesAllowedByStorageFilter */
@@ -10416,6 +10931,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 640: { /* IDXGIInfoQueue::GetNumMessagesDeniedByStorageFilter */
@@ -10428,6 +10944,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 641: { /* IDXGIInfoQueue::AddStorageFilterEntries */
@@ -10460,6 +10977,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 644: { /* IDXGIInfoQueue::PushEmptyStorageFilter */
@@ -10472,6 +10990,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 645: { /* IDXGIInfoQueue::PushDenyAllStorageFilter */
@@ -10484,6 +11003,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 646: { /* IDXGIInfoQueue::PushCopyOfStorageFilter */
@@ -10496,6 +11016,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 647: { /* IDXGIInfoQueue::PushStorageFilter */
@@ -10518,6 +11039,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 649: { /* IDXGIInfoQueue::GetStorageFilterStackSize */
@@ -10530,6 +11052,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 650: { /* IDXGIInfoQueue::AddRetrievalFilterEntries */
@@ -10562,6 +11085,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 653: { /* IDXGIInfoQueue::PushEmptyRetrievalFilter */
@@ -10574,6 +11098,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 654: { /* IDXGIInfoQueue::PushDenyAllRetrievalFilter */
@@ -10586,6 +11111,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 655: { /* IDXGIInfoQueue::PushCopyOfRetrievalFilter */
@@ -10598,6 +11124,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 656: { /* IDXGIInfoQueue::PushRetrievalFilter */
@@ -10620,6 +11147,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 658: { /* IDXGIInfoQueue::GetRetrievalFilterStackSize */
@@ -10632,6 +11160,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 659: { /* IDXGIInfoQueue::AddMessage */
@@ -10648,6 +11177,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3, a4);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a4);
         break;
     }
@@ -10662,6 +11192,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -10677,6 +11208,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 662: { /* IDXGIInfoQueue::SetBreakOnSeverity */
@@ -10691,6 +11223,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 663: { /* IDXGIInfoQueue::SetBreakOnID */
@@ -10705,6 +11238,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 664: { /* IDXGIInfoQueue::GetBreakOnCategory */
@@ -10718,6 +11252,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 665: { /* IDXGIInfoQueue::GetBreakOnSeverity */
@@ -10731,6 +11266,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 666: { /* IDXGIInfoQueue::GetBreakOnID */
@@ -10744,6 +11280,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 667: { /* IDXGIInfoQueue::SetMuteDebugOutput */
@@ -10757,6 +11294,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 668: { /* IDXGIInfoQueue::GetMuteDebugOutput */
@@ -10769,6 +11307,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 669: { /* IDXGIKeyedMutex::AcquireSync */
@@ -10782,6 +11321,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 670: { /* IDXGIKeyedMutex::ReleaseSync */
@@ -10794,6 +11334,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 671: { /* IDXGIObject::SetPrivateData */
@@ -10809,6 +11350,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a2);
         break;
@@ -10824,6 +11366,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -10851,6 +11394,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, a0_interface);
         free((void *)a0);
         free((void *)a1);
@@ -10868,6 +11412,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -10887,6 +11432,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         break;
@@ -10905,6 +11451,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a1);
         break;
@@ -10918,6 +11465,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 679: { /* IDXGIOutput::TakeOwnership */
@@ -10931,6 +11479,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 680: { /* IDXGIOutput::ReleaseOwnership */
@@ -10942,6 +11491,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 681: { /* IDXGIOutput::GetGammaControlCapabilities */
@@ -10956,6 +11506,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -10969,6 +11520,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -10984,6 +11536,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -10997,6 +11550,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 685: { /* IDXGIOutput::GetDisplaySurfaceData */
@@ -11009,6 +11563,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 686: { /* IDXGIOutput::GetFrameStatistics */
@@ -11023,6 +11578,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11042,6 +11598,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         free((void *)a3);
         break;
@@ -11060,6 +11617,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a1);
         break;
@@ -11074,6 +11632,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 690: { /* IDXGIOutput1::DuplicateOutput */
@@ -11089,6 +11648,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 127);
         free((void *)a1);
         break;
@@ -11102,6 +11662,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 692: { /* IDXGIOutput3::CheckOverlaySupport */
@@ -11118,6 +11679,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -11136,6 +11698,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a3);
         break;
     }
@@ -11156,6 +11719,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a4) adopt(s, ok ? *a4 : NULL, 127);
         free((void *)a3);
         free((void *)a4);
@@ -11173,6 +11737,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11188,6 +11753,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11202,6 +11768,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11221,6 +11788,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, 128);
         free((void *)a1);
         free((void *)a2);
@@ -11242,6 +11810,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         free((void *)a2);
         break;
@@ -11262,6 +11831,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         free((void *)a2);
         break;
@@ -11285,6 +11855,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         free((void *)a2);
         free((void *)a3);
@@ -11311,6 +11882,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 704: { /* IDXGIOutputDuplication::ReleaseFrame */
@@ -11322,6 +11894,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 705: { /* IDXGIResource::GetSharedHandle */
@@ -11336,6 +11909,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11351,6 +11925,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11364,6 +11939,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 708: { /* IDXGIResource::GetEvictionPriority */
@@ -11378,6 +11954,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11394,6 +11971,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 132);
         free((void *)a1);
         break;
@@ -11422,6 +12000,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11446,6 +12025,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 714: { /* IDXGISurface1::GetDC */
@@ -11461,6 +12041,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -11474,6 +12055,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11494,6 +12076,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, a0_interface);
         free((void *)a0);
         free((void *)a1);
@@ -11511,6 +12094,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 718: { /* IDXGISwapChain::GetBuffer */
@@ -11528,6 +12112,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a1);
         free((void *)a2);
@@ -11544,6 +12129,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 720: { /* IDXGISwapChain::GetFullscreenState */
@@ -11559,6 +12145,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, 120);
         free((void *)a0);
         free((void *)a1);
@@ -11576,6 +12163,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11593,6 +12181,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2, a3, a4);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 723: { /* IDXGISwapChain::ResizeTarget */
@@ -11605,6 +12194,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11620,6 +12210,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a0) adopt(s, ok ? *a0 : NULL, 120);
         free((void *)a0);
         break;
@@ -11636,6 +12227,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11651,6 +12243,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11666,6 +12259,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11681,6 +12275,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11696,6 +12291,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11713,6 +12309,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, a0_interface);
         free((void *)a0);
         free((void *)a1);
@@ -11737,6 +12334,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 733: { /* IDXGISwapChain1::GetRestrictToOutput */
@@ -11751,6 +12349,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a0) adopt(s, ok ? *a0 : NULL, 120);
         free((void *)a0);
         break;
@@ -11765,6 +12364,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11780,6 +12380,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11793,6 +12394,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 737: { /* IDXGISwapChain1::GetRotation */
@@ -11807,6 +12409,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11821,6 +12424,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 739: { /* IDXGISwapChain2::GetSourceSize */
@@ -11838,6 +12442,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         free((void *)a1);
         break;
@@ -11852,6 +12457,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 741: { /* IDXGISwapChain2::GetMaximumFrameLatency */
@@ -11866,6 +12472,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11878,6 +12485,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 743: { /* IDXGISwapChain2::SetMatrixTransform */
@@ -11890,6 +12498,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11905,6 +12514,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11917,6 +12527,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         (void)f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 746: { /* IDXGISwapChain3::CheckColorSpaceSupport */
@@ -11932,6 +12543,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         break;
     }
@@ -11945,6 +12557,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 748: { /* IDXGISwapChain3::ResizeBuffers1 */
@@ -11970,6 +12583,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0, a1, a2);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a2);
         break;
     }
@@ -11985,6 +12599,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a0);
         break;
     }
@@ -11998,6 +12613,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 752: { /* IDXGISwapChainMedia::CheckPresentDurationSupport */
@@ -12016,6 +12632,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         free((void *)a1);
         free((void *)a2);
         break;
@@ -12029,6 +12646,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 754: { /* IDXGraphicsAnalysis::EndCapture */
@@ -12040,6 +12658,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         f(this);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     default: break;
@@ -12061,6 +12680,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, a0_interface);
         free((void *)a0);
         free((void *)a1);
@@ -12078,6 +12698,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         int ok = st >= 0;
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a1) adopt(s, ok ? *a1 : NULL, a0_interface);
         free((void *)a0);
         free((void *)a1);
@@ -12096,6 +12717,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a1);
         free((void *)a2);
@@ -12108,6 +12730,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         int32_t st = f();
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 4: { /* DXGIDisableVBlankVirtualization */
@@ -12117,6 +12740,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         int32_t st = f();
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 5: { /* DXGIGetDebugInterface1 */
@@ -12132,6 +12756,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         int ok = st >= 0;
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a2) adopt(s, ok ? *a2 : NULL, a1_interface);
         free((void *)a1);
         free((void *)a2);
@@ -12158,6 +12783,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         int32_t st = f(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a7) adopt(s, ok ? *a7 : NULL, 16);
         if (a9) adopt(s, ok ? *a9 : NULL, 23);
         free((void *)a4);
@@ -12190,6 +12816,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         int32_t st = f(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a8) adopt(s, ok ? *a8 : NULL, 133);
         if (a9) adopt(s, ok ? *a9 : NULL, 16);
         if (a11) adopt(s, ok ? *a11 : NULL, 23);
@@ -12214,6 +12841,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         int32_t st = f(a0, a1, a2, a3);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         if (a3) adopt(s, ok ? *a3 : NULL, a2_interface);
         free((void *)a2);
         free((void *)a3);
@@ -12312,10 +12940,29 @@ static void sweep(State *s, const uintptr_t *exports) {
         if (!right) continue;
         for (int position = 0; position < 32; position++) {
             if (!(CASE_OUTS[which] >> position & 1)) continue;
+            /* A case that makes objects from a description is tried until a call succeeds (up to 48 times), so that an
+               object is made with its out-pointer null. */
+            int tries = CASE_MAKES[which] ? 48 : 1;
             s->null_out = position;
-            call_slot(s, which, right);
+            for (int again = 0; again < tries; again++) {
+                call_slot(s, which, right);
+                s->counted[NULL_OUTS]++;
+                if (s->last_ok) break;
+            }
             s->null_out = -1;
-            s->counted[NULL_OUTS]++;
+        }
+    }
+    /* The exports too, each out-pointer null in turn. */
+    for (uint64_t which = 0; which < EXPORTS; which++) {
+        for (int position = 0; position < 32; position++) {
+            if (!(EXPORT_OUTS[which] >> position & 1)) continue;
+            s->null_out = position;
+            for (int again = 0; again < 8; again++) {
+                call_export(s, exports, which);
+                s->counted[NULL_OUTS]++;
+                if (s->last_ok) break;
+            }
+            s->null_out = -1;
         }
     }
     s->exact = 0;
