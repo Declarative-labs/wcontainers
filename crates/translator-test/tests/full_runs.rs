@@ -307,6 +307,102 @@ fn a_frame_check_tests_every_page_of_the_frame_and_no_more() {
     }
 }
 
+/// `sub rsp, imm32` (<https://www.felixcloutier.com/x86/sub>) with the bytes given.
+fn stack_down_x86_64(bytes: u32) -> Vec<u8> {
+    [&[0x48, 0x81, 0xEC][..], &bytes.to_le_bytes()].concat()
+}
+
+/// `add rsp, imm32` (<https://www.felixcloutier.com/x86/add>) with the bytes given.
+fn stack_up_x86_64(bytes: u32) -> Vec<u8> {
+    [&[0x48, 0x81, 0xC4][..], &bytes.to_le_bytes()].concat()
+}
+
+/// `mov [rsp-128], rax` (<https://www.felixcloutier.com/x86/mov>): the lowest word of x86-64's red zone.
+const STORE_RAX_AT_THE_RED_ZONE_BOTTOM: [u8; 5] = [0x48, 0x89, 0x44, 0x24, 0x80];
+/// `ret` (<https://www.felixcloutier.com/x86/ret>).
+const RETURN_X86_64: [u8; 1] = [0xC3];
+/// x86-64's red zone below the stack pointer, which a frame check covers too.
+const RED_ZONE_X86_64: u64 = 128;
+/// The return address a call leaves at the stack pointer, which a frame check covers when nothing is known.
+const RETURN_ADDRESS_X86_64: u64 = 8;
+
+/// Runs x86-64 code from its start with the stack pointer at `sp` and the pages of `writable` reading and writing:
+/// how it stopped, and the times it left to code that checks every access.
+fn run_x86_64(code: &[u8], writable: &[Range<u64>], sp: u64) -> (Stopped, u64) {
+    let slots = (PAGE_SIZE / X86_64::ALIGN) as u32;
+    let mut machine = Machine::<X86_64>::new(MEMORY_BYTES, LOAD, slots, Syscalls::StandIn);
+    machine.set_permissions(
+        LOAD..LOAD + PAGE_SIZE,
+        Permissions::READ | Permissions::EXECUTE,
+    );
+    for range in writable {
+        machine.set_permissions(range.clone(), Permissions::READ | Permissions::WRITE);
+    }
+    machine.load(
+        code,
+        0..code.len() as u64,
+        (LOAD, None),
+        &[0],
+        LookAhead::Full,
+    );
+    machine.set_registers(&X86_64::initial_block(LOAD, sp));
+    let (stopped, _) = machine.run();
+    (stopped, machine.count(Reason::LeftToAddress))
+}
+
+/// An x86-64 frame check with nothing known tests the pages of exactly its bytes, from the red zone's bottom below the
+/// move down to the end of the return address above: its lowest byte alone, or its highest byte alone, on a page that
+/// allows nothing fails it, which leaves to code that checks every access, so the access there faults exactly.
+#[test]
+fn a_frame_check_tests_the_pages_of_its_lowest_and_highest_byte_x86_64() {
+    // A move down that puts the red zone's bottom at the last byte of the page two below the stack pointer's start.
+    let down = PAGE_SIZE + 1 - RED_ZONE_X86_64;
+    let lowest = [
+        stack_down_x86_64(down as u32),
+        STORE_RAX_AT_THE_RED_ZONE_BOTTOM.to_vec(),
+        stack_up_x86_64(down as u32),
+        RETURN_X86_64.to_vec(),
+    ]
+    .concat();
+    let red_zone_bottom = STACK - down - RED_ZONE_X86_64;
+    // A frame whose return address ends a byte into the page above the stack pointer, read by the return.
+    let highest = [
+        stack_down_x86_64(16),
+        stack_up_x86_64(16),
+        RETURN_X86_64.to_vec(),
+    ]
+    .concat();
+    let cases: [(&str, Vec<u8>, &[Range<u64>], u64, Stopped); 2] = [
+        (
+            "the lowest byte",
+            lowest,
+            &[pages(-1, 0)],
+            STACK,
+            Stopped::Exit(Exit::MemoryFault {
+                address: red_zone_bottom,
+                access: Access::Write,
+            }),
+        ),
+        (
+            "the highest byte",
+            highest,
+            &[page(-1)],
+            STACK + 1 - RETURN_ADDRESS_X86_64,
+            Stopped::Exit(Exit::MemoryFault {
+                address: STACK,
+                access: Access::Read,
+            }),
+        ),
+    ];
+    for (case, code, writable, sp, expected) in cases {
+        assert_eq!(
+            run_x86_64(&code, writable, sp),
+            (expected, 1),
+            "{case} on a page that allows nothing: the stop and the times it left to code that checks every access"
+        );
+    }
+}
+
 /// The progress count at full look-ahead, for speed and for size, is the count at none
 /// ([`wcontainers_translator::ProgressCount`]): a loop of jumps back, a call and a return.
 #[test]
@@ -450,7 +546,8 @@ fn a_trap_after_its_instruction_leaves_the_program_counter_after_it_x86_64() {
 }
 
 /// A group's check covers exactly the bytes its accesses touch, measured from where each is after the write backs
-/// before it: a page past them fails nothing, and a page they reach fails it, so the access there faults exactly.
+/// before it: a page past them fails nothing, and a page they reach, even by their last byte, fails it, so the access
+/// there faults exactly.
 #[test]
 fn a_group_check_covers_the_bytes_its_accesses_touch() {
     // Two loads 8 bytes apart, ending just below a page that allows nothing.
@@ -459,8 +556,11 @@ fn a_group_check_covers_the_bytes_its_accesses_touch() {
     // A load 8 bytes below x4 that moves x4 there first, then one 16 bytes past it, which reaches the page above.
     let moved_before =
         assembled(|ops| dynasm!(ops ; .arch aarch64 ; ldr x1, [x4, #-8]! ; ldr x2, [x4, #16]));
+    // A load of 8 bytes, then one byte just past them, which is the first byte of the page above.
+    let a_byte_past =
+        assembled(|ops| dynasm!(ops ; .arch aarch64 ; ldr x1, [x4] ; ldrb w2, [x4, #8]));
     let below = [pages(-2, -1)];
-    let cases: [(&str, Vec<u8>, u64, (Stopped, u64)); 2] = [
+    let cases: [(&str, Vec<u8>, u64, (Stopped, u64)); 3] = [
         (
             "two loads just below a page that allows nothing",
             below_a_page,
@@ -470,6 +570,18 @@ fn a_group_check_covers_the_bytes_its_accesses_touch() {
         (
             "a load that moves its base first, then one into the page above",
             moved_before,
+            STACK - 8,
+            (
+                Stopped::Exit(Exit::MemoryFault {
+                    address: STACK,
+                    access: Access::Read,
+                }),
+                1,
+            ),
+        ),
+        (
+            "a load, then its last byte in the page above",
+            a_byte_past,
             STACK - 8,
             (
                 Stopped::Exit(Exit::MemoryFault {

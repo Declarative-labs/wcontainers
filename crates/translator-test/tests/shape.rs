@@ -900,14 +900,15 @@ fn checked_x86_64(blob: &[u8]) -> (u64, u64) {
 }
 
 /// On x86-64 a frame check covers the red zone below the moves down and, with nothing known, the return address
-/// above, so a return reads it unchecked; it reaches no further than the most one check covers, each page it checks a
-/// place that may leave; a move down after a system call checks again what the frame does not cover with its red zone.
+/// above, so a return reads it unchecked; it reaches no further than the most one check covers, not by a byte, each
+/// page it checks a place that may leave; a move down after a system call, even by a byte, checks again what the frame
+/// does not cover with its red zone.
 #[test]
 fn a_frame_check_covers_the_red_zone_and_the_return_address_x86_64() {
     let most = wcontainers_translator::contract::FRAME_CHECK_BYTES as u32;
     let deepest = most - RED_ZONE_X86_64 - RETURN_ADDRESS_X86_64;
-    let past = deepest + 16;
-    let cases: [(&str, Vec<u8>, (u64, u64)); 4] = [
+    let past = deepest + 1;
+    let cases: [(&str, Vec<u8>, (u64, u64)); 5] = [
         (
             "a frame and a return",
             [
@@ -931,7 +932,7 @@ fn a_frame_check_covers_the_red_zone_and_the_return_address_x86_64() {
             (0, PAGES_OF_THE_MOST),
         ),
         (
-            "a move past it",
+            "a move a byte past it",
             [
                 stack_down_x86_64(past),
                 STORE_RAX_AT_RSP.to_vec(),
@@ -949,6 +950,19 @@ fn a_frame_check_covers_the_red_zone_and_the_return_address_x86_64() {
                 stack_down_x86_64(16),
                 STORE_RAX_AT_RSP.to_vec(),
                 stack_up_x86_64(48),
+                RETURN_X86_64.to_vec(),
+            ]
+            .concat(),
+            (0, 2),
+        ),
+        (
+            "a move down by a byte after a system call",
+            [
+                stack_down_x86_64(32),
+                SYSTEM_CALL_X86_64.to_vec(),
+                stack_down_x86_64(1),
+                STORE_RAX_AT_RSP.to_vec(),
+                stack_up_x86_64(33),
                 RETURN_X86_64.to_vec(),
             ]
             .concat(),
@@ -990,6 +1004,114 @@ fn frames_that_only_touch_where_ways_meet_leave_nothing_known_x86_64() {
     ]
     .concat();
     assert_eq!(checked_x86_64(&code).0, 0, "the accesses checked alone");
+}
+
+/// A known frame left a few bytes above where a check reaches: one way moves down too far for one check, then up
+/// short of where it started, so what it knows lies the gap above the stack pointer; the move down after checks up
+/// to the stack pointer only. The frame joins the check only where they touch: across a gap of even a byte, the
+/// load that reads into it is checked alone.
+#[test]
+fn a_frame_a_gap_above_a_check_stays_apart_from_it_x86_64() {
+    let far = 65552;
+    for (gap, expected) in [(0, 0), (1, 1), (8, 1)] {
+        let code = [
+            stack_down_x86_64(16),
+            stack_down_x86_64(far),
+            stack_up_x86_64(far - RED_ZONE_X86_64 - gap),
+            stack_down_x86_64(16),
+            LOAD_RAX_AT_RSP_16.to_vec(),
+            RETURN_X86_64.to_vec(),
+        ]
+        .concat();
+        assert_eq!(
+            checked_x86_64(&code).0,
+            expected,
+            "a gap of {gap} bytes: the accesses checked alone"
+        );
+    }
+}
+
+/// `mov rax, [rsp + disp32]` (<https://www.felixcloutier.com/x86/mov>) with the displacement given.
+fn load_rax_at_rsp_x86_64(displacement: i32) -> Vec<u8> {
+    [&[0x48, 0x8B, 0x84, 0x24][..], &displacement.to_le_bytes()].concat()
+}
+
+/// `test rdi, rdi; jz` past a second `test rdi, rdi`: two ways that meet after it, with the stack pointer unchanged.
+fn two_ways_x86_64() -> Vec<u8> {
+    [&TEST_RDI_X86_64[..], &[0x74, 0x03], &TEST_RDI_X86_64[..]].concat()
+}
+
+/// The frame after a move down of 32 bytes reaches from the red zone's bottom, 128 bytes below the stack pointer, up to
+/// the end of the return address, 40 above it; after a move up it reaches no lower than the red zone's bottom. A load
+/// is checked alone exactly when it reaches a byte past that, straight on and after two ways meet.
+#[test]
+fn a_load_is_checked_alone_exactly_when_it_reaches_past_the_frame_x86_64() {
+    let down = 32;
+    let below = -(RED_ZONE_X86_64 as i32);
+    let above = (down + RETURN_ADDRESS_X86_64) as i32 - 8;
+    for (place, ways) in [
+        ("straight on", Vec::new()),
+        ("after two ways meet", two_ways_x86_64()),
+    ] {
+        for (displacement, expected) in [(below, 0), (below - 1, 1), (above, 0), (above + 1, 1)] {
+            let code = [
+                stack_down_x86_64(down),
+                ways.clone(),
+                load_rax_at_rsp_x86_64(displacement),
+                stack_up_x86_64(down),
+                RETURN_X86_64.to_vec(),
+            ]
+            .concat();
+            assert_eq!(
+                checked_x86_64(&code),
+                (expected, 1),
+                "{place}, a load at {displacement}: the accesses checked alone and the frame checks"
+            );
+        }
+    }
+    let deep = 160;
+    for (displacement, expected) in [(below, 0), (below - 1, 1)] {
+        let code = [
+            stack_down_x86_64(deep),
+            stack_up_x86_64(deep),
+            load_rax_at_rsp_x86_64(displacement),
+            RETURN_X86_64.to_vec(),
+        ]
+        .concat();
+        assert_eq!(
+            checked_x86_64(&code),
+            (expected, 1),
+            "after a move up, a load at {displacement}: the accesses checked alone and the frame checks"
+        );
+    }
+}
+
+/// `mov rax, [rdi]` (<https://www.felixcloutier.com/x86/mov>).
+const LOAD_RAX_AT_RDI: [u8; 3] = [0x48, 0x8B, 0x07];
+
+/// `mov al, [rdi + disp32]` with the displacement given.
+fn load_al_at_rdi_x86_64(displacement: i32) -> Vec<u8> {
+    [&[0x8A, 0x87][..], &displacement.to_le_bytes()].concat()
+}
+
+/// Two loads through one base are checked once as a group while they lie within a page, end to end, and each alone a
+/// byte past that; the return reads its address unchecked by any frame, so alone.
+#[test]
+fn a_group_reaches_a_page_and_not_a_byte_more_x86_64() {
+    let page = wcontainers_abi::PAGE_SIZE as i32;
+    for (last, expected) in [(page - 1, (1, 1)), (page, (3, 0))] {
+        let code = [
+            LOAD_RAX_AT_RDI.to_vec(),
+            load_al_at_rdi_x86_64(last),
+            RETURN_X86_64.to_vec(),
+        ]
+        .concat();
+        assert_eq!(
+            checked_x86_64(&code),
+            expected,
+            "a byte loaded at {last}: the accesses checked alone and the group checks"
+        );
+    }
 }
 
 /// SUBS X2, X2, #1 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SUBS--immediate---Subtract-immediate--setting-flags->).
