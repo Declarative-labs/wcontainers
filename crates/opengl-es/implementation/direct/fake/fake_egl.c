@@ -651,8 +651,14 @@ const char *eglQueryString(void *display, int32_t name) {
     fake_start();
     fake_log("eglQueryString %s %lld", fake_handle_name(display), (long long)name);
     const char *text = "fake";
-    /* The client extensions: null in the way "no-client-extensions". */
-    if (display == NULL) text = fake_way("no-client-extensions") ? NULL : "EGL_KHR_client_get_all_proc_addresses";
+    /* The client extensions: null in the way "no-client-extensions"; in "other-client-extensions" names that hold
+     * EGL_KHR_client_get_all_proc_addresses as a part (before, after, after a prefix) but not it; in
+     * "among-client-extensions" it between others. */
+    if (display == NULL)
+        text = fake_way("no-client-extensions") ? NULL
+            : fake_way("other-client-extensions") ? "EGL_EXT_client_extensions EGL_KHR_client_get_all_proc_addresses_too XEGL_KHR_client_get_all_proc_addresses EGL_KHR_client_other"
+            : fake_way("among-client-extensions") ? "EGL_EXT_client_extensions EGL_KHR_client_get_all_proc_addresses EGL_EXT_platform_base"
+            : "EGL_KHR_client_get_all_proc_addresses";
     else if (fake_refusing() || (fake.lies && fake_next() % 4 == 0)) text = NULL;
     fake_log("  returned %s", fake_text(text));
     return text;

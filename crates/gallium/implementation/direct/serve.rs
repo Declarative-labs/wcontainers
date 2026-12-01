@@ -574,3 +574,30 @@ extern "C" fn compute_caps<G: Servable>(screen: usize, _context: usize) -> FlatC
     })
 }
 
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use wcontainers_gallium_recording::Recording;
+
+    use super::{Served, context_destroy, screen_destroy};
+    use crate::registry;
+
+    /// A key no call handed out.
+    const NEVER_HANDED_OUT: usize = usize::MAX;
+
+    /// A destroy of a key not held answers 0 (nothing live; C frees nothing) and reaches no implementation: a context's on
+    /// a screen being served, a screen's; the screen's own destroy then answers 1 and reaches its implementation once.
+    #[test]
+    fn a_destroy_of_a_key_not_held_answers_nothing_live() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        assert_eq!(context_destroy::<Recording>(key, NEVER_HANDED_OUT), 0, "a context's destroy of a key not held");
+        assert_eq!(screen_destroy::<Recording>(NEVER_HANDED_OUT, 0), 0, "a screen's destroy of a key not held");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.calls(), ["destroy"], "the implementation received the screen's destroy alone");
+        assert_eq!(log.alive(), 0, "the screen died with its destroy");
+    }
+}

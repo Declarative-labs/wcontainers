@@ -45,6 +45,10 @@ const NEGATIVE_FOUND: &str = "negative-found";
 const SAME_HANDLE: &str = "same-handle";
 /// The stand-in's way of giving null for the client extensions (eglQueryString of no display).
 const NO_CLIENT_EXTENSIONS: &str = "no-client-extensions";
+/// The stand-in's ways of naming client extensions that hold EGL_KHR_client_get_all_proc_addresses as a part but not
+/// it, and of naming it between others.
+const OTHER_CLIENT_EXTENSIONS: &str = "other-client-extensions";
+const AMONG_CLIENT_EXTENSIONS: &str = "among-client-extensions";
 /// The stand-in's way of holding eglMakeCurrent: it makes INSIDE, then waits for RELEASE before it answers.
 const HOLD_MAKE_CURRENT: &str = "hold-make-current";
 const INSIDE: &str = "inside";
@@ -80,7 +84,8 @@ const OWN_ENTRIES: [&str; 5] = ["eglQueryString", "eglMakeCurrent", "eglGetCurre
 
 /// A library is refused at its load when it lacks an entry point the glue itself calls (the stand-in built with that
 /// export renamed), or when its client extensions do not name EGL_KHR_client_get_all_proc_addresses (none named: the
-/// stand-in gives null for them); the stand-in as it is loads.
+/// stand-in gives null for them; or only names holding it as a part: a longer name, it after a prefix); the stand-in
+/// loads naming it alone or between others (EGL 1.5 §3.3: the extensions are a list separated by spaces).
 fn libraries_refused(folder: &Path, calls: &mut Calls) {
     for entry in OWN_ENTRIES {
         let without = built_as(&format!("fake-egl-without-{entry}"), &[format!("-D{entry}=fake_without_{entry}")]);
@@ -93,6 +98,16 @@ fn libraries_refused(folder: &Path, calls: &mut Calls) {
         calls.failed("a library naming no client extension was loaded");
     }
     calls.flag(NO_CLIENT_EXTENSIONS, false);
+    calls.flag(OTHER_CLIENT_EXTENSIONS, true);
+    if Library::load(Some(folder)).is_some() {
+        calls.failed("a library naming only extensions that hold EGL_KHR_client_get_all_proc_addresses as a part was loaded");
+    }
+    calls.flag(OTHER_CLIENT_EXTENSIONS, false);
+    calls.flag(AMONG_CLIENT_EXTENSIONS, true);
+    if Library::load(Some(folder)).is_none() {
+        calls.failed("the stand-in, naming EGL_KHR_client_get_all_proc_addresses between other client extensions, was refused");
+    }
+    calls.flag(AMONG_CLIENT_EXTENSIONS, false);
     if Library::load(Some(folder)).is_none() {
         calls.failed("the stand-in, naming EGL_KHR_client_get_all_proc_addresses and having every entry point, was refused");
     }
@@ -292,7 +307,7 @@ fn every_argument_reaches_the_library() {
     let Some(log) = std::env::var_os(LOG_VARIABLE).map(PathBuf::from) else {
         let folder = built();
         let log = folder.join("calls.log");
-        for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND, NEGATIVE_FOUND, SAME_HANDLE, NO_CLIENT_EXTENSIONS, HOLD_MAKE_CURRENT, INSIDE, RELEASE] {
+        for way in [REFUSE, NO_EXTENSIONS, MANY_EXTENSIONS, SECOND_DISPLAY, NULL_CONFIG, FEWER_FOUND, NEGATIVE_FOUND, SAME_HANDLE, NO_CLIENT_EXTENSIONS, OTHER_CLIENT_EXTENSIONS, AMONG_CLIENT_EXTENSIONS, HOLD_MAKE_CURRENT, INSIDE, RELEASE] {
             let _ = std::fs::remove_file(folder.join(format!("calls.log.{way}")));
         }
         let binary = std::env::current_exe().expect("the test binary");
