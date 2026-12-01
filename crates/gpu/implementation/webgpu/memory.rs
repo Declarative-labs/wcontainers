@@ -1814,18 +1814,14 @@ pub(crate) fn read_back_impl(
             if !inside(*offset, *size, buffer.desc.size) {
                 return Err(GpuError::Invalid("a read back past the buffer's end"));
             }
+            // Whole words around the range, which stay inside the buffer's own words.
             let start = offset & !(ALIGN - 1);
-            let end = (offset + size).next_multiple_of(ALIGN);
-            let target = map_target(gpu, end - start);
+            let words = (offset + size).next_multiple_of(ALIGN) - start;
+            let target = map_target(gpu, words);
             buffer.used_in.set(gpu.serial);
             let raw = buffer.raw.borrow().clone();
-            gpu.encoder().copy_buffer_to_buffer(
-                &raw,
-                buffer.base.get() + start,
-                &target,
-                0,
-                end - start,
-            );
+            gpu.encoder()
+                .copy_buffer_to_buffer(&raw, buffer.base.get() + start, &target, 0, words);
             Ok(readback(gpu, target, None, offset - start, *size, *size, 1))
         }
         ReadSource::Texture { region, extent } => {
