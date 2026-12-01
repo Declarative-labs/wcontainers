@@ -254,8 +254,9 @@ impl Writer<'_> {
         let held = if borrows || fields.iter().any(|field| matches!(field.kind, Kind::Nested(_))) { "held" } else { "_held" };
         let (lifetime, lent) = if borrows { ("'a, ", "&'a ") } else { ("", "&") };
         let mut body = String::new();
+        let header = self.header;
         for field in &fields {
-            let value = owned_value(field, &format!("self.{}", field.rust), &fields, 0);
+            let (value, _) = owned_value(field, &format!("self.{}", field.rust), &fields, 0, &|inner| refuses(inner, header));
             let _ = writeln!(body, "            {}: {value},", field.rust);
         }
         // A structure the driver fills (G5) also goes back: the flat copy of the trait's owned structure, which serve.c
@@ -273,6 +274,13 @@ impl Writer<'_> {
         // has an `owned`.)
         let owned_from = if filled_or_held(name) || !self.taken.contains(name) {
             String::new()
+        } else if !refuses(name, self.header) {
+            // (No field of it can be refused: its owned structure is made whatever Mesa passes, and the entries taking it
+            // have no refusal to answer.)
+            format!(
+                "    /// The trait's owned structure (no value of it is refused).\n    pub fn owned<{lifetime}G: Gallium>(&self, {held}: {lent}Held<G>) -> {owned} {{\n        wcontainers_gallium::{} {{\n{body}        }}\n    }}\n",
+                type_name(name)
+            )
         } else {
             format!(
                 "    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names\n    /// an object not held.\n    pub fn owned<{lifetime}G: Gallium>(&self, {held}: {lent}Held<G>) -> Option<{owned}> {{\n        Some(wcontainers_gallium::{} {{\n{body}        }})\n    }}\n",
@@ -348,38 +356,59 @@ fn keys_of(field: &Field, place: &str, siblings: &[Field], depth: usize, out: &m
     }
 }
 
-/// The expression of one field's owned value (`place` its Rust expression; inside a closure, a reference).
-fn owned_value(field: &Field, place: &str, siblings: &[Field], depth: usize) -> String {
+/// Whether the owned structure of a flat copy can be refused: some field of it is a value the glue checks (a bit-field
+/// past its width, a flag, an object, client memory) or a structure that can be refused. A structure not read refuses
+/// (its failure is reported where it is written).
+pub(crate) fn refuses(name: &str, header: &Header) -> bool {
+    refuses_inside(name, header, &[])
+}
+
+/// `refuses`, `inside` the structures around it, each entered once, so that a header whose structure holds itself ends
+/// (as `names_keys`).
+fn refuses_inside(name: &str, header: &Header, inside: &[&str]) -> bool {
+    let around = [inside, &[name]].concat();
+    fields(name, header).map_or(true, |fields| fields.iter().any(|field| owned_value(field, "self.x", &fields, 0, &|inner| !around.contains(&inner) && refuses_inside(inner, header, &around)).1))
+}
+
+/// The expression of one field's owned value (`place` its Rust expression; inside a closure, a reference), and whether
+/// it can be refused (the expression then holds a `?`); `refusing` says whether a structure held by value can be.
+fn owned_value(field: &Field, place: &str, siblings: &[Field], depth: usize, refusing: &dyn Fn(&str) -> bool) -> (String, bool) {
     if depth < field.dims.len() {
         // A plain array of numbers without a width to check is copied whole.
         if depth == 0 && matches!(field.kind, Kind::Number { bits: None, value: None, .. } | Kind::Color) {
-            return place.to_string();
+            return (place.to_string(), false);
         }
         let element = format!("element{depth}");
-        let inner = owned_value(field, &element, siblings, depth + 1);
-        let from = if depth == 0 { format!("&{place}") } else { place.to_string() };
+        let (inner, inner_refuses) = owned_value(field, &element, siblings, depth + 1, refusing);
+        if !inner_refuses {
+            // (No element can be refused: each is made, a reference to it given.)
+            return (format!("{place}.each_ref().map(|{element}| {inner})"), false);
+        }
+        // (`each` takes each element's value or its refusal.)
         let made = match inner.strip_suffix('?') {
             Some(fallible) => fallible.to_string(),
             None => format!("Some({inner})"),
         };
-        return format!("each({from}, |{element}| {made})?");
+        let from = if depth == 0 { format!("&{place}") } else { place.to_string() };
+        return (format!("each({from}, |{element}| {made})?"), true);
     }
     let value = if depth > 0 { format!("*{place}") } else { place.to_string() };
     match &field.kind {
         Kind::Number { rust, bits: Some(bits), value: declared } if !rust.starts_with('i') && *bits < 64 => match declared {
-            Some(ty) => format!("wcontainers_gallium::{ty}(within({value}, {bits})?)"),
-            None => format!("within({value}, {bits})?"),
+            Some(ty) => (format!("wcontainers_gallium::{ty}(within({value}, {bits})?)"), true),
+            None => (format!("within({value}, {bits})?"), true),
         },
-        Kind::Number { value: Some(ty), .. } => format!("wcontainers_gallium::{ty}({value})"),
-        Kind::Number { .. } | Kind::Color => value,
-        Kind::Flag => format!("flag({value})?"),
-        Kind::Object(kind) => format!("held.{}({value})?", crate::names::snake_case(kind)),
-        Kind::Memory(MemoryLength::IndexBytes) => format!("held.memory({value}, 0, held.index_bytes)?"),
+        Kind::Number { value: Some(ty), .. } => (format!("wcontainers_gallium::{ty}({value})"), false),
+        Kind::Number { .. } | Kind::Color => (value, false),
+        Kind::Flag => (format!("flag({value})?"), true),
+        Kind::Object(kind) => (format!("held.{}({value})?", crate::names::snake_case(kind)), true),
+        Kind::Memory(MemoryLength::IndexBytes) => (format!("held.memory({value}, 0, held.index_bytes)?"), true),
         Kind::Memory(MemoryLength::Fields(offset, size)) => {
             let sibling = |name: &str| siblings.iter().find(|field| field.c == name).map(|field| field.rust.clone()).unwrap_or_default();
-            format!("held.memory({value}, usize::try_from(self.{}).unwrap_or(usize::MAX), usize::try_from(self.{}).unwrap_or(usize::MAX))?", sibling(offset), sibling(size))
+            (format!("held.memory({value}, usize::try_from(self.{}).unwrap_or(usize::MAX), usize::try_from(self.{}).unwrap_or(usize::MAX))?", sibling(offset), sibling(size)), true)
         }
-        Kind::Nested(_) => format!("{place}.owned(held)?"),
+        Kind::Nested(inner) if refusing(inner) => (format!("{place}.owned(held)?"), true),
+        Kind::Nested(_) => (format!("{place}.owned(held)"), false),
     }
 }
 
@@ -839,7 +868,7 @@ fn flag_plants(flat_c: &str, flat_rs: &str, copies: &[(String, Vec<String>)]) ->
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Field, Kind, calls_in, field_layouts, flag_plants, flat_value, keys_of, names_keys, owned_value};
+    use super::{Field, Kind, calls_in, field_layouts, flag_plants, flat_value, keys_of, names_keys, owned_value, refuses};
     use crate::cheader::read;
 
     fn field(kind: Kind, dims: &[usize]) -> Field {
@@ -852,7 +881,7 @@ mod tests {
     fn arrays_element_by_element() {
         let flags = field(Kind::Flag, &[2]);
         assert_eq!(flat_value(&flags, "owned.x", 0), "owned.x.map(|element0| u8::from(element0))");
-        assert_eq!(owned_value(&flags, "self.x", &[], 0), "each(&self.x, |element0| flag(*element0))?");
+        assert_eq!(owned_value(&flags, "self.x", &[], 0, &|_| true), ("each(&self.x, |element0| flag(*element0))?".to_string(), true));
         let mut keys = String::new();
         keys_of(&field(Kind::Object("Resource"), &[2]), "self.x", &[], 0, &mut keys);
         assert_eq!(keys, "        for element0 in &self.x {\n            keys.object(ObjectKind::Resource, *element0);\n        }\n");
@@ -888,9 +917,9 @@ mod tests {
     #[test]
     fn widths_checked() {
         let number = |rust, bits| field(Kind::Number { rust, bits: Some(bits), value: None }, &[]);
-        assert_eq!(owned_value(&number("u32", 3), "self.x", &[], 0), "within(self.x, 3)?");
-        assert_eq!(owned_value(&number("i32", 3), "self.x", &[], 0), "self.x");
-        assert_eq!(owned_value(&number("u64", 64), "self.x", &[], 0), "self.x");
+        assert_eq!(owned_value(&number("u32", 3), "self.x", &[], 0, &|_| true), ("within(self.x, 3)?".to_string(), true));
+        assert_eq!(owned_value(&number("i32", 3), "self.x", &[], 0, &|_| true), ("self.x".to_string(), false));
+        assert_eq!(owned_value(&number("u64", 64), "self.x", &[], 0, &|_| true), ("self.x".to_string(), false));
     }
 
     /// An enumeration (and the two stage types) may be packed by the compiler: its size in Mesa is at most the flat one.
@@ -909,5 +938,32 @@ mod tests {
         let header = read(&["struct a { struct a again; int n; };\nstruct b { struct a inner; struct pipe_resource *r; };".to_string()]);
         assert!(!names_keys(&Kind::Nested("a".to_string()), &header, &[]));
         assert!(names_keys(&Kind::Nested("b".to_string()), &header, &[]));
+    }
+
+    /// A structure held by value is made with `?` exactly where it can be refused; an array whose elements cannot be refused
+    /// is made element by element with no refusal, one whose elements can with `each` and `?`.
+    #[test]
+    fn refusals_only_where_a_value_can_be_refused() {
+        let nested = |dims: &[usize]| field(Kind::Nested("n".to_string()), dims);
+        assert_eq!(owned_value(&nested(&[]), "self.x", &[], 0, &|_| false), ("self.x.owned(held)".to_string(), false));
+        assert_eq!(owned_value(&nested(&[]), "self.x", &[], 0, &|_| true), ("self.x.owned(held)?".to_string(), true));
+        assert_eq!(owned_value(&nested(&[2]), "self.x", &[], 0, &|_| false), ("self.x.each_ref().map(|element0| element0.owned(held))".to_string(), false));
+        assert_eq!(owned_value(&nested(&[2]), "self.x", &[], 0, &|_| true), ("each(&self.x, |element0| element0.owned(held))?".to_string(), true));
+        assert_eq!(owned_value(&nested(&[2, 3]), "self.x", &[], 0, &|_| false), ("self.x.each_ref().map(|element0| element0.each_ref().map(|element1| element1.owned(held)))".to_string(), false));
+        assert_eq!(owned_value(&nested(&[2, 3]), "self.x", &[], 0, &|_| true), ("each(&self.x, |element0| each(element0, |element1| element1.owned(held)))?".to_string(), true));
+        let declared = field(Kind::Number { rust: "u32", bits: None, value: Some("values::V".to_string()) }, &[2]);
+        let declared_width = |dims: &[usize]| field(Kind::Number { rust: "u32", bits: Some(8), value: Some("values::V".to_string()) }, dims);
+        assert_eq!(owned_value(&declared_width(&[]), "self.x", &[], 0, &|_| false), ("wcontainers_gallium::values::V(within(self.x, 8)?)".to_string(), true));
+        assert_eq!(owned_value(&declared_width(&[2]), "self.x", &[], 0, &|_| false), ("each(&self.x, |element0| Some(wcontainers_gallium::values::V(within(*element0, 8)?)))?".to_string(), true));
+        assert_eq!(owned_value(&declared, "self.x", &[], 0, &|_| true), ("self.x.each_ref().map(|element0| wcontainers_gallium::values::V(*element0))".to_string(), false));
+    }
+
+    /// A structure can be refused exactly when a field of it can, through structures held by value; a structure holding
+    /// itself (a header outside C) ends, and a structure not read is taken to refuse.
+    #[test]
+    fn structures_that_refuse() {
+        let header = read(&["struct p { unsigned a; float b[2]; int c : 3; };\nenum w { W0 };\nstruct u { enum w e : 2; };\nstruct q { struct p inner; unsigned d : 1; };\nstruct r { struct p inner[2]; };\nstruct s { struct q inner; };\nstruct t { bool f; };\nstruct a { struct a again; int n; };".to_string()]);
+        let refusing: Vec<bool> = ["p", "q", "r", "s", "t", "u", "a", "missing"].iter().map(|name| refuses(name, &header)).collect();
+        assert_eq!(refusing, [false, true, false, true, true, true, false, true]);
     }
 }

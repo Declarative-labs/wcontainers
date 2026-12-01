@@ -369,6 +369,13 @@ fn panicking_run(run: &str) -> Result<(), String> {
             if log.panicked_drops() != 8 {
                 return Err(format!("left: {} drops panicked (8 expected: the screen, the context, six states)", log.panicked_drops()));
             }
+            // The context at its destroy; then, with the screen's, the states Mesa left behind (in the order Served
+            // declares their maps; the two samplers in either order), and the screen last.
+            let deaths = log.deaths();
+            let expected = ["context", "Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "Sampler", "VertexElements", "screen"];
+            if deaths != expected {
+                return Err(format!("left: deaths {deaths:?}, expected {expected:?}"));
+            }
         }
         (_, Some(k)) => {
             let (expected_status, expected) = panicking_case(k);
@@ -417,7 +424,7 @@ fn every_call_and_drop_panicking_stays_in_rust() {
 }
 
 /// States of every kind never given back, whose drops all panic: they die with the screen, each alone (a drop of one
-/// while another's panic unwinds would abort the process), and the process lives.
+/// while another's panic unwinds would abort the process), before the screen, and the process lives.
 #[test]
 fn values_left_behind_die_alone_with_the_screen() {
     panicking_runs(&["left".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
