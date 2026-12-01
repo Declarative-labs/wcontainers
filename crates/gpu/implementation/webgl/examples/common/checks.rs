@@ -1,7 +1,6 @@
 //! Checks of the WebGL 2 back end's own routes, beside the shared suite and run by the same hosts
 //! (tests/suite.rs on ANGLE, examples/browser.rs in Chrome): each panics on a wrong answer.
 
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use wcontainers_gpu::{
     caps::*, draw::*, error::*, format::*, helpers::*, occlusion::*, passes::*, reflect::*,
@@ -72,8 +71,11 @@ pub fn present_shows_the_frame() {
 /// with.
 static SEED: AtomicU32 = AtomicU32::new(0);
 
-/// Why routes of the checks ran nothing here.
-static NOT_RUN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+std::thread_local! {
+    /// Why routes of the checks ran nothing here, kept for each thread, since a test harness runs
+    /// checks side by side, each on a thread of its own.
+    static NOT_RUN: core::cell::RefCell<Vec<String>> = const { core::cell::RefCell::new(Vec::new()) };
+}
 
 /// Records that a check's route did not run because the back end declares `f` absent; its
 /// refusal is what `absent_features_are_refused` checks.
@@ -84,13 +86,13 @@ fn not_run(f: Features) {
 /// Records that a check's route did not run, and why.
 fn not_run_because(reason: String) {
     println!("not run: {reason}");
-    NOT_RUN.lock().unwrap().push(reason);
+    NOT_RUN.with_borrow_mut(|reasons| reasons.push(reason));
 }
 
-/// Why routes did not run since the last call, joined; empty when every route ran. Hosts report
+/// Why routes did not run on this thread since the last call, joined; empty when every route ran. Hosts report
 /// these apart from passes.
 pub fn take_not_run() -> String {
-    std::mem::take(&mut *NOT_RUN.lock().unwrap()).join("; ")
+    NOT_RUN.with_borrow_mut(std::mem::take).join("; ")
 }
 
 /// Runs `check` `cases` times, with the seeds from `seed` up, each printed first so a failure can be

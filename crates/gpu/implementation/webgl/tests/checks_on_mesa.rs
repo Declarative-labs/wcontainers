@@ -1,10 +1,11 @@
-//! The back end's own checks that reach a route no shared suite test takes on this host, on the
-//! system's OpenGL ES 3 context (Mesa's, through the EGL library `WCONTAINERS_EGL_FOLDER` names, as
-//! tests/conformance.rs runs): signed normalised texels drawn into (EXT_render_snorm) and copied by
-//! a draw; a view from a raised base level loaded and sampled in one draw, which loads through the sampled
-//! unit (Chrome's SwiftShader loads another level there); the float targets of a device keeping special
-//! values; that no format which is no target reports a target's uses; and the GLSL ES 3.00 stand-ins for
-//! gathers and bit functions.
+//! The back end's own checks (checks.rs) on the system's OpenGL ES 3 context (Mesa's, through the EGL
+//! library `WCONTAINERS_EGL_FOLDER` names, as tests/conformance.rs runs): every one the Windows suite
+//! runs but seven (listed below), and the routes no shared suite test takes on this host: signed
+//! normalised texels drawn into (EXT_render_snorm) and copied by a draw; a view from a raised base
+//! level loaded and sampled in one draw, which loads through the sampled unit (Chrome's SwiftShader
+//! loads another level there); the float targets of a device keeping special values; that no format
+//! which is no target reports a target's uses; and the GLSL ES 3.00 stand-ins for gathers and bit
+//! functions.
 //! A check whose route ran nothing fails here, since these run for that route alone.
 #![cfg(target_os = "linux")]
 
@@ -45,7 +46,7 @@ mod host {
 #[allow(
     dead_code,
     unused_imports,
-    reason = "the checks run here are a few of checks.rs's"
+    reason = "seven of checks.rs's checks do not run here"
 )]
 #[path = "../examples/common/checks.rs"]
 mod checks;
@@ -136,4 +137,256 @@ fn float_targets_of_a_device_keeping_special_values_report_drawing() {
             formats.samples[at]
         );
     }
+}
+
+// Every other check of checks.rs the Windows suite runs, here on Mesa too, except seven: one presents
+// (no window here); two whose features Mesa's context lacks (`clip_and_cull_distances`,
+// `polygons_filled_with_lines`); and four whose 16-bit float texels Mesa's copies quiet (a
+// signalling NaN's 0x7c01 read back as 0x7e01, MEASURED): `copies_within_a_typeless_group`,
+// `copies_within_one_subresource`, `cube_faces_copied_between_typeless_formats` and
+// `half_floats_read_back_as_stored`.
+
+#[test]
+fn vertex_and_instance_numbers_include_the_bases() {
+    reached(checks::vertex_and_instance_numbers_include_the_bases);
+}
+
+#[test]
+fn discard_then_no_overwrite_writes() {
+    reached(checks::discard_then_no_overwrite_writes);
+}
+
+#[test]
+fn depth_and_stencil_read_back() {
+    reached(checks::depth_and_stencil_read_back);
+}
+
+#[test]
+fn stencil_sampled_and_read_back() {
+    reached(checks::stencil_sampled_and_read_back);
+}
+
+#[test]
+fn depth_and_stencil_written_read_back_as_written() {
+    reached(checks::depth_and_stencil_written_read_back_as_written);
+}
+
+#[test]
+fn copies_between_depth_and_colour_formats() {
+    reached(checks::copies_between_depth_and_colour_formats);
+}
+
+#[test]
+fn copies_between_index_and_data_buffers() {
+    reached(checks::copies_between_index_and_data_buffers);
+}
+
+#[test]
+fn fractional_viewports_are_refused() {
+    reached(checks::fractional_viewports_are_refused);
+}
+
+#[test]
+fn viewports_past_their_bounds_are_refused() {
+    reached(checks::viewports_past_their_bounds_are_refused);
+}
+
+#[test]
+fn immediates_reach_both_stages() {
+    reached(checks::immediates_reach_both_stages);
+}
+
+#[test]
+fn packed_vertex_formats_are_converted() {
+    reached(checks::packed_vertex_formats_are_converted);
+}
+
+#[test]
+fn timestamps_and_their_disjoint_flag() {
+    reached(checks::timestamps_and_their_disjoint_flag);
+}
+
+#[test]
+fn multisampled_copies_resolve_as_their_source() {
+    reached(checks::multisampled_copies_resolve_as_their_source);
+}
+
+#[test]
+fn fractional_depth_bias() {
+    reached(checks::fractional_depth_bias);
+}
+
+#[test]
+fn two_devices_on_one_thread_keep_their_own_objects() {
+    reached(checks::two_devices_on_one_thread_keep_their_own_objects);
+}
+
+#[test]
+fn programs_of_equal_shaders_draw_until_each_is_destroyed() {
+    reached(checks::programs_of_equal_shaders_draw_until_each_is_destroyed);
+}
+
+#[test]
+fn depth_textures_compared_and_read_plainly() {
+    reached(checks::depth_textures_compared_and_read_plainly);
+}
+
+#[test]
+fn linear_values_interpolate_in_window_space() {
+    reached(checks::linear_values_interpolate_in_window_space);
+}
+
+#[test]
+fn programs_run_per_sample_and_write_the_sample_mask() {
+    reached(checks::programs_run_per_sample_and_write_the_sample_mask);
+}
+
+#[test]
+fn special_float_values_keep_their_bits() {
+    reached(checks::special_float_values_keep_their_bits);
+}
+
+#[test]
+fn lists_draw_the_largest_index_as_a_vertex() {
+    reached(checks::lists_draw_the_largest_index_as_a_vertex);
+}
+
+#[test]
+fn constant_alpha_blends() {
+    reached(checks::constant_alpha_blends);
+}
+
+#[test]
+fn vertices_captured_with_and_without_rasterising() {
+    reached(checks::vertices_captured_with_and_without_rasterising);
+}
+
+#[test]
+fn block_compressed_and_shared_exponent_textures_read_back_as_written() {
+    reached(checks::block_compressed_and_shared_exponent_textures_read_back_as_written);
+}
+
+#[test]
+fn interpolated_bc4_and_bc5_values() {
+    reached(checks::interpolated_bc4_and_bc5_values);
+}
+
+#[test]
+fn fragment_depth_follows_the_clip_convention() {
+    reached(checks::fragment_depth_follows_the_clip_convention);
+}
+
+#[test]
+fn captured_indices_drawn_both_ways() {
+    reached(checks::captured_indices_drawn_both_ways);
+}
+
+#[test]
+fn strips_fans_loops_and_indexed_draws_captured_in_list_order() {
+    reached(checks::strips_fans_loops_and_indexed_draws_captured_in_list_order);
+}
+
+#[test]
+fn absent_features_are_refused() {
+    reached(checks::absent_features_are_refused);
+}
+
+#[test]
+fn copies_into_and_out_of_host_kept_textures() {
+    reached(checks::copies_into_and_out_of_host_kept_textures);
+}
+
+#[test]
+fn srgb_views_of_block_compressed_textures() {
+    reached(checks::srgb_views_of_block_compressed_textures);
+}
+
+#[test]
+fn bgra_textures_keep_their_byte_order() {
+    reached(checks::bgra_textures_keep_their_byte_order);
+}
+
+#[test]
+fn bgrx_textures_hold_alpha_one() {
+    reached(checks::bgrx_textures_hold_alpha_one);
+}
+
+#[test]
+fn srgb_copies_keep_every_byte() {
+    reached(checks::srgb_copies_keep_every_byte);
+}
+
+#[test]
+fn sampled_views_are_whole_textures_of_one_mip_range() {
+    reached(checks::sampled_views_are_whole_textures_of_one_mip_range);
+}
+
+#[test]
+fn generate_mipmap_equals_the_draws() {
+    reached(checks::generate_mipmap_equals_the_draws);
+}
+
+#[test]
+fn sixteen_bit_normalised_formats_follow_their_extension() {
+    reached(checks::sixteen_bit_normalised_formats_follow_their_extension);
+}
+
+#[test]
+fn signed_normalised_formats_follow_their_extension() {
+    reached(checks::signed_normalised_formats_follow_their_extension);
+}
+
+#[test]
+fn levels_stay_as_written_while_others_are_read_and_drawn() {
+    reached(checks::levels_stay_as_written_while_others_are_read_and_drawn);
+}
+
+#[test]
+fn passes_without_attachments_rasterise() {
+    reached(checks::passes_without_attachments_rasterise);
+}
+
+#[test]
+fn independent_blends_per_target() {
+    reached(checks::independent_blends_per_target);
+}
+
+#[test]
+fn second_source_blends() {
+    reached(checks::second_source_blends);
+}
+
+#[test]
+fn depth_clamped_to_the_viewport_range() {
+    reached(checks::depth_clamped_to_the_viewport_range);
+}
+
+#[test]
+fn depth_bias_clamped() {
+    reached(checks::depth_bias_clamped);
+}
+
+#[test]
+fn mirror_once_addressing() {
+    reached(checks::mirror_once_addressing);
+}
+
+#[test]
+fn points_sized_by_the_program() {
+    reached(checks::points_sized_by_the_program);
+}
+
+#[test]
+fn broken_rules_lose_the_device() {
+    reached(checks::broken_rules_lose_the_device);
+}
+
+#[test]
+fn stages_past_the_uniform_buffer_limit_are_refused() {
+    reached(checks::stages_past_the_uniform_buffer_limit_are_refused);
+}
+
+#[test]
+fn copies_within_one_float_format_take_the_probed_route() {
+    reached(checks::copies_within_one_float_format_take_the_probed_route);
 }
