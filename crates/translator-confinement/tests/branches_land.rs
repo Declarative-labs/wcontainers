@@ -19,7 +19,7 @@ use wcontainers_arm64::mirror::{
 };
 use wcontainers_arm64::way::{Kept, SLOT_BITS};
 use wcontainers_arm64::{Arm64 as Translating, Way};
-use wcontainers_guest_cpu::position::{Held, Relocated};
+use wcontainers_guest_cpu::position::{Fixup, Held, Relocated, Span};
 use wcontainers_processor_architecture::{
     MemoryDelta, MemorySnapshot, ProcessorArchitecture, Simulator,
 };
@@ -395,52 +395,117 @@ fn an_access_that_must_be_aligned_goes_to_the_misaligned_call_exactly_when_it_is
     }
 }
 
-/// `ldxp x2, x3, [x1]; stxp w4, x5, x6, [x1]`: the store after its load writes both doublewords and its status is 0
-/// (Arm ARM, STXP). After `str x7, [x1, #8]` between them the pair no longer holds what was loaded, and the store
-/// writes nothing and its status is 1 (carry.rs `exclusive`: the swap reads the remembered value or the status is 1).
+/// An exclusive pair loaded, then stored with `stxp w4, ..., [x1]`, from the doublewords 0xaaaa..01 and 0xbbbb..02 at
+/// x1 (Arm ARM, LDXP and STXP; memory.rs, the loads' meanings: rt the first element, then rt2 the second, so one
+/// register named twice gets the second; a 32-bit pair splits the first doubleword). The store succeeds, status 0, and
+/// writes its pair; after `str x7, [x1, #8]` between them the pair no longer holds what was loaded and the store writes
+/// nothing, status 1 (carry.rs `exclusive`). Every general register the way leaves the guest but x2, x3 and x4 keeps its
+/// value (the registers the sequence borrows are given back).
 #[test]
 fn a_pair_stored_after_its_load_is_written_with_status_0_and_not_once_changed() {
-    const LDXP: u32 = 0xc87f_0c22;
-    const STXP: u32 = 0xc824_1825;
+    const STXP: u32 = 0xc824_1825; // stxp w4, x5, x6, [x1]
     const STR_X7: u32 = 0xf900_0427; // str x7, [x1, #8]
+    let (low, high) = (0xaaaa_0000_0000_0001u64, 0xbbbb_0000_0000_0002u64);
     let mut data = [0u8; 64];
-    data[..8].copy_from_slice(&0xaaaa_0000_0000_0001u64.to_le_bytes());
-    data[8..16].copy_from_slice(&0xbbbb_0000_0000_0002u64.to_le_bytes());
+    data[..8].copy_from_slice(&low.to_le_bytes());
+    data[8..16].copy_from_slice(&high.to_le_bytes());
+    let mut x = [0u64; 31];
+    for (k, r) in x.iter_mut().enumerate() {
+        *r = 0x1000_0000 * k as u64 + 0x11;
+    }
+    x[1] = DATA;
+    x[5] = 0x5555_0000_0000_0005;
+    x[6] = 0x6666_0000_0000_0006;
+    x[7] = 0x7777_0000_0000_0007;
+    // Name, words, x2 and x3 after, status, the two doublewords after; the guest's x15 and x24 are 0 in process (their
+    // words of the page are clear).
+    type Case = (&'static str, Vec<u32>, (u64, u64), u64, (u64, u64));
+    let cases: Vec<(Case, bool)> = vec![
+        (
+            (
+                "ldxp x2, x3",
+                vec![0xc87f_0c22, STXP],
+                (low, high),
+                0,
+                (x[5], x[6]),
+            ),
+            false,
+        ),
+        (
+            (
+                "changed",
+                vec![0xc87f_0c22, STR_X7, STXP],
+                (low, high),
+                1,
+                (low, x[7]),
+            ),
+            false,
+        ),
+        (
+            (
+                "ldxp w2, w3; stxp w4, w5, w6",
+                vec![0x887f_0c22, 0x8824_1825],
+                (low & 0xffff_ffff, low >> 32),
+                0,
+                ((x[6] & 0xffff_ffff) << 32 | x[5] & 0xffff_ffff, high),
+            ),
+            false,
+        ),
+        (
+            (
+                "ldxp x2, x2",
+                vec![0xc87f_0822, STXP],
+                (high, x[3]),
+                0,
+                (x[5], x[6]),
+            ),
+            false,
+        ),
+        (
+            (
+                "ldxp xzr, xzr",
+                vec![0xc87f_7c3f, STXP],
+                (x[2], x[3]),
+                0,
+                (x[5], x[6]),
+            ),
+            false,
+        ),
+        (
+            (
+                "stxp w4, x15, x24",
+                vec![0xc87f_0c22, 0xc824_602f],
+                (low, high),
+                0,
+                (0, 0),
+            ),
+            true,
+        ),
+    ];
     for way in [WINDOW_WAY, DISPLACED_WAY, Way::Process] {
-        for changed in [false, true] {
-            let code = if changed {
-                vec![LDXP, STR_X7, STXP]
-            } else {
-                vec![LDXP, STXP]
-            };
-            let t = translated(&code, LookAhead::Bounded(3), &way);
-            let mut x = [0u64; 31];
-            x[1] = DATA;
-            x[4] = 0x4444;
-            x[5] = 0x5555_0000_0000_0005;
-            x[6] = 0x6666_0000_0000_0006;
-            x[7] = 0x7777_0000_0000_0007;
+        let in_process = matches!(way, Way::InProcess { .. });
+        for ((name, code, (x2, x3), status, (first, second)), withheld_only) in &cases {
+            if *withheld_only && !in_process {
+                continue;
+            }
+            let t = translated(code, LookAhead::Bounded(3), &way);
             let ran = run(&way, &t.words, x, host(&way, DATA + 0x800), data);
-            let what = format!("{way:?} changed {changed}: {:08x?}", t.words);
+            let what = format!("{way:?} {name}: {:08x?}", t.words);
             let r = ran.processor.general_purpose_registers;
-            assert_eq!(
-                ran.left_at,
-                table(&way) | (GUEST + 4 * code.len() as u64) << 2,
-                "{what}"
-            );
-            assert_eq!(
-                (r[2], r[3]),
-                (0xaaaa_0000_0000_0001, 0xbbbb_0000_0000_0002),
-                "{what}"
-            );
-            let low = u64::from_le_bytes(bytes_at::<8>(&ran.memory, host(&way, DATA)));
-            let high = u64::from_le_bytes(bytes_at::<8>(&ran.memory, host(&way, DATA + 8)));
-            if changed {
-                assert_eq!(r[4], 1, "{what}: status");
-                assert_eq!((low, high), (0xaaaa_0000_0000_0001, x[7]), "{what}");
+            let next = GUEST + 4 * code.len() as u64;
+            assert_eq!(ran.left_at, table(&way) | next << 2, "{what}");
+            assert_eq!((r[2], r[3]), (*x2, *x3), "{what}");
+            assert_eq!(r[4], *status, "{what}: status");
+            let at =
+                |offset| u64::from_le_bytes(bytes_at::<8>(&ran.memory, host(&way, DATA + offset)));
+            assert_eq!((at(0), at(8)), (*first, *second), "{what}");
+            let kept: &[usize] = if in_process {
+                &[2, 3, 4, 15, 18, 23, 24, 28]
             } else {
-                assert_eq!(r[4], 0, "{what}: status");
-                assert_eq!((low, high), (x[5], x[6]), "{what}");
+                &[2, 3, 4, 18, 23, 28]
+            };
+            for k in (0..31).filter(|k| !kept.contains(k)) {
+                assert_eq!(r[k], x[k], "{what}: x{k}");
             }
         }
     }
@@ -617,6 +682,94 @@ fn a_jump_table_s_words_land_where_its_layout_says() {
     }
 }
 
+/// The same jump behind `add x15, x15, #1; add x24, x24, #1`: the piece names u's and the base's registers, so it keeps
+/// them in others (way.rs `for_piece`), and a table's branches, exits that would leave without giving them back, are not
+/// written (carry.rs `known_jump`): the piece has no branch table, and run with the byte 7 it still leaves at the slot
+/// of `base + 7 * 4`.
+#[test]
+fn a_piece_that_keeps_u_and_the_base_elsewhere_writes_no_jump_table() {
+    let code = [
+        0x9100_05ef, // add x15, x15, #1
+        0x9100_0718, // add x24, x24, #1
+        0x1000_0801, // adr x1, .+0x100
+        0x3940_0062, // ldrb w2, [x3]
+        0x8b02_0824, // add x4, x1, x2, lsl #2
+        0xd61f_0080, // br x4
+    ];
+    let base = GUEST + 8 + 0x100;
+    let t = translated(&code, LookAhead::Bounded(6), &WINDOW_WAY);
+    let what = format!("{:08x?}", t.words);
+    assert_eq!(t.tables, [], "{what}");
+    let mut x = [0u64; 31];
+    x[3] = DATA;
+    let mut data = [0u8; 64];
+    data[0] = 7;
+    let ran = run(
+        &WINDOW_WAY,
+        &t.words,
+        x,
+        host(&WINDOW_WAY, DATA + 0x800),
+        data,
+    );
+    assert_eq!(
+        ran.left_at,
+        table(&WINDOW_WAY) | (base + 7 * 4) << 2,
+        "{what}"
+    );
+}
+
+/// The jump table's rule (carry.rs `known_targets`): `br xN` where xN was last written by `add xN, xB, xE` (shifted
+/// left or extended), xB a constant guest address, and xE, no other register, last written by a one-byte load into xE
+/// itself, with nothing after the add writing xE; the table's index is signed only where the add sign-extends from the
+/// byte's own bits. Each case below breaks one part of the rule, or names the extension, and states whether a table is
+/// made and, where it is, whether its index is signed (window way, so x15 is withheld).
+#[test]
+fn a_jump_table_is_made_exactly_for_the_shape_its_rule_names() {
+    const ADR: u32 = 0x1000_0801; // adr x1, .+0x100
+    const LDRB: u32 = 0x3940_0062; // ldrb w2, [x3]
+    const ADD: u32 = 0x8b02_0824; // add x4, x1, x2, lsl #2
+    const BR: u32 = 0xd61f_0080; // br x4
+    let cases: [(&str, &[u32], Option<bool>); 12] = [
+        ("the rule's shape", &[ADR, LDRB, ADD, BR], Some(false)),
+        ("sxtb", &[ADR, LDRB, 0x8b22_8824, BR], Some(true)),
+        ("sxth", &[ADR, LDRB, 0x8b22_a824, BR], Some(false)),
+        ("uxtb", &[ADR, LDRB, 0x8b22_0824, BR], Some(false)),
+        (
+            "index is the target",
+            &[ADR, 0x3940_0064, 0x8b04_0824, BR],
+            None,
+        ),
+        (
+            "target withheld",
+            &[ADR, LDRB, 0x8b02_082f, 0xd61f_01e0],
+            None,
+        ),
+        ("index withheld", &[ADR, 0x3940_006f, 0x8b0f_0824, BR], None),
+        (
+            "index written after the add",
+            &[ADR, LDRB, ADD, 0x9100_0442, BR],
+            None,
+        ),
+        (
+            "index written back by its load",
+            &[ADR, 0x3840_1442, ADD, BR],
+            None,
+        ),
+        (
+            "index written back by a load into another",
+            &[ADR, 0x3840_1445, ADD, BR],
+            None,
+        ),
+        ("a half-word load", &[ADR, 0x7940_0062, ADD, BR], None),
+        ("no add", &[ADR, LDRB, BR], None),
+    ];
+    for (name, code, signed) in cases {
+        let t = translated(code, LookAhead::Bounded(8), &WINDOW_WAY);
+        let what = format!("{name}: {:08x?}", t.words);
+        assert_eq!(t.tables.first().map(|j| j.signed), signed, "{what}");
+    }
+}
+
 /// looks_run.rs `TWO_LOOPS`: a loop whose part P most likely goes on to the inner loop Q, so Q's event is counted ahead
 /// by P's add and P's branch back to T, linked within the piece, settles the count first.
 const TWO_LOOPS: [u32; 9] = [
@@ -763,5 +916,169 @@ fn a_part_entered_from_another_way_says_where_the_guest_s_registers_are() {
                 "{what}: add x{r} at word {at}: x{guest} held at {place:?}, the span {span:?}"
             );
         }
+    }
+}
+
+/// The span at the `blr x30` of the floor call whose entry is `entry`: the call out of line (carry.rs `process_call`)
+/// moves the entry into x30 with `movz x30` and two `movk x30`, then `blr x30`.
+fn call_span(t: &Translated, entry: u64) -> &Span {
+    let movz = 0xd280_001e | ((entry & 0xffff) as u32) << 5;
+    let k = (0..t.words.len() - 3)
+        .find(|&k| t.words[k] == movz && t.words[k + 3] == 0xd63f_03c0)
+        .unwrap_or_else(|| panic!("a call of {entry:#x} in {:08x?}", t.words));
+    (t.spans.iter())
+        .rfind(|s| s.start as usize <= 4 * (k + 3))
+        .expect("a span")
+}
+
+/// A floor call keeps the guest's x30 in the register page's word for it (offset 88, carry.rs `LINK_SLOT`) while x30
+/// calls, and says so at the call, except where a pending fix-up gives x30 its whole value, which it then takes over
+/// what the call leaves (carry.rs `process_call`); a guest register held elsewhere stays where it is. `ldar x0, [x1]`
+/// calls Misaligned with x30 the guest's own; `blr x5` builds x30 (committed) and then calls LastTarget, x30 the
+/// guest's new value; `blr x30` calls Unreachable out of line (a target past the reach) with the fix-up of x30 to the
+/// return address pending; `ldar x0, [x15]` after an add of every other register (window: x15 is u, and the piece,
+/// naming every register, stands in for it) stands x1 in for x15, saving x1 in the page's first saved word (offset 24),
+/// and calls Misaligned.
+#[test]
+fn a_floor_call_says_where_the_guest_s_x30_is() {
+    const MISALIGNED_CALL: u64 = 5;
+    const UNREACHABLE_CALL: u64 = 6;
+    const LAST_TARGET_CALL: u64 = 7;
+    let in_page = Relocated {
+        guest: 30,
+        held: Held::Page(88),
+    };
+    for way in [WINDOW_WAY, Way::Process] {
+        let t = translated(&[0xc8df_fc20], LookAhead::None, &way);
+        let span = call_span(&t, entry(&way, MISALIGNED_CALL));
+        assert_eq!(span.relocated, [in_page], "{way:?} ldar x0, [x1]: {span:?}");
+        let t = translated(&[0xd63f_00a0], LookAhead::None, &way);
+        let span = call_span(&t, entry(&way, LAST_TARGET_CALL));
+        assert_eq!(span.relocated, [in_page], "{way:?} blr x5: {span:?}");
+        assert_eq!(span.fixups, [], "{way:?} blr x5: {span:?}");
+        let t = translated(&[0xd63f_03c0], LookAhead::None, &way);
+        let span = call_span(&t, entry(&way, UNREACHABLE_CALL));
+        assert_eq!(span.relocated, [], "{way:?} blr x30: {span:?}");
+        let fixup = Fixup::Address {
+            register: 30,
+            value: GUEST + 4,
+        };
+        assert_eq!(span.fixups, [fixup], "{way:?} blr x30: {span:?}");
+    }
+    let mut code: Vec<u32> = (1..31)
+        .filter(|r| ![15, 18, 23, 28].contains(r))
+        .map(|r| 0x9100_0400 | (r << 5) | r)
+        .collect();
+    code.push(0xc8df_fde0);
+    let t = translated(&code, LookAhead::Bounded(64), &WINDOW_WAY);
+    let span = call_span(&t, entry(&WINDOW_WAY, MISALIGNED_CALL));
+    let mut relocated = span.relocated.clone();
+    relocated.sort_by_key(|r| r.guest);
+    let stand_in = [
+        Relocated {
+            guest: 1,
+            held: Held::Page(24),
+        },
+        Relocated {
+            guest: 15,
+            held: Held::Register(1),
+        },
+        in_page,
+    ];
+    assert_eq!(relocated, stand_in, "ldar x0, [x15]: {span:?}");
+}
+
+/// `ldxp x2, x3, [sp]; stxp w4, x5, x6, [sp]`: through the stack pointer, in each way's own reading of it (in process
+/// the window's host address, displaced and in the process way the guest's), the pair is loaded and stored, status 0
+/// (carry.rs `exclusive`).
+#[test]
+fn a_pair_through_the_stack_pointer_is_stored_with_status_0() {
+    let (low, high) = (0xaaaa_0000_0000_0001u64, 0xbbbb_0000_0000_0002u64);
+    let mut data = [0u8; 64];
+    data[..8].copy_from_slice(&low.to_le_bytes());
+    data[8..16].copy_from_slice(&high.to_le_bytes());
+    let mut x = [0u64; 31];
+    x[5] = 0x5555_0000_0000_0005;
+    x[6] = 0x6666_0000_0000_0006;
+    for way in [WINDOW_WAY, DISPLACED_WAY, Way::Process] {
+        let sp = match way {
+            Way::InProcess {
+                displaced: false, ..
+            } => host(&way, DATA),
+            _ => DATA,
+        };
+        let t = translated(&[0xc87f_0fe2, 0xc824_1be5], LookAhead::Bounded(2), &way);
+        let ran = run(&way, &t.words, x, sp, data);
+        let what = format!("{way:?}: {:08x?}", t.words);
+        let r = ran.processor.general_purpose_registers;
+        assert_eq!(ran.left_at, table(&way) | (GUEST + 8) << 2, "{what}");
+        assert_eq!((r[2], r[3], r[4]), (low, high, 0), "{what}");
+        let at = |offset| u64::from_le_bytes(bytes_at::<8>(&ran.memory, host(&way, DATA + offset)));
+        assert_eq!((at(0), at(8)), (x[5], x[6]), "{what}");
+    }
+}
+
+/// `ldxr x0, [x1]` at the data page's last doubleword: an exclusive load of one doubleword reads nothing past it (Arm
+/// ARM, LDXR; carry.rs `exclusive` remembers a second doubleword for a pair alone), so the run loads 0 and goes on.
+#[test]
+fn an_exclusive_doubleword_at_a_page_s_end_reads_nothing_past_it() {
+    for way in [WINDOW_WAY, Way::Process] {
+        let t = translated(&[0xc85f_7c20], LookAhead::None, &way);
+        let mut x = [0u64; 31];
+        x[0] = 0x1111;
+        x[1] = DATA + PAGE_BYTES - 8;
+        let ran = run(&way, &t.words, x, host(&way, DATA + 0x800), [0; 64]);
+        let what = format!("{way:?}: {:08x?}", t.words);
+        assert_eq!(ran.left_at, table(&way) | (GUEST + 4) << 2, "{what}");
+        assert_eq!(ran.processor.general_purpose_registers[0], 0, "{what}");
+    }
+}
+
+/// A vector load pair into one register (process way: the collision route; carry.rs `vector_pair_into_one`), from x1 at
+/// the data page: the register gets the first element alone, of its size, at the address the form names (the offset
+/// added first, before or after the access by its index form), and a written back base moves by the offset; the stack
+/// pointer, one word off its alignment here, is not this access's base and is not checked.
+#[test]
+fn a_vector_pair_into_one_register_loads_its_first_element() {
+    let mut data = [0u8; 64];
+    for (k, b) in data.iter_mut().enumerate() {
+        *b = 0x80 + k as u8;
+    }
+    let element = |at: usize, bytes: usize| {
+        let mut v = [0u8; 16];
+        v[..bytes].copy_from_slice(&data[at..at + bytes]);
+        u128::from_le_bytes(v)
+    };
+    // Name, word, the element's offset and bytes, x1's step.
+    let cases: [(&str, u32, usize, usize, u64); 7] = [
+        ("ldp q0, q0, [x1, #32]", 0xad41_0020, 32, 16, 0),
+        ("ldp q0, q0, [x1, #32]!", 0xadc1_0020, 32, 16, 32),
+        ("ldp q0, q0, [x1], #32", 0xacc1_0020, 0, 16, 32),
+        ("ldp d0, d0, [x1, #16]", 0x6d41_0020, 16, 8, 0),
+        ("ldp d0, d0, [x1, #16]!", 0x6dc1_0020, 16, 8, 16),
+        ("ldp d0, d0, [x1], #16", 0x6cc1_0020, 0, 8, 16),
+        ("ldp s0, s0, [x1, #8]", 0x2d41_0020, 8, 4, 0),
+    ];
+    for (name, word, at, bytes, step) in cases {
+        let t = translated(&[word], LookAhead::None, &Way::Process);
+        let mut x = [0u64; 31];
+        x[1] = DATA;
+        let ran = run(&Way::Process, &t.words, x, DATA + 0x808, data);
+        let what = format!("{name}: {:08x?}", t.words);
+        assert_eq!(
+            ran.left_at,
+            table(&Way::Process) | (GUEST + 4) << 2,
+            "{what}"
+        );
+        assert_eq!(
+            ran.processor.vector_registers[0],
+            element(at, bytes),
+            "{what}"
+        );
+        assert_eq!(
+            ran.processor.general_purpose_registers[1],
+            DATA + step,
+            "{what}"
+        );
     }
 }
