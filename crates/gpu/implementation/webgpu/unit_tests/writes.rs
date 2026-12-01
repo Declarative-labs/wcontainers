@@ -304,6 +304,37 @@ fn arena_buffers_keep_command_order() {
     );
 }
 
+/// A write from bytes another party holds into the second uniform buffer of the arena lands at its
+/// own offset there, leaves the first as it was, and counts its bytes as a buffer write.
+#[test]
+fn arena_buffers_take_writes_from_held_bytes_in_place() {
+    let mut b = device();
+    let arena = |b: &mut WebGpu| {
+        b.create_buffer(&BufferDesc {
+            size: 16,
+            usage: BufferUsage::UNIFORM,
+            intent: MapIntent::Often,
+        })
+        .unwrap()
+    };
+    let (first, second) = (arena(&mut b), arena(&mut b));
+    b.write_buffer(&first, 0, &words(10), WriteMode::Ordered);
+    b.write_buffer(&second, 0, &words(20), WriteMode::Ordered);
+    let mut held = words(30)[..8].to_vec();
+    let guest = core::cell::RefCell::new(held.as_mut_slice());
+    let before = b.counters().buffer_bytes;
+    b.write_buffer_from(&second, 4, &guest, WriteMode::Ordered);
+    assert_eq!(b.counters().buffer_bytes - before, 8);
+    let reads = [first, second].map(|buffer| read_buffer_back(&mut b, &buffer, 16));
+    b.submit();
+    let [got_first, got_second] = reads.map(|rb| finish(&mut b, rb, 16));
+    assert_eq!(got_first, words(10), "the first buffer");
+    let mut want = words(20);
+    want[4..12].copy_from_slice(&words(30)[..8]);
+    assert_eq!(got_second, want, "the second buffer");
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// Seeded random buffer writes in every mode, copies between buffers and within one, and clears to
 /// patterns, at any byte offset and length, checked against a model of the bytes after each batch.
 /// A `NoOverwrite` write is made only where it keeps its promise: over bytes no command and no
