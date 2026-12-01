@@ -2101,3 +2101,62 @@ Still waiting on a translator-made slot page (READ).
 
 - No unsafe line added by this track. UNSOUND marks: 1 (`entering`), unchanged and true; now also tested against two live mappings in turn (C02) and a refused start (C01).
 - No new dependency. Cargo files: byte-sink and byte-source dropped from kvm direct and Hypervisor.framework direct, moved to the tests of form I and form P. No lint table, exclusion, help text or skill file changed.
+
+## His main c92aa9f65 merged, the check's two plants, the mutation bar file by file (run of 2026-12-01, tenth)
+
+His main c92aa9f65 is merged with a normal merge (8f0835434). Every file beside a `crates/*/interface.rs` of his main: 104 compared, 0 differ (MEASURED). Under his 2026-12-01 direction the old kernel, runtime, system and the executors under crates/executor get no work from this track: form P (host-process) and form I (in-process) are left as they are.
+
+### (1) The check's blocking items
+
+- **N12** (`has_attribute` taking a third error number as absent): `only_enxio_says_an_attribute_is_absent` now checks every error number from 1 to 4095 (Linux's `MAX_ERRNO`) but ENXIO as the call's error (708abc191). Plant N12 caught (MEASURED, job nr10-pl 20261201-152847 and again 20261201-171742).
+- **Sibling of N12**: the run loop's EINTR rule in kvm-single-step's `machine.rs` is now `goes_on`, tested the same way over every error number (`only_a_signal_s_error_lets_a_run_go_on`). Plants R1 (EAGAIN as well) and R2 caught; R3 a timeout (caught).
+- **N04** (form P's `read_array_at`): not done. It is in crates/executor/implementation/host-process, which he will remove.
+- **The mutation bar**: below.
+
+### (2) kvm-single-step: what the survivors showed, and what changed
+
+- **The batch was reached by nothing**: every state ran as a batch of one slot, so the slot link, the ASID count and ASIDs, and the handler's walk to the next slot never ran. They are removed (213605981): one slot a state, ASID 0, the handler rings the doorbell once its slot ends. The slot's `next` becomes an unused alignment field, and a slot is built zeroed (`to_slot`), so it starts as one that has not run.
+- **The incremental entry** now writes TPIDR_EL1 on every entry after a parked run (18bf4f2ef). Before, it wrote nothing when the slot was the parked one: an incremental load uses the resident slot, but a state past the resident pages uses the arena's slot, so the slot does change. Choosing between "no write" and "TPIDR only" was unobservable; one register write a state is the general form. Chosen without asking: it is an implementation choice, and the path is not the default.
+- **New tests, each stating the right value** (all in tests.rs): SVE runs at EL0 at the 128-bit length (`RDVL` gives 16) where the host has SVE; predicates go in and come back (`PFALSE P3.B` clears P3, the rest keep 0x5555); a run leaves the boot map, handler and unmapped tables as set up; a state that fits only empty resident pages starts them anew; a checked load panics when a value's page lacks a frame; an incremental entry leaves the program counter where it parked (a changed one sends the run to an instruction abort at EL1) and a plain entry writes it; the host holds one 64 KiB window of each side of a large writable run; `find_latest` joins pieces only where they meet; a change at a window's end joins only a change that starts where it ends; the resolving keeps room for 1024 entries; a doorbell before the slot ends is `SlotNotRun`; the boot map's three entries; each modeled syndrome against the Arm ARM's ESR layout (16 literal syndromes, both directions); the doorbell's SMCCC function number (0x0300_0000).
+- **Bits that meet nowhere** are now joined with `union`, a field's `modify`, or `+` with a comment that the fields lie apart, so `|` to `^` mutants no longer arise; `compose_bytes` bounds its runs with `(..end).contains`. The checked load's messages print counts only: a mutant once printed 62 GB of table entries into one cargo-mutants log on the shared disk (job nr10-mut 20261201-152942, stopped, the log deleted); the mutation runner now also cuts any log past 1 GiB.
+
+### (3) linux-process
+
+- `dc_cvau` and `ic_ivau` on an unmapped address do not fault on Graviton4 (MEASURED: a child doing each exits 0, job nr10 20261201-154122), so not even a fault tells them from nothing here. The test was dropped again (fcefd090d). They wait on a host whose CTR_EL0 has IDC or DIC clear.
+- The whole-file pass found 5 more at `on_signal_elsewhere`'s SA_SIGINFO guard. A new test runs an earlier handler of three arguments (preloaded.c, SIGILL) that checks it is given the signal, SI_TKILL, this process and a context (31f126385). Plants (job nr10-lp 20261201-174308): G1 (guard false) caught; C1 to C5 (each condition of the check) caught. G2 to G5 survive: calling a handler of one argument with three, or the reverse, leaves x1 and x2 as the kernel set them, so on AArch64 no test sees the difference; the two-way branch is what Rust's soundness needs. C6 (installed without SA_SIGINFO) survives for the same reason, and C7 (the check removed) survives because nothing gives a wrong value.
+
+### (4) The mutation bar (MEASURED, cargo-mutants 27.1.0 installed into a target folder on the machine, never in a lock file; whole files; KVM tests included)
+
+| File | Commit | Mutants | Missed | Timeout | Unviable | Caught |
+|---|---|---|---|---|---|---|
+| kvm direct implementation.rs | e567d708e | 160 | 0 | 2 | 15 | 143 |
+| kvm-single-step implementation.rs | 35804f387 | 375 | 0 | 17 | 59 | 299 |
+| kvm-single-step boot.rs, slot.rs, syndrome.rs, guest_layout.rs (with machine.rs) | 68b328b4f | 250 | 4, all machine.rs | 26 | 90 | 130 |
+| kvm-single-step machine.rs | 2b4301a1b | 52 | 3 | 2 | 4 | 43 |
+| linux-process direct implementation.rs | 35804f387 | 214 | 6 | 16 | 22 | 170 |
+
+- kvm direct's 4 `|` survivors of run 9 are gone: the read-and-write direction is one constant summed from `_IOC_READ` and `_IOC_WRITE`, and the memory file's flags are a `union`.
+- machine.rs's 3: `op1 << shift` to `-` or `>>` (op1 is 0 in every register the machine names) and `op2 << 0` to `>>` (a shift of 0): the same number, equivalent. The fourth at 68b328b4f (`word`'s `|`) is gone with `from_le_bytes`.
+- guest_layout.rs's doorbell `<<` survivor at e567d708e is caught by the new doorbell test.
+- linux-process's 6: `dc_cvau`, `ic_ivau`, and the 4 guard mutants above.
+- Commits after a file's pass change only tests, or other files.
+
+### (5) Plants (MEASURED, each applied alone, release, KVM tests included; lists and logs in the run's scratch folder)
+
+- Job nr10-pl 20261201-171742 at e567d708e: N12, the run-9 survivors still in the code (M390 SVE, M409 handler stack, M514a to c room check, M687a and b check mask, M821 window, M968 checked switch, M1145a and b merging, M1158 giving room back, M1287 joining windows), the entry E1 to E8, the handler's changed tail H1 (H2 a timeout), the build script's slot offsets B1 to B3, the slot's SVE flag Z1, R1 R2 (R3 a timeout), the boot map BT1, BT2, BT4 (BT3 and BT5 timeouts), kvm K1 and K2: all caught. Z2 (a slot starting as ended) survived there; job nr10-pl 20261201-174114 at 84ca7e96f catches it with the doorbell test, and catches E1, E2 and H1 again.
+- Job nr10-lp 20261201-174308 at the linux-process commit: as in (3).
+
+### The bar at the pushed 2b4301a1b (MEASURED, job nr10-bar 20261201-184918, debug, Graviton4, Linux 7.0.0-1018-aws)
+
+- fmt 0, clippy -D warnings 0 over the native packages, kvm conformance and the executor conformance.
+- 62 binaries: 352 passed, 1 failed (kvm-single-step `measured_behavior_agrees_with_the_source`, failing before this run), 29 ignored.
+- The ignored KVM tests of kvm direct and kvm-single-step: 23 passed, 0 failed.
+- Form I plus linux-process direct, 3 rounds: 138 passed, 0 failed each.
+- At fcefd090d (job nr10-bar 20261201-154316) form P's `a_program_runs_to_its_system_calls...` failed once on "progress counted" and `moved.rs:311` once; no file under crates/executor changed in this run.
+
+### Next
+
+- `dc_cvau` and `ic_ivau`: a host with IDC or DIC clear.
+- linux-process's SA_SIGINFO guard: no test on AArch64 can tell its two calls apart; it stays for soundness.
+- Hypervisor.framework's crate: a Mac build at his word.
+- Not this track's any more: form P and form I (the old executors), N04, the hostile suite on form I, slot table pages.
