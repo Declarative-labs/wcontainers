@@ -2021,26 +2021,22 @@ pub(crate) fn finish_read_into_impl(
     readback: Readback,
     dst: &mut impl VolatileBytesMut,
 ) {
-    let len = dst.len();
-    finish_read_by(gpu, readback, len, &mut |at, bytes| {
+    finish_read_by(gpu, readback, &mut |at, bytes| {
         dst.write_at(at, bytes);
     });
 }
 
+/// As the interface leaves open, bytes of the read back past the end of `dst` are dropped.
 pub(crate) fn finish_read_impl(gpu: &mut WebGpu, readback: Readback, dst: &mut [u8]) {
-    let len = dst.len() as u64;
-    finish_read_by(gpu, readback, len, &mut |at, bytes| {
-        dst[at as usize..][..bytes.len()].copy_from_slice(bytes);
+    finish_read_by(gpu, readback, &mut |at, bytes| {
+        let to = dst.get_mut(at as usize..).unwrap_or_default();
+        let n = bytes.len().min(to.len());
+        to[..n].copy_from_slice(&bytes[..n]);
     });
 }
 
-/// Finishes a read back into `len` bytes, each run of them given to `write` with where it starts.
-fn finish_read_by(
-    gpu: &mut WebGpu,
-    readback: Readback,
-    len: u64,
-    write: &mut dyn FnMut(u64, &[u8]),
-) {
+/// Finishes a read back, each run of its bytes given to `write` with where it starts.
+fn finish_read_by(gpu: &mut WebGpu, readback: Readback, write: &mut dyn FnMut(u64, &[u8])) {
     let Some(held) = gpu.objects.readbacks.remove(&readback.0) else {
         return gpu.fail(GpuError::GONE);
     };
@@ -2053,13 +2049,6 @@ fn finish_read_by(
     let out_row = o.packed.map_or(o.row, |f| {
         packed::packed_bytes(f, o.row / u64::from(packed::held_bytes(f)))
     });
-    if len < out_row * o.rows {
-        gpu.fail(&format!(
-            "finish_read into {len} bytes, fewer than the read back's {}",
-            out_row * o.rows
-        ));
-        return;
-    }
     let Some(buffer) = &o.buffer else {
         write(0, &o.host);
         return;
