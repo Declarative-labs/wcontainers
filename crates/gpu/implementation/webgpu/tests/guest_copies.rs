@@ -29,6 +29,9 @@ const SLACK_KIB: u64 = (SIZE >> 12) as u64;
 /// Writing this to `/proc/self/clear_refs` sets the process's peak resident memory to its current.
 const RESET_PEAK: &str = "5";
 
+/// The peak is the process's: the tests take turns, so one's copies never show in another's peak.
+static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn device() -> WebGpu {
     <WebGpu as StandaloneGpu>::new(WebGpuConfig {
         backends: wgpu::Backends::PRIMARY,
@@ -68,6 +71,7 @@ fn pattern() -> Vec<u8> {
 
 #[test]
 fn guest_bytes_reach_staging_memory_with_no_host_copy_of_the_whole() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let mut b = device();
     let target = b
         .create_buffer(&BufferDesc {
@@ -135,6 +139,7 @@ const SIDE: u32 = 4096;
 
 #[test]
 fn guest_texels_reach_staging_memory_with_no_host_copy_of_the_whole() {
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     assert_eq!((SIDE * SIDE * 4) as usize, SIZE);
     let mut b = device();
     let texture = b

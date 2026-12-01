@@ -103,13 +103,16 @@ fn write_held(b: &mut WebGpu, texture: &Tex, bytes: &mut [u8], mode: WriteMode) 
     b.write_texture_from(&whole(texture), EXTENT, &guest, PITCH, ROWS, mode);
 }
 
-/// Ahead of recorded commands, from the lead encoder: the texels land at their rows and layers.
+/// Ahead of recorded commands, from the lead encoder: the texels land at their rows and layers,
+/// and every byte given counts as a texture byte written, as the caller's own do.
 #[test]
 fn held_texels_land_at_their_rows_and_layers() {
     let mut b = device();
     let t = texture(&mut b);
     let (mut bytes, texels) = spaced(1);
+    let before = b.counters().texture_bytes;
     write_held(&mut b, &t, &mut bytes, WriteMode::Ordered);
+    assert_eq!(b.counters().texture_bytes - before, SPAN as u64);
     assert_eq!(read(&mut b, &t), texels);
     assert_eq!(b.status(), DeviceStatus::Ok);
 }

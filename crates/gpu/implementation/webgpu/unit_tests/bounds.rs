@@ -256,8 +256,10 @@ fn read_backs_past_a_buffers_end_are_refused() {
     let (mut b, bufs) = arena();
     assert_eq!(read(&mut b, &bufs[1], 0, 3), held(1)[..3]);
     assert_eq!(read(&mut b, &bufs[1], S - 3, 3), held(1)[S as usize - 3..]);
-    // A buffer of its own, whose API buffer ends with it: its last bytes, from inside a word.
+    // A buffer of its own, whose API buffer ends with it: bytes from inside a word, its last ones
+    // among them.
     let x = other(&mut b, 16);
+    assert_eq!(read(&mut b, &x, 6, 3), held(7)[6..9]);
     assert_eq!(read(&mut b, &x, 13, 3), held(7)[13..16]);
     assert_eq!(read(&mut b, &x, 12, 4), held(7)[12..16]);
     assert_eq!(b.status(), DeviceStatus::Ok);
