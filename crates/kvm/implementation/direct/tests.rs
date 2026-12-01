@@ -34,9 +34,15 @@ fn only_enxio_says_an_attribute_is_absent() {
         |number: Errno| crate::has_attribute(Err(kvm_ioctls::Error::new(number.raw_os_error())));
     assert_eq!(crate::has_attribute(Ok(())), Ok(true));
     assert_eq!(failed(Errno::NXIO), Ok(false));
-    assert_eq!(failed(Errno::INVAL), Err(Errno::INVAL));
-    assert_eq!(failed(Errno::FAULT), Err(Errno::FAULT));
+    for raw in (1..=LAST_ERROR_NUMBER).filter(|&raw| raw != Errno::NXIO.raw_os_error()) {
+        let number = Errno::from_raw_os_error(raw);
+        assert_eq!(failed(number), Err(number), "error number {raw}");
+    }
 }
+
+/// The largest error number a Linux call returns, `MAX_ERRNO`
+/// ([include/linux/err.h](https://github.com/torvalds/linux/blob/v7.0/include/linux/err.h)).
+const LAST_ERROR_NUMBER: i32 = 4095;
 
 /// A slot keeps a hold of the memory it is given for as long as it has pages, and none once a call of either kind
 /// takes it away with a size of 0, whether or not the call names the memory.
