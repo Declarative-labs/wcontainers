@@ -218,7 +218,9 @@ impl Writer<'_, '_> {
                     frees.push(a.clone());
                 }
                 Part::ObjectIn { .. } => {
-                    let _ = writeln!(text, "        void *{a} = pick_object(s, 1);");
+                    // While the out-pointers are swept: an object of the kind the parameter names, so that the call goes on.
+                    let interface = self.out_interface(&method.params[position]).and_then(|key| plan.index.get(&key).copied()).map_or("-1".to_string(), |index| index.to_string());
+                    let _ = writeln!(text, "        void *{a} = s->null_out >= 0 ? held_kind(s, {interface}) : pick_object(s, 1);");
                 }
                 Part::UnknownIn { .. } => {
                     // A foreign IUnknown is called by the glue: only a live COM object, ours, a released one of ours, or
@@ -923,6 +925,15 @@ static void *pick_object(State *s, int any_address) {
     return any_held(s);
 }
 
+/* While sweeping the out-pointers: a held object of the kind a parameter names (or of a kind deriving from it), else
+   any object parameter. */
+static void *held_kind(State *s, int interface) {
+    if (interface >= 0)
+        for (uint64_t at = 0; at < INTERFACES; at++)
+            if (s->count[at] && is_a((int)at, interface)) return s->held[at][below(s, s->count[at])];
+    return pick_object(s, 1);
+}
+
 /* A held object and the interface it was obtained as. */
 static void *held_as(State *s, int *interface) {
     uint64_t start = below(s, INTERFACES);
@@ -1096,15 +1107,21 @@ static void sweep(State *s, const uintptr_t *exports) {
         if (!right) continue;
         for (int position = 0; position < 32; position++) {
             if (!(CASE_OUTS[which] >> position & 1)) continue;
-            /* A case that makes objects from a description is tried until a call succeeds (up to 48 times), so that an
-               object is made with its out-pointer null. */
-            int tries = CASE_MAKES[which] ? 48 : 1;
+            /* Each case is tried several times (its other arguments are drawn anew each time, so that its objects and
+               descriptions are sometimes ones it takes), a case that makes objects until a call succeeds (up to 48
+               times), and a case asking an interface by id once for each interface id. */
+            int tries = CASE_MAKES[which] ? 48 : 16;
+            int wants = CASE_RIID[which] ? INTERFACES : 1;
             s->null_out = position;
-            for (int again = 0; again < tries; again++) {
-                call_slot(s, which, right);
-                s->counted[NULL_OUTS]++;
-                if (s->last_ok) break;
+            for (int want = 0; want < wants; want++) {
+                if (CASE_RIID[which]) s->forced_riid = want;
+                for (int again = 0; again < tries; again++) {
+                    call_slot(s, which, right);
+                    s->counted[NULL_OUTS]++;
+                    if (CASE_MAKES[which] && s->last_ok) break;
+                }
             }
+            s->forced_riid = -1;
             s->null_out = -1;
         }
     }
