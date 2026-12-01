@@ -1546,3 +1546,13 @@ fn a_doorbell_before_the_slot_ends_is_refused() {
         assert_eq!(run_on(&mut chip, &state), expected, "{loading:?} after");
     }
 }
+
+/// The doorbell's function number in [SMC Calling Convention](https://developer.arm.com/documentation/den0028/latest)
+/// terms: a yielding 32-bit call (bits 31 and 30 clear) of the OEM service owner (3, bits 29 to 24), function 0.
+const OEM_SERVICE_CALL_0: u32 = 0x0300_0000;
+
+/// The doorbell is the first OEM service call, which no hypervisor defines.
+#[test]
+fn the_doorbell_is_the_first_oem_service_call() {
+    assert_eq!(crate::guest_layout::DOORBELL_FUNCTION, OEM_SERVICE_CALL_0);
+}
