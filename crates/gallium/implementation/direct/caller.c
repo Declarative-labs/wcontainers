@@ -19,6 +19,7 @@ int wc_caller_case(uintptr_t address, int which);
 int wc_caller_caps(uintptr_t address);
 int wc_caller_two_screens(uintptr_t first, uintptr_t second);
 int wc_caller_refused_context(uintptr_t address);
+int wc_caller_left_behind(uintptr_t address);
 int wc_caller_leaks_now(void);
 int drmGetCap(int fd, uint64_t capability, uint64_t *value);
 
@@ -500,11 +501,27 @@ static int states(struct pipe_context *ctx)
     return 0;
 }
 
-/* A key never handed out, bound: refused before the implementation. */
+/* A key never handed out, bound and given back as each kind, and among samplers held (last, then first): each
+ * refused before the implementation, and a list holding it refused whole (no sampler bound). */
 static int unknown_key(struct pipe_context *ctx)
 {
     ctx->bind_blend_state(ctx, WC_NEVER_HANDED_OUT);
     ctx->delete_blend_state(ctx, WC_NEVER_HANDED_OUT);
+    ctx->bind_depth_stencil_alpha_state(ctx, WC_NEVER_HANDED_OUT);
+    ctx->delete_depth_stencil_alpha_state(ctx, WC_NEVER_HANDED_OUT);
+    ctx->bind_rasterizer_state(ctx, WC_NEVER_HANDED_OUT);
+    ctx->delete_rasterizer_state(ctx, WC_NEVER_HANDED_OUT);
+    ctx->bind_vertex_elements_state(ctx, WC_NEVER_HANDED_OUT);
+    ctx->delete_vertex_elements_state(ctx, WC_NEVER_HANDED_OUT);
+    ctx->delete_sampler_state(ctx, WC_NEVER_HANDED_OUT);
+    void *sampler = made_sampler(ctx, 0.0f, 1.0f);
+    if (!sampler)
+        return 60;
+    void *last[2] = {sampler, WC_NEVER_HANDED_OUT};
+    ctx->bind_sampler_states(ctx, MESA_SHADER_FRAGMENT, 0, 2, last);
+    void *first[2] = {WC_NEVER_HANDED_OUT, sampler};
+    ctx->bind_sampler_states(ctx, MESA_SHADER_FRAGMENT, 0, 2, first);
+    ctx->delete_sampler_state(ctx, sampler);
     return 0;
 }
 
@@ -520,15 +537,28 @@ static int given_back_twice(struct pipe_context *ctx)
     return 0;
 }
 
-/* A rasterizer's key bound and given back as a blend state: refused (each kind's keys are its own). */
+/* A rasterizer's key bound and given back as every other kind, and a blend state's as a rasterizer: refused (each
+ * kind's keys are its own); then each given back as its own kind. */
 static int other_kind(struct pipe_context *ctx)
 {
     void *rasterizer = made_rasterizer(ctx);
     if (!rasterizer)
         return 30;
+    void *blend = made_blend(ctx);
+    if (!blend)
+        return 31;
     ctx->bind_blend_state(ctx, rasterizer);
     ctx->delete_blend_state(ctx, rasterizer);
+    ctx->bind_depth_stencil_alpha_state(ctx, rasterizer);
+    ctx->delete_depth_stencil_alpha_state(ctx, rasterizer);
+    ctx->bind_vertex_elements_state(ctx, rasterizer);
+    ctx->delete_vertex_elements_state(ctx, rasterizer);
+    ctx->bind_sampler_states(ctx, MESA_SHADER_FRAGMENT, 0, 1, &rasterizer);
+    ctx->delete_sampler_state(ctx, rasterizer);
+    ctx->bind_rasterizer_state(ctx, blend);
+    ctx->delete_rasterizer_state(ctx, blend);
     ctx->delete_rasterizer_state(ctx, rasterizer);
+    ctx->delete_blend_state(ctx, blend);
     return 0;
 }
 
@@ -585,8 +615,10 @@ int wc_caller_case(uintptr_t address, int which)
     struct pipe_screen *screen = (struct pipe_screen *)address;
     /* A private pointer and flags of their own, which the implementation must receive as they are. */
     struct pipe_context *ctx = screen->context_create(screen, (void *)(uintptr_t)0x5a5a, PIPE_CONTEXT_ROBUST_BUFFER_ACCESS);
-    if (!ctx)
+    if (!ctx) {
+        screen->destroy(screen);
         return 2;
+    }
     /* p_context.h: the context made holds its screen and the private pointer it was made with. */
     if (ctx->screen != screen || ctx->priv != (void *)(uintptr_t)0x5a5a) {
         ctx->destroy(ctx);
@@ -607,6 +639,29 @@ int wc_caller_refused_context(uintptr_t address)
     struct pipe_context *ctx = screen->context_create(screen, (void *)(uintptr_t)0x5a5a, PIPE_CONTEXT_ROBUST_BUFFER_ACCESS);
     screen->destroy(screen);
     return ctx ? 2 : 0;
+}
+
+/* States of every kind made and never given back, then the context and the screen destroyed: the implementation's
+ * values die with the screen. 0 when every state was made; the screen is destroyed. */
+int wc_caller_left_behind(uintptr_t address)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
+    if (!ctx) {
+        screen->destroy(screen);
+        return 1;
+    }
+    struct pipe_depth_stencil_alpha_state depth;
+    memset(&depth, 0, sizeof depth);
+    struct pipe_vertex_element element;
+    memset(&element, 0, sizeof element);
+    int status = 0;
+    if (!made_blend(ctx) || !made_rasterizer(ctx) || !made_sampler(ctx, 0.0f, 1.0f) || !made_sampler(ctx, 1.0f, 2.0f) ||
+        !ctx->create_depth_stencil_alpha_state(ctx, &depth) || !ctx->create_vertex_elements_state(ctx, 1, &element))
+        status = 2;
+    ctx->destroy(ctx);
+    screen->destroy(screen);
+    return status;
 }
 
 /* LeakSanitizer's check of the memory nothing reaches, linked only into a program built with it. */

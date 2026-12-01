@@ -3,15 +3,72 @@
 //! inserted or taken out, never while code of either side runs (a call clones the `Arc` it needs and lets the lock
 //! go). Keys are numbers the glue hands Mesa (a state's handle is its key); a key a map does not hold refuses the call.
 //! Every screen being served is in `SCREENS` by its key, so the C trampolines reach it by number alone.
+//!
+//! No panic of the implementation leaves Rust: every call of it from serve.c's entries runs under `guarded`, and every value of the
+//! implementation the glue holds is in a `Shield`, whose drop is guarded, so a value dropping while another's panic
+//! unwinds cannot panic a second time (which would abort the process).
 
 use std::any::Any;
 use std::collections::HashMap;
+use std::ops::Deref;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+/// Runs `body`, answering `failed` for a panic. The panic's payload is dropped under a guard of its own, since its drop
+/// may panic too; so is the payload of that panic, until one drops without panicking.
+pub fn guarded<R>(failed: R, body: impl FnOnce() -> R) -> R {
+    match catch_unwind(AssertUnwindSafe(body)) {
+        Ok(answer) => answer,
+        Err(first) => {
+            let mut payload = first;
+            while let Err(again) = catch_unwind(AssertUnwindSafe(move || drop(payload))) {
+                payload = again;
+            }
+            failed
+        }
+    }
+}
+
+/// A value of the implementation the glue holds: dropped under `guarded`.
+pub struct Shield<T>(Option<T>);
+
+impl<T> Shield<T> {
+    /// Holds a value.
+    pub fn new(value: T) -> Shield<T> {
+        Shield(Some(value))
+    }
+
+    /// The value, given back by value (to the implementation, which drops it in its own code).
+    pub fn into_inner(mut self) -> T {
+        self.0.take().expect("a shield holds its value until it is given back by value")
+    }
+
+    /// The value, lent.
+    pub fn get(&self) -> &T {
+        self
+    }
+}
+
+impl<T> Deref for Shield<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        self.0.as_ref().expect("a shield holds its value until it is given back by value")
+    }
+}
+
+impl<T> Drop for Shield<T> {
+    fn drop(&mut self) {
+        if let Some(value) = self.0.take() {
+            guarded((), move || drop(value));
+        }
+    }
+}
+
 /// The objects of one kind, by key.
 pub struct Map<T> {
-    objects: Mutex<HashMap<usize, Arc<T>>>,
+    objects: Mutex<HashMap<usize, Arc<Shield<T>>>>,
 }
 
 impl<T> Default for Map<T> {
@@ -32,18 +89,18 @@ impl<T> Map<T> {
     /// Keeps an object made by the implementation; its new key.
     pub fn insert(&self, object: T) -> usize {
         let key = new_key();
-        self.objects.lock().unwrap_or_else(PoisonError::into_inner).insert(key, Arc::new(object));
+        self.objects.lock().unwrap_or_else(PoisonError::into_inner).insert(key, Arc::new(Shield::new(object)));
         key
     }
 
     /// The object of a key, for the length of a call; None for a key not held.
-    pub fn get(&self, key: usize) -> Option<Arc<T>> {
+    pub fn get(&self, key: usize) -> Option<Arc<Shield<T>>> {
         self.objects.lock().unwrap_or_else(PoisonError::into_inner).get(&key).cloned()
     }
 
-    /// The object of a key taken out, to be given back to the implementation by value; None for a key not held, and
-    /// for an object another call holds at this moment (it stays, and the call is refused).
-    pub fn take(&self, key: usize) -> Option<T> {
+    /// The object of a key taken out, to be given back to the implementation by value or ended; None for a key not
+    /// held, and for an object another call holds at this moment (it stays, and the call is refused).
+    pub fn take(&self, key: usize) -> Option<Shield<T>> {
         let taken = self.objects.lock().unwrap_or_else(PoisonError::into_inner).remove(&key)?;
         match Arc::try_unwrap(taken) {
             Ok(object) => Some(object),

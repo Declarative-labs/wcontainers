@@ -2,12 +2,15 @@
 //! The serving glue's first slice: the screen's and the context's life, the five states, the setters of plain values and of numbers. Each entry of
 //! `Table` is called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,
 //! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.
+//! Every entry runs under `registry::guarded` (a destroy, which answers that it took its key out, guards the
+//! implementation's call alone), and every value of the implementation is dropped under a guard: a panic of the
+//! implementation is answered as a refusal and never reaches C.
 
 use wcontainers_gallium::{Gallium, GalliumContext, values};
 
 use crate::flat::*;
 use crate::held::Held;
-use crate::registry::{self, Map};
+use crate::registry::{self, Map, Shield};
 
 /// An implementation the glue can serve: its objects may be used from Mesa's threads.
 pub trait Servable: Gallium<Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync> + Send + Sync + 'static {}
@@ -127,8 +130,8 @@ pub struct Table {
 
 /// A screen being served: the implementation, the objects Mesa holds by key, and the table its trampolines call.
 pub struct Served<G: Servable> {
-    /// The implementation.
-    pub screen: G,
+    /// The implementation (dropped under a guard).
+    pub screen: Shield<G>,
     /// Each context Mesa holds, by key.
     pub contexts: Map<G::Context>,
     /// Each Blend Mesa holds, by key.
@@ -149,7 +152,7 @@ impl<G: Servable> Served<G> {
     /// A screen of the implementation, with nothing held yet.
     pub fn new(screen: G) -> Served<G> {
         Served {
-            screen,
+            screen: Shield::new(screen),
             contexts: Map::default(),
             blend: Map::default(),
             depth_stencil_alpha: Map::default(),
@@ -218,15 +221,17 @@ pub fn serve<G: Servable>(screen: G) -> Option<usize> {
 
 /// Mesa's `pipe_screen.context_create`, from its trampoline in serve.c.
 extern "C" fn context_create<G: Servable>(screen: usize, _context: usize, private: usize, flags: u32) -> usize {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
-    let Ok(private) = u64::try_from(private) else { return 0 };
-    served.screen.context_create(private, flags).map_or(0, |made| served.contexts.insert(made))
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Ok(private) = u64::try_from(private) else { return 0 };
+        served.screen.context_create(private, flags).map_or(0, |made| served.contexts.insert(made))
+    })
 }
 
 /// Mesa's `pipe_screen.destroy`, from its trampoline in serve.c.
 extern "C" fn screen_destroy<G: Servable>(screen: usize, _context: usize) -> u8 {
     let Some(served) = registry::take_screen::<Served<G>>(screen) else { return 0 };
-    served.screen.destroy();
+    registry::guarded((), || served.screen.destroy());
     1
 }
 
@@ -234,278 +239,338 @@ extern "C" fn screen_destroy<G: Servable>(screen: usize, _context: usize) -> u8 
 extern "C" fn context_destroy<G: Servable>(screen: usize, context: usize) -> u8 {
     let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
     let Some(context) = served.contexts.take(context) else { return 0 };
-    context.destroy();
+    registry::guarded((), || context.destroy());
     1
 }
 
 /// Mesa's `pipe_context.create_blend_state`, from its trampoline in serve.c.
 extern "C" fn create_blend_state<G: Servable>(screen: usize, context: usize, state: FlatBlendState) -> usize {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
-    let Some(context) = served.contexts.get(context) else { return 0 };
-    let held = Held::<G>::new();
-    let Some(owned) = state.owned(&held) else { return 0 };
-    context.create_blend_state(&owned).map_or(0, |made| served.blend.insert(made))
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let held = Held::<G>::new();
+        let Some(owned) = state.owned(&held) else { return 0 };
+        context.create_blend_state(&owned).map_or(0, |made| served.blend.insert(made))
+    })
 }
 
 /// Mesa's `pipe_context.bind_blend_state`, from its trampoline in serve.c.
 extern "C" fn bind_blend_state<G: Servable>(screen: usize, context: usize, state: usize) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    let object = if state == 0 { None } else {
-        let Some(object) = served.blend.get(state) else { return };
-        Some(object)
-    };
-    context.bind_blend_state(object.as_deref());
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let object = if state == 0 { None } else {
+            let Some(object) = served.blend.get(state) else { return };
+            Some(object)
+        };
+        context.bind_blend_state(object.as_deref().map(Shield::get));
+    })
 }
 
 /// Mesa's `pipe_context.delete_blend_state`, from its trampoline in serve.c.
 extern "C" fn delete_blend_state<G: Servable>(screen: usize, context: usize, state: usize) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    let Some(object) = served.blend.take(state) else { return };
-    context.delete_blend_state(object);
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(object) = served.blend.take(state) else { return };
+        context.delete_blend_state(object.into_inner());
+    })
 }
 
 /// Mesa's `pipe_context.create_depth_stencil_alpha_state`, from its trampoline in serve.c.
 extern "C" fn create_depth_stencil_alpha_state<G: Servable>(screen: usize, context: usize, state: FlatDepthStencilAlphaState) -> usize {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
-    let Some(context) = served.contexts.get(context) else { return 0 };
-    let held = Held::<G>::new();
-    let Some(owned) = state.owned(&held) else { return 0 };
-    context.create_depth_stencil_alpha_state(&owned).map_or(0, |made| served.depth_stencil_alpha.insert(made))
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let held = Held::<G>::new();
+        let Some(owned) = state.owned(&held) else { return 0 };
+        context.create_depth_stencil_alpha_state(&owned).map_or(0, |made| served.depth_stencil_alpha.insert(made))
+    })
 }
 
 /// Mesa's `pipe_context.bind_depth_stencil_alpha_state`, from its trampoline in serve.c.
 extern "C" fn bind_depth_stencil_alpha_state<G: Servable>(screen: usize, context: usize, state: usize) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    let object = if state == 0 { None } else {
-        let Some(object) = served.depth_stencil_alpha.get(state) else { return };
-        Some(object)
-    };
-    context.bind_depth_stencil_alpha_state(object.as_deref());
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let object = if state == 0 { None } else {
+            let Some(object) = served.depth_stencil_alpha.get(state) else { return };
+            Some(object)
+        };
+        context.bind_depth_stencil_alpha_state(object.as_deref().map(Shield::get));
+    })
 }
 
 /// Mesa's `pipe_context.delete_depth_stencil_alpha_state`, from its trampoline in serve.c.
 extern "C" fn delete_depth_stencil_alpha_state<G: Servable>(screen: usize, context: usize, state: usize) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    let Some(object) = served.depth_stencil_alpha.take(state) else { return };
-    context.delete_depth_stencil_alpha_state(object);
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(object) = served.depth_stencil_alpha.take(state) else { return };
+        context.delete_depth_stencil_alpha_state(object.into_inner());
+    })
 }
 
 /// Mesa's `pipe_context.create_rasterizer_state`, from its trampoline in serve.c.
 extern "C" fn create_rasterizer_state<G: Servable>(screen: usize, context: usize, state: FlatRasterizerState) -> usize {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
-    let Some(context) = served.contexts.get(context) else { return 0 };
-    let held = Held::<G>::new();
-    let Some(owned) = state.owned(&held) else { return 0 };
-    context.create_rasterizer_state(&owned).map_or(0, |made| served.rasterizer.insert(made))
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let held = Held::<G>::new();
+        let Some(owned) = state.owned(&held) else { return 0 };
+        context.create_rasterizer_state(&owned).map_or(0, |made| served.rasterizer.insert(made))
+    })
 }
 
 /// Mesa's `pipe_context.bind_rasterizer_state`, from its trampoline in serve.c.
 extern "C" fn bind_rasterizer_state<G: Servable>(screen: usize, context: usize, state: usize) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    let object = if state == 0 { None } else {
-        let Some(object) = served.rasterizer.get(state) else { return };
-        Some(object)
-    };
-    context.bind_rasterizer_state(object.as_deref());
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let object = if state == 0 { None } else {
+            let Some(object) = served.rasterizer.get(state) else { return };
+            Some(object)
+        };
+        context.bind_rasterizer_state(object.as_deref().map(Shield::get));
+    })
 }
 
 /// Mesa's `pipe_context.delete_rasterizer_state`, from its trampoline in serve.c.
 extern "C" fn delete_rasterizer_state<G: Servable>(screen: usize, context: usize, state: usize) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    let Some(object) = served.rasterizer.take(state) else { return };
-    context.delete_rasterizer_state(object);
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(object) = served.rasterizer.take(state) else { return };
+        context.delete_rasterizer_state(object.into_inner());
+    })
 }
 
 /// Mesa's `pipe_context.create_sampler_state`, from its trampoline in serve.c.
 extern "C" fn create_sampler_state<G: Servable>(screen: usize, context: usize, state: FlatSamplerState) -> usize {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
-    let Some(context) = served.contexts.get(context) else { return 0 };
-    let held = Held::<G>::new();
-    let Some(owned) = state.owned(&held) else { return 0 };
-    context.create_sampler_state(&owned).map_or(0, |made| served.sampler.insert(made))
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let held = Held::<G>::new();
+        let Some(owned) = state.owned(&held) else { return 0 };
+        context.create_sampler_state(&owned).map_or(0, |made| served.sampler.insert(made))
+    })
 }
 
 /// Mesa's `pipe_context.bind_sampler_states`, from its trampoline in serve.c.
 extern "C" fn bind_sampler_states<G: Servable>(screen: usize, context: usize, shader: i32, start_slot: u32, slots: KeysList) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    let Some(keys) = slots.keys.get(..usize::try_from(slots.count).unwrap_or(usize::MAX)) else { return };
-    let mut objects = Vec::with_capacity(keys.len());
-    for &key in keys {
-        if key == 0 {
-            objects.push(None);
-        } else {
-            let Some(object) = served.sampler.get(key) else { return };
-            objects.push(Some(object));
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(keys) = slots.keys.get(..usize::try_from(slots.count).unwrap_or(usize::MAX)) else { return };
+        let mut objects = Vec::with_capacity(keys.len());
+        for &key in keys {
+            if key == 0 {
+                objects.push(None);
+            } else {
+                let Some(object) = served.sampler.get(key) else { return };
+                objects.push(Some(object));
+            }
         }
-    }
-    let lent: Vec<_> = objects.iter().map(Option::as_deref).collect();
-    context.bind_sampler_states(values::MesaShaderStage(shader), start_slot, &lent);
+        let lent: Vec<_> = objects.iter().map(|object| object.as_deref().map(Shield::get)).collect();
+        context.bind_sampler_states(values::MesaShaderStage(shader), start_slot, &lent);
+    })
 }
 
 /// Mesa's `pipe_context.delete_sampler_state`, from its trampoline in serve.c.
 extern "C" fn delete_sampler_state<G: Servable>(screen: usize, context: usize, state: usize) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    let Some(object) = served.sampler.take(state) else { return };
-    context.delete_sampler_state(object);
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(object) = served.sampler.take(state) else { return };
+        context.delete_sampler_state(object.into_inner());
+    })
 }
 
 /// Mesa's `pipe_context.create_vertex_elements_state`, from its trampoline in serve.c.
 extern "C" fn create_vertex_elements_state<G: Servable>(screen: usize, context: usize, list: VertexElementsList) -> usize {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
-    let Some(context) = served.contexts.get(context) else { return 0 };
-    let held = Held::<G>::new();
-    let Some(elements) = list.elements.get(..usize::try_from(list.count).unwrap_or(usize::MAX)) else { return 0 };
-    let Some(owned) = elements.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else { return 0 };
-    context.create_vertex_elements_state(&owned).map_or(0, |made| served.vertex_elements.insert(made))
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let held = Held::<G>::new();
+        let Some(elements) = list.elements.get(..usize::try_from(list.count).unwrap_or(usize::MAX)) else { return 0 };
+        let Some(owned) = elements.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else { return 0 };
+        context.create_vertex_elements_state(&owned).map_or(0, |made| served.vertex_elements.insert(made))
+    })
 }
 
 /// Mesa's `pipe_context.bind_vertex_elements_state`, from its trampoline in serve.c.
 extern "C" fn bind_vertex_elements_state<G: Servable>(screen: usize, context: usize, state: usize) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    let object = if state == 0 { None } else {
-        let Some(object) = served.vertex_elements.get(state) else { return };
-        Some(object)
-    };
-    context.bind_vertex_elements_state(object.as_deref());
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let object = if state == 0 { None } else {
+            let Some(object) = served.vertex_elements.get(state) else { return };
+            Some(object)
+        };
+        context.bind_vertex_elements_state(object.as_deref().map(Shield::get));
+    })
 }
 
 /// Mesa's `pipe_context.delete_vertex_elements_state`, from its trampoline in serve.c.
 extern "C" fn delete_vertex_elements_state<G: Servable>(screen: usize, context: usize, state: usize) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    let Some(object) = served.vertex_elements.take(state) else { return };
-    context.delete_vertex_elements_state(object);
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(object) = served.vertex_elements.take(state) else { return };
+        context.delete_vertex_elements_state(object.into_inner());
+    })
 }
 
 /// Mesa's `pipe_context.set_blend_color`, from its trampoline in serve.c.
 extern "C" fn set_blend_color<G: Servable>(screen: usize, context: usize, state: FlatBlendColor) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    let held = Held::<G>::new();
-    let Some(owned) = state.owned(&held) else { return };
-    context.set_blend_color(&owned);
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let held = Held::<G>::new();
+        let Some(owned) = state.owned(&held) else { return };
+        context.set_blend_color(&owned);
+    })
 }
 
 /// Mesa's `pipe_context.set_stencil_ref`, from its trampoline in serve.c.
 extern "C" fn set_stencil_ref<G: Servable>(screen: usize, context: usize, state: FlatStencilRef) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    let held = Held::<G>::new();
-    let Some(owned) = state.owned(&held) else { return };
-    context.set_stencil_ref(owned);
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let held = Held::<G>::new();
+        let Some(owned) = state.owned(&held) else { return };
+        context.set_stencil_ref(owned);
+    })
 }
 
 /// Mesa's `pipe_context.set_clip_state`, from its trampoline in serve.c.
 extern "C" fn set_clip_state<G: Servable>(screen: usize, context: usize, state: FlatClipState) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    let held = Held::<G>::new();
-    let Some(owned) = state.owned(&held) else { return };
-    context.set_clip_state(&owned);
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let held = Held::<G>::new();
+        let Some(owned) = state.owned(&held) else { return };
+        context.set_clip_state(&owned);
+    })
 }
 
 /// Mesa's `pipe_context.set_polygon_stipple`, from its trampoline in serve.c.
 extern "C" fn set_polygon_stipple<G: Servable>(screen: usize, context: usize, state: FlatPolyStipple) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    let held = Held::<G>::new();
-    let Some(owned) = state.owned(&held) else { return };
-    context.set_polygon_stipple(&owned);
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let held = Held::<G>::new();
+        let Some(owned) = state.owned(&held) else { return };
+        context.set_polygon_stipple(&owned);
+    })
 }
 
 /// Mesa's `pipe_context.set_scissor_states`, from its trampoline in serve.c.
 extern "C" fn set_scissor_states<G: Servable>(screen: usize, context: usize, start_slot: u32, list: ScissorList) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    let held = Held::<G>::new();
-    let Some(elements) = list.elements.get(..usize::try_from(list.count).unwrap_or(usize::MAX)) else { return };
-    let Some(owned) = elements.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else { return };
-    context.set_scissor_states(start_slot, &owned);
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let held = Held::<G>::new();
+        let Some(elements) = list.elements.get(..usize::try_from(list.count).unwrap_or(usize::MAX)) else { return };
+        let Some(owned) = elements.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else { return };
+        context.set_scissor_states(start_slot, &owned);
+    })
 }
 
 /// Mesa's `pipe_context.set_viewport_states`, from its trampoline in serve.c.
 extern "C" fn set_viewport_states<G: Servable>(screen: usize, context: usize, start_slot: u32, list: ViewportList) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    let held = Held::<G>::new();
-    let Some(elements) = list.elements.get(..usize::try_from(list.count).unwrap_or(usize::MAX)) else { return };
-    let Some(owned) = elements.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else { return };
-    context.set_viewport_states(start_slot, &owned);
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let held = Held::<G>::new();
+        let Some(elements) = list.elements.get(..usize::try_from(list.count).unwrap_or(usize::MAX)) else { return };
+        let Some(owned) = elements.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else { return };
+        context.set_viewport_states(start_slot, &owned);
+    })
 }
 
 /// Mesa's `pipe_context.set_sample_mask`, from its trampoline in serve.c.
 extern "C" fn set_sample_mask<G: Servable>(screen: usize, context: usize, sample_mask: u32) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    context.set_sample_mask(sample_mask);
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        context.set_sample_mask(sample_mask);
+    })
 }
 
 /// Mesa's `pipe_context.set_patch_vertices`, from its trampoline in serve.c.
 extern "C" fn set_patch_vertices<G: Servable>(screen: usize, context: usize, patch_vertices: u8) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    context.set_patch_vertices(patch_vertices);
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        context.set_patch_vertices(patch_vertices);
+    })
 }
 
 /// Mesa's `pipe_context.set_active_query_state`, from its trampoline in serve.c.
 extern "C" fn set_active_query_state<G: Servable>(screen: usize, context: usize, enable: u8) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    context.set_active_query_state(enable != 0);
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        context.set_active_query_state(enable != 0);
+    })
 }
 
 /// Mesa's `pipe_context.texture_barrier`, from its trampoline in serve.c.
 extern "C" fn texture_barrier<G: Servable>(screen: usize, context: usize, flags: u32) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    context.texture_barrier(flags);
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        context.texture_barrier(flags);
+    })
 }
 
 /// Mesa's `pipe_context.memory_barrier`, from its trampoline in serve.c.
 extern "C" fn memory_barrier<G: Servable>(screen: usize, context: usize, flags: u32) {
-    let Some(served) = registry::screen::<Served<G>>(screen) else { return };
-    let Some(context) = served.contexts.get(context) else { return };
-    context.memory_barrier(flags);
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        context.memory_barrier(flags);
+    })
 }
 
 /// Mesa's `pipe_screen.shader_caps[stage]`, asked once by serve.c while it makes the screen: zero (Mesa sets no default)
-/// as the implementation changes it.
+/// as the implementation changes it; zero where the implementation panics.
 extern "C" fn shader_caps<G: Servable>(screen: usize, _context: usize, stage: i32) -> FlatShaderCaps {
-    let mut caps = wcontainers_gallium::ShaderCaps::default();
-    if let Some(served) = registry::screen::<Served<G>>(screen) {
-        served.screen.shader_caps(values::MesaShaderStage(stage), &mut caps);
-    }
-    FlatShaderCaps::of(&caps)
+    registry::guarded(FlatShaderCaps::of(&wcontainers_gallium::ShaderCaps::default()), || {
+        let mut caps = wcontainers_gallium::ShaderCaps::default();
+        if let Some(served) = registry::screen::<Served<G>>(screen) {
+            served.screen.shader_caps(values::MesaShaderStage(stage), &mut caps);
+        }
+        FlatShaderCaps::of(&caps)
+    })
 }
 
 /// Mesa's `pipe_screen.caps`, asked once by serve.c after the stages': Mesa's defaults (u_init_pipe_screen_caps's), with
 /// the two it computes from the stages' capabilities (the fragment stage's first constant buffer's size; the
 /// geometry stage's indirect addressing and storage buffers, for selection by a hardware geometry program), as the
-/// implementation changes them. Mesa's MESA_HW_ACCEL_SELECT is not read: selection is as Mesa's default.
+/// implementation changes them; those defaults where it panics. Mesa's MESA_HW_ACCEL_SELECT is not read: selection is
+/// as Mesa's default.
 extern "C" fn caps<G: Servable>(screen: usize, _context: usize, constant_buffer0_size: u32, hardware_select: u8) -> FlatCaps {
-    let mut caps = wcontainers_gallium::Caps { max_constant_buffer_size: constant_buffer0_size, hardware_gl_select: hardware_select != 0, ..wcontainers_gallium::Caps::default() };
-    if let Some(served) = registry::screen::<Served<G>>(screen) {
-        served.screen.caps(&mut caps);
-    }
-    FlatCaps::of(&caps)
+    let defaults = || wcontainers_gallium::Caps { max_constant_buffer_size: constant_buffer0_size, hardware_gl_select: hardware_select != 0, ..wcontainers_gallium::Caps::default() };
+    registry::guarded(FlatCaps::of(&defaults()), || {
+        let mut caps = defaults();
+        if let Some(served) = registry::screen::<Served<G>>(screen) {
+            served.screen.caps(&mut caps);
+        }
+        FlatCaps::of(&caps)
+    })
 }
 
 /// Mesa's `pipe_screen.compute_caps`, asked once by serve.c: zero (Mesa sets no default) as the implementation changes
-/// it.
+/// it; zero where the implementation panics.
 extern "C" fn compute_caps<G: Servable>(screen: usize, _context: usize) -> FlatComputeCaps {
-    let mut caps = wcontainers_gallium::ComputeCaps::default();
-    if let Some(served) = registry::screen::<Served<G>>(screen) {
-        served.screen.compute_caps(&mut caps);
-    }
-    FlatComputeCaps::of(&caps)
+    registry::guarded(FlatComputeCaps::of(&wcontainers_gallium::ComputeCaps::default()), || {
+        let mut caps = wcontainers_gallium::ComputeCaps::default();
+        if let Some(served) = registry::screen::<Served<G>>(screen) {
+            served.screen.compute_caps(&mut caps);
+        }
+        FlatComputeCaps::of(&caps)
+    })
 }
 

@@ -153,7 +153,7 @@ mod tests {
     }
 
     fn object(kind: &'static str, number: usize) -> Arc<Object> {
-        Arc::new(Object { kind, number })
+        Arc::new(Object::new(kind, number))
     }
 
     /// Each kind's object by its key: none for key zero, the object held under the key, and a refusal for a key not
@@ -166,7 +166,7 @@ mod tests {
             resources: vec![(5, object("Resource", 1)), (6, object("Resource", 2))],
             stream_output_targets: vec![(5, object("StreamOutputTarget", 3)), (6, object("StreamOutputTarget", 4))],
             sampler_views: vec![(5, object("SamplerView", 5)), (6, object("SamplerView", 6))],
-            contexts: vec![(5, Arc::new(RecordingContext { log: Arc::clone(&log) })), (6, Arc::new(RecordingContext { log: Arc::new(Log::default()) }))],
+            contexts: vec![(5, Arc::new(RecordingContext::new(&log))), (6, Arc::new(RecordingContext::new(&Arc::new(Log::default()))))],
             memory: vec![((9, 0, 2), vec![1, 2]), ((9, 2, 3), vec![7, 8, 9])],
             index_bytes: 0,
         };

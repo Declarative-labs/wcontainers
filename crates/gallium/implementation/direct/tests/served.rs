@@ -6,8 +6,10 @@
 
 use std::process::Command;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use wcontainers_gallium_recording::Recording;
+use wcontainers_gallium_direct::registry;
+use wcontainers_gallium_recording::{Drops, Recording};
 
 #[expect(unsafe_code, reason = "caller.c defines wc_caller_cases and wc_caller_case as declared here")]
 unsafe extern "C" {
@@ -17,6 +19,7 @@ unsafe extern "C" {
     fn wc_caller_two_screens(first: usize, second: usize) -> i32;
     fn wc_caller_caps_filled(address: usize, seed: i32) -> i32;
     fn wc_caller_refused_context(address: usize) -> i32;
+    fn wc_caller_left_behind(address: usize) -> i32;
     fn wc_caller_leaks_now() -> i32;
 }
 
@@ -72,9 +75,9 @@ const EXPECTED: &[&[&str]] = &[
         "destroy",
         "destroy",
     ],
-    &["context_create", "destroy", "destroy"],
+    &["context_create", "create_sampler_state", "delete_sampler_state", "destroy", "destroy"],
     &["context_create", "create_blend_state", "delete_blend_state", "destroy", "destroy"],
-    &["context_create", "create_rasterizer_state", "delete_rasterizer_state", "destroy", "destroy"],
+    &["context_create", "create_rasterizer_state", "create_blend_state", "delete_rasterizer_state", "delete_blend_state", "destroy", "destroy"],
     &["context_create", "destroy", "destroy"],
     &["context_create", "set_scissor_states", "set_viewport_states", "destroy", "destroy"],
 ];
@@ -1542,6 +1545,187 @@ fn one_case() {
     let which: i32 = which.parse().expect("a case number");
     match holds(which).and_then(|()| if leaks_now() { Err(format!("case {which}: memory nothing reaches is left")) } else { Ok(()) }) {
         Ok(()) => println!("CASE {which} HELD"),
+        Err(problem) => panic!("{problem}"),
+    }
+}
+
+/// The environment variable naming the hostile run a child process makes (`one_panicking_run`).
+const PANIC_VARIABLE: &str = "WCONTAINERS_GALLIUM_PANIC";
+
+/// A panic payload whose drop panics (where no other panic unwinds), counting its drops.
+struct Exploding(Arc<AtomicUsize>);
+
+impl Drop for Exploding {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        if !std::thread::panicking() {
+            panic!("a panic payload's drop panics");
+        }
+    }
+}
+
+/// Whether a panic is one a hostile run makes on purpose (the recording's or `Exploding`'s), whose message is not printed.
+fn planted(info: &std::panic::PanicHookInfo<'_>) -> bool {
+    let payload = info.payload();
+    let text = payload.downcast_ref::<String>().map(String::as_str).or_else(|| payload.downcast_ref::<&str>().copied()).unwrap_or_default();
+    payload.is::<Exploding>() || ["the recording's call", "a drop of the recording", "a panic payload's drop"].iter().any(|start| text.starts_with(start))
+}
+
+/// What case 0 must give with the implementation's call `k` (in the order received) panicking: the status C sees and the
+/// log. A panicking call is answered as a refusal: a context or a state not made, which ends the case (states() returns
+/// 10 to 14 by kind; both samplers are made in one statement before either is looked at), and C destroys what it holds;
+/// any other call's answer changes nothing C sees, so the log is the whole one.
+fn panicking_case(k: usize) -> (i32, Vec<String>) {
+    let whole = first_case();
+    let name = whole.get(k).and_then(|call| call.split(' ').next()).unwrap_or_default();
+    let last_sampler = whole.iter().rposition(|call| call.starts_with("create_sampler_state")).unwrap_or(k);
+    let (status, kept, destroyed) = match name {
+        "context_create" => (2, k, &["destroy"][..]),
+        "create_blend_state" => (10, k, &["destroy", "destroy"][..]),
+        "create_depth_stencil_alpha_state" => (11, k, &["destroy", "destroy"][..]),
+        "create_rasterizer_state" => (12, k, &["destroy", "destroy"][..]),
+        "create_sampler_state" => (13, last_sampler, &["destroy", "destroy"][..]),
+        "create_vertex_elements_state" => (14, k, &["destroy", "destroy"][..]),
+        _ => return (0, whole),
+    };
+    let mut log: Vec<String> = whole.iter().take(kept.saturating_add(1)).cloned().collect();
+    log.extend(destroyed.iter().map(|call| (*call).to_string()));
+    (status, log)
+}
+
+/// One hostile run in the process `one_panicking_run` is for: `payload` (a panic whose payload's drop panics, under the
+/// glue's guard), `every` (every call and drop of the implementation panics), `left` (states never given back, each drop
+/// panicking even while another panic unwinds) or `call k` (case 0 with the implementation's call k panicking and each
+/// drop panicking). What C sees and what reached the implementation must be as stated, every value of the implementation
+/// must have died, and no memory may be left.
+fn panicking_run(run: &str) -> Result<(), String> {
+    if run == "payload" {
+        let dropped = Arc::new(AtomicUsize::new(0));
+        let payload = Arc::clone(&dropped);
+        let answer = registry::guarded(7_u32, move || std::panic::panic_any(Exploding(payload)));
+        if leaks_now() {
+            return Err("payload: memory nothing reaches is left (a payload not dropped)".to_string());
+        }
+        return if answer == 7 && dropped.load(Ordering::SeqCst) == 1 { Ok(()) } else { Err(format!("payload: answered {answer}, the payload dropped {} times (7 and once expected)", dropped.load(Ordering::SeqCst))) };
+    }
+    let call = run.strip_prefix("call ").map(|k| k.parse::<usize>().map_err(|error| format!("{run}: {error}"))).transpose()?;
+    let recording = match (run, call) {
+        ("every", _) => Recording::panicking(0, usize::MAX, Drops::PanicAlone),
+        ("left", _) => Recording::panicking(usize::MAX, usize::MAX, Drops::PanicAlways),
+        (_, Some(k)) => Recording::panicking(k, k.saturating_add(1), Drops::PanicAlone),
+        _ => return Err(format!("no such run: {run}")),
+    };
+    let log = Arc::clone(&recording.log);
+    let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+    let (status, calls) = if run == "left" {
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_left_behind takes the address serve returned (serve.c's live struct pipe_screen), makes states it never gives back and destroys the context and the screen")]
+        // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
+        let status = unsafe { wc_caller_left_behind(address) };
+        (status, log.calls())
+    } else {
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_case takes the address serve returned (serve.c's live struct pipe_screen) and a case number, and calls only that screen's pointers")]
+        // SAFETY: the address is the screen serve made just now, not yet destroyed; the case destroys it last.
+        let status = unsafe { wc_caller_case(address, 0) };
+        (status, log.calls())
+    };
+    match (run, call) {
+        ("every", _) => {
+            // Each capability asked (answered as Mesa's defaults), the context asked (none given), the screen destroyed.
+            let mut expected: Vec<String> = first_case().into_iter().take(SCREEN_MADE.len()).collect();
+            expected.extend([CONTEXT_CREATED.to_string(), "destroy".to_string()]);
+            if (status, &calls) != (2, &expected) {
+                return Err(format!("every: status {status} (2 expected), log {calls:?}, expected {expected:?}"));
+            }
+            // The screen's drop alone (no context or object was made), outside any other panic.
+            if log.panicked_drops() != 1 {
+                return Err(format!("every: {} drops panicked (the screen's alone expected)", log.panicked_drops()));
+            }
+        }
+        ("left", _) => {
+            let names: Vec<&str> = calls.iter().map(|call| call.split(' ').next().unwrap_or_default()).collect();
+            let expected: Vec<&str> = SCREEN_MADE.iter().copied().chain(["context_create", "create_blend_state", "create_rasterizer_state", "create_sampler_state", "create_sampler_state", "create_depth_stencil_alpha_state", "create_vertex_elements_state", "destroy", "destroy"]).collect();
+            if (status, &names) != (0, &expected) {
+                return Err(format!("left: status {status} (0 expected), calls {names:?}, expected {expected:?}"));
+            }
+            // The screen's, the context's and the six states' drops, each of which panicked.
+            if log.panicked_drops() != 8 {
+                return Err(format!("left: {} drops panicked (8 expected: the screen, the context, six states)", log.panicked_drops()));
+            }
+        }
+        (_, Some(k)) => {
+            let (expected_status, expected) = panicking_case(k);
+            if (status, &calls) != (expected_status, &expected) {
+                return Err(format!("call {k}: status {status} ({expected_status} expected), log:\n{}\nexpected:\n{}", calls.join("\n"), expected.join("\n")));
+            }
+        }
+        _ => return Err(format!("no such run: {run}")),
+    }
+    if log.alive() != 0 {
+        return Err(format!("{run}: {} values of the implementation still live (the screen, contexts and objects must all die)", log.alive()));
+    }
+    if leaks_now() {
+        return Err(format!("{run}: memory nothing reaches is left"));
+    }
+    Ok(())
+}
+
+/// Runs hostile runs, each alone in a process of its own (this test binary run again for one run): each process must
+/// live and its run hold.
+fn panicking_runs(runs: &[String]) -> Result<(), String> {
+    let binary = std::env::current_exe().map_err(|error| error.to_string())?;
+    let mut failed = Vec::new();
+    for run in runs {
+        let output = Command::new(&binary).args(["--exact", "one_panicking_run", "--nocapture", "--test-threads=1"]).env(PANIC_VARIABLE, run).output().map_err(|error| error.to_string())?;
+        let text = String::from_utf8_lossy(&output.stdout).to_string() + &String::from_utf8_lossy(&output.stderr);
+        if !(output.status.success() && text.contains(&format!("RUN {run} HELD"))) {
+            failed.push(format!("{run}: {:?} {text}", output.status));
+        }
+    }
+    if failed.is_empty() { Ok(()) } else { Err(failed.join("\n")) }
+}
+
+/// A panic whose payload's own drop panics stays in Rust: `guarded` answers its failure, the payload is dropped once and
+/// the panic of its drop is caught too.
+#[test]
+fn a_panic_payload_whose_drop_panics_stays_in_rust() {
+    panicking_runs(&["payload".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// An implementation of which every call and every drop panics: the process lives, C is given no context (status 2)
+/// and Mesa's defaults for every capability, the screen is destroyed, and the screen and everything of it dies.
+#[test]
+fn every_call_and_drop_panicking_stays_in_rust() {
+    panicking_runs(&["every".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// States of every kind never given back, whose drops all panic, even while another panic unwinds: they die with the
+/// screen, each alone, and the process lives.
+#[test]
+fn values_left_behind_die_alone_with_the_screen() {
+    panicking_runs(&["left".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Case 0 with each call of the implementation panicking in turn (and each drop panicking): the process lives, C sees
+/// what `panicking_case` states, and every value of the implementation dies.
+#[test]
+fn each_call_panicking_stays_in_rust() {
+    let runs: Vec<String> = (0..first_case().len()).map(|k| format!("call {k}")).collect();
+    panicking_runs(&runs).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// The run PANIC_VARIABLE names, in the process `panicking_runs` makes for it; where it names none, nothing. The planted
+/// panics' messages are not printed.
+#[test]
+fn one_panicking_run() {
+    let Ok(run) = std::env::var(PANIC_VARIABLE) else { return };
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if !planted(info) {
+            default(info);
+        }
+    }));
+    match panicking_run(&run) {
+        Ok(()) => println!("RUN {run} HELD"),
         Err(problem) => panic!("{problem}"),
     }
 }

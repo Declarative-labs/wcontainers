@@ -3,7 +3,8 @@
 //! received them into the shared `Log`, and every object asked for is a plain `Object` with a number of its own.
 //! For the serving glue's tests, which read the log to see what reached the implementation.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::fmt;
+use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use wcontainers_gallium::*;
@@ -11,17 +12,51 @@ use wcontainers_gallium::*;
 /// The bytes of every mapping the recording implementation lends.
 const MAPPED_BYTES: usize = 64;
 
-/// What the implementation received, in order, and the numbers of the objects it made.
+/// How the drops of a log's values behave.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Drops {
+    /// None panics.
+    #[default]
+    Quiet,
+    /// Each panics, but one while another panic unwinds (where a second panic would abort the process).
+    PanicAlone,
+    /// Each panics, even while another panic unwinds.
+    PanicAlways,
+}
+
+/// What the implementation received, in order, and the numbers of the objects it made; how a hostile recording
+/// misbehaves (its calls' and its drops' panics) and how many of its values live.
 #[derive(Debug, Default)]
 pub struct Log {
     calls: Mutex<Vec<String>>,
     made: AtomicUsize,
+    /// The calls that panic once recorded: those numbered (from 0, in the order received) from `.0` to before `.1`.
+    panicking_calls: (usize, usize),
+    /// How each drop of the screen, a context or an object behaves.
+    drops: Drops,
+    /// How many of the screen, the contexts and the objects of this log live.
+    alive: AtomicIsize,
+    /// How many drops of this log's values panicked.
+    panicked_drops: AtomicUsize,
 }
 
 impl Log {
-    /// Records one call.
+    /// A log whose calls numbered from `first` to before `past` panic once recorded, and whose values' drops behave as
+    /// `drops` says.
+    pub fn panicking(first: usize, past: usize, drops: Drops) -> Log {
+        Log { calls: Mutex::default(), made: AtomicUsize::default(), panicking_calls: (first, past), drops, alive: AtomicIsize::default(), panicked_drops: AtomicUsize::default() }
+    }
+
+    /// Records one call; then panics if it is one of the panicking calls.
     pub fn record(&self, call: String) {
-        self.calls.lock().unwrap_or_else(PoisonError::into_inner).push(call);
+        let number = {
+            let mut calls = self.calls.lock().unwrap_or_else(PoisonError::into_inner);
+            calls.push(call);
+            calls.len()
+        };
+        if number > self.panicking_calls.0 && number <= self.panicking_calls.1 {
+            panic!("the recording's call {} panics", number - 1);
+        }
     }
 
     /// Every call recorded so far.
@@ -30,22 +65,77 @@ impl Log {
     }
 
     /// A new object of a kind.
-    pub fn made(&self, kind: &'static str) -> Object {
-        Object { kind, number: self.made.fetch_add(1, Ordering::Relaxed) }
+    pub fn made(self: &Arc<Self>, kind: &'static str) -> Object {
+        self.born();
+        Object { kind, number: self.made.fetch_add(1, Ordering::Relaxed), log: Some(Arc::clone(self)) }
+    }
+
+    /// How many of the screen, the contexts and the objects of this log live.
+    pub fn alive(&self) -> isize {
+        self.alive.load(Ordering::SeqCst)
+    }
+
+    /// How many drops of this log's values panicked.
+    pub fn panicked_drops(&self) -> usize {
+        self.panicked_drops.load(Ordering::SeqCst)
+    }
+
+    /// One more value of this log lives.
+    fn born(&self) {
+        self.alive.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// One value of this log died; its drop panics where the log's drops panic.
+    fn died(&self) {
+        self.alive.fetch_sub(1, Ordering::SeqCst);
+        if self.drops == Drops::PanicAlways || (self.drops == Drops::PanicAlone && !std::thread::panicking()) {
+            self.panicked_drops.fetch_add(1, Ordering::SeqCst);
+            panic!("a drop of the recording panics");
+        }
     }
 }
 
 /// Every object the recording implementation makes, of any kind but the context.
-#[derive(Debug, PartialEq, Eq)]
 pub struct Object {
     /// Its kind, as the trait names it.
     pub kind: &'static str,
     /// Its number, in the order made.
     pub number: usize,
+    /// The log that made it, which its drop tells (none for an object made by `Object::new`).
+    log: Option<Arc<Log>>,
+}
+
+impl Object {
+    /// An object of a kind and number, of no log.
+    pub fn new(kind: &'static str, number: usize) -> Object {
+        Object { kind, number, log: None }
+    }
+}
+
+impl fmt::Debug for Object {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("Object").field("kind", &self.kind).field("number", &self.number).finish()
+    }
+}
+
+impl PartialEq for Object {
+    fn eq(&self, other: &Object) -> bool {
+        self.kind == other.kind && self.number == other.number
+    }
+}
+
+impl Eq for Object {}
+
+impl Drop for Object {
+    fn drop(&mut self) {
+        if let Some(log) = &self.log {
+            log.died();
+        }
+    }
 }
 
 /// The recording screen.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Recording {
     /// What every call received.
     pub log: Arc<Log>,
@@ -55,7 +145,26 @@ pub struct Recording {
     pub refuses_contexts: bool,
 }
 
+impl Default for Recording {
+    fn default() -> Self {
+        Recording::with(Log::default(), None, false)
+    }
+}
+
+impl Drop for Recording {
+    fn drop(&mut self) {
+        self.log.died();
+    }
+}
+
 impl Recording {
+    /// A screen recording into `log`, which counts it alive.
+    fn with(log: Log, caps_seed: Option<usize>, refuses_contexts: bool) -> Recording {
+        let log = Arc::new(log);
+        log.born();
+        Recording { log, caps_seed, refuses_contexts }
+    }
+
     /// A screen recording into a new log, keeping Mesa's default capabilities.
     pub fn new() -> Recording {
         Recording::default()
@@ -63,12 +172,18 @@ impl Recording {
 
     /// A screen recording into a new log, setting every field of every capability to the seed's own value.
     pub fn filling_caps(seed: usize) -> Recording {
-        Recording { log: Arc::default(), caps_seed: Some(seed), refuses_contexts: false }
+        Recording::with(Log::default(), Some(seed), false)
     }
 
     /// A screen recording into a new log that refuses every context asked of it.
     pub fn refusing_contexts() -> Recording {
-        Recording { log: Arc::default(), caps_seed: None, refuses_contexts: true }
+        Recording::with(Log::default(), None, true)
+    }
+
+    /// A hostile screen (`Log::panicking`): its calls numbered from `first` to before `past` panic once recorded, and
+    /// its values' drops behave as `drops` says.
+    pub fn panicking(first: usize, past: usize, drops: Drops) -> Recording {
+        Recording::with(Log::panicking(first, past, drops), None, false)
     }
 }
 
@@ -77,6 +192,20 @@ impl Recording {
 pub struct RecordingContext {
     /// The screen's log.
     pub log: Arc<Log>,
+}
+
+impl RecordingContext {
+    /// A context recording into `log`, which counts it alive.
+    pub fn new(log: &Arc<Log>) -> RecordingContext {
+        log.born();
+        RecordingContext { log: Arc::clone(log) }
+    }
+}
+
+impl Drop for RecordingContext {
+    fn drop(&mut self) {
+        self.log.died();
+    }
 }
 
 impl Gallium for Recording {
@@ -104,7 +233,7 @@ impl Gallium for Recording {
 
     fn context_create(&self, priv_: u64, flags: u32) -> Option<Self::Context> {
         self.log.record(format!("context_create priv_ {priv_:?} flags {flags:?}"));
-        (!self.refuses_contexts).then(|| RecordingContext { log: Arc::clone(&self.log) })
+        (!self.refuses_contexts).then(|| RecordingContext::new(&self.log))
     }
 
     fn destroy(&self) {
