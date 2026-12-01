@@ -1,0 +1,159 @@
+//! Objects a method hands out, through both glues. A getter of state that changes (a context's bound rasterizer state
+//! or input layout) and a call that changes it (SwapDeviceContextState, which hands back the state it swapped out) ask
+//! the implementation at every call: the serving glue keeps no earlier answer of theirs. Only the getters whose object
+//! stays the same for the object's life (src/api.rs `Exception::Kept`: GetDevice, GetImmediateContext and
+//! GetClassLinkage) are answered again from what the serving glue holds.
+
+#![forbid(unsafe_code)]
+
+use wcontainers_component_object_model::structures::{Guid, Hmodule};
+use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, CullMode, FillMode};
+use wcontainers_direct3d_11::structures::RasterizerDesc;
+use wcontainers_direct3d_11::{
+    Device as _, Device1 as _, DeviceChild as _, DeviceContext as _, DeviceContext1 as _,
+    Direct3D11 as _,
+};
+use wcontainers_direct3d_11_direct::{SystemDevice, SystemDeviceContext, SystemDirect3D11, served};
+use wcontainers_direct3d_11_recorder::{self as recorder, Recorder};
+use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
+
+/// D3D11_SDK_VERSION.
+const SDK_VERSION: u32 = 7;
+/// D3D_FEATURE_LEVEL_11_0.
+const LEVEL_11_0: FeatureLevel = FeatureLevel(0xb000);
+/// IID_ID3D11Device, {db6f6ddb-ac77-4e88-8253-819df9bbf140} (d3d11.h): the interface a context state emulates.
+const IID_DEVICE: Guid = Guid {
+    data1: 0xdb6f_6ddb,
+    data2: 0xac77,
+    data3: 0x4e88,
+    data4: [0x82, 0x53, 0x81, 0x9d, 0xf9, 0xbb, 0xf1, 0x40],
+};
+
+fn device() -> (
+    SystemDevice<SystemDirect3D11>,
+    SystemDeviceContext<SystemDirect3D11>,
+) {
+    let (device, _, context) = served(Recorder)
+        .create_device(
+            None,
+            DriverType(1),
+            Hmodule(0),
+            CreateDeviceFlag(0),
+            &[LEVEL_11_0],
+            SDK_VERSION,
+        )
+        .expect("a device");
+    (device, context)
+}
+
+/// How many calls of `place` reached the implementation while `calls` ran.
+fn reached(place: &str, calls: impl FnOnce()) -> usize {
+    let before = recorder::calls(place).len();
+    calls();
+    recorder::calls(place).len() - before
+}
+
+#[test]
+fn every_swap_of_the_context_state_reaches_the_implementation() {
+    let (device, context) = device();
+    let state = || {
+        device
+            .create_device_context_state(0, &[LEVEL_11_0], SDK_VERSION, &IID_DEVICE)
+            .expect("a context state")
+            .1
+            .expect("a state made")
+    };
+    let (one, two) = (state(), state());
+    let swaps = reached("ID3D11DeviceContext1::SwapDeviceContextState", || {
+        // Each swap hands back the state it swapped out: every one is the implementation's answer to that swap.
+        let answers = [
+            context.swap_device_context_state(&one),
+            context.swap_device_context_state(&two),
+            context.swap_device_context_state(&one),
+        ];
+        assert_eq!(
+            answers.iter().filter(|answer| answer.is_some()).count(),
+            3,
+            "every swap hands back a state"
+        );
+    });
+    assert_eq!(swaps, 3, "three swaps, three calls of the implementation");
+}
+
+#[test]
+fn every_get_of_the_rasterizer_state_reaches_the_implementation() {
+    let (device, context) = device();
+    let desc = |cull: i32| RasterizerDesc {
+        fill_mode: FillMode(3),
+        cull_mode: CullMode(cull),
+        front_counter_clockwise: false,
+        depth_bias: 0,
+        depth_bias_clamp: 0.0,
+        slope_scaled_depth_bias: 0.0,
+        depth_clip_enable: true,
+        scissor_enable: false,
+        multisample_enable: false,
+        antialiased_line_enable: false,
+    };
+    let one = device.create_rasterizer_state(&desc(1)).expect("state one");
+    let two = device.create_rasterizer_state(&desc(3)).expect("state two");
+    let gets = reached("ID3D11DeviceContext::RSGetState", || {
+        // The state bound changes between the gets: each must be asked of the implementation.
+        context.rs_set_state(Some(&one));
+        let first = context.rs_get_state();
+        context.rs_set_state(Some(&two));
+        let second = context.rs_get_state();
+        context.rs_set_state(None);
+        let third = context.rs_get_state();
+        assert_eq!(
+            [first.is_some(), second.is_some(), third.is_some()],
+            [true; 3],
+            "the implementation answered a state each time"
+        );
+    });
+    assert_eq!(gets, 3, "three gets, three calls of the implementation");
+}
+
+#[test]
+fn every_get_of_the_input_layout_reaches_the_implementation() {
+    let (_device, context) = device();
+    let gets = reached("ID3D11DeviceContext::IAGetInputLayout", || {
+        for _ in 0..3 {
+            assert!(
+                context.ia_get_input_layout().is_some(),
+                "the implementation answered a layout"
+            );
+        }
+    });
+    assert_eq!(gets, 3, "three gets, three calls of the implementation");
+}
+
+/// The getters of an object that stays the same are answered from what the serving glue holds: the device that made a
+/// state is the device it was made by, without asking the implementation.
+#[test]
+fn the_device_that_made_an_object_is_answered_without_asking_the_implementation() {
+    let (device, _context) = device();
+    let state = device
+        .create_rasterizer_state(&RasterizerDesc {
+            fill_mode: FillMode(3),
+            cull_mode: CullMode(1),
+            front_counter_clockwise: false,
+            depth_bias: 0,
+            depth_bias_clamp: 0.0,
+            slope_scaled_depth_bias: 0.0,
+            depth_clip_enable: true,
+            scissor_enable: false,
+            multisample_enable: false,
+            antialiased_line_enable: false,
+        })
+        .expect("a state");
+    let gets = reached("ID3D11DeviceChild::GetDevice", || {
+        for _ in 0..3 {
+            assert!(
+                state.get_device() == Some(device.clone()),
+                "the device that made the state"
+            );
+        }
+    });
+    assert_eq!(gets, 0, "GetDevice never asks the implementation");
+}

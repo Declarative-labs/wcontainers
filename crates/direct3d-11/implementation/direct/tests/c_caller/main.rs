@@ -11,7 +11,10 @@ use wcontainers_direct3d_11::Direct3D11 as _;
 use wcontainers_direct3d_11::enumerations::CreateDeviceFlag;
 mod caller;
 
-use caller::{CALLED, CASES, COUNTED, EXPORT_NAMES, UNREACHABLE, hostile_exports, run};
+use caller::{
+    CALLED, CASES, CHECKED, CHECKED_BIT, COUNTED, EXPORT_NAMES, NULL_ANSWERED, UNREACHABLE,
+    hostile_exports, run,
+};
 use wcontainers_direct3d_11_hostile::{self as hostile, Lie, Objects, Site, Way, When};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 
@@ -118,6 +121,35 @@ fn reach(reached: &[u64]) -> Result<String, String> {
     Ok(line)
 }
 
+/// What the sweeps should have seen and did not, by `Case::Method` (or export) and parameter: every reachable case and
+/// export with an out-pointer through which, passed null, the call goes on and hands out nothing, succeeded with it
+/// null (so that a reference handed through it would be seen outliving the run); every reachable one taking a checked
+/// description was called with it zeroed.
+fn unanswered(answered: &[u64]) -> Vec<String> {
+    let names: Vec<&str> = CASES.iter().chain(EXPORT_NAMES.iter()).copied().collect();
+    let excluded: Vec<&str> = UNREACHABLE.iter().map(|(name, _)| *name).collect();
+    let mut missed = Vec::new();
+    for (at, name) in names.iter().enumerate() {
+        if excluded.contains(name) {
+            continue;
+        }
+        let seen = answered[at];
+        for position in 0..CHECKED_BIT {
+            if NULL_ANSWERED[at] >> position & 1 == 1 && seen >> position & 1 == 0 {
+                missed.push(format!(
+                    "{name}: no call with parameter {position} null succeeded"
+                ));
+            }
+        }
+        if CHECKED[at] && seen >> CHECKED_BIT & 1 == 0 {
+            missed.push(format!(
+                "{name}: never called with its checked description zeroed"
+            ));
+        }
+    }
+    missed
+}
+
 #[test]
 fn an_honest_short_run_calls_every_kind_of_entry() {
     quiet();
@@ -167,6 +199,31 @@ fn an_honest_short_run_calls_every_kind_of_entry() {
         0,
         "a required out-pointer passed null was answered other than E_POINTER: {}",
         printed(&counted)
+    );
+    // Every description a header's range judges, zeroed, was refused E_INVALIDARG before the implementation was asked.
+    assert!(
+        count(&counted, "checked_calls") > 0,
+        "no checked description was passed zeroed: {}",
+        printed(&counted)
+    );
+    assert_eq!(
+        count(&counted, "checked_accepted"),
+        0,
+        "a zeroed checked description was answered other than E_INVALIDARG: {}",
+        printed(&counted)
+    );
+    let missed = unanswered(&result.answered);
+    println!(
+        "C CALLER ANSWERED: {} of the sweeps' calls missed",
+        missed.len()
+    );
+    for line in &missed {
+        println!("UNANSWERED {line}");
+    }
+    assert_eq!(
+        missed,
+        Vec::<String>::new(),
+        "a sweep missed a call it must make"
     );
     assert_eq!(
         hostile::live(),

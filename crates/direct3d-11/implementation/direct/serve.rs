@@ -19325,39 +19325,25 @@ pub unsafe extern "system" fn device_context_ia_get_input_layout<V: direct3d_11:
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
-            if !input_layout.is_null()
-                && let Some(recorded) = made_by_of::<V>(KEY, this.addr(), "InputLayout")
-            {
-                return Some((recorded.into_address().get().to_ne_bytes(),));
-            }
             let found = object::<V>(KEY, this.addr())?;
-            if input_layout.is_null() {
-                return None;
-            }
-            if let Some(recorded) = related_of(&found, "InputLayout", 0) {
-                return Some((recorded.into_address().get().to_ne_bytes(),));
-            }
-            let made = found.value().ia_get_input_layout();
-            let Some(made) = made else {
-                return Some((0_usize.to_ne_bytes(),));
-            };
-            let input_layout = serve(
-                KEY,
-                made,
-                record(),
-                input_layout_interfaces::<<V::Api as direct3d_11::Direct3D11>::InputLayout>,
-            )?;
+            let input_layout_value = found.value().ia_get_input_layout();
+            let input_layout_value = Shield::new(input_layout_value);
             drop(found);
-            if let Some(this_counted) = counted::<V>(KEY, this.addr()) {
-                relate::<<V::Api as direct3d_11::Direct3D11>::InputLayout>(
+            let input_layout_served = match input_layout_value.take() {
+                Some(value) => Some(serve(
                     KEY,
-                    input_layout.address(),
-                    "DeviceContext",
-                    this_counted.weak(),
-                );
-                relate::<V>(KEY, this.addr(), "InputLayout", input_layout.weak());
-            }
-            Some((input_layout.into_address().get().to_ne_bytes(),))
+                    value,
+                    record(),
+                    input_layout_interfaces::<<V::Api as direct3d_11::Direct3D11>::InputLayout>,
+                )?),
+                None => None,
+            };
+            Some(((if input_layout.is_null() {
+                0
+            } else {
+                input_layout_served.map_or(0, |served| served.into_address().get())
+            })
+            .to_ne_bytes(),))
         });
         let input_layout_written = answer
             .as_ref()
@@ -20698,39 +20684,27 @@ pub unsafe extern "system" fn device_context_rs_get_state<V: direct3d_11::Device
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
-            if !rasterizer_state.is_null()
-                && let Some(recorded) = made_by_of::<V>(KEY, this.addr(), "RasterizerState")
-            {
-                return Some((recorded.into_address().get().to_ne_bytes(),));
-            }
             let found = object::<V>(KEY, this.addr())?;
-            if rasterizer_state.is_null() {
-                return None;
-            }
-            if let Some(recorded) = related_of(&found, "RasterizerState", 0) {
-                return Some((recorded.into_address().get().to_ne_bytes(),));
-            }
-            let made = found.value().rs_get_state();
-            let Some(made) = made else {
-                return Some((0_usize.to_ne_bytes(),));
-            };
-            let rasterizer_state = serve(
-                KEY,
-                made,
-                record(),
-                rasterizer_state_interfaces::<<V::Api as direct3d_11::Direct3D11>::RasterizerState>,
-            )?;
+            let rasterizer_state_value = found.value().rs_get_state();
+            let rasterizer_state_value = Shield::new(rasterizer_state_value);
             drop(found);
-            if let Some(this_counted) = counted::<V>(KEY, this.addr()) {
-                relate::<<V::Api as direct3d_11::Direct3D11>::RasterizerState>(
+            let rasterizer_state_served = match rasterizer_state_value.take() {
+                Some(value) => Some(serve(
                     KEY,
-                    rasterizer_state.address(),
-                    "DeviceContext",
-                    this_counted.weak(),
-                );
-                relate::<V>(KEY, this.addr(), "RasterizerState", rasterizer_state.weak());
-            }
-            Some((rasterizer_state.into_address().get().to_ne_bytes(),))
+                    value,
+                    record(),
+                    rasterizer_state_interfaces::<
+                        <V::Api as direct3d_11::Direct3D11>::RasterizerState,
+                    >,
+                )?),
+                None => None,
+            };
+            Some(((if rasterizer_state.is_null() {
+                0
+            } else {
+                rasterizer_state_served.map_or(0, |served| served.into_address().get())
+            })
+            .to_ne_bytes(),))
         });
         let rasterizer_state_written = answer
             .as_ref()
@@ -23822,50 +23796,31 @@ pub unsafe extern "system" fn device_context1_swap_device_context_state<
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
-            if !previous_state.is_null()
-                && let Some(recorded) = made_by_of::<V>(KEY, this.addr(), "DeviceContextState")
-            {
-                return Some((recorded.into_address().get().to_ne_bytes(),));
-            }
             let found = object::<V>(KEY, this.addr())?;
             let state_found = object::<<V::Api as direct3d_11::Direct3D11>::DeviceContextState>(
                 KEY,
                 state.addr(),
             )?;
-            if previous_state.is_null() {
-                return None;
-            }
-            if let Some(recorded) = related_of(&found, "DeviceContextState", 0) {
-                return Some((recorded.into_address().get().to_ne_bytes(),));
-            }
-            let made = found.value().swap_device_context_state(state_found.value());
-            let Some(made) = made else {
-                return Some((0_usize.to_ne_bytes(),));
-            };
-            let previous_state = serve(
-                KEY,
-                made,
-                record(),
-                device_context_state_interfaces::<
-                    <V::Api as direct3d_11::Direct3D11>::DeviceContextState,
-                >,
-            )?;
+            let previous_state_value = found.value().swap_device_context_state(state_found.value());
+            let previous_state_value = Shield::new(previous_state_value);
             drop(found);
-            if let Some(this_counted) = counted::<V>(KEY, this.addr()) {
-                relate::<<V::Api as direct3d_11::Direct3D11>::DeviceContextState>(
+            let previous_state_served = match previous_state_value.take() {
+                Some(value) => Some(serve(
                     KEY,
-                    previous_state.address(),
-                    "DeviceContext",
-                    this_counted.weak(),
-                );
-                relate::<V>(
-                    KEY,
-                    this.addr(),
-                    "DeviceContextState",
-                    previous_state.weak(),
-                );
-            }
-            Some((previous_state.into_address().get().to_ne_bytes(),))
+                    value,
+                    record(),
+                    device_context_state_interfaces::<
+                        <V::Api as direct3d_11::Direct3D11>::DeviceContextState,
+                    >,
+                )?),
+                None => None,
+            };
+            Some(((if previous_state.is_null() {
+                0
+            } else {
+                previous_state_served.map_or(0, |served| served.into_address().get())
+            })
+            .to_ne_bytes(),))
         });
         let previous_state_written = answer
             .as_ref()
