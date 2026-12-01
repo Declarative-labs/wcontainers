@@ -142,4 +142,17 @@ proof fn a_branch_out_of_the_sequence_is_refused()
     refused_at_first_step(BRANCH_PAST);
 }
 
+/// The floor's exits are its page's entries and nothing else (`is_exit`'s first row): its first and last entries are
+/// exits; the word after the page, the entry before it and a word between two entries are not.
+proof fn the_floor_s_exits_are_its_page_s_entries_alone()
+    ensures
+        is_exit(place(), FLOOR_PAGE),
+        is_exit(place(), (FLOOR_PAGE + 4096 - 16) as u64),
+        !is_exit(place(), (FLOOR_PAGE + 4096) as u64),
+        !is_exit(place(), (FLOOR_PAGE - 16) as u64),
+        !is_exit(place(), (FLOOR_PAGE + 4) as u64),
+{
+    assert(slot_table(place()) == 0x4018_0000_0000int);
+}
+
 } // verus!
