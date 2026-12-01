@@ -560,8 +560,9 @@ fn bindings_past_a_buffers_end_are_refused() {
 }
 
 /// A draw of the triangle scene with its vertices bound at `vertex_offset`, and, when given, an
-/// index buffer of three 16-bit indices bound at `index_offset`.
-fn draw_at(b: &mut WebGpu, vertex_offset: u64, index_offset: Option<u64>) {
+/// index buffer of three 16-bit indices bound at `index_offset`; answers the encoders whose work
+/// last used the vertex and index buffers (0 for none), and the encoder the draw was recorded in.
+fn draw_at(b: &mut WebGpu, vertex_offset: u64, index_offset: Option<u64>) -> ((u64, u64), u64) {
     let p = draw::prepare(b, scene::Scene::Triangle, draw::Twist::None).unwrap();
     let t = draw::targets(b, None).unwrap();
     let indices = b
@@ -614,20 +615,27 @@ fn draw_at(b: &mut WebGpu, vertex_offset: u64, index_offset: Option<u64>) {
         },
     });
     b.end_pass();
+    let used = (used_in(b, &p.vertices), used_in(b, &indices));
+    let now = b.serial;
     b.submit();
+    (used, now)
 }
 
 #[test]
 fn vertex_and_index_buffers_bound_past_their_end_are_refused() {
-    let mut b = device();
+    // The triangle's 60 bytes of vertices, and 6 bytes of indices (8 in the API's buffer).
     let size = bytemuck::cast_slice::<_, u8>(&scene::TRIANGLE).len() as u64;
-    draw_at(&mut b, size + 1, None);
+    let mut b = device();
+    assert_eq!(draw_at(&mut b, size + 1, None).0, (0, 0));
     assert_eq!(b.status(), REFUSED, "vertices bound one byte past the end");
+    for offset in [7, 9] {
+        let mut b = device();
+        assert_eq!(draw_at(&mut b, 0, Some(offset)).0, (0, 0), "indices at {offset}");
+        assert_eq!(b.status(), REFUSED, "indices bound past the end at {offset}");
+    }
     let mut b = device();
-    draw_at(&mut b, 0, Some(7));
-    assert_eq!(b.status(), REFUSED, "indices bound one byte past the end");
-    let mut b = device();
-    draw_at(&mut b, 0, Some(0));
+    let (used, now) = draw_at(&mut b, 0, Some(0));
+    assert_eq!(used, (now, now), "both buffers used by the draw's encoder");
     assert_eq!(b.status(), DeviceStatus::Ok, "the same draw bound at zero");
 }
 
