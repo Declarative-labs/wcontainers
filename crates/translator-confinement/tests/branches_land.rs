@@ -397,7 +397,8 @@ fn an_access_that_must_be_aligned_goes_to_the_misaligned_call_exactly_when_it_is
 
 /// An exclusive pair loaded, then stored with `stxp w4, ..., [x1]`, from the doublewords 0xaaaa..01 and 0xbbbb..02 at
 /// x1 (Arm ARM, LDXP and STXP; memory.rs, the loads' meanings: rt the first element, then rt2 the second, so one
-/// register named twice gets the second; a 32-bit pair splits the first doubleword). The store succeeds, status 0, and
+/// register named twice gets the second; a 32-bit pair splits the first doubleword), and no load pair it writes names
+/// one register twice. The store succeeds, status 0, and
 /// writes its pair; after `str x7, [x1, #8]` between them the pair no longer holds what was loaded and the store writes
 /// nothing, status 1 (carry.rs `exclusive`). Every general register the way leaves the guest but x2, x3 and x4 keeps its
 /// value (the registers the sequence borrows are given back).
@@ -473,6 +474,16 @@ fn a_pair_stored_after_its_load_is_written_with_status_0_and_not_once_changed() 
         ),
         (
             (
+                "ldxp xzr, x3",
+                vec![0xc87f_0c3f, STXP],
+                (x[2], high),
+                0,
+                (x[5], x[6]),
+            ),
+            false,
+        ),
+        (
+            (
                 "stxp w4, x15, x24",
                 vec![0xc87f_0c22, 0xc824_602f],
                 (low, high),
@@ -489,8 +500,13 @@ fn a_pair_stored_after_its_load_is_written_with_status_0_and_not_once_changed() 
                 continue;
             }
             let t = translated(code, LookAhead::Bounded(3), &way);
-            let ran = run(&way, &t.words, x, host(&way, DATA + 0x800), data);
             let what = format!("{way:?} {name}: {:08x?}", t.words);
+            // Arm ARM, LDP: a load pair naming one register twice is CONSTRAINED UNPREDICTABLE, so none is written.
+            for &w in &t.words {
+                let pair = w >> 27 & 0b111 == 0b101 && w >> 25 & 1 == 0 && w >> 22 & 1 == 1;
+                assert!(!pair || w & 0x1f != w >> 10 & 0x1f, "{what}: {w:#010x}");
+            }
+            let ran = run(&way, &t.words, x, host(&way, DATA + 0x800), data);
             let r = ran.processor.general_purpose_registers;
             let next = GUEST + 4 * code.len() as u64;
             assert_eq!(ran.left_at, table(&way) | next << 2, "{what}");
