@@ -76,6 +76,7 @@ fn an_honest_short_run_calls_every_kind_of_entry() {
     hostile::plan(None);
     let exports = hostile_exports();
     let before = hostile::live();
+    let served_before = wcontainers_component_object_model_direct::alive();
     let result = run(1, 20_000, 2, &exports).expect("the C caller took its arguments");
     let counted = result.counts;
     println!("C CALLER honest: entries and exports {CALLED}; {}", printed(&counted));
@@ -90,6 +91,8 @@ fn an_honest_short_run_calls_every_kind_of_entry() {
     assert!(count(&counted, "null_outs") > 0, "no out-pointer was passed null: {}", printed(&counted));
     assert_eq!(count(&counted, "null_out_accepted"), 0, "a required out-pointer passed null was answered other than E_POINTER: {}", printed(&counted));
     assert_eq!(hostile::live(), before, "implementation objects outlived the run: a reference was handed through a null out-pointer or leaked");
+    // Every API's objects (DXGI's and Direct3D's common ones too): every object the serving glues served died.
+    assert_eq!(wcontainers_component_object_model_direct::alive(), served_before, "served objects outlived the run: a reference was handed through a null out-pointer or leaked");
     if let Err(missed) = reached {
         panic!("the honest run did not reach every entry: {missed}");
     }
