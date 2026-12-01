@@ -152,6 +152,7 @@ pub trait MemoryCapabilityTable<MemoryView: VolatileBytes>: CapabilityTable<
 
                         &&& before.contains_key(*address)
                         &&& 0 < offset < shard.backing.spec_view_target().length
+                        &&& *address + offset <= u64::MAX
                         &&& after.contains_key(*address)
                         &&& after.contains_key(second_address)
                         &&& after.remove(*address).remove(second_address) == before.remove(*address)
@@ -208,13 +209,15 @@ pub open spec fn shard_allows_access<MemoryView: VolatileBytes>(
     length: nat,
     access: Access,
 ) -> bool {
-    let permissions = shard.permissions;
+    let MemoryPermissions { data, execute } = shard.permissions;
 
     &&& contains_address(start, shard, address)
     &&& address + length <= start + shard.backing.spec_view_target().length
-    &&& access is Read ==> permissions.read
-    &&& access is Write ==> permissions.write
-    &&& access is Execute ==> permissions.execute
+    &&& match access {
+        Access::Read => data is Read || data is ReadWrite,
+        Access::Write => data is ReadWrite,
+        Access::Execute => execute,
+    }
 }
 
 /// Whether one shard holds the `length` bytes from an address and its permissions allow an access.
