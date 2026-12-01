@@ -4510,22 +4510,29 @@ pub fn lists_draw_the_largest_index_as_a_vertex() {
             1,
             WriteMode::Ordered,
         );
-        let ib = buffer(&mut b, BufferUsage::INDEX, &vec![0; texels.len()]);
-        let into = CopyBufferTexture {
-            buffer: &ib,
-            offset: 0,
-            row_pitch: row,
-            rows_per_layer: 1,
-        };
-        b.copy_texture_to_buffer(&whole_row, &into, extent);
-        let before = rewrites(&mut b);
-        draw(&mut b, &ib, 0);
-        assert_eq!(covered(&mut b), 16, "{format:?}: copied from a texture");
-        assert_eq!(
-            rewrites(&mut b),
-            before + 1,
-            "{format:?}: copied from a texture"
-        );
+        // Into an index-only buffer (read on the host) and one holding vertices too (on the GPU).
+        for usage in [BufferUsage::INDEX, BufferUsage::INDEX | BufferUsage::VERTEX] {
+            let ib = buffer(&mut b, usage, &vec![0; texels.len()]);
+            let into = CopyBufferTexture {
+                buffer: &ib,
+                offset: 0,
+                row_pitch: row,
+                rows_per_layer: 1,
+            };
+            b.copy_texture_to_buffer(&whole_row, &into, extent);
+            let before = rewrites(&mut b);
+            draw(&mut b, &ib, 0);
+            assert_eq!(
+                covered(&mut b),
+                16,
+                "{format:?}: copied from a texture, {usage:?}"
+            );
+            assert_eq!(
+                rewrites(&mut b),
+                before + 1,
+                "{format:?}: copied from a texture, {usage:?}"
+            );
+        }
         b.begin_pass(&kit::pass(&v, [0; 4], None));
         let source = IndexSource::Guest {
             indices: &indices[..3 * width],
