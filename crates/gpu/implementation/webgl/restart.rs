@@ -30,13 +30,12 @@ impl Maxima {
             return;
         }
         let end = at + bytes.len() as u64;
-        let none = !bytes.contains(&0xff);
+        self.cleared(at..end);
+        if !bytes.contains(&0xff) {
+            return;
+        }
         for (set, w) in self.0.iter_mut().zip(WIDTHS) {
             let (lo, hi) = (at / w * w, end.next_multiple_of(w));
-            set.remove(lo..hi);
-            if none {
-                continue;
-            }
             let full = |i: u64| {
                 let written = &bytes[(i.max(at) - at) as usize..((i + w).min(end) - at) as usize];
                 written.iter().all(|&b| b == 0xff)
@@ -59,13 +58,14 @@ impl Maxima {
         }
     }
 
-    /// Bytes `range` hold no index of the largest value, of any width.
+    /// Bytes `range` were written and none of them is 0xff, so no index they touch, even in part,
+    /// holds the largest value.
     pub(crate) fn cleared(&mut self, range: Range<u64>) {
+        if range.is_empty() {
+            return;
+        }
         for (set, w) in self.0.iter_mut().zip(WIDTHS) {
-            let (start, end) = (range.start.next_multiple_of(w), range.end / w * w);
-            if start < end {
-                set.remove(start..end);
-            }
+            set.remove(range.start / w * w..range.end.next_multiple_of(w));
         }
     }
 
@@ -183,6 +183,35 @@ mod tests {
         assert!(m.any(500..501));
         m.wrote(0, &[1; 1000]);
         assert!(!m.any(0..1000));
+    }
+
+    #[test]
+    fn bytes_cleared_in_part_of_an_index_rule_the_whole_index_out() {
+        let mut m = Maxima::default();
+        m.wrote(0, &[0xff; 12]);
+        // Byte 1 is no longer 0xff: the 16-bit index at 0 and the 32-bit one at 0 lose the value.
+        m.cleared(1..2);
+        assert!(m.may_hold(IndexFormat::U8, 0..1));
+        assert!(!m.may_hold(IndexFormat::U8, 1..2));
+        assert!(m.may_hold(IndexFormat::U8, 2..3));
+        assert!(!m.may_hold(IndexFormat::U16, 0..2));
+        assert!(m.may_hold(IndexFormat::U16, 2..4));
+        assert!(!m.may_hold(IndexFormat::U32, 0..4));
+        assert!(m.may_hold(IndexFormat::U32, 4..8));
+        // Bytes 7..9 straddle two 32-bit and two 16-bit indices: each of them loses the value.
+        m.cleared(7..9);
+        assert!(!m.may_hold(IndexFormat::U32, 4..8));
+        assert!(!m.may_hold(IndexFormat::U32, 8..12));
+        assert!(!m.may_hold(IndexFormat::U16, 6..8));
+        assert!(!m.may_hold(IndexFormat::U16, 8..10));
+        assert!(m.may_hold(IndexFormat::U16, 4..6));
+        assert!(m.may_hold(IndexFormat::U16, 10..12));
+        assert!(m.may_hold(IndexFormat::U8, 6..7));
+        assert!(m.may_hold(IndexFormat::U8, 9..10));
+        // No bytes cleared: the index around that place keeps what it may hold.
+        m.cleared(11..11);
+        assert!(m.may_hold(IndexFormat::U16, 10..12));
+        assert!(m.may_hold(IndexFormat::U8, 10..11));
     }
 
     #[test]

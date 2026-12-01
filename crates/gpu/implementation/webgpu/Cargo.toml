@@ -12,6 +12,7 @@ path = "implementation.rs"
 
 [dependencies]
 wcontainers-gpu = { path = "../.." }
+wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
 bcdec_rs = "0.2.1"
 half = { version = "2.7.1", default-features = false }
 naga.workspace = true

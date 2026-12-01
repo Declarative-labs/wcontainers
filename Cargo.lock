@@ -5081,6 +5081,7 @@ dependencies = [
  "wcontainers-test-window",
  "wcontainers-test-window-appkit",
  "wcontainers-test-window-win32",
+ "wcontainers-volatile-bytes",
  "web-sys",
  "wgpu",
  "wgpu-naga-bridge",

@@ -4714,7 +4714,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
         }
         if dst.index.is_some() {
             let to = dst_offset..dst_offset + size;
-            // Only buffers holding indices are tracked.
+            // Only buffers holding indices are tracked; a source's 8-bit set covers each 0xff byte.
             let held =
                 src.index.is_none() || src.maxima.borrow().any(src_offset..src_offset + size);
             match held {

@@ -1226,9 +1226,9 @@ pub fn signed_normalised_texels_drawn_then_copied() {
     b.begin_pass(&load);
     b.end_pass();
     copied(&mut b, Format::Rgba8Uint);
-    assert_ne!(
+    assert_eq!(
         b.status(),
-        DeviceStatus::Ok,
+        DeviceStatus::Lost(LossReason::Error),
         "bits drawn over the smallest value"
     );
 }
@@ -4398,6 +4398,45 @@ pub fn lists_draw_the_largest_index_as_a_vertex() {
             16,
             "{format:?}: the largest value made by a write of its last byte"
         );
+        // The largest value's lowest byte copied or cleared on the GPU. To 3 it makes vertex 3 mod 4,
+        // the same triangle, and no write may have put the largest value there, so the draw goes as
+        // it is; to 0xff it makes the largest value again, a vertex the draw must keep.
+        if width > 1 {
+            let low = (2 * width) as u64;
+            let three = buffer(&mut b, BufferUsage::INDEX, &[3; 4]);
+            let top_byte = buffer(&mut b, BufferUsage::INDEX, &[0xff, 0, 0, 0]);
+            for by_copy in [true, false] {
+                let how = if by_copy { "copied" } else { "cleared" };
+                let ib = buffer(&mut b, BufferUsage::INDEX, &indices);
+                for (value, source, rewritten) in [(3u8, &three, 0), (0xff, &top_byte, 1)] {
+                    match by_copy {
+                        true => b.copy_buffer(source, 0, &ib, low, 1),
+                        false => b.clear_buffer(&ib, low, 1, &[value]),
+                    }
+                    let before = rewrites(&mut b);
+                    draw(&mut b, &ib, 0);
+                    assert_eq!(
+                        covered(&mut b),
+                        16,
+                        "{format:?}: the largest value's low byte {how} to {value}"
+                    );
+                    assert_eq!(
+                        rewrites(&mut b),
+                        before + rewritten,
+                        "{format:?}: rewrites after the low byte {how} to {value}"
+                    );
+                }
+            }
+            // A pattern holding 0xff among other bytes: [0, 0xff] over the byte before (the top of
+            // vertex 2, already 0) and the low byte, after that byte was made 3.
+            let ib = buffer(&mut b, BufferUsage::INDEX, &indices);
+            b.clear_buffer(&ib, low, 1, &[3]);
+            b.clear_buffer(&ib, low - 1, 2, &[0, 0xff]);
+            let before = rewrites(&mut b);
+            draw(&mut b, &ib, 0);
+            assert_eq!(covered(&mut b), 16, "{format:?}: cleared by [0, 0xff]");
+            assert_eq!(rewrites(&mut b), before + 1, "{format:?}: [0, 0xff]");
+        }
         b.begin_pass(&kit::pass(&v, [0; 4], None));
         let source = IndexSource::Guest {
             indices: &indices[..3 * width],
@@ -4441,9 +4480,9 @@ pub fn lists_draw_the_largest_index_as_a_vertex() {
         ..kit::call(&k, &program, None, &whole, Topology::TriangleList, 3)
     });
     b.end_pass();
-    assert_ne!(
+    assert_eq!(
         b.status(),
-        DeviceStatus::Ok,
+        DeviceStatus::Lost(LossReason::Error),
         "32-bit indices holding 0 and 2^32 - 1"
     );
 }
