@@ -46,11 +46,11 @@ fn record_chip() -> Option<PathBuf> {
     if let Err(error) = std::fs::create_dir_all(&folder) {
         panic!("making {}: {error}", folder.display());
     }
-    let recording =
-        match Recording::record_reserved(&mut chip, Arm64::<User>::list_instructions()) {
-            Ok(recording) => recording,
-            Err(refusal) => panic!("the chip did not run a reserved word: {refusal:?}"),
-        };
+    let recording = match Recording::record_reserved(&mut chip, Arm64::<User>::list_instructions())
+    {
+        Ok(recording) => recording,
+        Err(refusal) => panic!("the chip did not run a reserved word: {refusal:?}"),
+    };
     if let Err(error) = recording.write(&folder) {
         panic!("writing into {}: {error}", folder.display());
     }
@@ -77,12 +77,15 @@ fn recording() -> Recording {
 /// The word the state before holds at its program counter.
 fn to_word(before: &ExecutionState<'_, Arm64<User>>) -> u32 {
     let program_counter = before.processor.program_counter;
-    let found = before.memory_mutations.iter().find_map(|mutation| match mutation {
-        MemoryDelta::ValueAssignment { start, bytes } if *start == program_counter => {
-            <[u8; 4]>::try_from(bytes.as_ref()).ok()
-        }
-        _ => None,
-    });
+    let found = before
+        .memory_mutations
+        .iter()
+        .find_map(|mutation| match mutation {
+            MemoryDelta::ValueAssignment { start, bytes } if *start == program_counter => {
+                <[u8; 4]>::try_from(bytes.as_ref()).ok()
+            }
+            _ => None,
+        });
     match found {
         Some(bytes) => u32::from_le_bytes(bytes),
         None => panic!("no word at {program_counter:#x}"),

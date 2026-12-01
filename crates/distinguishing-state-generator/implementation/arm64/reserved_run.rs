@@ -14,13 +14,17 @@ const ROWS_WITH_RESERVED_PATTERNS: usize = 869;
 
 /// The byte the state's memory holds at the address, written last by its value assignments; none where none writes it.
 fn to_byte(state: &ExecutionState<'_, Arm64<User>>, address: u64) -> Option<u8> {
-    state.memory_mutations.iter().rev().find_map(|mutation| match mutation {
-        MemoryDelta::ValueAssignment { start, bytes } => {
-            let offset = usize::try_from(address.checked_sub(*start)?).ok()?;
-            bytes.get(offset).copied()
-        }
-        _ => None,
-    })
+    state
+        .memory_mutations
+        .iter()
+        .rev()
+        .find_map(|mutation| match mutation {
+            MemoryDelta::ValueAssignment { start, bytes } => {
+                let offset = usize::try_from(address.checked_sub(*start)?).ok()?;
+                bytes.get(offset).copied()
+            }
+            _ => None,
+        })
 }
 
 /// The word the state holds at its program counter, little-endian.
@@ -51,7 +55,11 @@ fn every_reserved_word_is_in_one_state() {
             let Some(word) = to_word(&state) else {
                 continue;
             };
-            if record.reserved.iter().any(|pattern| pattern.is_matching(word)) {
+            if record
+                .reserved
+                .iter()
+                .any(|pattern| pattern.is_matching(word))
+            {
                 *states_of_word.entry(word).or_default() += 1;
             }
         }
