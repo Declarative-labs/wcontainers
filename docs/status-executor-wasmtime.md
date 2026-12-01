@@ -8,7 +8,16 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-11-30 (day): his main 23314f382 merged, the frame join tested, full.rs at 0 survivors (newest)
+## X2, 2026-12-01: the frame and group checks stated at their edge bytes (newest)
+
+The check's plant F1 (the frame guard `lo <= high + 16`) survived: a known frame a few bytes above a check joined it
+across bytes nothing tested. `shape.rs` `a_frame_a_gap_above_a_check_stays_apart_from_it_x86_64` states the sites for
+gaps of 0, 1 and 8 bytes (0, 1, 1). Every sibling bound that decides what is known of the stack or of a group got the
+same plant, widened by one byte (17 plants, `c01`..`c17`); new tests in `shape.rs` and `full_runs.rs` state each edge
+byte. All 19 plants are caught at `0ba426d56` (MEASURED, job `xw-b47/20261201-180918-1416952`). The join keeps the
+check's low (`b9ce55207`): a probe asserting `lo >= low` in place ran every suite with no failure (MEASURED, `p00`).
+
+## X2, 2026-11-30 (day): his main 23314f382 merged, the frame join tested, full.rs at 0 survivors
 
 His main `23314f382` merged (`d0ca077b5`, no conflict); every file beside his `crates/*/interface.rs` is byte-identical
 to it (MEASURED, `git diff --quiet` per file, 0 differ). His new `VolatileBytes` (reads by array, writes in
