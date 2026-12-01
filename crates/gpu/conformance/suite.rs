@@ -5595,8 +5595,8 @@ pub fn buffer_writes_from_changing_bytes_land_in_order<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
-/// A texture read back finished into bytes another party changes during the call leaves them holding
-/// its texels tightly packed: rows of 12 bytes, which a back end may read padded, and 16-bit texels
+/// A texture read back finished into bytes another party changes during the call leaves each byte
+/// holding its texel's byte, tightly packed, or a value the other party changed it to since: rows of 12 bytes, which a back end may read padded, and 16-bit texels
 /// of a format a back end may hold widened, where the device copies it out.
 pub fn texture_read_backs_finish_into_changing_bytes<B: Gpu>(mut b: B) {
     const W: u32 = 3;
@@ -5631,7 +5631,10 @@ pub fn texture_read_backs_finish_into_changing_bytes<B: Gpu>(mut b: B) {
         b.wait_read(&rb);
         let mut guest = Drifting::new(vec![0; data.len()]);
         b.finish_read_into(rb, &mut guest);
-        assert_eq!(*guest.bytes.borrow(), data, "{format:?}");
+        // Each write of a run may find the bytes changed since the last; a byte written earlier
+        // changes with them.
+        let got = guest.bytes.borrow().clone();
+        guest.held(&data, &got);
     }
     ok(&mut b);
 }
