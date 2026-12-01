@@ -382,8 +382,18 @@ fn data_page(at: u64) -> [MemoryDelta<'static, Arm64<User>>; 2] {
 /// to its exit, and the guest's own words on the same model, at their guest addresses, up to the first time they reach
 /// the guest address that exit names (a reference that shares no code with the translator); the general registers the
 /// window way leaves where the guest has them (all but x15, x18, x23, x24 and x28, way.rs `withheld`, `CHECK`, `BASE`)
-/// and the data page must agree.
-fn runs_as_the_guest(what: &str, code: &[u32], look_ahead: LookAhead, x: [u64; 31]) {
+/// and the data page must agree, and the count (x18, way.rs `COUNT`) must have grown by the guest's events on the way:
+/// each call, return and jump through a register, and each direct branch to its own address or back, taken or not
+/// (guest-cpu `counted`, docs/native.md section 4), so that it is exact where the piece is left. With `flag` the flag
+/// word is set before the first word runs, and the exit must name `leaves_at`, where given.
+fn runs_as_the_guest(
+    what: &str,
+    code: &[u32],
+    look_ahead: LookAhead,
+    x: [u64; 31],
+    flag: bool,
+    leaves_at: Option<u64>,
+) {
     let way = WAYS[0].1;
     let window = (SLOT as u64) << SLOT_BITS;
     let words = translated(code, look_ahead, &way);
@@ -392,6 +402,9 @@ fn runs_as_the_guest(what: &str, code: &[u32], look_ahead: LookAhead, x: [u64; 3
     const DATA: u64 = 0x3000;
     let mut memory = memory_of(&words);
     memory.extend(data_page(window + DATA));
+    if flag {
+        set_flag(&mut memory);
+    }
     let mut processor = Processor {
         program_counter: CODE,
         stack_pointer: window + 0x8000,
@@ -413,6 +426,9 @@ fn runs_as_the_guest(what: &str, code: &[u32], look_ahead: LookAhead, x: [u64; 3
     let table = WAYS[0].2;
     assert!(address >= table, "{what}: left at {address:#x}");
     let to = (address - table) >> 2;
+    if let Some(at) = leaves_at {
+        assert_eq!(to, at, "{what}: the exit's guest address");
+    }
     let mut reference = vec![
         MemoryDelta::PermissionAssignment {
             addresses: GUEST..GUEST + PAGE_BYTES * 4,
@@ -434,7 +450,12 @@ fn runs_as_the_guest(what: &str, code: &[u32], look_ahead: LookAhead, x: [u64; 3
     };
     guest.general_purpose_registers = x;
     let mut ran = 0;
+    let mut events = 0;
     while guest.program_counter != to {
+        let at = guest.program_counter;
+        if is_event(u32::from_le_bytes(bytes_at::<4>(&reference, at)), at) {
+            events += 1;
+        }
         let raised = guest_step(&chip, &mut guest, &mut reference);
         assert_eq!(raised, None, "{what}: the guest's words run");
         ran += 1;
@@ -451,6 +472,30 @@ fn runs_as_the_guest(what: &str, code: &[u32], look_ahead: LookAhead, x: [u64; 3
         bytes_at::<4096>(&reference, DATA),
         "{what}: the data page"
     );
+    assert_eq!(
+        processor.general_purpose_registers[18].wrapping_sub(x[18]),
+        events,
+        "{what}: the count"
+    );
+}
+
+/// Whether the guest word at `at` is an event the count counts, from the Arm ARM's encodings: `bl`, `blr`, `br`, `ret`,
+/// and `b`, `b.cond`, `cbz`, `cbnz`, `tbz` and `tbnz` whose target is at or below `at`.
+fn is_event(word: u32, at: u64) -> bool {
+    let signed =
+        |field: u32, bits: u32| i64::from(((field << (32 - bits)) as i32) >> (32 - bits)) * 4;
+    let back = |by: i64| at.wrapping_add_signed(by) <= at;
+    match word {
+        w if w & 0xfc00_0000 == 0x9400_0000 => true,
+        w if w & 0xffff_fc1f == 0xd63f_0000 || w & 0xffff_fc1f == 0xd61f_0000 => true,
+        w if w & 0xffff_fc1f == 0xd65f_0000 => true,
+        w if w & 0xfc00_0000 == 0x1400_0000 => back(signed(w & 0x03ff_ffff, 26)),
+        w if w & 0xff00_0010 == 0x5400_0000 || w & 0x7e00_0000 == 0x3400_0000 => {
+            back(signed(w >> 5 & 0x7_ffff, 19))
+        }
+        w if w & 0x7e00_0000 == 0x3600_0000 => back(signed(w >> 5 & 0x3fff, 14)),
+        _ => false,
+    }
 }
 
 /// A part that branches into a loop written for another way enters the loop through the words that move u and the
@@ -477,7 +522,45 @@ fn a_branch_into_a_loop_of_another_way_runs_as_the_guest_code() {
             x[0] = 3;
             x[1] = 0x3000;
             x[2] = x2;
-            runs_as_the_guest(&format!("x2 {x2} {look_ahead:?}"), &code, look_ahead, x);
+            runs_as_the_guest(
+                &format!("x2 {x2} {look_ahead:?}"),
+                &code,
+                look_ahead,
+                x,
+                false,
+                None,
+            );
+        }
+    }
+}
+
+/// The same piece with the flag word set before its first word runs, and x23 clear, so that a look whose load did not
+/// run would not leave: the piece has no look before the loop (no branch goes back to its first two parts), so either
+/// way into the loop's part of another way, by `cbz x2` (x2 zero) or by falling through the adds (x2 not), comes through
+/// `enter_at`'s branch to the loop's look, which leaves at once, to the exit of the loop's own guest address, before
+/// any instruction of the loop has run (way.rs `LOOK_AT`; carry.rs `look`). The guest's words, run to that address,
+/// give the registers and the data page.
+#[test]
+fn a_branch_into_a_loop_of_another_way_lands_on_the_loop_s_look() {
+    let named: Vec<u32> = (4..31).filter(|r| ![18, 23, 28].contains(r)).collect();
+    let mut code = vec![0xb400_0002 | ((1 + named.len() as u32) << 5)]; // cbz x2, the loop
+    code.extend(named.iter().map(|&r| 0x9100_0400 | (r << 5) | r));
+    let loop_at = GUEST + 4 * (1 + named.len() as u64);
+    code.extend([
+        0x9100_0718, // add x24, x24, #1
+        0x3840_1423, // ldrb w3, [x1], #1
+        0xf100_0400, // subs x0, x0, #1
+        0x54ff_ffa1, // b.ne .-12
+    ]);
+    for look_ahead in [LookAhead::Bounded(64), LookAhead::Full] {
+        for x2 in [0u64, 1] {
+            let mut x: [u64; 31] = core::array::from_fn(|r| 0x100 * r as u64);
+            x[0] = 3;
+            x[1] = 0x3000;
+            x[2] = x2;
+            x[23] = 0;
+            let what = format!("flag set, x2 {x2} {look_ahead:?}");
+            runs_as_the_guest(&what, &code, look_ahead, x, true, Some(loop_at));
         }
     }
 }
@@ -503,4 +586,108 @@ fn guest_step(
     *processor = after.processor;
     memory.extend(changes.into_iter().map(MemoryDelta::into_owned));
     processor.exception.take()
+}
+
+/// A loop its test leaves forward: `loop: subs x0, x0, #1; b.eq out; add x1, x1, #1; b loop; out: add x2, x2, #1`. The
+/// part after the test is counted ahead by the test's part (translator `counted_ahead`), so the exit the test takes
+/// with the count ahead settles it, and, linked within the piece to `out`, a part entered with the guest's count, it is
+/// linked past its settling (`HostCode::for_within`). Alone, and behind the parts of the test above (so that the loop
+/// is a part of another way, which leaves through words that give u and the base back), with look-ahead bounded and
+/// full, it runs as the guest's words with the count exact where it leaves.
+#[test]
+fn a_loop_left_forward_with_the_count_ahead_runs_as_the_guest_code() {
+    let counted = [
+        0xf100_0400, // loop: subs x0, x0, #1
+        0x5400_0060, // b.eq out
+        0x9100_0421, // add x1, x1, #1
+        0x17ff_fffd, // b loop
+        0x9100_0442, // out: add x2, x2, #1
+    ];
+    let named: Vec<u32> = (4..31).filter(|r| ![18, 23, 28].contains(r)).collect();
+    let mut behind = vec![0xb400_0002 | ((1 + named.len() as u32) << 5)]; // cbz x2, the loop
+    behind.extend(named.iter().map(|&r| 0x9100_0400 | (r << 5) | r));
+    behind.extend(counted);
+    for (name, code) in [("alone", counted.to_vec()), ("behind", behind)] {
+        for look_ahead in [LookAhead::Bounded(64), LookAhead::Full] {
+            for x2 in [0u64, 1] {
+                let mut x: [u64; 31] = core::array::from_fn(|r| 0x100 * r as u64);
+                x[0] = 3;
+                x[1] = 0x3000;
+                x[2] = x2;
+                let what = format!("{name} x2 {x2} {look_ahead:?}");
+                runs_as_the_guest(&what, &code, look_ahead, x, false, None);
+            }
+        }
+    }
+}
+
+/// Two loops sharing a part: `T: add x1, x3, x4, x6 by one each; P: subs x0, x0, #1; b.eq T; Q: subs x5, x5, #1; b.ne P;
+/// R: add x2, x2, #1`. P most likely goes on to Q, the inner loop, and Q is entered only from P, so Q's event is counted
+/// ahead by P's add (translator `counted_ahead`); P's `b.eq T`, taken with the count one ahead, settles it, and is linked
+/// within the piece to T, entered with the guest's count, past its settling (`HostCode::for_within`). Alone, and behind
+/// the parts of the tests above, with look-ahead bounded and full, from x0 2 and x5 5 (P goes back to T once), it runs
+/// as the guest's words with the count exact where it leaves.
+const TWO_LOOPS: [u32; 9] = [
+    0x9100_0421, // T: add x1, x1, #1
+    0x9100_0463, // add x3, x3, #1
+    0x9100_0484, // add x4, x4, #1
+    0x9100_04c6, // add x6, x6, #1
+    0xf100_0400, // P: subs x0, x0, #1
+    0x54ff_ff60, // b.eq T
+    0xf100_04a5, // Q: subs x5, x5, #1
+    0x54ff_ffa1, // b.ne P
+    0x9100_0442, // R: add x2, x2, #1
+];
+
+#[test]
+fn two_loops_with_the_count_ahead_on_the_way_back_run_as_the_guest_code() {
+    let named: Vec<u32> = (7..31).filter(|r| ![18, 23, 28].contains(r)).collect();
+    let mut behind = vec![0xb400_0002 | ((1 + named.len() as u32) << 5)]; // cbz x2, T
+    behind.extend(named.iter().map(|&r| 0x9100_0400 | (r << 5) | r));
+    behind.extend(TWO_LOOPS);
+    for (name, code) in [("alone", TWO_LOOPS.to_vec()), ("behind", behind)] {
+        for look_ahead in [LookAhead::Bounded(64), LookAhead::Full] {
+            for x2 in [0u64, 1] {
+                let mut x: [u64; 31] = core::array::from_fn(|r| 0x100 * r as u64);
+                x[0] = 2;
+                x[5] = 5;
+                x[1] = 0x3000;
+                x[2] = x2;
+                let what = format!("{name} x2 {x2} {look_ahead:?}");
+                runs_as_the_guest(&what, &code, look_ahead, x, false, None);
+            }
+        }
+    }
+}
+
+/// A loop that names every register but x0, x1, x3, x18, x23 and x28 (`subs x2, x2, #1`, an add of each of x4 up, `b.ne`
+/// back, then `add x0, x0, #1`): its part keeps u and the base in x1 and x3 (way.rs `for_parts`), so its exits leave
+/// through words that give them back (carry.rs `leave_words`), and its branch back, linked within the piece, skips them.
+/// From x2 3 it runs as the guest's words, three turns, with the count exact where it leaves.
+#[test]
+fn a_loop_of_another_way_runs_as_the_guest_code() {
+    for look_ahead in [LookAhead::Bounded(64), LookAhead::Full] {
+        let mut x: [u64; 31] = core::array::from_fn(|r| 0x100 * r as u64);
+        x[2] = 3;
+        x[1] = 0x3000;
+        runs_as_the_guest(
+            &format!("{look_ahead:?}"),
+            &moved_loop(),
+            look_ahead,
+            x,
+            false,
+            None,
+        );
+    }
+}
+
+/// The loop of [`a_loop_of_another_way_runs_as_the_guest_code`].
+fn moved_loop() -> Vec<u32> {
+    let named: Vec<u32> = (4..31).filter(|r| ![18, 23, 28].contains(r)).collect();
+    let mut code = vec![0xf100_0442]; // subs x2, x2, #1
+    code.extend(named.iter().map(|&r| 0x9100_0400 | (r << 5) | r));
+    let back = -(code.len() as i64);
+    code.push(0x5400_0001 | ((back as u32) & 0x7_ffff) << 5); // b.ne the subs
+    code.push(0x9100_0400); // add x0, x0, #1
+    code
 }
