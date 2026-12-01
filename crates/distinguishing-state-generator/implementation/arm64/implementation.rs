@@ -241,6 +241,19 @@ const GROUPS: [Group; 10] = [
 ];
 
 /// The group of an operand, the field naming a condition aside.
+/// The field that encodes a register number operand; none for any other operand.
+const fn to_register_field(operand_type: OperandType) -> Option<Field> {
+    match operand_type {
+        OperandType::RegisterNumber(field)
+        | OperandType::VectorRegisterNumber(field)
+        | OperandType::PredicateRegisterNumber(field)
+        | OperandType::ScalableVectorNumber { field, .. }
+        | OperandType::PredicateNumber(field)
+        | OperandType::VectorListNumber(field) => Some(field),
+        _ => None,
+    }
+}
+
 const fn to_group(operand_type: OperandType) -> Group {
     match operand_type {
         OperandType::RegisterNumber(_)
@@ -375,6 +388,8 @@ struct Cut {
     /// The fields of the offset an access adds to its base, an immediate or a register with its extension.
     addressing: Vec<Field>,
     reserved: &'static [FixedBits],
+    /// The reserved patterns that the fixed bits and the register numbers alone decide.
+    register_reserved: Vec<FixedBits>,
     /// The register operands, which come first in `order`.
     register_operands: usize,
     /// Each choice of register numbers: the value of each register operand; the first names a register of its own
@@ -516,6 +531,18 @@ impl Cut {
             .iter()
             .filter(|group| **group == Group::Register)
             .count();
+        let reserved = record.map_or(&[][..], |record| record.reserved);
+        let register_bits = types
+            .iter()
+            .filter_map(|operand_type| to_register_field(*operand_type))
+            .fold(instruction.to_fixed_bits().mask, |bits, field| {
+                bits | field.to_bits(u32::MAX)
+            });
+        let register_reserved = reserved
+            .iter()
+            .filter(|pattern| pattern.mask & !register_bits == 0)
+            .copied()
+            .collect();
         let register_assignments = to_register_assignments(domain, &types, &values);
         let layout = [
             OperandType::DataPagePermission(DataPage::Lower),
@@ -541,7 +568,8 @@ impl Cut {
             selection,
             writes_memory,
             addressing,
-            reserved: record.map_or(&[], |record| record.reserved),
+            reserved,
+            register_reserved,
             register_operands,
             register_assignments,
             layout,
@@ -606,7 +634,20 @@ impl Cut {
             .filter(|group| (from..to).contains(group))
         {
             match group {
-                Group::Register => facts.held = self.find_held(chosen),
+                Group::Register => {
+                    facts.held = self.find_held(chosen);
+                    // A pattern the register numbers alone decide makes the word undefined before any later operand.
+                    let word = encode_word(
+                        self.instruction,
+                        (0..self.types.len())
+                            .filter(|index| self.groups[*index] == Group::Register)
+                            .map(|index| (self.types[index], self.values[index][chosen[index]])),
+                    );
+                    facts.undefined |= self
+                        .register_reserved
+                        .iter()
+                        .any(|pattern| pattern.is_matching(word));
+                }
                 Group::Placement => {
                     let placement = self.find(chosen, is_placement);
                     let page = |page| {

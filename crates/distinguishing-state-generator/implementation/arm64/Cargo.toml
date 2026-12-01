@@ -15,6 +15,10 @@ path = "implementation.rs"
 name = "conformance"
 path = "conformance_run.rs"
 
+[[test]]
+name = "reserved"
+path = "reserved_run.rs"
+
 [dependencies]
 wcontainers-distinguishing-state-generator = { path = "../.." }
 wcontainers-instruction-input-domain = { path = "../../../instruction-input-domain" }
