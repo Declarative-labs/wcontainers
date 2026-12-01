@@ -272,7 +272,7 @@ impl Writer<'_, '_> {
         } else {
             let _ = writeln!(text, "        (void){call};\n        int ok = 1;");
         }
-        let _ = writeln!(text, "        s->counted[ok ? SUCCEEDED : FAILED]++;");
+        let _ = writeln!(text, "        s->counted[ok ? SUCCEEDED : FAILED]++;\n        s->last_ok = ok;");
         text.push_str(&after);
         for a in frees {
             let _ = writeln!(text, "        free((void *){a});");
@@ -315,6 +315,7 @@ impl Writer<'_, '_> {
         let mut case_riid: Vec<bool> = Vec::new();
         let mut case_object_out: Vec<bool> = Vec::new();
         let mut case_outs: Vec<u32> = Vec::new();
+        let mut export_outs: Vec<u32> = Vec::new();
         let mut export_riid: Vec<bool> = Vec::new();
         let mut export_makes: Vec<usize> = Vec::new();
         let mut called = 0_usize;
@@ -363,6 +364,7 @@ impl Writer<'_, '_> {
                 let Ok(glued) = self.glue_of(function, &function.name) else { continue };
                 export_makes.extend(self.kinds_made(&glued, api));
                 export_riid.push(takes_riid(&glued));
+                export_outs.push(glued.parts.iter().enumerate().filter(|(position, (_, part))| *position < 32 && is_out_pointer(part)).fold(0_u32, |mask, (position, _)| mask | (1 << position)));
                 let at = exports.len();
                 let _ = writeln!(export_cases, "    case {at}: {{ /* {} */", function.name);
                 export_cases.push_str(&self.c_call(plan, &glued, function, &format!("exports[{at}]"), None)?);
@@ -398,6 +400,8 @@ impl Writer<'_, '_> {
         let _ = writeln!(c, "static const uint16_t *const CASES_OF[INTERFACES] = {{{}}};\nstatic const uint32_t CASE_COUNT[INTERFACES] = {{{}}};\n", of.join(", "), counts.join(", "));
         let outs: Vec<String> = case_outs.iter().map(|mask| format!("{mask:#x}u")).collect();
         let _ = writeln!(c, "/* Each case's out-pointers, by parameter position (bit n: parameter n). */\nstatic const uint32_t CASE_OUTS[CASES ? CASES : 1] = {{{}}};\n", if outs.is_empty() { "0".to_string() } else { outs.join(", ") });
+        let export_masks: Vec<String> = export_outs.iter().map(|mask| format!("{mask:#x}u")).collect();
+        let _ = writeln!(c, "/* Each export's out-pointers, by parameter position. */\nstatic const uint32_t EXPORT_OUTS[EXPORTS ? EXPORTS : 1] = {{{}}};\n", if export_masks.is_empty() { "0".to_string() } else { export_masks.join(", ") });
         c.push_str(C_RUN);
         let _ = writeln!(c, "static void call_slot(State *s, uint64_t which, void *right) {{\n    switch (which) {{\n{cases}    default: break;\n    }}\n}}\n");
         let _ = writeln!(c, "static void call_export(State *s, const uintptr_t *exports, uint64_t which) {{\n    if (which < EXPORTS) s->reached[CASES + which]++;\n    switch (which) {{\n{export_cases}    default: (void)exports; break;\n    }}\n}}\n");
@@ -725,8 +729,10 @@ struct State {
        (when not negative). */
     int exact;
     int forced_riid;
-    /* While sweeping the out-pointers: the parameter passed as null (none when negative). */
+    /* While sweeping the out-pointers: the parameter passed as null (none when negative), and whether the last call
+       succeeded. */
     int null_out;
+    int last_ok;
 };
 
 static uint64_t next(State *s) {
@@ -1090,10 +1096,29 @@ static void sweep(State *s, const uintptr_t *exports) {
         if (!right) continue;
         for (int position = 0; position < 32; position++) {
             if (!(CASE_OUTS[which] >> position & 1)) continue;
+            /* A case that makes objects from a description is tried until a call succeeds (up to 48 times), so that an
+               object is made with its out-pointer null. */
+            int tries = CASE_MAKES[which] ? 48 : 1;
             s->null_out = position;
-            call_slot(s, which, right);
+            for (int again = 0; again < tries; again++) {
+                call_slot(s, which, right);
+                s->counted[NULL_OUTS]++;
+                if (s->last_ok) break;
+            }
             s->null_out = -1;
-            s->counted[NULL_OUTS]++;
+        }
+    }
+    /* The exports too, each out-pointer null in turn. */
+    for (uint64_t which = 0; which < EXPORTS; which++) {
+        for (int position = 0; position < 32; position++) {
+            if (!(EXPORT_OUTS[which] >> position & 1)) continue;
+            s->null_out = position;
+            for (int again = 0; again < 8; again++) {
+                call_export(s, exports, which);
+                s->counted[NULL_OUTS]++;
+                if (s->last_ok) break;
+            }
+            s->null_out = -1;
         }
     }
     s->exact = 0;
