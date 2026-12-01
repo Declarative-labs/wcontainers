@@ -75,3 +75,24 @@ fn a_slot_holds_its_memory_until_it_is_taken_away() {
 const PAGES: usize = 1 << 16;
 const SLOT: u32 = 3;
 const ADDRESS: u64 = 1 << 32;
+
+/// The user memory's file is closed on exec, so that no child keeps the guest's memory, holds the length, and is
+/// sealed against shrinking and nothing more
+/// ([memfd_create(2)](https://man7.org/linux/man-pages/man2/memfd_create.2.html),
+/// [fcntl(2)](https://man7.org/linux/man-pages/man2/fcntl.2.html)).
+#[test]
+fn the_memory_file_is_closed_on_exec_and_sealed_against_shrinking_only() {
+    let file = crate::create_memory_file(PAGES).expect("a memory file");
+    assert_eq!(
+        rustix::io::fcntl_getfd(&file),
+        Ok(rustix::io::FdFlags::CLOEXEC)
+    );
+    assert_eq!(
+        rustix::fs::fcntl_get_seals(&file),
+        Ok(rustix::fs::SealFlags::SHRINK)
+    );
+    assert_eq!(
+        rustix::fs::fstat(&file).map(|status| status.st_size),
+        Ok(i64::try_from(PAGES).expect("a length a file holds"))
+    );
+}

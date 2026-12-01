@@ -361,6 +361,17 @@ fn coalesced(addr: u64, pio: bool) -> IoEventAddress {
     }
 }
 
+/// Makes a memory file of the length that is closed on exec, so that no child keeps it, and sealed against shrinking.
+fn create_memory_file(length: usize) -> Result<OwnedFd, Errno> {
+    let file = memfd_create(
+        USER_MEMORY_NAME,
+        MemfdFlags::CLOEXEC.union(MemfdFlags::ALLOW_SEALING),
+    )?;
+    ftruncate(&file, length as u64)?;
+    fcntl_add_seals(&file, SealFlags::SHRINK)?;
+    Ok(file)
+}
+
 /// Returns the statistics file of a VM or a vCPU.
 fn stats_fd<F: AsRawFd>(fd: &F) -> Result<OwnedFd, Errno> {
     #[expect(
@@ -455,12 +466,7 @@ impl Kvm for DirectKvm {
         if length == usize::MIN || !length.is_multiple_of(rustix::param::page_size()) {
             return Err(Errno::INVAL);
         }
-        let file = memfd_create(
-            USER_MEMORY_NAME,
-            MemfdFlags::CLOEXEC.union(MemfdFlags::ALLOW_SEALING),
-        )?;
-        ftruncate(&file, length as u64)?;
-        fcntl_add_seals(&file, SealFlags::SHRINK)?;
+        let file = create_memory_file(length)?;
         let mapping = MmapOptions::new()
             .len(length)
             .map_raw(&file)
