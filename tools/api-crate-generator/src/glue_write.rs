@@ -227,15 +227,8 @@ impl Writer<'_, '_> {
             Some(_) => format!("let found = {};", fail("object::<V>(KEY, this.addr())", "E_POINTER")),
             None => format!("let found = {};", fail("module::<M>()", "E_FAIL")),
         };
-        // An object handed out again (a child's device) that the record holds as its maker: read under the word's lock,
-        // with no reference to `this` taken first. Only a getter whose object stays the same (an exception line).
+        // A getter whose object stays the same (an exception line): answered again below from what the glue recorded.
         let kept = self.g.exceptions().any(|exception| matches!(exception, Exception::Kept { getter } if *getter == place));
-        let out_parts: Vec<&(String, Part)> = glued.parts.iter().filter(|(_, part)| matches!(part, Part::ObjectOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::LentOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::FixedOut { .. } | Part::ValuesOut { .. } | Part::ObjectsOut { .. } | Part::CountByPointer)).collect();
-        if let ([(name, Part::ObjectOut { kinds, made: false })], false, None, Some(_), true) = (out_parts.as_slice(), status, &glued.returned, bound, kept) {
-            let role = &self.g.kinds[kinds[0]].name;
-            let _ = writeln!(inner, "            if !{name}.is_null() && let Some(recorded) = made_by_of::<V>(KEY, this.addr(), \"{role}\") {{");
-            let _ = writeln!(inner, "                return Some((recorded.into_address().get().to_ne_bytes(),));\n            }}");
-        }
         let _ = writeln!(inner, "            {this_lookup}");
         // Counts past the header's range are refused before any array is read; a keep value reads none.
         let refused = if status { "Err(E_INVALIDARG)" } else { "None" };
@@ -1396,7 +1389,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     serving.push_str(STATUS_IMPORTS);
     serving.push('\n');
     let _ = writeln!(serving, "use wcontainers_component_object_model::structures::Foreign;");
-    let _ = writeln!(serving, "use wcontainers_component_object_model_direct::{{IID_IUNKNOWN, MOST_TEXT_UNITS, ForeignUnknown, Found, Interfaces, Lendings, Raw, Recorded, Shadow, Shield, Table, counted, guarded, object, query, read_bytes, read_only_at, read_text, record, record_related, made_by_of, related_of, relate, relate_at, related, related_at, serve, status, unknown_table, writable_at, write_bytes}};\n");
+    let _ = writeln!(serving, "use wcontainers_component_object_model_direct::{{IID_IUNKNOWN, MOST_TEXT_UNITS, ForeignUnknown, Found, Interfaces, Lendings, Raw, Recorded, Shadow, Shield, Table, counted, guarded, object, query, read_bytes, read_only_at, read_text, record, record_related, related_of, relate, relate_at, related, related_at, serve, status, unknown_table, writable_at, write_bytes}};\n");
     let _ = writeln!(serving, "use crate::KEY;\nuse crate::abi::*;\nuse crate::data::*;\n");
     let _ = writeln!(serving, "/// The tables of this API's interfaces, for objects of type `V`.\npub struct Tables<V>(PhantomData<V>);\n");
     serving.push_str(&tables);

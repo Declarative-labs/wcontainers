@@ -11,7 +11,7 @@ use wcontainers_component_object_model::structures::Guid;
 
 use super::{
     CHUNKS, Counted, Entry, FIRST_CHUNK, OBJECTS, ObjectTable, QUARANTINE, Record, Served, Table, add, add_reference, alive, counted,
-    guarded, locate, lock, object, peek, query, release, serve,
+    guarded, locate, lock, object, query, release, serve,
 };
 use wcontainers_component_object_model::constants::E_POINTER;
 use crate::IID_IUNKNOWN;
@@ -106,22 +106,21 @@ fn chunk_start(chunk: usize) -> usize {
 }
 
 /// What every entry that takes an address answers for `address`, for an object of type `Edge` whose record holds a
-/// `u32`: the value found, counted, the count AddRef answers, the count Release answers, the part read, and queried for
+/// `u32`: the value found, counted, the count AddRef answers, the count Release answers, and queried for
 /// IUnknown.
-fn answers(address: usize) -> (Option<u32>, bool, u32, u32, Option<u32>, bool) {
+fn answers(address: usize) -> (Option<u32>, bool, u32, u32, bool) {
     let key = GlueKey::OWN;
     // Each in a statement of its own, so that a reference one takes is given back before the next runs.
     let found = object::<Edge>(key, address).map(|found| found.value().0);
     let held = counted::<Edge>(key, address).is_some();
     let added = add_reference::<Edge>(key, address);
     let left = release::<Edge>(key, address);
-    let part = peek::<Edge, u32, u32>(key, address, |part| Some(*part));
     let queried = query::<Edge>(key, address, &IID_IUNKNOWN).is_some();
-    (found, held, added, left, part, queried)
+    (found, held, added, left, queried)
 }
 
 /// What every entry answers for an address that is no object of ours.
-const NONE: (Option<u32>, bool, u32, u32, Option<u32>, bool) = (None, false, 0, 0, None, false);
+const NONE: (Option<u32>, bool, u32, u32, bool) = (None, false, 0, 0, false);
 
 /// A table of objects of its own, empty.
 fn own_table() -> ObjectTable {
@@ -271,7 +270,7 @@ fn an_address_inside_one_of_our_objects_is_none_at_every_entry() {
     for inside in 1..WORD {
         assert_eq!(answers(address + inside), NONE, "{inside} bytes inside the object");
     }
-    assert_eq!(answers(address), (Some(7), true, 2, 1, Some(7), true), "the object's own address, holding one reference");
+    assert_eq!(answers(address), (Some(7), true, 2, 1, true), "the object's own address, holding one reference");
     let unknown = query::<Edge>(GlueKey::OWN, address, &IID_IUNKNOWN).map(|queried| queried.address());
     assert_eq!(unknown, Some(address), "IUnknown is answered by the object's own address (COM's identity)");
     drop(served);
@@ -299,7 +298,7 @@ fn the_address_past_a_chunk_is_none_at_every_entry() {
     if past != first {
         assert_eq!(answers(past), NONE, "one word past the chunk before index {start}");
     }
-    assert_eq!(answers(first), (Some(9), true, 2, 1, Some(9), true), "the first object of the next chunk, holding one reference");
+    assert_eq!(answers(first), (Some(9), true, 2, 1, true), "the first object of the next chunk, holding one reference");
     drop(held);
 }
 
@@ -349,12 +348,12 @@ fn an_object_whose_count_is_zero_takes_and_gives_no_reference() {
     let weak = served.weak();
     let found = object::<Edge>(GlueKey::OWN, address).expect("the object");
     found.references.store(0, Ordering::Relaxed);
-    assert_eq!(answers(address), (Some(11), false, 0, 0, Some(11), false), "no reference taken or given back");
+    assert_eq!(answers(address), (Some(11), false, 0, 0, false), "no reference taken or given back");
     assert!(weak.upgrade().is_none(), "its `Weak` finds none");
     assert_eq!(found.references.load(Ordering::Relaxed), 0, "still none");
     found.references.store(1, Ordering::Relaxed);
     drop(found);
-    assert_eq!(answers(address), (Some(11), true, 2, 1, Some(11), true), "its count given back, it answers again");
+    assert_eq!(answers(address), (Some(11), true, 2, 1, true), "its count given back, it answers again");
     drop(served);
     assert_eq!(answers(address), NONE, "and dies at its last Release");
 }

@@ -9,7 +9,7 @@
 use wcontainers_component_object_model::structures::{Guid, Hmodule};
 use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, CullMode, FillMode};
 use wcontainers_direct3d_11::structures::RasterizerDesc;
-use wcontainers_direct3d_11::{Device as _, Device1 as _, DeviceChild as _, DeviceContext as _, DeviceContext1 as _, Direct3D11 as _};
+use wcontainers_direct3d_11::{ClassInstance as _, ClassLinkage as _, Device as _, Device1 as _, DeviceChild as _, DeviceContext as _, DeviceContext1 as _, Direct3D11 as _};
 use wcontainers_direct3d_11_direct::{SystemDevice, SystemDeviceContext, SystemDirect3D11, served};
 use wcontainers_direct3d_11_recorder::{self as recorder, Recorder};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
@@ -92,4 +92,18 @@ fn the_device_that_made_an_object_is_answered_without_asking_the_implementation(
         }
     });
     assert_eq!(gets, 0, "GetDevice never asks the implementation");
+}
+
+/// A class instance's class linkage is the one that made it, answered without asking the implementation.
+#[test]
+fn the_class_linkage_that_made_an_instance_is_answered_without_asking_the_implementation() {
+    let (device, _context) = device();
+    let linkage = device.create_class_linkage().expect("a class linkage");
+    let instance = linkage.create_class_instance(c"Light", 0, 0, 0, 0).expect("a class instance");
+    let gets = reached("ID3D11ClassInstance::GetClassLinkage", || {
+        for _ in 0..3 {
+            assert!(instance.get_class_linkage() == Some(linkage.clone()), "the class linkage that made the instance");
+        }
+    });
+    assert_eq!(gets, 0, "GetClassLinkage never asks the implementation");
 }
