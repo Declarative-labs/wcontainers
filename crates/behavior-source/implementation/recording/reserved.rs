@@ -44,17 +44,15 @@ impl Recording {
 
 /// One word for each reserved pattern of the instruction's row of the list, in the row's order.
 ///
-/// Each is the row's example word, or its fixed and should-be bits where it has none, with the pattern's bits, and with
+/// Each is the row's example word, or its fixed bits where it has none, with the pattern's bits, and with
 /// the first choice, from all ones down, of the bits the other patterns test and these do not that matches none of the
 /// other patterns; where every choice matches one, the other patterns cover this one, and the choice is all zeros.
 pub fn to_reserved_words(instruction: Instruction<Infallible>) -> Vec<u32> {
     let Some(record) = instruction.to_record() else {
         return Vec::new();
     };
-    let should_be = record.should_be;
-    let base = record
-        .example
-        .unwrap_or((record.fixed_bits.value & !should_be.mask) | should_be.value);
+    // Every row without an example word has no should-be bits, so its fixed bits are a word of it.
+    let base = record.example.unwrap_or(record.fixed_bits.value);
     let patterns = record.reserved;
     (0..patterns.len())
         .map(|index| {
@@ -66,15 +64,17 @@ pub fn to_reserved_words(instruction: Instruction<Infallible>) -> Vec<u32> {
                     .filter(move |(other, _)| *other != index)
                     .map(|(_, other)| other)
             };
-            let kept = record.fixed_bits.mask | pattern.mask;
-            let free = others().fold(0, |free, other| free | other.mask) & !kept;
-            let word = (base & !pattern.mask) | pattern.value;
+            let free = others().fold(0, |free, other| free | other.mask)
+                & !record.fixed_bits.mask
+                & !pattern.mask;
+            // Each sum places bits where the other term holds none, so no sum carries.
+            let word = (base & !pattern.mask) + pattern.value;
             let matches_no_other = |word: u32| others().all(|other| !other.is_matching(word));
             let mut choice = free;
-            let mut candidate = (word & !free) | choice;
+            let mut candidate = (word & !free) + choice;
             while !matches_no_other(candidate) && choice != 0 {
                 choice = (choice - 1) & free;
-                candidate = (word & !free) | choice;
+                candidate = (word & !free) + choice;
             }
             candidate
         })
