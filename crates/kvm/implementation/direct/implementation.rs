@@ -2,7 +2,7 @@
 #![cfg(all(target_os = "linux", target_arch = "aarch64"))]
 
 use std::collections::BTreeMap;
-use std::ffi::{CStr, c_ulong, c_void};
+use std::ffi::{CStr, c_uint, c_ulong, c_void};
 use std::io;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::ptr;
@@ -33,6 +33,9 @@ use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 #[cfg(test)]
 mod tests;
+
+/// The direction of an ioctl that reads and writes its argument: the two bits of `_IOC_READ` and `_IOC_WRITE`.
+const READ_AND_WRITE: c_uint = _IOC_READ + _IOC_WRITE;
 
 /// The number of `KVM_RUN`, which kvm-ioctls keeps to itself.
 ///
@@ -76,7 +79,7 @@ const KVM_ARM_SET_COUNTER_OFFSET: c_ulong = ioctl_expr(
 ///
 /// https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/kvm.h
 const KVM_IRQ_LINE_STATUS: c_ulong = ioctl_expr(
-    _IOC_READ | _IOC_WRITE,
+    READ_AND_WRITE,
     KVMIO,
     0x67,
     size_of::<kvm_irq_level>() as u32,
@@ -118,7 +121,7 @@ const KVM_SET_SIGNAL_MASK: c_ulong =
 ///
 /// https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/kvm.h
 const KVM_CLEAR_DIRTY_LOG: c_ulong = ioctl_expr(
-    _IOC_READ | _IOC_WRITE,
+    READ_AND_WRITE,
     KVMIO,
     0xc0,
     size_of::<kvm_clear_dirty_log>() as u32,
@@ -138,7 +141,7 @@ const KVM_GET_STATS_FD: c_ulong = ioctl_expr(_IOC_NONE, KVMIO, 0xce, u32::MIN);
 ///
 /// https://github.com/torvalds/linux/blob/v7.0/include/uapi/linux/kvm.h
 const KVM_PRE_FAULT_MEMORY: c_ulong = ioctl_expr(
-    _IOC_READ | _IOC_WRITE,
+    READ_AND_WRITE,
     KVMIO,
     0xd5,
     size_of::<PreFaultMemory>() as u32,
@@ -454,7 +457,7 @@ impl Kvm for DirectKvm {
         }
         let file = memfd_create(
             USER_MEMORY_NAME,
-            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+            MemfdFlags::CLOEXEC.union(MemfdFlags::ALLOW_SEALING),
         )?;
         ftruncate(&file, length as u64)?;
         fcntl_add_seals(&file, SealFlags::SHRINK)?;
