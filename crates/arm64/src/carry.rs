@@ -658,9 +658,12 @@ struct StandIn {
     slot: usize,
 }
 
-/// The host code of one guest instruction (docs/native.md section 3.4).
+/// The host code of one guest instruction (docs/native.md section 3.4), after the instructions before it in its
+/// straight-line part (`before`): a jump whose targets those show through its table ([`known_jump`]), any other
+/// instruction by its route.
 pub(crate) fn carry(
     way: Way,
+    before: &[(u64, I)],
     i: &I,
     word: u32,
     address: u64,
@@ -676,6 +679,9 @@ pub(crate) fn carry(
         address,
         aligned,
     };
+    if known_jump(&mut out, before, i) {
+        return;
+    }
     let withheld = way.withheld();
     if !withheld.iter().any(|&w| named(w)) || OWN_WAY.contains(&route) {
         carry_route(&mut out, route, i, word);
@@ -2038,21 +2044,17 @@ fn known_targets(
 /// the target's piece and which until then goes to the jump through the target's slot written after it. Nothing
 /// is read from memory and only branches the translator wrote are taken. False, with nothing written, for any
 /// other jump.
-pub(crate) fn known_jump(
-    way: Way,
-    before: &[(u64, I)],
-    i: &I,
-    address: u64,
-    code: &mut HostCode,
-) -> bool {
+fn known_jump(out: &mut Out, before: &[(u64, I)], i: &I) -> bool {
+    let way = out.way;
     let Some((n, e, table)) = known_targets(way, before, i) else {
         return false;
     };
     // The table's branches are exits, which leave with the count the guest's and u and the base in their usual
     // registers.
-    if code.lead_after_commit() != 0 || way.moves_kept() {
+    if out.code.lead_after_commit() != 0 || way.moves_kept() {
         return false;
     }
+    let code = &mut *out.code;
     let word = INSTRUCTION as i64;
     let index = encode::add_extended(false, SCRATCH, SCRATCH, e, false, u64::BITS, ALIGNMENT_BITS)
         .expect("a shift by the alignment fits");
@@ -2079,14 +2081,7 @@ pub(crate) fn known_jump(
                 .to_le_bytes(),
         );
     }
-    let aligned = AlignedBases::default();
-    let mut out = Out {
-        way,
-        code,
-        address,
-        aligned: &aligned,
-    };
-    jump(&mut out, BranchRegister::Br, Reg::X(n));
+    jump(out, BranchRegister::Br, Reg::X(n));
     true
 }
 

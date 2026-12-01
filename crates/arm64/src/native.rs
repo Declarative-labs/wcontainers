@@ -236,10 +236,8 @@ impl Native for Arm64 {
         code: &mut HostCode,
     ) {
         let at = code.offset();
-        if !carry::known_jump(*way, before, i, address, code) {
-            let word = u32::from_le_bytes(bytes.try_into().expect("an instruction is one word"));
-            carry::carry(*way, i, word, address, invariant, code);
-        }
+        let word = u32::from_le_bytes(bytes.try_into().expect("an instruction is one word"));
+        carry::carry(*way, before, i, word, address, invariant, code);
         // Each guest instruction begins at a word of its own (`HostCode::begins`): one that needs no code, as `nop`,
         // gets a host `nop`.
         if code.offset() == at {
