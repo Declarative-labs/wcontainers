@@ -36,13 +36,15 @@ pub struct Log {
     alive: AtomicIsize,
     /// How many drops of this log's values panicked.
     panicked_drops: AtomicUsize,
+    /// What died, in order: `screen`, `context`, or an object's kind.
+    deaths: Mutex<Vec<&'static str>>,
 }
 
 impl Log {
     /// A log whose calls numbered from `first` to before `past` panic once recorded, and whose values' drops behave as
     /// `drops` says.
     pub fn panicking(first: usize, past: usize, drops: Drops) -> Log {
-        Log { calls: Mutex::default(), made: AtomicUsize::default(), panicking_calls: (first, past), drops, alive: AtomicIsize::default(), panicked_drops: AtomicUsize::default() }
+        Log { calls: Mutex::default(), made: AtomicUsize::default(), panicking_calls: (first, past), drops, alive: AtomicIsize::default(), panicked_drops: AtomicUsize::default(), deaths: Mutex::default() }
     }
 
     /// Records one call; then panics if it is one of the panicking calls.
@@ -78,13 +80,20 @@ impl Log {
         self.panicked_drops.load(Ordering::SeqCst)
     }
 
+    /// What died, in order: `screen`, `context`, or an object's kind.
+    pub fn deaths(&self) -> Vec<&'static str> {
+        self.deaths.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
     /// One more value of this log lives.
     fn born(&self) {
         self.alive.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// One value of this log died; its drop panics where the log's drops panic.
-    fn died(&self) {
+    /// One value of this log died (`what`: `screen`, `context`, or an object's kind); its drop panics where the log's
+    /// drops panic.
+    fn died(&self, what: &'static str) {
+        self.deaths.lock().unwrap_or_else(PoisonError::into_inner).push(what);
         self.alive.fetch_sub(1, Ordering::SeqCst);
         if self.drops == Drops::PanicAlone && !std::thread::panicking() {
             self.panicked_drops.fetch_add(1, Ordering::SeqCst);
@@ -127,7 +136,7 @@ impl Eq for Object {}
 impl Drop for Object {
     fn drop(&mut self) {
         if let Some(log) = &self.log {
-            log.died();
+            log.died(self.kind);
         }
     }
 }
@@ -151,7 +160,7 @@ impl Default for Recording {
 
 impl Drop for Recording {
     fn drop(&mut self) {
-        self.log.died();
+        self.log.died("screen");
     }
 }
 
@@ -202,7 +211,7 @@ impl RecordingContext {
 
 impl Drop for RecordingContext {
     fn drop(&mut self) {
-        self.log.died();
+        self.log.died("context");
     }
 }
 

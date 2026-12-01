@@ -19,12 +19,11 @@ impl FlatBlendColor {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::BlendColor> {
-        Some(wcontainers_gallium::BlendColor {
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::BlendColor {
+        wcontainers_gallium::BlendColor {
             color: self.color,
-        })
+        }
     }
 }
 
@@ -176,15 +175,14 @@ impl FlatScissorState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ScissorState> {
-        Some(wcontainers_gallium::ScissorState {
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::ScissorState {
+        wcontainers_gallium::ScissorState {
             minx: self.minx,
             miny: self.miny,
             maxx: self.maxx,
             maxy: self.maxy,
-        })
+        }
     }
 }
 
@@ -958,12 +956,11 @@ impl FlatClipState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ClipState> {
-        Some(wcontainers_gallium::ClipState {
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::ClipState {
+        wcontainers_gallium::ClipState {
             ucp: self.ucp,
-        })
+        }
     }
 }
 
@@ -1391,12 +1388,11 @@ impl FlatPolyStipple {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::PolyStipple> {
-        Some(wcontainers_gallium::PolyStipple {
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::PolyStipple {
+        wcontainers_gallium::PolyStipple {
             stipple: self.stipple,
-        })
+        }
     }
 }
 
@@ -1844,12 +1840,11 @@ impl FlatStencilRef {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
-    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::StencilRef> {
-        Some(wcontainers_gallium::StencilRef {
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::StencilRef {
+        wcontainers_gallium::StencilRef {
             ref_value: self.ref_value,
-        })
+        }
     }
 }
 

@@ -128,12 +128,10 @@ pub struct Table {
     compute_caps: extern "C" fn(usize, usize) -> FlatComputeCaps,
 }
 
-/// A screen being served: the implementation, the objects Mesa holds by key, and the table its trampolines call.
+/// A screen being served: the objects Mesa holds by key, the implementation, and the table its trampolines call. Its
+/// fields drop in this order (Rust drops them as declared): what Mesa left behind ends as Mesa ends it, each state
+/// before the contexts and the contexts before the screen.
 pub struct Served<G: Servable> {
-    /// The implementation (dropped under a guard).
-    pub screen: Shield<G>,
-    /// Each context Mesa holds, by key.
-    pub contexts: Map<G::Context>,
     /// Each Blend Mesa holds, by key.
     pub blend: Map<G::Blend>,
     /// Each DepthStencilAlpha Mesa holds, by key.
@@ -144,6 +142,10 @@ pub struct Served<G: Servable> {
     pub sampler: Map<G::Sampler>,
     /// Each VertexElements Mesa holds, by key.
     pub vertex_elements: Map<G::VertexElements>,
+    /// Each context Mesa holds, by key.
+    pub contexts: Map<G::Context>,
+    /// The implementation (dropped under a guard).
+    pub screen: Shield<G>,
     /// The table serve.c's trampolines call; it lives as long as the screen is served.
     pub table: Table,
 }
@@ -152,13 +154,13 @@ impl<G: Servable> Served<G> {
     /// A screen of the implementation, with nothing held yet.
     pub fn new(screen: G) -> Served<G> {
         Served {
-            screen: Shield::new(screen),
-            contexts: Map::default(),
             blend: Map::default(),
             depth_stencil_alpha: Map::default(),
             rasterizer: Map::default(),
             sampler: Map::default(),
             vertex_elements: Map::default(),
+            contexts: Map::default(),
+            screen: Shield::new(screen),
             table: Table {
             context_create: context_create::<G>,
             screen_destroy: screen_destroy::<G>,
@@ -427,7 +429,7 @@ extern "C" fn set_blend_color<G: Servable>(screen: usize, context: usize, state:
         let Some(served) = registry::screen::<Served<G>>(screen) else { return };
         let Some(context) = served.contexts.get(context) else { return };
         let held = Held::<G>::new();
-        let Some(owned) = state.owned(&held) else { return };
+        let owned = state.owned(&held);
         context.set_blend_color(&owned);
     })
 }
@@ -438,7 +440,7 @@ extern "C" fn set_stencil_ref<G: Servable>(screen: usize, context: usize, state:
         let Some(served) = registry::screen::<Served<G>>(screen) else { return };
         let Some(context) = served.contexts.get(context) else { return };
         let held = Held::<G>::new();
-        let Some(owned) = state.owned(&held) else { return };
+        let owned = state.owned(&held);
         context.set_stencil_ref(owned);
     })
 }
@@ -449,7 +451,7 @@ extern "C" fn set_clip_state<G: Servable>(screen: usize, context: usize, state: 
         let Some(served) = registry::screen::<Served<G>>(screen) else { return };
         let Some(context) = served.contexts.get(context) else { return };
         let held = Held::<G>::new();
-        let Some(owned) = state.owned(&held) else { return };
+        let owned = state.owned(&held);
         context.set_clip_state(&owned);
     })
 }
@@ -460,7 +462,7 @@ extern "C" fn set_polygon_stipple<G: Servable>(screen: usize, context: usize, st
         let Some(served) = registry::screen::<Served<G>>(screen) else { return };
         let Some(context) = served.contexts.get(context) else { return };
         let held = Held::<G>::new();
-        let Some(owned) = state.owned(&held) else { return };
+        let owned = state.owned(&held);
         context.set_polygon_stipple(&owned);
     })
 }
@@ -472,7 +474,7 @@ extern "C" fn set_scissor_states<G: Servable>(screen: usize, context: usize, sta
         let Some(context) = served.contexts.get(context) else { return };
         let held = Held::<G>::new();
         let Some(elements) = list.elements.get(..usize::try_from(list.count).unwrap_or(usize::MAX)) else { return };
-        let Some(owned) = elements.iter().map(|element| element.owned(&held)).collect::<Option<Vec<_>>>() else { return };
+        let owned: Vec<_> = elements.iter().map(|element| element.owned(&held)).collect();
         context.set_scissor_states(start_slot, &owned);
     })
 }
@@ -579,9 +581,7 @@ extern "C" fn compute_caps<G: Servable>(screen: usize, _context: usize) -> FlatC
 mod tests {
     use std::sync::Arc;
 
-    use wcontainers_gallium_recording::Recording;
-
-    use wcontainers_gallium_recording::Drops;
+    use wcontainers_gallium_recording::{Drops, Recording, RecordingContext};
 
     use super::{Served, caps, compute_caps, context_destroy, screen_destroy, shader_caps};
     use crate::flat::{FlatCaps, FlatComputeCaps, FlatShaderCaps};
@@ -620,5 +620,23 @@ mod tests {
         assert_eq!(format!("{:?}", compute_caps::<Recording>(key, 0)), format!("{zero_compute:?}"), "the compute capabilities");
         assert_eq!(log.calls().len(), 3, "each capability call reached the implementation (and panicked)");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+    }
+
+    /// What Mesa left behind ends with the screen served as Mesa ends it: each state (in the order `Served` declares
+    /// their maps), then the contexts, then the screen.
+    #[test]
+    fn a_served_screen_ends_its_states_then_its_contexts_then_itself() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let served = Served::new(recording);
+        served.contexts.insert(RecordingContext::new(&log));
+        served.vertex_elements.insert(log.made("VertexElements"));
+        served.sampler.insert(log.made("Sampler"));
+        served.rasterizer.insert(log.made("Rasterizer"));
+        served.depth_stencil_alpha.insert(log.made("DepthStencilAlpha"));
+        served.blend.insert(log.made("Blend"));
+        drop(served);
+        assert_eq!(log.deaths(), ["Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "VertexElements", "context", "screen"]);
+        assert_eq!(log.alive(), 0, "everything of the screen died");
     }
 }
