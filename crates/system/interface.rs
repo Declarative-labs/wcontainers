@@ -10,11 +10,12 @@ use domain::base::{Message, Name, Question};
 use wcontainers_abi::{HostError, SystemCallRequest};
 use wcontainers_clock::Clock;
 use wcontainers_icmp_sockets::IcmpSockets;
-use wcontainers_kernel::errno::Errno;
-use wcontainers_kernel::signal_information::SignalInformation;
+use wcontainers_linux_abi::errno::Errno;
+use wcontainers_linux_abi::signal_information::SignalInformation;
 use wcontainers_kernel::{
-    AccessKind, Kernel, MemoryObject, ProcessOf, ProcessorFeatures, SystemCallResponse, TaskId,
+    AccessKind, Kernel, MemoryObject, ProcessOf, ProcessorFeatures, SystemCallResponse,
 };
+use wcontainers_linux_abi::TaskId;
 use wcontainers_random_source::RandomSource;
 use wcontainers_raw_sockets::RawSockets;
 use wcontainers_readiness::Readiness;

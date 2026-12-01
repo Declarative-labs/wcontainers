@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use oci_spec::runtime::Spec;
-use wcontainers_kernel::errno::Errno;
 use wcontainers_kernel_linux::{DOCKER_MOUNTS, DockerMount, Kernel, Start, StartOptions};
+use wcontainers_linux_abi::errno::Errno;
 
 use crate::{Ending, Execution, Image, Step, Stepper, StopFlag, System, spec};
 

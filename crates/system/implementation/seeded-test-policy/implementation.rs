@@ -265,7 +265,7 @@ impl<H: Host> wcontainers_system::FuseServer for TestPolicy<H> {
     /// Refused, as every other request to the outside.
     async fn receive_notice(
         &self,
-        applied: Option<Result<(), wcontainers_kernel::errno::Errno>>,
+        applied: Option<Result<(), wcontainers_linux_abi::errno::Errno>>,
     ) -> Result<Vec<u8>, HostError> {
         let _ = applied;
         self.refuse(0).map(|()| Vec::new())

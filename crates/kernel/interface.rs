@@ -3,10 +3,8 @@
 extern crate alloc;
 
 pub mod arm64_features;
-pub mod errno;
-pub mod signal;
-pub mod signal_information;
-pub mod x86_64_features;
+pub use wcontainers_linux_abi::{TaskId, UserId, errno, signal, signal_information};
+pub use wcontainers_x86_64_features as x86_64_features;
 
 use alloc::vec::Vec;
 use core::num::NonZeroUsize;
@@ -208,14 +206,6 @@ pub enum SystemCallError {
     WellKnown(Errno),
     Unknown(UnknownErrno),
 }
-
-/// A [process or thread ID](https://man7.org/linux/man-pages/man3/pid_t.3type.html#:~:text=pid_t%20is%20a%20type).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct TaskId(pub u32);
-
-/// A Linux [user ID](https://man7.org/linux/man-pages/man3/pid_t.3type.html#:~:text=uid_t%20is%20a%20type).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct UserId(pub u32);
 
 /// The memory behind a shared mapping.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

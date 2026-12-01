@@ -58,7 +58,7 @@ fn scripts_match_reference() {
             assert_eq!(
                 ours.err(),
                 Some(wcontainers_executor_unicorn::driver::Failure::Start(
-                    wcontainers_kernel::errno::Errno::ENOENT
+                    wcontainers_linux_abi::errno::Errno::ENOENT
                 ))
             );
             continue;

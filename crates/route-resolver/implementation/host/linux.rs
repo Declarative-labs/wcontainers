@@ -36,7 +36,7 @@ use wcontainers_internet_protocol::{
 use wcontainers_internet_protocol_linux_socket_options::{
     Shortfalls, io_host_error, open_socket, set_option, set_packet_setting,
 };
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 
 const LINK_SCOPE: &str = "route lookup: a link-scope IPv4 lookup the routing socket cannot ask for";
 const WAIVED_SOURCE_CHECK: &str = "route lookup: a waived source check for an IPv4 address the host lacks, which the routing socket always checks";

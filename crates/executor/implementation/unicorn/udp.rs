@@ -9,7 +9,7 @@ use wcontainers_internet_protocol::{
     BufferSizes, ByteCount, IpHeaderFields, IpSendFields, IpVersion, LocalBinding, ProcessorIndex,
     RouteSelectors, SendError, UpperLayerSelector,
 };
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_negative_route_advisable::NegativeRouteAdvisable;
 use wcontainers_readiness::{Readiness, ReadinessReport, ReadyFor};
 use wcontainers_runtime_single_kernel::udp::received;

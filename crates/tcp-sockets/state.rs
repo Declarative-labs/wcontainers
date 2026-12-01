@@ -4,7 +4,7 @@ use wcontainers_internet_protocol::{
     ByteCount, BytesPerSecond, HopLimit, InterfaceIndex, MaximumTransmissionUnit, ProcessorIndex,
     ReceivedPacketFields, TransmitReport,
 };
-use wcontainers_kernel::errno::Errno;
+use wcontainers_linux_abi::errno::Errno;
 
 use crate::ListenBacklog;
 use crate::authentication::{

@@ -2,7 +2,7 @@
 //! kernel chose for the program when it started, checked against the families this crate has meanings for.
 
 use crate::claims::TOLD_FEATURES;
-use wcontainers_kernel::x86_64_features::{
+use wcontainers_x86_64_features::{
     Cpuid0DSub1Eax, Cpuid01Ecx, Cpuid07Ebx, Cpuid07Ecx, Cpuid07Edx, Cpuid07Sub1Eax, Cpuid07Sub1Edx,
     Cpuid80000001Ecx, Cpuid80000001Edx, ProcessorSignature, X86_64Features,
 };

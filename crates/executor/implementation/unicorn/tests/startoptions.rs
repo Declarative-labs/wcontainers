@@ -14,7 +14,6 @@ use wcontainers_executor_unicorn::assert_same_output_with;
 use wcontainers_executor_unicorn::busybox::{run_ours_with, try_ours_with};
 use wcontainers_executor_unicorn::driver::Failure;
 use wcontainers_executor_unicorn::reference::{self, docker};
-use wcontainers_kernel::errno::Errno;
 use wcontainers_kernel_linux::linux::general::{
     __NR_mkdirat, __kernel_timespec, CAP_CHOWN, CAP_NET_ADMIN, CAP_SYS_ADMIN, CAP_SYS_TIME,
     SCHED_NORMAL,
@@ -28,6 +27,7 @@ use wcontainers_kernel_linux::{
     DOCKER_LIMITS, DOCKER_MOUNTS, DOCKER_UMASK, DockerMount, IOPRIO_CLASS_BE, IOPRIO_CLASS_SHIFT,
     MQUEUE_MOUNT, PROC_MOUNT, SHM_MOUNT, SYS_MOUNT, Seccomp, StartOptions, TimeOffsets, sched_attr,
 };
+use wcontainers_linux_abi::errno::Errno;
 
 /// What the first process shows of its start: ids, mask, limits, powers, scores and names, and
 /// the mode a new file gets.
@@ -120,7 +120,7 @@ fn a_user_with_limits_without_new_privileges_matches_reference() {
     ];
     let umask = 0o027;
     let options = StartOptions {
-        user: wcontainers_kernel::UserId(user),
+        user: wcontainers_linux_abi::UserId(user),
         group,
         umask,
         limits: limits(&[(RLIMIT_NOFILE, nofile_soft, nofile_hard)]),

@@ -20,7 +20,7 @@ use wcontainers_internet_protocol::{
     SendError, SourceAddressCheck, TransmitReportKey, TransmitReportRequest, TransportPorts,
     UpperLayer, UpperLayerSelector,
 };
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_udp_sockets::{
     UdpChecksum, UdpDatagram, UdpProtocol, UdpReceived, UdpSocketSetting, UdpSockets,
 };

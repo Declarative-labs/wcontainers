@@ -49,7 +49,7 @@ use wcontainers_internet_protocol::{
     TransmitReportKey, TransmitReportRequest, TransmitStage, TransmitTime, TransmitTimeError,
     TransmitTimeMode, TransportPorts, UpperLayer, UpperLayerSelector,
 };
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_readiness::{ReadinessReport, ReadyFor, UnconditionalEvents};
 use wcontainers_readiness_conformance::Waiting;
 

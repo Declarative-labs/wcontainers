@@ -131,8 +131,8 @@ impl BetweenSteps for Box<dyn Hooks> {
 /// A record's signal number, code and value (`si_value.sival_int`, where its layout has one), as
 /// a handler reads them.
 pub fn signal_parts(record: &SignalInformation) -> (i32, i32, i32) {
-    use wcontainers_kernel::signal::Signal;
-    use wcontainers_kernel::signal_information::SignalInformation as Record;
+    use wcontainers_linux_abi::signal::Signal;
+    use wcontainers_linux_abi::signal_information::SignalInformation as Record;
     let (signal, code, value) = match *record {
         Record::SentByProcess { signal, code, .. } => (signal, code as i32, 0),
         Record::QueuedByProcess {

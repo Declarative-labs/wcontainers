@@ -25,8 +25,8 @@ use fuse_abi::linux::{
 use rustix::fs::{self as host, AtFlags, Dir, FileType, Mode, OFlags, RenameFlags, SeekFrom};
 use rustix::io::Errno as HostErrno;
 use wcontainers_abi::PAGE_SIZE;
-use wcontainers_kernel::errno::Errno;
 use wcontainers_kernel_linux::linux::general as linux;
+use wcontainers_linux_abi::errno::Errno;
 use zerocopy::{FromBytes, Immutable, IntoBytes};
 
 use crate::errno;

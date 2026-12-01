@@ -11,7 +11,7 @@ use wcontainers_internet_protocol::{
     Ipv6RouteSelectors, NeighbourConfirmation, Report, SendError, TransmitReportRequest,
     UpperLayer, UpperLayerSelector,
 };
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 
 /// Checks that Linux makes an echo socket only for a caller whose group is in the namespace's ping group range.
 #[test]

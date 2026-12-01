@@ -7,7 +7,7 @@ use wcontainers_internet_protocol::{
     BufferSizes, ByteCount, IpHeaderFields, IpSendFields, IpSocketSetting, IpVersion,
     Ipv4RouteSelectors, Ipv6RouteSelectors, Received, RouterAlertValue, SendError,
 };
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_readiness::Readiness;
 use wcontainers_volatile_bytes::VolatileBytesMut;
 

@@ -10,7 +10,7 @@ use wcontainers_internet_protocol::{
     BufferSizes, ByteCount, IpHeaderFields, IpSendFields, IpVersion, LocalBinding, ProcessorIndex,
     RouteSelectors, SendError,
 };
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_udp_sockets::{
     UdpDatagram, UdpLocalEnd, UdpProtocol, UdpReceived, UdpSocketSetting, UdpSockets,
 };

@@ -14,8 +14,8 @@ use wcontainers_internet_protocol::{
     BindingSetting, ByteCount, LocalBinding, ReceiveTimestamps, ReceivedPacketFields, Report,
     TransmitReportRequest,
 };
-use wcontainers_kernel::UserId;
-use wcontainers_kernel::errno::Errno;
+use wcontainers_linux_abi::UserId;
+use wcontainers_linux_abi::errno::Errno;
 use wcontainers_negative_route_advisable::NegativeRouteAdvisable;
 use wcontainers_readiness::Readiness;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};

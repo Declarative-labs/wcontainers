@@ -6,9 +6,10 @@ use wcontainers_executor_unicorn::driver::{
 };
 use wcontainers_executor_unicorn::standin::StandIn;
 use wcontainers_kernel::{
-    ExecutionConfig, ExecutorOf, Kernel, Process, ReplayDeterminism, TaskId, ThreadOrdering,
+    ExecutionConfig, ExecutorOf, Kernel, Process, ReplayDeterminism, ThreadOrdering,
 };
 use wcontainers_kernel_linux::KernelWithExecutor;
+use wcontainers_linux_abi::TaskId;
 
 /// The way of running a process every kernel supports.
 fn serial<K: Kernel>() -> ExecutionConfig<ExecutorOf<K>> {

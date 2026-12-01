@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use domain::base::{Name, Question};
 use wcontainers_abi::HostError;
-use wcontainers_kernel::errno::Errno;
+use wcontainers_linux_abi::errno::Errno;
 use wcontainers_readiness::{ReadinessReport, ReadyFor, UnconditionalEvents};
 
 /// Docker Desktop's name and address for the machine it runs on.

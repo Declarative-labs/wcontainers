@@ -4463,8 +4463,8 @@ dependencies = [
  "wcontainers-arm64",
  "wcontainers-clock",
  "wcontainers-guest-cpu",
- "wcontainers-kernel",
  "wcontainers-kernel-linux",
+ "wcontainers-linux-abi",
  "wcontainers-random-source",
  "wcontainers-readiness",
  "wcontainers-runtime-single-kernel",
@@ -4512,6 +4512,7 @@ dependencies = [
  "wcontainers-internet-protocol",
  "wcontainers-kernel",
  "wcontainers-kernel-linux",
+ "wcontainers-linux-abi",
  "wcontainers-negative-route-advisable",
  "wcontainers-precise-instruction-set-unicorn",
  "wcontainers-processor-architecture",
@@ -4713,7 +4714,7 @@ dependencies = [
  "wcontainers-abi",
  "wcontainers-configurable",
  "wcontainers-internet-protocol",
- "wcontainers-kernel",
+ "wcontainers-linux-abi",
  "wcontainers-readiness",
  "wcontainers-volatile-bytes",
 ]
@@ -4732,7 +4733,7 @@ dependencies = [
  "wcontainers-configurable-conformance",
  "wcontainers-icmp-sockets",
  "wcontainers-internet-protocol",
- "wcontainers-kernel",
+ "wcontainers-linux-abi",
  "wcontainers-readiness",
  "wcontainers-readiness-conformance",
 ]
@@ -4752,7 +4753,7 @@ dependencies = [
  "wcontainers-icmp-sockets-conformance",
  "wcontainers-internet-protocol",
  "wcontainers-internet-protocol-linux-socket-options",
- "wcontainers-kernel",
+ "wcontainers-linux-abi",
  "wcontainers-readiness",
  "wcontainers-route-resolver",
  "wcontainers-route-resolver-host",
@@ -4806,7 +4807,7 @@ dependencies = [
  "socket2",
  "wcontainers-abi",
  "wcontainers-internet-protocol",
- "wcontainers-kernel",
+ "wcontainers-linux-abi",
  "wcontainers-readiness",
 ]
 
@@ -4822,9 +4823,10 @@ name = "wcontainers-kernel"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
- "vstd",
  "wcontainers-abi",
  "wcontainers-executor",
+ "wcontainers-linux-abi",
+ "wcontainers-x86-64-features",
 ]
 
 [[package]]
@@ -4873,6 +4875,13 @@ dependencies = [
  "wcontainers-tcp-sockets",
  "wcontainers-udp-sockets",
  "zerocopy",
+]
+
+[[package]]
+name = "wcontainers-linux-abi"
+version = "0.1.0"
+dependencies = [
+ "bitflags 2.13.2",
 ]
 
 [[package]]
@@ -5141,7 +5150,7 @@ dependencies = [
  "wcontainers-abi",
  "wcontainers-configurable",
  "wcontainers-internet-protocol",
- "wcontainers-kernel",
+ "wcontainers-linux-abi",
  "wcontainers-readiness",
  "wcontainers-volatile-bytes",
 ]
@@ -5176,7 +5185,7 @@ dependencies = [
  "wcontainers-configurable",
  "wcontainers-internet-protocol",
  "wcontainers-internet-protocol-linux-socket-options",
- "wcontainers-kernel",
+ "wcontainers-linux-abi",
  "wcontainers-raw-sockets",
  "wcontainers-raw-sockets-conformance",
  "wcontainers-readiness",
@@ -5206,7 +5215,7 @@ version = "0.1.0"
 dependencies = [
  "wcontainers-abi",
  "wcontainers-internet-protocol",
- "wcontainers-kernel",
+ "wcontainers-linux-abi",
 ]
 
 [[package]]
@@ -5220,7 +5229,7 @@ dependencies = [
  "wcontainers-abi",
  "wcontainers-icmp-sockets-conformance",
  "wcontainers-internet-protocol",
- "wcontainers-kernel",
+ "wcontainers-linux-abi",
  "wcontainers-route-resolver",
 ]
 
@@ -5239,7 +5248,7 @@ dependencies = [
  "wcontainers-abi",
  "wcontainers-internet-protocol",
  "wcontainers-internet-protocol-linux-socket-options",
- "wcontainers-kernel",
+ "wcontainers-linux-abi",
  "wcontainers-route-resolver",
  "wcontainers-route-resolver-conformance",
 ]
@@ -5251,6 +5260,7 @@ dependencies = [
  "oci-spec",
  "wcontainers-executor",
  "wcontainers-kernel",
+ "wcontainers-linux-abi",
  "wcontainers-system",
 ]
 
@@ -5287,8 +5297,8 @@ dependencies = [
  "wcontainers-clock",
  "wcontainers-configurable",
  "wcontainers-internet-protocol",
- "wcontainers-kernel",
  "wcontainers-kernel-linux",
+ "wcontainers-linux-abi",
  "wcontainers-negative-route-advisable",
  "wcontainers-random-source",
  "wcontainers-readiness",
@@ -5332,6 +5342,7 @@ dependencies = [
  "wcontainers-executor",
  "wcontainers-icmp-sockets",
  "wcontainers-kernel",
+ "wcontainers-linux-abi",
  "wcontainers-random-source",
  "wcontainers-raw-sockets",
  "wcontainers-readiness",
@@ -5346,7 +5357,7 @@ name = "wcontainers-system-conformance"
 version = "0.1.0"
 dependencies = [
  "domain",
- "wcontainers-kernel",
+ "wcontainers-linux-abi",
  "wcontainers-system",
 ]
 
@@ -5361,8 +5372,8 @@ dependencies = [
  "wcontainers-clock",
  "wcontainers-configurable",
  "wcontainers-internet-protocol",
- "wcontainers-kernel",
  "wcontainers-kernel-linux",
+ "wcontainers-linux-abi",
  "wcontainers-negative-route-advisable",
  "wcontainers-random-source",
  "wcontainers-readiness",
@@ -5379,7 +5390,7 @@ dependencies = [
  "wcontainers-abi",
  "wcontainers-configurable",
  "wcontainers-internet-protocol",
- "wcontainers-kernel",
+ "wcontainers-linux-abi",
  "wcontainers-negative-route-advisable",
  "wcontainers-readiness",
  "wcontainers-volatile-bytes",
@@ -5397,7 +5408,7 @@ dependencies = [
  "wcontainers-configurable",
  "wcontainers-configurable-conformance",
  "wcontainers-internet-protocol",
- "wcontainers-kernel",
+ "wcontainers-linux-abi",
  "wcontainers-negative-route-advisable",
  "wcontainers-negative-route-advisable-conformance",
  "wcontainers-readiness",
@@ -5420,7 +5431,7 @@ dependencies = [
  "wcontainers-configurable",
  "wcontainers-internet-protocol",
  "wcontainers-internet-protocol-linux-socket-options",
- "wcontainers-kernel",
+ "wcontainers-linux-abi",
  "wcontainers-negative-route-advisable",
  "wcontainers-readiness",
  "wcontainers-tcp-sockets",
@@ -5466,9 +5477,9 @@ dependencies = [
  "wcontainers-arm64",
  "wcontainers-docker",
  "wcontainers-guest-cpu",
- "wcontainers-kernel",
  "wcontainers-translator",
  "wcontainers-x86",
+ "wcontainers-x86-64-features",
  "zerocopy",
 ]
 
@@ -5479,7 +5490,7 @@ dependencies = [
  "wcontainers-abi",
  "wcontainers-configurable",
  "wcontainers-internet-protocol",
- "wcontainers-kernel",
+ "wcontainers-linux-abi",
  "wcontainers-negative-route-advisable",
  "wcontainers-readiness",
  "wcontainers-volatile-bytes",
@@ -5496,7 +5507,7 @@ dependencies = [
  "wcontainers-abi",
  "wcontainers-configurable-conformance",
  "wcontainers-internet-protocol",
- "wcontainers-kernel",
+ "wcontainers-linux-abi",
  "wcontainers-negative-route-advisable-conformance",
  "wcontainers-readiness",
  "wcontainers-readiness-conformance",
@@ -5516,7 +5527,7 @@ dependencies = [
  "wcontainers-configurable",
  "wcontainers-internet-protocol",
  "wcontainers-internet-protocol-linux-socket-options",
- "wcontainers-kernel",
+ "wcontainers-linux-abi",
  "wcontainers-negative-route-advisable",
  "wcontainers-readiness",
  "wcontainers-udp-sockets",
@@ -5588,8 +5599,15 @@ dependencies = [
  "wasm-encoder 0.263.0",
  "wcontainers-abi",
  "wcontainers-guest-cpu",
- "wcontainers-kernel",
+ "wcontainers-x86-64-features",
  "zerocopy",
+]
+
+[[package]]
+name = "wcontainers-x86-64-features"
+version = "0.1.0"
+dependencies = [
+ "bitflags 2.13.2",
 ]
 
 [[package]]

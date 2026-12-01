@@ -10,7 +10,7 @@ use domain::base::name::ToName;
 use domain::base::{Message, MessageBuilder, Name, Question, Ttl};
 use domain::rdata::{A, Aaaa};
 use wcontainers_abi::HostError;
-use wcontainers_kernel::errno::Errno;
+use wcontainers_linux_abi::errno::Errno;
 
 use crate::arrivals::{Arrival, Arrivals};
 

@@ -48,8 +48,8 @@ use wcontainers_internet_protocol::{
     TimestampSource, Timestamping, TransmitEvent, TransmitReportKey, TransmitReportRequest,
     TransmitStage,
 };
-use wcontainers_kernel::UserId;
-use wcontainers_kernel::errno::Errno;
+use wcontainers_linux_abi::UserId;
+use wcontainers_linux_abi::errno::Errno;
 use wcontainers_readiness::{Readiness, ReadinessReport, ReadyFor, UnconditionalEvents};
 use wcontainers_readiness_conformance::Waiting;
 use wcontainers_tcp_sockets::authentication::{

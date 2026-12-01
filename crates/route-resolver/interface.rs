@@ -2,7 +2,7 @@
 
 use wcontainers_abi::HostError;
 use wcontainers_internet_protocol::{NeighbourConfirmation, Route, RouteSelectors};
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 
 #[allow(reviewable::trait_not_verified, reason = "the contract is not written yet")]
 pub trait RouteResolver {

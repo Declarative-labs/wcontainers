@@ -10,7 +10,7 @@ use wcontainers_internet_protocol::{
     IpVersion, LocalBinding, ProcessorIndex, ReceivedPacketFields, RouteSelectors, SendError,
     TransmitReport,
 };
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_negative_route_advisable::NegativeRouteAdvisable;
 use wcontainers_readiness::Readiness;
 use wcontainers_volatile_bytes::VolatileBytesMut;

@@ -42,7 +42,7 @@ pub enum Entry {
     /// A TCP connect, listen or accept, and the number it gave.
     SocketMade(Result<u32, HostError>),
     /// A signal the outside sent to the first process.
-    Kill(wcontainers_kernel::signal::Signal),
+    Kill(wcontainers_linux_abi::signal::Signal),
     /// The ends of what the outside did at a point of the driver loop, with what it answered.
     Begun,
     Arrived(bool),

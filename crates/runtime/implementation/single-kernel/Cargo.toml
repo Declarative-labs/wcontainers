@@ -12,7 +12,7 @@ path = "implementation.rs"
 
 [dependencies]
 wcontainers-abi.workspace = true
-wcontainers-kernel = { path = "../../../kernel" }
+wcontainers-linux-abi = { path = "../../../linux-abi" }
 wcontainers-kernel-linux = { path = "../../../kernel/implementation/linux" }
 wcontainers-system = { path = "../../../system" }
 wcontainers-clock = { path = "../../../clock" }

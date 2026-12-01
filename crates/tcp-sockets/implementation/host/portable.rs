@@ -16,7 +16,7 @@ use wcontainers_internet_protocol::{
 };
 use wcontainers_internet_protocol_linux_socket_options::errno::errno_of;
 use wcontainers_internet_protocol_linux_socket_options::{host_error, io_host_error, sock};
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_negative_route_advisable::NegativeRouteAdvisable;
 use wcontainers_readiness::{Readiness, ReadinessReport, ReadyFor};
 use wcontainers_tcp_sockets::authentication::TcpAuthenticationCounters;
@@ -490,7 +490,7 @@ impl TcpConnections for HostTcpSockets {
         let resets = socket.peer_addr().is_ok();
         let pending_error = take_pending_error(descriptor).unwrap_or(None);
         let pending_error = if resets {
-            Some(wcontainers_kernel::errno::Errno::ECONNRESET)
+            Some(wcontainers_linux_abi::errno::Errno::ECONNRESET)
         } else {
             pending_error
         };
@@ -758,7 +758,7 @@ impl TcpSockets for HostTcpSockets {}
 /// Takes the socket's `SO_ERROR`, as Linux's number for it.
 fn take_pending_error(
     socket: BorrowedFd<'_>,
-) -> Result<Option<wcontainers_kernel::errno::Errno>, HostError> {
+) -> Result<Option<wcontainers_linux_abi::errno::Errno>, HostError> {
     match sock(&socket)
         .take_error()
         .map_err(|error| io_host_error(&error))?

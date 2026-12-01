@@ -2,7 +2,7 @@
 //! (macOS's do).
 
 use rustix::io::Errno as Host;
-use wcontainers_kernel::errno::Errno;
+use wcontainers_linux_abi::errno::Errno;
 
 /// The host's errors and Linux's numbers for them.
 const NUMBERS: &[(Host, u32)] = &[

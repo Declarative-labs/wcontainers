@@ -17,7 +17,7 @@ use wcontainers_internet_protocol::{
     Report, RouteSelectors, SendError, UpperLayer, UpperLayerSelector,
 };
 use wcontainers_internet_protocol_linux_socket_options as shared;
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_raw_sockets::{
     HeaderIncludedPacket, OutgoingReassembly, RawPacket, RawSocketSetting, RawSockets, RouterAlert,
     RouterAlertIsolation,

@@ -14,7 +14,7 @@ use wcontainers_internet_protocol::{
     SourceAddressCheck, SourcePreferences, TemporaryAddressPreference, TransmitReportKey,
     TransmitReportRequest, UpperLayer, UpperLayerSelector,
 };
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_raw_sockets::{
     HeaderIncludedPacket, OutgoingReassembly, RawPacket, RawSocketSetting, RawSockets, RouterAlert,
     RouterAlertIsolation,

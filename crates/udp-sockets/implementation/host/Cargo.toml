@@ -15,7 +15,7 @@ path = "implementation.rs"
 wcontainers-abi.workspace = true
 wcontainers-configurable = { path = "../../../configurable" }
 wcontainers-internet-protocol = { path = "../../../internet-protocol" }
-wcontainers-kernel = { path = "../../../kernel" }
+wcontainers-linux-abi = { path = "../../../linux-abi" }
 wcontainers-negative-route-advisable = { path = "../../../negative-route-advisable" }
 wcontainers-readiness = { path = "../../../readiness" }
 wcontainers-udp-sockets = { path = "../.." }
@@ -36,7 +36,7 @@ libc = "0.2.191"
 
 [dev-dependencies]
 wcontainers-udp-sockets-conformance = { path = "../../conformance" }
-wcontainers-kernel = { path = "../../../kernel" }
+wcontainers-linux-abi = { path = "../../../linux-abi" }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # The network namespace of each test.

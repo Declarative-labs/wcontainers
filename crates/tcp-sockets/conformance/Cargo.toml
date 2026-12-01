@@ -13,7 +13,7 @@ wcontainers-configurable = { path = "../../configurable" }
 wcontainers-configurable-conformance = { path = "../../configurable/conformance" }
 wcontainers-tcp-sockets = { path = ".." }
 wcontainers-internet-protocol = { path = "../../internet-protocol" }
-wcontainers-kernel = { path = "../../kernel" }
+wcontainers-linux-abi = { path = "../../linux-abi" }
 wcontainers-negative-route-advisable = { path = "../../negative-route-advisable" }
 wcontainers-negative-route-advisable-conformance = { path = "../../negative-route-advisable/conformance" }
 wcontainers-readiness = { path = "../../readiness" }

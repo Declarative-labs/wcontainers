@@ -18,7 +18,7 @@ use wcontainers_internet_protocol::{
     MobileAddressPreference, NonlocalAddresses, PathMtuDiscovery, Port, PortChoice, PortRange,
     PortSharing, RouteScope, SocketFilter, TemporaryAddressPreference, Timestamping,
 };
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 
 use crate::{Shortfalls, host_error, io_host_error, last_host_error, sock};
 

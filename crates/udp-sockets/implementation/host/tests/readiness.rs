@@ -14,7 +14,7 @@ use std::time::Duration;
 use wcontainers_abi::HostError;
 use wcontainers_internet_protocol::{BindAddress, IpVersion, LocalBinding, LocalPort, Port};
 use wcontainers_internet_protocol_linux_socket_options::readiness::WATCHER_THREAD;
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_readiness::{Readiness, ReadyFor};
 use wcontainers_udp_sockets::{UdpProtocol, UdpSockets};
 use wcontainers_udp_sockets_host::{HostUdpSocket, HostUdpSockets};

@@ -5,7 +5,7 @@ use wcontainers_internet_protocol::{
     BufferSizes, ByteCount, IpSendFields, IpVersion, Received, SendError,
 };
 use wcontainers_internet_protocol_linux_socket_options::Shortfalls;
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_raw_sockets::{RawPacket, RawSocketSetting, RawSockets};
 use wcontainers_readiness::{Readiness, ReadinessReport, ReadyFor};
 

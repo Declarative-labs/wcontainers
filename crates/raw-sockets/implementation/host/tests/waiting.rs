@@ -4,7 +4,7 @@
 use std::net::{IpAddr, Ipv6Addr};
 
 use wcontainers_internet_protocol::{IpVersion, Received};
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_raw_sockets::RawSockets;
 use wcontainers_raw_sockets_conformance as suite;
 use wcontainers_raw_sockets_conformance::icmp_suite as tools;

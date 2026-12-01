@@ -25,7 +25,7 @@ use wcontainers_internet_protocol::{
     RouteSelectors, SourceAddressCheck, SourcePreferences, TemporaryAddressPreference,
     TransportPorts, UpperLayer, UpperLayerSelector,
 };
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_route_resolver::RouteResolver;
 
 pub use wcontainers_icmp_sockets_conformance as icmp_suite;

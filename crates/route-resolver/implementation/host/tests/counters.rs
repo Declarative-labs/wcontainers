@@ -11,7 +11,7 @@ use wcontainers_internet_protocol::{
     RouteSelectors, SourceAddressCheck, SourcePreferences, TemporaryAddressPreference, UpperLayer,
     UpperLayerSelector,
 };
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_route_resolver::RouteResolver;
 use wcontainers_route_resolver_conformance::{LABEL, icmp_suite};
 use wcontainers_route_resolver_host::HostRouteResolver;

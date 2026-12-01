@@ -12,7 +12,7 @@ wcontainers-abi.workspace = true
 wcontainers-route-resolver = { path = ".." }
 wcontainers-icmp-sockets-conformance = { path = "../../icmp-sockets/conformance" }
 wcontainers-internet-protocol = { path = "../../internet-protocol" }
-wcontainers-kernel = { path = "../../kernel" }
+wcontainers-linux-abi = { path = "../../linux-abi" }
 etherparse.workspace = true
 libc = "0.2.191"
 linux-raw-sys = { version = "0.12.1", default-features = false, features = ["net", "no_std"] }

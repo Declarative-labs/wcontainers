@@ -2,7 +2,7 @@
 
 use domain::base::iana::{Class, Rtype};
 use domain::base::{Name, Question};
-use wcontainers_kernel::TaskId;
+use wcontainers_linux_abi::TaskId;
 use wcontainers_system::{DomainNameResolver, FuseServer, StreamTransport, TaskIdAllocator};
 
 /// The id today's kernel gives as the one before its first.

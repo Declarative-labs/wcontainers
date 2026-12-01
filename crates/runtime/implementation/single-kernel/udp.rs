@@ -11,8 +11,8 @@ use wcontainers_internet_protocol::{
     LocalBinding, PacketMark, PacketPriority, ProcessorIndex, ReceiveTimestamps,
     ReceivedPacketFields, RouteSelectors, SendError, UpperLayerSelector,
 };
-use wcontainers_kernel::UserId;
-use wcontainers_kernel::errno::Errno;
+use wcontainers_linux_abi::UserId;
+use wcontainers_linux_abi::errno::Errno;
 use wcontainers_udp_sockets::{
     UdpDatagram, UdpLocalEnd, UdpProtocol, UdpReceived, UdpReceivedPacket, UdpSocketSetting,
     UdpSockets,

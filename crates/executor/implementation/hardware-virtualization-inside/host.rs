@@ -236,7 +236,7 @@ mod tests {
 
     use wcontainers_abi::{Host, HostError, Warning};
     use wcontainers_clock::Clock;
-    use wcontainers_kernel::errno::Errno;
+    use wcontainers_linux_abi::errno::Errno;
     use wcontainers_random_source::RandomSource;
     use wcontainers_system::StreamTransport;
     use zerocopy::FromZeros;

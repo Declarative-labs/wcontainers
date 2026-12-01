@@ -625,7 +625,7 @@ impl wcontainers_system::FuseServer for LocalSystem {
     /// `Event::BackendNotice`, until the kernel keeps a wait for them.
     async fn receive_notice(
         &self,
-        applied: Option<Result<(), wcontainers_kernel::errno::Errno>>,
+        applied: Option<Result<(), wcontainers_linux_abi::errno::Errno>>,
     ) -> Result<Vec<u8>, HostError> {
         let _ = applied;
         Err(HostError::NotSupported)

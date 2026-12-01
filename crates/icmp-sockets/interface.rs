@@ -9,7 +9,7 @@ use wcontainers_internet_protocol::{
     BufferSizes, ByteCount, InterfaceIndex, IpHeaderFields, IpSendFields, IpSocketSetting,
     IpVersion, Received, SendError,
 };
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_readiness::Readiness;
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 

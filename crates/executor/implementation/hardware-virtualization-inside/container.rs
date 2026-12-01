@@ -6,10 +6,10 @@ use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 use wcontainers_abi::Cpu;
-use wcontainers_kernel::errno::Errno;
 use wcontainers_kernel_linux::{
     ARM64_ADDRESS_SPACE_BYTES, Attributes, FileRecord, Kernel, NewFile, Start, StartOptions,
 };
+use wcontainers_linux_abi::errno::Errno;
 use wcontainers_runtime_single_kernel::System;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 

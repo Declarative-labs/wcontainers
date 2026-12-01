@@ -39,8 +39,8 @@ use wcontainers_internet_protocol_linux_socket_options::{
     self as options, ControlBuffer, bind, family_of, get_int, host_error, open_socket, peer_for,
     set_flag, set_int, set_option,
 };
-use wcontainers_kernel::UserId;
-use wcontainers_kernel::errno::Errno as KernelErrno;
+use wcontainers_linux_abi::UserId;
+use wcontainers_linux_abi::errno::Errno as KernelErrno;
 use wcontainers_negative_route_advisable::NegativeRouteAdvisable;
 use wcontainers_readiness::{Readiness, ReadinessReport, ReadyFor};
 use wcontainers_tcp_sockets::authentication::{

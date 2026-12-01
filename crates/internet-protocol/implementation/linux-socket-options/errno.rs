@@ -1,6 +1,6 @@
 //! Linux's error numbers as the kernel interface names them.
 
-use wcontainers_kernel::errno::Errno::{self, *};
+use wcontainers_linux_abi::errno::Errno::{self, *};
 
 /// Every error number the kernel interface names.
 const NAMED: &[Errno] = &[

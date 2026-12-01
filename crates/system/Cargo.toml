@@ -11,6 +11,7 @@ domain = { version = "0.12.3", default-features = false }
 wcontainers-abi.workspace = true
 wcontainers-readiness = { path = "../readiness" }
 wcontainers-kernel = { path = "../kernel" }
+wcontainers-linux-abi = { path = "../linux-abi" }
 wcontainers-clock = { path = "../clock" }
 wcontainers-executor = { path = "../executor" }
 wcontainers-random-source = { path = "../random-source" }

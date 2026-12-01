@@ -14,16 +14,16 @@ use wcontainers_executor_unicorn::driver::{self, Run};
 use wcontainers_executor_unicorn::hooks::{EMBEDDER_SENDS, Hooks};
 use wcontainers_executor_unicorn::reference::{self, ROOT_DIRECTORY, in_guest_directory};
 use wcontainers_executor_unicorn::{busybox, guest_directory_entry};
-use wcontainers_kernel::UserId;
 use wcontainers_kernel::WriteMemoryError;
-use wcontainers_kernel::errno::Errno;
-use wcontainers_kernel::signal::Signal;
-use wcontainers_kernel::signal_information::{ProcessIdentity, QueueCode, SignalValue};
 use wcontainers_kernel_linux::linux::general;
 use wcontainers_kernel_linux::{
     AccessKind, ContextOrigin, Kernel, MemoryError, MemoryObject, Process, SignalInformation,
     SuspendedTask, SystemCallResponse, SystemVSegmentId, TaskId, WatchesFor, reason, task_id_after,
 };
+use wcontainers_linux_abi::UserId;
+use wcontainers_linux_abi::errno::Errno;
+use wcontainers_linux_abi::signal::Signal;
+use wcontainers_linux_abi::signal_information::{ProcessIdentity, QueueCode, SignalValue};
 
 fn out() -> PathBuf {
     Path::new(env!("CARGO_TARGET_TMPDIR")).join("embedder")

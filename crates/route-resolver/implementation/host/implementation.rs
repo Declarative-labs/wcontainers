@@ -7,7 +7,7 @@ mod linux;
 use wcontainers_abi::{CounterReading, HostError};
 use wcontainers_internet_protocol::{NeighbourConfirmation, Route, RouteSelectors};
 use wcontainers_internet_protocol_linux_socket_options::Shortfalls;
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_route_resolver::RouteResolver;
 
 pub struct HostRouteResolver {

@@ -17,8 +17,8 @@ use wcontainers_internet_protocol::{
     TemporaryAddressPreference, Timestamping, UpperLayer, UpperLayerSelector,
 };
 use wcontainers_internet_protocol_linux_socket_options as shared;
-use wcontainers_kernel::UserId;
-use wcontainers_kernel::errno::Errno;
+use wcontainers_linux_abi::UserId;
+use wcontainers_linux_abi::errno::Errno;
 use wcontainers_negative_route_advisable::NegativeRouteAdvisable;
 use wcontainers_readiness::{Readiness, ReadinessReport, ReadyFor};
 use wcontainers_udp_sockets::{

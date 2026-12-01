@@ -10,7 +10,7 @@ path = "conformance.rs"
 [dependencies]
 wcontainers-udp-sockets = { path = ".." }
 wcontainers-internet-protocol = { path = "../../internet-protocol" }
-wcontainers-kernel = { path = "../../kernel" }
+wcontainers-linux-abi = { path = "../../linux-abi" }
 etherparse.workspace = true
 mitsein.workspace = true
 wcontainers-abi.workspace = true

@@ -15,7 +15,7 @@ use std::thread::JoinHandle;
 use polling::{Event as Interest, Events, Poller};
 use socket2::{Domain, Protocol, Socket as RawSocket, Type};
 use wcontainers_abi::{Event, HostError};
-use wcontainers_kernel::errno::Errno;
+use wcontainers_linux_abi::errno::Errno;
 use wcontainers_readiness::{ReadinessReport, ReadyFor, UnconditionalEvents};
 
 use crate::arrivals::{Arrival, Arrivals};

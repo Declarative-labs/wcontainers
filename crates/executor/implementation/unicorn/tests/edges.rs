@@ -14,14 +14,14 @@ use wcontainers_executor_unicorn::driver::{self, Run};
 use wcontainers_executor_unicorn::guest_directory_entry;
 use wcontainers_executor_unicorn::hooks::Hooks;
 use wcontainers_executor_unicorn::reference::{self, ROOT_DIRECTORY, in_guest_directory};
-use wcontainers_kernel::UserId;
-use wcontainers_kernel::signal::Signal;
-use wcontainers_kernel::signal_information::{ProcessIdentity, QueueCode, SignalValue};
 use wcontainers_kernel_linux::linux::general;
 use wcontainers_kernel_linux::{
     AccessKind, Kernel, MemoryObject, Process, ProcessContext, SignalInformation, SuspendedTask,
     SystemCallResponse, TaskId, WatchesFor,
 };
+use wcontainers_linux_abi::UserId;
+use wcontainers_linux_abi::signal::Signal;
+use wcontainers_linux_abi::signal_information::{ProcessIdentity, QueueCode, SignalValue};
 
 const PROGRAM: &str = "edges";
 /// edges.c's `EDGES_BASE`: where its mappings go.

@@ -7,7 +7,7 @@ use wcontainers_icmp_sockets::IcmpSockets;
 use wcontainers_icmp_sockets_conformance as suite;
 use wcontainers_icmp_sockets_host::HostIcmpSockets;
 use wcontainers_internet_protocol::{IpVersion, Received};
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_readiness::{Readiness, ReadyFor};
 
 suite::counting_allocator!();

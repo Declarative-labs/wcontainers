@@ -145,14 +145,14 @@ pub fn generate() -> Vec<Generated> {
     out
 }
 
-/// The kernel interface's folder, relative to the workspace root, and its files that define
+/// The Linux ABI crate's folder, relative to the workspace root, and its files that define
 /// Linux's numbers by name, with the module each is.
-const INTERFACE_SOURCE: &str = "crates/kernel";
+const INTERFACE_SOURCE: &str = "crates/linux-abi";
 const INTERFACE_FILES: &[(&str, &str)] = &[
-    ("signal.rs", "wcontainers_kernel::signal"),
+    ("signal.rs", "wcontainers_linux_abi::signal"),
     (
         "signal_information.rs",
-        "wcontainers_kernel::signal_information",
+        "wcontainers_linux_abi::signal_information",
     ),
 ];
 

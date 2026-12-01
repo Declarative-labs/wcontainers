@@ -12,7 +12,7 @@ use std::thread::JoinHandle;
 use polling::{Event, Events, PollMode, Poller};
 use rustix::event::{PollFd, PollFlags, Timespec};
 use wcontainers_abi::HostError;
-use wcontainers_kernel::errno::Errno;
+use wcontainers_linux_abi::errno::Errno;
 use wcontainers_readiness::{ReadinessReport, ReadyFor, UnconditionalEvents};
 
 use crate::{host_error, io_host_error};

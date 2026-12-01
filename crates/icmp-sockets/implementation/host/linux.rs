@@ -20,7 +20,7 @@ use wcontainers_internet_protocol::{
     Report, RouteSelectors, SendError, UpperLayer, UpperLayerSelector,
 };
 use wcontainers_internet_protocol_linux_socket_options as shared;
-use wcontainers_kernel::UserId;
+use wcontainers_linux_abi::UserId;
 use wcontainers_readiness::{Readiness, ReadinessReport, ReadyFor, UnconditionalEvents};
 use wcontainers_route_resolver::RouteResolver;
 use wcontainers_route_resolver_host::HostRouteResolver;

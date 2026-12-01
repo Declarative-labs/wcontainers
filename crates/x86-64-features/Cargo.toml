@@ -1,0 +1,13 @@
+[package]
+name = "wcontainers-x86-64-features"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "interface.rs"
+
+[dependencies]
+bitflags.workspace = true
+
+[lints]
+workspace = true

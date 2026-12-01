@@ -10,6 +10,8 @@ path = "interface.rs"
 bitflags.workspace = true
 wcontainers-abi.workspace = true
 wcontainers-executor = { path = "../executor" }
+wcontainers-linux-abi = { path = "../linux-abi" }
+wcontainers-x86-64-features = { path = "../x86-64-features" }
 
 [lints]
 workspace = true

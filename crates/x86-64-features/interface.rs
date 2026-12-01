@@ -1,3 +1,4 @@
+#![no_std]
 #![allow(
     reviewable::interface_item,
     reviewable::magic_literal,

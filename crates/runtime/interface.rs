@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use oci_spec::runtime::Spec;
-use wcontainers_kernel::errno::Errno;
+use wcontainers_linux_abi::errno::Errno;
 use wcontainers_kernel::{ExecutionConfig, Kernel, ReplayDeterminism, StopReason, ThreadOrdering};
 use wcontainers_system::{ProcessTracer, StreamTransport, System};
 

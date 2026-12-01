@@ -1,0 +1,13 @@
+[package]
+name = "wcontainers-linux-abi"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+path = "interface.rs"
+
+[dependencies]
+bitflags.workspace = true
+
+[lints]
+workspace = true

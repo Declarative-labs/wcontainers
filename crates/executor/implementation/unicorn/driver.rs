@@ -13,12 +13,12 @@ use wcontainers_abi::{
     CounterReading, Cpu, Event, Host, HostError, Next, PAGE_SIZE, SystemCallRequest, Warning,
 };
 use wcontainers_clock::Clock as _;
-use wcontainers_kernel::errno::Errno;
-use wcontainers_kernel::signal::Signal;
 use wcontainers_kernel_linux::{
     AccessKind, FileRecord, Kernel, MemoryObject, Process, SignalInformation, Standard, Start,
     System, SystemCallResponse, TaskId,
 };
+use wcontainers_linux_abi::errno::Errno;
+use wcontainers_linux_abi::signal::Signal;
 use wcontainers_runtime_single_kernel::{Ending, Execution, TerminalSize, Turn};
 use wcontainers_system_seeded_test_policy::{
     PROGRESS_PICOSECONDS, REPEATABLE_START_NANOSECONDS, Schedule, TURN_NANOSECONDS,
@@ -1326,7 +1326,7 @@ pub fn started_with_executor<State: Clone + 'static>(
 }
 
 /// The id of a container's first process, as the kernel numbers it inside the container.
-pub const FIRST_PROCESS: wcontainers_kernel::TaskId = wcontainers_kernel::TaskId(1);
+pub const FIRST_PROCESS: wcontainers_linux_abi::TaskId = wcontainers_linux_abi::TaskId(1);
 
 /// A kernel on the stand-in with a container started with the guest program `name`, built with
 /// `link_flags` into `out`, whose first process has not run and holds a number as the embedder's

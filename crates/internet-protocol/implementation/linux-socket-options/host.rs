@@ -40,7 +40,7 @@ fn linux_number(errno: Errno) -> i32 {
 /// Linux's number for another system's error, whose numbers differ; an error Linux has no number for is EIO.
 #[cfg(not(target_os = "linux"))]
 fn linux_number(errno: Errno) -> i32 {
-    use wcontainers_kernel::errno::Errno as Linux;
+    use wcontainers_linux_abi::errno::Errno as Linux;
     const NUMBERS: &[(Errno, Linux)] = &[
         (Errno::PERM, Linux::EPERM),
         (Errno::NOENT, Linux::ENOENT),

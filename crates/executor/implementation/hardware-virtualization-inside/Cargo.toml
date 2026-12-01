@@ -16,8 +16,8 @@ wcontainers-abi.workspace = true
 wcontainers-arm64 = { path = "../../../arm64", default-features = false }
 # The position map, which stops are resolved with.
 wcontainers-guest-cpu = { path = "../../../guest-cpu", default-features = false }
+wcontainers-linux-abi = { path = "../../../linux-abi" }
 # The kernel, which runs inside.
-wcontainers-kernel = { path = "../../../kernel" }
 wcontainers-kernel-linux = { path = "../../../kernel/implementation/linux" }
 wcontainers-readiness = { path = "../../../readiness" }
 wcontainers-system = { path = "../../../system" }
