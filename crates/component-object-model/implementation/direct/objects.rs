@@ -473,21 +473,6 @@ pub fn object<V: Send + Sync + 'static>(_key: GlueKey, address: usize) -> Option
     table.find(table.index(address)?)
 }
 
-/// Reads a part of what the glue recorded for our object of type `V` at this address, under the word's lock and with
-/// no reference taken; none for a wrong or stale address, another type or no such part. `read` runs no code but the
-/// glue's own: a record's parts are the glue's types.
-pub fn peek<V: Send + Sync + 'static, P: Any, T>(
-    _key: GlueKey,
-    address: usize,
-    read: impl FnOnce(&P) -> Option<T>,
-) -> Option<T> {
-    let table: &ObjectTable = &OBJECTS;
-    let index = table.index(address)?;
-    let slot = lock(table.slot(index)?);
-    let served = slot.entry.as_ref()?.downcast_ref::<Served<V>>()?;
-    read(served.part::<P>()?)
-}
-
 /// Serves a new object in a free word, with one reference the glue holds, recording `record` and answering by
 /// `interfaces`; none when the table is full (the value is dropped, caught).
 pub fn serve<V: Send + Sync + 'static>(

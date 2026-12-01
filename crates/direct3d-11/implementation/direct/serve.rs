@@ -30,9 +30,9 @@ use wcontainers_component_object_model::structures::Foreign;
 use wcontainers_component_object_model::structures::Guid;
 use wcontainers_component_object_model_direct::{
     ForeignUnknown, Found, IID_IUNKNOWN, Interfaces, Lendings, MOST_TEXT_UNITS, Raw, Recorded,
-    Shadow, Shield, Table, counted, guarded, made_by_of, object, query, read_bytes, read_only_at,
-    read_text, record, record_related, relate, relate_at, related, related_at, related_of, serve,
-    status, unknown_table, writable_at, write_bytes,
+    Shadow, Shield, Table, counted, guarded, object, query, read_bytes, read_only_at, read_text,
+    record, record_related, relate, relate_at, related, related_at, related_of, serve, status,
+    unknown_table, writable_at, write_bytes,
 };
 
 use crate::KEY;
@@ -5932,11 +5932,6 @@ pub(crate) unsafe extern "system" fn class_instance_get_class_linkage<
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
-            if !linkage.is_null()
-                && let Some(recorded) = made_by_of::<V>(KEY, this.addr(), "ClassLinkage")
-            {
-                return Some((recorded.into_address().get().to_ne_bytes(),));
-            }
             let found = object::<V>(KEY, this.addr())?;
             if linkage.is_null() {
                 return None;
@@ -10238,11 +10233,6 @@ pub unsafe extern "system" fn device_get_immediate_context<V: direct3d_11::Devic
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
-            if !immediate_context.is_null()
-                && let Some(recorded) = made_by_of::<V>(KEY, this.addr(), "DeviceContext")
-            {
-                return Some((recorded.into_address().get().to_ne_bytes(),));
-            }
             let found = object::<V>(KEY, this.addr())?;
             if immediate_context.is_null() {
                 return None;
@@ -10399,11 +10389,6 @@ pub unsafe extern "system" fn device1_get_immediate_context1<V: direct3d_11::Dev
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
-            if !immediate_context.is_null()
-                && let Some(recorded) = made_by_of::<V>(KEY, this.addr(), "DeviceContext")
-            {
-                return Some((recorded.into_address().get().to_ne_bytes(),));
-            }
             let found = object::<V>(KEY, this.addr())?;
             if immediate_context.is_null() {
                 return None;
@@ -12526,11 +12511,6 @@ pub unsafe extern "system" fn device2_get_immediate_context2<V: direct3d_11::Dev
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
-            if !immediate_context.is_null()
-                && let Some(recorded) = made_by_of::<V>(KEY, this.addr(), "DeviceContext")
-            {
-                return Some((recorded.into_address().get().to_ne_bytes(),));
-            }
             let found = object::<V>(KEY, this.addr())?;
             if immediate_context.is_null() {
                 return None;
@@ -13099,11 +13079,6 @@ pub unsafe extern "system" fn device3_get_immediate_context3<V: direct3d_11::Dev
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
-            if !immediate_context.is_null()
-                && let Some(recorded) = made_by_of::<V>(KEY, this.addr(), "DeviceContext")
-            {
-                return Some((recorded.into_address().get().to_ne_bytes(),));
-            }
             let found = object::<V>(KEY, this.addr())?;
             if immediate_context.is_null() {
                 return None;
@@ -15097,11 +15072,6 @@ pub unsafe extern "system" fn device_child_get_device<V: direct3d_11::DeviceChil
     #[deny(unsafe_code)]
     let body = move || {
         let answer = guarded(None, move || {
-            if !device.is_null()
-                && let Some(recorded) = made_by_of::<V>(KEY, this.addr(), "Device")
-            {
-                return Some((recorded.into_address().get().to_ne_bytes(),));
-            }
             let found = object::<V>(KEY, this.addr())?;
             if device.is_null() {
                 return None;

@@ -27,9 +27,9 @@ use wcontainers_component_object_model::structures::Foreign;
 use wcontainers_component_object_model::structures::Guid;
 use wcontainers_component_object_model_direct::{
     ForeignUnknown, Found, IID_IUNKNOWN, Interfaces, Lendings, MOST_TEXT_UNITS, Raw, Recorded,
-    Shadow, Shield, Table, counted, guarded, made_by_of, object, query, read_bytes, read_only_at,
-    read_text, record, record_related, relate, relate_at, related, related_at, related_of, serve,
-    status, unknown_table, writable_at, write_bytes,
+    Shadow, Shield, Table, counted, guarded, object, query, read_bytes, read_only_at, read_text,
+    record, record_related, relate, relate_at, related, related_at, related_of, serve, status,
+    unknown_table, writable_at, write_bytes,
 };
 
 use crate::KEY;

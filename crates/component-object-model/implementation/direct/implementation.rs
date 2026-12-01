@@ -27,7 +27,7 @@ pub use key::GlueKey;
 pub use lent::{ForeignLent, Shadow};
 pub use objects::{
     Address, Counted, Found, Interfaces, Record, Served, Shield, Table, Weak, add_reference, alive,
-    counted, guarded, object, peek, query, release, serve,
+    counted, guarded, object, query, release, serve,
 };
 pub use pointers::{
     MOST_TEXT_UNITS, read_bytes, read_only_at, read_text, writable_at, write_bytes,
@@ -192,22 +192,6 @@ pub fn related<V: Send + Sync + 'static>(
     role: &'static str,
 ) -> Option<Counted> {
     related_at::<V>(key, address, role, 0)
-}
-
-/// Returns a reference to the object that made our object of type `V` at `address`, if it plays `role` and lives,
-/// read with no reference to our object taken.
-pub fn made_by_of<V: Send + Sync + 'static>(
-    key: GlueKey,
-    address: usize,
-    role: &'static str,
-) -> Option<Counted> {
-    let made_by = peek::<V, Relations, Weak>(key, address, |relations| {
-        relations
-            .made_by
-            .filter(|(made_role, _)| *made_role == role)
-            .map(|(_, weak)| weak)
-    })?;
-    made_by.upgrade()
 }
 
 /// Returns a reference to the `index`th `role` our object of type `V` at `address` handed out, while it lives.
