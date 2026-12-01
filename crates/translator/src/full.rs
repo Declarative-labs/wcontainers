@@ -1644,9 +1644,10 @@ fn frame_checked<G: Guest>(
     // A frame known before joins this check only where the two meet: a frame far above the stack pointer (left by a
     // move down too large to check) leaves bytes between that neither tested. None lies below: every known frame
     // reaches at least to the red zone's bottom (a check reaches to the stack pointer or above, a move up keeps what
-    // stays above that bottom and a join keeps what both reach), and this check reaches below it.
+    // stays above that bottom and a join keeps what both reach), and this check reaches below it, so the check's low is
+    // the joined frame's low.
     let checked = match frame {
-        Some((lo, hi)) if lo <= high => (lo.min(low), hi.max(high)),
+        Some((lo, hi)) if lo <= high => (low, hi.max(high)),
         _ => (low, high),
     };
     (Some((low, (high - low) as u32)), Some(checked))
