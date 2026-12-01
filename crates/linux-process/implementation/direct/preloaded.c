@@ -2,7 +2,8 @@
    with a status of its own (for SIGTRAP at once; for SIGSEGV after faulting inside itself once), one for SIGBUS that
    uses all but one of a run signal stack's frames, and, where a variable asks for each, rounding toward zero and SIGILL
    ignored, with a handler of SIGWINCH that runs an undefined instruction and a check at the process's end that SIGILL
-   is still ignored. */
+   is still ignored; where a variable asks, a handler of SIGILL of three arguments, which ends the process with a status
+   of its own when what it is given is the signal this process sent itself, and with another when it is not. */
 #include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -10,7 +11,14 @@
 #include <sys/auxv.h>
 #include <unistd.h>
 
-enum { ONE_ARGUMENT_EXIT = 71, FAULTED_TWICE_EXIT = 72, NEVER_FAULTED_EXIT = 73, NOT_IGNORED_EXIT = 74 };
+enum {
+    ONE_ARGUMENT_EXIT = 71,
+    FAULTED_TWICE_EXIT = 72,
+    NEVER_FAULTED_EXIT = 73,
+    NOT_IGNORED_EXIT = 74,
+    INFORMED_EXIT = 75,
+    MISINFORMED_EXIT = 76
+};
 
 /* The frames of AT_MINSIGSTKSZ bytes a prepared thread's signal stack holds, as the Linux process interface states, and
    the stride at which the SIGBUS handler touches what it uses, below a page. */
@@ -24,6 +32,7 @@ static const uintptr_t UNMAPPED = 0x10;
    22 and 23). */
 static const char ROUND_TOWARD_ZERO_VARIABLE[] = "WCONTAINERS_ROUND_TOWARD_ZERO";
 static const char IGNORE_ILLEGAL_VARIABLE[] = "WCONTAINERS_IGNORE_ILLEGAL";
+static const char INFORMED_ILLEGAL_VARIABLE[] = "WCONTAINERS_INFORMED_ILLEGAL";
 static const uint64_t ROUND_TOWARD_ZERO = 3ull << 22;
 
 static volatile int faults;
@@ -68,6 +77,14 @@ static void undefined(int signal) {
     __asm__ volatile(".inst 0x00000000");
 }
 
+/* Ends the process with INFORMED_EXIT when the information and context are those of SIGILL sent by this process to
+   itself with tgkill (SI_TKILL, sigaction(2)), and with MISINFORMED_EXIT otherwise. */
+static void informed(int signal, siginfo_t *info, void *context) {
+    int sent = info != 0 && context != 0 && info->si_signo == signal && signal == SIGILL &&
+               info->si_code == SI_TKILL && info->si_pid == getpid();
+    _exit(sent ? INFORMED_EXIT : MISINFORMED_EXIT);
+}
+
 static void install_one(int signal, void (*handler)(int)) {
     struct sigaction action = {0};
     action.sa_handler = handler;
@@ -82,6 +99,13 @@ __attribute__((constructor)) static void install(void) {
     if (getenv(IGNORE_ILLEGAL_VARIABLE)) {
         signal(SIGILL, SIG_IGN);
         install_one(SIGWINCH, undefined);
+    }
+    if (getenv(INFORMED_ILLEGAL_VARIABLE)) {
+        struct sigaction action = {0};
+        action.sa_sigaction = informed;
+        action.sa_flags = SA_SIGINFO;
+        sigemptyset(&action.sa_mask);
+        sigaction(SIGILL, &action, 0);
     }
     if (getenv(ROUND_TOWARD_ZERO_VARIABLE)) {
         uint64_t control;

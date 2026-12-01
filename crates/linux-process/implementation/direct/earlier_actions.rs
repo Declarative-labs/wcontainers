@@ -22,6 +22,7 @@ const IGNORED_FAULT: &str = "ignored-fault";
 const NO_STOP_HANDLER: &str = "no-stop-handler";
 const FAULT_IN_A_HANDLER: &str = "fault-in-a-handler";
 const ONE_ARGUMENT: &str = "one-argument";
+const THREE_ARGUMENTS: &str = "three-arguments";
 const DEEP_HANDLER: &str = "deep-handler";
 const ROUNDING: &str = "rounding";
 /// The variable that loads a library before the child, and the library.
@@ -31,6 +32,7 @@ const PRELOADED: &str = env!("PRELOADED_LIBRARY");
 const CHILD_TEST: &str = "a_child_s_signals";
 /// The statuses the handlers of preloaded.c end their process with.
 const ONE_ARGUMENT_EXIT: i32 = 71;
+const INFORMED_EXIT: i32 = 75;
 const FAULTED_TWICE_EXIT: i32 = 72;
 /// How many times a child signals itself: the first reaches a run's handler, the second whatever that gave back.
 const SIGNALS: usize = 2;
@@ -48,6 +50,8 @@ const ROUND_TOWARD_ZERO_VARIABLE: &str = "WCONTAINERS_ROUND_TOWARD_ZERO";
 const ROUNDING_MODE: u64 = 0b11 << 22;
 /// The variable that makes preloaded.c ignore SIGILL, and run an undefined instruction in its handler of SIGWINCH.
 const IGNORE_ILLEGAL_VARIABLE: &str = "WCONTAINERS_IGNORE_ILLEGAL";
+/// The variable that makes preloaded.c set a handler of three arguments for SIGILL.
+const INFORMED_ILLEGAL_VARIABLE: &str = "WCONTAINERS_INFORMED_ILLEGAL";
 /// How long a child that ends at once may take before it is taken for one that runs a faulting instruction for ever,
 /// and how often it is looked at until then.
 const CHILD_LIMIT: Duration = Duration::from_secs(60);
@@ -124,7 +128,7 @@ fn a_child_s_signals() {
         _ => {}
     }
     let signal = match part.as_str() {
-        DEFAULT_ACTION | IGNORED_ACTION => Signal::ILL,
+        DEFAULT_ACTION | IGNORED_ACTION | THREE_ARGUMENTS => Signal::ILL,
         IGNORED_FAULT => Signal::WINCH,
         NO_STOP_HANDLER => RUN_STOP_SIGNAL,
         FAULT_IN_A_HANDLER => Signal::SEGV,
@@ -179,6 +183,14 @@ fn an_earlier_ignored_signal_stays_ignored() {
 fn an_undefined_instruction_ends_a_process_that_ignored_it() {
     let status = child_status_within_limit(IGNORED_FAULT, &[(IGNORE_ILLEGAL_VARIABLE, "1")]);
     assert_eq!(status.signal(), Some(Signal::ILL.as_raw()), "{status:?}");
+}
+
+/// A handler of three arguments this process had for the undefined-instruction signal before a run's is called with
+/// the information and context the kernel gave: the signal, sent by this process to itself with tgkill.
+#[test]
+fn an_earlier_handler_of_three_arguments_is_given_the_signal_s_information() {
+    let output = child(THREE_ARGUMENTS, true, &[(INFORMED_ILLEGAL_VARIABLE, "1")]);
+    assert_eq!(output.status.code(), Some(INFORMED_EXIT), "{output:?}");
 }
 
 /// A handler of one argument this process had for the breakpoint signal before a run's is called.
