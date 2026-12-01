@@ -618,22 +618,23 @@ pub(crate) fn write_buffer_from_impl(
     let len = data.len();
     let at = b.base.get() + offset;
     let ordered = matches!(mode, WriteMode::Ordered | WriteMode::Discard);
-    let now = len > 0
-        && offset
+    let now = core::num::NonZeroU64::new(len).filter(|_| {
+        offset
             .checked_add(len)
             .is_some_and(|end| end <= b.desc.size)
-        && !(ordered && pending(gpu, b.used_in.get()))
-        && at.is_multiple_of(ALIGN)
-        && len.is_multiple_of(ALIGN)
-        && !gpu.lead_pending(&b);
+            && !(ordered && pending(gpu, b.used_in.get()))
+            && at.is_multiple_of(ALIGN)
+            && len.is_multiple_of(ALIGN)
+            && !gpu.lead_pending(&b)
+    });
     // The queue's staging bytes take the bytes a part at a time through a small buffer, which stays
     // in the cache: no copy of the whole is made first.
-    let staged = now.then(|| {
+    let staged = now.and_then(|size| {
         b.wrote();
         let raw = b.raw.borrow();
-        core::num::NonZeroU64::new(len).and_then(|size| gpu.queue.write_buffer_with(&raw, at, size))
+        gpu.queue.write_buffer_with(&raw, at, size)
     });
-    if let Some(Some(mut staged)) = staged {
+    if let Some(mut staged) = staged {
         let mut part = [0u8; STAGED_PART];
         let mut view = staged.slice(..);
         let mut done = 0;
