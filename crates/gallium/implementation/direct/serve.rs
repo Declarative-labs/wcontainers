@@ -581,7 +581,10 @@ mod tests {
 
     use wcontainers_gallium_recording::Recording;
 
-    use super::{Served, context_destroy, screen_destroy};
+    use wcontainers_gallium_recording::Drops;
+
+    use super::{Served, caps, compute_caps, context_destroy, screen_destroy, shader_caps};
+    use crate::flat::{FlatCaps, FlatComputeCaps, FlatShaderCaps};
     use crate::registry;
 
     /// A key no call handed out.
@@ -599,5 +602,23 @@ mod tests {
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
         assert_eq!(log.calls(), ["destroy"], "the implementation received the screen's destroy alone");
         assert_eq!(log.alive(), 0, "the screen died with its destroy");
+    }
+
+    /// An implementation whose every capability call panics leaves Mesa's defaults: each stage's and the compute
+    /// capabilities zero (Mesa sets none), the screen's the trait's defaults (u_init_pipe_screen_caps's, which
+    /// `caps_are_mesas_defaults` holds them to) with the two Mesa computes from the stages' as serve.c passed them.
+    #[test]
+    fn capabilities_of_a_panicking_implementation_are_mesas_defaults() {
+        let recording = Recording::panicking(0, usize::MAX, Drops::Quiet);
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let zero_stage = FlatShaderCaps::of(&wcontainers_gallium::ShaderCaps::default());
+        assert_eq!(format!("{:?}", shader_caps::<Recording>(key, 0, 1)), format!("{zero_stage:?}"), "a stage's capabilities");
+        let defaults = FlatCaps::of(&wcontainers_gallium::Caps { max_constant_buffer_size: 4096, hardware_gl_select: true, ..wcontainers_gallium::Caps::default() });
+        assert_eq!(format!("{:?}", caps::<Recording>(key, 0, 4096, 1)), format!("{defaults:?}"), "the screen's capabilities");
+        let zero_compute = FlatComputeCaps::of(&wcontainers_gallium::ComputeCaps::default());
+        assert_eq!(format!("{:?}", compute_caps::<Recording>(key, 0)), format!("{zero_compute:?}"), "the compute capabilities");
+        assert_eq!(log.calls().len(), 3, "each capability call reached the implementation (and panicked)");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
     }
 }

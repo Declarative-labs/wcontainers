@@ -1595,7 +1595,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 
 /// One hostile run in the process `one_panicking_run` is for: `payload` (a panic whose payload's drop panics, under the
 /// glue's guard), `every` (every call and drop of the implementation panics), `left` (states never given back, each drop
-/// panicking even while another panic unwinds) or `call k` (case 0 with the implementation's call k panicking and each
+/// panicking) or `call k` (case 0 with the implementation's call k panicking and each
 /// drop panicking). What C sees and what reached the implementation must be as stated, every value of the implementation
 /// must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
@@ -1611,7 +1611,7 @@ fn panicking_run(run: &str) -> Result<(), String> {
     let call = run.strip_prefix("call ").map(|k| k.parse::<usize>().map_err(|error| format!("{run}: {error}"))).transpose()?;
     let recording = match (run, call) {
         ("every", _) => Recording::panicking(0, usize::MAX, Drops::PanicAlone),
-        ("left", _) => Recording::panicking(usize::MAX, usize::MAX, Drops::PanicAlways),
+        ("left", _) => Recording::panicking(usize::MAX, usize::MAX, Drops::PanicAlone),
         (_, Some(k)) => Recording::panicking(k, k.saturating_add(1), Drops::PanicAlone),
         _ => return Err(format!("no such run: {run}")),
     };
@@ -1698,8 +1698,8 @@ fn every_call_and_drop_panicking_stays_in_rust() {
     panicking_runs(&["every".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// States of every kind never given back, whose drops all panic, even while another panic unwinds: they die with the
-/// screen, each alone, and the process lives.
+/// States of every kind never given back, whose drops all panic: they die with the screen, each alone (a drop of one
+/// while another's panic unwinds would abort the process), and the process lives.
 #[test]
 fn values_left_behind_die_alone_with_the_screen() {
     panicking_runs(&["left".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));

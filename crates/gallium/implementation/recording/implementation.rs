@@ -20,8 +20,6 @@ pub enum Drops {
     Quiet,
     /// Each panics, but one while another panic unwinds (where a second panic would abort the process).
     PanicAlone,
-    /// Each panics, even while another panic unwinds.
-    PanicAlways,
 }
 
 /// What the implementation received, in order, and the numbers of the objects it made; how a hostile recording
@@ -88,7 +86,7 @@ impl Log {
     /// One value of this log died; its drop panics where the log's drops panic.
     fn died(&self) {
         self.alive.fetch_sub(1, Ordering::SeqCst);
-        if self.drops == Drops::PanicAlways || (self.drops == Drops::PanicAlone && !std::thread::panicking()) {
+        if self.drops == Drops::PanicAlone && !std::thread::panicking() {
             self.panicked_drops.fetch_add(1, Ordering::SeqCst);
             panic!("a drop of the recording panics");
         }
