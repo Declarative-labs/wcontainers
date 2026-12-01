@@ -52,6 +52,16 @@ Cause: zig 0.16.0's clang does not write the same object for caller.c under -fsa
 named undefined symbols with no name (job gacd58 20261130-195548 job62); ld.bfd and lld both refuse those. zigcc now
 compiles again until the object names none: five fresh builds linked and passed.
 
+### VII.5 The plant bar at the tip's code (MEASURED; d3d/evidence/run-1201/tally.txt)
+Master list 4988 rows (md5 79960ed691a0; check-list: 0 not where they name): the earlier 4750 rows, this run's class rows
+(guard 71, the check's own 9), and the 209 null rows. Runners gacd61, gacd63, gacd65, gacd67, gacd69 (each suite run
+unplanted before and after, every baseline status 0). Every row judged: 4968 CAUGHT, 20 SURVIVED, all null rows:
+Direct3D 12's 9 (no C caller of Direct3D 12 passes null outs yet), D3D11CreateDevice(AndSwapChain)'s 5 null answers,
+CreateVideoProcessorInputView/OutputView, GetCryptoSessionPrivateDataSize, SwapDeviceContextState (its glue refuses a
+null ppPreviousState before swapping: a defect, READ serve.rs device_context1_swap_device_context_state), and two fence
+rows the later sweep catches (hand run). Rows 16 and 17 ended their tests by SIGSEGV (job64), counted CAUGHT.
+Fuzzing under AddressSanitizer: two lies at once 3 x 10M (0 reports, no abort), one lie 1 x 10M, the C caller 3 x 10M.
+
 ## VI. Run of 2026-11-30: the check's four survivors, COM's code under plant, the fuzzing abort (logs d3d/evidence/run-1130/)
 
 His main (FETCH_HEAD 4406c0201) was already inside the branch: nothing to merge. Every job ran on the ARM64 machine but
