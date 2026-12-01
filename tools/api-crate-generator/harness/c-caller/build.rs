@@ -19,7 +19,10 @@ fn c_tests() {
         println!("cargo:rerun-if-changed=tests/exact/exact.c");
     }
     if std::env::var_os("STAND_INS_ASAN").is_some() {
-        build.flag("-fsanitize=address").flag("-fno-omit-frame-pointer").flag("-fno-sanitize=undefined");
+        // No section per data item and no dead stripping of the instrumented globals: with cc's defaults, zig 0.16.0's
+        // clang now and then writes an object holding a section symbol of no section, which no linker takes (13 of 24
+        // compiles of the C caller); with both off, none (0 of 24). Globals are instrumented either way.
+        build.flag("-fsanitize=address").flag("-fno-data-sections").flag("-fno-sanitize-address-globals-dead-stripping").flag("-fno-omit-frame-pointer").flag("-fno-sanitize=undefined");
     }
     build.compile("direct_c_tests");
     let out = std::env::var("OUT_DIR").unwrap_or_default();

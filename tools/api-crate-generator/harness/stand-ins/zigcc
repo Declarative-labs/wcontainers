@@ -3,9 +3,10 @@
 # Rust toolchain's AddressSanitizer runtime (gcc's would bring its own runtime). Drops cc-rs's target flag, which zig
 # spells differently.
 #
-# zig 0.16.0's clang does not always write the same object for the same source under -fsanitize=address: of eight
-# compiles of the C caller, some objects name symbols with no name (undefined), which no linker resolves. An object
-# is compiled again until it names none (at most 16 times; then the compile fails).
+# zig 0.16.0's clang, with a section per data item and AddressSanitizer's dead stripping of instrumented globals on,
+# now and then writes an object holding a section symbol of no section (undefined, with no name), which no linker takes;
+# the build scripts turn both off (-fno-data-sections -fno-sanitize-address-globals-dead-stripping). An object that
+# still names such a symbol fails the compile here, so that it is seen at once rather than at the link.
 args=()
 output=""
 take_output=0
@@ -15,12 +16,9 @@ for arg in "$@"; do
     if [ $take_output = 1 ]; then output=$arg; take_output=0; fi
     [ "$arg" = "-o" ] && take_output=1
 done
-for attempt in $(seq 1 16); do
-    zig cc "${args[@]}" || exit $?
-    [ -z "$output" ] || [ ! -f "$output" ] && exit 0
-    unnamed=$(readelf -sW "$output" 2>/dev/null | awk '$1 != "0:" && $7 == "UND" && $8 == ""' | wc -l)
-    [ "$unnamed" = 0 ] && exit 0
-    echo "zigcc: $output names $unnamed undefined symbols with no name (attempt $attempt); compiled again" >&2
-done
-echo "zigcc: $output still names undefined symbols with no name after 16 compiles" >&2
+zig cc "${args[@]}" || exit $?
+{ [ -z "$output" ] || [ ! -f "$output" ]; } && exit 0
+unnamed=$(readelf -sW "$output" 2>/dev/null | awk '$1 != "0:" && $7 == "UND" && $8 == ""' | wc -l)
+[ "$unnamed" = 0 ] && exit 0
+echo "zigcc: $output names $unnamed undefined symbols with no name" >&2
 exit 1
