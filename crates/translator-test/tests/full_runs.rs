@@ -602,6 +602,155 @@ fn a_group_check_covers_the_bytes_its_accesses_touch() {
     }
 }
 
+/// `xor edi, edi; mov eax, 60; syscall` (<https://www.felixcloutier.com/x86/syscall>): Linux's `exit`
+/// (<https://github.com/torvalds/linux/blob/master/arch/x86/entry/syscalls/syscall_64.tbl>) with status 0.
+const EXIT_X86_64: [u8; 9] = [0x31, 0xFF, 0xB8, 0x3C, 0x00, 0x00, 0x00, 0x0F, 0x05];
+/// `mov rdi, rsp` (<https://www.felixcloutier.com/x86/mov>).
+const RDI_FROM_RSP_X86_64: [u8; 3] = [0x48, 0x89, 0xE7];
+/// `mov rax, [rdi]`.
+const LOAD_RAX_AT_RDI: [u8; 3] = [0x48, 0x8B, 0x07];
+/// `mov al, [rdi + 8]`: the byte just past [`LOAD_RAX_AT_RDI`]'s.
+const LOAD_AL_AT_RDI_8: [u8; 3] = [0x8A, 0x47, 0x08];
+
+/// One bound a frame or group check is emitted with: a run, given a value, of the smallest function whose check's
+/// first untested byte sits at that bound on a page that allows nothing; the value on the tested side and the one a
+/// byte past it; and, at each, how the run stopped and the times it left to code that checks every access.
+struct EmittedBound {
+    place: &'static str,
+    run: fn(i64) -> (Stopped, u64),
+    tested: i64,
+    untested: i64,
+    ends: [(Stopped, u64); 2],
+}
+
+/// A read that faults at `address`.
+fn read_fault(address: u64) -> Stopped {
+    Stopped::Exit(Exit::MemoryFault {
+        address,
+        access: Access::Read,
+    })
+}
+
+/// ARM64 code from ops run with x4 given and the pages of `writable` reading and writing: how it stopped, and the times
+/// it left to code that checks every access.
+fn run_arm64(code: &[u8], writable: &[Range<u64>], x4: u64) -> (Stopped, u64) {
+    let (stopped, _, machine) = run(code, &full(writable), x4);
+    (stopped, machine.count(Reason::LeftToAddress))
+}
+
+/// Every bound a frame or group check is emitted with tests exactly its bytes: with its first untested byte on a page
+/// that allows nothing it passes, and a byte further it fails and leaves, so an access there faults exactly.
+#[test]
+fn every_emitted_frame_and_group_bound_tests_exactly_its_bytes() {
+    let page_bytes = PAGE_SIZE as i64;
+    let bounds = [
+        EmittedBound {
+            place: "a frame check's lowest byte, the red zone's bottom below the move",
+            run: |down| {
+                let code = [
+                    stack_down_x86_64(down as u32),
+                    stack_up_x86_64(down as u32),
+                    EXIT_X86_64.to_vec(),
+                ]
+                .concat();
+                run_x86_64(&code, &[pages(-1, 0)], STACK)
+            },
+            tested: page_bytes - RED_ZONE_X86_64 as i64,
+            untested: page_bytes - RED_ZONE_X86_64 as i64 + 1,
+            ends: [(Stopped::Finished(0), 0), (Stopped::Finished(0), 1)],
+        },
+        EmittedBound {
+            place: "a frame check's highest byte, the return address's last above the stack pointer",
+            run: |sp| {
+                let code = [
+                    stack_down_x86_64(16),
+                    stack_up_x86_64(16),
+                    EXIT_X86_64.to_vec(),
+                ]
+                .concat();
+                run_x86_64(&code, &[page(-1)], STACK.wrapping_add_signed(sp))
+            },
+            tested: -(RETURN_ADDRESS_X86_64 as i64),
+            untested: -(RETURN_ADDRESS_X86_64 as i64) + 1,
+            ends: [(Stopped::Finished(0), 0), (Stopped::Finished(0), 1)],
+        },
+        EmittedBound {
+            place: "a group check's lowest byte, from its second access",
+            run: |sp| {
+                let code = [
+                    RDI_FROM_RSP_X86_64.to_vec(),
+                    LOAD_AL_AT_RDI_8.to_vec(),
+                    LOAD_RAX_AT_RDI.to_vec(),
+                    EXIT_X86_64.to_vec(),
+                ]
+                .concat();
+                run_x86_64(&code, &[page(0)], STACK.wrapping_add_signed(sp))
+            },
+            tested: 0,
+            untested: -1,
+            ends: [(Stopped::Finished(0), 0), (read_fault(STACK - 1), 1)],
+        },
+        EmittedBound {
+            place: "a group check's highest byte, from its second access",
+            run: |sp| {
+                let code = [
+                    RDI_FROM_RSP_X86_64.to_vec(),
+                    LOAD_RAX_AT_RDI.to_vec(),
+                    LOAD_AL_AT_RDI_8.to_vec(),
+                    EXIT_X86_64.to_vec(),
+                ]
+                .concat();
+                run_x86_64(&code, &[page(-1)], STACK.wrapping_add_signed(sp))
+            },
+            tested: -9,
+            untested: -8,
+            ends: [(Stopped::Finished(0), 0), (read_fault(STACK), 1)],
+        },
+        EmittedBound {
+            place: "a group check's highest byte, after a write back before its first access",
+            run: |at| {
+                let at = at as u32;
+                let code = assembled(
+                    |ops| dynasm!(ops ; .arch aarch64 ; ldr x1, [x4, #-8]! ; ldrb w2, [x4, #at]),
+                );
+                run_arm64(&code, &[pages(-2, -1)], STACK - 8)
+            },
+            tested: 15,
+            untested: 16,
+            ends: [(Stopped::Finished(0), 0), (read_fault(STACK), 1)],
+        },
+        EmittedBound {
+            place: "a group check's highest byte, after a write back after its first access",
+            run: |at| {
+                let at = at as u32;
+                let code = assembled(
+                    |ops| dynasm!(ops ; .arch aarch64 ; ldr x1, [x4], #8 ; ldrb w2, [x4, #at]),
+                );
+                run_arm64(&code, &[pages(-2, -1)], STACK - 16)
+            },
+            tested: 7,
+            untested: 8,
+            ends: [(Stopped::Finished(0), 0), (read_fault(STACK), 1)],
+        },
+    ];
+    for bound in bounds {
+        assert_eq!(
+            (bound.untested - bound.tested).abs(),
+            1,
+            "{}: the untested value is a byte past the tested one",
+            bound.place
+        );
+        for (value, end) in [bound.tested, bound.untested].into_iter().zip(bound.ends) {
+            assert_eq!(
+                (bound.run)(value),
+                end,
+                "{} at {value}: the stop and the times it left to code that checks every access",
+                bound.place
+            );
+        }
+    }
+}
+
 /// `mov eax, 5; mov ebx, 7; cmp eax, ebx; mov ecx, [rdx]` with rdx 0, which reaches no page, then `cmp eax, [rsi]`,
 /// which sets every flag again but reads memory, so the load that faults still reads the first comparison's flags.
 const FLAGS_THEN_A_FAULT_X86_64: [u8; 18] = [

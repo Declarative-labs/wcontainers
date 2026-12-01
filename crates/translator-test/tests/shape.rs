@@ -1114,6 +1114,473 @@ fn a_group_reaches_a_page_and_not_a_byte_more_x86_64() {
     }
 }
 
+/// `mov al, [rsp + disp32]` (<https://www.felixcloutier.com/x86/mov>) with the displacement given.
+fn load_al_at_rsp_x86_64(displacement: i32) -> Vec<u8> {
+    [&[0x8A, 0x84, 0x24][..], &displacement.to_le_bytes()].concat()
+}
+
+/// `push qword [rsp + disp32]` (<https://www.felixcloutier.com/x86/push>), whose address is worked out before the move.
+fn push_at_rsp_x86_64(displacement: i32) -> Vec<u8> {
+    [&[0xFF, 0xB4, 0x24][..], &displacement.to_le_bytes()].concat()
+}
+
+/// `mov rax, [rdi + disp32]` (<https://www.felixcloutier.com/x86/mov>) with the displacement given.
+fn load_rax_at_rdi_x86_64(displacement: i32) -> Vec<u8> {
+    [&[0x48, 0x8B, 0x87][..], &displacement.to_le_bytes()].concat()
+}
+
+/// `jz` (<https://www.felixcloutier.com/x86/jcc>) past the `by` bytes after it.
+fn jump_if_zero_x86_64(by: u8) -> Vec<u8> {
+    vec![0x74, by]
+}
+
+/// `jmp` (<https://www.felixcloutier.com/x86/jmp>) past the `by` bytes after it.
+fn jump_x86_64(by: u8) -> Vec<u8> {
+    vec![0xEB, by]
+}
+
+/// The most bytes one frame check covers.
+const MOST_X86_64: u32 = wcontainers_translator::contract::FRAME_CHECK_BYTES as u32;
+/// A move down one frame check cannot cover with a frame known, so what is known is left above the stack pointer.
+const TOO_FAR_X86_64: u32 = MOST_X86_64 + 16;
+/// The bytes a frame known after a move down of 32 with nothing known covers: the red zone, the move and the return
+/// address.
+const FRAME_OF_32_X86_64: u32 = RED_ZONE_X86_64 + 32 + RETURN_ADDRESS_X86_64;
+/// A page, for groups.
+const PAGE_X86_64: i32 = wcontainers_abi::PAGE_SIZE as i32;
+
+/// Two ways from a `test rdi, rdi`, the first `first` and the second `second`, that meet after the second.
+fn ways_x86_64(first: &[Vec<u8>], second: &[Vec<u8>]) -> Vec<u8> {
+    let (first, second) = (first.concat(), second.concat());
+    let width = |code: &Vec<u8>| u8::try_from(code.len()).expect("a short way");
+    [
+        TEST_RDI_X86_64.to_vec(),
+        jump_if_zero_x86_64(width(&first) + 2),
+        first,
+        jump_x86_64(width(&second)),
+        second,
+    ]
+    .concat()
+}
+
+/// One place where a frame or group bound is made, joined, shifted or compared: the smallest x86-64 function whose first
+/// untested byte sits at that bound, built for a value; the value on the tested side and the one a byte past it; and,
+/// at each, the accesses checked alone and the frame and group checks.
+struct Bound {
+    place: &'static str,
+    code: fn(i32) -> Vec<u8>,
+    tested: i32,
+    untested: i32,
+    sites: [(u64, u64); 2],
+}
+
+/// Every place a frame or a group's bound is made, joined, shifted or compared, at the byte where what one check tests
+/// ends: on the tested side the access goes unchecked or the check is left out, and a byte past it the access is
+/// checked alone or the check is made, as the frame and group rules say.
+#[test]
+fn every_frame_and_group_bound_holds_on_both_sides_of_its_byte_x86_64() {
+    let bounds = [
+        Bound {
+            place: "a check with nothing known: its bottom, the red zone below the move, a shift down, an access's start",
+            code: |d| {
+                [
+                    stack_down_x86_64(32),
+                    load_al_at_rsp_x86_64(d),
+                    stack_up_x86_64(32),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: -(RED_ZONE_X86_64 as i32),
+            untested: -(RED_ZONE_X86_64 as i32) - 1,
+            sites: [(0, 1), (1, 1)],
+        },
+        Bound {
+            place: "a check with nothing known: its top, the return address above the move, a shift down, an access's end",
+            code: |d| {
+                [
+                    stack_down_x86_64(32),
+                    load_al_at_rsp_x86_64(d),
+                    stack_up_x86_64(32),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: (32 + RETURN_ADDRESS_X86_64) as i32 - 1,
+            untested: (32 + RETURN_ADDRESS_X86_64) as i32,
+            sites: [(0, 1), (1, 1)],
+        },
+        Bound {
+            place: "a check joined to the frame known before it: the joined bottom is the check's",
+            code: |d| {
+                [
+                    stack_down_x86_64(32),
+                    SYSTEM_CALL_X86_64.to_vec(),
+                    stack_down_x86_64(16),
+                    load_al_at_rsp_x86_64(d),
+                    stack_up_x86_64(48),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: -(RED_ZONE_X86_64 as i32),
+            untested: -(RED_ZONE_X86_64 as i32) - 1,
+            sites: [(0, 2), (1, 2)],
+        },
+        Bound {
+            place: "a check joined to the frame known before it: the joined top is the frame's",
+            code: |d| {
+                [
+                    stack_down_x86_64(32),
+                    SYSTEM_CALL_X86_64.to_vec(),
+                    stack_down_x86_64(16),
+                    load_al_at_rsp_x86_64(d),
+                    stack_up_x86_64(48),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: (48 + RETURN_ADDRESS_X86_64) as i32 - 1,
+            untested: (48 + RETURN_ADDRESS_X86_64) as i32,
+            sites: [(0, 2), (1, 2)],
+        },
+        Bound {
+            place: "a check joined to a frame whose top is below the stack pointer: the joined top is the check's",
+            code: |d| {
+                [
+                    stack_down_x86_64(32),
+                    stack_up_x86_64(64),
+                    stack_down_x86_64(16),
+                    load_al_at_rsp_x86_64(d),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: 15,
+            untested: 16,
+            sites: [(0, 2), (1, 2)],
+        },
+        Bound {
+            place: "a frame left the given gap above a check: joined only when they touch",
+            code: |gap| {
+                [
+                    stack_down_x86_64(16),
+                    stack_down_x86_64(TOO_FAR_X86_64),
+                    stack_up_x86_64(TOO_FAR_X86_64 - RED_ZONE_X86_64 - gap as u32),
+                    stack_down_x86_64(16),
+                    LOAD_RAX_AT_RSP_16.to_vec(),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: 0,
+            untested: 1,
+            sites: [(0, 2), (1, 2)],
+        },
+        Bound {
+            place: "a move down the frame reaches, or falls the given bytes short of, with its red zone: no check, or one",
+            code: |short| match short {
+                0 => [
+                    stack_down_x86_64(16),
+                    stack_down_x86_64(16),
+                    stack_up_x86_64(32),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat(),
+                _ => [
+                    stack_down_x86_64(32),
+                    SYSTEM_CALL_X86_64.to_vec(),
+                    stack_down_x86_64(short as u32),
+                    stack_up_x86_64(32 + short as u32),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat(),
+            },
+            tested: 0,
+            untested: 1,
+            sites: [(0, 1), (0, 2)],
+        },
+        Bound {
+            place: "the most one check covers, from a first move",
+            code: |down| {
+                [
+                    stack_down_x86_64(down as u32),
+                    STORE_RAX_AT_RSP.to_vec(),
+                    stack_up_x86_64(down as u32),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: (MOST_X86_64 - RED_ZONE_X86_64 - RETURN_ADDRESS_X86_64) as i32,
+            untested: (MOST_X86_64 - RED_ZONE_X86_64 - RETURN_ADDRESS_X86_64) as i32 + 1,
+            sites: [(0, PAGES_OF_THE_MOST), (2, 0)],
+        },
+        Bound {
+            place: "the most one check covers, over a move that follows",
+            code: |down| {
+                [
+                    stack_down_x86_64(16),
+                    stack_down_x86_64(down as u32),
+                    STORE_RAX_AT_RSP.to_vec(),
+                    stack_up_x86_64(16 + down as u32),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: (MOST_X86_64 - RED_ZONE_X86_64 - RETURN_ADDRESS_X86_64 - 16) as i32,
+            untested: (MOST_X86_64 - RED_ZONE_X86_64 - RETURN_ADDRESS_X86_64 - 16) as i32 + 1,
+            sites: [(0, PAGES_OF_THE_MOST), (0, PAGES_OF_THE_MOST + 1)],
+        },
+        Bound {
+            place: "a move by nothing among the moves one check covers, a move up by a byte ending them",
+            code: |up| {
+                [
+                    stack_down_x86_64(32),
+                    load_al_at_rsp_x86_64(-(RED_ZONE_X86_64 as i32) - 1),
+                    stack_up_x86_64(up as u32),
+                    stack_down_x86_64(16),
+                    stack_up_x86_64(48 - up as u32),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: 0,
+            untested: 1,
+            sites: [(0, 1), (1, 2)],
+        },
+        Bound {
+            place: "a move up by a byte: no frame below the red zone",
+            code: |d| {
+                [
+                    stack_down_x86_64(32),
+                    stack_up_x86_64(1),
+                    load_al_at_rsp_x86_64(d),
+                    stack_up_x86_64(31),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: -(RED_ZONE_X86_64 as i32),
+            untested: -(RED_ZONE_X86_64 as i32) - 1,
+            sites: [(0, 1), (1, 1)],
+        },
+        Bound {
+            place: "a move up that leaves a byte of the frame, or none: a frame known, or nothing, at the next check",
+            code: |up| {
+                [
+                    stack_down_x86_64(32),
+                    stack_up_x86_64(up as u32),
+                    stack_down_x86_64(16),
+                    load_al_at_rsp_x86_64(16),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: FRAME_OF_32_X86_64 as i32 - 1,
+            untested: FRAME_OF_32_X86_64 as i32,
+            sites: [(1, 2), (0, 2)],
+        },
+        Bound {
+            place: "a call gives back the frame it had: its top, past the return address it pushed",
+            code: |d| {
+                [
+                    stack_down_x86_64(32),
+                    call_x86_64(15),
+                    load_al_at_rsp_x86_64(d),
+                    stack_up_x86_64(32),
+                    RETURN_X86_64.to_vec(),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: (32 + RETURN_ADDRESS_X86_64) as i32 - 1,
+            untested: (32 + RETURN_ADDRESS_X86_64) as i32,
+            sites: [(1, 2), (2, 2)],
+        },
+        Bound {
+            place: "the return address a call writes below the stack pointer before it, under a frame's top",
+            code: |up| {
+                [
+                    stack_down_x86_64(32),
+                    stack_up_x86_64(up as u32),
+                    call_x86_64(1),
+                    RETURN_X86_64.to_vec(),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: (32 + RETURN_ADDRESS_X86_64) as i32,
+            untested: (32 + RETURN_ADDRESS_X86_64) as i32 + 1,
+            sites: [(2, 2), (3, 2)],
+        },
+        Bound {
+            place: "a push's read, addressed from the stack pointer before it: its end at the frame's top",
+            code: |d| {
+                [
+                    stack_down_x86_64(32),
+                    push_at_rsp_x86_64(d),
+                    stack_up_x86_64(40),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: 32,
+            untested: 33,
+            sites: [(0, 1), (1, 1)],
+        },
+        Bound {
+            place: "a push's read, addressed from the stack pointer before it: its start at the red zone below the push",
+            code: |d| {
+                [
+                    stack_down_x86_64(32),
+                    push_at_rsp_x86_64(d),
+                    stack_up_x86_64(40),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: -((RETURN_ADDRESS_X86_64 + RED_ZONE_X86_64) as i32),
+            untested: -((RETURN_ADDRESS_X86_64 + RED_ZONE_X86_64) as i32) - 1,
+            sites: [(0, 1), (1, 1)],
+        },
+        Bound {
+            place: "two ways' frames meet: the bottom of the higher",
+            code: |d| {
+                let first = [stack_down_x86_64(32)];
+                let second = [
+                    stack_down_x86_64(32),
+                    stack_down_x86_64(TOO_FAR_X86_64),
+                    stack_up_x86_64(TOO_FAR_X86_64 - 1),
+                ];
+                [
+                    ways_x86_64(&first, &second),
+                    load_al_at_rsp_x86_64(d),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: -(RED_ZONE_X86_64 as i32) + 1,
+            untested: -(RED_ZONE_X86_64 as i32),
+            sites: [(0, 2), (1, 2)],
+        },
+        Bound {
+            place: "two ways' frames meet: the top of the lower",
+            code: |d| {
+                let first = [stack_down_x86_64(32)];
+                let second = [
+                    stack_down_x86_64(32),
+                    stack_down_x86_64(TOO_FAR_X86_64),
+                    stack_up_x86_64(TOO_FAR_X86_64 - 1),
+                ];
+                [
+                    ways_x86_64(&first, &second),
+                    load_al_at_rsp_x86_64(d),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: (32 + RETURN_ADDRESS_X86_64) as i32 - 1,
+            untested: (32 + RETURN_ADDRESS_X86_64) as i32,
+            sites: [(0, 2), (1, 2)],
+        },
+        Bound {
+            place: "two ways' frames meet in a byte, or only touch: a frame known, or nothing, at the next check",
+            code: |up| {
+                let first = [stack_down_x86_64(32)];
+                let second = [
+                    stack_down_x86_64(32),
+                    stack_down_x86_64(TOO_FAR_X86_64),
+                    stack_up_x86_64(TOO_FAR_X86_64 - up as u32),
+                ];
+                [
+                    ways_x86_64(&first, &second),
+                    stack_down_x86_64(16),
+                    load_al_at_rsp_x86_64(16),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: FRAME_OF_32_X86_64 as i32 - 1,
+            untested: FRAME_OF_32_X86_64 as i32,
+            sites: [(1, 3), (0, 3)],
+        },
+        Bound {
+            place: "a group's span: its top, from a later access",
+            code: |at| {
+                [
+                    LOAD_RAX_AT_RDI.to_vec(),
+                    load_al_at_rdi_x86_64(at),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: PAGE_X86_64 - 1,
+            untested: PAGE_X86_64,
+            sites: [(1, 1), (3, 0)],
+        },
+        Bound {
+            place: "a group's span: its bottom, from a later access",
+            code: |at| {
+                [
+                    LOAD_RAX_AT_RDI.to_vec(),
+                    load_al_at_rdi_x86_64(at),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: 8 - PAGE_X86_64,
+            untested: 8 - PAGE_X86_64 - 1,
+            sites: [(1, 1), (3, 0)],
+        },
+        Bound {
+            place: "a group's bottom kept from its second access, against a third",
+            code: |at| {
+                [
+                    load_rax_at_rdi_x86_64(PAGE_X86_64 - 8),
+                    load_al_at_rdi_x86_64(0),
+                    load_al_at_rdi_x86_64(at),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: PAGE_X86_64 - 1,
+            untested: PAGE_X86_64,
+            sites: [(1, 1), (2, 1)],
+        },
+        Bound {
+            place: "a group's top kept from its second access, against a third",
+            code: |at| {
+                [
+                    load_al_at_rdi_x86_64(0),
+                    load_rax_at_rdi_x86_64(PAGE_X86_64 - 8),
+                    load_al_at_rdi_x86_64(at),
+                    RETURN_X86_64.to_vec(),
+                ]
+                .concat()
+            },
+            tested: 0,
+            untested: -1,
+            sites: [(1, 1), (2, 1)],
+        },
+    ];
+    for bound in bounds {
+        assert_eq!(
+            (bound.untested - bound.tested).abs(),
+            1,
+            "{}: the untested value is a byte past the tested one",
+            bound.place
+        );
+        for (value, sites) in [bound.tested, bound.untested].into_iter().zip(bound.sites) {
+            assert_eq!(
+                checked_x86_64(&(bound.code)(value)),
+                sites,
+                "{} at {value}: the accesses checked alone and the frame and group checks",
+                bound.place
+            );
+        }
+    }
+}
+
 /// SUBS X2, X2, #1 (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SUBS--immediate---Subtract-immediate--setting-flags->).
 const COUNT_DOWN_X2: u32 = 0xF100_0442;
 /// SUBS X4, X4, #1.
