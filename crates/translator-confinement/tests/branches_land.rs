@@ -19,6 +19,7 @@ use wcontainers_arm64::mirror::{
 };
 use wcontainers_arm64::way::{Kept, SLOT_BITS};
 use wcontainers_arm64::{Arm64 as Translating, Way};
+use wcontainers_guest_cpu::position::{Held, Relocated};
 use wcontainers_processor_architecture::{
     MemoryDelta, MemorySnapshot, ProcessorArchitecture, Simulator,
 };
@@ -85,6 +86,7 @@ struct Translated {
     words: Vec<u32>,
     exits: Vec<wcontainers_guest_cpu::position::DirectExit>,
     tables: Vec<wcontainers_guest_cpu::BranchTable>,
+    spans: Vec<wcontainers_guest_cpu::position::Span>,
 }
 
 fn translated(code: &[u32], look_ahead: LookAhead, way: &Way) -> Translated {
@@ -107,6 +109,7 @@ fn translated(code: &[u32], look_ahead: LookAhead, way: &Way) -> Translated {
             .collect(),
         exits: out.code().exits.clone(),
         tables: out.code().tables.clone(),
+        spans: out.code().spans.clone(),
     }
 }
 
@@ -143,47 +146,61 @@ fn load_indexed(rt: u32, rn: u32) -> u32 {
 /// The test before a loop whose bases are each found aligned to 8 by one test (carry.rs `test_aligned_bases`): after
 /// the loop's look, `and x23, xB, #7` for each base in the order of the loop's loads, each but the last followed by
 /// `cbnz x23` to the word after the last base's branch (the loop as made without the test), the last by `cbz x23`,
-/// taken when every base is aligned, to the copy of the loop, which starts with its own look.
+/// taken when every base is aligned, to the copy of the loop, which starts with its own look. A base the loop's way
+/// withholds is named through a stand-in and is not tested: in a loop that names every register, so that its part
+/// stands in for u and the base, a load through x15 (u, way.rs `Kept::USUAL`) leaves only x1's test.
 #[test]
 fn each_base_s_test_lands_past_the_last_and_the_last_on_the_copy_s_look() {
+    // ldr x<k+10>, [x<base>, x0, lsl #3] for each base, then `adds`, then subs x0, x0, #1; b.ne the first load.
+    let looped = |bases: &[u32], adds: &[u32]| {
+        let mut code: Vec<u32> = (bases.iter().enumerate())
+            .map(|(k, &b)| load_indexed(10 + k as u32, b))
+            .collect();
+        code.extend(adds.iter().map(|&r| 0x9100_0400 | (r << 5) | r));
+        code.push(0xf100_0400);
+        let back = -(code.len() as i64);
+        code.push(0x5400_0001 | ((back as u32) & 0x7_ffff) << 5);
+        code
+    };
+    let mut cases = Vec::new();
     for way in [WINDOW_WAY, Way::Process] {
         for bases in [vec![1u32, 2], vec![1, 2, 5]] {
-            // ldr x<k+10>, [x<base>, x0, lsl #3] for each base, then subs x0, x0, #1; b.ne the first load.
-            let mut code: Vec<u32> = (bases.iter().enumerate())
-                .map(|(k, &b)| load_indexed(10 + k as u32, b))
-                .collect();
-            code.push(0xf100_0400);
-            let back = -(code.len() as i64);
-            code.push(0x5400_0001 | ((back as u32) & 0x7_ffff) << 5);
-            let t = translated(&code, LookAhead::Full, &way);
-            let what = format!("{way:?} bases {bases:?}: {:08x?}", t.words);
-            let words = &t.words;
-            // The loop's look, then the test.
-            assert_eq!(words[0], LOOK, "{what}");
-            let n = bases.len();
-            let after = 2 + 2 * n;
-            for (k, &b) in bases.iter().enumerate() {
-                let at = 2 + 2 * k;
-                assert_eq!(words[at], and_low(23, b, 3), "{what}: base {k}'s test");
-                if k + 1 < n {
-                    let by = (after - (at + 1)) as i64;
-                    assert_eq!(
-                        words[at + 1],
-                        compare_branch(true, 23, by),
-                        "{what}: base {k}"
-                    );
-                    assert_eq!(lands(words, at + 1), Some(after as i64), "{what}: base {k}");
-                } else {
-                    assert_eq!(words[at + 1] & 0xff00_001f, 0xb400_0017, "{what}: cbz x23");
-                    let copy = lands(words, at + 1).expect("a branch") as usize;
-                    assert!(copy > after, "{what}: the copy is after the loop");
-                    assert_eq!(words[copy], LOOK, "{what}: the copy starts with its look");
-                    assert_eq!(
-                        words[copy + 1] & 0xff00_001f,
-                        0xb500_0017,
-                        "{what}: cbnz x23"
-                    );
-                }
+            cases.push((way, looped(&bases, &[]), bases));
+        }
+    }
+    let others: Vec<u32> = (2..31)
+        .filter(|r| ![10, 11, 15, 18, 23, 28].contains(r))
+        .collect();
+    cases.push((WINDOW_WAY, looped(&[15, 1], &others), vec![1]));
+    for (way, code, tested) in cases {
+        let t = translated(&code, LookAhead::Full, &way);
+        let what = format!("{way:?} tested {tested:?}: {:08x?}", t.words);
+        let words = &t.words;
+        // The loop's look, then the test.
+        assert_eq!(words[0], LOOK, "{what}");
+        let n = tested.len();
+        let after = 2 + 2 * n;
+        for (k, &b) in tested.iter().enumerate() {
+            let at = 2 + 2 * k;
+            assert_eq!(words[at], and_low(23, b, 3), "{what}: base {k}'s test");
+            if k + 1 < n {
+                let by = (after - (at + 1)) as i64;
+                assert_eq!(
+                    words[at + 1],
+                    compare_branch(true, 23, by),
+                    "{what}: base {k}"
+                );
+                assert_eq!(lands(words, at + 1), Some(after as i64), "{what}: base {k}");
+            } else {
+                assert_eq!(words[at + 1] & 0xff00_001f, 0xb400_0017, "{what}: cbz x23");
+                let copy = lands(words, at + 1).expect("a branch") as usize;
+                assert!(copy > after, "{what}: the copy is after the loop");
+                assert_eq!(words[copy], LOOK, "{what}: the copy starts with its look");
+                assert_eq!(
+                    words[copy + 1] & 0xff00_001f,
+                    0xb500_0017,
+                    "{what}: cbnz x23"
+                );
             }
         }
     }
@@ -667,4 +684,75 @@ fn moved_loop() -> Vec<u32> {
     code.push(0x5400_0001 | ((back as u32) & 0x7_ffff) << 5);
     code.push(0x9100_0400);
     code
+}
+
+/// Whether `word` is a load or store (Arm ARM: op0 x1x0) whose base register is x28, the register page.
+fn uses_the_page(word: u32) -> bool {
+    word >> 25 & 0b101 == 0b100 && word >> 5 & 0x1f == 28
+}
+
+/// The piece of looks_run.rs `a_branch_into_a_loop_of_another_way_runs_as_the_guest_code`: parts that name every
+/// register but x1, x2, x3, x18, x23 and x28 stand in for u and the base, and the loop `add x24, x24, #1; ldrb w3, [x1],
+/// #1; subs x0, x0, #1; b.ne` is written for a way of its own (way.rs `for_parts`, which takes the piece's loops), one
+/// that keeps the base where the loop names nothing: no word of its turn, from its look to its branch back, but the
+/// look reads or writes the register page.
+#[test]
+fn a_loop_whose_piece_stands_in_is_written_for_a_way_of_its_own() {
+    let named: Vec<u32> = (4..31).filter(|r| ![18, 23, 28].contains(r)).collect();
+    let mut code = vec![0xb400_0002 | ((1 + named.len() as u32) << 5)];
+    code.extend(named.iter().map(|&r| 0x9100_0400 | (r << 5) | r));
+    code.extend([0x9100_0718, 0x3840_1423, 0xf100_0400, 0x54ff_ffa1]);
+    for look_ahead in [LookAhead::Bounded(64), LookAhead::Full] {
+        let t = translated(&code, look_ahead, &WINDOW_WAY);
+        let words = &t.words;
+        let what = format!("{look_ahead:?}: {words:08x?}");
+        // The loop's branch back: a `b.ne` that lands on a look.
+        let (look, back) = (0..words.len())
+            .filter(|&k| words[k] & 0xff00_001f == 0x5400_0001)
+            .find_map(|k| {
+                let j = lands(words, k)? as usize;
+                (words[j] == LOOK).then_some((j, k))
+            })
+            .unwrap_or_else(|| panic!("{what}: a b.ne back to a look"));
+        for (k, &w) in words.iter().enumerate().take(back).skip(look + 2) {
+            assert!(!uses_the_page(w), "{what}: word {k} of the turn uses the page");
+        }
+    }
+}
+
+/// `add x0, x0, #1`, then a loop that names every register but x0, x1, x3, x18, x23 and x28 (looks_run.rs
+/// `moved_loop`): the loop's part keeps u in x3 and the base in x1 (way.rs `for_parts`), and is entered from the first
+/// part, of the usual way, by falling through. At each of its instructions in the main line the position map says
+/// where the guest's registers are (carry.rs `entered`): x3's and x1's values in the words after the page that keep
+/// them (way.rs `IN_PROCESS_WITHHELD_AT` 128, then x15's, the base's, x3's and x1's words: 144 and 152), and x15's and
+/// x24's in their own registers.
+#[test]
+fn a_part_entered_from_another_way_says_where_the_guest_s_registers_are() {
+    let mut code = vec![0x9100_0400];
+    code.extend(moved_loop());
+    let t = translated(&code, LookAhead::Full, &WINDOW_WAY);
+    let what = format!("{:08x?}", t.words);
+    let held = [
+        (3, Held::Page(144)),
+        (1, Held::Page(152)),
+        (15, Held::Register(15)),
+        (24, Held::Register(24)),
+    ];
+    for r in (4..31).filter(|r| ![15, 18, 23, 24, 28].contains(r)) {
+        let add = 0x9100_0400 | (r << 5) | r;
+        let at = t
+            .words
+            .iter()
+            .position(|&w| w == add)
+            .expect("the loop's add");
+        let span = (t.spans.iter())
+            .rfind(|s| s.start as usize <= 4 * at)
+            .expect("a span");
+        for (guest, place) in held {
+            assert!(
+                span.relocated.contains(&Relocated { guest, held: place }),
+                "{what}: add x{r} at word {at}: x{guest} held at {place:?}, the span {span:?}"
+            );
+        }
+    }
 }
