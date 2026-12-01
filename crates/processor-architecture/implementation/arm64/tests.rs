@@ -879,6 +879,28 @@ fn reference_steps_complete_an_add_at_the_next_word_and_return_from_svc_after_it
     );
 }
 
+/// `exception` is none when the last instruction completed, whatever the state before held.
+#[test]
+fn a_completed_instruction_holds_no_exception_after_one_that_raised() {
+    let mut state = to_program(&[ADD_X1_ONE, SVC_0X1234, BR_X1]);
+    // ADD, then SVC, which raises; then BR X1 completes at X1, which ADD made 1.
+    for _ in 0..3 {
+        assert!(crate::step::step_reference(
+            &mut state.processor,
+            &state.memory_mutations,
+            &ADD_SVC_BR
+        ));
+    }
+    assert_eq!(state.processor.program_counter, 1);
+    assert_eq!(state.processor.exception, None);
+    // The Simulator agrees from a state whose processor already holds an exception.
+    let mut held = to_program(&[ADD_X1_ONE]);
+    held.processor.exception = Some(Exception::SupervisorCall { immediate: 0x1234 });
+    let after = run(to_documented(Instruction::AddImmediate64), held).0;
+    assert_eq!(after.program_counter, CODE + 4);
+    assert_eq!(after.exception, None);
+}
+
 #[test]
 fn the_simulator_returns_from_svc_after_it() {
     let after = run(to_documented(Instruction::Svc), to_program(&[SVC_0X1234])).0;
