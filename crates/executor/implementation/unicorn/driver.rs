@@ -2243,3 +2243,77 @@ fn deliver_live(host: &TestHost) {
         crate::backend::Message::Notice(notice) => host.send_notice(notice),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::sync::Mutex;
+
+    use wcontainers_random_source::RandomSource;
+    use wcontainers_system::StreamTransport;
+
+    use super::TestHost;
+    use crate::replay::{Entry, Tape};
+    use crate::streams::End;
+
+    /// A host that answers from a record holding `entry` alone.
+    fn replaying(entry: Entry) -> TestHost {
+        let mut tape = Tape::recording();
+        tape.keep(entry);
+        TestHost {
+            tape: Some(Mutex::new(tape.replaying())),
+            ..TestHost::repeatable(0, None)
+        }
+    }
+
+    /// Returns the message of the panic `run` ends with, or none if it returns.
+    fn panic_of(run: impl FnOnce()) -> Option<String> {
+        let ended = catch_unwind(AssertUnwindSafe(run)).err()?;
+        ended
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| ended.downcast_ref::<&str>().map(ToString::to_string))
+    }
+
+    /// A replay gives the random bytes kept for an ask of their length, and is out of step for an ask of another.
+    #[test]
+    fn a_replay_gives_random_bytes_only_for_an_ask_of_their_length() {
+        let mut bytes = [0u8; 3];
+        replaying(Entry::Random(vec![1, 2, 3]))
+            .fill_random_bytes(&mut RefCell::new(&mut bytes[..]))
+            .expect("the record gives random bytes");
+        assert_eq!(bytes, [1, 2, 3]);
+        let mut longer = [0u8; 4];
+        let host = replaying(Entry::Random(vec![1, 2, 3]));
+        assert_eq!(
+            panic_of(|| {
+                let _ = host.fill_random_bytes(&mut RefCell::new(&mut longer[..]));
+            }),
+            Some(
+                "the replay went out of step at entry 1: Random([1, 2, 3]) was not the kind due"
+                    .to_string()
+            )
+        );
+    }
+
+    /// A replay gives what a stream receive kept into bytes that hold it, and is out of step for bytes too short.
+    #[test]
+    fn a_replay_gives_a_stream_receive_only_into_bytes_that_hold_it() {
+        let kept = || Entry::StreamReceived(Ok(2), vec![7, 8]);
+        let mut bytes = [0u8; 2];
+        let given = replaying(kept()).receive_stream(&End(0), &mut RefCell::new(&mut bytes[..]));
+        assert_eq!((given, bytes), (Ok(2), [7, 8]));
+        let mut shorter = [0u8; 1];
+        let host = replaying(kept());
+        assert_eq!(
+            panic_of(|| {
+                let _ = host.receive_stream(&End(0), &mut RefCell::new(&mut shorter[..]));
+            }),
+            Some(
+                "the replay went out of step at entry 1: StreamReceived(Ok(2), [7, 8]) was not the kind due"
+                    .to_string()
+            )
+        );
+    }
+}
