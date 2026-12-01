@@ -6,7 +6,7 @@ use crate::draw::split_pass;
 use crate::edge::copy_bytes;
 use crate::fill::{aspect_by_draw, depth_by_draw, stencil_by_draw};
 use crate::packed::{copy_buffer_packed, copy_packed, write_packed};
-use crate::{HeldReadback, buffer_of, forget_texture, query_set_of, readback_of, texture_of};
+use crate::{HeldReadback, buffer_of, forget_texture, query_set_of, texture_of};
 use std::collections::HashMap;
 use std::num::NonZeroU64;
 use std::ops::Range;
@@ -395,12 +395,46 @@ fn extent3d(e: Extent, format: Format) -> wgpu::Extent3d {
 /// The bytes are queued, so they land before the commands recorded until the next submit; the
 /// browser stages queued bytes in a ring of its own, natively wgpu copies them once more.
 fn staging_at(gpu: &mut WebGpu, at: u64, data: &[u8]) -> (wgpu::Buffer, u64) {
-    let size = (at + data.len() as u64).next_multiple_of(ALIGN).max(ALIGN);
+    staging_from(gpu, at, &WriteSource::Owned(data))
+}
+
+/// As [`staging_at`], the bytes of `src`.
+fn staging_from(gpu: &mut WebGpu, at: u64, src: &WriteSource<'_>) -> (wgpu::Buffer, u64) {
+    let len = src.len();
+    let size = (at + len).next_multiple_of(ALIGN).max(ALIGN);
     let (buffer, base) = staging_region(gpu, size);
     let mut padded = vec![0; size as usize];
-    padded[at as usize..at as usize + data.len()].copy_from_slice(data);
+    src.copy_into(&mut padded[at as usize..(at + len) as usize]);
     gpu.queue.write_buffer(&buffer, base, &padded);
     (buffer, base)
+}
+
+/// The bytes a buffer write takes.
+pub(crate) enum WriteSource<'a> {
+    /// The caller's own.
+    Owned(&'a [u8]),
+    /// Bytes another party holds and may change during the call: their length, and a read of them
+    /// from an offset by [`VolatileBytes::read_at`]'s rule.
+    Held(u64, &'a dyn Fn(u64, &mut [u8]) -> usize),
+}
+
+impl WriteSource<'_> {
+    fn len(&self) -> u64 {
+        match self {
+            WriteSource::Owned(data) => data.len() as u64,
+            WriteSource::Held(len, _) => *len,
+        }
+    }
+
+    /// Copies all the bytes into `into`, which is as long as they are.
+    fn copy_into(&self, into: &mut [u8]) {
+        match self {
+            WriteSource::Owned(data) => into.copy_from_slice(data),
+            WriteSource::Held(_, read) => {
+                read(0, into);
+            }
+        }
+    }
 }
 
 /// A region of the staging ring no bytes are queued into, for commands to write.
@@ -575,36 +609,11 @@ pub(crate) fn write_buffer_impl(
     data: &[u8],
     mode: WriteMode,
 ) {
-    let Some(b) = buffer_of(gpu, buffer) else {
-        return gpu.fail(GpuError::GONE);
-    };
-    if data.is_empty() {
-        return;
-    }
-    b.wrote();
-    if offset + data.len() as u64 > b.desc.size {
-        gpu.fail("write_buffer past the buffer's end");
-        return;
-    }
-    let recorded = pending(gpu, b.used_in.get());
-    match mode {
-        WriteMode::Ordered if recorded => {
-            staged_write(gpu, &b, offset, data);
-            return;
-        }
-        WriteMode::Discard if recorded && b.in_arena => move_in_arena(gpu, &b),
-        WriteMode::Discard if recorded => rename(gpu, &b),
-        _ => {}
-    }
-    write_now(gpu, &b, offset, data);
+    write_buffer_by(gpu, buffer, offset, &WriteSource::Owned(data), mode);
 }
 
-/// The bytes a write from bytes another party holds moves at a time into the queue's staging bytes.
-const STAGED_PART: usize = 4096;
-
-/// As [`write_buffer_impl`], for bytes another party holds: a write the queue takes now goes
-/// from those bytes into the queue's staging memory by parts ([`STAGED_PART`]); any other is copied
-/// out first.
+/// As [`write_buffer_impl`], for bytes another party holds: each route moves them once, from those
+/// bytes into the staging memory it writes from.
 pub(crate) fn write_buffer_from_impl(
     gpu: &mut WebGpu,
     buffer: &Buffer,
@@ -612,57 +621,80 @@ pub(crate) fn write_buffer_from_impl(
     data: &impl VolatileBytes,
     mode: WriteMode,
 ) {
+    let read = |from: u64, into: &mut [u8]| data.read_at(from, into);
+    write_buffer_by(
+        gpu,
+        buffer,
+        offset,
+        &WriteSource::Held(data.len(), &read),
+        mode,
+    );
+}
+
+fn write_buffer_by(
+    gpu: &mut WebGpu,
+    buffer: &Buffer,
+    offset: u64,
+    src: &WriteSource<'_>,
+    mode: WriteMode,
+) {
     let Some(b) = buffer_of(gpu, buffer) else {
         return gpu.fail(GpuError::GONE);
     };
-    let len = data.len();
-    let at = b.base.get() + offset;
-    let ordered = matches!(mode, WriteMode::Ordered | WriteMode::Discard);
-    let now = core::num::NonZeroU64::new(len).filter(|_| {
-        offset
-            .checked_add(len)
-            .is_some_and(|end| end <= b.desc.size)
-            && !(ordered && pending(gpu, b.used_in.get()))
-            && at.is_multiple_of(ALIGN)
-            && len.is_multiple_of(ALIGN)
-            && !gpu.lead_pending(&b)
-    });
-    // The queue's staging bytes take the bytes a part at a time through a small buffer, which stays
-    // in the cache: no copy of the whole is made first.
-    let staged = now.and_then(|size| {
-        b.wrote();
-        let raw = b.raw.borrow();
-        gpu.queue.write_buffer_with(&raw, at, size)
-    });
-    if let Some(mut staged) = staged {
-        let mut part = [0u8; STAGED_PART];
-        let mut view = staged.slice(..);
-        let mut done = 0;
-        while done < view.len() {
-            let n = part.len().min(view.len() - done);
-            let read = data.read_at(done as u64, &mut part[..n]);
-            view.slice(done..done + read).copy_from_slice(&part[..read]);
-            done += n;
-        }
-    } else {
-        let mut bytes = vec![0; usize::try_from(len).unwrap_or(usize::MAX)];
-        let read = data.read(&mut bytes);
-        bytes.truncate(read);
-        write_buffer_impl(gpu, buffer, offset, &bytes, mode);
+    let len = src.len();
+    if len == 0 {
+        return;
     }
+    b.wrote();
+    if offset.checked_add(len).is_none_or(|end| end > b.desc.size) {
+        gpu.fail("write_buffer past the buffer's end");
+        return;
+    }
+    let recorded = pending(gpu, b.used_in.get());
+    match mode {
+        WriteMode::Ordered if recorded => {
+            staged_write(gpu, &b, offset, src);
+            return;
+        }
+        WriteMode::Discard if recorded && b.in_arena => move_in_arena(gpu, &b),
+        WriteMode::Discard if recorded => rename(gpu, &b),
+        _ => {}
+    }
+    write_now(gpu, &b, offset, src);
 }
+
+/// The bytes a write from bytes another party holds moves at a time into the queue's staging bytes.
+const STAGED_PART: usize = 4096;
 
 /// Writes ahead of every command recorded so far: from the queue, or, for bytes not in whole words
 /// and for any write behind such a one, by a copy in the lead encoder, since queue writes land
 /// before it.
-fn write_now(gpu: &mut WebGpu, b: &BufferObj, offset: u64, data: &[u8]) {
+fn write_now(gpu: &mut WebGpu, b: &BufferObj, offset: u64, src: &WriteSource<'_>) {
     let at = b.base.get() + offset;
-    let words = at.is_multiple_of(ALIGN) && (data.len() as u64).is_multiple_of(ALIGN);
+    let len = src.len();
+    let words = at.is_multiple_of(ALIGN) && len.is_multiple_of(ALIGN);
     if words && !gpu.lead_pending(b) {
-        gpu.queue.write_buffer(&b.raw.borrow(), at, data);
+        let raw = b.raw.borrow();
+        match src {
+            WriteSource::Owned(data) => gpu.queue.write_buffer(&raw, at, data),
+            // A part at a time through a small buffer, which stays in the cache: no copy of the
+            // whole is made first. A write the queue refuses is reported by wgpu.
+            WriteSource::Held(_, read) => {
+                let staged = NonZeroU64::new(len)
+                    .and_then(|size| gpu.queue.write_buffer_with(&raw, at, size));
+                if let Some(mut staged) = staged {
+                    let mut part = [0u8; STAGED_PART];
+                    let mut view = staged.slice(..);
+                    for start in (0..view.len()).step_by(STAGED_PART) {
+                        let n = read(start as u64, &mut part);
+                        view.slice(start..start + n).copy_from_slice(&part[..n]);
+                    }
+                }
+            }
+        }
         return;
     }
-    let (staging, base) = staging_at(gpu, at % ALIGN, data);
+    let (staging, base) = staging_from(gpu, at % ALIGN, src);
     gpu.counters.staged_writes += 1;
     b.lead_in.set(gpu.serial);
     let dst = b.raw.borrow().clone();
@@ -673,19 +705,19 @@ fn write_now(gpu: &mut WebGpu, b: &BufferObj, offset: u64, data: &[u8]) {
         base + at % ALIGN,
         &dst,
         at,
-        data.len() as u64,
+        len,
     );
 }
 
 /// Writes through a staging buffer and a copy recorded in command order, splitting an open pass.
-fn staged_write(gpu: &mut WebGpu, b: &BufferObj, offset: u64, data: &[u8]) {
+fn staged_write(gpu: &mut WebGpu, b: &BufferObj, offset: u64, src: &WriteSource<'_>) {
     let at = b.base.get() + offset;
     // The staged bytes sit in the same place of their word as their destination.
-    let (staging, base) = staging_at(gpu, at % ALIGN, data);
+    let (staging, base) = staging_from(gpu, at % ALIGN, src);
     gpu.counters.staged_writes += 1;
     b.used_in.set(gpu.serial);
     let dst = b.raw.borrow().clone();
-    let size = data.len() as u64;
+    let size = src.len();
     split_pass(gpu, SlowPath::WriteSplitPass, |w| {
         copy_bytes(w, Stream::Main, &staging, base + at % ALIGN, &dst, at, size)
     });
@@ -1982,42 +2014,33 @@ pub(crate) fn resolve_queries_impl(
     Ok(())
 }
 
-/// As [`finish_read_impl`], into bytes another party holds: a read back of one run of bytes
-/// goes from its mapping into them in one copy; any other is finished into a copy first.
+/// As [`finish_read_impl`], into bytes another party holds: each row goes from the mapping, or from
+/// its packed form, into them in one copy.
 pub(crate) fn finish_read_into_impl(
     gpu: &mut WebGpu,
     readback: Readback,
     dst: &mut impl VolatileBytesMut,
 ) {
-    let Some(held) = readback_of(gpu, &readback) else {
-        return gpu.fail(GpuError::GONE);
-    };
-    let o = &*held;
-    let whole = o.state.load(Ordering::Acquire) == MAP_READY
-        && o.packed.is_none()
-        && (o.rows <= 1 || o.pitch == o.row)
-        && dst.len() >= o.row * o.rows;
-    if let (true, Some(buffer)) = (whole, &o.buffer) {
-        let from = o.skip as usize;
-        let to = from + (o.row * o.rows) as usize;
-        {
-            let Ok(data) = buffer.slice(..).get_mapped_range() else {
-                gpu.fail("a ready read back could not be mapped");
-                return;
-            };
-            dst.write(&data[from..to]);
-        }
-        buffer.unmap();
-        buffer.destroy();
-        gpu.objects.readbacks.remove(&readback.0);
-        return;
-    }
-    let mut bytes = vec![0; usize::try_from(dst.len()).unwrap_or(usize::MAX)];
-    finish_read_impl(gpu, readback, &mut bytes);
-    dst.write(&bytes);
+    let len = dst.len();
+    finish_read_by(gpu, readback, len, &mut |at, bytes| {
+        dst.write_at(at, bytes);
+    });
 }
 
 pub(crate) fn finish_read_impl(gpu: &mut WebGpu, readback: Readback, dst: &mut [u8]) {
+    let len = dst.len() as u64;
+    finish_read_by(gpu, readback, len, &mut |at, bytes| {
+        dst[at as usize..][..bytes.len()].copy_from_slice(bytes);
+    });
+}
+
+/// Finishes a read back into `len` bytes, each run of them given to `write` with where it starts.
+fn finish_read_by(
+    gpu: &mut WebGpu,
+    readback: Readback,
+    len: u64,
+    write: &mut dyn FnMut(u64, &[u8]),
+) {
     let Some(held) = gpu.objects.readbacks.remove(&readback.0) else {
         return gpu.fail(GpuError::GONE);
     };
@@ -2030,16 +2053,15 @@ pub(crate) fn finish_read_impl(gpu: &mut WebGpu, readback: Readback, dst: &mut [
     let out_row = o.packed.map_or(o.row, |f| {
         packed::packed_bytes(f, o.row / u64::from(packed::held_bytes(f)))
     });
-    if (dst.len() as u64) < out_row * o.rows {
+    if len < out_row * o.rows {
         gpu.fail(&format!(
-            "finish_read into {} bytes, fewer than the read back's {}",
-            dst.len(),
+            "finish_read into {len} bytes, fewer than the read back's {}",
             out_row * o.rows
         ));
         return;
     }
     let Some(buffer) = &o.buffer else {
-        dst[..o.host.len()].copy_from_slice(&o.host);
+        write(0, &o.host);
         return;
     };
     {
@@ -2050,15 +2072,15 @@ pub(crate) fn finish_read_impl(gpu: &mut WebGpu, readback: Readback, dst: &mut [
         let mut texels = Vec::new();
         for r in 0..o.rows {
             let from = (o.skip + r * o.pitch) as usize;
-            let to = (r * out_row) as usize;
+            let to = r * out_row;
             let row = &data[from..from + o.row as usize];
             match o.packed {
                 Some(format) => {
                     texels.clear();
                     packed::pack(format, row, &mut texels);
-                    dst[to..to + texels.len()].copy_from_slice(&texels);
+                    write(to, &texels);
                 }
-                None => dst[to..to + row.len()].copy_from_slice(row),
+                None => write(to, row),
             }
         }
     }

@@ -5552,6 +5552,90 @@ pub fn read_backs_finish_into_changing_bytes<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// Writes from bytes another party changes during the call land as `write_buffer`'s do: off a word
+/// at both ends or in whole words, into a small uniform buffer made after another, and after a copy
+/// recorded before them, which still reads the bytes from before; each byte a value it held then.
+pub fn buffer_writes_from_changing_bytes_land_in_order<B: Gpu>(mut b: B) {
+    const N: u64 = 64;
+    let usage = BufferUsage::UNIFORM | BufferUsage::COPY_SRC | BufferUsage::COPY_DST;
+    let neighbour = buffer(&mut b, N, usage);
+    let buf = buffer(&mut b, N, usage);
+    b.write_buffer(&neighbour, 0, &pattern(N as usize, 3), WriteMode::Ordered);
+    b.write_buffer(&buf, 0, &pattern(N as usize, 11), WriteMode::Ordered);
+    let mut expected = pattern(N as usize, 11);
+    for (offset, len, seed) in [(3u64, 13usize, 40u8), (16, 32, 80)] {
+        let first = pattern(len, seed);
+        let guest = Drifting::new(first.clone());
+        b.write_buffer_from(&buf, offset, &guest, WriteMode::Ordered);
+        let got = read_buffer(&mut b, &buf, 0, N);
+        let written = offset as usize..offset as usize + len;
+        guest.held(&first, &got[written.clone()]);
+        expected[written.clone()].copy_from_slice(&got[written]);
+        assert_eq!(
+            got, expected,
+            "{len} bytes at {offset}: the bytes around them"
+        );
+    }
+    let copy = buffer(&mut b, N, usage);
+    b.copy_buffer(&buf, 0, &copy, 0, N);
+    let first = pattern(N as usize, 120);
+    let guest = Drifting::new(first.clone());
+    b.write_buffer_from(&buf, 0, &guest, WriteMode::Ordered);
+    assert_eq!(
+        read_buffer(&mut b, &copy, 0, N),
+        expected,
+        "a copy recorded before the write"
+    );
+    guest.held(&first, &read_buffer(&mut b, &buf, 0, N));
+    assert_eq!(
+        read_buffer(&mut b, &neighbour, 0, N),
+        pattern(N as usize, 3),
+        "the buffer made before"
+    );
+    ok(&mut b);
+}
+
+/// A texture read back finished into bytes another party changes during the call leaves them holding
+/// its texels tightly packed: rows of 12 bytes, which a back end may read padded, and 16-bit texels
+/// of a format a back end may hold widened, where the device copies it out.
+pub fn texture_read_backs_finish_into_changing_bytes<B: Gpu>(mut b: B) {
+    const W: u32 = 3;
+    const H: u32 = 4;
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+    let mut formats = vec![Format::Rgba8Unorm];
+    let copied = FormatUse::SAMPLE | FormatUse::COPY_OUT;
+    if b.caps().formats.uses[Format::B5g6r5Unorm as usize].contains(copied) {
+        formats.push(Format::B5g6r5Unorm);
+    }
+    for format in formats {
+        let texel = wcontainers_gpu::format::FORMAT_FACTS[format as usize]
+            .block
+            .2 as usize;
+        let t = texture(&mut b, format, (W, H), 1, 1, usage);
+        let data = pattern(W as usize * H as usize * texel, 57);
+        b.write_texture(
+            &region(&t, 0, 0, 0, 0),
+            extent(W, H, 1),
+            &data,
+            W * texel as u32,
+            H,
+            WriteMode::Ordered,
+        );
+        let rb = b
+            .read_back(&ReadSource::Texture {
+                region: region(&t, 0, 0, 0, 0),
+                extent: extent(W, H, 1),
+            })
+            .expect("read_back");
+        b.submit();
+        b.wait_read(&rb);
+        let mut guest = Drifting::new(vec![0; data.len()]);
+        b.finish_read_into(rb, &mut guest);
+        assert_eq!(*guest.bytes.borrow(), data, "{format:?}");
+    }
+    ok(&mut b);
+}
+
 /// Each instance draws the column of its index in a red of a quarter a column: a quad squeezed into
 /// the column's quarter of clip space.
 const COLUMNS: &str = "
@@ -8573,6 +8657,16 @@ macro_rules! tests {
         #[test]
         fn read_backs_finish_into_changing_bytes() {
             $crate::read_backs_finish_into_changing_bytes($value);
+        }
+
+        #[test]
+        fn buffer_writes_from_changing_bytes_land_in_order() {
+            $crate::buffer_writes_from_changing_bytes_land_in_order($value);
+        }
+
+        #[test]
+        fn texture_read_backs_finish_into_changing_bytes() {
+            $crate::texture_read_backs_finish_into_changing_bytes($value);
         }
 
         #[test]

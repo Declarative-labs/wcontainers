@@ -296,6 +296,8 @@ shared!(
     buffer_writes_from_changing_bytes_land_as_held,
     texture_writes_from_changing_bytes_land_as_held,
     read_backs_finish_into_changing_bytes,
+    buffer_writes_from_changing_bytes_land_in_order,
+    texture_read_backs_finish_into_changing_bytes,
     indirect_draws_and_dispatches_read_their_arguments_when_they_run,
     timestamps_between_passes_read_back_in_order,
     programs_ask_a_texture_its_levels_and_samples,
