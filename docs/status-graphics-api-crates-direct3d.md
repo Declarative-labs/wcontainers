@@ -11,6 +11,72 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## VIII. Run of 2026-12-01: the null-out survivors, kept getters, the check's three plants (logs d3d/evidence/run-1202/)
+
+His main c92aa9f65 merged first (1a4f6fdd6, a normal merge, no conflict); its 34 interface.rs files are byte-identical
+here. The four Cargo.toml of crates/direct3d-11, direct3d-12, directx-graphics-infrastructure and directx differ from his
+main: this track's moves from earlier milestones, not this run's. Every job ran on the ARM64 machine.
+
+### VIII.1 A getter of changing state asks the implementation at every call (the check's blocking 3)
+The serving glue answered every getter of one object of a kind given out before from its record: RSGetState,
+IAGetInputLayout and SwapDeviceContextState reached the implementation once, then answered the first object forever
+(a swap after the first never happened). Now only the getters an exception line names `Kept` (src/api.rs: GetDevice,
+GetImmediateContext and its three versions, GetClassLinkage: an object that stays the same for the object's life) answer
+from the record; every other one asks the implementation at each call. SwapDeviceContextState with a null
+ppPreviousState swaps and drops only the answer. The maker fast path (`made_by_of`, `peek`) did what `related_of` does
+already: removed. Tests (recorder tests/handed_out.rs): three swaps and three gets reach the implementation three times
+each; GetDevice, GetClassLinkage and each GetImmediateContext answer the object that made or holds them, never asking.
+
+### VIII.2 The null-out survivors (the check's blocking 1)
+- The C caller's null sweep now passes known-good arguments every other try (`polite`: counts 0 or 1, small values,
+  no null where a call needs a pointer, an object of the kind the parameter names, null for an optional one), and tries
+  until the call succeeds (up to 96 times) where a null out is answered by handing out nothing. It noted which succeeded.
+- The C caller took an object parameter's kind from the out form only, so every object in was picked at random (the
+  kind-matched pick never worked): it now reads the metadata's interface type.
+- The honest test states that every reachable case and export with such an out succeeded with it null (so that a
+  reference handed through it is seen outliving the run): 0 missed.
+- Direct3D 12's rows were run without the C caller, which calls every Direct3D 12 entry: its plant key now runs it.
+
+### VIII.3 The check's three survivors and their kind (blocking 2)
+- x8, x10 and every sibling: each description refusal of an exception line (`checked_*`, five in the serving glue,
+  five in the calling glue). The C caller calls each case and export taking one with that description zeroed, politely
+  otherwise: each must answer E_INVALIDARG (counted `checked_accepted` otherwise; the honest test states 0 and that
+  every such case was called).
+- x9: lending.rs `a_subresource_stays_busy_until_its_unmap_ends`: a Map from another thread during the implementation's
+  Unmap answers E_INVALIDARG and never reaches it; after the Unmap a Map from another thread is lent. Siblings: the
+  subresource freed right after `begin_end`, and after the write back before the implementation's Unmap.
+- The calling glue's five description refusals: exact tests `a_resource_description_past_the_ranges_never_reaches_the_system`
+  (a buffer and each texture of no width: E_INVALIDARG, the stand-in never called; one wide: each made) and
+  `a_swap_chain_description_past_the_ranges_never_reaches_the_system` (no buffer refused; two buffers reach the stand-in).
+
+### VIII.4 The C caller under AddressSanitizer, without a retry (non-blocking)
+Measured (job gacd75): with cc's flags, 13 of 24 compiles of caller.c by zig 0.16.0 under -fsanitize=address name a
+section symbol of no section; with -fno-data-sections and -fno-sanitize-address-globals-dead-stripping, 0 of 24. The
+build scripts pass both; zigcc compiles once and fails an object that still names one. 12 of 12 fresh builds linked and
+passed (job gacd76). Root cause inside zig: not found.
+
+### VIII.5 Results (MEASURED; evidence d3d/evidence/run-1202/)
+| Run | Commit | Result |
+|---|---|---|
+| Gate gacd79 | 01e19c40e | generated twice IDENTICAL, SAME AS WRITTEN; check, clippy -D warnings, windows-gnu, windows-msvc 0; tests 0; tests under AddressSanitizer 0 (0 reports); C caller honest default and AddressSanitizer 0 ("cases 753 of 755, exports 9 of 9", "0 of the sweeps' calls missed"); exact 0 and AddressSanitizer 0 (0 reports); lengths 0 |
+| This run's plant list gacd73 (list72.py: every null out row, every checked refusal, the Unmap reservation, every kept answer, the C caller's caught rows of the last master list, the check's ten) | 672a05167 | 246 rows: 229 CAUGHT, 15 SURVIVED, 2 NOT FOUND (the null refusals of the old RSGetState and IAGetInputLayout paths, gone); every baseline 0 before and after. The 20 survivors of the last run: all CAUGHT |
+| The 15: 6 maker fast-path rows | — | equivalent to `related_of`: the fast path removed (b82810653) |
+| The other 9 (5 kept answers, 4 calling-glue refusals) and x8, x9, x10, at the tip with their tests: gacd81, gacd85 | 528344cf5, 153c95882 | 14 of 14 CAUGHT; baselines 0 before and after |
+| cargo-mutants 27.1.0 over the generator's lines this run changed (the diff from 1a4f6fdd6) | 153c95882 | 30 listed: 29 caught, 1 unviable (`c_caller` as `Ok(Default::default())`: `Caller` has no default), 0 missed |
+| AddressSanitizer fuzzing, seeds 11, 12, 13 x 10M: the hostile set; the C caller over every table | 0d8d304a1 | 3 of 3 status 0 (1903 to 2045 s, 0 reports, 0 panics back); 3 of 3 status 0 (170 to 175 s, 0 reports) |
+| The same fuzzing, seeds 21, 22, 23 x 10M (serving code equal to the tip's) | 528344cf5 | 3 of 3 status 0 (1741 to 1985 s, 0 reports); 3 of 3 status 0 (127 to 303 s, 0 reports) |
+| Fresh AddressSanitizer C builds, no retry | the tree with 6a6aad609's flags | 12 of 12 linked and passed |
+
+Unsafe lines (whole word, comment lines left out, .rs/.c/.h, `git grep` at 638e36a1d and 153c95882): COM direct 53/53,
+d3dcommon direct 29/29, DXGI direct 1,536/1,536, Direct3D 11 direct 4,221/4,222 (+1: the new exact test's one marked
+block that builds the calling glue over the stand-in), Direct3D 12 direct 455/455, the
+Direct3D 11 front 10/10, the Direct3D 12 front 493/493; every interface, recorder, hostile and conformance crate 0. Linter
+on the four API crates: 31,999 findings (magic_literal 18,840, public_outside_interface 4,222).
+
+### VIII.6 Next
+D3 step 1 (the (heap, index) line through both glues, the recorder, the hostile set, the suite, the C caller and plants):
+not started this run; it waits on nothing.
+
 ## VII. Run of 2026-11-30 evening: his new byte traits, no unshielded value across a call, the check's six survivors (logs d3d/evidence/run-1201/)
 
 His main 23314f382 merged first (e1604c945, a normal merge, no conflict); every owner interface file is byte-identical to
