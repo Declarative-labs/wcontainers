@@ -1211,3 +1211,92 @@ Merge his main `23314f382` and fit the kernel library to VolatileBytesMut and th
 socket and random interfaces; the harness builds again once the executor conformance suite and
 the host sockets follow it (other tracks). Then the independent check of this run. KP2 and KF
 wait on his Linux kernel crate. x86-64: not measured (no machine).
+
+## 2026-12-01, run 40: his main with the split bytes, the check's three plants, the mutation pass
+
+His main `c92aa9f65` (VolatileBytes split into a reading half and VolatileBytesMut, `read_array_at`
+and `write_array_at` required; the system, tcp, udp, icmp, raw and random interfaces take the new
+byte types) merged as `c1039e1b0`. Every owner file beside an `interface.rs` (104) and the root
+Cargo.toml, reviewable-answers.toml, AGENTS.md and rust-toolchain.toml are byte-identical to it
+(MEASURED). Code tip `424233cc8`.
+
+### The fit to the split bytes
+- Kernel library (this track): ends.rs, guest_machine.rs, implementation.rs, socket/outside.rs
+  take `&mut` bytes; the unit tests' `Absent` implements both halves.
+- Harness (this track): driver.rs, tcp.rs and udp.rs receive into `&mut impl VolatileBytesMut`.
+- Other tracks' crates the harness builds on, fitted so it builds (mechanical, nothing else):
+  the stand-in's space.rs (UnicornBytes implements both halves; its array reads and writes refuse
+  any array not wholly inside, which the volatile bytes suite caught: an empty array past the end
+  was read), standin.rs's one test import, the executor suite's helpers, the icmp and raw hosts
+  (a copy in and out of the bytes in place of the sink and source, whose fall-back branches could
+  no longer run), their suites' CellBytes and their waiting tests, the runtime's host calls
+  (host_call.rs, same reason) and its receive signatures, the system suite's CellBytes, and the
+  seeded policy's signatures and its conformance run.
+- New test homes: the stand-in's conformance run holds its lent bytes to the volatile bytes suite
+  (`lent_bytes::`, 16 tests); host_call.rs has two unit tests; the policy's run checks its random
+  bytes are its services'; driver.rs has two replay unit tests.
+
+### The check's three plants, each caught by a test that states the right value (MEASURED)
+- k_filter_flag_kept: new guest filterrestart: getppid answered by a filter's SECCOMP_RET_ERRNO,
+  then a read on an empty pipe a signal interrupts once the child sleeps in it, with and without
+  SA_RESTART, against the reference and against the lines signal(7) gives. Under the plant: ours
+  "read -1 errno 512 byte -", theirs "read 1 errno 0 byte x"; without SA_RESTART ours "errno 512",
+  theirs "errno 4".
+- k_frame_page_below: framewatched also watches the page below the alternate stack and states the
+  pages met for a handler's frame exactly, from the siginfo's page to the stack's top. Under the
+  plant: met {225281, 225282, 225283}, expected {225282, 225283}.
+- k_frame_ignored_touches: framewatched sends a SIGUSR2 that sigaction set to SIG_IGN with
+  SA_ONSTACK while it is blocked and takes it on unblocking; no watch may be met for it. Caught.
+- All 14 plants (these three and run 39's eleven) caught at `424233cc8` (the filter's restart
+  answer by a hang, status 137 at the 900 s bound). Plant list and runner in
+  SCRATCH/kernel-port/evidence/r40, none in the repository.
+
+### Mutation pass (cargo-mutants 27.1.0, ARM64 only, in place, never in a lock file)
+On the lines this run changed (`--in-diff` against `c1039e1b0`), and by name the functions whose
+signature alone changed:
+
+| Group | Mutants | Caught or timed out | Unviable | Missed |
+|---|---|---|---|---|
+| kernel library | 12 | 4 | 8 | 0 |
+| stand-in's lent bytes | 8 | 8 | 0 | 0 |
+| executor suite's helpers | 5 | 4 | 0 | 1 |
+| runtime host calls and system suite | 16 | 13 + 1 | 0 | 2 |
+| icmp and raw hosts and suites | 18 | 10 | 8 | 0 |
+| signatures: harness (replay guards retried) | 11 | 9 | 2 | 0 |
+| signatures: runtime and policy | 9 | 3 | 6 | 0 |
+
+Missed, for the check:
+- suite.rs write_bytes `+` to `*` (the helper's end): equivalent where it survives (READ): the end
+  only sizes the borrow, and a write copies the buffer's length from its start, so a wider borrow
+  writes the same bytes; a narrower one fails the helper's own assertion.
+- runtime described.rs `read_random_number` with 0 and with 1 (runtime track's code): the one
+  token changed is `&` to `&mut`, as the random source now asks; no test in this workspace reaches
+  LocalSystem's `ProcessorInputs` (it needs a process of a running container on the runtime's own
+  system). Not closed here.
+The selections also listed mutants in functions this run did not change (LocalState::
+receive_stream, udp.rs receive_packet, driver.rs make_back and four struct-field deletions); they
+are outside the bar and listed in the scratch logs.
+
+### Linter (reviewable-rust da55b9d7, no key) on this run's added lines, at `7f62d7bd2`
+3 findings, each `implementation_folder`, a kind already on the same type: UnicornBytes and the
+icmp suite's CellBytes now implement VolatileBytesMut beside VolatileBytes (the split makes the
+second impl), and the policy run's LoopServices implements RandomSource beside Host and
+StreamTransport. The summaries and the suite placement it found at `bd54ba14a` are fixed.
+
+### What carries over to his Linux kernel crate
+The Linux behavior, each pinned by a guest compared with the reference: run 39's list, and now a
+filter's errno leaving a later interrupted call's restart as Linux ends it, and the frames an
+ignored signal does not write. The generic traits of crates/kernel do not carry over.
+
+### KS at `424233cc8` (job kp40w/20261201-002926-2759929, 00:29 to 02:10 UTC, load 103 to 138)
+clippy all targets 0, clippy library 0, fmt 0, `cargo metadata --locked` 0, kernel units 37,
+kernel conformance 22; 116 targets: 92 pass, 24 fail; tests 435 passed (432 and this run's three),
+35 failed, 8 ignored; the failing names are exactly fails16's 35. node 127 s, python 5,420 s,
+embedder 51 of 51, tracing 1, identity 2. The runtime feature (WebAssembly executor) still does not
+build here (101). The icmp and raw host suites, run as root: 58 of 69 and 43 of 54; the 11 and 11
+others need tc or nft, which the machine's shell lacks (they fail at the tool's start).
+
+### Next
+The independent check of this run. KP2 and KF wait on his Linux kernel crate. The other tracks
+whose crates this run fitted (executor, host sockets, runtime) take the fit or their own when they
+merge his main. x86-64: not measured (no machine).
