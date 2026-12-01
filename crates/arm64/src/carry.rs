@@ -1685,9 +1685,9 @@ pub(crate) fn exit(way: Way, code: &mut HostCode, target: u64, commit: Option<Re
     for w in rest {
         code.push(&w.to_le_bytes());
     }
-    if code.offset() > settled {
-        code.leaving(start, code.offset() - settled);
-    }
+    // Linking within the piece links before these words, however many (none where the way keeps u and the base in
+    // their usual registers).
+    code.leaving(start, code.offset() - settled);
     note_place(code, SCRATCH, target, slot, 0);
     word(code, &mut first, moves[0]);
     for (part, w) in moves.iter().enumerate().skip(1) {
@@ -1994,12 +1994,13 @@ fn known_targets(
     let Reg::X(e) = index else {
         return None;
     };
-    let written_after = |from: usize, r: Register| {
+    // From the add on, which itself writes xN alone.
+    let written_from = |from: usize, r: Register| {
         before[from..]
             .iter()
             .any(|(_, later)| touched(later).1.has_bit(bit(r)))
     };
-    if e == n || [n, e].iter().any(|r| way.withheld().contains(r)) || written_after(add + 1, e) {
+    if e == n || [n, e].iter().any(|r| way.withheld().contains(r)) || written_from(add, e) {
         return None;
     }
     let load = habits::last_def(before, index, add)?;
@@ -2347,7 +2348,8 @@ fn exclusive(out: &mut Out, i: &I) {
             };
             let read = if pair && bytes == X_BYTES {
                 let expected = free_pair(out.way, avoid);
-                avoid = avoid.union(only(expected)).union(only(expected + 1));
+                // A pair that holds expected + 1 starts at expected: avoiding that is avoiding both.
+                avoid = avoid.union(only(expected));
                 let new = free_pair(out.way, avoid);
                 for r in [expected, expected + 1, new, new + 1] {
                     borrow(out, r);
