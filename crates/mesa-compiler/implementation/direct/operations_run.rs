@@ -852,7 +852,50 @@ OpReturn
 OpFunctionEnd
 ";
 
-/// Invariance is an output's alone and covers only its own slots (flat.h's `invariant`): of a tessellation control
+/// A vertex program (SPIR-V assembly) of a vec4[2] output at location 0 decorated Invariant, and a plain vec4 output
+/// at location 2: a vertex program's outputs are not arrayed by stage, so the array is the output's own and covers
+/// locations 0 and 1.
+const ARRAY_INVARIANT_SPIRV: &str = "
+OpCapability Shader
+OpMemoryModel Logical GLSL450
+OpEntryPoint Vertex %main \"main\" %pair %plain %position
+OpDecorate %pair Location 0
+OpDecorate %pair Invariant
+OpDecorate %plain Location 2
+OpDecorate %position BuiltIn Position
+%void = OpTypeVoid
+%function = OpTypeFunction %void
+%float = OpTypeFloat 32
+%vec4 = OpTypeVector %float 4
+%uint = OpTypeInt 32 0
+%int = OpTypeInt 32 1
+%two = OpConstant %uint 2
+%pairs = OpTypeArray %vec4 %two
+%pair_pointer = OpTypePointer Output %pairs
+%pair = OpVariable %pair_pointer Output
+%vec4_pointer = OpTypePointer Output %vec4
+%plain = OpVariable %vec4_pointer Output
+%position = OpVariable %vec4_pointer Output
+%zero = OpConstant %int 0
+%one = OpConstant %int 1
+%half = OpConstant %float 0.5
+%value = OpConstantComposite %vec4 %half %half %half %half
+%main = OpFunction %void None %function
+%entry = OpLabel
+%first = OpAccessChain %vec4_pointer %pair %zero
+OpStore %first %value
+%second = OpAccessChain %vec4_pointer %pair %one
+OpStore %second %value
+OpStore %plain %value
+OpStore %position %value
+OpReturn
+OpFunctionEnd
+";
+
+/// Invariance is an output's alone and covers only its own slots (flat.h's `invariant`): of a vertex program, both
+/// slots of the vec4[2] output at location 0 decorated Invariant are invariant (locations 0 and 1: 1 each) and the output
+/// at location 2 is not (0): an array that is not arrayed by stage is the output's own type, and an Invariant decoration
+/// covers the whole variable (SPIR-V 1.6 §3.20 Invariant; GLSL 4.50 §4.8.1); of a tessellation control
 /// program, the per-vertex vec4[3] output at location 0 decorated Invariant is invariant (1) and the output at location 1
 /// is not (0): the outer array of a tessellation control output indexes the vertices (Vulkan 1.3 "Shader Input and
 /// Output Interfaces"), so the output covers one location, not three; of a geometry program, the input at location 0 is not invariant beside the invariant output
@@ -875,6 +918,9 @@ fn invariance_covers_its_own_slots_here() {
         found.sort_unstable();
         found
     };
+    let flat = spirv_flattened(&Bridge::new(), ARRAY_INVARIANT_SPIRV, constants::STAGE_VERTEX);
+    let expected = vec![(constants::VAR_OUTPUT, 0, 1), (constants::VAR_OUTPUT, 1, 1), (constants::VAR_OUTPUT, 2, 0)];
+    assert_eq!(generic(&flat), expected, "the vertex program's (mode, location, invariant)");
     let flat = spirv_flattened(&Bridge::new(), ARRAYED_INVARIANT_SPIRV, constants::STAGE_TESS_CONTROL);
     let mut expected = vec![(constants::VAR_OUTPUT, 0, 1), (constants::VAR_OUTPUT, 1, 0)];
     expected.sort_unstable();
