@@ -22,23 +22,26 @@ pub(crate) const BOOT_MAP_BYTES: u64 = (BOOT_BLOCK_LEVEL as u64 + 1) * PAGE_SIZE
 /// Returns the attributes of the handler's own entries: global, EL1 only, never run by EL0.
 pub(crate) fn to_handler_attributes(attribute_index: u64) -> El1Attributes {
     El1Attributes::VALID
-        | El1Attributes::ACCESSED
-        | El1Attributes::INNER_SHAREABLE
-        | El1Attributes::UXN
-        | El1Attributes::from_bits_retain((attribute_index << ATTRIBUTE_INDEX_SHIFT) as usize)
+        .union(El1Attributes::ACCESSED)
+        .union(El1Attributes::INNER_SHAREABLE)
+        .union(El1Attributes::UXN)
+        .union(El1Attributes::from_bits_retain(
+            (attribute_index << ATTRIBUTE_INDEX_SHIFT) as usize,
+        ))
 }
 
 /// Writes the boot map of the handler's half at guest-physical `root`: guest-physical memory below
 /// [`MEMORY_BASE`] as device memory and `memory` bytes from it as normal memory, through the linear map, in blocks.
 pub(crate) fn write_boot_map(root: u64, memory: u64, mut write: impl FnMut(u64, u64)) {
     let blocks = root + PAGE_SIZE;
-    let table = (El1Attributes::VALID | El1Attributes::TABLE_OR_PAGE).bits() as u64;
-    write(
-        root + level_index(HANDLER_HALF, TOP_LEVEL) * ENTRY_BYTES,
-        blocks | table,
-    );
+    let table = El1Attributes::VALID
+        .union(El1Attributes::TABLE_OR_PAGE)
+        .bits() as u64;
+    // Tables and blocks are aligned, so their addresses hold none of the attribute bits; the handler's half starts at
+    // the top-level table's first entry.
+    write(root, blocks + table);
     let span = level_span(BOOT_BLOCK_LEVEL);
-    let device = to_handler_attributes(ATTRIBUTE_DEVICE) | El1Attributes::PXN;
+    let device = to_handler_attributes(ATTRIBUTE_DEVICE).union(El1Attributes::PXN);
     let mut at = DEVICES.start;
     while at < MEMORY_BASE + memory {
         let attributes = if DEVICES.contains(&at) {
@@ -48,7 +51,7 @@ pub(crate) fn write_boot_map(root: u64, memory: u64, mut write: impl FnMut(u64, 
         };
         write(
             blocks + level_index(at, BOOT_BLOCK_LEVEL) * ENTRY_BYTES,
-            at | attributes.bits() as u64,
+            at + attributes.bits() as u64,
         );
         at += span;
     }
@@ -104,18 +107,18 @@ pub(crate) fn to_boot_registers(root: u64, memory_model_features: u64) -> BootRe
     // accesses allowed, the stack pointer's alignment checked, no pointer authentication or branch targets; `wfi`,
     // `wfe` and CTR_EL0 trap. Exception entry and return synchronize context.
     let sctlr = SctlrEl1::M
-        | SctlrEl1::C
-        | SctlrEl1::I
-        | SctlrEl1::SA
-        | SctlrEl1::SA0
-        | SctlrEl1::UCI
-        | SctlrEl1::DZE
-        | SctlrEl1::EIS
-        | SctlrEl1::EOS
-        | SctlrEl1::SPAN
-        | SctlrEl1::TSCXT
-        | SctlrEl1::NTLSMD
-        | SctlrEl1::LSMAOE;
+        .union(SctlrEl1::C)
+        .union(SctlrEl1::I)
+        .union(SctlrEl1::SA)
+        .union(SctlrEl1::SA0)
+        .union(SctlrEl1::UCI)
+        .union(SctlrEl1::DZE)
+        .union(SctlrEl1::EIS)
+        .union(SctlrEl1::EOS)
+        .union(SctlrEl1::SPAN)
+        .union(SctlrEl1::TSCXT)
+        .union(SctlrEl1::NTLSMD)
+        .union(SctlrEl1::LSMAOE);
     BootRegisters {
         mair: mair.value,
         tcr: tcr.value,
@@ -130,6 +133,9 @@ pub(crate) fn to_boot_registers(root: u64, memory_model_features: u64) -> BootRe
             .value,
     }
 }
+
+// The handler's half starts at the top-level table's first entry.
+const _: () = assert!(level_index(HANDLER_HALF, TOP_LEVEL) == 0);
 
 // The devices take exactly the first block.
 const _: () = assert!(level_span(BOOT_BLOCK_LEVEL) == MEMORY_BASE);

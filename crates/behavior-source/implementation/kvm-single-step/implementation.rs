@@ -678,14 +678,10 @@ impl KvmSingleStepMachine {
                 }
             }
         }
-        // Each message names the first page that differs, so that a broken table never prints all it maps.
+        // Each message gives counts, so that a broken table never prints all it maps.
         if leaves != wanted || frameless {
-            let first = leaves
-                .iter()
-                .zip(&wanted)
-                .find(|(held, given)| held != given);
             eprintln!(
-                "checked loading: the guest's tables map {} pages, the state {}, first apart {first:x?}",
+                "checked loading: the guest's tables map {} pages, the state {}",
                 leaves.len(),
                 wanted.len()
             );
@@ -693,12 +689,8 @@ impl KvmSingleStepMachine {
         }
         // Every page the tables map is one the machine knows to unmap.
         if !leaves.keys().eq(self.resident.mapped.keys()) {
-            let first = leaves
-                .keys()
-                .zip(self.resident.mapped.keys())
-                .find(|(held, known)| held != known);
             eprintln!(
-                "checked loading: the guest's tables map {} pages, the machine knows of {}, first apart {first:x?}",
+                "checked loading: the guest's tables map {} pages, the machine knows of {}",
                 leaves.len(),
                 self.resident.mapped.len()
             );

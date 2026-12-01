@@ -1481,3 +1481,39 @@ fn predicates_go_in_and_come_back_where_the_host_has_sve() {
         }
     }
 }
+
+/// A block descriptor's valid bit, and AttrIndx at 1, MAIR's device memory, in bits 4 to 2
+/// ([Arm ARM D8.3](https://developer.arm.com/documentation/ddi0487/latest)).
+const VALID_BLOCK: u64 = 0b01;
+const DEVICE_INDEX: u64 = 1 << 2;
+/// The boot map's top-level table, and its one table of blocks a page after it.
+const BOOT_ROOT: u64 = 0x4000_0000;
+/// The top-level entry of the handler's half's first address, whose bits 47 to 39 are zero, and the bytes of an entry.
+const HANDLER_HALF_ENTRY: u64 = 0;
+const DESCRIPTOR_BYTES: u64 = 8;
+/// One gibibyte of memory after the devices' gibibyte.
+const BOOT_MEMORY: u64 = 1 << 30;
+
+/// The boot map holds one table entry, for the handler's half, and one block entry for each gibibyte: the devices', as
+/// device memory neither level runs, then memory's, as normal memory EL0 never runs; each global, accessed and inner
+/// shareable, and reached by EL1 alone.
+#[test]
+fn the_boot_map_holds_the_device_and_memory_blocks_the_architecture_gives_them() {
+    let mut written = Vec::new();
+    crate::boot::write_boot_map(BOOT_ROOT, BOOT_MEMORY, |at, entry| {
+        written.push((at, entry))
+    });
+    let blocks = BOOT_ROOT + PAGE_SIZE;
+    let handler = VALID_BLOCK | ACCESSED | INNER_SHAREABLE | EL0_NEVER_RUNS;
+    assert_eq!(
+        written,
+        [
+            (
+                BOOT_ROOT + HANDLER_HALF_ENTRY * DESCRIPTOR_BYTES,
+                blocks | VALID_PAGE
+            ),
+            (blocks, handler | PRIVILEGED_NEVER_RUNS | DEVICE_INDEX),
+            (blocks + DESCRIPTOR_BYTES, BOOT_MEMORY | handler),
+        ]
+    );
+}
