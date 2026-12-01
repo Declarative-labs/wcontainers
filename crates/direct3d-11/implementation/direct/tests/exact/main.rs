@@ -1474,6 +1474,44 @@ fn seventeen_feature_levels_never_reach_the_system() {
     assert_eq!(seen()[6], made + 1, "and reach the system");
 }
 
+/// The calling glue refuses a resource description past d3d11.h's ranges (lengths.rs `checked_buffer` and
+/// `checked_texture_*`: a buffer of no byte, a texture of no texel across) with E_INVALIDARG before the system reads it,
+/// and passes the same description one wide.
+#[test]
+fn a_resource_description_past_the_ranges_never_reaches_the_system() {
+    let _serial = serial();
+    let (device, _context) = stand_in();
+    let invalid = wcontainers_component_object_model::constants::E_INVALIDARG;
+    for width in [0, 1] {
+        let before = seen()[0];
+        let answers = [
+            device
+                .create_buffer(&reference::buffer_desc(width), None)
+                .err(),
+            device
+                .create_texture_1d(&reference::texture_1d_desc(width, 1, 1, 28), &[])
+                .err(),
+            device
+                .create_texture_2d(&reference::texture_2d_desc(width, 1, 1, 1, 28), &[])
+                .err(),
+            device
+                .create_texture_3d(&reference::texture_3d_desc(width, 1, 1, 1, 28), &[])
+                .err(),
+        ];
+        if width == 0 {
+            assert_eq!(
+                answers,
+                [Some(invalid); 4],
+                "a buffer, then textures of each dimension, of no width"
+            );
+            assert_eq!(seen()[0], before, "none reached the system");
+        } else {
+            assert_eq!(answers, [None; 4], "one wide, each is made");
+            assert_eq!(seen()[0], before + 4, "each reached the system");
+        }
+    }
+}
+
 /// The calling glue refuses a swap chain description past d3d11.h's and dxgi.h's ranges (lengths.rs `checked_swap_chain`:
 /// no buffer) with E_INVALIDARG before the system reads it, and passes one within them (two 64 by 32 buffers of
 /// DXGI_FORMAT_R8G8B8A8_UNORM, one sample).
