@@ -163,3 +163,43 @@ fn a_mapping_whose_pitches_cannot_be_lent_is_unmapped_as_mapped() {
     assert_eq!(unmaps, [&format!("ID3D11DeviceContext::Unmap(resource={mapped}, subresource=1)")], "the implementation's mapping given back as it was made");
     drop(others);
 }
+
+/// A subresource stays busy from the start of its Unmap to its end: a Map of it from another thread while the
+/// implementation's Unmap is under way (after the program's bytes were written back) is refused with E_INVALIDARG and
+/// never reaches the implementation; once the Unmap has ended, the same Map from another thread is lent.
+#[test]
+fn a_subresource_stays_busy_until_its_unmap_ends() {
+    let (device, context) = device();
+    let buffer = device.create_buffer(&buffer_desc(), None).expect("a buffer");
+    let mapped = context.map(ResourceRef::Buffer(&buffer), 0, WRITE, 0).expect("a Map");
+    drop(mapped);
+    let maps_before = recorder::calls("ID3D11DeviceContext::Map").len();
+    let during: std::sync::Arc<std::sync::Mutex<Option<Option<wcontainers_component_object_model::structures::HResult>>>> = std::sync::Arc::default();
+    let (other_context, other_buffer, seen) = (context.clone(), buffer.clone(), during.clone());
+    RecordedBytes::during_next_unmap(move || {
+        let answer = std::thread::spawn(move || {
+            let answer = other_context.map(ResourceRef::Buffer(&other_buffer), 0, WRITE, 0).map(drop).err();
+            if answer.is_none() {
+                other_context.unmap(ResourceRef::Buffer(&other_buffer), 0);
+            }
+            answer
+        })
+        .join()
+        .expect("the other thread's Map ended");
+        *seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(answer);
+    });
+    context.unmap(ResourceRef::Buffer(&buffer), 0);
+    let answered = during.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
+    assert_eq!(answered, Some(Some(E_INVALIDARG)), "a Map from another thread during the Unmap is refused");
+    assert_eq!(recorder::calls("ID3D11DeviceContext::Map").len(), maps_before, "the refused Map never reached the implementation");
+    let (other_context, other_buffer) = (context.clone(), buffer.clone());
+    let after = std::thread::spawn(move || {
+        let answer = other_context.map(ResourceRef::Buffer(&other_buffer), 0, WRITE, 0).map(drop).err();
+        other_context.unmap(ResourceRef::Buffer(&other_buffer), 0);
+        answer
+    })
+    .join()
+    .expect("the other thread's Map ended");
+    assert_eq!(after, None, "after the Unmap ended, a Map from another thread is lent");
+    assert_eq!(recorder::calls("ID3D11DeviceContext::Map").len(), maps_before + 1, "that Map reached the implementation");
+}

@@ -175,6 +175,8 @@ thread_local! {
     static AT_UNMAP: core::cell::RefCell<Option<Vec<u8>>> = const { core::cell::RefCell::new(None) };
     /// The row and depth pitches the next Map on this thread answers, when a test chose them.
     static NEXT_PITCHES: core::cell::Cell<Option<(u32, u32)>> = const { core::cell::Cell::new(None) };
+    /// What the next recorder's Unmap on this thread runs while it is under way, when a test chose it.
+    static DURING_NEXT_UNMAP: core::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { core::cell::RefCell::new(None) };
 }
 
 impl RecordedBytes {
@@ -199,10 +201,19 @@ impl RecordedBytes {
         AT_UNMAP.with(|seen| seen.borrow().clone())
     }
 
-    /// Notes what the bytes the last Map lent hold, at the recorder's Unmap.
+    /// Has the next recorder's Unmap on this thread run `during` while it is under way (another thread's calls, made and
+    /// waited for there, come while the Unmap has not ended).
+    pub fn during_next_unmap(during: impl FnOnce() + 'static) {
+        DURING_NEXT_UNMAP.with(|next| *next.borrow_mut() = Some(Box::new(during)));
+    }
+
+    /// Notes what the bytes the last Map lent hold, at the recorder's Unmap, and runs what a test chose to run during it.
     pub fn unmapped() {
         let held = RecordedBytes::last_lent();
         AT_UNMAP.with(|seen| *seen.borrow_mut() = held);
+        if let Some(during) = DURING_NEXT_UNMAP.with(|next| next.borrow_mut().take()) {
+            during();
+        }
     }
 
     /// Has the next Map on this thread answer these row and depth pitches, in place of the recorder's own.

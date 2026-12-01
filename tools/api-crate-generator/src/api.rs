@@ -277,6 +277,12 @@ pub enum Exception {
     /// pitches. The trait takes `&[u8]`; the calling glue refuses fewer bytes than that, the serving glue copies that
     /// many once, and only for a resource whose description it recorded when the resource crossed.
     Upload { method: &'static str, resource: &'static str, subresource: &'static str, region: &'static str, bytes: &'static str, row_pitch: &'static str, depth_pitch: &'static str },
+    /// `getter` hands out an object that stays the same for the life of the object it is asked of (the device that made
+    /// it, a device's immediate context, the class linkage that made a class instance): the serving glue answers the
+    /// one it recorded or served first while that one lives, asking the implementation only when it holds none. Every
+    /// other method that hands out an object asks the implementation at each call, because what it hands out may
+    /// change (a context's bound state, the state a swap hands back).
+    Kept { getter: &'static str },
 }
 
 pub const COMPONENT_OBJECT_MODEL: Api = Api {
@@ -467,6 +473,16 @@ const DIRECT3D_11_EXCEPTIONS: &[Exception] = &[
     Exception::Checked { method: "ID3D11Device::CreateTexture2D", param: "pDesc", rule: "checked_texture_2d" },
     Exception::Checked { method: "ID3D11Device::CreateTexture3D", param: "pDesc", rule: "checked_texture_3d" },
     Exception::Checked { method: "D3D11CreateDeviceAndSwapChain", param: "pSwapChainDesc", rule: "checked_swap_chain" },
+    // https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11devicechild-getdevice: the device that made
+    // the object; https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11device-getimmediatecontext: the
+    // device's one immediate context; a class instance's class linkage is the one that made it. Each stays the same for
+    // the object's life; every other object a method hands out is asked of the implementation at each call.
+    Exception::Kept { getter: "ID3D11DeviceChild::GetDevice" },
+    Exception::Kept { getter: "ID3D11Device::GetImmediateContext" },
+    Exception::Kept { getter: "ID3D11Device1::GetImmediateContext1" },
+    Exception::Kept { getter: "ID3D11Device2::GetImmediateContext2" },
+    Exception::Kept { getter: "ID3D11Device3::GetImmediateContext3" },
+    Exception::Kept { getter: "ID3D11ClassInstance::GetClassLinkage" },
     // https://learn.microsoft.com/windows/win32/api/d3dcommon/ne-d3dcommon-d3d_feature_level: a list of feature levels
     // names each at most once, and d3dcommon.h declares fewer than 16 (the spike's bound, LEVELS).
     Exception::CountRange { method: "D3D11CreateDevice", count: "FeatureLevels", most: 16, start: None, keep: None, keeps: &[] },

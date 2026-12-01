@@ -228,9 +228,10 @@ impl Writer<'_, '_> {
             None => format!("let found = {};", fail("module::<M>()", "E_FAIL")),
         };
         // An object handed out again (a child's device) that the record holds as its maker: read under the word's lock,
-        // with no reference to `this` taken first.
+        // with no reference to `this` taken first. Only a getter whose object stays the same (an exception line).
+        let kept = self.g.exceptions().any(|exception| matches!(exception, Exception::Kept { getter } if *getter == place));
         let out_parts: Vec<&(String, Part)> = glued.parts.iter().filter(|(_, part)| matches!(part, Part::ObjectOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::LentOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::FixedOut { .. } | Part::ValuesOut { .. } | Part::ObjectsOut { .. } | Part::CountByPointer)).collect();
-        if let ([(name, Part::ObjectOut { kinds, made: false })], false, None, Some(_)) = (out_parts.as_slice(), status, &glued.returned, bound) {
+        if let ([(name, Part::ObjectOut { kinds, made: false })], false, None, Some(_), true) = (out_parts.as_slice(), status, &glued.returned, bound, kept) {
             let role = &self.g.kinds[kinds[0]].name;
             let _ = writeln!(inner, "            if !{name}.is_null() && let Some(recorded) = made_by_of::<V>(KEY, this.addr(), \"{role}\") {{");
             let _ = writeln!(inner, "                return Some((recorded.into_address().get().to_ne_bytes(),));\n            }}");
@@ -599,8 +600,9 @@ impl Writer<'_, '_> {
                 let _ = writeln!(inner, "            if let Some(Recorded(recorded)) = found.part::<Recorded<{path}>>() {{\n                let answer = crate::lengths::{rule}(recorded);\n                return {wrap}({answer});\n            }}");
             }
         }
-        // An object handed out again: from what the glue recorded, before asking the implementation.
-        let again = !status && outs.len() == 1 && glued.returned.is_none() && matches!(outs[0].1, Part::ObjectOut { made: false, .. }) && bound.is_some();
+        // An object handed out again: from what the glue recorded, before asking the implementation; only a getter whose
+        // object stays the same (an exception line), every other one asks the implementation at each call.
+        let again = kept && !status && outs.len() == 1 && glued.returned.is_none() && matches!(outs[0].1, Part::ObjectOut { made: false, .. }) && bound.is_some();
         let receiver = if bound.is_some() { "found.value()" } else { "found" };
         let method_name = Self::method_name_of(method, bound.is_none(), self);
         let call = model.ask("the implementation's object of the entry", "api-trait", &method_name, format!("{receiver}.{method_name}({})", args.join(", ")));
