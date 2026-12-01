@@ -2466,8 +2466,8 @@ t2 (texels copied into indices on the GPU not marked unknown) survived because t
 buffer, which takes the host route; the check now copies into both kinds (not yet planted again). The reruns'
 baselines failed twice, both in the plant runner's own baseline on Mesa: `lists_draw_the_largest_index_as_a_vertex`,
 "U8 read once, copied on the GPU" (a fourth rewrite where three were due: the second draw's indices, read back at
-byte 3, left the range marked as holding 0xff). It passed everywhere else at the same commit: 20 native runs, the
-final unplanted run, 4 rounds of 3 fresh-copy baselines at once (12 runs, native 176 and Chrome 150 passed each, load
+byte 3, left the range marked as holding 0xff). It passed everywhere else at the same commit: 20 native runs (16 with the
+tracking printed), the final unplanted run, 4 rounds of 3 fresh-copy baselines at once (12 runs, native 176 and Chrome 150 passed each, load
 58 to 91), and once in the runner's setting with the tracking printed (MEASURED). Cause not found; the lead is the
 read back of index bytes at an offset (`map_buffer_range_read`) returning other bytes, which would also feed a
 rewritten draw wrong indices. So the suite does not pass every time at the tip: this is the first item of the next
@@ -2492,7 +2492,7 @@ an example of the directx crate).
 - Reached: the check's blocking item (unit test and draw); restart.rs and its call sites planted, 26 of 27 caught and
   the 27th given its test; GI5 for WebGPU (copy observed by a test, saving measured on ARM64); webgpu's changed lines
   0 survivors.
-- Not reached: a webgl suite that passes every time (the failure above, 2 of 40 runs, cause not found); t2's test
+- Not reached: a webgl suite that passes every time (the failure above, 2 of 36 runs at the tip, cause not found); t2's test
   not planted again; survivors 0 over all of webgl's and webgpu's hand-written Rust (532 of 2,590 webgl mutants run;
   webgpu's 2,435 not run).
 - Next: the failure above first (trace the second draw's read back of indices in the runner's setting), then t2, t1,
