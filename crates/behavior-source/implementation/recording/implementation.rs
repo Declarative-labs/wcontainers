@@ -15,9 +15,11 @@ use wcontainers_processor_architecture_arm64::{Arm64, Instruction, Processor, Us
 
 pub use crate::deciding::WrittenStates;
 use crate::generated::{GeneratedCases, to_fingerprint};
+pub use crate::reserved::{RESERVED_WORD_ADDRESS, to_reserved_state, to_reserved_words};
 
 mod deciding;
 mod generated;
+mod reserved;
 #[cfg(test)]
 mod tests;
 mod text;

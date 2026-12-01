@@ -3,7 +3,8 @@
 //! `cargo run --release -p wcontainers-behavior-source-recording --example record -- <folder>` runs every state of the
 //! committed Neoverse V2 recording again, in its order; `... -- <folder> <instruction>...` runs the named instructions
 //! on every state the ARM64 state generator makes for them, and `... -- <folder> all` every listed instruction;
-//! `... -- <folder> deciding` keeps, of every listed instruction, only the states that tell its known behaviors apart.
+//! `... -- <folder> deciding` keeps, of every listed instruction, only the states that tell its known behaviors apart;
+//! `... -- <folder> reserved` runs a word of each reserved pattern of every listed instruction.
 
 #[cfg(all(target_arch = "aarch64", target_os = "linux"))]
 fn main() {
@@ -22,6 +23,8 @@ fn main() {
     const EVERY_INSTRUCTION: &str = "all";
     /// The argument that records the deciding states of every listed instruction.
     const DECIDING: &str = "deciding";
+    /// The argument that records a word of each reserved pattern of every listed instruction.
+    const RESERVED: &str = "reserved";
 
     let mut arguments = std::env::args().skip(1);
     let Some(folder) = arguments.next().map(PathBuf::from) else {
@@ -36,6 +39,8 @@ fn main() {
     let started = Instant::now();
     let recorded = if named == [DECIDING] {
         Recording::record_deciding(&mut chip, &generator, Arm64::<User>::list_instructions())
+    } else if named == [RESERVED] {
+        Recording::record_reserved(&mut chip, Arm64::<User>::list_instructions())
     } else if named.is_empty() {
         match Recording::read(Path::new(COMMITTED)) {
             Ok(committed) => committed.record_again(&mut chip, &generator),
