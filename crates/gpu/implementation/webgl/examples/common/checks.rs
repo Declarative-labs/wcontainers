@@ -4303,10 +4303,29 @@ const LARGEST: &str = "
 }
 ";
 
+/// Captures indices 1, 2 and the largest 32-bit value.
+const CAPTURED_LARGEST: &str = "
+struct Ix {
+    @builtin(position) p: vec4<f32>,
+    @location(0) @interpolate(flat) n: u32,
+}
+@vertex fn vs(@builtin(vertex_index) v: u32) -> Ix {
+    var indices = array<u32, 3>(1u, 2u, 4294967295u);
+    var o: Ix;
+    o.p = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    o.n = indices[v];
+    return o;
+}
+@fragment fn fs(i: Ix) -> @location(0) vec4<f32> {
+    return vec4<f32>(f32(i.n), 0.0, 0.0, 1.0);
+}
+";
+
 /// In a draw that does not restart, the largest index value is an ordinary vertex, which GL ES
 /// (always restarting there) would drop: lists and fans holding it draw their triangle, for 8, 16
-/// and 32-bit indices, written by the host or copied on the GPU (`RestartRewrite`, counted only
-/// where a write may have put the value in the draw's range). 32-bit indices holding both 0 and
+/// and 32-bit indices, written by the host, or copied, cleared, copied from texels or captured on
+/// the GPU, in whole or in part (`RestartRewrite`, counted only where a write may have put the value
+/// in the draw's range, and not again once a draw read it). 32-bit indices holding both 0 and
 /// the largest value lose the device as not built.
 pub fn lists_draw_the_largest_index_as_a_vertex() {
     use crate::kit::{self, Kit};
@@ -4378,6 +4397,10 @@ pub fn lists_draw_the_largest_index_as_a_vertex() {
             assert_eq!(rewrites(&mut b), before + 1, "{format:?} {name}");
             draw(&mut b, ib, 3);
             assert_eq!(covered(&mut b), 16, "{format:?} list without it, {name}");
+            // The indices that draw read are known now: drawn again, they go as they are.
+            let before = rewrites(&mut b);
+            draw(&mut b, ib, 3);
+            assert_eq!(rewrites(&mut b), before, "{format:?} read once, {name}");
         }
         let before = rewrites(&mut b);
         draw(&mut b, &host, 3);
@@ -4437,6 +4460,70 @@ pub fn lists_draw_the_largest_index_as_a_vertex() {
             assert_eq!(covered(&mut b), 16, "{format:?}: cleared by [0, 0xff]");
             assert_eq!(rewrites(&mut b), before + 1, "{format:?}: [0, 0xff]");
         }
+        // A clear longer than the part written from the host (`PATTERN_SPAN`), over indices that
+        // held the largest value: from byte 256 on, indices 1, 2, 3 draw as they are.
+        let pattern = bytes(&[1, 2, 3, 3]);
+        let span = 512;
+        let ib = buffer(&mut b, BufferUsage::INDEX, &vec![0xff; span]);
+        b.clear_buffer(&ib, 0, span as u64, &pattern);
+        let before = rewrites(&mut b);
+        draw(&mut b, &ib, (span / 2 / width) as u32);
+        assert_eq!(covered(&mut b), 16, "{format:?}: a long clear");
+        assert_eq!(rewrites(&mut b), before, "{format:?}: a long clear");
+        // The largest value copied from a texture's texels: the draw keeps it as a vertex.
+        let texel_format = match format {
+            IndexFormat::U8 => Format::R8Uint,
+            IndexFormat::U16 => Format::R16Uint,
+            IndexFormat::U32 => Format::R32Uint,
+        };
+        let texels = bytes(&[1, 2, largest, 3]);
+        let row = (4 * width) as u32;
+        let usage = TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST;
+        let source = kit::texture(
+            &mut b,
+            TextureDimension::D2,
+            texel_format,
+            [4, 1, 1],
+            1,
+            usage,
+            false,
+        );
+        let whole_row = TextureRegion {
+            texture: &source,
+            mip: 0,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        };
+        let extent = Extent {
+            width: 4,
+            height: 1,
+            depth_or_layers: 1,
+        };
+        b.write_texture(
+            &whole_row,
+            extent,
+            &texels[..row as usize],
+            row,
+            1,
+            WriteMode::Ordered,
+        );
+        let ib = buffer(&mut b, BufferUsage::INDEX, &vec![0; texels.len()]);
+        let into = CopyBufferTexture {
+            buffer: &ib,
+            offset: 0,
+            row_pitch: row,
+            rows_per_layer: 1,
+        };
+        b.copy_texture_to_buffer(&whole_row, &into, extent);
+        let before = rewrites(&mut b);
+        draw(&mut b, &ib, 0);
+        assert_eq!(covered(&mut b), 16, "{format:?}: copied from a texture");
+        assert_eq!(
+            rewrites(&mut b),
+            before + 1,
+            "{format:?}: copied from a texture"
+        );
         b.begin_pass(&kit::pass(&v, [0; 4], None));
         let source = IndexSource::Guest {
             indices: &indices[..3 * width],
@@ -4460,6 +4547,39 @@ pub fn lists_draw_the_largest_index_as_a_vertex() {
             "{format:?} fan through the largest value"
         );
         assert_eq!(b.status(), DeviceStatus::Ok, "{format:?}");
+    }
+    // The largest 32-bit value captured from a vertex program into indices: the draw keeps it too.
+    if b.caps().features.contains(Features::TRANSFORM_FEEDBACK) {
+        let capture = kit::program(&mut b, CAPTURED_LARGEST, "vs", "fs");
+        let ib = zeros(&mut b, BufferUsage::INDEX | BufferUsage::VERTEX, 12);
+        let targets = [BufferRange {
+            buffer: &ib,
+            offset: 0,
+            size: 12,
+        }];
+        let call = kit::call(&k, &capture, None, &whole, Topology::TriangleList, 3);
+        b.capture_vertices(&call, &targets, false)
+            .expect("capture_vertices");
+        let before = rewrites(&mut b);
+        b.begin_pass(&kit::pass(&v, [0; 4], None));
+        b.draw(&DrawCall {
+            index: Some(IndexBinding {
+                buffer: &ib,
+                offset: 0,
+                format: IndexFormat::U32,
+            }),
+            range: DrawRange::Indexed {
+                first: 0,
+                count: 3,
+                base_vertex: 0,
+                first_instance: 0,
+                instances: 1,
+            },
+            ..kit::call(&k, &program, None, &whole, Topology::TriangleList, 3)
+        });
+        b.end_pass();
+        assert_eq!(covered(&mut b), 16, "captured indices");
+        assert_eq!(rewrites(&mut b), before + 1, "captured indices");
     }
     let indices = words(&[0, 2, u32::MAX, 0]);
     let ib = buffer(&mut b, BufferUsage::INDEX, &indices);

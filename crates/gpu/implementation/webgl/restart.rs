@@ -212,6 +212,9 @@ mod tests {
         m.cleared(11..11);
         assert!(m.may_hold(IndexFormat::U16, 10..12));
         assert!(m.may_hold(IndexFormat::U8, 10..11));
+        // A draw of no indices reads none, inside a range that may hold the value or not.
+        assert!(!m.may_hold(IndexFormat::U16, 11..11));
+        assert!(!m.any(11..11));
     }
 
     #[test]
