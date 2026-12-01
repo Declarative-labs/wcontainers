@@ -19,7 +19,7 @@ use crate::guest_layout::{HANDLER_HALF, linear};
 use crate::machine::{Register, goes_on};
 use crate::syndrome::{to_exception, to_syndrome};
 use crate::{
-    ARENA, ARENA_START, BOOT_MAP, EntryPath, HANDLER, HANDLER_STACK, KEPT_ENTRIES,
+    ARENA, ARENA_START, BOOT_MAP, EntryPath, HANDLER, HANDLER_CODE, HANDLER_STACK, KEPT_ENTRIES,
     KvmSingleStepMachine, MappedRange, MemoryLoading, Reach, Refusal, Resolved, UNMAPPED_TABLES,
     WINDOW_BYTES, count_resident_pages, count_tables, find_latest, join_across_windows,
     release_excess_room, resolve_memory, to_page_entry, to_table_entry, to_unmapped_entry,
@@ -1516,4 +1516,33 @@ fn the_boot_map_holds_the_device_and_memory_blocks_the_architecture_gives_them()
             (blocks + DESCRIPTOR_BYTES, BOOT_MEMORY | handler),
         ]
     );
+}
+
+/// The handler ends with the doorbell, `mov x0`, `hvc #0`, then the branch back to the entry: three instructions of four
+/// bytes from the doorbell to the handler's end.
+const DOORBELL_TO_END: u64 = 3 * 4;
+
+/// A run that reaches the doorbell without the handler ending the slot is refused, and the next state runs as on a fresh
+/// machine: a slot starts as one that has not run.
+#[test]
+#[ignore = "needs KVM"]
+fn a_doorbell_before_the_slot_ends_is_refused() {
+    let state = to_store(DATA + 8, Vec::new());
+    let expected = run_on(&mut to_machine(MemoryLoading::Full), &state);
+    for loading in LOADINGS {
+        let mut chip = to_machine(loading);
+        chip.entry_path = EntryPath::Incremental;
+        run_on(&mut chip, &state);
+        let doorbell = linear(HANDLER) + HANDLER_CODE.len() as u64 - DOORBELL_TO_END;
+        if let Err(error) = chip.machine.set(Register::Pc, doorbell) {
+            panic!("{error:?}");
+        }
+        let answer = chip.execute_single_instruction(state.clone());
+        assert!(
+            matches!(answer, Err(Refusal::SlotNotRun)),
+            "{loading:?}: {:?}",
+            answer.map(|after| after.processor.program_counter)
+        );
+        assert_eq!(run_on(&mut chip, &state), expected, "{loading:?} after");
+    }
 }
