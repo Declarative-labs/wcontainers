@@ -541,11 +541,17 @@ impl Writer<'_, '_> {
 }
 
 /// The out-pointers of an entry through which, passed null, the call goes on and hands out nothing: an object out not
-/// refused for null (src/glue_write.rs: optional, or of a method with no status).
+/// refused for null (src/glue_write.rs: optional, or of a method with no status). One bit per parameter: no method of
+/// the sets has 32 parameters.
 fn null_answered(glued: &Glued, method: &Method) -> u32 {
-    glued.parts.iter().zip(&method.params).enumerate().filter(|(position, ((_, part), param))| {
-        *position < 32 && matches!(part, Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. }) && (param.is_optional || !glued.status)
-    }).fold(0_u32, |mask, (position, _)| mask | (1 << position))
+    glued
+        .parts
+        .iter()
+        .zip(&method.params)
+        .enumerate()
+        .filter(|(_, ((_, part), param))| matches!(part, Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. }) && (param.is_optional || !glued.status))
+        .map(|(position, _)| 1_u32 << position)
+        .sum()
 }
 
 /// Whether a part is a pointer the callee writes through (an out-pointer, which the sweep passes null).
