@@ -542,3 +542,33 @@ fn levels_smaller_than_a_block_take_their_texel_size() {
         }
     }
 }
+
+/// Blocks another party holds, written with `write_texture_from`, read back as written on a device
+/// with BC and one without (decoded, `BlockDecoded`), as the caller's own blocks do.
+#[test]
+fn held_blocks_read_back_as_written() {
+    for features in [
+        wgpu::Features::empty(),
+        wgpu::Features::TEXTURE_COMPRESSION_BC,
+    ] {
+        let mut b = device_without(features);
+        let b = &mut b;
+        let format = Format::Bc1RgbaUnorm;
+        let t = bc_texture(b, format, 1);
+        let mut blocks: Vec<u8> = (0..level_bytes(format, 0))
+            .map(|i| (i as u32 * 13 + 5) as u8)
+            .collect();
+        let want = blocks.clone();
+        let guest = std::cell::RefCell::new(blocks.as_mut_slice());
+        b.write_texture_from(
+            &region(&t, 0),
+            blocks_extent(0),
+            &guest,
+            blocks_extent(0).width / 4 * FORMAT_FACTS[format as usize].block.2,
+            blocks_extent(0).height / 4,
+            WriteMode::Ordered,
+        );
+        assert_eq!(read_level(b, &t, format, 0), want, "{features:?} left out");
+        assert_eq!(b.status(), DeviceStatus::Ok);
+    }
+}

@@ -4,7 +4,7 @@
 //! answer read backs and copies in blocks.
 
 use crate::memory::{
-    finish_read_impl, host_readback, read_back_impl, write_buffer_impl, write_texels,
+    WriteSource, finish_read_impl, host_readback, read_back_impl, write_buffer_impl, write_texels,
     write_texture_impl,
 };
 use wcontainers_gpu::Gpu;
@@ -275,7 +275,8 @@ pub(crate) fn write_blocks(
         height,
         depth_or_layers: extent.depth_or_layers,
     };
-    write_texels(gpu, region, extent, &texels, width * texel, height, mode);
+    let src = WriteSource::Owned(&texels);
+    write_texels(gpu, region, extent, &src, width * texel, height, mode);
 }
 
 /// The blocks of a region of a decoded texture, rows packed.

@@ -37,7 +37,7 @@ use crate::memory::{
     arena_slice, clear_buffer_impl, copy_buffer_impl, copy_buffer_texture, copy_texture_impl,
     finish_read_impl, finish_read_into_impl, give_back_spares, give_back_texture_spares,
     read_back_impl, read_queries_impl, reclaim_spares, release_slice, resolve_queries_impl,
-    write_buffer_from_impl, write_buffer_impl, write_texture_impl,
+    write_buffer_from_impl, write_buffer_impl, write_texture_from_impl, write_texture_impl,
 };
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -309,6 +309,8 @@ struct TextureObj {
     used_in: Cell<u64>,
     /// GPU textures its renames made, destroyed from the pool when it is destroyed.
     spares: Cell<u64>,
+    /// The number of the encoder whose lead encoder last copied into it.
+    lead_in: Cell<u64>,
 }
 
 impl TextureObj {
@@ -940,6 +942,12 @@ impl WebGpu {
     fn lead_pending(&self, b: &BufferObj) -> bool {
         b.lead_in.get() == self.serial && self.lead.is_some()
     }
+
+    /// Whether the lead encoder being recorded copies into this texture, so a write from the queue
+    /// would land before that copy.
+    fn lead_pending_texture(&self, t: &TextureObj) -> bool {
+        t.lead_in.get() == self.serial && self.lead.is_some()
+    }
 }
 
 /// The view a pass draws into (every aspect) and the view a binding reads (the aspect `stencil`
@@ -1537,6 +1545,7 @@ impl Gpu for WebGpu {
             generation: Cell::new(0),
             used_in: Cell::new(0),
             spares: Cell::new(0),
+            lead_in: Cell::new(0),
         }));
         self.objects.textures.insert(number, made);
         Ok(Texture(number))
@@ -1979,6 +1988,19 @@ impl Gpu for WebGpu {
     ) {
         self.counters.texture_bytes += data.len() as u64;
         write_texture_impl(self, region, extent, data, row_pitch, rows_per_layer, mode);
+    }
+
+    fn write_texture_from(
+        &mut self,
+        region: &TextureRegion<'_, Self>,
+        extent: Extent,
+        data: &impl VolatileBytes,
+        row_pitch: u32,
+        rows_per_layer: u32,
+        mode: WriteMode,
+    ) {
+        self.counters.texture_bytes += data.len();
+        write_texture_from_impl(self, region, extent, data, row_pitch, rows_per_layer, mode);
     }
 
     fn begin_pass(&mut self, pass: &PassDesc<'_, Self>) {

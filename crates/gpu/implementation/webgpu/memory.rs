@@ -248,7 +248,7 @@ pub(crate) fn inside(offset: u64, len: u64, size: u64) -> bool {
 
 /// Whether a copy between a buffer and a texture region keeps to the buffer's bytes: from its
 /// offset, whole rows of blocks of the region's format as the guest holds it, `row_pitch` apart,
-/// layers `rows_per_layer` rows apart. Counted in 128 bits, where no product of these overflows.
+/// layers `rows_per_layer` rows apart.
 fn copy_inside<B>(
     texture: &crate::TextureObj,
     region: &TextureRegion<'_, B>,
@@ -266,15 +266,13 @@ where
         (false, format) => format,
     };
     let (row, rows) = row_bytes(format, extent.width, extent.height);
-    let len = match (row, rows, extent.depth_or_layers) {
-        (0, _, _) | (_, 0, _) | (_, _, 0) => 0,
-        _ => {
-            let last_row = u128::from(buffer.rows_per_layer)
-                * u128::from(extent.depth_or_layers - 1)
-                + u128::from(rows - 1);
-            u128::from(buffer.row_pitch) * last_row + u128::from(row)
-        }
-    };
+    let len = rows_span(
+        row,
+        rows,
+        extent.depth_or_layers,
+        buffer.row_pitch,
+        buffer.rows_per_layer,
+    );
     u128::from(buffer.offset) + len <= u128::from(size)
 }
 
@@ -778,7 +776,49 @@ pub(crate) fn write_texture_impl(
     } else if t.held != t.desc.format {
         write_packed(gpu, region, extent, data, row_pitch, rows_per_layer, mode);
     } else {
-        write_texels(gpu, region, extent, data, row_pitch, rows_per_layer, mode);
+        let src = WriteSource::Owned(data);
+        write_texels(gpu, region, extent, &src, row_pitch, rows_per_layer, mode);
+    }
+}
+
+/// As [`write_texture_impl`], for texels another party holds: a texture holding the guest's own
+/// format takes each row from them once, into the staging memory it copies from; a converted or
+/// decoded one converts from one copy of them, as it converts the caller's own bytes.
+pub(crate) fn write_texture_from_impl(
+    gpu: &mut WebGpu,
+    region: &TextureRegion<'_, WebGpu>,
+    extent: Extent,
+    data: &impl VolatileBytes,
+    row_pitch: u32,
+    rows_per_layer: u32,
+    mode: WriteMode,
+) {
+    let Some(t) = texture_of(gpu, region.texture) else {
+        return gpu.fail(GpuError::GONE);
+    };
+    if t.blocks.is_some() || t.held != t.desc.format {
+        let mut bytes = vec![0; usize::try_from(data.len()).unwrap_or(usize::MAX)];
+        let read = data.read(&mut bytes);
+        bytes.truncate(read);
+        write_texture_impl(gpu, region, extent, &bytes, row_pitch, rows_per_layer, mode);
+        return;
+    }
+    let read = |from: u64, into: &mut [u8]| data.read_at(from, into);
+    let src = WriteSource::Held(data.len(), &read);
+    write_texels(gpu, region, extent, &src, row_pitch, rows_per_layer, mode);
+}
+
+/// The bytes rows of blocks cover from the first: `rows` rows of `row` bytes in each of `layers`
+/// layers, `pitch` apart, layers `rows_per_layer` rows apart; none for an empty extent. Counted in
+/// 128 bits, where no product of these overflows.
+fn rows_span(row: u64, rows: u64, layers: u32, pitch: u32, rows_per_layer: u32) -> u128 {
+    match (row, rows, layers) {
+        (0, _, _) | (_, 0, _) | (_, _, 0) => 0,
+        _ => {
+            let last_row =
+                u128::from(rows_per_layer) * u128::from(layers - 1) + u128::from(rows - 1);
+            u128::from(pitch) * last_row + u128::from(row)
+        }
     }
 }
 
@@ -787,7 +827,7 @@ pub(crate) fn write_texels(
     gpu: &mut WebGpu,
     region: &TextureRegion<'_, WebGpu>,
     extent: Extent,
-    data: &[u8],
+    src: &WriteSource<'_>,
     row_pitch: u32,
     rows_per_layer: u32,
     mode: WriteMode,
@@ -808,7 +848,7 @@ pub(crate) fn write_texels(
             stencil: false,
         };
         // A new texture: written straight from the queue.
-        write_texels(gpu, &at, extent, data, row_pitch, rows_per_layer, mode);
+        write_texels(gpu, &at, extent, src, row_pitch, rows_per_layer, mode);
         let Some(staged) = forget_texture(gpu, &staged) else {
             return gpu.fail(GpuError::GONE);
         };
@@ -844,6 +884,13 @@ pub(crate) fn write_texels(
         }
         return;
     }
+    let format = region_format(&t, region);
+    let (row, rows) = row_bytes(format, extent.width, extent.height);
+    let layers = extent.depth_or_layers;
+    if rows_span(row, rows, layers, row_pitch, rows_per_layer) > u128::from(src.len()) {
+        gpu.fail("write_texture with fewer bytes than its extent");
+        return;
+    }
     // A discard of a texture recorded work uses takes fresh storage, unless the open pass draws
     // into it, which must keep drawing into the storage it opened with.
     let attached = gpu
@@ -854,6 +901,7 @@ pub(crate) fn write_texels(
     if renamed {
         rename_texture(gpu, &t);
     }
+    let ahead = renamed || !pending(gpu, t.used_in.get()) || mode == WriteMode::NoOverwrite;
     let raw = t.raw();
     let copy = texel_copy(
         &raw,
@@ -863,31 +911,25 @@ pub(crate) fn write_texels(
         region.origin,
         region.stencil,
     );
-    if renamed || !pending(gpu, t.used_in.get()) || mode == WriteMode::NoOverwrite {
-        let format = region_format(&t, region);
-        let (row, rows) = row_bytes(format, extent.width, extent.height);
+    // Ahead of every recorded command: from the queue, for the caller's own bytes and no copy
+    // already made in the lead encoder (queue writes land before it).
+    if let (true, false, WriteSource::Owned(data)) = (ahead, gpu.lead_pending_texture(&t), src) {
         // wgpu's Direct3D 12 loses every layer after the first when layers are further apart
         // than their rows: such layers are packed together first.
         let packed;
-        let (data, rows_per_layer) = if extent.depth_or_layers > 1
-            && u64::from(rows_per_layer) > rows
-        {
+        let (data, rows_per_layer) = if layers > 1 && u64::from(rows_per_layer) > rows {
             gpu.record_slow_path(SlowPath::RowsRepacked);
             let layer = u64::from(row_pitch) * u64::from(rows_per_layer);
             let tight = u64::from(row_pitch) * (rows - 1) + row;
             let mut out = Vec::new();
-            for l in 0..u64::from(extent.depth_or_layers) {
-                let Some(src) = data.get((l * layer) as usize..(l * layer + tight) as usize) else {
-                    gpu.fail("write_texture with fewer bytes than its extent");
-                    return;
-                };
-                out.extend_from_slice(src);
+            for l in 0..u64::from(layers) {
+                out.extend_from_slice(&data[(l * layer) as usize..(l * layer + tight) as usize]);
                 out.resize((u64::from(row_pitch) * rows * (l + 1)) as usize, 0);
             }
             packed = out;
             (&packed[..], rows as u32)
         } else {
-            (data, rows_per_layer)
+            (*data, rows_per_layer)
         };
         gpu.queue.write_texture(
             copy,
@@ -901,29 +943,23 @@ pub(crate) fn write_texels(
         );
         return;
     }
-    // Recorded commands use the texture: the write goes through a staging copy in command order.
-    let format = region_format(&t, region);
-    let (row, rows) = row_bytes(format, extent.width, extent.height);
+    // Otherwise each row goes once into staging memory at a pitch WebGPU copies from, and a copy
+    // takes it: in the lead encoder when the write goes ahead of recorded commands, else in
+    // command order.
     let pitch = row.next_multiple_of(u64::from(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT));
-    let layers = u64::from(extent.depth_or_layers);
-    let mut packed = vec![0u8; (pitch * rows * layers) as usize];
-    for l in 0..layers {
-        for r in 0..rows {
-            let from = (l * u64::from(rows_per_layer) + r) * u64::from(row_pitch);
-            let to = (l * rows + r) * pitch;
-            let Some(src) = data.get(from as usize..(from + row) as usize) else {
-                gpu.fail("write_texture with fewer bytes than its extent");
-                return;
-            };
-            packed[to as usize..(to + row) as usize].copy_from_slice(src);
-        }
-    }
-    let (staging, base) = staging(gpu, &packed);
+    let (staging, base) = staging_rows(
+        gpu,
+        src,
+        (row, rows, layers),
+        row_pitch,
+        rows_per_layer,
+        pitch,
+    );
     gpu.counters.staged_writes += 1;
     let tex = t.clone();
     let (mip, layer, origin, stencil) = (region.mip, region.layer, region.origin, region.stencil);
-    split_pass(gpu, SlowPath::WriteSplitPass, move |w| {
-        w.encoder().copy_buffer_to_texture(
+    let record = move |w: &mut WebGpu, stream| {
+        w.stream(stream).copy_buffer_to_texture(
             wgpu::TexelCopyBufferInfo {
                 buffer: &staging,
                 layout: wgpu::TexelCopyBufferLayout {
@@ -935,7 +971,58 @@ pub(crate) fn write_texels(
             texel_copy(&tex.raw(), &tex, mip, layer, origin, stencil),
             extent3d(extent, format),
         );
-    });
+    };
+    if ahead {
+        t.lead_in.set(gpu.serial);
+        record(gpu, Stream::Lead);
+    } else {
+        split_pass(gpu, SlowPath::WriteSplitPass, move |w| {
+            record(w, Stream::Main)
+        });
+    }
+}
+
+/// Stages the rows a texture write takes from `src`, `pitch` apart with the layers packed
+/// together, each byte moved once from `src` into the queue's staging memory: the caller's own
+/// bytes straight, bytes another party holds a part at a time through a small buffer.
+fn staging_rows(
+    gpu: &mut WebGpu,
+    src: &WriteSource<'_>,
+    (row, rows, layers): (u64, u64, u32),
+    row_pitch: u32,
+    rows_per_layer: u32,
+    pitch: u64,
+) -> (wgpu::Buffer, u64) {
+    let layers = u64::from(layers);
+    let size = pitch * rows * layers;
+    let (staging, base) = staging_region(gpu, size);
+    let Some(mut staged) =
+        NonZeroU64::new(size).and_then(|size| gpu.queue.write_buffer_with(&staging, base, size))
+    else {
+        return (staging, base);
+    };
+    let mut part = [0u8; STAGED_PART];
+    for l in 0..layers {
+        for r in 0..rows {
+            let from = (l * u64::from(rows_per_layer) + r) * u64::from(row_pitch);
+            let to = ((l * rows + r) * pitch) as usize;
+            match src {
+                WriteSource::Owned(data) => staged
+                    .slice(to..to + row as usize)
+                    .copy_from_slice(&data[from as usize..(from + row) as usize]),
+                WriteSource::Held(_, read) => {
+                    for start in (0..row as usize).step_by(STAGED_PART) {
+                        let n = (row as usize - start).min(STAGED_PART);
+                        read(from + start as u64, &mut part[..n]);
+                        staged
+                            .slice(to + start..to + start + n)
+                            .copy_from_slice(&part[..n]);
+                    }
+                }
+            }
+        }
+    }
+    (staging, base)
 }
 
 pub(crate) fn copy_buffer_impl(

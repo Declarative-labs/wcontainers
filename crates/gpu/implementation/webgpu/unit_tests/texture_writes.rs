@@ -1,0 +1,249 @@
+//! Texture writes from bytes another party holds land as `write_texture` lands the caller's own:
+//! each row at its pitch and each layer at its rows, ahead of recorded commands or in command order
+//! as the mode asks, and in call order with writes of the caller's own bytes around them.
+//!
+//! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
+
+use super::draw;
+
+use core::cell::RefCell;
+use wcontainers_gpu::{
+    Gpu, error::DeviceStatus, error::LossReason, format::Format, resource::Extent,
+    resource::Origin, resource::ReadSource, resource::TextureDesc, resource::TextureDimension,
+    resource::TextureRegion, resource::TextureUsage, resource::WriteMode,
+};
+use wcontainers_gpu_webgpu::WebGpu;
+
+type Tex = <WebGpu as Gpu>::Texture;
+
+fn device() -> WebGpu {
+    let backends = match std::env::var("WEBGPU_API").as_deref() {
+        Ok("dx12") => wgpu::Backends::DX12,
+        Ok("vulkan") => wgpu::Backends::VULKAN,
+        Ok("metal") => wgpu::Backends::METAL,
+        _ => wgpu::Backends::PRIMARY,
+    };
+    pollster::block_on(draw::device(backends))
+        .expect("a GPU adapter")
+        .0
+}
+
+/// Two layers of two rows of four 8-bit texels.
+const EXTENT: Extent = Extent {
+    width: 4,
+    height: 2,
+    depth_or_layers: 2,
+};
+/// The caller's rows are 8 bytes apart and its layers 3 rows apart.
+const PITCH: u32 = 8;
+const ROWS: u32 = 3;
+/// The bytes the extent covers at that pitch: 8 * (3 + 1) + 4.
+const SPAN: usize = 36;
+
+fn texture(b: &mut WebGpu) -> Tex {
+    b.create_texture(&TextureDesc {
+        dimension: TextureDimension::D2,
+        format: Format::R8Uint,
+        width: 4,
+        height: 2,
+        depth_or_layers: 2,
+        mip_levels: 1,
+        samples: 1,
+        usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+        cube: false,
+        reinterpret: false,
+    })
+    .unwrap()
+}
+
+fn whole(texture: &Tex) -> TextureRegion<'_, WebGpu> {
+    TextureRegion {
+        texture,
+        mip: 0,
+        layer: 0,
+        origin: Origin::default(),
+        stencil: false,
+    }
+}
+
+/// Bytes at [`PITCH`] and [`ROWS`] whose texels are `first`, `first + 1`, ... in row order; the
+/// bytes between rows hold 0xee, which no texel holds.
+fn spaced(first: u8) -> (Vec<u8>, Vec<u8>) {
+    let mut bytes = vec![0xee; SPAN];
+    let mut texels = Vec::new();
+    for layer in 0..2 {
+        for row in 0..2 {
+            let at = (layer * ROWS as usize + row) * PITCH as usize;
+            for x in 0..4 {
+                let v = first + texels.len() as u8;
+                bytes[at + x] = v;
+                texels.push(v);
+            }
+        }
+    }
+    (bytes, texels)
+}
+
+fn read(b: &mut WebGpu, texture: &Tex) -> Vec<u8> {
+    let rb = b
+        .read_back(&ReadSource::Texture {
+            region: whole(texture),
+            extent: EXTENT,
+        })
+        .unwrap();
+    b.submit();
+    b.wait_read(&rb);
+    let mut got = vec![0; 16];
+    b.finish_read(rb, &mut got);
+    got
+}
+
+fn write_held(b: &mut WebGpu, texture: &Tex, bytes: &mut [u8], mode: WriteMode) {
+    let guest = RefCell::new(bytes);
+    b.write_texture_from(&whole(texture), EXTENT, &guest, PITCH, ROWS, mode);
+}
+
+/// Ahead of recorded commands, from the lead encoder: the texels land at their rows and layers.
+#[test]
+fn held_texels_land_at_their_rows_and_layers() {
+    let mut b = device();
+    let t = texture(&mut b);
+    let (mut bytes, texels) = spaced(1);
+    write_held(&mut b, &t, &mut bytes, WriteMode::Ordered);
+    assert_eq!(read(&mut b, &t), texels);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Writes of held bytes and of the caller's own into one texture before a submit land in call
+/// order, whichever comes first.
+#[test]
+fn held_and_owned_texel_writes_land_in_call_order() {
+    let mut b = device();
+    let (held_first, owned_first) = (texture(&mut b), texture(&mut b));
+    let (mut held, _) = spaced(1);
+    let (owned, owned_texels) = spaced(40);
+    write_held(&mut b, &held_first, &mut held.clone(), WriteMode::Ordered);
+    b.write_texture(
+        &whole(&held_first),
+        EXTENT,
+        &owned,
+        PITCH,
+        ROWS,
+        WriteMode::Ordered,
+    );
+    b.write_texture(
+        &whole(&owned_first),
+        EXTENT,
+        &owned,
+        PITCH,
+        ROWS,
+        WriteMode::Ordered,
+    );
+    write_held(&mut b, &owned_first, &mut held, WriteMode::Ordered);
+    assert_eq!(read(&mut b, &held_first), owned_texels, "held, then owned");
+    assert_eq!(read(&mut b, &owned_first), spaced(1).1, "owned, then held");
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A texture recorded work reads: an ordered write lands after that work and before the work
+/// recorded after it; so does a discard, which gives the texture fresh storage for the later work.
+#[test]
+fn held_texel_writes_keep_command_order() {
+    for mode in [WriteMode::Ordered, WriteMode::Discard] {
+        let mut b = device();
+        let (t, early, late) = (texture(&mut b), texture(&mut b), texture(&mut b));
+        let (mut first, _) = spaced(1);
+        let (mut second, second_texels) = spaced(40);
+        write_held(&mut b, &t, &mut first, WriteMode::Ordered);
+        b.submit();
+        b.copy_texture(&whole(&t), &whole(&early), EXTENT);
+        write_held(&mut b, &t, &mut second, mode);
+        b.copy_texture(&whole(&t), &whole(&late), EXTENT);
+        assert_eq!(read(&mut b, &early), spaced(1).1, "{mode:?}: before");
+        assert_eq!(read(&mut b, &late), second_texels, "{mode:?}: after");
+        assert_eq!(b.status(), DeviceStatus::Ok);
+    }
+}
+
+/// Held bytes fewer than the extent covers at its pitch are refused, and the texture keeps its
+/// texels.
+#[test]
+fn held_texels_fewer_than_the_extent_are_refused() {
+    let mut b = device();
+    let t = texture(&mut b);
+    let (mut bytes, texels) = spaced(1);
+    write_held(&mut b, &t, &mut bytes, WriteMode::Ordered);
+    b.submit();
+    let (short, _) = spaced(40);
+    write_held(
+        &mut b,
+        &t,
+        &mut short[..SPAN - 1].to_vec(),
+        WriteMode::Ordered,
+    );
+    assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
+    let rb = b
+        .read_back(&ReadSource::Texture {
+            region: whole(&t),
+            extent: EXTENT,
+        })
+        .unwrap();
+    // The device is marked lost, so `wait_read` returns at once: wait for the GPU itself.
+    b.submit();
+    b.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("the GPU finishes");
+    let mut got = vec![0; 16];
+    b.finish_read(rb, &mut got);
+    assert_eq!(got, texels);
+}
+
+/// A format the device holds wider (`b5g6r5unorm`, held as `rgba8unorm`): texels another party
+/// holds are converted as the caller's own are, and read back in the guest's format as written.
+#[test]
+fn held_texels_of_a_converted_format_read_back_as_written() {
+    let mut b = device();
+    let t = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::B5g6r5Unorm,
+            width: 4,
+            height: 2,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            cube: false,
+            reinterpret: false,
+        })
+        .unwrap();
+    let extent = Extent {
+        width: 4,
+        height: 2,
+        depth_or_layers: 1,
+    };
+    // 16-bit texels, rows 10 bytes apart: 0xee in the 2 bytes between.
+    let mut bytes = vec![0xee; 18];
+    let mut texels = Vec::new();
+    for row in 0..2 {
+        for x in 0..8 {
+            let v = ((row * 8 + x) as u8).wrapping_mul(17).wrapping_add(3);
+            bytes[row * 10 + x] = v;
+            texels.push(v);
+        }
+    }
+    let guest = RefCell::new(bytes.as_mut_slice());
+    b.write_texture_from(&whole(&t), extent, &guest, 10, 2, WriteMode::Ordered);
+    let rb = b
+        .read_back(&ReadSource::Texture {
+            region: whole(&t),
+            extent,
+        })
+        .unwrap();
+    b.submit();
+    b.wait_read(&rb);
+    let mut got = vec![0; 16];
+    b.finish_read(rb, &mut got);
+    assert_eq!(got, texels);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}

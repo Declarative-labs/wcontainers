@@ -12,7 +12,7 @@
 //! the GPU, by a draw.
 
 use crate::fill::convert_by_draw;
-use crate::memory::{copy_buffer_texture, copy_texture_impl, write_texels};
+use crate::memory::{WriteSource, copy_buffer_texture, copy_texture_impl, write_texels};
 use crate::{forget_texture, texture_of};
 use wcontainers_gpu::{
     Gpu, format::FORMAT_FACTS, format::Format, resource::CopyBufferTexture, resource::Extent,
@@ -479,7 +479,7 @@ pub(crate) fn write_packed(
         gpu,
         region,
         extent,
-        &texels,
+        &WriteSource::Owned(&texels),
         extent.width * texel,
         extent.height,
         mode,

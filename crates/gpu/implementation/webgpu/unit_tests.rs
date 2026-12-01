@@ -59,6 +59,7 @@ mod first_draws;
 mod pulled_costs;
 mod query_sets;
 mod scenes;
+mod texture_writes;
 mod unorm16_read;
 mod unorm24_read;
 mod writes;
