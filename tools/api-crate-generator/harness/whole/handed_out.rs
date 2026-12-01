@@ -9,7 +9,7 @@
 use wcontainers_component_object_model::structures::{Guid, Hmodule};
 use wcontainers_direct3d_11::enumerations::{CreateDeviceFlag, CullMode, FillMode};
 use wcontainers_direct3d_11::structures::RasterizerDesc;
-use wcontainers_direct3d_11::{ClassInstance as _, ClassLinkage as _, Device as _, Device1 as _, DeviceChild as _, DeviceContext as _, DeviceContext1 as _, Direct3D11 as _};
+use wcontainers_direct3d_11::{ClassInstance as _, ClassLinkage as _, Device as _, Device1 as _, Device2 as _, Device3 as _, DeviceChild as _, DeviceContext as _, DeviceContext1 as _, Direct3D11 as _};
 use wcontainers_direct3d_11_direct::{SystemDevice, SystemDeviceContext, SystemDirect3D11, served};
 use wcontainers_direct3d_11_recorder::{self as recorder, Recorder};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
@@ -106,4 +106,24 @@ fn the_class_linkage_that_made_an_instance_is_answered_without_asking_the_implem
         }
     });
     assert_eq!(gets, 0, "GetClassLinkage never asks the implementation");
+}
+
+/// Each version of GetImmediateContext answers the immediate context the device was made with, without asking the
+/// implementation.
+#[test]
+fn every_get_immediate_context_answers_the_devices_context_without_asking_the_implementation() {
+    let (device, context) = device();
+    for (place, get) in [
+        ("ID3D11Device::GetImmediateContext", (|device: &SystemDevice<SystemDirect3D11>| device.get_immediate_context()) as fn(&SystemDevice<SystemDirect3D11>) -> Option<SystemDeviceContext<SystemDirect3D11>>),
+        ("ID3D11Device1::GetImmediateContext1", |device| device.get_immediate_context1()),
+        ("ID3D11Device2::GetImmediateContext2", |device| device.get_immediate_context2()),
+        ("ID3D11Device3::GetImmediateContext3", |device| device.get_immediate_context3()),
+    ] {
+        let gets = reached(place, || {
+            for _ in 0..3 {
+                assert!(get(&device) == Some(context.clone()), "{place}: the device's immediate context");
+            }
+        });
+        assert_eq!(gets, 0, "{place} never asks the implementation");
+    }
 }
