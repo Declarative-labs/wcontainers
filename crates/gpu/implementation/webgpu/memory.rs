@@ -240,6 +240,44 @@ fn filled_by_draw(format: Format) -> bool {
 
 /// The format a region's texels are in when copied to or from a buffer: the stencil aspect is
 /// 8-bit, a combined format's depth aspect that depth format.
+/// Whether `len` bytes from `offset` lie inside a buffer of `size` bytes. A buffer in the uniform
+/// arena shares its API buffer with others, so this check alone keeps a range from reaching them.
+pub(crate) fn inside(offset: u64, len: u64, size: u64) -> bool {
+    offset.checked_add(len).is_some_and(|end| end <= size)
+}
+
+/// Whether a copy between a buffer and a texture region keeps to the buffer's bytes: from its
+/// offset, whole rows of blocks of the region's format as the guest holds it, `row_pitch` apart,
+/// layers `rows_per_layer` rows apart. Counted in 128 bits, where no product of these overflows.
+fn copy_inside<B>(
+    texture: &crate::TextureObj,
+    region: &TextureRegion<'_, B>,
+    buffer: &CopyBufferTexture<'_, B>,
+    extent: Extent,
+    size: u64,
+) -> bool
+where
+    B: wcontainers_gpu::Gpu,
+{
+    let format = match (region.stencil, texture.desc.format) {
+        (true, _) => Format::Stencil8,
+        (false, Format::Depth24PlusStencil8) => Format::Depth24Plus,
+        (false, Format::Depth32FloatStencil8) => Format::Depth32Float,
+        (false, format) => format,
+    };
+    let (row, rows) = row_bytes(format, extent.width, extent.height);
+    let len = match (row, rows, extent.depth_or_layers) {
+        (0, _, _) | (_, 0, _) | (_, _, 0) => 0,
+        _ => {
+            let last_row = u128::from(buffer.rows_per_layer)
+                * u128::from(extent.depth_or_layers - 1)
+                + u128::from(rows - 1);
+            u128::from(buffer.row_pitch) * last_row + u128::from(row)
+        }
+    };
+    u128::from(buffer.offset) + len <= u128::from(size)
+}
+
 fn region_format<B>(texture: &crate::TextureObj, region: &TextureRegion<'_, B>) -> Format
 where
     B: wcontainers_gpu::Gpu,
@@ -646,7 +684,7 @@ fn write_buffer_by(
         return;
     }
     b.wrote();
-    if offset.checked_add(len).is_none_or(|end| end > b.desc.size) {
+    if !inside(offset, len, b.desc.size) {
         gpu.fail("write_buffer past the buffer's end");
         return;
     }
@@ -916,7 +954,7 @@ pub(crate) fn copy_buffer_impl(
         return;
     }
     dst.wrote();
-    if src_offset + size > src.desc.size || dst_offset + size > dst.desc.size {
+    if !inside(src_offset, size, src.desc.size) || !inside(dst_offset, size, dst.desc.size) {
         gpu.fail("copy_buffer past a buffer's end");
         return;
     }
@@ -1350,6 +1388,10 @@ pub(crate) fn copy_buffer_texture(
         gpu.fail("buffer and texture copies inside a pass");
         return;
     }
+    if !copy_inside(&t, region, buffer, extent, b.desc.size) {
+        gpu.fail("a copy between a buffer and a texture past the buffer's end");
+        return;
+    }
     if !to_texture {
         b.wrote();
     }
@@ -1569,7 +1611,7 @@ pub(crate) fn clear_buffer_impl(
         gpu.fail("clear_buffer with a range that is not a whole number of patterns");
         return;
     }
-    if offset + size > b.desc.size {
+    if !inside(offset, size, b.desc.size) {
         gpu.fail("clear_buffer past the buffer's end");
         return;
     }
@@ -1681,9 +1723,12 @@ pub(crate) fn read_back_impl(
             offset,
             size,
         } => {
+            let buffer = buffer_of(gpu, buffer).ok_or(GpuError::Invalid(GpuError::GONE))?;
+            if !inside(*offset, *size, buffer.desc.size) {
+                return Err(GpuError::Invalid("a read back past the buffer's end"));
+            }
             let start = offset & !(ALIGN - 1);
             let end = (offset + size).next_multiple_of(ALIGN);
-            let buffer = buffer_of(gpu, buffer).ok_or(GpuError::Invalid(GpuError::GONE))?;
             let target = map_target(gpu, end - start);
             buffer.used_in.set(gpu.serial);
             let raw = buffer.raw.borrow().clone();
@@ -1990,10 +2035,7 @@ pub(crate) fn resolve_queries_impl(
             "query results go to multiples of 8 bytes",
         ));
     }
-    if dst_offset
-        .checked_add(u64::from(count) * QUERY_BYTES)
-        .is_none_or(|end| end > dst.desc.size)
-    {
+    if !inside(dst_offset, u64::from(count) * QUERY_BYTES, dst.desc.size) {
         return Err(GpuError::Invalid("query results past the buffer's end"));
     }
     let (sums, parts) = resolved(gpu, set, first, count)?;

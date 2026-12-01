@@ -51,6 +51,7 @@ mod pulled;
 mod queries;
 
 mod bindings;
+mod bounds;
 mod copies;
 mod depth_probe;
 mod fills;

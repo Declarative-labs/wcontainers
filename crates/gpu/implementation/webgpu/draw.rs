@@ -2,6 +2,7 @@
 //! and 4.7).
 
 use crate::fill::{clear_by_draw, no_fragment, quantise, resolve_by_draw};
+use crate::memory::inside;
 use crate::vertex::vertex_shadows;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -531,6 +532,9 @@ pub(crate) fn binding_set(
             BindingResource::UniformBuffer(r) | BindingResource::StorageBuffer { range: r, .. } => {
                 let buffer = held(&gpu.objects.buffers, r.buffer.0)
                     .ok_or(GpuError::Invalid("a binding of a destroyed buffer"))?;
+                if !inside(r.offset, r.size, buffer.0.desc.size) {
+                    return Err(GpuError::Invalid("a binding past its buffer's end"));
+                }
                 buffer.0.in_sets.set(true);
                 SetRes::Buffer {
                     buffer,
@@ -1327,6 +1331,9 @@ pub(crate) fn draw_impl(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) {
         gpu.fail("draw outside a pass");
         return;
     }
+    if let Err(why) = streams_inside(gpu, call) {
+        return gpu.fail(why);
+    }
     let Some(shadows) = vertex_shadows(gpu, call) else {
         return;
     };
@@ -1374,6 +1381,24 @@ pub(crate) fn draw_impl(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) {
 /// The primitives of a draw of more than one, with the base vertex of an indexed draw; None
 /// inside when it has at most one. Indirect arguments, and a strip's indices where it restarts,
 /// are read back first, which ends the pass part and waits. None when the read failed.
+/// Refuses a draw whose vertex or index buffer is bound past its end, before anything reads from
+/// there.
+fn streams_inside(gpu: &WebGpu, call: &DrawCall<'_, WebGpu>) -> Result<(), &'static str> {
+    for vb in call.vertex_buffers.iter().flatten() {
+        let b = buffer_of(gpu, vb.buffer).ok_or(GpuError::GONE)?;
+        if !inside(vb.offset, 0, b.desc.size) {
+            return Err("a vertex buffer bound past its end");
+        }
+    }
+    if let Some(i) = &call.index {
+        let b = buffer_of(gpu, i.buffer).ok_or(GpuError::GONE)?;
+        if !inside(i.offset, 0, b.desc.size) {
+            return Err("an index buffer bound past its end");
+        }
+    }
+    Ok(())
+}
+
 fn primitives(
     gpu: &mut WebGpu,
     call: &DrawCall<'_, WebGpu>,
