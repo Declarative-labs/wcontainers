@@ -110,7 +110,7 @@ pub(crate) fn create_machine(
         .map_err(|error| refused("the preferred CPU", error))?;
     let scalable_vectors = kvm
         .check_extension(&system, KVM_CAP_ARM_SVE)
-        .is_ok_and(|answer| answer > 0);
+        .is_ok_and(|answer| answer != 0);
     if scalable_vectors {
         init.features[0] |= 1 << KVM_ARM_VCPU_SVE;
     }
@@ -183,12 +183,11 @@ impl Machine {
         kvm.vcpu_run_page(&self.cpu).read(&mut run);
         let reason = word(&run, offset_of!(kvm_run, exit_reason), size_of::<u32>());
         let call = word(
-            &run,
-            offset_of!(kvm_run, __bindgen_anon_1)
-                + offset_of!(kvm_run__bindgen_ty_1__bindgen_ty_8, nr),
+            &run[offset_of!(kvm_run, __bindgen_anon_1)..],
+            offset_of!(kvm_run__bindgen_ty_1__bindgen_ty_8, nr),
             size_of::<u64>(),
         );
-        if reason == u64::from(KVM_EXIT_HYPERCALL) && call == u64::from(DOORBELL_FUNCTION) {
+        if (reason, call) == (u64::from(KVM_EXIT_HYPERCALL), u64::from(DOORBELL_FUNCTION)) {
             Ok(())
         } else {
             Err(MachineError(format!(
@@ -248,13 +247,13 @@ const TPIDR_EL1: SystemRegister = system(3, 0, 13, 0, 4);
 const ZCR_EL1: SystemRegister = system(3, 0, 1, 2, 0);
 
 /// Returns KVM's number of the register: a core register by its offset in `kvm_regs`, or a system register by its
-/// encoding.
+/// encoding; its fields lie apart, so each sum is of bits that do not meet.
 fn to_id(register: Register) -> u64 {
     let core = |offset: usize| {
         KVM_REG_ARM64
-            | KVM_REG_SIZE_U64
-            | u64::from(KVM_REG_ARM_CORE)
-            | (offset / size_of::<u32>()) as u64
+            + KVM_REG_SIZE_U64
+            + u64::from(KVM_REG_ARM_CORE)
+            + (offset / size_of::<u32>()) as u64
     };
     let regs = offset_of!(kvm_regs, regs);
     let system_register = match register {
@@ -283,11 +282,11 @@ fn to_id(register: Register) -> u64 {
         op2,
     } = system_register;
     KVM_REG_ARM64
-        | KVM_REG_SIZE_U64
-        | u64::from(KVM_REG_ARM64_SYSREG)
-        | op0 << KVM_REG_ARM64_SYSREG_OP0_SHIFT
-        | op1 << KVM_REG_ARM64_SYSREG_OP1_SHIFT
-        | crn << KVM_REG_ARM64_SYSREG_CRN_SHIFT
-        | crm << KVM_REG_ARM64_SYSREG_CRM_SHIFT
-        | op2 << KVM_REG_ARM64_SYSREG_OP2_SHIFT
+        + KVM_REG_SIZE_U64
+        + u64::from(KVM_REG_ARM64_SYSREG)
+        + (op0 << KVM_REG_ARM64_SYSREG_OP0_SHIFT)
+        + (op1 << KVM_REG_ARM64_SYSREG_OP1_SHIFT)
+        + (crn << KVM_REG_ARM64_SYSREG_CRN_SHIFT)
+        + (crm << KVM_REG_ARM64_SYSREG_CRM_SHIFT)
+        + (op2 << KVM_REG_ARM64_SYSREG_OP2_SHIFT)
 }

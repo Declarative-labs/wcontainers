@@ -1556,3 +1556,98 @@ const OEM_SERVICE_CALL_0: u32 = 0x0300_0000;
 fn the_doorbell_is_the_first_oem_service_call() {
     assert_eq!(crate::guest_layout::DOORBELL_FUNCTION, OEM_SERVICE_CALL_0);
 }
+
+/// A fault address the decoding test gives every syndrome.
+const FAULT_ADDRESS: u64 = 0x1234_5678_9abc;
+
+/// Each syndrome a modeled exception has, written out from the Arm ARM's ESR_EL1 layout (EC in bits 31 to 26, IL bit
+/// 25 set, then the class's own bits:
+/// [ESR_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/ESR-EL1--Exception-Syndrome-Register--EL1-)),
+/// decodes to its exception, which encodes back to it.
+#[test]
+fn each_modeled_syndrome_is_the_exception_the_architecture_names() {
+    use wcontainers_processor_architecture_arm64::{SmeTrapCode, SystemAccess, WaitInstruction};
+    let data_abort = |status, access| Exception::DataAbort {
+        status,
+        access,
+        address: FAULT_ADDRESS,
+    };
+    let cases = [
+        (0x0200_0000, Exception::UndefinedInstruction),
+        (
+            0x8A00_0000,
+            Exception::ProgramCounterAlignmentFault {
+                address: FAULT_ADDRESS,
+            },
+        ),
+        (0x9A00_0000, Exception::StackPointerAlignmentFault),
+        (
+            0x8200_0007,
+            Exception::InstructionAbort {
+                status: FaultStatus::TranslationFaultLevel3,
+                address: FAULT_ADDRESS,
+            },
+        ),
+        (
+            0x8200_000F,
+            Exception::InstructionAbort {
+                status: FaultStatus::PermissionFaultLevel3,
+                address: FAULT_ADDRESS,
+            },
+        ),
+        (
+            0x9200_0004,
+            data_abort(FaultStatus::TranslationFaultLevel0, AccessDirection::Read),
+        ),
+        (
+            0x9200_0047,
+            data_abort(FaultStatus::TranslationFaultLevel3, AccessDirection::Write),
+        ),
+        (
+            0x9200_004F,
+            data_abort(FaultStatus::PermissionFaultLevel3, AccessDirection::Write),
+        ),
+        (
+            0x9200_0021,
+            data_abort(FaultStatus::AlignmentFault, AccessDirection::Read),
+        ),
+        (0xF200_1234, Exception::Breakpoint { comment: 0x1234 }),
+        (0x7600_0000, Exception::SmeTrap(SmeTrapCode::Disabled)),
+        (
+            0x7600_0002,
+            Exception::SmeTrap(SmeTrapCode::NotInStreamingMode),
+        ),
+        (0x5600_00AB, Exception::SupervisorCall { immediate: 0xAB }),
+        (
+            0x07E0_0000,
+            Exception::WaitTrapped(WaitInstruction::WaitForInterrupt),
+        ),
+        (
+            0x07E0_0001,
+            Exception::WaitTrapped(WaitInstruction::WaitForEvent),
+        ),
+        // Op0 3, Op2 1, Op1 3, CRn 14, Rt 5, CRm 2, a read.
+        (
+            0x6232_F8A5,
+            Exception::SystemAccessTrapped(SystemAccess {
+                op0: 3,
+                op1: 3,
+                crn: 14,
+                crm: 2,
+                op2: 1,
+                rt: 5,
+                direction: AccessDirection::Read,
+            }),
+        ),
+    ];
+    for (syndrome, exception) in cases {
+        assert_eq!(
+            (
+                to_exception(syndrome, FAULT_ADDRESS),
+                to_syndrome(exception)
+            ),
+            (Some(exception), syndrome),
+            "{syndrome:#x}"
+        );
+    }
+}

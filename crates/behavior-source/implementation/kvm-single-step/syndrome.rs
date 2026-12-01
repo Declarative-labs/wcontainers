@@ -21,7 +21,7 @@ const PERMISSION_FAULT_LEVEL_3: u64 = 0b00_1111;
 const ALIGNMENT_FAULT: u64 = 0b10_0001;
 
 /// The [CV and COND](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/ESR-EL1--Exception-Syndrome-Register--EL1-#:~:text=CV%2C%20bit%20%5B24%5D) a trap from AArch64 state gives: the condition valid, and always.
-const AARCH64_CONDITION: u64 = (1 << 24) | (0b1110 << 20);
+const AARCH64_CONDITION: u64 = (1 << 24) + (0b1110 << 20);
 /// The [TI](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/ESR-EL1--Exception-Syndrome-Register--EL1-#:~:text=TI%2C%20bits%20%5B1%3A0%5D) of a trapped WFI and of a trapped WFE.
 const TRAPPED_WFI: u64 = 0b00;
 const TRAPPED_WFE: u64 = 0b01;
@@ -124,7 +124,7 @@ fn decode_exception(class: Option<Class>, specific: u64, fault_address: u64) -> 
     Some(exception)
 }
 
-/// The ESR_EL1 an exception from EL0 gives.
+/// The ESR_EL1 an exception from EL0 gives. Its fields lie apart, so each sum is of bits that do not meet.
 pub(crate) fn to_syndrome(exception: Exception) -> u64 {
     let (class, specific) = match exception {
         Exception::UndefinedInstruction => (Class::Unknown, 0),
@@ -140,7 +140,7 @@ pub(crate) fn to_syndrome(exception: Exception) -> u64 {
             };
             (
                 Class::DataAbortLowerEL,
-                to_fault_status_bits(status) | write_not_read,
+                to_fault_status_bits(status) + write_not_read,
             )
         }
         Exception::Breakpoint { comment } => (Class::Brk64, u64::from(comment)),
@@ -149,7 +149,7 @@ pub(crate) fn to_syndrome(exception: Exception) -> u64 {
         Exception::WaitTrapped(instruction) => (
             Class::TrappedWFIorWFE,
             AARCH64_CONDITION
-                | match instruction {
+                + match instruction {
                     WaitInstruction::WaitForInterrupt => TRAPPED_WFI,
                     WaitInstruction::WaitForEvent => TRAPPED_WFE,
                 },
@@ -157,19 +157,19 @@ pub(crate) fn to_syndrome(exception: Exception) -> u64 {
         Exception::SystemAccessTrapped(access) => (
             Class::TrappedMsrMrs,
             place_bits(access.op0, SYSTEM_OP0)
-                | place_bits(access.op1, SYSTEM_OP1)
-                | place_bits(access.crn, SYSTEM_CRN)
-                | place_bits(access.crm, SYSTEM_CRM)
-                | place_bits(access.op2, SYSTEM_OP2)
-                | place_bits(access.rt, SYSTEM_RT)
-                | match access.direction {
+                + place_bits(access.op1, SYSTEM_OP1)
+                + place_bits(access.crn, SYSTEM_CRN)
+                + place_bits(access.crm, SYSTEM_CRM)
+                + place_bits(access.op2, SYSTEM_OP2)
+                + place_bits(access.rt, SYSTEM_RT)
+                + match access.direction {
                     AccessDirection::Read => SYSTEM_READ,
                     AccessDirection::Write => 0,
                 },
         ),
         Exception::Undecoded { syndrome, .. } => return syndrome,
     };
-    ESR_EL1::EC.val(class as u64).value | ESR_EL1::IL::SET.value | ESR_EL1::ISS.val(specific).value
+    (ESR_EL1::EC.val(class as u64) + ESR_EL1::IL::SET + ESR_EL1::ISS.val(specific)).value
 }
 
 fn to_fault_status(specific: u64) -> Option<FaultStatus> {
