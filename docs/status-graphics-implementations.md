@@ -2412,6 +2412,93 @@ graphics-implementations/evidence/r23; nothing but source is committed. ARM64 on
 - Next: GI8 part B's `draw_vbo` and `launch_grid` (draw.rs's program building and bindings onto the trait; waits on
   nothing), then the old route out of the build so the recorder tests run; `blit` on the API track's G4.
 
+## The twenty-fourth run (2026-12-01): every index write route of webgl tested, GI5 back with its copy observed, webgl's checks on Mesa
+
+The owner's main c92aa9f65 is merged (b8002c2a5); his 34 `interface.rs` files and the files beside them are
+byte-identical to his main at the tip (MEASURED). Evidence (job script, plant lists, runner, logs) is in scratch
+graphics-implementations/evidence/r24; nothing but source is committed. ARM64 only.
+
+- (1) The check's weak test, restart.rs `Maxima::cleared`. Its plant (a part-covered index left out of the clear)
+  could not draw a wrong picture: both callers clear only where no byte written is 0xff (a copy's source has none in
+  its 8-bit set, a clear's pattern has none), so the index they touch in part can no longer hold the largest value.
+  The general form follows that: `cleared` now says so and removes every index the bytes touch, in whole or in part,
+  and `wrote` uses it. Unit test `bytes_cleared_in_part_of_an_index_rule_the_whole_index_out` states it per width,
+  with an empty range; through a draw, `lists_draw_the_largest_index_as_a_vertex` now writes the largest value's
+  low byte by a copy and by a clear (to 3: no rewrite counted; to 0xff: drawn as a vertex, one rewrite), a pattern
+  [0, 0xff] over two indices, a clear past the 256 bytes written from the host, texels copied into indices (host and
+  GPU routes), indices captured from a vertex program, and indices drawn twice (read once, then known). The check's
+  plant is caught by both (MEASURED). restart.rs and every call site feeding it are on a plant list (27 rows, below).
+- (2) GI5 met for WebGPU. The guest byte routes are back, now as the plain write and read with the bytes' source
+  given: a write takes `WriteSource::Owned` or `Held` through every route of `write_buffer` (the queue's staging
+  bytes by 4 KiB parts; the staging ring and lead copies read the held bytes once into their padded block), and a
+  read back gives each row, packed or not, to the destination once. `tests/guest_copies.rs` observes the copy: on
+  Linux the resident peak during `write_buffer_from` and `finish_read_into` of 64 MiB rises no more than during
+  `write_buffer` and `finish_read` of owned bytes (plus a quarter); the default routes add a whole copy and fail it
+  (MEASURED, plants h1 and h2). Measured on lavapipe (ARM64, three rounds, load about 62): write 123,548 to 132,326
+  ns/MiB copied out first against 72,177 to 72,497 copied once; read 84,811 to 88,534 against 34,990 to 35,471.
+  x86-64 not measured (no machine).
+- (3) Read backs into fewer bytes than they hold: no guard any more. The interface leaves it open; the length check
+  was reached by no test (two survivors), so the bytes past the destination's end are dropped, as webgl does.
+- (4) `assert_ne` replaced by the right value where this track's tests used it: lost devices are
+  `Lost(LossReason::Error)` (webgl's two checks, webgpu's unfilterable sampler), the drifting bytes hold their first
+  value plus the number of reads. The recorder's occlusion test keeps "non-zero", which is what
+  `QueryKind::OcclusionAny` promises.
+- (5) webgl's own checks on Mesa: checks_on_mesa runs 58 of the 63 checks the Windows suite runs (was 9), so
+  cargo-mutants' native runs reach them. Left out, MEASURED: one presents; `clip_and_cull_distances` and
+  `polygons_filled_with_lines` (features absent on Mesa); four whose 16-bit float texels Mesa's copies quiet (a
+  signalling NaN 0x7c01 read back as 0x7e01). The not-run notes are kept per thread now: side by side, one check
+  took another's.
+- (6) GI8 part B: `fence_finish` waits without limit only for Gallium's infinite timeout (u64::MAX) and otherwise
+  polls the fence until the timeout passes (compile-only, as before: 1,410 errors with Mesa, none in driver.rs).
+
+Plant lists, each baseline passing with no plant (MEASURED):
+
+| List (test command) | Commit | Rows | Caught | Survived | Did not build |
+|---|---|---|---|---|---|
+| cargo-mutants, restart.rs whole (webgl native) | 06a679d0c | 44 | 43 | 0 | 1 unviable |
+| cargo-mutants, webgpu's changed lines (`--in-diff`, lavapipe) | 6e39f0f84 | 46 | 42 | 0 | 4 unviable |
+| restart.rs and its call sites (full native and Chrome) | 2bc45d29d | 27 | 26 | 1 (t2) | 0 |
+| t2, t1, w2, k3, r12 again after their tests | 0ca46569e | 5 | not run: the baseline failed, twice (below) | | |
+| GI5 routes, by argument and branch (lavapipe) | 32a43c9fe | 15 | 15 | 0 | 0 |
+| widening to whole words, restart.rs's siblings in webgpu (lavapipe) | 1ef6ba00c | 6 | 6 | 0 | 0 |
+
+t2 (texels copied into indices on the GPU not marked unknown) survived because the check copied into an index-only
+buffer, which takes the host route; the check now copies into both kinds (not yet planted again). The reruns'
+baselines failed twice, both in the plant runner's own baseline on Mesa: `lists_draw_the_largest_index_as_a_vertex`,
+"U8 read once, copied on the GPU" (a fourth rewrite where three were due: the second draw's indices, read back at
+byte 3, left the range marked as holding 0xff). It passed everywhere else at the same commit: 20 native runs, the
+final unplanted run, 4 rounds of 3 fresh-copy baselines at once (12 runs, native 176 and Chrome 150 passed each, load
+58 to 91), and once in the runner's setting with the tracking printed (MEASURED). Cause not found; the lead is the
+read back of index bytes at an offset (`map_buffer_range_read`) returning other bytes, which would also feed a
+rewritten draw wrong indices. So the suite does not pass every time at the tip: this is the first item of the next
+run.
+
+The rest of webgl's hand-written Rust on cargo-mutants (native tests on Mesa, two shards, stopped at 532 of 2,590
+mutants when hanging mutants slowed it to about 100 an hour): 267 caught, 14 by a timeout, 36 unviable, 155 missed
+natively (implementation.rs 129, caps.rs 19, convert.rs 6, depth.rs 1). The missed ones still need the Chrome suite
+(the runner now applies cargo-mutants' own diffs) and then tests; caps.rs's include `|` to `^` between disjoint
+flags, which no test can tell apart, so those lines need another form.
+
+Unplanted at the tip 0ca46569e (MEASURED): every graphics package checks with Mesa as before (opengl 1,412 errors,
+1,403 `unsafe`; nir all-targets 47); WASM-LIBS, the three examples and WASM-CLIPPY 0; webgl native 176 passed;
+OpenGL ES direct 18; webgpu on lavapipe 208 passed, the known 3 failed (BC decoder, 16-bit floats, window read);
+shaders 158; recording 377; CLIPPY-GPU, CLIPPY-NIR and FMT 0; Chrome shared suite 89/89, full list 150 passed and
+5 not run. Linter (5de8a1af9): 91,794 findings; ours 21,435 to 21,570, all text rules (magic literals and
+summaries) apart from `constant_defined_twice` 86 to 88 (guest_copies.rs's, since fixed; depth16.rs's `W` against
+an example of the directx crate).
+
+### Milestones
+
+- Reached: the check's blocking item (unit test and draw); restart.rs and its call sites planted, 26 of 27 caught and
+  the 27th given its test; GI5 for WebGPU (copy observed by a test, saving measured on ARM64); webgpu's changed lines
+  0 survivors.
+- Not reached: a webgl suite that passes every time (the failure above, 2 of 40 runs, cause not found); t2's test
+  not planted again; survivors 0 over all of webgl's and webgpu's hand-written Rust (532 of 2,590 webgl mutants run;
+  webgpu's 2,435 not run).
+- Next: the failure above first (trace the second draw's read back of indices in the runner's setting), then t2, t1,
+  w2, k3 and r12 planted again; the webgl sweep to its end with a shorter timeout, its native survivors through the Chrome suite, tests for
+  the real ones; then webgpu's files. Waits on nothing. GI5 on x86-64 waits on a machine.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
