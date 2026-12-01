@@ -3498,38 +3498,6 @@ name = "wcontainers-docker"
 version = "0.1.0"
 
 [[package]]
-name = "wcontainers-executor"
-version = "0.1.0"
-dependencies = [
- "thiserror",
- "wcontainers-abi",
- "wcontainers-behavior-source",
- "wcontainers-processor-architecture",
- "wcontainers-volatile-bytes",
-]
-
-[[package]]
-name = "wcontainers-executor-conformance"
-version = "0.1.0"
-dependencies = [
- "wcontainers-distinguishing-state-generator",
- "wcontainers-executor",
- "wcontainers-precise-instruction-set",
- "wcontainers-processor-architecture",
- "wcontainers-processor-architecture-conformance",
-]
-
-[[package]]
-name = "wcontainers-executor-simulation"
-version = "0.1.0"
-dependencies = [
- "wcontainers-executor",
- "wcontainers-precise-instruction-set",
- "wcontainers-processor-architecture",
- "wcontainers-processor-architecture-arm64",
-]
-
-[[package]]
 name = "wcontainers-gpu"
 version = "0.1.0"
 dependencies = [
@@ -3915,9 +3883,6 @@ version = "0.1.0"
 dependencies = [
  "wcontainers-distinguishing-state-generator",
  "wcontainers-distinguishing-state-generator-input-domain",
- "wcontainers-executor",
- "wcontainers-executor-conformance",
- "wcontainers-executor-simulation",
  "wcontainers-instruction-input-domain-arm64",
  "wcontainers-precise-instruction-set",
  "wcontainers-precise-instruction-set-apple-m5",
@@ -3994,8 +3959,6 @@ version = "0.1.0"
 dependencies = [
  "wcontainers-distinguishing-state-generator",
  "wcontainers-distinguishing-state-generator-input-domain",
- "wcontainers-executor",
- "wcontainers-executor-simulation",
  "wcontainers-instruction-input-domain-arm64",
  "wcontainers-precise-instruction-set-apple-m5",
  "wcontainers-processor-architecture",
