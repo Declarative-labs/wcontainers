@@ -940,13 +940,14 @@ impl WebGpu {
 
     /// Whether the lead encoder being recorded writes this buffer.
     fn lead_pending(&self, b: &BufferObj) -> bool {
-        b.lead_in.get() == self.serial && self.lead.is_some()
+        b.lead_in.get() == self.serial
     }
 
     /// Whether the lead encoder being recorded copies into this texture, so a write from the queue
-    /// would land before that copy.
+    /// would land before that copy. A copy into the lead encoder makes it, and only a submit, which
+    /// moves to the next serial, takes it.
     fn lead_pending_texture(&self, t: &TextureObj) -> bool {
-        t.lead_in.get() == self.serial && self.lead.is_some()
+        t.lead_in.get() == self.serial
     }
 }
 

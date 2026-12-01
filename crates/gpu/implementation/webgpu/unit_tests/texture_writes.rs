@@ -10,7 +10,7 @@ use core::cell::RefCell;
 use wcontainers_gpu::{
     Gpu, error::DeviceStatus, error::LossReason, format::Format, resource::Extent,
     resource::Origin, resource::ReadSource, resource::TextureDesc, resource::TextureDimension,
-    resource::TextureRegion, resource::TextureUsage, resource::WriteMode,
+    resource::TextureRegion, resource::TextureUsage, resource::WriteMode, slow::SlowPath,
 };
 use wcontainers_gpu_webgpu::WebGpu;
 
@@ -245,5 +245,89 @@ fn held_texels_of_a_converted_format_read_back_as_written() {
     let mut got = vec![0; 16];
     b.finish_read(rb, &mut got);
     assert_eq!(got, texels);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Rows longer than the 4 KiB parts held bytes are moved in (4400 bytes, so the last part of each
+/// is 304), at a pitch with a gap: every texel lands.
+#[test]
+fn held_rows_longer_than_a_part_land_whole() {
+    const WIDTH: u32 = 4400;
+    const ROW_PITCH: usize = 4500;
+    let mut b = device();
+    let t = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::R8Uint,
+            width: WIDTH,
+            height: 2,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            cube: false,
+            reinterpret: false,
+        })
+        .unwrap();
+    let extent = Extent {
+        width: WIDTH,
+        height: 2,
+        depth_or_layers: 1,
+    };
+    let mut bytes = vec![0xee; ROW_PITCH + WIDTH as usize];
+    let mut texels = Vec::new();
+    for row in 0..2 {
+        for x in 0..WIDTH as usize {
+            let v = ((row * 7 + x) % 251) as u8;
+            bytes[row * ROW_PITCH + x] = v;
+            texels.push(v);
+        }
+    }
+    let guest = RefCell::new(bytes.as_mut_slice());
+    b.write_texture_from(
+        &whole(&t),
+        extent,
+        &guest,
+        ROW_PITCH as u32,
+        2,
+        WriteMode::Ordered,
+    );
+    let rb = b
+        .read_back(&ReadSource::Texture {
+            region: whole(&t),
+            extent,
+        })
+        .unwrap();
+    b.submit();
+    b.wait_read(&rb);
+    let mut got = vec![0; texels.len()];
+    b.finish_read(rb, &mut got);
+    assert!(got == texels, "the texels read back differ");
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// From the queue, layers further apart than their rows are packed together first, once a write
+/// (`RowsRepacked`): not for layers right after each other, nor for one layer whatever its rows.
+#[test]
+fn owned_layers_further_apart_than_their_rows_are_packed_together_once() {
+    let mut b = device();
+    let t = texture(&mut b);
+    let repacked = |b: &mut WebGpu| b.slow_paths().counts[SlowPath::RowsRepacked as usize];
+    let (apart, texels) = spaced(1);
+    b.write_texture(&whole(&t), EXTENT, &apart, PITCH, ROWS, WriteMode::Ordered);
+    assert_eq!(repacked(&mut b), 1, "two layers three rows apart");
+    assert_eq!(read(&mut b, &t), texels);
+    // The same texels with the layers two rows apart, right after each other.
+    let mut close = apart[..PITCH as usize * 2].to_vec();
+    close.extend_from_slice(&apart[PITCH as usize * ROWS as usize..]);
+    b.write_texture(&whole(&t), EXTENT, &close, PITCH, 2, WriteMode::Ordered);
+    assert_eq!(repacked(&mut b), 1, "two layers right after each other");
+    let one = Extent {
+        depth_or_layers: 1,
+        ..EXTENT
+    };
+    b.write_texture(&whole(&t), one, &apart, PITCH, ROWS, WriteMode::Ordered);
+    assert_eq!(repacked(&mut b), 1, "one layer");
+    assert_eq!(read(&mut b, &t), texels);
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
