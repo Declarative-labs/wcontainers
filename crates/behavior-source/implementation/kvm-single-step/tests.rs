@@ -16,7 +16,7 @@ use wcontainers_processor_architecture_arm64::{
 use wcontainers_volatile_bytes::VolatileBytes;
 
 use crate::guest_layout::{HANDLER_HALF, linear};
-use crate::machine::Register;
+use crate::machine::{Register, goes_on};
 use crate::syndrome::{to_exception, to_syndrome};
 use crate::{
     ARENA, ARENA_START, BOOT_MAP, EntryPath, HANDLER, HANDLER_STACK, KEPT_ENTRIES,
@@ -1420,5 +1420,22 @@ fn a_state_that_fits_the_resident_pages_only_when_they_are_empty_starts_them_ane
             chip.resident.frames.contains_key(&FAR_START),
         ];
         assert_eq!(held, [false, true], "{loading:?}");
+    }
+}
+
+/// The largest error number a Linux call returns, `MAX_ERRNO`
+/// ([include/linux/err.h](https://github.com/torvalds/linux/blob/v7.0/include/linux/err.h)).
+const LAST_ERROR_NUMBER: i32 = 4095;
+
+/// A run goes on after `KVM_RUN` fails with EINTR, which a signal gives, and after no other error, which is the run's
+/// ([KVM_RUN](https://docs.kernel.org/virt/kvm/api.html#kvm-run)); it ends when the call succeeds.
+#[test]
+fn only_a_signal_s_error_lets_a_run_go_on() {
+    use wcontainers_kvm::Errno;
+    assert_eq!(goes_on(Ok(())), Ok(false));
+    assert_eq!(goes_on(Err(Errno::INTR)), Ok(true));
+    for raw in (1..=LAST_ERROR_NUMBER).filter(|&raw| raw != Errno::INTR.raw_os_error()) {
+        let number = Errno::from_raw_os_error(raw);
+        assert_eq!(goes_on(Err(number)), Err(number), "error number {raw}");
     }
 }

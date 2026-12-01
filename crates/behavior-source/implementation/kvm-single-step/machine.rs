@@ -154,6 +154,16 @@ pub(crate) fn create_machine(
     Ok((made, memory))
 }
 
+/// Returns whether the CPU runs on after `KVM_RUN` answered so: only a signal (EINTR) ends a run that the guest did not
+/// end; any other error is the run's.
+pub(crate) fn goes_on(answer: Result<(), Errno>) -> Result<bool, Errno> {
+    match answer {
+        Ok(()) => Ok(false),
+        Err(Errno::INTR) => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
 /// Returns the little-endian word of the length at the offset in the bytes.
 fn word(bytes: &[u8], at: usize, length: usize) -> u64 {
     bytes[at..at + length]
@@ -166,14 +176,9 @@ impl Machine {
     /// Runs the virtual CPU until the guest rings the doorbell.
     pub(crate) fn run(&mut self) -> Result<(), MachineError> {
         let kvm = DirectKvm;
-        loop {
-            match kvm.run(&self.cpu) {
-                Ok(()) => break,
-                // A signal ends a run too: then the CPU runs on.
-                Err(Errno::INTR) => {}
-                Err(error) => return Err(MachineError(format!("running: {error}"))),
-            }
-        }
+        while goes_on(kvm.run(&self.cpu))
+            .map_err(|error| MachineError(format!("running: {error}")))?
+        {}
         let mut run = vec![u8::MIN; size_of::<kvm_run>()];
         kvm.vcpu_run_page(&self.cpu).read(&mut run);
         let reason = word(&run, offset_of!(kvm_run, exit_reason), size_of::<u32>());
