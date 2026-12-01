@@ -592,13 +592,14 @@ HRESULT exact_system_create_device(void *adapter, int32_t driver_type, void *sof
     return S_OK;
 }
 
-/* D3D11CreateDeviceAndSwapChain of the stand-in: not served. */
+/* D3D11CreateDeviceAndSwapChain of the stand-in: counted with the devices asked (seen[6]), not served. */
 HRESULT exact_system_create_device_and_swap_chain(void *adapter, int32_t driver_type, void *software, uint32_t flags,
                                                   const int32_t *levels, uint32_t level_count, uint32_t sdk_version,
                                                   const void *desc, void **swap_chain, void **out_device,
                                                   int32_t *level, void **out_context) {
     (void)adapter, (void)driver_type, (void)software, (void)flags, (void)levels, (void)level_count, (void)sdk_version,
         (void)desc, (void)level, (void)out_context;
+    atomic_fetch_add(&seen[6], 1);
     if (swap_chain) *swap_chain = NULL;
     if (out_device) *out_device = NULL;
     return E_NOTIMPL;

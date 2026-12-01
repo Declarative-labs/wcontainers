@@ -1474,6 +1474,92 @@ fn seventeen_feature_levels_never_reach_the_system() {
     assert_eq!(seen()[6], made + 1, "and reach the system");
 }
 
+/// The calling glue refuses a swap chain description past d3d11.h's and dxgi.h's ranges (lengths.rs `checked_swap_chain`:
+/// no buffer) with E_INVALIDARG before the system reads it, and passes one within them (two 64 by 32 buffers of
+/// DXGI_FORMAT_R8G8B8A8_UNORM, one sample).
+#[test]
+fn a_swap_chain_description_past_the_ranges_never_reaches_the_system() {
+    use wcontainers_directx_graphics_infrastructure::enumerations::{
+        Format, ModeScaling, ModeScanlineOrder, SwapEffect, Usage,
+    };
+    use wcontainers_directx_graphics_infrastructure::structures::{
+        ModeDesc, Rational, SampleDesc, SwapChainDesc,
+    };
+    let _serial = serial();
+    let _ = stand_in();
+    let library = Library {
+        d_3d11_create_device: exact_system_create_device,
+        d_3d11_create_device_and_swap_chain: exact_system_create_device_and_swap_chain,
+    };
+    #[expect(
+        unsafe_code,
+        reason = "the calling glue over exact.c's stand-in d3d11.dll"
+    )]
+    // SAFETY: each entry is the stand-in's export of that name, taking what d3d11.h declares.
+    let system = unsafe { SystemDirect3D11::new(library) };
+    let desc = |buffer_count: u32| SwapChainDesc {
+        buffer_desc: ModeDesc {
+            width: 64,
+            height: 32,
+            refresh_rate: Rational {
+                numerator: 60,
+                denominator: 1,
+            },
+            format: Format(28),
+            scanline_ordering: ModeScanlineOrder(1),
+            scaling: ModeScaling(1),
+        },
+        sample_desc: SampleDesc {
+            count: 1,
+            quality: 0,
+        },
+        buffer_usage: Usage(32),
+        buffer_count,
+        output_window: wcontainers_component_object_model::structures::Hwnd(29),
+        windowed: true,
+        swap_effect: SwapEffect(3),
+        flags: 0,
+    };
+    let asked = seen()[6];
+    let refused = system.create_device_and_swap_chain(
+        None,
+        DriverType(1),
+        Hmodule(0),
+        CreateDeviceFlag(0),
+        &LEVELS,
+        SDK_VERSION,
+        Some(&desc(0)),
+    );
+    assert_eq!(
+        refused.err(),
+        Some(wcontainers_component_object_model::constants::E_INVALIDARG)
+    );
+    assert_eq!(
+        seen()[6],
+        asked,
+        "a swap chain of no buffer never reaches the system"
+    );
+    let passed = system.create_device_and_swap_chain(
+        None,
+        DriverType(1),
+        Hmodule(0),
+        CreateDeviceFlag(0),
+        &LEVELS,
+        SDK_VERSION,
+        Some(&desc(2)),
+    );
+    assert_eq!(
+        passed.err(),
+        Some(wcontainers_component_object_model::constants::E_NOTIMPL),
+        "the stand-in's answer"
+    );
+    assert_eq!(
+        seen()[6],
+        asked + 1,
+        "two buffers pass and reach the system"
+    );
+}
+
 /// The interface `iid` of `object`, asked through C.
 fn queried(object: usize, iid: &Guid) -> usize {
     let bytes = id_bytes(&[*iid]);
