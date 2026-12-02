@@ -10,7 +10,8 @@ use wcontainers_processor_architecture::{
 };
 
 use crate::encoding::{
-    COND, Field, IMM7, IMM9, IMM12, IMM16, RD, RDVL_IMM6, RM, RN, RT, RT2, SHIFT, SHIFT_IMM6,
+    COND, Field, FixedBits, IMM7, IMM9, IMM12, IMM16, RD, RDVL_IMM6, RM, RN, RT, RT2, SHIFT,
+    SHIFT_IMM6,
 };
 use crate::*;
 
@@ -2616,4 +2617,101 @@ fn every_known_behavior_takes_the_step_relations_own_step_as_its_instruction() {
         }
     }
     assert!(behaviors > 0);
+}
+
+/// The listed instructions with their fixed bits and the ones Arm's encodings put them inside, read from the list's
+/// source rows, not from the records the build makes of them.
+fn read_listed_rows() -> Vec<(&'static str, FixedBits, Vec<&'static str>)> {
+    const NAME: usize = 1;
+    const MASK: usize = 6;
+    const VALUE: usize = 7;
+    const PRECEDENCE_OVER: usize = 13;
+    let hex = |text: &str| match u32::from_str_radix(text.trim_start_matches("0x"), 16) {
+        Ok(value) => value,
+        Err(error) => panic!("{text}: {error}"),
+    };
+    include_str!("list/a64-instructions.tsv")
+        .lines()
+        .filter(|line| line.starts_with("instruction\t"))
+        .map(|line| {
+            let columns: Vec<&str> = line.split('\t').collect();
+            (
+                columns[NAME],
+                FixedBits {
+                    mask: hex(columns[MASK]),
+                    value: hex(columns[VALUE]),
+                },
+                columns[PRECEDENCE_OVER].split_whitespace().collect(),
+            )
+        })
+        .collect()
+}
+
+/// [immh](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding/Data-Processing----Scalar-Floating-Point-and-Advanced-SIMD?lang=en#asimdshf),
+/// which is never 0000 in an Advanced SIMD shift by immediate: those words are the modified immediate class's.
+const IMMH: Field = Field::new(19, 4);
+
+/// Which of two listed instructions a word both decode as is the word's, by Arm's decode: the one Arm's encodings put
+/// inside the other takes precedence over it; where neither holds the other, the word's immh is 0000, which only an
+/// Advanced SIMD modified immediate (MOVI, MVNI, ORR, BIC, FMOV) fixes, where a shift by immediate leaves some of it
+/// free and requires it not to be 0000.
+#[test]
+fn every_two_listed_instructions_one_word_decodes_as_have_one_winner_by_arm_s_decode() {
+    let rows = read_listed_rows();
+    assert_eq!(rows.len(), LISTED_INSTRUCTIONS.len());
+    let (mut nested, mut modified_immediate) = (0, 0);
+    let immh = IMMH.to_bits(u32::MAX);
+    for (first, row) in rows.iter().enumerate() {
+        // The build's record of the row holds the row's own fixed bits.
+        assert_eq!(
+            LISTED_INSTRUCTIONS[first]
+                .to_record()
+                .map(|record| record.fixed_bits),
+            Some(row.1),
+            "{}",
+            row.0
+        );
+        for other in &rows[first + 1..] {
+            let common = row.1.mask & other.1.mask;
+            if row.1.value & common != other.1.value & common {
+                continue;
+            }
+            let inside =
+                |inner: FixedBits, outer: FixedBits| inner.mask & outer.mask == outer.mask;
+            let pair = if inside(row.1, other.1) {
+                Some((row, other))
+            } else if inside(other.1, row.1) {
+                Some((other, row))
+            } else {
+                None
+            };
+            if let Some(((inner, _, inner_over), (outer, _, outer_over))) = pair {
+                // Arm's encodings agree: the inner one takes precedence over the outer one, and not the other way.
+                nested += 1;
+                assert!(inner_over.contains(outer), "{inner} over {outer}");
+                assert!(!outer_over.contains(inner), "{outer} over {inner}");
+            } else {
+                modified_immediate += 1;
+                let (fixed, free) = if row.1.mask & immh == immh {
+                    (row, other)
+                } else {
+                    (other, row)
+                };
+                assert!(
+                    IMMH.read(fixed.1.value) == 0 && free.1.mask & immh != immh,
+                    "{} and {}",
+                    fixed.0,
+                    free.0
+                );
+                assert!(
+                    fixed.2.is_empty() && free.2.is_empty(),
+                    "{} and {}",
+                    fixed.0,
+                    free.0
+                );
+            }
+        }
+    }
+    // MEASURED on the list of 2026-09: 179 pairs one inside the other, 20 of a modified immediate and a shift.
+    assert_eq!((nested, modified_immediate), (179, 20));
 }
