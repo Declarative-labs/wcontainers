@@ -88,8 +88,10 @@ pub struct ViewportList {
     pub elements: [FlatViewportState; 16],
 }
 
-/// A bounded list of keys of SamplerViews for `set_sampler_views`, as serve.c's `struct wc_sampler_view_keys`: `count` of them, at most 128
-/// (PIPE_MAX_SHADER_SAMPLER_VIEWS), and whether Mesa gave a list at all (`given`, 0 or 1; none unbinds the slots).
+/// The keys of SamplerViews bound at slots by `set_sampler_views`, as serve.c's `struct wc_sampler_view_keys`.
+///
+/// `count` of them, at most 128 (PIPE_MAX_SHADER_SAMPLER_VIEWS), and whether Mesa gave a list at all (`given`, 0 or 1; none unbinds the
+/// slots).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct SamplerViewKeys {
@@ -194,10 +196,9 @@ pub struct Table {
 
 /// A screen being served.
 ///
-/// The objects Mesa holds by key, the implementation, and the table its trampolines call. Its fields drop in this
-/// order (Rust drops them as declared): what Mesa left behind ends as Mesa ends it, each state before the contexts,
-/// the contexts' counted objects before the contexts (Mesa ends each while its context lives), the contexts before the objects
-/// of the screen they may use, and those before the screen that made them.
+/// The objects Mesa holds by key, the implementation, and the table its trampolines call. Its fields drop as declared:
+/// the states, the contexts' counted objects (Mesa ends each while its context lives), the contexts, the screen's
+/// counted objects they may use, the screen.
 pub struct Served<G: Servable> {
     /// Each Blend Mesa holds, by key.
     pub blend: Map<G::Blend>,

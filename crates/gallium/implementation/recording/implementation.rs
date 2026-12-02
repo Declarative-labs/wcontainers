@@ -60,8 +60,9 @@ pub struct Answers {
     pub objects: bool,
     /// The kinds of object refused although the others are made (none by default).
     pub refused: Vec<&'static str>,
-    /// Whether the implementation keeps a handle of every counted object it is given (false by default), as an
-    /// implementation may, until `Log::let_go_kept`.
+    /// Whether the implementation keeps a handle of every counted object it is given (false by default).
+    ///
+    /// As an implementation may, until `Log::let_go_kept`.
     pub keeps: bool,
 }
 

@@ -46,8 +46,9 @@ impl FlatRtBlendState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::RtBlendState> {
         Some(wcontainers_gallium::RtBlendState {
             blend_enable: within(self.blend_enable, 1)?,
@@ -85,8 +86,9 @@ impl FlatBlendState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::BlendState> {
         Some(wcontainers_gallium::BlendState {
             independent_blend_enable: within(self.independent_blend_enable, 1)?,
@@ -1060,8 +1062,9 @@ impl FlatStencilState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::StencilState> {
         Some(wcontainers_gallium::StencilState {
             enabled: within(self.enabled, 1)?,
@@ -1096,8 +1099,9 @@ impl FlatDepthStencilAlphaState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::DepthStencilAlphaState> {
         Some(wcontainers_gallium::DepthStencilAlphaState {
             stencil: each(&self.stencil, |element0| element0.owned(held))?,
@@ -1470,8 +1474,9 @@ impl FlatRasterizerState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::RasterizerState> {
         Some(wcontainers_gallium::RasterizerState {
             flatshade: within(self.flatshade, 1)?,
@@ -1557,8 +1562,9 @@ impl FlatResourceTemplate {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ResourceTemplate> {
         Some(wcontainers_gallium::ResourceTemplate {
             width0: self.width0,
@@ -1609,8 +1615,9 @@ impl FlatSamplerState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::SamplerState> {
         Some(wcontainers_gallium::SamplerState {
             wrap_s: wcontainers_gallium::values::TexWrap(within(self.wrap_s, 3)?),
@@ -1652,8 +1659,9 @@ impl FlatSamplerViewUTex {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::SamplerViewUTex> {
         Some(wcontainers_gallium::SamplerViewUTex {
             first_layer: within(self.first_layer, 16)?,
@@ -1701,8 +1709,9 @@ impl FlatSamplerViewU {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::SamplerViewU> {
         Some(wcontainers_gallium::SamplerViewU {
             tex: self.tex.owned(held)?,
@@ -1732,8 +1741,9 @@ impl FlatSamplerViewTemplate {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::SamplerViewTemplate> {
         Some(wcontainers_gallium::SamplerViewTemplate {
             format: wcontainers_gallium::values::Format(within(self.format, 12)?),
@@ -1968,8 +1978,9 @@ impl FlatVertexElement {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::VertexElement> {
         Some(wcontainers_gallium::VertexElement {
             src_offset: self.src_offset,
@@ -1999,8 +2010,9 @@ impl FlatViewportState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
-    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
-    /// an object not held.
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
     pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ViewportState> {
         Some(wcontainers_gallium::ViewportState {
             scale: self.scale,
