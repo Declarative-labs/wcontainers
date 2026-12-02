@@ -5,5 +5,7 @@ before | permission 0x1000..0x2000 read-only+execute; value 0x2000 #0; permissio
 after exception=DataAbort:TranslationFaultLevel3:Read@0x2000 |
 before x4=0xa500000000002000 | permission 0x1000..0x2000 read-only+execute; value 0x2000 #0; permission 0x2000..0x3000 unmapped; permission 0x3000..0x4000 unmapped; value 0x1000 824020f8
 after exception=DataAbort:TranslationFaultLevel3:Read@0xa500000000002000 |
+before x4=0x2001 | permission 0x1000..0x2000 read-only+execute; value 0x2000 #0; permission 0x2000..0x3000 unmapped; permission 0x3000..0x4000 unmapped; value 0x1000 824020f8
+after exception=DataAbort:TranslationFaultLevel3:Read@0x2001 |
 before x4=0xfffffffffffffffb sp=0x2001 | permission 0x1000..0x2000 read-only+execute; value 0x2000 #0; permission 0x2000..0x3000 unmapped; permission 0x3000..0x4000 unmapped; value 0x1000 e24320f8
 after exception=StackPointerAlignmentFault |
