@@ -636,6 +636,26 @@ mod tests {
         assert_eq!(asked_else, 0, "objects.rs asks Clone or ne");
     }
 
+    /// `check` over a folder of one direct crate: its report names the calls seen and every template ask, and it fails
+    /// on a value asked twice, and on calls the models did not record.
+    #[test]
+    fn check_reports_what_it_saw_and_fails_on_a_second_ask() {
+        let folder = std::env::temp_dir().join(format!("api-crate-generator-trust-{}", std::process::id()));
+        let direct = folder.join("crates/planted/implementation/direct");
+        std::fs::create_dir_all(&direct).expect("a folder");
+        std::fs::write(direct.join("serve.rs"), "fn f(&self, data: &impl VolatileBytes) { let length = data.len(); }").expect("a file");
+        let report = super::check(&folder, None).expect("one ask of one value");
+        assert!(report.contains("ASKED ONCE (text, cross-check): 1 files of the direct crates, 1 calls of VolatileBytes found (0 in the templates), 0 asked twice by name"), "{report}");
+        let failed = super::check(&folder, Some(&Ledger::default())).expect_err("the models recorded none of the call the text holds");
+        assert!(failed.contains("template objects.rs fn serve: identity.hash 1, read from the template's text"), "{failed}");
+        assert!(failed.contains("template objects.rs fn equal_of: identity.eq 1, read from the template's text"), "{failed}");
+        assert!(failed.contains("NOT MODELED: the generated files hold 1 calls of VolatileBytes by name and the models recorded 0"), "{failed}");
+        std::fs::write(direct.join("serve.rs"), "fn f(&self, data: &impl VolatileBytes) { let a = data.len(); let b = data.len(); }").expect("a file");
+        let twice = super::check(&folder, None).expect_err("a value asked twice");
+        assert!(twice.contains("ASKED TWICE"), "{twice}");
+        std::fs::remove_dir_all(&folder).expect("removed");
+    }
+
     #[test]
     fn a_length_asked_twice_of_the_callers_bytes_fails() {
         // The form the check of 90b14f72a found: the buffer sized by one answer, the system told the other.
