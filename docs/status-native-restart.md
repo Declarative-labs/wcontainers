@@ -2160,3 +2160,63 @@ His main c92aa9f65 is merged with a normal merge (8f0835434). Every file beside 
 - linux-process's SA_SIGINFO guard: no test on AArch64 can tell its two calls apart; it stays for soundness.
 - Hypervisor.framework's crate: a Mac build at his word.
 - Not this track's any more: form P and form I (the old executors), N04, the hostile suite on form I, slot table pages.
+
+## The check's three weak tests, every reset field planted, the arena's next page local to a load (run of 2026-12-01, eleventh)
+
+His main is still c92aa9f65 and is in the branch. Every file beside a `crates/*/interface.rs` of his main: 90 compared, 0 differ (MEASURED). Nothing of the old kernel, runtime, system or crates/executor changed.
+
+### (1) The check's blocking items, each with a test that states the right value
+
+- **A04** (the arena's start not reset): a state that fills the arena now runs twice on one machine in every loading mode, then a store where it mapped writable pages faults at level 3 and only the new state's DATA page is writable (`each_state_starts_the_arena_anew_and_reaches_nothing_an_earlier_one_mapped`). Then the code changed so the bug cannot come back: the arena's next page is a local of each full load, starting at the arena's start, and the room check counts from it (22ea4b0f4, 0b0f3c2ae). The loaded slot's struct went with it: its slot was always the arena's first page or the resident slot, and its writable range always all of them.
+- **D04** (SCTLR_EL1.SA0): `el0_has_the_controls_linux_gives_a_program` loads through SP at DATA + 8 (SP alignment fault, PC kept) and at DATA (runs, X0 = 0), as Linux's INIT_SCTLR_EL1_MMU_ON gives. The same test covers the chain's other EL0 bits: DCZID_EL0.DZP reads 0 and `dc zva` zeroes the block DCZID_EL0.BS names (DZE), CTR_EL0 reads (UCT), SCXTNUM_EL0 gives SIGILL's exception. UCT moved from `set_up` into the boot chain, so every SCTLR bit is in one place, and the stale comment that said CTR_EL0 traps is fixed.
+- **F02** (the user memory file without CLOEXEC): the file is made by `create_memory_file`, and `the_memory_file_is_closed_on_exec_and_sealed_against_shrinking_only` reads F_GETFD (FD_CLOEXEC), F_GET_SEALS (F_SEAL_SHRINK only) and its size.
+
+### (2) The siblings: one plant per field `start_state` and its siblings reset or set
+
+- New tests: a machine is made anew only after a failure, and the new one loads and enters as the old (`a_machine_is_made_anew_only_after_a_failure_and_loads_and_enters_as_before`: a byte the machine's memory held stays through its first states and is gone after a failure); a state after one with more changes than are paired reads none of its values; a state after a load that panicked starts the resident pages anew (an unmapped DATA faults at level 3); a machine keeps room for at most 1024 entries a buffer after a state that grew one past 2048; KVM's number of a system register holds each field in its place (from the KVM API's bit pattern, with CTR_EL0, every field full, and each field another value).
+- `parked = false` before a run is gone: every way out of a run leaves the machine to be renewed, which starts `parked` false (the check's A03).
+- The empty resident pages have one constructor, `Resident::empty`, which the machine's start and the reset share.
+
+### (3) Plants (MEASURED, job nr11 20261202-003527-3824305 at 0b0f3c2ae, each alone, release, KVM tests in; survivors again with the two slow tests)
+
+- 47 plants: 36 caught, 1 a timeout (S-M, the MMU off: caught), 10 survived. Controls with no plant passed in each worker.
+- Caught, the check's three: A04 (the load's first page one later), A04b (the room check `>=`), D04 (SA0), F02 (no CLOEXEC).
+- Caught, the reset and set fields: W1 (writable runs kept), R1 (resident top table not filled), R2 (resident pages not emptied), E1 (empty resident pages known), E2 (their first frame one later), R5 (entry path not kept on renewal), R5b (loading not kept), R6 (no renewal), R7, R8, R10 (the renew flag's three stores), A02 (`parked` after a run), R11, R11b (a full load in an incremental mode leaves memory unknown), R12 (unknown while loading), R13 (unknown after too many changes), R14, R15 (the window buffers kept), R16 (room not released), I2, I3, I6 (the machine's first `parked`, renew flag and entry path).
+- Caught, the boot chain and the memory files: S-UCI, S-UCT, S-DZE, S-M (timeout); F03 (no ALLOW_SEALING), F04 (another seal), F05 (another size), L1 and L2 (linux-process's two memory files without CLOEXEC, caught by its conformance suite); T1 and T2 (op1 of a system register's number).
+- Survived, also with `execute_agrees_with_execute_in_place` and `execution_is_deterministic` put back (MODE slow):
+  - T3, `op2 << 0` to `>>`: a shift of 0, the same number (READ).
+  - S-C and S-I (caches): Graviton4's KVM forces stage 2 write-back (FEAT_S2FWB), so EL0 and EL1 see the same memory either way (INFERRED).
+  - S-SA (EL1's stack alignment): the handler's stack pointer is always aligned (READ, handler.S).
+  - S-SPAN: PAN set on entry changes only EL1 accesses to EL0's pages, and the handler reaches the slot through its own linear map (READ).
+  - S-EIS and S-EOS (exception entry and return synchronize), S-NTLSMD and S-LSMAOE (AArch32 load and store multiple): no single step shows them; each is RES1 where its feature is absent, so the bit stays (INFERRED).
+  - S-TSCXT: KVM traps SCXTNUM_EL0 itself on this host, so EL0 still gets SIGILL's exception without the bit (MEASURED: the test, which takes only those two, passes with the plant).
+- Round 1 at 607725230 (job nr11 20261201-234247-3688635) found the survivors that (2) answers: I3, R5, R13, R16 and R12 by the new tests; I4 and I5, first values no state read, by the local next page and `Resident::empty`.
+
+### (4) The mutation bar (MEASURED, cargo-mutants 27.1.0 in a target folder on the machine, never in a lock file; whole files)
+
+| File | Commit | Job | Mutants | Missed | Timeout | Unviable | Caught |
+|---|---|---|---|---|---|---|---|
+| kvm direct implementation.rs | 0b0f3c2ae | nr11 20261202-003527-3824305 | 161 | 0 | 2 | 16 | 143 |
+| kvm-single-step boot.rs and machine.rs | 0b0f3c2ae | nr11 20261202-023656-1390740 | 122 | 1 | 19 | 47 | 55 |
+| kvm-single-step implementation.rs | 0b0f3c2ae | nr11 20261202-023656-1390740 | 377 | 0 | 18 | 57 | 302 |
+
+- The one missed is T3 above, `op2 << 0` to `>>` in `to_system_id`: equivalent. The two `op1` mutants of the tenth run are caught by the new number test.
+- The kvm-single-step passes ran with a 120 s test limit (the baseline test takes 24 s): a mutant that hangs the guest would otherwise take 300 s.
+- linux-process's implementation.rs did not change in this run.
+
+### The bar (MEASURED, job nr11 20261202-041426-143183 at dc0446a35, debug, Graviton4, Linux 7.0.0-1018-aws)
+
+- fmt 0, clippy -D warnings 0 over the native packages, kvm conformance and the executor conformance.
+- 62 binaries: 354 passed, 1 failed (kvm-single-step `measured_behavior_agrees_with_the_source`, failing before this run), 35 ignored. `execute_agrees_with_execute_in_place` and `execution_is_deterministic` passed.
+- The ignored KVM tests: 29 passed, 0 failed (the 6 new ones among them).
+- Form I plus linux-process direct, 3 rounds: 138 passed, 0 failed each.
+- The same job ran the 47 plants again at dc0446a35: the same 10 survive, every other is caught or a timeout. The commits after round 3's mutants (0b0f3c2ae) change doc summaries and test constant names only.
+- At the final tip d9bd94e7c (three doc lines after dc0446a35; MEASURED, job nr11 20261202-051656-1969720, release): fmt 0, clippy 0, kvm-single-step and kvm direct with the ignored tests and the two slow ones: 44 + 3 + 4 + 26 + 16 passed, 0 failed.
+- The linter (reviewable-rust da55b9d7, built on the machine, no model key), same job: on this run's added lines no finding is left on a line this run wrote; the 7 left in its hunks are older (two `0` first values, a `0` buffer, two register numbers without a link, one summary in tests.rs, kvm's `SLOT`).
+
+### Next
+
+- The SCTLR bits that no test on Graviton4 under KVM can see (above), with `dc_cvau` and `ic_ivau`: a host without stage 2 forced write-back, with FEAT_LSMAOC, or whose CTR_EL0 has IDC or DIC clear.
+- linux-process's SA_SIGINFO guard: as in the tenth run.
+- Hypervisor.framework's crate: a Mac build at his word.
+- Not this track's any more: form P and form I, N04, the hostile suite on form I, slot table pages.
