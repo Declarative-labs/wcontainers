@@ -2788,7 +2788,7 @@ fn to_documented_source_lanes(
 
 /// For each fact the generator can learn and each operand kind that can set it, an instruction whose states it
 /// changes: the smallest such instruction.
-const FAMILIES: [(&str, &str, Instruction<Infallible>); 75] = [
+const FAMILIES: [(&str, &str, Instruction<Infallible>); 78] = [
     (
         "nonfinite_source",
         "FloatingPointValue",
@@ -3044,6 +3044,11 @@ const FAMILIES: [(&str, &str, Instruction<Infallible>); 75] = [
         Instruction::CcmnImmediate32,
     ),
     ("path_representative", "selection", Instruction::BCond),
+    // And an instruction of each rule that reads these facts with more: the PSTATE control an MSR (immediate)
+    // writes, FPCR where a compare compares nothing, and FFR as the offset of a first-fault load.
+    ("word", "UnsignedImmediate", Instruction::MsrImmediate),
+    ("condition_holds", "Condition and ConditionFlags", Instruction::FccmpSingle),
+    ("moved", "ElementPlacement", Instruction::Ldff1bGatherImmediate32),
 ];
 
 /// Every fact the generator learns, from every operand kind that can set it, decides the states: for one instruction
