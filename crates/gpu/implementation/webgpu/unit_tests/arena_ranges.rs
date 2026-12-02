@@ -809,15 +809,59 @@ fn bindings_keep_to_their_buffer() {
     check(&mut b, Path::StorageBinding);
 }
 
-/// `path` made for every format and aspect the device can read back, at every layout.
-///
-/// Answers how many were made.
-fn every_format(what: &str, path: impl Fn(Footprint, Layout) -> Path) -> usize {
+/// The rows of every format and aspect as the back end counts them (`row_bytes`, which every
+/// bound above reads) are [`FOOTPRINTS`]' blocks: two blocks and a texel more across and down take
+/// three blocks of its bytes each way. The two formats holding depth and stencil count, whole,
+/// their DXGI formats' sizes: four bytes for `D24_UNORM_S8_UINT` and eight for
+/// `D32_FLOAT_S8X24_UINT`. Needs no device, so the formats a device lacks are stated too.
+#[test]
+fn rows_count_the_footprints_blocks() {
+    for f in FOOTPRINTS {
+        let format = match (f.stencil, f.format) {
+            (true, _) => Format::Stencil8,
+            (false, Format::Depth24PlusStencil8) => Format::Depth24Plus,
+            (false, Format::Depth32FloatStencil8) => Format::Depth32Float,
+            (false, format) => format,
+        };
+        let (bw, bh) = f.block;
+        assert_eq!(
+            crate::row_bytes(format, 2 * bw + 1, 2 * bh + 1),
+            (3 * u64::from(f.bytes), 3),
+            "{f:?}"
+        );
+    }
+    assert_eq!(crate::row_bytes(Format::Depth24PlusStencil8, 3, 3), (12, 3));
+    assert_eq!(
+        crate::row_bytes(Format::Depth32FloatStencil8, 3, 3),
+        (24, 3)
+    );
+}
+
+/// The WebGPU feature a format needs to be held at all: ETC2 and ASTC are optional; every other
+/// format here is held on every device, the block-compressed ones decoded where they are not
+/// native.
+fn feature_for(format: Format) -> wgpu::Features {
+    match format {
+        Format::Etc2Rgb8Unorm
+        | Format::Etc2Rgb8UnormSrgb
+        | Format::Etc2Rgba8Unorm
+        | Format::Etc2Rgba8UnormSrgb => wgpu::Features::TEXTURE_COMPRESSION_ETC2,
+        Format::Astc4x4Unorm | Format::Astc4x4UnormSrgb => wgpu::Features::TEXTURE_COMPRESSION_ASTC,
+        _ => wgpu::Features::empty(),
+    }
+}
+
+/// `path` made for every format and aspect the device can read back, at every layout: each one
+/// whose feature the device has, so a format lost from the device's list fails here.
+fn every_format(what: &str, path: impl Fn(Footprint, Layout) -> Path) {
     let mut b = device();
+    let features = b.device.features();
     let mut made = 0;
     for f in FOOTPRINTS {
         let uses = b.caps().formats.uses[f.format as usize];
-        if !uses.contains(FormatUse::COPY_OUT) {
+        let held = features.contains(feature_for(f.format));
+        assert_eq!(uses.contains(FormatUse::COPY_OUT), held, "{what}: {f:?}");
+        if !held {
             eprintln!("{what}: {f:?}: not held");
             continue;
         }
@@ -827,7 +871,6 @@ fn every_format(what: &str, path: impl Fn(Footprint, Layout) -> Path) -> usize {
         made += 1;
     }
     eprintln!("{what}: {made} of {} formats and aspects", FOOTPRINTS.len());
-    made
 }
 
 #[test]
