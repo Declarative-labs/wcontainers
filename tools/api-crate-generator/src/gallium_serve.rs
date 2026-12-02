@@ -307,7 +307,10 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> String {
             "static void wc_{name}(struct pipe_context *pipe, const struct {structure} state)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    struct {flat} flat;\n    {flat}_from(&state, &flat);\n    c->screen->table->{name}(c->screen->key, c->key, flat);\n}}\n",
             flat = c_flat(structure)
         ),
-        Served::ScreenBytes => format!("static const char *wc_{name}(struct pipe_screen *screen)\n{{\n    return ((struct wc_screen *)screen)->{name};\n}}\n"),
+        Served::ScreenBytes => {
+            let at = SLICE.iter().filter(|(_, _, how)| matches!(how, Served::ScreenBytes)).position(|(structure, pointer, _)| entry_name(structure, pointer) == name).unwrap_or_default();
+            format!("static const char *wc_{name}(struct pipe_screen *screen)\n{{\n    return ((struct wc_screen *)screen)->names[{at}];\n}}\n")
+        }
         Served::FormatSupported => format!(
             "static bool wc_{name}(struct pipe_screen *screen, enum pipe_format format, enum pipe_texture_target target, unsigned sample_count, unsigned storage_sample_count, unsigned bindings)\n{{\n    struct wc_screen *s = (struct wc_screen *)screen;\n    return s->table->{name}(s->key, 0, (uint32_t)format, (uint32_t)target, sample_count, storage_sample_count, bindings) != 0;\n}}\n"
         ),
@@ -391,16 +394,13 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
     let _ = writeln!(c, "/* The most bytes of a name kept (serve.rs BYTES), and the bytes Rust gives (serve.rs `Bytes`). */\n#define WC_BYTES 256\n\nstruct wc_bytes {{\n    uint8_t bytes[WC_BYTES];\n}};\n");
     let _ = writeln!(c, "struct wc_keys {{\n    uint32_t count;\n    uintptr_t keys[PIPE_MAX_SAMPLERS];\n}};\n\nstruct wc_vertex_elements {{\n    uint32_t count;\n    struct {} elements[PIPE_MAX_ATTRIBS];\n}};\n", c_flat("pipe_vertex_element"));
     c.push_str(&lists_c);
-    // The names the screen keeps, each with room for its end (the screen is zeroed by calloc, so the byte after a name
-    // copied is already its end), and their copies while serve.c makes the screen.
-    let mut kept_fields = String::new();
+    // The names the screen keeps, one array of them, each with room for its end (the screen is zeroed by calloc, so the
+    // byte after a name copied is already its end), and their copies while serve.c makes the screen.
+    let names: Vec<String> = SLICE.iter().filter(|(_, _, how)| matches!(how, Served::ScreenBytes)).map(|(structure, pointer, _)| entry_name(structure, pointer)).collect();
+    let kept_fields = if names.is_empty() { String::new() } else { format!("    /* The names, in the table's order ({}). */\n    char names[{}][WC_BYTES + 1];\n", names.join(", "), names.len()) };
     let mut kept_asked = String::new();
-    for (structure, pointer, how) in SLICE {
-        if let Served::ScreenBytes = how {
-            let name = entry_name(structure, pointer);
-            let _ = writeln!(kept_fields, "    char {name}[WC_BYTES + 1];");
-            let _ = writeln!(kept_asked, "    wc_bytes_kept(table->{name}(key, 0), s->{name});");
-        }
+    for (at, name) in names.iter().enumerate() {
+        let _ = writeln!(kept_asked, "    wc_bytes_kept(table->{name}(key, 0), s->names[{at}]);");
     }
     let mut c_table = String::new();
     for (structure, pointer, how) in SLICE {

@@ -277,34 +277,30 @@ fn answers_log() -> Vec<String> {
     ["get_name", "get_vendor", "get_device_vendor", "context_create priv_ 0 flags 0", &supported, "get_timestamp", "get_device_reset_status", "destroy", "destroy"].map(str::to_string).to_vec()
 }
 
-/// Every answer of the implementation reaches Mesa as it gave it, within what C can hold: each name as given up to its
-/// first zero byte (C's end of text) and at most 256 bytes (serve.rs BYTES); the flag; the timestamp, all 64 bits; a
-/// reset status Mesa declares as itself, any other as a reset of unknown cause.
-#[test]
-fn every_answer_reaches_mesa() {
+/// The answer runs: what the recording answers, and what C must see. Each name as given up to its first zero byte (C's
+/// end of text) and at most 256 bytes (serve.rs BYTES); the flag; the timestamp, all 64 bits; a reset status Mesa
+/// declares as itself, any other as a reset of unknown cause.
+fn answer_runs() -> Vec<(Answers, Answered)> {
     use wcontainers_gallium::values::ResetStatus;
     let own = |name: &str| name.as_bytes().to_vec();
-    let methods = [own("get_name"), own("get_vendor"), own("get_device_vendor")];
-    let runs = [
+    vec![
         // Each name the method's own; the flag false; an innocent context's reset.
-        (Answers { number: 2, truth: false, bytes: None }, Answered { names: methods.clone(), supported: false, timestamp: 2, status: ResetStatus::PIPE_INNOCENT_CONTEXT_RESET }),
+        (Answers { number: 2, truth: false, bytes: None }, Answered { names: [own("get_name"), own("get_vendor"), own("get_device_vendor")], supported: false, timestamp: 2, status: ResetStatus::PIPE_INNOCENT_CONTEXT_RESET }),
         // The bytes after a zero byte are not C's; 77 is no status Mesa declares.
         (Answers { number: 77, truth: true, bytes: Some(b"name\0after".to_vec()) }, Answered { names: [own("name"), own("name"), own("name")], supported: true, timestamp: 77, status: ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET }),
         // A name longer than C keeps, cut; a guilty context's reset.
         (Answers { number: 1, truth: true, bytes: Some(vec![b'x'; 300]) }, Answered { names: [vec![b'x'; 256], vec![b'x'; 256], vec![b'x'; 256]], supported: true, timestamp: 1, status: ResetStatus::PIPE_GUILTY_CONTEXT_RESET }),
         // A timestamp past 32 bits; a status of 32 bits does not hold that number, so the recording answers 0, no reset.
         (Answers { number: 0x1_0000_0003, truth: true, bytes: Some(Vec::new()) }, Answered { names: [Vec::new(), Vec::new(), Vec::new()], supported: true, timestamp: 0x1_0000_0003, status: ResetStatus::PIPE_NO_RESET }),
-    ];
-    for (at, (answers, expected)) in runs.into_iter().enumerate() {
-        let recording = Recording::answering(answers);
-        let log = Arc::clone(&recording.log);
-        let status = answered(recording, &expected).unwrap_or_else(|problem| panic!("run {at}: {problem}"));
-        assert_eq!(status, 0, "run {at}: C saw answer {status} of wc_caller_answers differ");
-        let calls = log.calls();
-        assert_eq!(calls.get(SCREEN_MADE.len() - NAMES..), Some(&answers_log()[..]), "run {at}: the log after the capabilities");
-        assert_eq!(log.alive(), 0, "run {at}: everything of the screen died");
-    }
-    assert!(!leaks_now(), "memory nothing reaches is left");
+    ]
+}
+
+/// Every answer of the implementation reaches Mesa as it gave it, within what C can hold (`answer_runs`), each run alone
+/// in a process of its own.
+#[test]
+fn every_answer_reaches_mesa() {
+    let runs: Vec<String> = (0..answer_runs().len()).map(|k| format!("answers {k}")).collect();
+    panicking_runs(&runs).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
 /// Every case, each alone in a process of its own (this test binary run again for one case).
@@ -381,8 +377,8 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 
 /// One hostile run in the process `one_panicking_run` is for: `payload` (a panic whose payload's drop panics, under the
 /// glue's guard), `every` (every call and drop of the implementation panics), `left` (states never given back, each drop
-/// panicking) or `call k` (case 0 with the implementation's call k panicking and each
-/// drop panicking). What C sees and what reached the implementation must be as stated, every value of the implementation
+/// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or
+/// `readers` (those calls panicking) or `answers k` (answer run k, no panic). What C sees and what reached the implementation must be as stated, every value of the implementation
 /// must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
     if run == "payload" {
@@ -396,14 +392,19 @@ fn panicking_run(run: &str) -> Result<(), String> {
     }
     // The names (asked while the screen is made) or the readers (the three calls after the context is made) panicking: C
     // is given Mesa's empty name, an unsupported format, timestamp 0 and a reset of unknown cause in their place.
+    // An answer run (`answer_runs`) likewise.
     let own = |name: &str| name.as_bytes().to_vec();
-    let window = match run {
-        "names" => Some((SCREEN_MADE.len() - NAMES, SCREEN_MADE.len(), Answered { names: [Vec::new(), Vec::new(), Vec::new()], supported: true, timestamp: 0, status: wcontainers_gallium::values::ResetStatus::PIPE_NO_RESET })),
-        "readers" => Some((SCREEN_MADE.len() + 1, SCREEN_MADE.len() + 4, Answered { names: [own("get_name"), own("get_vendor"), own("get_device_vendor")], supported: false, timestamp: 0, status: wcontainers_gallium::values::ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET })),
+    let answer = run.strip_prefix("answers ").map(|k| k.parse::<usize>().map_err(|error| format!("{run}: {error}"))).transpose()?;
+    let made = match (run, answer) {
+        ("names", _) => Some((Recording::panicking(SCREEN_MADE.len() - NAMES, SCREEN_MADE.len(), Drops::Quiet), Answered { names: [Vec::new(), Vec::new(), Vec::new()], supported: true, timestamp: 0, status: wcontainers_gallium::values::ResetStatus::PIPE_NO_RESET })),
+        ("readers", _) => Some((Recording::panicking(SCREEN_MADE.len() + 1, SCREEN_MADE.len() + 4, Drops::Quiet), Answered { names: [own("get_name"), own("get_vendor"), own("get_device_vendor")], supported: false, timestamp: 0, status: wcontainers_gallium::values::ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET })),
+        (_, Some(k)) => {
+            let (answers, expected) = answer_runs().into_iter().nth(k).ok_or_else(|| format!("{run}: no such answer run"))?;
+            Some((Recording::answering(answers), expected))
+        }
         _ => None,
     };
-    if let Some((first, past, expected)) = window {
-        let recording = Recording::panicking(first, past, Drops::Quiet);
+    if let Some((recording, expected)) = made {
         let log = Arc::clone(&recording.log);
         let status = answered(recording, &expected)?;
         let calls = log.calls();
