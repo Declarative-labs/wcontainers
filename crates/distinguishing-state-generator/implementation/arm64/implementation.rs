@@ -747,9 +747,6 @@ impl Cut {
                         let OperandValue::Bits(bits) = self.values[index][chosen[index]] else {
                             continue;
                         };
-                        if facts.held & (1 << index) == 0 {
-                            continue;
-                        }
                         let (exponent, fraction) = to_exponent_and_fraction(bits, precision);
                         let exponent_ones = (1 << precision.to_exponent_bits()) - 1;
                         facts.nonfinite_source |= exponent == exponent_ones;
@@ -760,9 +757,6 @@ impl Cut {
                         let OperandType::AdvancedSimd(operand) = *operand_type else {
                             continue;
                         };
-                        if facts.held & (1 << index) == 0 {
-                            continue;
-                        }
                         let value = self.values[index][chosen[index]];
                         facts.nonfinite_source |=
                             advanced_simd::is_nonfinite(operand, value, facts.word);
@@ -774,9 +768,6 @@ impl Cut {
                         let OperandType::Remaining(operand) = *operand_type else {
                             continue;
                         };
-                        if facts.held & (1 << index) == 0 {
-                            continue;
-                        }
                         let value = self.values[index][chosen[index]];
                         facts.nonfinite_source |=
                             sve_remaining::is_nonfinite(operand, value, facts.word);
