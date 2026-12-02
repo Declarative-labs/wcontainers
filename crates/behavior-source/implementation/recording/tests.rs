@@ -340,3 +340,62 @@ fn deciding_recording_measures_as_the_whole_recording() {
         );
     }
 }
+
+/// Checks that a recording whose files were written state by state reads the same through `read_generated`, which takes
+/// such a file as written.
+#[test]
+fn read_generated_reads_a_written_recording_as_read_does() {
+    let committed = read_committed();
+    let states = WrittenStates::new(&committed);
+    let Ok(generated) = Recording::read_generated(Path::new(RECORDINGS[0]), &states) else {
+        panic!("reading {} with its own states", RECORDINGS[0]);
+    };
+    let cases = |recording: &Recording| {
+        recording
+            .cases()
+            .map(|(instruction, before, after)| (instruction, before.clone(), after.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert!(cases(&generated) == cases(&committed));
+}
+
+/// Checks that only a missing file leaves its instruction out: a file that cannot be read is an error.
+#[test]
+fn an_instruction_file_that_cannot_be_read_is_an_error() {
+    let folder = std::env::temp_dir().join(format!("recording-unreadable-{}", std::process::id()));
+    let unreadable = folder.join(to_file_name(Instruction::Brk));
+    if let Err(error) = std::fs::create_dir_all(&unreadable) {
+        panic!("making {}: {error}", unreadable.display());
+    }
+    let read = Recording::read(&folder);
+    if let Err(error) = std::fs::remove_dir_all(&folder) {
+        panic!("removing {}: {error}", folder.display());
+    }
+    assert!(read.is_err_and(|error| error.kind() != std::io::ErrorKind::NotFound));
+}
+
+/// Checks that, playing the states in their recorded order, the next state is looked for first at the case after the one
+/// played: the next case of its instruction, or the first case of the instruction after it.
+#[test]
+fn the_next_state_is_looked_for_after_the_one_played() {
+    let mut recording = read_committed();
+    let positions: Vec<(usize, usize)> = recording
+        .instructions
+        .iter()
+        .enumerate()
+        .flat_map(|(instruction, (_, cases))| (0..cases.len()).map(move |case| (instruction, case)))
+        .collect();
+    let befores: Vec<_> = recording
+        .cases()
+        .map(|(_, before, _)| before.clone())
+        .collect();
+    let end = (recording.instructions.len(), 0);
+    for (index, before) in befores.into_iter().enumerate() {
+        assert!(recording.execute_single_instruction(before).is_ok());
+        let following = positions.get(index + 1).copied().unwrap_or(end);
+        assert_eq!(
+            (recording.played, recording.next),
+            (Some(positions[index]), following)
+        );
+    }
+}

@@ -157,7 +157,8 @@ impl Recording {
         })
     }
 
-    /// Reads the file of each listed instruction that has one, in the listed order; a missing folder is an error.
+    /// Reads the file of each listed instruction that has one, in the listed order; a missing folder, or a file that
+    /// cannot be read, is an error.
     fn read_files(
         folder: &Path,
         read_file: impl Fn(&Path, &str) -> io::Result<(Instruction<Infallible>, Cases)>,
