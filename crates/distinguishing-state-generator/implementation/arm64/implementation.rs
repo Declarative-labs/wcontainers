@@ -706,9 +706,10 @@ impl Cut {
                         matches!(operand_type, OperandType::SystemRegister(_))
                     }) && matches!(self.instruction, Instruction::Sys | Instruction::Sysl)
                     {
-                        // A SYS encoding that reaches no memory, and every SYSL one, decides the outcome alone.
-                        facts.undefined |= self.instruction == Instruction::Sysl
-                            || to_system_instruction_bytes(field as u32).is_none();
+                        // A SYS encoding that reaches no memory decides the outcome alone. A SYSL has no operand after
+                        // its encoding, so what its encoding decides changes no state (MEASURED: every SYSL state is
+                        // the same either way).
+                        facts.undefined |= to_system_instruction_bytes(field as u32).is_none();
                     } else if let Some(OperandValue::Bits(field)) = self
                         .find(chosen, |operand_type| {
                             matches!(operand_type, OperandType::SystemRegister(_))
