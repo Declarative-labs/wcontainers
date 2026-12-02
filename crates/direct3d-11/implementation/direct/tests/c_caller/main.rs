@@ -12,8 +12,8 @@ use wcontainers_direct3d_11::enumerations::CreateDeviceFlag;
 mod caller;
 
 use caller::{
-    CALLED, CASES, CHECKED, CHECKED_BIT, COUNTED, EXPORT_NAMES, NULL_ANSWERED, UNREACHABLE,
-    hostile_exports, run,
+    CALLED, CASES, CHECKED, CHECKED_BIT, COUNTED, EXPORT_NAMES, GLUED, NULL_ANSWERED,
+    OPTIONAL_OUTS, OUT_KINDS, UNREACHABLE, hostile_exports, run,
 };
 use wcontainers_direct3d_11_hostile::{self as hostile, Lie, Objects, Site, Way, When};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
@@ -148,6 +148,58 @@ fn unanswered(answered: &[u64]) -> Vec<String> {
         }
     }
     missed
+}
+
+/// The optional out-pointers of the entries the caller calls, by kind (single, array, counted, in-out), as an
+/// independent reading of the header's annotations in Windows.Win32.winmd counts them (an ECMA-335 reader sharing no
+/// code with the generator: `_Out_opt_` 87, `_Out_writes_opt_` of a fixed length 1, `_Out_writes_opt_` or
+/// `_Out_writes_bytes_opt_` of a length another parameter holds 75, `_Inout_opt_` 13).
+const OPTIONAL_OUTS_BY_KIND: [(&str, usize); 4] = [
+    ("single", 87),
+    ("array", 1),
+    ("counted", 75),
+    ("in-out", 13),
+];
+
+#[test]
+fn every_optional_out_of_the_header_is_swept_whatever_its_kind() {
+    let counted: Vec<(&str, usize)> = OUT_KINDS
+        .iter()
+        .map(|kind| {
+            (
+                *kind,
+                OPTIONAL_OUTS.iter().filter(|(_, _, of)| of == kind).count(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        counted, OPTIONAL_OUTS_BY_KIND,
+        "the optional out-pointers by kind are not the header's"
+    );
+    let names: Vec<&str> = CASES.iter().chain(EXPORT_NAMES.iter()).copied().collect();
+    // Every optional out-pointer of an entry the glues serve is one the sweep must see answered with it null, and the
+    // sweep expects that of no other.
+    let mut expected = vec![0_u32; names.len()];
+    for (entry, position, _) in OPTIONAL_OUTS {
+        let at = names
+            .iter()
+            .position(|name| *name == entry)
+            .expect("an entry the caller calls");
+        if GLUED[at] {
+            expected[at] |= 1 << position;
+        }
+    }
+    let differing: Vec<String> = names
+        .iter()
+        .zip(expected.iter().zip(NULL_ANSWERED))
+        .filter(|(_, (want, have))| *want != have)
+        .map(|(name, (want, have))| format!("{name}: {want:#x} by the header, {have:#x} swept"))
+        .collect();
+    assert_eq!(
+        differing,
+        Vec::<String>::new(),
+        "the sweep's out-pointers are not the header's optional ones"
+    );
 }
 
 #[test]

@@ -24,6 +24,10 @@ use crate::metadata::Method;
 /// The glue's limit on array elements, as a number for C (src/glue.rs `MOST_ELEMENTS`).
 const MOST: u64 = 1 << 16;
 
+/// How many calls the null sweep makes of one out-pointer of one case at most, until one succeeds having asked the
+/// implementation as the case asks it.
+const NULL_TRIES: u32 = 1024;
+
 /// What one run counts, in the order the C writes them.
 const COUNTED: [&str; 23] = [
     "calls", "swept", "skipped", "succeeded", "failed", "adopted", "released", "stale_this", "wrong_this", "null_this", "garbage_this", "big_counts", "past_limit", "null_pointers", "exports_called", "query_interfaces", "query_left_pointer", "refused", "refused_wrong", "null_outs", "null_out_accepted", "checked_calls", "checked_accepted",
@@ -84,10 +88,14 @@ struct Caller {
     case_apis: Vec<usize>,
     reach: Reach,
     /// Per case, then per export: the out-pointers (bit n: parameter n) through which, passed null, the call goes on
-    /// and hands out nothing (an object out that is optional or of a method with no status).
+    /// and hands out nothing (`null_answered`).
     null_answered: Vec<u32>,
     /// Per case, then per export: whether it takes a description an exception line has the glues judge.
     checked: Vec<bool>,
+    /// Per case, then per export: every optional out-pointer by the header's annotation, with its kind.
+    optional_outs: Vec<Vec<(u32, OutKind)>>,
+    /// Per case, then per export: whether the glues serve it (else it is refused, E_NOTIMPL, and asks nothing).
+    glued: Vec<bool>,
 }
 
 /// The C caller's view of the set: every interface, its id, base and table, and the exports.
@@ -314,7 +322,7 @@ impl Writer<'_, '_> {
         let _ = writeln!(c, "/* {HEADER}\n   The hostile C caller (tools/api-crate-generator/src/glue_c_caller.rs). */\n");
         c.push_str(C_PRELUDE);
         let count = plan.interfaces.len();
-        let _ = writeln!(c, "#define INTERFACES {count}\n#define MOST {MOST}u\n#define CHECKED_BIT {CHECKED_BIT}\n");
+        let _ = writeln!(c, "#define INTERFACES {count}\n#define MOST {MOST}u\n#define CHECKED_BIT {CHECKED_BIT}\n#define NULL_TRIES {NULL_TRIES}\n");
         // Interface ids, bases and the interfaces each one's slots may be called through.
         let _ = writeln!(c, "static const uint8_t IIDS[INTERFACES][16] = {{");
         for key in &plan.interfaces {
@@ -348,6 +356,10 @@ impl Writer<'_, '_> {
         // from what the glue recorded (an exception line), else one.
         let mut case_asks: Vec<bool> = Vec::new();
         let mut export_null_answered: Vec<u32> = Vec::new();
+        // Per case, then per export: every optional out-pointer by its annotation, and whether the case is glued.
+        let mut case_optional_outs: Vec<Vec<(u32, OutKind)>> = Vec::new();
+        let mut case_glued: Vec<bool> = Vec::new();
+        let mut export_optional_outs: Vec<Vec<(u32, OutKind)>> = Vec::new();
         let mut export_checked: Vec<bool> = Vec::new();
         let mut export_outs: Vec<u32> = Vec::new();
         let mut export_riid: Vec<bool> = Vec::new();
@@ -373,7 +385,12 @@ impl Writer<'_, '_> {
                 case_makes.push(slot.glued.as_ref().map(|glued| self.kinds_made(glued, g.interface_api[key])).unwrap_or_default());
                 case_riid.push(slot.glued.as_ref().is_some_and(takes_riid));
                 case_object_out.push(slot.glued.as_ref().is_some_and(|glued| glued.parts.iter().any(|(_, part)| matches!(part, Part::ObjectOut { .. } | Part::ObjectsOut { .. }))));
-                case_null_answered.push(slot.glued.as_ref().map_or(0, |glued| null_answered(glued, slot.method)));
+                case_null_answered.push(match &slot.glued {
+                    Some(glued) => null_answered(glued, slot.method, &case_place)?,
+                    None => 0,
+                });
+                case_optional_outs.push(optional_outs(slot.method));
+                case_glued.push(slot.glued.is_some());
                 case_checked.push(slot.glued.as_ref().is_some_and(|glued| self.has_checked(glued, slot.method, &format!("{}::{}", key.1, slot.method.name))));
                 case_outs.push(slot.glued.as_ref().map_or(0, |glued| glued.parts.iter().enumerate().filter(|(position, (_, part))| *position < 32 && is_out_pointer(part)).fold(0_u32, |mask, (position, _)| mask | (1 << position))));
                 match &slot.glued {
@@ -403,7 +420,8 @@ impl Writer<'_, '_> {
                 let Ok(glued) = self.glue_of(function, &function.name) else { continue };
                 export_makes.extend(self.kinds_made(&glued, api));
                 export_riid.push(takes_riid(&glued));
-                export_null_answered.push(null_answered(&glued, function));
+                export_null_answered.push(null_answered(&glued, function, &function.name)?);
+                export_optional_outs.push(optional_outs(function));
                 export_checked.push(self.has_checked(&glued, function, &function.name));
                 export_outs.push(glued.parts.iter().enumerate().filter(|(position, (_, part))| *position < 32 && is_out_pointer(part)).fold(0_u32, |mask, (position, _)| mask | (1 << position)));
                 let at = exports.len();
@@ -421,8 +439,6 @@ impl Writer<'_, '_> {
         let _ = writeln!(c, "/* The interface each case's entry is in. */\nstatic const uint16_t CASE_INTERFACE[CASES ? CASES : 1] = {{{}}};\n", if interfaces_of_cases.is_empty() { "0".to_string() } else { interfaces_of_cases.join(", ") });
         let flags = |takes: &[bool]| if takes.is_empty() { "0".to_string() } else { takes.iter().map(|takes| if *takes { "1" } else { "0" }).collect::<Vec<_>>().join(", ") };
         let _ = writeln!(c, "/* Whether each case, and each export, takes the id of the interface it hands out. */\nstatic const uint8_t CASE_RIID[CASES ? CASES : 1] = {{{}}};\nstatic const uint8_t EXPORT_RIID[EXPORTS ? EXPORTS : 1] = {{{}}};\n/* Whether each case hands out an object of a kind its parameters do not name by id. */\nstatic const uint8_t CASE_MAKES[CASES ? CASES : 1] = {{{}}};\n", flags(&case_riid), flags(&export_riid), flags(&case_object_out));
-        let masks = |of: &[u32]| if of.is_empty() { "0".to_string() } else { of.iter().map(|mask| format!("{mask:#x}u")).collect::<Vec<_>>().join(", ") };
-        let _ = writeln!(c, "/* Each case's, and each export's, out-pointers through which, passed null, the call goes on and hands out nothing. */\nstatic const uint32_t CASE_NULL_ANSWERED[CASES ? CASES : 1] = {{{}}};\nstatic const uint32_t EXPORT_NULL_ANSWERED[EXPORTS ? EXPORTS : 1] = {{{}}};\n", masks(&case_null_answered), masks(&export_null_answered));
         let _ = writeln!(c, "/* Whether each case's call asks the implementation once (else never: a getter answered from what the glue recorded,\n   an exception line); every export's asks it once. */\nstatic const uint8_t CASE_ASKS[CASES ? CASES : 1] = {{{}}};\n", flags(&case_asks));
         let _ = writeln!(c, "/* Whether each case, and each export, takes a description the header's ranges judge (an exception line). */\nstatic const uint8_t CASE_CHECKED[CASES ? CASES : 1] = {{{}}};\nstatic const uint8_t EXPORT_CHECKED[EXPORTS ? EXPORTS : 1] = {{{}}};\n", flags(&case_checked), flags(&export_checked));
         // For each interface, the cases an object obtained as it may be called with: its own slots and its bases'.
@@ -451,7 +467,19 @@ impl Writer<'_, '_> {
         let _ = writeln!(c, "static void call_slot(State *s, uint64_t which, void *right) {{\n    switch (which) {{\n{cases}    default: break;\n    }}\n}}\n");
         let _ = writeln!(c, "static void call_export(State *s, const uintptr_t *exports, uint64_t which) {{\n    if (which < EXPORTS) s->reached[CASES + which]++;\n    switch (which) {{\n{export_cases}    default: (void)exports; break;\n    }}\n}}\n");
         c.push_str(C_RUN_ENTRY);
-        Ok(Caller { c, exports, called, case_names, case_apis, reach, null_answered: case_null_answered.into_iter().chain(export_null_answered).collect(), checked: case_checked.into_iter().chain(export_checked).collect() })
+        let export_glued = vec![true; export_optional_outs.len()];
+        Ok(Caller {
+            c,
+            exports,
+            called,
+            case_names,
+            case_apis,
+            reach,
+            null_answered: case_null_answered.into_iter().chain(export_null_answered).collect(),
+            checked: case_checked.into_iter().chain(export_checked).collect(),
+            optional_outs: case_optional_outs.into_iter().chain(export_optional_outs).collect(),
+            glued: case_glued.into_iter().chain(export_glued).collect(),
+        })
     }
 
     /// Whether `param` of the method at `place` is a description an exception line has the glues judge.
@@ -577,18 +605,86 @@ impl Writer<'_, '_> {
     }
 }
 
-/// The out-pointers of an entry through which, passed null, the call goes on and hands out nothing: an object out not
-/// refused for null (src/glue_write.rs: optional, or of a method with no status). One bit per parameter: no method of
-/// the sets has 32 parameters.
-fn null_answered(glued: &Glued, method: &Method) -> u32 {
-    glued
-        .parts
+/// The four kinds of out-pointer the header's annotation gives, read from the metadata's flags and attributes alone (no
+/// part of the glue): in and out (`_Inout_`); an array whose length another parameter holds (`_Out_writes_(n)`,
+/// `_Out_writes_bytes_(n)`: `NativeArrayInfo`'s `CountParamIndex` or `CountFieldName`, or `MemorySize`); an array of a
+/// fixed length (`NativeArrayInfo`'s `CountConst`); else a single one (`_Out_`). Checked in that order: the first that
+/// holds is the kind.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum OutKind {
+    Single,
+    Array,
+    Counted,
+    InOut,
+}
+
+impl OutKind {
+    /// Every kind, in the order the C caller's crate lists their counts.
+    pub(super) const ALL: [OutKind; 4] = [OutKind::Single, OutKind::Array, OutKind::Counted, OutKind::InOut];
+
+    /// The kind's name in the C caller's crate.
+    pub(super) fn name(self) -> &'static str {
+        match self {
+            OutKind::Single => "single",
+            OutKind::Array => "array",
+            OutKind::Counted => "counted",
+            OutKind::InOut => "in-out",
+        }
+    }
+
+    /// The kind of out-pointer `param` is, from its annotation; none for a parameter the callee does not write.
+    pub(super) fn of(param: &crate::metadata::Param) -> Option<OutKind> {
+        if !param.is_out {
+            return None;
+        }
+        if param.is_in {
+            return Some(OutKind::InOut);
+        }
+        let array = crate::metadata::attribute_named(&param.attributes, "NativeArrayInfo");
+        let counted_by = |name: &str| array.is_some_and(|array| array.arguments.iter().any(|(argument, _)| argument == name));
+        if counted_by("CountParamIndex") || counted_by("CountFieldName") || crate::metadata::attribute_named(&param.attributes, "MemorySize").is_some() {
+            return Some(OutKind::Counted);
+        }
+        if array.is_some() {
+            return Some(OutKind::Array);
+        }
+        Some(OutKind::Single)
+    }
+}
+
+/// The out-pointers of an entry through which, passed null, the call goes on, reaches the implementation exactly as a
+/// call with it given does and hands nothing out through it: every parameter the header annotates as optional and
+/// written (`OutKind::of`, of whatever kind), the header's promise. A required one passed null is outside the header's
+/// contract: the sweep still passes it null (a status answers E_POINTER, and nothing may leak), but promises no more.
+/// One bit per parameter: no method of the sets has 32 parameters. The C caller's sweep passes null exactly the
+/// pointers the glue reads as written (`is_out_pointer`); the two readings must name the same parameters, or nothing is
+/// written.
+fn null_answered(glued: &Glued, method: &Method, place: &str) -> Result<u32, String> {
+    let mut mask = 0_u32;
+    for (position, ((_, part), param)) in glued.parts.iter().zip(&method.params).enumerate() {
+        let written = OutKind::of(param).is_some();
+        if written != is_out_pointer(part) {
+            return Err(format!("{place}: parameter {position} ({}) is {} by its annotation but {} by the glue's reading", param.name, if written { "written" } else { "not written" }, if written { "not written" } else { "written" }));
+        }
+        if written && param.is_optional {
+            if position >= 32 {
+                return Err(format!("{place}: an out-pointer at parameter {position}, past the C caller's 32 bits"));
+            }
+            mask |= 1 << position;
+        }
+    }
+    Ok(mask)
+}
+
+/// Every parameter of `method` the header annotates as optional and written, with its kind: one row per parameter.
+fn optional_outs(method: &Method) -> Vec<(u32, OutKind)> {
+    method
+        .params
         .iter()
-        .zip(&method.params)
         .enumerate()
-        .filter(|(_, ((_, part), param))| matches!(part, Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. }) && (param.is_optional || !glued.status))
-        .map(|(position, _)| 1_u32 << position)
-        .sum()
+        .filter(|(_, param)| param.is_optional)
+        .filter_map(|(position, param)| Some((u32::try_from(position).ok()?, OutKind::of(param)?)))
+        .collect()
 }
 
 /// Whether a part is a pointer the callee writes through (an out-pointer, which the sweep passes null).
@@ -649,7 +745,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let interfaces: Vec<Key> = g.interface_api.keys().filter(|key| g.read.interfaces.contains_key(*key)).cloned().collect();
     let index: BTreeMap<Key, usize> = interfaces.iter().enumerate().map(|(at, key)| (key.clone(), at)).collect();
     let plan = Plan { interfaces, index };
-    let Caller { c, exports, called, case_names, reach, null_answered, checked, .. } = writer.c_caller(&plan)?;
+    let Caller { c, exports, called, case_names, reach, null_answered, checked, optional_outs, glued, .. } = writer.c_caller(&plan)?;
     // The interfaces no object the caller can hold answers must be exactly those src/api.rs names, each with its reason.
     // The spike's slice is Direct3D 11 cut down; Direct3D 12 is cut to what its users call, a set of its own kind.
     let sliced = g.apis.iter().any(|api| api.folder == "direct3d-11" && !api.only.is_empty());
@@ -717,9 +813,29 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let words = |of: Vec<String>| of.chunks(16).map(|chunk| format!("    {},", chunk.join(", "))).collect::<Vec<_>>().join("\n");
     let _ = writeln!(
         lib,
-        "/// Per case, then per export: the out-pointers (bit n: parameter n) through which, passed null, the call goes on and\n/// hands out nothing (an object out that is optional, or of a method with no status).\npub const NULL_ANSWERED: [u32; {}] = [\n{}\n];\n",
+        "/// Per case, then per export: the out-pointers (bit n: parameter n) through which, passed null, the call goes on and\n/// hands out nothing, having asked the implementation as the call asks it: every out-pointer the header annotates optional,\n/// of an entry the glues serve.\npub const NULL_ANSWERED: [u32; {}] = [\n{}\n];\n",
         null_answered.len(),
         words(null_answered.iter().map(|mask| format!("{mask:#x}")).collect())
+    );
+    let entries: Vec<&String> = case_names.iter().chain(exports.iter().map(|(_, name)| name)).collect();
+    let rows: Vec<String> = entries
+        .iter()
+        .zip(&optional_outs)
+        .flat_map(|(name, outs)| outs.iter().map(move |(position, kind)| format!("    (\"{name}\", {position}, \"{}\"),", kind.name())))
+        .collect();
+    let kinds: Vec<String> = OutKind::ALL.iter().map(|kind| format!("\"{}\"", kind.name())).collect();
+    let _ = writeln!(lib, "/// The kinds of out-pointer the header's annotation gives (src/glue_c_caller.rs `OutKind`).\npub const OUT_KINDS: [&str; {}] = [{}];\n", kinds.len(), kinds.join(", "));
+    let _ = writeln!(
+        lib,
+        "/// Every out-pointer of every case, then every export, the header annotates as optional and written: the entry, the\n/// parameter's place and its kind (`OUT_KINDS`).\npub const OPTIONAL_OUTS: [(&str, u32, &str); {}] = [\n{}\n];\n",
+        rows.len(),
+        rows.join("\n")
+    );
+    let _ = writeln!(
+        lib,
+        "/// Per case, then per export: whether the glues serve it (else it is refused before the implementation is asked).\npub const GLUED: [bool; {}] = [\n{}\n];\n",
+        glued.len(),
+        words(glued.iter().map(ToString::to_string).collect())
     );
     let _ = writeln!(
         lib,
@@ -1264,55 +1380,41 @@ static void sweep(State *s, const uintptr_t *exports) {
         if (!right) continue;
         for (int position = 0; position < 32; position++) {
             if (!(CASE_OUTS[which] >> position & 1)) continue;
-            /* Each case is tried several times (its other arguments are drawn anew each time, every other try politely, so
-               that its objects and descriptions are sometimes ones it takes), a case that makes objects until a call
-               succeeds where a null one is answered by handing out nothing (up to 96 times), and a case asking an interface by
-               id once for each interface id. A call that
-               succeeds with the out-pointer null is noted (`answered`); where a null one is answered by handing out
-               nothing, only when the call also asked the implementation exactly as the case asks it: the null out-pointer
-               drops only the answer, never the call. */
-            int answers = CASE_NULL_ANSWERED[which] >> position & 1;
-            int tries = answers ? 96 : 16;
-            int wants = CASE_RIID[which] ? INTERFACES : 1;
+            /* Each case is tried until a call with the out-pointer null succeeds having asked the implementation exactly
+               as the case asks it (the null out-pointer drops only the answer, never the call), up to NULL_TRIES times (its other
+               arguments drawn anew each time, every other try politely, so that its objects and descriptions are sometimes
+               ones it takes; a case asking an interface by id asks each id in turn). Such a call is noted (`answered`);
+               which out-pointers must be is the Rust side's (`NULL_ANSWERED`, the header's optional ones). */
             s->null_out = position;
-            for (int want = 0; want < wants; want++) {
-                if (CASE_RIID[which]) s->forced_riid = want;
-                for (int again = 0; again < tries; again++) {
-                    s->polite = again % 2;
-                    uint64_t asked_before = s->asked();
-                    call_slot(s, which, right);
-                    uint64_t asked = s->asked() - asked_before;
-                    s->polite = 0;
-                    s->counted[NULL_OUTS]++;
-                    int ok = s->last_ok && (!answers || asked == CASE_ASKS[which]);
-                    if (ok) s->answered[which] |= 1ull << position;
-                    if (answers && ok) break;
-                }
+            for (int again = 0; again < NULL_TRIES; again++) {
+                if (CASE_RIID[which]) s->forced_riid = again % INTERFACES;
+                s->polite = again % 2;
+                uint64_t asked_before = s->asked();
+                call_slot(s, which, right);
+                uint64_t asked = s->asked() - asked_before;
+                s->polite = 0;
+                s->counted[NULL_OUTS]++;
+                if (s->last_ok && asked == CASE_ASKS[which]) { s->answered[which] |= 1ull << position; break; }
             }
             s->forced_riid = -1;
             s->null_out = -1;
         }
     }
-    /* The exports too, each out-pointer null in turn, every other try politely, until a call succeeds (up to 96 tries
-       where a null one is answered by handing out nothing, and there only a call that asked the implementation once). */
+    /* The exports too, each out-pointer null in turn, every other try politely, until a call succeeds having asked the
+       implementation once (up to NULL_TRIES tries). */
     for (uint64_t which = 0; which < EXPORTS; which++) {
         for (int position = 0; position < 32; position++) {
             if (!(EXPORT_OUTS[which] >> position & 1)) continue;
-            int wants = EXPORT_RIID[which] ? INTERFACES : 1;
             s->null_out = position;
-            for (int want = 0; want < wants; want++) {
-                if (EXPORT_RIID[which]) s->forced_riid = want;
-                int answers = EXPORT_NULL_ANSWERED[which] >> position & 1;
-                int tries = answers ? 96 : 8;
-                for (int again = 0; again < tries; again++) {
-                    s->polite = again % 2;
-                    uint64_t asked_before = s->asked();
-                    call_export(s, exports, which);
-                    uint64_t asked = s->asked() - asked_before;
-                    s->polite = 0;
-                    s->counted[NULL_OUTS]++;
-                    if (s->last_ok && (!answers || asked == 1)) { s->answered[CASES + which] |= 1ull << position; break; }
-                }
+            for (int again = 0; again < NULL_TRIES; again++) {
+                if (EXPORT_RIID[which]) s->forced_riid = again % INTERFACES;
+                s->polite = again % 2;
+                uint64_t asked_before = s->asked();
+                call_export(s, exports, which);
+                uint64_t asked = s->asked() - asked_before;
+                s->polite = 0;
+                s->counted[NULL_OUTS]++;
+                if (s->last_ok && asked == 1) { s->answered[CASES + which] |= 1ull << position; break; }
             }
             s->forced_riid = -1;
             s->null_out = -1;
