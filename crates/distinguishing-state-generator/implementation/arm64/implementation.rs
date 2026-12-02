@@ -47,7 +47,7 @@
 //! value, since the instruction only adds flags to it.
 //!
 //! The states come grouped by what their data pages hold and allow, so that consecutive states differ in as few bytes
-//! and permissions as they can; a state the chip cannot hold is refused before any caller sees it.
+//! and permissions as they can; every state is one the chip can hold.
 
 #![no_std]
 
@@ -69,8 +69,8 @@ use wcontainers_instruction_input_domain_arm64::{
 use wcontainers_processor_architecture::ExecutionState;
 use wcontainers_processor_architecture_arm64::encoding::{Field, FixedBits};
 use wcontainers_processor_architecture_arm64::floating_point::{
-    ALTERNATIVE_HALF, DEFAULT_NAN, FLUSH_HALF_TO_ZERO, FLUSH_TO_ZERO, FloatingPointOperation,
-    Precision, ROUNDING_MODE_BITS, ROUNDING_MODE_SHIFT,
+    FLUSH_HALF_TO_ZERO, FLUSH_TO_ZERO, FloatingPointOperation, Precision, ROUNDING_MODE_BITS,
+    ROUNDING_MODE_SHIFT,
 };
 use wcontainers_processor_architecture_arm64::integer::IntegerOperation;
 use wcontainers_processor_architecture_arm64::load_store::Transfer;
@@ -90,24 +90,8 @@ use wcontainers_processor_architecture_arm64::system_register::{
 };
 use wcontainers_processor_architecture_arm64::{
     Arm64, CONDITIONS, DataAccess, DocumentedOperation, Instruction, InstructionFetch,
-    LoadStoreInstruction, PagePermission, Processor, StructureInstruction, User,
-    to_documented_operation,
+    LoadStoreInstruction, PagePermission, StructureInstruction, User, to_documented_operation,
 };
-
-/// The bits of FPCR a Neoverse V2 holds, the fewest of the known chips: AHP, DN, FZ, RMode and FZ16. It has no FEAT_AFP
-/// (AH, FIZ and NEP), traps no floating-point exception and has no AArch32 Len or Stride, so it reads every other bit
-/// as zero.
-const FLOATING_POINT_CONTROL_BITS: u64 = ALTERNATIVE_HALF
-    | DEFAULT_NAN
-    | FLUSH_TO_ZERO
-    | (((1 << ROUNDING_MODE_BITS) - 1) << ROUNDING_MODE_SHIFT)
-    | FLUSH_HALF_TO_ZERO;
-
-/// Whether a chip can hold the state: one whose FPCR sets a bit the chip does not hold cannot, since the chip reads that
-/// bit back as zero.
-const fn is_possible<LevelSpecific>(processor: &Processor<LevelSpecific>) -> bool {
-    processor.floating_point_control & !FLOATING_POINT_CONTROL_BITS == 0
-}
 
 /// Where the top byte of an address starts, which TBI0 leaves out of translation.
 const ADDRESS_TAG_BITS_SHIFT: u32 = u64::BITS - u8::BITS;
@@ -123,8 +107,8 @@ impl CriticalValueCut {
     }
 
     /// Every state the generator makes for the instruction, in the order a run takes them, with its operands in the
-    /// domain's order. A state the chip cannot hold is refused here, the one place states are made, so that no probe
-    /// or check runs one: the Neoverse V2, which holds the fewest FPCR bits of the known chips, decides.
+    /// domain's order. Every state is one a chip can hold: the domain gives FPCR only bits the Neoverse V2, which holds
+    /// the fewest of the known chips, holds.
     pub fn generate_states_with_operands(
         &self,
         instruction: Instruction<Infallible>,
@@ -133,9 +117,9 @@ impl CriticalValueCut {
         let domain = self.domain;
         self.generate_operand_values(instruction)
             .into_iter()
-            .filter_map(move |operands| {
+            .map(move |operands| {
                 let state = domain.build_state(instruction, &operands);
-                is_possible(&state.processor).then_some((operands, state))
+                (operands, state)
             })
     }
 
