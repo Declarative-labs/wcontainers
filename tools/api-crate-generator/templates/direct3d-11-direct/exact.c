@@ -162,6 +162,19 @@ HRESULT exact_set_break(void *queue, uint32_t slot, int32_t value, int32_t enabl
     return SLOT(queue, slot, SetBreakFunction)(queue, value, enable);
 }
 
+/* ID3D11Device1 CreateDeviceContextState 47 (d3d11_1.h): a context state of feature level 11_0 and SDK version 7,
+   emulating the interface whose 16 bytes `emulated` holds. ID3D11DeviceContext1 SwapDeviceContextState 131: swaps in
+   `state`, writing the state swapped out through `previous` (which may be null: d3d11_1.h's _Outptr_opt_). */
+typedef HRESULT (*CreateStateFunction)(void *, uint32_t, const int32_t *, uint32_t, uint32_t, const void *, int32_t *, void **);
+typedef void (*SwapStateFunction)(void *, void *, void **);
+HRESULT exact_create_context_state(void *device1, const void *emulated, void **out) {
+    int32_t level = 0xb000, chosen = 0;
+    return SLOT(device1, 47, CreateStateFunction)(device1, 0, &level, 1, 7, emulated, &chosen, out);
+}
+void exact_swap_state(void *context1, void *state, void **previous) {
+    SLOT(context1, 131, SwapStateFunction)(context1, state, previous);
+}
+
 /* QueryInterface (slot 0) of `object` for the interface whose 16 bytes `iid` holds. */
 typedef HRESULT (*QueryFunction)(void *, const void *, void **);
 HRESULT exact_query(void *object, const void *iid, void **out) { return SLOT(object, 0, QueryFunction)(object, iid, out); }

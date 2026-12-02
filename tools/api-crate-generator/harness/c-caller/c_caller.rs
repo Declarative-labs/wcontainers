@@ -161,7 +161,7 @@ fn fuzz_every_table() {
         if roll(3) == 0 {
             hostile::plan(None);
         } else {
-            let site = [Site::Method, Site::Drop, Site::Mapped][usize::try_from(roll(3)).unwrap_or(0)];
+            let site = [Site::Method, Site::Drop, Site::Mapped, Site::Equal, Site::Hash][usize::try_from(roll(5)).unwrap_or(0)];
             let way = [Way::Panic, Way::Reenter][usize::try_from(roll(2)).unwrap_or(0)];
             hostile::plan(Some(Lie { site, way, when: When::Every(7 + roll(500)) }));
         }

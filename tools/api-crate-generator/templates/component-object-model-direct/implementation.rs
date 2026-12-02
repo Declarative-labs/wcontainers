@@ -24,7 +24,7 @@ pub use foreign::{ForeignObject, Interface};
 pub use key::GlueKey;
 pub use lent::{ForeignLent, Shadow};
 pub use objects::{
-    Address, Counted, Found, Interfaces, Record, Served, Shield, Table, Weak, add_reference, alive, counted, guarded, object,
+    Address, Counted, Found, Interfaces, Record, Served, Shield, Table, Weak, add_reference, alive, counted, guarded, known, object,
     query, release, serve,
 };
 pub use pointers::{MOST_TEXT_UNITS, read_bytes, read_only_at, read_text, writable_at, write_bytes};

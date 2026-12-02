@@ -4,6 +4,8 @@
 //! is one of our objects only at the start of a word inside a chunk: one 1 to 7 bytes inside a word, or one word past a
 //! chunk, finds nothing at any entry.
 
+use core::cell::Cell;
+use core::hash::{Hash, Hasher};
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -11,7 +13,7 @@ use wcontainers_component_object_model::structures::Guid;
 
 use super::{
     CHUNKS, Counted, Entry, FIRST_CHUNK, OBJECTS, ObjectTable, QUARANTINE, Record, Served, Table, add, add_reference, alive, counted,
-    guarded, locate, lock, object, query, release, serve,
+    guarded, known, locate, lock, object, query, release, serve,
 };
 use wcontainers_component_object_model::constants::E_POINTER;
 use crate::IID_IUNKNOWN;
@@ -36,6 +38,113 @@ struct Kept(u32);
 /// An implementation's value, or a part of a record, whose drop panics (counted first): the glue must catch it.
 struct Exploding;
 
+/// Each value of the types above is an object of its own: equal to no other value, hashed by its number.
+fn distinct<T>(_: &T, _: &T) -> bool {
+    false
+}
+
+impl PartialEq for Probe {
+    fn eq(&self, other: &Probe) -> bool {
+        distinct(self, other)
+    }
+}
+impl Eq for Probe {}
+impl Hash for Probe {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
+impl PartialEq for Counting {
+    fn eq(&self, other: &Counting) -> bool {
+        distinct(self, other)
+    }
+}
+impl Eq for Counting {}
+impl Hash for Counting {
+    fn hash<H: Hasher>(&self, _: &mut H) {}
+}
+impl PartialEq for Device {
+    fn eq(&self, other: &Device) -> bool {
+        distinct(self, other)
+    }
+}
+impl Eq for Device {}
+impl Hash for Device {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
+impl PartialEq for Edge {
+    fn eq(&self, other: &Edge) -> bool {
+        distinct(self, other)
+    }
+}
+impl Eq for Edge {}
+impl Hash for Edge {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
+impl PartialEq for Kept {
+    fn eq(&self, other: &Kept) -> bool {
+        distinct(self, other)
+    }
+}
+impl Eq for Kept {}
+impl Hash for Kept {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
+impl PartialEq for Exploding {
+    fn eq(&self, other: &Exploding) -> bool {
+        distinct(self, other)
+    }
+}
+impl Eq for Exploding {}
+impl Hash for Exploding {
+    fn hash<H: Hasher>(&self, _: &mut H) {}
+}
+
+/// An implementation's object as the identity tests see it: the object it is (`object`), and the hash it answers
+/// (`bucket`), so that two objects may hash alike. Its `Hash` panics for `bucket` `PANICS`, its `PartialEq` panics when
+/// either side's object is `PANICS`, and its `PartialEq` runs this thread's `ON_EQ` once first (taking it out).
+struct Same {
+    object: u32,
+    bucket: u32,
+}
+
+/// The `bucket` or `object` of a `Same` whose `Hash` or `PartialEq` panics.
+const PANICS: u32 = u32::MAX;
+
+thread_local! {
+    /// What the next `PartialEq` of a `Same` on this thread runs first.
+    static ON_EQ: Cell<Option<fn()>> = const { Cell::new(None) };
+}
+
+/// How many times a `Same`'s `PartialEq` and `Hash` were asked.
+static SAME_EQ: AtomicU32 = AtomicU32::new(0);
+static SAME_HASH: AtomicU32 = AtomicU32::new(0);
+
+impl PartialEq for Same {
+    fn eq(&self, other: &Same) -> bool {
+        SAME_EQ.fetch_add(1, Ordering::SeqCst);
+        if let Some(first) = ON_EQ.with(Cell::take) {
+            first();
+        }
+        assert!(self.object != PANICS && other.object != PANICS, "an implementation's PartialEq panics");
+        self.object == other.object
+    }
+}
+impl Eq for Same {}
+impl Hash for Same {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        SAME_HASH.fetch_add(1, Ordering::SeqCst);
+        assert!(self.bucket != PANICS, "an implementation's Hash panics");
+        self.bucket.hash(state);
+    }
+}
+
 /// How many `Exploding` values have dropped.
 static EXPLODED: AtomicU32 = AtomicU32::new(0);
 
@@ -47,13 +156,15 @@ impl Drop for Exploding {
 }
 
 /// The probe's table, the count test's, the weak test's and the address tests': each type's own.
-static ENTRY_POINTS: [UnknownTable; 6] = [
+static ENTRY_POINTS: [UnknownTable; 8] = [
     unknown_table::<Probe>(),
     unknown_table::<Counting>(),
     unknown_table::<Device>(),
     unknown_table::<Edge>(),
     unknown_table::<Kept>(),
     unknown_table::<Exploding>(),
+    unknown_table::<Same>(),
+    unknown_table::<Same>(),
 ];
 
 /// Every test serves into the process's one table: each holds this while it runs, so that the chunk test knows that the
@@ -98,6 +209,29 @@ fn kept_interfaces(interface: &Guid) -> Option<Table> {
 
 fn exploding_interfaces(interface: &Guid) -> Option<Table> {
     (*interface == IID_IUNKNOWN).then(|| table(5))
+}
+
+/// The identity tests' kind, and a second kind of the same type (another table).
+fn same_interfaces(interface: &Guid) -> Option<Table> {
+    (*interface == IID_IUNKNOWN).then(|| table(6))
+}
+
+fn other_kind_interfaces(interface: &Guid) -> Option<Table> {
+    (*interface == IID_IUNKNOWN).then(|| table(7))
+}
+
+/// A `Same` served as the identity tests' kind, handed to the C side: its address.
+fn same(object: u32, bucket: u32) -> usize {
+    serve(GlueKey::OWN, Same { object, bucket }, Vec::new(), same_interfaces).expect("served").into_address().get()
+}
+
+/// The object a `Same` was served as: its number, and the references the C side holds (read by an AddRef given back).
+fn same_state(address: usize) -> (Option<u32>, u32) {
+    let key = GlueKey::OWN;
+    let object = object::<Same>(key, address).map(|found| found.value().object);
+    let references = add_reference::<Same>(key, address);
+    release::<Same>(key, address);
+    (object, references.saturating_sub(1))
 }
 
 /// The first index of chunk `chunk`.
@@ -329,6 +463,7 @@ fn an_object_whose_count_reached_zero_takes_no_reference() {
         interfaces: edge_interfaces,
         first: (0, table(3)),
         others: Mutex::default(),
+        known: None,
     };
     assert_eq!(add(&served), 0);
     assert_eq!(served.references.load(Ordering::Relaxed), 0, "still none");
@@ -451,4 +586,80 @@ fn lendings_left_at_the_objects_death_drop_one_by_one() {
     }
     drop(lendings);
     assert_eq!(EXPLODED.load(Ordering::SeqCst), exploded + 2, "both lent values dropped once");
+}
+
+/// COM's identity (a getter hands back the pointer that was set, with a reference added): a value equal to one already
+/// served, while that one lives, is served as that very object, one more reference on it; a value equal to none (another
+/// object of the same hash, or an equal one of another kind) is a new object. Each serve asks the value's `Hash` once and
+/// its `PartialEq` once per object of the same hash, type and kind. Once every reference is given back, an equal value is a
+/// new object again, and nothing is left entered.
+#[test]
+fn a_value_equal_to_a_living_objects_is_served_as_that_object() {
+    let _serial = serial();
+    let key = GlueKey::OWN;
+    let (living, entered) = (alive(), known());
+    let first = same(1, 10);
+    assert_eq!((alive(), known()), (living + 1, entered + 1), "one object, entered");
+    let (hashes, eqs) = (SAME_HASH.load(Ordering::SeqCst), SAME_EQ.load(Ordering::SeqCst));
+    let again = same(1, 10);
+    assert_eq!(again, first, "an equal value is the object already served");
+    assert_eq!(same_state(first), (Some(1), 2), "with a second reference");
+    assert_eq!((SAME_HASH.load(Ordering::SeqCst), SAME_EQ.load(Ordering::SeqCst)), (hashes + 1, eqs + 1), "one Hash, one PartialEq");
+    let neighbor = same(2, 10);
+    assert_eq!(same_state(neighbor), (Some(2), 1), "a value of the same hash, equal to none, is a new object");
+    assert_eq!(same(2, 10), neighbor, "and is found in turn among the two of its hash");
+    let other_kind = serve(key, Same { object: 1, bucket: 10 }, Vec::new(), other_kind_interfaces).expect("served").into_address().get();
+    assert_eq!(object::<Same>(key, other_kind).map(|found| found.value().object), Some(1));
+    assert_eq!(add_reference::<Same>(key, other_kind), 2, "an equal value of another kind is a new object of its own");
+    assert_eq!((release::<Same>(key, other_kind), release::<Same>(key, other_kind)), (1, 0));
+    assert_eq!((release::<Same>(key, first), release::<Same>(key, first)), (1, 0), "two references, two Releases");
+    assert_eq!((release::<Same>(key, neighbor), release::<Same>(key, neighbor)), (1, 0));
+    assert_eq!((alive(), known()), (living, entered), "every object died and left");
+    let later = same(1, 10);
+    assert_eq!(same_state(later), (Some(1), 1), "after its death an equal value is a new object, one reference");
+    assert_eq!(release::<Same>(key, later), 0);
+}
+
+/// An implementation's `Hash` that panics: the value is served as a new object, never entered (so never found again), and
+/// the panic goes no further. A `PartialEq` that panics is an answer of not equal: a new object.
+#[test]
+fn a_panicking_hash_or_eq_serves_a_new_object() {
+    let _serial = serial();
+    let key = GlueKey::OWN;
+    let (living, entered) = (alive(), known());
+    let unhashed = same(1, PANICS);
+    assert_eq!((alive(), known()), (living + 1, entered), "served, never entered");
+    let second = same(1, PANICS);
+    assert_eq!(same_state(second), (Some(1), 1), "an equal value whose Hash panics is a new object");
+    let refusing = same(PANICS, 11);
+    let compared = same(PANICS, 11);
+    assert_eq!(same_state(compared), (Some(PANICS), 1), "a PartialEq that panics is not equal: a new object");
+    for address in [unhashed, second, refusing, compared] {
+        assert_eq!(release::<Same>(key, address), 0);
+    }
+    assert_eq!((alive(), known()), (living, entered));
+}
+
+/// Two servers of equal values at once serve one object, the one entered first. The implementation's `PartialEq`, asked
+/// against an object of the same hash while one server looks, serves an equal value first (a re-entrant call: no lock
+/// of the glue is held while it runs). That server, which looked before the other entered, finds the other's object
+/// when it comes to enter its own: it hands that one out, a second reference on it, and its own new object dies.
+#[test]
+fn of_two_equal_values_served_at_once_the_one_entered_first_is_the_object() {
+    let _serial = serial();
+    let key = GlueKey::OWN;
+    let (living, entered) = (alive(), known());
+    let neighbor = same(7, 12);
+    static INNER: AtomicUsize = AtomicUsize::new(0);
+    ON_EQ.with(|first| first.set(Some(|| INNER.store(same(8, 12), Ordering::SeqCst))));
+    let outer = same(8, 12);
+    let inner = INNER.load(Ordering::SeqCst);
+    assert_ne!(inner, 0, "the re-entrant server ran");
+    assert_eq!(outer, inner, "the object entered first is the one both hand out");
+    assert_eq!(same_state(outer), (Some(8), 2), "with both references");
+    assert_eq!((alive(), known()), (living + 2, entered + 2), "the later server's own object died, never entered");
+    for address in [outer, outer, neighbor] {
+        release::<Same>(key, address);
+    }
+    assert_eq!((alive(), known()), (living, entered));
 }

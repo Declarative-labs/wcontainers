@@ -153,6 +153,25 @@ impl Live {
     }
 }
 
+std::thread_local! {
+    /// The objects the next makings of each kind on this thread answer, by kind, oldest first (`answer_next`).
+    static ANSWER_NEXT: std::cell::RefCell<std::collections::BTreeMap<&'static str, std::collections::VecDeque<Arc<Live>>>> = std::cell::RefCell::default();
+}
+
+/// The object a making of `kind` answers: the oldest set by `answer_next` on this thread, else a new one.
+#[allow(dead_code, reason = "a recorder of no kinds makes none")]
+fn live_for(kind: &'static str) -> Arc<Live> {
+    ANSWER_NEXT
+        .with(|next| next.borrow_mut().get_mut(kind).and_then(std::collections::VecDeque::pop_front))
+        .unwrap_or_else(Live::new)
+}
+
+/// Makes the next making of `kind` on this thread answer `live`'s object.
+#[allow(dead_code, reason = "a recorder of no kinds makes none")]
+fn answer_next_as(kind: &'static str, live: &Arc<Live>) {
+    ANSWER_NEXT.with(|next| next.borrow_mut().entry(kind).or_default().push_back(Arc::clone(live)));
+}
+
 impl Drop for Live {
     fn drop(&mut self) {
         LIVE.fetch_sub(1, Ordering::SeqCst);
@@ -665,6 +684,13 @@ impl Writer<'_, '_> {
         text.push_str("#![allow(unused_variables, unused_imports, clippy::let_unit_value, clippy::unit_arg, clippy::new_without_default, reason = \"generated: every method has the same shape\")]\n\n");
         let hostile = self.hostile.get();
         text.push_str(if hostile { super::hostile::HOSTILE_BASE } else { RECORDER_BASE });
+        let lies = hostile && super::hostile::lies_tested(spec.folder);
+        if lies {
+            text.push_str(super::hostile::HOSTILE_IDENTITY);
+        }
+        if hostile {
+            text.push_str(if self.answers_null(api) { super::hostile::HOSTILE_ASKED } else { super::hostile::HOSTILE_NOT_ASKED });
+        }
         let lends = spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. }));
         if lends {
             let _ = writeln!(text, "\n/// The bytes every Map lends, and the pitches it answers.\nconst MAPPED_LENGTH: usize = {};\nconst MAPPED_ROW_PITCH: u32 = {};\nconst MAPPED_DEPTH_PITCH: u32 = {};", MAPPED.0, MAPPED.1, MAPPED.2);
@@ -674,12 +700,24 @@ impl Writer<'_, '_> {
         for &kind in &own_kinds {
             let name = format!("Recorded{}", g.kinds[kind].name);
             let _ = writeln!(text, "\n/// A recorded object of the kind `{}`.\npub struct {name}<A> {{\n    live: Arc<Live>,\n    api: PhantomData<fn() -> A>,\n}}\n", g.kinds[kind].name);
-            let _ = writeln!(text, "impl<A> {name}<A> {{\n    /// A new object, of an identity of its own.\n    pub fn new() -> {name}<A> {{\n        {name} {{ live: Live::new(), api: PhantomData }}\n    }}\n\n    /// The object's identity.\n    pub fn identity(&self) -> u64 {{\n        self.live.0\n    }}\n}}\n");
             if self.hostile.get() {
-                // The glue never asks these (src/trust.rs): each panics, so that a call of one fails the tests.
+                let _ = writeln!(text, "impl<A> {name}<A> {{\n    /// A new object, of an identity of its own.\n    pub fn new() -> {name}<A> {{\n        {name} {{ live: Live::new(), api: PhantomData }}\n    }}\n\n    /// The object's identity.\n    pub fn identity(&self) -> u64 {{\n        self.live.0\n    }}\n}}\n");
+            } else {
+                let kind_name = &g.kinds[kind].name;
+                let _ = writeln!(text, "impl<A> {name}<A> {{\n    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.\n    pub fn new() -> {name}<A> {{\n        {name} {{ live: live_for(\"{kind_name}\"), api: PhantomData }}\n    }}\n\n    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the\n    /// object that was set) answer this very object.\n    pub fn answer_next(&self) {{\n        answer_next_as(\"{kind_name}\", &self.live);\n    }}\n\n    /// The object's identity.\n    pub fn identity(&self) -> u64 {{\n        self.live.0\n    }}\n}}\n");
+            }
+            if self.hostile.get() {
+                // The glue never asks Clone (src/trust.rs): it panics, so that a call fails the tests. PartialEq and Hash,
+                // which the glue asks to find the object served for an equal value, answer by the object's identity, and
+                // lie as the plan says in the crate whose tests tell them lies.
                 let _ = writeln!(text, "impl<A> Clone for {name}<A> {{\n    fn clone(&self) -> {name}<A> {{\n        never_asked(CLONE_NAME)\n    }}\n}}\n");
-                let _ = writeln!(text, "impl<A> PartialEq for {name}<A> {{\n    fn eq(&self, other: &{name}<A>) -> bool {{\n        never_asked(PARTIAL_EQ_NAME)\n    }}\n}}\n\nimpl<A> Eq for {name}<A> {{}}\n");
-                let _ = writeln!(text, "impl<A> Hash for {name}<A> {{\n    fn hash<H: Hasher>(&self, state: &mut H) {{\n        never_asked(HASH_NAME)\n    }}\n}}\n");
+                if lies {
+                    let _ = writeln!(text, "impl<A> PartialEq for {name}<A> {{\n    fn eq(&self, other: &{name}<A>) -> bool {{\n        identity_eq(self.live.0 == other.live.0)\n    }}\n}}\n\nimpl<A> Eq for {name}<A> {{}}\n");
+                    let _ = writeln!(text, "impl<A> Hash for {name}<A> {{\n    fn hash<H: Hasher>(&self, state: &mut H) {{\n        identity_hash(self.live.0, state);\n    }}\n}}\n");
+                } else {
+                    let _ = writeln!(text, "impl<A> PartialEq for {name}<A> {{\n    fn eq(&self, other: &{name}<A>) -> bool {{\n        self.live.0 == other.live.0\n    }}\n}}\n\nimpl<A> Eq for {name}<A> {{}}\n");
+                    let _ = writeln!(text, "impl<A> Hash for {name}<A> {{\n    fn hash<H: Hasher>(&self, state: &mut H) {{\n        self.live.0.hash(state);\n    }}\n}}\n");
+                }
             } else {
                 let _ = writeln!(text, "impl<A> Clone for {name}<A> {{\n    fn clone(&self) -> {name}<A> {{\n        {name} {{ live: Arc::clone(&self.live), api: PhantomData }}\n    }}\n}}\n");
                 let _ = writeln!(text, "impl<A> PartialEq for {name}<A> {{\n    fn eq(&self, other: &{name}<A>) -> bool {{\n        self.live.0 == other.live.0\n    }}\n}}\n\nimpl<A> Eq for {name}<A> {{}}\n");

@@ -7,19 +7,25 @@
 //! - No implementation code runs under any lock of this file: a slot's lock guards an index, a generation and an
 //!   `Arc`, cloned or moved out before the lock drops; the value of an object is dropped after every lock, and its
 //!   drop is caught if it panics, so that an implementation's `Drop` can neither hang nor abort the glue.
-//! - The glue never asks an implementation's `PartialEq`, `Hash` or `Clone`: each object served is new, and an object
-//!   handed out again (a child's device, the immediate context, a back buffer) comes from what its record holds.
+//! - An implementation's value is served as the object already served for an equal value while that one lives (as
+//!   COM's identity has it: a getter hands back the pointer that was set), else as a new object. The glue asks the
+//!   value's `Hash` once and its `PartialEq` against each object of the same type and kind entered under that hash, each
+//!   under no lock and caught; it never asks `Clone`. Whatever they answer, the object handed back is of the value's own
+//!   type and of the kind asked for. An object whose getter's answer stays the same for its life (a child's device, the
+//!   immediate context, a back buffer) is answered from what its record holds, never asked again.
 //! - Every reference the glue itself holds is a `Counted`, tied to the generation of the word it counts, so that a
 //!   program that over-releases cannot make the glue give back a reference of a later object in the same word.
 //! - Everything that changes the table takes a `GlueKey`, which only generated glue holds.
 //! - The table grows in chunks that double, none ever moved; a full table makes `serve` answer none.
 //! - A word given back waits until `QUARANTINE` later words of its table were given back.
 
-use core::any::Any;
+use core::any::{Any, TypeId};
+use core::hash::{Hash, Hasher};
 use core::ops::Deref;
 use core::panic::AssertUnwindSafe;
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
+use std::hash::DefaultHasher;
 use std::panic::catch_unwind;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -125,6 +131,8 @@ pub struct Served<V> {
     first: (usize, Table),
     /// The value's other words, one per other table, made when the C side first asks for that interface.
     others: Mutex<Vec<(usize, Table)>>,
+    /// What finds the object again for an equal value (none when its value's hash panicked).
+    known: Option<KnownKey>,
 }
 
 impl<V> Served<V> {
@@ -336,6 +344,10 @@ fn release_exact<V: Send + Sync + 'static>(index: usize, generation: Option<u32>
         slot.entry.take()
     };
     let Some(served) = last.and_then(|entry| entry.downcast::<Served<V>>().ok()) else { return 0 };
+    // No longer found for an equal value, before its word can be given back.
+    if let Some(known_key) = served.known {
+        forget(known_key, served.first.0);
+    }
     // The first word's entry was taken above (when `index` is it); the other words' entries now, with no allocation for
     // an object that answered no other interface.
     let others = core::mem::take(&mut *lock(&served.others));
@@ -411,27 +423,139 @@ pub fn object<V: Send + Sync + 'static>(_key: GlueKey, address: usize) -> Option
     table.find(table.index(address)?)
 }
 
-/// Serves a new object in a free word, with one reference the glue holds, recording `record` and answering by
-/// `interfaces`; none when the table is full (the value is dropped, caught).
-pub fn serve<V: Send + Sync + 'static>(_key: GlueKey, value: V, record: Record, interfaces: Interfaces) -> Option<Counted> {
+/// What finds the object served for an implementation's value: the value's type, the table of its kind's first word
+/// (IUnknown's), and the value's hash.
+type KnownKey = (TypeId, Table, u64);
+
+/// Every object entered as found for an equal value, by the key of its value, each with the number it was entered as
+/// (from a count of every entry, so that a later entry's number is larger), oldest first; an object leaves when its last
+/// reference is given back. No implementation code runs under its lock.
+#[derive(Default)]
+struct Known {
+    entries: u64,
+    by_key: HashMap<KnownKey, Vec<(u64, Weak)>>,
+}
+
+static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
+
+impl Known {
+    /// The number of the newest object entered under `known_key` (0: none), and the objects entered under it after
+    /// number `after`.
+    fn since(&self, known_key: &KnownKey, after: u64) -> (u64, Vec<Weak>) {
+        let objects = self.by_key.get(known_key).map_or(&[][..], Vec::as_slice);
+        let newest = objects.last().map_or(0, |(number, _)| *number);
+        (newest, objects.iter().filter(|(number, _)| *number > after).map(|(_, weak)| *weak).collect())
+    }
+}
+
+/// Takes the object of first word `index` out of those entered under `known_key`.
+fn forget(known_key: KnownKey, index: usize) {
+    let mut known = lock(&KNOWN);
+    if let Some(objects) = known.by_key.get_mut(&known_key) {
+        objects.retain(|(_, weak)| weak.index != index);
+        if objects.is_empty() {
+            known.by_key.remove(&known_key);
+        }
+    }
+}
+
+/// Returns how many objects are entered as found for an equal value now, which a test reads.
+pub fn known() -> usize {
+    lock(&KNOWN).by_key.values().map(Vec::len).sum()
+}
+
+/// The first of `objects` whose value the implementation's `PartialEq` finds equal to `value`, each asked under no lock
+/// and caught (a panic is an answer of not equal): a new reference to it, or none.
+fn equal_of<V: Eq + Send + Sync + 'static>(objects: &[Weak], value: &V) -> Option<Counted> {
+    objects.iter().find_map(|weak| {
+        let counted = weak.upgrade()?;
+        let found = OBJECTS.find::<V>(counted.index)?;
+        guarded(false, || found.value() == value).then_some(counted)
+    })
+}
+
+/// Serves an implementation's value, with one reference the glue holds: as the object already served for an equal value
+/// of the same type and kind while that one lives (its value hashing the same), else as a new object in a free word,
+/// recording `record` and answering by `interfaces`. None when the table is full or `interfaces` answers no IUnknown (the
+/// value is dropped, caught). Two servers of equal values at once serve one object: the one entered first.
+pub fn serve<V: Eq + Hash + Send + Sync + 'static>(
+    _key: GlueKey,
+    value: V,
+    record: Record,
+    interfaces: Interfaces,
+) -> Option<Counted> {
+    let value = Shield::new(value);
+    let Some(first_table) = interfaces(&IID_IUNKNOWN) else {
+        drop(value);
+        drop_record(record);
+        return None;
+    };
+    let hashed = guarded(None, || {
+        let mut hasher = DefaultHasher::new();
+        value.get().hash(&mut hasher);
+        Some(hasher.finish())
+    });
+    let Some(hash) = hashed else {
+        return serve_new(value.take(), record, interfaces, first_table, None).map(|(made, _)| made);
+    };
+    let known_key = (TypeId::of::<V>(), first_table, hash);
+    let (mut newest, objects) = lock(&KNOWN).since(&known_key, 0);
+    if let Some(same) = equal_of(&objects, value.get()) {
+        drop(value);
+        drop_record(record);
+        return Some(same);
+    }
+    let (made, held) = serve_new(value.take(), record, interfaces, first_table, Some(known_key))?;
+    loop {
+        // Entered only if no object was entered under the key since the look; else the newer ones are compared first.
+        let fresh = {
+            let mut known = lock(&KNOWN);
+            let (now, fresh) = known.since(&known_key, newest);
+            if now == newest {
+                known.entries += 1;
+                let number = known.entries;
+                known.by_key.entry(known_key).or_default().push((number, made.weak()));
+                return Some(made);
+            }
+            newest = now;
+            fresh
+        };
+        if let Some(same) = equal_of(&fresh, held.value()) {
+            drop(made);
+            drop(held);
+            return Some(same);
+        }
+    }
+}
+
+/// Serves `value` as a new object in a free word, entered under `known` once its server enters it: one reference the glue
+/// holds, and the object found; none when the table is full (the value is dropped, caught).
+fn serve_new<V: Send + Sync + 'static>(
+    value: V,
+    record: Record,
+    interfaces: Interfaces,
+    first_table: Table,
+    known: Option<KnownKey>,
+) -> Option<(Counted, Found<V>)> {
     let table: &ObjectTable = &OBJECTS;
-    let claimed = interfaces(&IID_IUNKNOWN).and_then(|first_table| Some((first_table, table.claim(first_table)?)));
-    let Some((first_table, index)) = claimed else {
+    let Some(index) = table.claim(first_table) else {
         guarded((), move || drop(value));
         drop_record(record);
         return None;
     };
-    let served = Served {
+    let served = Arc::new(Served {
         value: Some(value),
         references: AtomicU32::new(1),
         record,
         interfaces,
         first: (index, first_table),
         others: Mutex::default(),
-    };
-    let generation = table.install(index, Arc::new(served)).ok()?;
+        known,
+    });
+    let held = Found(Arc::clone(&served));
+    let generation = table.install(index, served).ok()?;
     ALIVE.fetch_add(1, Ordering::Relaxed);
-    Some(Counted { index, generation, add: add_exact::<V>, release: release_exact::<V> })
+    Some((Counted { index, generation, add: add_exact::<V>, release: release_exact::<V> }, held))
 }
 
 /// Returns a reference the glue holds to our object of type `V` at this address, or none.

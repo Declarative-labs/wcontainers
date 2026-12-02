@@ -1,7 +1,8 @@
 //! The hostile implementation set, for tests only: `implementation/hostile`. For every safe trait src/trust.rs lists, an
 //! implementation that lies in each way: the API's traits (every method may panic, re-enter the glue or never return at
-//! a chosen call), the objects' `Drop` (the same), their `Clone`, `PartialEq` and `Hash` (each panics: the glue never
-//! asks them), the bytes Map lends (lengths that change on every call, other bytes on every read, more bytes than the
+//! a chosen call), the objects' `Drop` (the same), their `Clone` (it panics: the glue never asks it), their `PartialEq`
+//! and `Hash` (answered by the object's identity; in the crate carrying the lies tests, also the three ways, equal always
+//! and one hash for all), the bytes Map lends (lengths that change on every call, other bytes on every read, more bytes than the
 //! length, and the three ways), and the caller's bytes (`LyingBytes`, the same lies on the calling glue's side). A
 //! generated driver calls every method the calling glue carries, of every kind of object it can make, through both glues
 //! (`served`): the hostile tests run it under each lie.
@@ -31,12 +32,14 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
 
 /// Where a lie is told: a method of the API's traits, the `Drop` of a value of the implementation's (an object, or the
-/// bytes a Map lends), or a method of the bytes a Map lends.
+/// bytes a Map lends), a method of the bytes a Map lends, an object's `PartialEq`, or an object's `Hash`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Site {
     Method,
     Drop,
     Mapped,
+    Equal,
+    Hash,
 }
 
 /// How: a panic, a call back into the glue (the function `on_reentry` set), or a call that never returns until the
@@ -66,7 +69,7 @@ pub struct Lie {
 /// The plan's lies, at most one per site: two tell two lies at once (a method panics while the value the glue holds
 /// panics in its drop).
 static PLAN: Mutex<Vec<Lie>> = Mutex::new(Vec::new());
-static COUNTS: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+static COUNTS: [AtomicU64; 5] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
 static TOLD: AtomicU64 = AtomicU64::new(0);
 /// Whether a blocking lie blocks; the gate's epoch, which each release moves on.
 static BLOCKING: AtomicBool = AtomicBool::new(false);
@@ -94,8 +97,11 @@ fn site_index(site: Site) -> usize {
         Site::Method => 0,
         Site::Drop => 1,
         Site::Mapped => 2,
+        Site::Equal => 3,
+        Site::Hash => 4,
     }
 }
+
 
 /// Sets the plan (none: honest) and counts every site from 0 again; a blocking plan makes blocking lies block.
 pub fn plan(lie: Option<Lie>) {
@@ -216,10 +222,8 @@ fn lie(site: Site, what: &str) {
     }
 }
 
-/// The standard traits of an implementation's objects the glue never calls (src/trust.rs), by name.
+/// The standard trait of an implementation's objects the glue never calls (src/trust.rs), by name.
 const CLONE_NAME: &str = "Clone";
-const PARTIAL_EQ_NAME: &str = "PartialEq";
-const HASH_NAME: &str = "Hash";
 
 /// A method the glue never calls: a call is a defect the tests see.
 fn never_asked(what: &str) -> ! {
@@ -259,6 +263,7 @@ fn record(call: String) {
     {
         *REACHED_OTHERWISE.lock().unwrap_or_else(PoisonError::into_inner).entry(place.clone()).or_default() += 1;
     }
+    count_asked();
     *REACHED.lock().unwrap_or_else(PoisonError::into_inner).entry(place.clone()).or_default() += 1;
     LAST.lock().unwrap_or_else(PoisonError::into_inner).insert(place, call.clone());
     lie(Site::Method, &call);
@@ -409,6 +414,68 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
 
 /// The bytes the hostile implementation lends for a Map: a length that changes on every call, counts past the buffer,
 /// other bytes on every read, the plan's lies at the site `Mapped`, and at `Drop` when they drop.
+/// The count of calls of the API's methods asked of the implementation on each thread, in a crate whose API has an entry
+/// the C caller's null sweep reads it for (src/glue_c_caller.rs `answers_null`).
+pub(super) const HOSTILE_ASKED: &str = r#"
+std::thread_local! {
+    /// How many calls of the API's methods reached the implementation on this thread.
+    static ASKED_HERE: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Counts one call of the API's methods on this thread.
+fn count_asked() {
+    ASKED_HERE.with(|asked| asked.set(asked.get().wrapping_add(1)));
+}
+
+/// Returns how many calls of the API's methods reached this crate's implementation on this thread: a caller on one
+/// thread tells by it whether one call of its own reached the implementation, whatever other threads call.
+pub fn asked_here() -> u64 {
+    ASKED_HERE.with(Cell::get)
+}
+"#;
+
+/// The same, in a crate whose count nobody reads: none kept.
+pub(super) const HOSTILE_NOT_ASKED: &str = r#"
+/// Counts nothing: no entry of the API's has an out-pointer the C caller's null sweep reads a count for.
+fn count_asked() {}
+"#;
+
+/// Whether the hostile crate of the API in `folder` carries the lies tests (tests/lies.rs): only that crate's objects lie
+/// in their `PartialEq` and `Hash` (HOSTILE_IDENTITY), whose every branch those tests reach; every other hostile crate's
+/// objects answer the truth.
+pub(super) fn lies_tested(folder: &str) -> bool {
+    folder == "direct3d-11"
+}
+
+/// The lies of the objects' `PartialEq` and `Hash`, in the crate whose tests tell them (`lies_tested`).
+pub(super) const HOSTILE_IDENTITY: &str = r#"
+/// Whether an object's `PartialEq` answers equal always (else the truth), and whether its `Hash` hashes every object
+/// alike.
+static EQUAL_ALWAYS: AtomicBool = AtomicBool::new(false);
+static HASH_ALIKE: AtomicBool = AtomicBool::new(false);
+
+/// Sets whether an object's `PartialEq` answers equal always (else the truth) and whether its `Hash` hashes every object
+/// alike.
+pub fn identity_lies(equal_always: bool, hash_alike: bool) {
+    EQUAL_ALWAYS.store(equal_always, Ordering::SeqCst);
+    HASH_ALIKE.store(hash_alike, Ordering::SeqCst);
+}
+
+/// An object's `PartialEq`, as the plan and `identity_lies` say: `same` is the truth.
+fn identity_eq(same: bool) -> bool {
+    lie(Site::Equal, "PartialEq::eq");
+    EQUAL_ALWAYS.load(Ordering::SeqCst) || same
+}
+
+/// An object's `Hash`, as the plan and `identity_lies` say: `identity` is the object's own.
+fn identity_hash<H: Hasher>(identity: u64, state: &mut H) {
+    lie(Site::Hash, "Hash::hash");
+    if !HASH_ALIKE.load(Ordering::SeqCst) {
+        identity.hash(state);
+    }
+}
+"#;
+
 pub(super) const HOSTILE_BYTES: &str = r#"
 /// Bytes the hostile implementation lends for a Map.
 #[derive(Debug)]
@@ -1623,7 +1690,7 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
     let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
     manifest.push_str("\n[lints]\nworkspace = true\n");
     std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())?;
-    if spec.folder == "direct3d-11" {
+    if lies_tested(spec.folder) {
         let tests = folder.join("tests");
         std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
         std::fs::write(tests.join("lies.rs"), include_str!("../harness/hostile/lies.rs")).map_err(|error| error.to_string())?;

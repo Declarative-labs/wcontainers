@@ -50,6 +50,8 @@ unsafe extern "C" {
     fn exact_set_break(queue: usize, slot: u32, value: i32, enable: i32) -> i32;
     fn exact_create_device_with_module(create: usize, module: usize, device: *mut usize, context: *mut usize) -> i32;
     fn exact_query(object: usize, iid: *const u8, out: *mut usize) -> i32;
+    fn exact_create_context_state(device1: usize, emulated: *const u8, out: *mut usize) -> i32;
+    fn exact_swap_state(context1: usize, state: usize, previous: *mut usize);
     fn exact_deferred(device: usize, slot: u32, flags: u32, out: *mut usize) -> i32;
     fn exact_dxgi_break(queue: usize, slot: u32, value: i32, enable: i32) -> i32;
     fn exact_offer(device: usize, resource: usize, priority: i32) -> i32;
@@ -110,6 +112,59 @@ const SDK_VERSION: u32 = 7;
 const RECORDER_DC: usize = 15;
 /// D3D11_VIDEO_DECODER_BUFFER_TYPE's D3D11_VIDEO_DECODER_BUFFER_BITSTREAM, a type other than the default.
 const BITSTREAM: i32 = 6;
+
+/// A C program swaps a context state in through the serving glue over the recorder, once asking for the state swapped
+/// out and once passing a null ppPreviousState, which d3d11_1.h's `_Outptr_opt_` lets it pass. Each swap reaches the
+/// implementation exactly once with the state C passed: a null ppPreviousState drops only the answer, never the swap.
+/// The reference for "the state C passed" is the swap of the same state with an out-pointer, whose argument line the one
+/// with a null out-pointer must equal.
+#[test]
+fn a_swap_with_a_null_previous_state_still_swaps_in_the_state_passed() {
+    let _serial = serial();
+    let library = exports(Recorder);
+    let (mut device, mut context) = (0_usize, 0_usize);
+    #[expect(unsafe_code, reason = "exact.c's caller, given the serving glue's own D3D11CreateDevice")]
+    // SAFETY: `create` is the serving glue's export, which takes what d3d11.h declares; the two outs are ours.
+    let status = unsafe { exact_create_device(library.d_3d11_create_device as usize, &mut device, &mut context) };
+    assert!(status >= 0 && device != 0 && context != 0, "a device through the serving glue: {status:#x}");
+    let device1 = queried(device, &ids::IID_ID3D11_DEVICE1);
+    let context1 = queried(context, &ids::IID_ID3D11_DEVICE_CONTEXT1);
+    let emulated = id_bytes(&[ids::IID_ID3D11_DEVICE]);
+    let state = || {
+        let mut made = 0_usize;
+        #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+        // SAFETY: `device1` is the serving glue's ID3D11Device1; `emulated` holds 16 bytes; the out is ours.
+        let status = unsafe { exact_create_context_state(device1, emulated.as_ptr(), &mut made) };
+        assert!(status >= 0 && made != 0, "a context state through the serving glue: {status:#x}");
+        made
+    };
+    let (one, two) = (state(), state());
+    let swap = |state: usize, previous: bool| {
+        let mut out = 0_usize;
+        let at: *mut usize = if previous { &mut out } else { core::ptr::null_mut() };
+        #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+        // SAFETY: `context1` and `state` are the serving glue's; the out is ours or null, which the header allows.
+        unsafe { exact_swap_state(context1, state, at) };
+        if out != 0 {
+            #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+            // SAFETY: the reference the serving glue wrote through our out, released once.
+            let _ = unsafe { exact_release(out) };
+        }
+    };
+    const PLACE: &str = "ID3D11DeviceContext1::SwapDeviceContextState";
+    let from = wcontainers_direct3d_11_recorder::arguments_logged();
+    swap(one, true);
+    swap(one, false);
+    swap(two, true);
+    swap(two, false);
+    let swaps = received_since(from, PLACE);
+    let [with_one, with_two] = [0, 2].map(|at| swaps.get(at).cloned().unwrap_or_default());
+    assert!(with_one.starts_with(&format!("{PLACE}(state=")) && with_one != with_two, "two states told apart: {swaps:?}");
+    assert_eq!(swaps, [with_one.clone(), with_one, with_two.clone(), with_two], "four swaps, each reaching the implementation once with the state passed");
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: references the serving glue handed out, each released once.
+    let _ = unsafe { (exact_release(one), exact_release(two), exact_release(context1), exact_release(device1), exact_release(context), exact_release(device)) };
+}
 
 /// The stand-in's expectations and the recorders' logs are the process's: each test holds this while it runs.
 static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());

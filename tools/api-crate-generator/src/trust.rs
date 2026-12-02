@@ -87,8 +87,8 @@ pub const OTHER_PARTY: &[Trusted] = &[
     Trusted {
         name: "Clone, PartialEq, Eq, Hash of an implementation's objects",
         party: Party::Implementation,
-        called: "never",
-        held: "the glue keys its tables by the address of its own words and by role; an object handed out again comes from the record",
+        called: "Hash once per value served; PartialEq of it against each object entered under the same type, kind and hash; never Clone",
+        held: "both are asked under no lock and caught (a panicking Hash serves a new object, never entered; a panicking PartialEq is not equal); whatever they answer, the object handed out is one of ours of the value's own type and of the kind asked for, holding a reference; the glue keys its tables by the address of its own words and by role; an object a fixed getter hands out again comes from the record",
         key: "identity",
         asks: &[("clone", Limit::Never), ("eq", Limit::Never), ("ne", Limit::Never), ("hash", Limit::Never)],
     },
