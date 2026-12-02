@@ -1576,3 +1576,1136 @@ fn an_access_that_only_moves_keeps_every_value_of_its_offset() {
     }
     assert!(kept > 0);
 }
+
+/// The kinds of operand in the order the documented rules read them: each kind's values decide what the later kinds
+/// take.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Stage {
+    Register,
+    Selector,
+    Placement,
+    Condition,
+    Flags,
+    Field,
+    Predicate,
+    Data,
+    Control,
+    Written,
+}
+
+/// The stage of an operand, a condition field aside.
+const fn to_stage(operand_type: OperandType) -> Stage {
+    match operand_type {
+        OperandType::RegisterNumber(_)
+        | OperandType::VectorRegisterNumber(_)
+        | OperandType::PredicateRegisterNumber(_)
+        | OperandType::ScalableVectorNumber { .. }
+        | OperandType::PredicateNumber(_)
+        | OperandType::VectorListNumber(_) => Stage::Register,
+        OperandType::SystemRegister(_) => Stage::Selector,
+        OperandType::AccessPlacement
+        | OperandType::ScalableStructurePlacement
+        | OperandType::ElementPlacement
+        | OperandType::AddressTag
+        | OperandType::DataPagePermission(_)
+        | OperandType::CodePlacement => Stage::Placement,
+        OperandType::ConditionFlags => Stage::Flags,
+        OperandType::ScalablePredicateValue(_) => Stage::Predicate,
+        OperandType::FloatingPointControl(_) => Stage::Control,
+        OperandType::StatusFlags
+        | OperandType::WrittenConditionFlags
+        | OperandType::MemoryFill
+        | OperandType::WrittenFirstFault => Stage::Written,
+        OperandType::AdvancedSimd(operand) => match operand.to_role() {
+            SimdRole::Field => Stage::Field,
+            SimdRole::Data => Stage::Data,
+            SimdRole::Written => Stage::Written,
+        },
+        OperandType::Remaining(operand) => match operand.to_role() {
+            SimdRole::Field => Stage::Field,
+            SimdRole::Data => Stage::Data,
+            SimdRole::Written => Stage::Written,
+        },
+        _ if is_in_word(operand_type) => Stage::Field,
+        _ => Stage::Data,
+    }
+}
+
+/// How an operand takes its values in a class of states.
+enum Takes {
+    /// Each value with every combination of the later operands' values.
+    Every(Vec<usize>),
+    /// Each value once, beside the other operands that take each of theirs once.
+    EachOnce(Vec<usize>),
+}
+
+/// What the operands chosen so far decide, as the module documentation states it.
+#[derive(Clone, Copy)]
+struct Known {
+    /// The operands whose value the state holds, one bit each.
+    held: u64,
+    word: u32,
+    undefined: bool,
+    moved: bool,
+    partial_store: bool,
+    holds: Option<bool>,
+    first_of_path: bool,
+    nonfinite: bool,
+    subnormal: bool,
+    first_control: bool,
+    own_registers: bool,
+    partial_predicate: bool,
+}
+
+/// What each class of states holds: how many states, and the values each operand that takes each of its values once
+/// takes in them.
+type Classes = BTreeMap<Vec<Option<usize>>, (usize, BTreeMap<usize, Vec<usize>>)>;
+
+/// The states the module documentation gives an instruction, worked out from the domain's values and the documented
+/// rules alone, without the generator.
+struct Reference {
+    instruction: Instruction<Infallible>,
+    types: Vec<OperandType>,
+    values: Vec<Vec<OperandValue>>,
+    stages: Vec<Stage>,
+    /// The operands by stage, each stage in the domain's order.
+    order: Vec<usize>,
+    /// Each source's rank, in the syntax's order.
+    sources: Vec<Option<usize>>,
+    /// A conditional compare: it compares two sources where its condition holds and sets the third as flags where it
+    /// fails.
+    compare: bool,
+    condition: Option<usize>,
+    flags: Option<usize>,
+    stores: bool,
+    /// The fields of the offset an access adds to its base.
+    offset: Vec<Field>,
+    /// Each choice of register numbers, the first naming a register of its own for every operand.
+    assignments: Vec<Vec<(usize, usize)>>,
+    /// The (fact, operand kind) pairs some class of the states sets.
+    witnessed: std::cell::RefCell<std::collections::BTreeSet<String>>,
+}
+
+impl Reference {
+    fn new(instruction: Instruction<Infallible>) -> Self {
+        let domain = Arm64InputDomain;
+        let record = instruction.to_record();
+        let types: Vec<OperandType> = domain.list_operand_types(instruction).collect();
+        let values: Vec<Vec<OperandValue>> = types
+            .iter()
+            .map(|t| {
+                let mut values: Vec<OperandValue> = domain.generate_critical_values(*t).collect();
+                for number in domain.generate_distinct_register_numbers(*t) {
+                    if !values.contains(&number) {
+                        values.push(number);
+                    }
+                }
+                values
+            })
+            .collect();
+        let condition_field = record.and_then(|record| {
+            record.operands.iter().find_map(|operand| match *operand {
+                Operand::Condition(field) => Some(field),
+                _ => None,
+            })
+        });
+        let condition = types
+            .iter()
+            .position(|t| Some(*t) == condition_field.map(OperandType::UnsignedImmediate));
+        let stages: Vec<Stage> = (0..types.len())
+            .map(|index| {
+                if Some(index) == condition {
+                    Stage::Condition
+                } else {
+                    to_stage(types[index])
+                }
+            })
+            .collect();
+        let mut order: Vec<usize> = (0..types.len()).collect();
+        order.sort_by_key(|index| stages[*index]);
+        let mut rank = 0;
+        let sources = (0..types.len())
+            .map(|index| {
+                let source = Some(index) != condition
+                    && matches!(
+                        types[index],
+                        OperandType::RegisterValue { .. }
+                            | OperandType::Address { .. }
+                            | OperandType::FloatingPointValue { .. }
+                            | OperandType::UnsignedImmediate(_)
+                            | OperandType::SignedImmediate(_)
+                    );
+                source.then(|| {
+                    rank += 1;
+                    rank - 1
+                })
+            })
+            .collect();
+        let mnemonic = record.map_or("", |record| record.mnemonic);
+        let compare = ["ccmp", "ccmn", "fccmp", "fccmpe"].contains(&mnemonic);
+        let flags = types.iter().position(|t| *t == OperandType::ConditionFlags);
+        let structure = wcontainers_processor_architecture_arm64::StructureInstruction::new(instruction);
+        let stores = LoadStoreInstruction::new(instruction)
+            .is_some_and(|load_store| writes(load_store.to_operation().transfer))
+            || to_scalable_access(instruction).is_some_and(|access| access.kind == AccessKind::Store)
+            || to_element_access(instruction).is_some_and(|access| access.kind == AccessKind::Store)
+            || structure.is_some_and(|structure| structure.is_store())
+            || wcontainers_processor_architecture_arm64::memory_tagging::TagAccessInstruction::new(instruction)
+                .is_some_and(|access| access.writes_data());
+        // Arm's offsets: an immediate's or a split immediate's fields, a register's with its extension and shift,
+        // a structure's register post-index Rm (bits 20:16), an SVE access's Rm or immediate, and an SVE element
+        // access's Rm, imm4 (bits 19:16), imm5 (bits 20:16) or the extension of its vector of offsets.
+        let rm = Field { lowest_bit: 16, width: 5 };
+        let mut offset: Vec<Field> = record.map_or(Vec::new(), |record| {
+            record
+                .operands
+                .iter()
+                .flat_map(|operand| match *operand {
+                    Operand::AddressOffset { field, .. } => vec![field],
+                    Operand::SplitAddressOffset { fields, .. } => fields.to_vec(),
+                    Operand::RegisterOffset { number, signed, doubleword, shift } => {
+                        [Some(number), signed, doubleword, Some(shift)].into_iter().flatten().collect()
+                    }
+                    _ => Vec::new(),
+                })
+                .collect()
+        });
+        if structure.is_some_and(|structure| structure.has_register_offset()) {
+            offset.push(rm);
+        }
+        if let Some(access) = to_scalable_access(instruction) {
+            match access.offset {
+                wcontainers_processor_architecture_arm64::load_store::scalable_access::Offset::Register => {
+                    offset.push(rm);
+                }
+                wcontainers_processor_architecture_arm64::load_store::scalable_access::Offset::Immediate {
+                    fields,
+                    ..
+                } => offset.extend(fields.iter().copied()),
+            }
+        }
+        if let Some(access) = to_element_access(instruction) {
+            use wcontainers_processor_architecture_arm64::load_store::scalable_element_access::Addressing;
+            match access.addressing {
+                Addressing::ScalarPlusScalar | Addressing::VectorPlusScalar => offset.push(rm),
+                Addressing::ScalarPlusImmediate => offset.push(Field { lowest_bit: 16, width: 4 }),
+                Addressing::ScalarPlusVector { extension, .. } => offset.extend(extension),
+                Addressing::VectorPlusImmediate => offset.push(Field { lowest_bit: 16, width: 5 }),
+            }
+        }
+        let assignments = to_documented_assignments(&types, &values);
+        Self {
+            instruction,
+            types,
+            values,
+            stages,
+            order,
+            sources,
+            compare,
+            condition,
+            flags,
+            stores,
+            offset,
+            assignments,
+            witnessed: std::cell::RefCell::new(std::collections::BTreeSet::new()),
+        }
+    }
+
+    fn witness(&self, fact: &str, kind: impl std::fmt::Display) {
+        self.witnessed.borrow_mut().insert(format!("{fact} | {kind}"));
+    }
+
+    fn operands(&self, chosen: &[usize]) -> Vec<OperandValue> {
+        chosen.iter().zip(&self.values).map(|(value, values)| values[*value]).collect()
+    }
+
+    fn build(&self, chosen: &[usize]) -> ExecutionState<'static, Arm64<User>> {
+        Arm64InputDomain.build_state(self.instruction, &self.operands(chosen))
+    }
+
+    fn value(&self, chosen: &[usize], wanted: impl Fn(OperandType) -> bool) -> Option<OperandValue> {
+        self.types.iter().position(|t| wanted(*t)).map(|index| self.values[index][chosen[index]])
+    }
+
+    /// Whether the instruction reads the operand on the path its condition and flags chose: a conditional compare
+    /// reads its first two sources where the condition holds and its third where it fails.
+    fn is_read(&self, index: usize, known: &Known) -> bool {
+        match (self.compare, known.holds, self.sources[index]) {
+            (true, Some(holds), Some(rank)) => (rank == 2) != holds,
+            _ => true,
+        }
+    }
+
+    fn compares(&self, known: &Known) -> bool {
+        !(self.compare && known.holds == Some(false))
+    }
+
+    fn is_offset(&self, index: usize) -> bool {
+        match self.types[index] {
+            OperandType::UnsignedImmediate(field)
+            | OperandType::SignedImmediate(field)
+            | OperandType::RegisterValue { field, .. } => self.offset.contains(&field),
+            OperandType::SplitImmediate(fields) | OperandType::ProgramCounterOffset(fields) => {
+                fields.iter().all(|field| self.offset.contains(field))
+            }
+            OperandType::ElementOffsets { .. } | OperandType::ElementAddresses { .. } => true,
+            OperandType::FirstFaultValue => {
+                to_element_access(self.instruction).is_some_and(|access| access.suppresses_faults())
+            }
+            _ => false,
+        }
+    }
+
+    /// The value an operand takes where its value cannot change the outcome: the second, but the first for the
+    /// pattern in memory, FPCR, a page's permission and a comparand.
+    fn representative(&self, index: usize) -> usize {
+        let first = matches!(
+            self.types[index],
+            OperandType::MemoryFill
+                | OperandType::FloatingPointControl(_)
+                | OperandType::DataPagePermission(_)
+                | OperandType::Comparand { .. }
+        );
+        usize::from(!first).min(self.values[index].len() - 1)
+    }
+
+    /// What the stage tells, once its operands are chosen.
+    fn learn(&self, mut known: Known, stage: Stage, chosen: &[usize], assignment: usize) -> Known {
+        let defaults = |chosen: &[usize]| -> Vec<usize> {
+            (0..chosen.len())
+                .map(|index| if self.stages[index] == Stage::Register { chosen[index] } else { 0 })
+                .collect()
+        };
+        match stage {
+            Stage::Register => {
+                // The state does not hold a value whose change leaves it as it was.
+                let base = defaults(chosen);
+                let unchanged = self.build(&base);
+                for index in 0..self.types.len() {
+                    if self.stages[index] == Stage::Data && self.values[index].len() > 1 {
+                        let mut changed = base.clone();
+                        changed[index] = 1;
+                        if self.build(&changed) == unchanged {
+                            known.held &= !(1 << index);
+                            self.witness("held", type_name(self.types[index]));
+                        }
+                    }
+                }
+                known.own_registers = assignment == 0;
+                if assignment != 0 {
+                    for (index, value) in &self.assignments[assignment] {
+                        if !self.assignments[0].contains(&(*index, *value)) {
+                            self.witness("register_representative", type_name(self.types[*index]));
+                        }
+                    }
+                }
+                // A reserved pattern the register numbers alone decide.
+                let registers: Vec<usize> =
+                    (0..self.types.len()).filter(|index| self.stages[*index] == Stage::Register).collect();
+                let word = wcontainers_instruction_input_domain_arm64::encode_word(
+                    self.instruction,
+                    registers.iter().map(|index| (self.types[*index], self.values[*index][chosen[*index]])),
+                );
+                let decided = registers.iter().fold(self.instruction.to_fixed_bits().mask, |mask, index| {
+                    mask | match self.types[*index] {
+                        OperandType::RegisterNumber(field)
+                        | OperandType::VectorRegisterNumber(field)
+                        | OperandType::PredicateRegisterNumber(field)
+                        | OperandType::ScalableVectorNumber { field, .. }
+                        | OperandType::PredicateNumber(field)
+                        | OperandType::VectorListNumber(field) => field.to_bits(u32::MAX),
+                        _ => 0,
+                    }
+                });
+                let reserved = self.instruction.to_record().map_or(&[][..], |record| record.reserved);
+                if reserved.iter().any(|pattern| pattern.mask & !decided == 0 && pattern.is_matching(word)) {
+                    known.undefined = true;
+                    self.witness("undefined", "reserved register pattern");
+                }
+            }
+            Stage::Selector => {
+                if let Some(OperandValue::Bits(field)) =
+                    self.value(chosen, |t| matches!(t, OperandType::SystemRegister(_)))
+                {
+                    let field = field as u32;
+                    let alone = match self.instruction {
+                        Instruction::Sysl => true,
+                        Instruction::Sys => to_system_instruction_bytes(field).is_none(),
+                        _ => match to_system_register_access(field) {
+                            SystemRegisterAccess::Undefined | SystemRegisterAccess::Trapped => true,
+                            SystemRegisterAccess::Held(_) | SystemRegisterAccess::ReadsZero => false,
+                            _ => self.instruction == Instruction::MsrRegister,
+                        },
+                    };
+                    if alone {
+                        known.undefined = true;
+                        self.witness("undefined", format!("{:?} encoding", self.instruction));
+                    }
+                }
+            }
+            Stage::Placement => {
+                let placement = self.types.iter().position(|t| {
+                    matches!(
+                        t,
+                        OperandType::AccessPlacement
+                            | OperandType::ScalableStructurePlacement
+                            | OperandType::ElementPlacement
+                    )
+                });
+                let tag = self.value(chosen, |t| t == OperandType::AddressTag);
+                let lower = self.value(chosen, |t| t == OperandType::DataPagePermission(DataPage::Lower));
+                let upper = self.value(chosen, |t| t == OperandType::DataPagePermission(DataPage::Upper));
+                let code = self.value(chosen, |t| t == OperandType::CodePlacement);
+                let place = placement.map(|index| self.values[index][chosen[index]]);
+                let at_start = place == Some(OperandValue::AccessPlacement(AccessPlacement::LowerPageStart));
+                let untagged = matches!(tag, None | Some(OperandValue::Bits(0)));
+                let page_read_write = lower == Some(READ_WRITE);
+                let code_at_end = code == Some(OperandValue::CodePlacement(CodePlacement::PageEnd));
+                known.moved = (placement.is_some() && !(at_start && untagged && page_read_write)) || code_at_end;
+                if let Some(index) = placement.filter(|_| !at_start) {
+                    self.witness("moved", type_name(self.types[index]));
+                }
+                if placement.is_some() && at_start && !untagged {
+                    self.witness("moved", "AddressTag");
+                }
+                if placement.is_some() && at_start && untagged && !page_read_write {
+                    self.witness("moved", "DataPagePermission(Lower)");
+                }
+                if code_at_end {
+                    self.witness("moved", "CodePlacement");
+                }
+                let straddles = matches!(
+                    place,
+                    Some(OperandValue::AccessPlacement(
+                        AccessPlacement::StraddlesBoundary
+                            | AccessPlacement::StraddlesInsideVector
+                            | AccessPlacement::StraddlesInsideElement
+                    ))
+                );
+                known.partial_store = self.stores && straddles && page_read_write && upper != Some(READ_WRITE);
+                if known.partial_store {
+                    self.witness("partial_store", type_name(self.types[placement.unwrap_or(0)]));
+                    self.witness("partial_store", "DataPagePermission(Lower)");
+                    self.witness("partial_store", "DataPagePermission(Upper)");
+                    self.witness("partial_store", self.store_kind());
+                }
+            }
+            Stage::Condition => {}
+            Stage::Flags => {
+                if let (Some(condition), Some(flags)) = (self.condition, self.flags)
+                    && let (OperandValue::Bits(code), OperandValue::ConditionFlags(now)) =
+                        (self.values[condition][chosen[condition]], self.values[flags][chosen[flags]])
+                {
+                    let holds = CONDITIONS[code as usize].holds(now);
+                    known.holds = Some(holds);
+                    self.witness("condition_holds", "Condition and ConditionFlags");
+                    // Only a select or a compare reads by its path; the first condition with the first flags where
+                    // it holds, and where it fails, is each path's representative.
+                    let mnemonic = self.instruction.to_record().map_or("", |record| record.mnemonic);
+                    let chooses = self.compare || ["csel", "csinc", "csinv", "csneg", "fcsel"].contains(&mnemonic);
+                    let OperandValue::Bits(first) = self.values[condition][0] else {
+                        panic!("{:?}", self.instruction);
+                    };
+                    let first_flags = self.values[flags].iter().position(|value| {
+                        matches!(value, OperandValue::ConditionFlags(value)
+                            if CONDITIONS[first as usize].holds(*value) == holds)
+                    });
+                    known.first_of_path = !chooses || (chosen[condition] == 0 && Some(chosen[flags]) == first_flags);
+                    if !chooses {
+                        self.witness("path_representative", "selection");
+                    }
+                    if chooses && chosen[condition] != 0 {
+                        self.witness("path_representative", "Condition");
+                    }
+                    if chooses && chosen[condition] == 0 && Some(chosen[flags]) != first_flags {
+                        self.witness("path_representative", "ConditionFlags");
+                    }
+                }
+            }
+            Stage::Field => {
+                let in_word: Vec<usize> = (0..self.types.len())
+                    .filter(|index| {
+                        matches!(self.stages[*index], Stage::Register | Stage::Condition | Stage::Field)
+                    })
+                    .collect();
+                known.word = wcontainers_instruction_input_domain_arm64::encode_word(
+                    self.instruction,
+                    in_word.iter().map(|index| (self.types[*index], self.values[*index][chosen[*index]])),
+                );
+                let reserved = self.instruction.to_record().map_or(&[][..], |record| record.reserved);
+                if reserved.iter().any(|pattern| pattern.is_matching(known.word)) {
+                    known.undefined = true;
+                    self.witness("undefined", "reserved field pattern");
+                }
+                if is_unallocated(self.instruction, known.word) {
+                    known.undefined = true;
+                    self.witness("undefined", "unallocated");
+                }
+                for index in in_word {
+                    if self.stages[index] == Stage::Field {
+                        self.witness("word", field_kind_name(self.types[index]));
+                    }
+                }
+            }
+            Stage::Predicate => {
+                for index in 0..self.types.len() {
+                    if matches!(self.types[index], OperandType::ScalablePredicateValue(_))
+                        && self.values[index][chosen[index]] != OperandValue::Bits(u64::from(u16::MAX))
+                    {
+                        known.partial_predicate = true;
+                        self.witness("partial_predicate", "ScalablePredicateValue");
+                    }
+                }
+            }
+            Stage::Data => {
+                // The lanes each floating-point source holds, read from a state whose register numbers are the first
+                // choice, so that no later operand's value replaces one.
+                let mut first_choice = chosen.to_vec();
+                for (index, value) in &self.assignments[0] {
+                    first_choice[*index] = *value;
+                }
+                let state = self.build(&first_choice);
+                let Some(word) = to_word(&state) else {
+                    return known;
+                };
+                for operand_type in &self.types {
+                    if let Some((lanes, precision)) = to_documented_source_lanes(*operand_type, word, &state) {
+                        if lanes.iter().all(|lane| is_nonfinite(*lane, precision)) {
+                            known.nonfinite = true;
+                            self.witness("nonfinite_source", kind_name(*operand_type));
+                        }
+                        if lanes.iter().any(|lane| is_subnormal(*lane, precision)) {
+                            known.subnormal = true;
+                            self.witness("subnormal_source", kind_name(*operand_type));
+                        }
+                    }
+                }
+            }
+            Stage::Control => {
+                known.first_control = true;
+                for index in 0..self.types.len() {
+                    if self.stages[index] == Stage::Control && chosen[index] != 0 {
+                        known.first_control = false;
+                        self.witness("first_control", kind_name(self.types[index]));
+                    }
+                }
+            }
+            Stage::Written => {}
+        }
+        known
+    }
+
+    /// The kind of store the instruction is.
+    fn store_kind(&self) -> String {
+        if let Some(load_store) = LoadStoreInstruction::new(self.instruction) {
+            return match load_store.to_operation().transfer {
+                Transfer::Atomic(_) => "store: Transfer::Atomic(_)".into(),
+                transfer => format!("store: Transfer::{transfer:?}"),
+            };
+        }
+        if to_scalable_access(self.instruction).is_some() {
+            "store: scalable".into()
+        } else if to_element_access(self.instruction).is_some() {
+            "store: element".into()
+        } else if wcontainers_processor_architecture_arm64::StructureInstruction::new(self.instruction).is_some() {
+            "store: structure".into()
+        } else {
+            "store: tag".into()
+        }
+    }
+
+    /// How the operand takes its values, given the operands chosen before it.
+    fn takes(&self, index: usize, chosen: &[usize], known: &Known) -> Takes {
+        let stage = self.stages[index];
+        let every: Vec<usize> = (0..self.values[index].len()).collect();
+        let held = known.held & (1 << index) != 0;
+        // A source the path does not read, and FPCR where it compares nothing, take each value on the path's first
+        // condition and flags.
+        if known.first_of_path && !known.undefined {
+            if (stage == Stage::Data && !self.is_read(index, known) && held)
+                || (stage == Stage::Control && !self.compares(known))
+            {
+                return Takes::EachOnce(every);
+            }
+        }
+        // An MRS or MSR reaches one register: each other register the state holds takes each value once.
+        let reached = |register: HeldRegister| -> Option<Takes> {
+            let OperandValue::Bits(field) = self.value(chosen, |t| matches!(t, OperandType::SystemRegister(_)))?
+            else {
+                return None;
+            };
+            Some(if known.undefined {
+                Takes::Every(vec![self.representative(index)])
+            } else if to_system_register_access(field as u32) == SystemRegisterAccess::Held(register) {
+                Takes::Every(every.clone())
+            } else {
+                Takes::EachOnce(every.clone())
+            })
+        };
+        let register = match self.types[index] {
+            OperandType::ConditionFlags => Some(HeldRegister::ConditionFlags),
+            OperandType::FloatingPointControl(_) => Some(HeldRegister::FloatingPointControl),
+            OperandType::StatusFlags => Some(HeldRegister::FloatingPointStatus),
+            OperandType::SoftwareThreadId => Some(HeldRegister::SoftwareThreadId),
+            OperandType::ProcessStateControl(register) => Some(register),
+            _ => None,
+        };
+        if let Some(takes) = register.and_then(reached) {
+            return takes;
+        }
+        // An MSR (immediate) writes at most one PSTATE control.
+        if self.instruction == Instruction::MsrImmediate
+            && let OperandType::ProcessStateControl(control) = self.types[index]
+        {
+            return if known.undefined {
+                Takes::Every(vec![self.representative(index)])
+            } else if to_written_control(known.word) == Some(control) {
+                Takes::Every(every)
+            } else {
+                Takes::EachOnce(every)
+            };
+        }
+        let values = self.allowed(index, chosen, known);
+        let beside = (!known.own_registers || known.partial_predicate)
+            && matches!(stage, Stage::Data | Stage::Control | Stage::Written);
+        let moved_access = known.moved
+            && (to_scalable_access(self.instruction).is_some() || to_element_access(self.instruction).is_some())
+            && (stage == Stage::Predicate || self.is_offset(index));
+        let listed = matches!(self.types[index], OperandType::ListedVectorValue { .. });
+        if beside || moved_access || listed { Takes::EachOnce(values) } else { Takes::Every(values) }
+    }
+
+    /// The values the operand takes, given the operands chosen before it.
+    fn allowed(&self, index: usize, chosen: &[usize], known: &Known) -> Vec<usize> {
+        let stage = self.stages[index];
+        let all: Vec<usize> = (0..self.values[index].len()).collect();
+        let one = vec![self.representative(index)];
+        // Off the representative path each source takes the value after its rank, every other operand one value.
+        if !known.first_of_path && matches!(stage, Stage::Field | Stage::Data | Stage::Control | Stage::Written) {
+            return vec![self.sources[index].map_or(self.representative(index), |rank| rank + 1)];
+        }
+        let read = self.is_read(index, known);
+        let own = |filter: &dyn Fn(OperandValue) -> bool| -> Vec<usize> {
+            all.iter()
+                .copied()
+                .filter(|value| {
+                    let value = self.values[index][*value];
+                    filter(value)
+                        && Arm64InputDomain.is_value_of_word(self.instruction, self.types[index], value, known.word)
+                })
+                .collect()
+        };
+        match stage {
+            Stage::Register | Stage::Selector | Stage::Condition => all,
+            Stage::Predicate => if known.undefined { one } else { all },
+            Stage::Placement => {
+                let place = self.value(chosen, |t| {
+                    matches!(
+                        t,
+                        OperandType::AccessPlacement
+                            | OperandType::ScalableStructurePlacement
+                            | OperandType::ElementPlacement
+                    )
+                });
+                let reaches_upper = matches!(
+                    place,
+                    Some(OperandValue::AccessPlacement(
+                        AccessPlacement::StraddlesBoundary
+                            | AccessPlacement::StraddlesInsideVector
+                            | AccessPlacement::StraddlesInsideElement
+                            | AccessPlacement::UpperPageStart
+                    ))
+                );
+                let reaches_lower = place != Some(OperandValue::AccessPlacement(AccessPlacement::UpperPageStart));
+                let past = matches!(
+                    self.value(chosen, |t| t == OperandType::AddressTag),
+                    Some(OperandValue::Bits(high)) if high & PAST_ADDRESSABLE_BELOW_TAG != 0
+                );
+                match self.types[index] {
+                    _ if known.undefined => one,
+                    OperandType::DataPagePermission(_) if past => one,
+                    OperandType::DataPagePermission(DataPage::Lower) if !reaches_lower => one,
+                    OperandType::DataPagePermission(DataPage::Upper) if !reaches_upper => one,
+                    _ => all,
+                }
+            }
+            Stage::Field => if (known.moved && !self.is_offset(index)) || !read { one } else { all },
+            Stage::Flags => if known.moved { one } else { all },
+            Stage::Data => {
+                let decided = known.undefined || (known.moved && !known.partial_store && !self.is_offset(index));
+                if decided || known.held & (1 << index) == 0 || !read {
+                    return one;
+                }
+                let own = own(&|_| true);
+                if own.is_empty() { one } else { own }
+            }
+            Stage::Control => {
+                if known.undefined || !self.compares(known) {
+                    return one;
+                }
+                own(&|value| {
+                    let OperandValue::Bits(bits) = value else {
+                        return true;
+                    };
+                    (!known.nonfinite || bits & ROUNDING == 0)
+                        && (!(known.nonfinite && !known.subnormal) || bits & FLUSH == 0)
+                })
+            }
+            Stage::Written => match self.types[index] {
+                _ if known.undefined => one,
+                OperandType::MemoryFill if known.moved && !known.partial_store => one,
+                OperandType::MemoryFill => all,
+                _ if known.moved => one,
+                // No flag and every flag with every control; each flag alone with the first.
+                OperandType::StatusFlags if !known.first_control => vec![0, 1],
+                _ => all,
+            },
+        }
+    }
+
+    /// Every class of states the documented rules give, with how many states each holds.
+    fn to_classes(&self) -> Classes {
+        let mut classes = Classes::new();
+        for assignment in 0..self.assignments.len() {
+            let mut chosen = vec![0; self.types.len()];
+            for (index, value) in &self.assignments[assignment] {
+                chosen[*index] = *value;
+            }
+            let known = Known {
+                held: u64::MAX,
+                word: 0,
+                undefined: false,
+                moved: false,
+                partial_store: false,
+                holds: None,
+                first_of_path: true,
+                nonfinite: false,
+                subnormal: false,
+                first_control: true,
+                own_registers: true,
+                partial_predicate: false,
+            };
+            let start = self.order.iter().take_while(|index| self.stages[**index] == Stage::Register).count();
+            let known = self.learn(known, Stage::Register, &chosen, assignment);
+            self.descend(start, Stage::Register, &mut chosen, known, assignment, &mut Vec::new(), &mut classes);
+        }
+        classes
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn descend(
+        &self,
+        depth: usize,
+        last: Stage,
+        chosen: &mut Vec<usize>,
+        mut known: Known,
+        assignment: usize,
+        beside: &mut Vec<(usize, Vec<usize>)>,
+        classes: &mut Classes,
+    ) {
+        let Some(&index) = self.order.get(depth) else {
+            let rows = beside.iter().map(|(_, values)| values.len()).max().unwrap_or(1);
+            let profile: Vec<Option<usize>> = (0..chosen.len())
+                .map(|operand| (!beside.iter().any(|(other, _)| *other == operand)).then_some(chosen[operand]))
+                .collect();
+            let class = classes.entry(profile).or_default();
+            class.0 += rows;
+            for (operand, values) in beside.iter() {
+                let taken = class.1.entry(*operand).or_default();
+                taken.extend(values.iter().copied());
+                taken.sort_unstable();
+                taken.dedup();
+            }
+            return;
+        };
+        let stage = self.stages[index];
+        for between in [
+            Stage::Selector,
+            Stage::Placement,
+            Stage::Condition,
+            Stage::Flags,
+            Stage::Field,
+            Stage::Predicate,
+            Stage::Data,
+            Stage::Control,
+        ] {
+            if last < between && between < stage || (between == last && last < stage) {
+                known = self.learn(known, between, chosen, assignment);
+            }
+        }
+        match self.takes(index, chosen, &known) {
+            Takes::Every(values) => {
+                for value in values {
+                    chosen[index] = value;
+                    self.descend(depth + 1, stage, chosen, known, assignment, beside, classes);
+                }
+            }
+            Takes::EachOnce(values) => {
+                chosen[index] = values[0];
+                beside.push((index, values));
+                self.descend(depth + 1, stage, chosen, known, assignment, beside, classes);
+                beside.pop();
+            }
+        }
+    }
+
+    /// The class of each generated state, by the same rules, and what each class holds.
+    fn classify(&self, states: &[Vec<OperandValue>]) -> Classes {
+        let mut classes = Classes::new();
+        for state in states {
+            let position = |index: usize| self.values[index].iter().position(|value| *value == state[index]);
+            let Some(assignment) = self.assignments.iter().position(|assignment| {
+                assignment.iter().all(|(index, value)| position(*index) == Some(*value))
+            }) else {
+                classes.entry(vec![None; 1]).or_default().0 += 1;
+                continue;
+            };
+            let mut chosen = vec![0; self.types.len()];
+            for (index, value) in &self.assignments[assignment] {
+                chosen[*index] = *value;
+            }
+            let mut known = Known {
+                held: u64::MAX,
+                word: 0,
+                undefined: false,
+                moved: false,
+                partial_store: false,
+                holds: None,
+                first_of_path: true,
+                nonfinite: false,
+                subnormal: false,
+                first_control: true,
+                own_registers: true,
+                partial_predicate: false,
+            };
+            known = self.learn(known, Stage::Register, &chosen, assignment);
+            let mut last = Stage::Register;
+            let mut profile: Vec<Option<usize>> = chosen.iter().map(|value| Some(*value)).collect();
+            let mut taken: Vec<(usize, usize)> = Vec::new();
+            for &index in self.order.iter().skip_while(|index| self.stages[**index] == Stage::Register) {
+                let stage = self.stages[index];
+                for between in [
+                    Stage::Selector,
+                    Stage::Placement,
+                    Stage::Condition,
+                    Stage::Flags,
+                    Stage::Field,
+                    Stage::Predicate,
+                    Stage::Data,
+                    Stage::Control,
+                ] {
+                    if last < between && between < stage || (between == last && last < stage) {
+                        known = self.learn(known, between, &chosen, assignment);
+                    }
+                }
+                last = stage;
+                // A value the operand's list does not hold is a class of its own, which the rules never give.
+                let value = position(index).unwrap_or(usize::MAX);
+                match self.takes(index, &chosen, &known) {
+                    Takes::Every(values) if values.contains(&value) => chosen[index] = value,
+                    Takes::Every(values) => {
+                        profile[index] = Some(usize::MAX - 1);
+                        chosen[index] = values[0];
+                    }
+                    Takes::EachOnce(values) => {
+                        profile[index] = None;
+                        chosen[index] = values[0];
+                        taken.push((index, value));
+                    }
+                }
+            }
+            for index in 0..profile.len() {
+                if profile[index].is_some() && profile[index] != Some(usize::MAX - 1) {
+                    profile[index] = Some(chosen[index]);
+                }
+            }
+            let class = classes.entry(profile).or_default();
+            class.0 += 1;
+            for (index, value) in taken {
+                let values = class.1.entry(index).or_default();
+                if !values.contains(&value) {
+                    values.push(value);
+                    values.sort_unstable();
+                }
+            }
+        }
+        classes
+    }
+}
+
+/// Each choice of register numbers the module documentation gives: first every operand names a register of its own
+/// (the next ordinary number of its kind), then each names each special register of its kind while the others keep
+/// theirs, then each two of a kind name one register, an ordinary one and each special one; operands that encode one
+/// field name one register.
+fn to_documented_assignments(types: &[OperandType], values: &[Vec<OperandValue>]) -> Vec<Vec<(usize, usize)>> {
+    let field_of = |t: OperandType| match t {
+        OperandType::RegisterNumber(field)
+        | OperandType::VectorRegisterNumber(field)
+        | OperandType::PredicateRegisterNumber(field)
+        | OperandType::ScalableVectorNumber { field, .. }
+        | OperandType::PredicateNumber(field)
+        | OperandType::VectorListNumber(field) => Some(field),
+        _ => None,
+    };
+    let mut named: Vec<usize> = Vec::new();
+    for index in 0..types.len() {
+        if let Some(field) = field_of(types[index])
+            && !named.iter().any(|other| field_of(types[*other]) == Some(field))
+        {
+            named.push(index);
+        }
+    }
+    if named.is_empty() {
+        return vec![Vec::new()];
+    }
+    let ordinary = |index: usize| -> Vec<OperandValue> {
+        Arm64InputDomain.generate_distinct_register_numbers(types[index]).collect()
+    };
+    let special = |index: usize| -> Vec<OperandValue> {
+        values[index].iter().copied().filter(|value| !ordinary(index).contains(value)).collect()
+    };
+    let mut next = [0_usize; 3];
+    let base: Vec<OperandValue> = named
+        .iter()
+        .map(|index| {
+            let kind = usize::from(to_register_kind(types[*index]).unwrap_or(0));
+            next[kind] += 1;
+            ordinary(*index)[next[kind] - 1]
+        })
+        .collect();
+    let mut choices = vec![base.clone()];
+    for (place, index) in named.iter().enumerate() {
+        for number in special(*index) {
+            let mut choice = base.clone();
+            choice[place] = number;
+            choices.push(choice);
+        }
+    }
+    for (first, index) in named.iter().enumerate() {
+        for (second, other) in named.iter().enumerate().skip(first + 1) {
+            if to_register_kind(types[*index]) == to_register_kind(types[*other]) {
+                for number in [base[first]].into_iter().chain(special(*index)) {
+                    let mut choice = base.clone();
+                    choice[first] = number;
+                    choice[second] = number;
+                    choices.push(choice);
+                }
+            }
+        }
+    }
+    let mut unique: Vec<Vec<OperandValue>> = Vec::new();
+    for choice in choices {
+        if !unique.contains(&choice) {
+            unique.push(choice);
+        }
+    }
+    unique
+        .into_iter()
+        .map(|choice| {
+            (0..types.len())
+                .filter_map(|index| {
+                    let field = field_of(types[index])?;
+                    let place = named.iter().position(|other| field_of(types[*other]) == Some(field))?;
+                    Some((index, values[index].iter().position(|value| *value == choice[place])?))
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// The name of an operand's kind: its type's, and for an Advanced SIMD or SVE operand its form and lanes.
+fn kind_name(operand_type: OperandType) -> String {
+    let text = format!("{operand_type:?}");
+    let head = |text: &str| text.split(['(', ' ', '{']).next().unwrap_or("").to_string();
+    match operand_type {
+        OperandType::AdvancedSimd(SimdOperand::Lanes { kind, .. }) => format!("AdvancedSimd::Lanes:{kind:?}"),
+        OperandType::AdvancedSimd(SimdOperand::Element { kind, .. }) => format!("AdvancedSimd::Element:{kind:?}"),
+        OperandType::AdvancedSimd(_) => "AdvancedSimd".into(),
+        OperandType::Remaining(RemainingOperand::IndexedElement { values, .. }) => {
+            format!("Remaining::IndexedElement:{values:?}")
+        }
+        OperandType::Remaining(operand) => format!("Remaining::{}", head(&format!("{operand:?}"))),
+        OperandType::FloatingPointControl(_) | OperandType::DataPagePermission(_) => text,
+        _ => head(&text),
+    }
+}
+
+/// The name of an operand's type.
+fn type_name(operand_type: OperandType) -> String {
+    format!("{operand_type:?}").split(['(', ' ', '{']).next().unwrap_or("").to_string()
+        + match operand_type {
+            OperandType::DataPagePermission(DataPage::Lower) => "(Lower)",
+            OperandType::DataPagePermission(DataPage::Upper) => "(Upper)",
+            _ => "",
+        }
+}
+
+/// The name of a field's kind, as a fact's witness gives it.
+fn field_kind_name(operand_type: OperandType) -> String {
+    match operand_type {
+        OperandType::AdvancedSimd(_) => "AdvancedSimd(Field)".into(),
+        OperandType::Remaining(_) => "Remaining(Field)".into(),
+        _ => kind_name(operand_type),
+    }
+}
+
+/// The lanes of an SVE indexed element, as Arm's encodings place its register and index: Zm at bits 18:16 with i3h
+/// (22) and i3l (20:19), or i2 (20:19); Zm at bits 19:16 with i1 (20); and the long forms' Zm at 18:16 with i3h
+/// (20:19) and i3l (11), or at 19:16 with i2h (20) and i2l (11). The index chooses `group` lanes of `bits` bits.
+fn to_indexed_lanes(
+    layout: wcontainers_processor_architecture_arm64::sve_remaining::IndexLayout,
+    bits: u32,
+    group: u32,
+    word: u32,
+    vectors: &[u128],
+) -> Vec<u64> {
+    use wcontainers_processor_architecture_arm64::sve_remaining::IndexLayout as L;
+    let (register, index) = match layout {
+        L::HighThree => (read(word, 16, 3), (read(word, 22, 1) << 2) | read(word, 19, 2)),
+        L::Two => (read(word, 16, 3), read(word, 19, 2)),
+        L::One => (read(word, 16, 4), read(word, 20, 1)),
+        L::LongThree => (read(word, 16, 3), (read(word, 19, 2) << 1) | read(word, 11, 1)),
+        L::LongTwo => (read(word, 16, 4), (read(word, 20, 1) << 1) | read(word, 11, 1)),
+    };
+    to_lanes(vectors[register as usize], bits)[(index * group) as usize..((index + 1) * group) as usize].to_vec()
+}
+
+/// The lanes the state holds of a floating-point source whose lanes each give a rounded result of their own: the
+/// scalar, Advanced SIMD and `sve_remaining` sources the module documentation names; none for any other operand.
+fn to_documented_source_lanes(
+    operand_type: OperandType,
+    word: u32,
+    state: &ExecutionState<'static, Arm64<User>>,
+) -> Option<(Vec<u64>, Precision)> {
+    match operand_type {
+        OperandType::Remaining(RemainingOperand::IndexedElement {
+            layout,
+            bits,
+            group,
+            values: ElementValues::FloatingPoint,
+        }) => Some((
+            to_indexed_lanes(layout, bits, group, word, &state.processor.vector_registers),
+            to_lane_precision(bits)?,
+        )),
+        _ => to_source_lanes(operand_type, word, state),
+    }
+}
+
+/// For each fact the generator can learn and each operand kind that can set it, an instruction whose states it
+/// changes: the smallest such instruction.
+const FAMILIES: [(&str, &str, Instruction<Infallible>); 75] = [
+    ("nonfinite_source", "FloatingPointValue", Instruction::FcvtDoubleToSingle),
+    ("nonfinite_source", "ConvertedFloatingPoint", Instruction::FcvtasIntegerHalfTo32),
+    ("nonfinite_source", "AdvancedSimd::Lanes:FloatingPoint", Instruction::FcvtxnScalar),
+    ("nonfinite_source", "AdvancedSimd::Lanes:FloatingPointGrouped", Instruction::FmulZZZI64),
+    ("nonfinite_source", "AdvancedSimd::Lanes:FloatingPointAddend", Instruction::FmlaZZZI64),
+    ("nonfinite_source", "AdvancedSimd::Lanes:ConvertedFloatingPoint", Instruction::FcvtasScalarRegister16),
+    ("nonfinite_source", "AdvancedSimd::Lanes:FloatingPointEstimate", Instruction::FrecpeScalarRegister16),
+    ("nonfinite_source", "AdvancedSimd::Element:FloatingPoint", Instruction::FmulScalarRegisterElement16),
+    ("nonfinite_source", "AdvancedSimd::Element:FloatingPointGrouped", Instruction::Fmlal2VectorElement),
+    ("nonfinite_source", "Remaining::SizedFloatingPoint", Instruction::FlogbZPmZ),
+    ("nonfinite_source", "Remaining::IndexedElement:FloatingPoint", Instruction::FmulZZZI64),
+    ("subnormal_source", "FloatingPointValue", Instruction::FaddDouble),
+    ("subnormal_source", "AdvancedSimd::Lanes:FloatingPoint", Instruction::FmulScalarRegisterElement16),
+    ("subnormal_source", "AdvancedSimd::Lanes:FloatingPointGrouped", Instruction::FmulZZZI64),
+    ("subnormal_source", "AdvancedSimd::Lanes:FloatingPointAddend", Instruction::FmlaZZZI64),
+    ("subnormal_source", "AdvancedSimd::Element:FloatingPoint", Instruction::FmulScalarRegisterElement16),
+    ("subnormal_source", "AdvancedSimd::Element:FloatingPointGrouped", Instruction::Fmlal2VectorElement),
+    ("subnormal_source", "Remaining::IndexedElement:FloatingPoint", Instruction::FmulZZZI64),
+    ("first_control", "FloatingPointControl(SingleOrDouble)", Instruction::ScvtfIntegerImmediate32ToDouble),
+    ("first_control", "FloatingPointControl(Half)", Instruction::FcvtasIntegerHalfTo32),
+    ("first_control", "FloatingPointControl(Conversion)", Instruction::FcvtHalfToDouble),
+    ("partial_predicate", "ScalablePredicateValue", Instruction::ScvtfZPmZHtoH),
+    ("register_representative", "RegisterNumber", Instruction::Asrv32),
+    ("register_representative", "VectorRegisterNumber", Instruction::TbxVectorOne),
+    ("register_representative", "PredicateRegisterNumber", Instruction::Wrffr),
+    ("register_representative", "ScalableVectorNumber", Instruction::PmullbZZZ128),
+    ("register_representative", "PredicateNumber", Instruction::ScvtfZPmZHtoH),
+    ("register_representative", "VectorListNumber", Instruction::St1I64),
+    ("held", "RegisterValue", Instruction::Fmov32ToHalf),
+    ("held", "Address", Instruction::Autdza),
+    ("held", "FloatingPointValue", Instruction::FcselHalf),
+    ("held", "ConvertedInteger", Instruction::ScvtfIntegerImmediate32ToDouble),
+    ("held", "Comparand", Instruction::Casp64),
+    ("held", "VectorValue", Instruction::AddScalar),
+    ("held", "PredicateValue", Instruction::Pfirst),
+    ("held", "RegisterBound", Instruction::Whilerw),
+    ("held", "RegisterNearSaturation", Instruction::SqdecpXP),
+    ("held", "ScalableVectorValue", Instruction::PmullbZZZ128),
+    ("held", "AdvancedSimd", Instruction::TbxVectorFour),
+    ("moved", "AccessPlacement", Instruction::Ld1I64),
+    ("moved", "ScalableStructurePlacement", Instruction::St2bImmediate),
+    ("moved", "ElementPlacement", Instruction::Ldnt1hZZR32),
+    ("moved", "AddressTag", Instruction::Ld1I64),
+    ("moved", "DataPagePermission(Lower)", Instruction::Ld1I64),
+    ("moved", "CodePlacement", Instruction::Blr),
+    ("partial_store", "AccessPlacement", Instruction::Stllr32),
+    ("partial_store", "ScalableStructurePlacement", Instruction::St2bImmediate),
+    ("partial_store", "ElementPlacement", Instruction::Stnt1hZZR),
+    ("partial_store", "DataPagePermission(Lower)", Instruction::Stllr32),
+    ("partial_store", "DataPagePermission(Upper)", Instruction::Stllr32),
+    ("partial_store", "store: Transfer::Store", Instruction::Stllr32),
+    ("partial_store", "store: Transfer::StoreExclusive", Instruction::Stlxr32),
+    ("partial_store", "store: Transfer::Atomic(_)", Instruction::Ldadd32),
+    ("partial_store", "store: Transfer::CompareAndSwapPair", Instruction::Casp64),
+    ("partial_store", "store: scalable", Instruction::StrPXI),
+    ("partial_store", "store: element", Instruction::Stnt1bZZR),
+    ("partial_store", "store: structure", Instruction::St1I64),
+    ("partial_store", "store: tag", Instruction::Stz2gImmediate64),
+    ("word", "UnsignedImmediate", Instruction::Rev64VectorRegister),
+    ("word", "ShiftAmount", Instruction::AddShiftedRegister32),
+    ("word", "BitmaskImmediate", Instruction::AndImmediate32),
+    ("word", "SplitImmediate", Instruction::AsrZZI),
+    ("word", "EveryValue", Instruction::Sqxtnb),
+    ("word", "AdvancedSimd(Field)", Instruction::SqshlScalarImmediate),
+    ("word", "Remaining(Field)", Instruction::Fexpa),
+    ("undefined", "reserved register pattern", Instruction::Casp64),
+    ("undefined", "reserved field pattern", Instruction::Rev64VectorRegister),
+    ("undefined", "unallocated", Instruction::FaddZZZ),
+    ("undefined", "Sys encoding", Instruction::Sys),
+    ("undefined", "MsrRegister encoding", Instruction::MsrRegister),
+    ("undefined", "Mrs encoding", Instruction::Mrs),
+    ("condition_holds", "Condition and ConditionFlags", Instruction::CcmnImmediate32),
+    ("path_representative", "Condition", Instruction::CcmnImmediate32),
+    ("path_representative", "ConditionFlags", Instruction::CcmnImmediate32),
+    ("path_representative", "selection", Instruction::BCond),
+];
+
+/// Every fact the generator learns, from every operand kind that can set it, decides the states: for one instruction
+/// of each (fact, kind) pair, the classes of states the module documentation gives (worked out here from the domain's
+/// values and the documented rules, without the generator), how many states each holds and the values each operand
+/// that takes each of its values once takes in it, equal those the generator makes; and the pair is set somewhere in
+/// them.
+#[test]
+fn every_fact_from_every_operand_kind_gives_the_documented_states() {
+    let mut failures = Vec::new();
+    let mut done: BTreeMap<String, (usize, std::collections::BTreeSet<String>)> = BTreeMap::new();
+    for (fact, kind, instruction) in FAMILIES {
+        let name = format!("{instruction:?}");
+        if !done.contains_key(&name) {
+            let reference = Reference::new(instruction);
+            let expected = reference.to_classes();
+            let (_, operands) = to_cases(instruction);
+            let actual = reference.classify(&operands);
+            let states: usize = expected.values().map(|(rows, _)| rows).sum();
+            if expected != actual {
+                let missing: Vec<_> = expected.iter().filter(|(k, v)| actual.get(*k) != Some(v)).take(3).collect();
+                let extra: Vec<_> = actual.iter().filter(|(k, v)| expected.get(*k) != Some(v)).take(3).collect();
+                failures.push(format!(
+                    "{name}: documented {states} states in {} classes, generated {} in {}; documented, not \
+                     generated: {missing:?}; generated, not documented: {extra:?}",
+                    expected.len(),
+                    operands.len(),
+                    actual.len()
+                ));
+            }
+            println!("FAMILY {name} {states} {}", operands.len());
+            done.insert(name.clone(), (states, reference.witnessed.take()));
+        }
+        let pair = format!("{fact} | {kind}");
+        if !done[&name].1.contains(&pair) {
+            failures.push(format!("{name} never sets {pair}: {:?}", done[&name].1));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
