@@ -35,7 +35,8 @@ use wcontainers_processor_architecture::{
 };
 use wcontainers_processor_architecture_arm64::{
     Arm64, ConditionFlags, DataAccess, Exception, ExclusiveMonitor, InstructionFetch,
-    PagePermission, Processor, User, ZERO_PROCESSOR,
+    MisalignedExclusive, MisalignedStackPointer, PagePermission, PreciseInstruction, Processor,
+    StoreAcrossFault, User, ZERO_PROCESSOR,
 };
 use wcontainers_translator::{LookAhead, NativeRequest, translate_instructions};
 
@@ -160,6 +161,42 @@ fn chip() -> Chip {
     chip
 }
 
+/// The host's chip: where the manual leaves a load's or store's behavior open, or chips differ, the behavior least like
+/// the guest's that a chip running Linux may have: a store that faults part-way writes the bytes below the fault, an
+/// exclusive or acquire access within sixteen bytes runs unaligned, and the rest of the choices are the last the model
+/// lists; but the stack pointer's alignment is always checked, as Linux has every chip check it (SA0). Every other
+/// instruction behaves as [`chip`]'s.
+fn host_chip() -> Chip {
+    let hardware = |b: &<Arm64<User> as ProcessorArchitecture>::PreciseInstruction| match b {
+        PreciseInstruction::LoadStore { choices, .. } => (choices.misaligned_stack_pointer
+            != Some(MisalignedStackPointer::Accesses))
+        .then_some((
+            choices.across_fault == Some(StoreAcrossFault::WritesBytesBelowFault),
+            choices.misaligned_exclusive == Some(MisalignedExclusive::WithinSixteenBytes),
+        )),
+        PreciseInstruction::Structure { choices, .. } => {
+            (choices.misaligned_stack_pointer == MisalignedStackPointer::Faults).then_some((
+                choices.across_fault == Some(StoreAcrossFault::WritesBytesBelowFault),
+                false,
+            ))
+        }
+        _ => None,
+    };
+    let mut chip: Chip = Arm64::<User>::list_instructions()
+        .map(|instruction| {
+            let fixed = instruction.to_fixed_bits();
+            let behaviors: Vec<_> = Arm64::<User>::list_known_behaviors(instruction).collect();
+            let open = (behaviors.iter().enumerate())
+                .filter_map(|(k, b)| hardware(b).map(|(across, unaligned)| (across, unaligned, k)))
+                .max()
+                .map(|(.., k)| behaviors[k]);
+            (fixed.mask, fixed.value, open.or(behaviors.first().copied()))
+        })
+        .collect();
+    chip.sort_by_key(|(mask, ..)| Reverse(mask.count_ones()));
+    chip
+}
+
 type Memory = Vec<MemoryDelta<'static, Arm64<User>>>;
 
 fn page(
@@ -257,6 +294,8 @@ struct State {
     events: u64,
     data: [u8; 64],
     crossing: [u8; 16],
+    /// The last bytes of the data, before an unmapped page.
+    end: [u8; 16],
     stack: [u8; 64],
 }
 
@@ -300,6 +339,9 @@ struct Program {
     /// Instructions that raise their exception on the CPU we present, where the model's need not: at this guest
     /// address the guest's run ends.
     raises: Vec<u64>,
+    /// The CPU we present's choice where Arm leaves an instruction's result open (CONSTRAINED UNPREDICTABLE), which the
+    /// model's need not make: after the instruction at this guest address, this register holds this value.
+    chosen: Vec<(u64, usize, u64)>,
 }
 
 /// The registers a program starts with: each its own value, x1 and x3 naming the data, x30 a return address.
@@ -326,6 +368,7 @@ fn program(name: &'static str, code: &[u32]) -> Program {
         answered: Vec::new(),
         flag: false,
         raises: Vec::new(),
+        chosen: Vec::new(),
     }
 }
 
@@ -388,6 +431,7 @@ fn guest_run(chip: &Chip, p: &Program) -> Vec<State> {
             events,
             data: bytes_at(&memory, DATA),
             crossing: bytes_at(&memory, DATA + PAGE_BYTES - 8),
+            end: bytes_at(&memory, DATA + 2 * PAGE_BYTES - 16),
             stack: bytes_at(&memory, SP - 32),
         };
         states.push(state);
@@ -420,6 +464,9 @@ fn guest_run(chip: &Chip, p: &Program) -> Vec<State> {
         if simulate(chip, word, &mut processor, &mut memory).is_some() {
             return states;
         }
+        for &(_, r, value) in p.chosen.iter().filter(|(a, ..)| *a == at) {
+            processor.general_purpose_registers[r] = value;
+        }
     }
     panic!(
         "{}: the guest's words leave within 20000 instructions",
@@ -434,6 +481,8 @@ enum Left {
     Exit(u64),
     /// At a call into the inside the inside does not go on from, by its code.
     Call(u16),
+    /// At a fault of a data access at this host address.
+    Fault(u64),
 }
 
 /// A run of a piece: how it ended, and each stop taken, by its word's index, its span and the guest state it
@@ -528,6 +577,7 @@ fn resolve(way: &Way, span: &Span, processor: &Processor<()>, memory: &Memory) -
         events: h[18] - u64::from(span.lead) - COUNT_AT_START,
         data: bytes_at(memory, host(way, DATA)),
         crossing: bytes_at(memory, host(way, DATA + PAGE_BYTES - 8)),
+        end: bytes_at(memory, host(way, DATA + 2 * PAGE_BYTES - 16)),
         stack: bytes_at(memory, host(way, SP - 32)),
     }
 }
@@ -549,6 +599,7 @@ fn between_pieces(way: &Way, to: u64, processor: &Processor<()>, memory: &Memory
         events: h[18] - COUNT_AT_START,
         data: bytes_at(memory, host(way, DATA)),
         crossing: bytes_at(memory, host(way, DATA + PAGE_BYTES - 8)),
+        end: bytes_at(memory, host(way, DATA + 2 * PAGE_BYTES - 16)),
         stack: bytes_at(memory, host(way, SP - 32)),
     }
 }
@@ -589,8 +640,8 @@ fn run(p: &Program, way: &Way) -> Ran {
 
 /// [`run`] of a piece already translated.
 fn run_translated(p: &Program, way: &Way, translated: &Translation) -> Ran {
-    let chip = chip();
-    let guest = guest_run(&chip, p);
+    let guest = guest_run(&chip(), p);
+    let chip = host_chip();
     let words: Vec<u32> = (translated.bytes.as_chunks::<4>().0.iter())
         .map(|w| u32::from_le_bytes(*w))
         .collect();
@@ -743,6 +794,13 @@ fn run_translated(p: &Program, way: &Way, translated: &Translation) -> Ran {
                     p.name
                 );
                 let to = (address & !tab) >> 2;
+                // Between pieces x28 names the register page and, in process, x24 holds the window's base (way.rs
+                // `Kept::USUAL`).
+                let h = &processor.general_purpose_registers;
+                assert_eq!(h[28], PAGE_X28, "{} {way:?}: x28 between pieces", p.name);
+                if let Way::InProcess { .. } = way {
+                    assert_eq!(h[24], WINDOW, "{} {way:?}: x24 between pieces", p.name);
+                }
                 let state = between_pieces(way, to, &processor, &memory);
                 assert!(
                     matched(&guest, last, &state, None).is_some(),
@@ -775,6 +833,26 @@ fn run_translated(p: &Program, way: &Way, translated: &Translation) -> Ran {
                     words,
                 };
             }
+            // A data access faulted: the stop there, with the memory as the fault left it, is where the guest's run
+            // raised its fault, nothing of the access written.
+            Some(Exception::DataAbort { address, .. }) if (CODE..end).contains(&at) => {
+                let index = ((at - CODE) / 4) as usize;
+                let span = span_at(spans, (at - CODE) as u32);
+                processor.program_counter = at;
+                let state = resolve(way, span, &processor, &memory);
+                assert_eq!(
+                    Some(&state),
+                    guest.last(),
+                    "{}: faulted at {address:#x}, {span:?}",
+                    what(index)
+                );
+                return Ran {
+                    left: Left::Fault(address),
+                    stops,
+                    guest,
+                    words,
+                };
+            }
             Some(other) => panic!("{}: raised {other:?}", what(((at - CODE) / 4) as usize)),
         }
     }
@@ -789,6 +867,7 @@ enum Ends {
     AnyExit,
     Call(u16),
     MachineGoesOn(u16),
+    Fault,
 }
 
 type Case = (Program, &'static [Way], fn(&Program) -> Ends);
@@ -807,6 +886,7 @@ fn each(programs: &[Case]) {
                     assert!(matches!(left, Left::Exit(_)), "{what}: {left:?}")
                 }
                 (Ends::MachineGoesOn(call), left) => assert_eq!(left, Left::Call(call), "{what}"),
+                (Ends::Fault, left) => assert!(matches!(left, Left::Fault(_)), "{what}: {left:?}"),
             }
         }
     }
@@ -908,6 +988,18 @@ fn a_stop_anywhere_in_a_jump_goes_on_as_the_guest_s_jump() {
             program(name, &[add_imm(0, 0, 1), jump]).with(r, far),
             &ALL_WAYS,
             |_| Ends::Call(UNREACHABLE),
+        ));
+    }
+    // From a piece that names u's and the base's registers, so that it keeps them in others (way.rs `for_piece`): the
+    // jump gives them back their usual registers first (carry.rs `jump`, `leave`).
+    for (name, jump) in [
+        ("kept elsewhere, br x5", 0xd61f_00a0u32),
+        ("kept elsewhere, blr x5", 0xd63f_00a0),
+    ] {
+        programs.push((
+            program(name, &[add_imm(15, 15, 1), add_imm(24, 24, 1), jump]).with(5, near),
+            &ALL_WAYS,
+            |_| Ends::At(GUEST + 0x200),
         ));
     }
     each(&with_prefixes(programs));
@@ -1024,6 +1116,7 @@ fn a_stop_anywhere_in_an_access_goes_on_as_the_guest_s_access() {
                     0x9100_03e0, // add x0, sp, #0
                     0x9100_015f, // add sp, x10, #0
                     0x8b22_63ff, // add sp, sp, x2
+                    0x927c_ed5f, // and sp, x10, #~15
                     0x4cc2_73e0, // ld1 {v0.16b}, [sp], x2
                 ],
             )
@@ -1099,6 +1192,10 @@ fn a_stop_anywhere_in_a_pc_relative_instruction_goes_on_as_the_guest_s() {
                 0x1800_0024, // ldr w4, .+4
                 0x1000_004f, // adr x15, .+8
                 0x5800_0057, // ldr x23, .+8
+                0x9800_0045, // ldrsw x5, .+8
+                0x9c00_0086, // ldr q6, .+16
+                0x5c00_0047, // ldr d7, .+8
+                0x1c00_0028, // ldr s8, .+4
                 0xd503_201f, // nop
             ],
         ),
@@ -1142,6 +1239,42 @@ fn a_stop_anywhere_around_a_stand_in_or_a_call_goes_on_as_the_guest_s_code() {
         ),
         (
             program(
+                "a vector load through a withheld register",
+                &[
+                    0x3dc0_0252, // ldr q18, [x18]
+                    0x3dc0_01ef, // ldr q15, [x15]
+                ],
+            )
+            .with(18, DATA)
+            .with(15, DATA),
+            &ALL_WAYS,
+            after,
+        ),
+        (
+            Program {
+                raises: vec![GUEST],
+                ..program("dc cvau outside the window", &[0xd50b_7b21]).with(1, 1 << 40)
+            },
+            &[WINDOW_WAY, DISPLACED_WAY],
+            |_| Ends::Fault,
+        ),
+        (
+            Program {
+                answered: vec![(GUEST + 4, 2, u64::MAX & 0x07c0_0000)],
+                ..program(
+                    "msr fpcr, every bit",
+                    &[
+                        0xd51b_4401, // msr fpcr, x1
+                        0xd53b_4402, // mrs x2, fpcr
+                    ],
+                )
+                .with(1, u64::MAX)
+            },
+            &ALL_WAYS,
+            after,
+        ),
+        (
+            program(
                 "dc cvau",
                 &[
                     0xd50b_7b21, // dc cvau, x1
@@ -1163,6 +1296,8 @@ fn a_stop_anywhere_around_a_stand_in_or_a_call_goes_on_as_the_guest_s_code() {
                     0xf900_0438, // str x24, [x1, #8]
                     0x8b18_01e5, // add x5, x15, x24
                     0xa940_5c38, // ldp x24, x23, [x1]
+                    0x8b17_0240, // add x0, x18, x23
+                    0x8b12_02f7, // add x23, x23, x18
                 ],
             ),
             &ALL_WAYS,
@@ -1241,11 +1376,30 @@ fn a_stop_anywhere_in_an_exclusive_goes_on_as_the_guest_s() {
         ),
         (program("stxr alone", &[0xc804_7c20]), &ALL_WAYS, after),
         (
+            program(
+                "bytes, halves and words",
+                &[
+                    0x085f_7c20, // ldxrb w0, [x1]
+                    0x0804_7c20, // stxrb w4, w0, [x1]
+                    0x485f_7c20, // ldxrh w0, [x1]
+                    0x4804_7c20, // stxrh w4, w0, [x1]
+                    0x885f_7c20, // ldxr w0, [x1]
+                    0x8804_7c20, // stxr w4, w0, [x1]
+                ],
+            ),
+            &ALL_WAYS,
+            after,
+        ),
+        (
             program("clrex", &[0xc85f_7c20, 0xd503_305f, 0xc804_7c20]),
             &ALL_WAYS,
             after,
         ),
-        (program("ldar", &[0xc8df_fc20]), &ALL_WAYS, after),
+        (
+            program("ldar", &[0xc8df_fc20, 0x08df_fc20]),
+            &ALL_WAYS,
+            after,
+        ), // ldar x0, ldarb w0, [x1]
         (
             program("ldxr through sp", &[0xc85f_7fe0, 0xc804_7fe0]),
             &ALL_WAYS,
@@ -1326,4 +1480,79 @@ fn code_moved_with_its_links_runs_as_the_guest_s_words_at_its_new_address() {
             }
         }
     }
+}
+
+/// The first doubleword of a program's data.
+fn first_doubleword(p: &Program) -> u64 {
+    u64::from_le_bytes(p.data[0].1[..8].try_into().expect("eight bytes"))
+}
+
+/// Loads and stores whose register fields collide where Arm leaves the result open (carry.rs `collision`), with the
+/// meanings' choice stated (memory.rs: a load writes rt2, then rt, then the written back base, so the base wins and one
+/// register loaded twice keeps the first element; a store writes its registers' values from before the access): the
+/// host's chip is given its last listed choice, and every stop must still resolve to the guest's run.
+#[test]
+fn a_stop_anywhere_in_a_colliding_access_goes_on_as_the_meaning_s() {
+    let mut cases: Vec<Case> = Vec::new();
+    let mut add =
+        |name: &'static str, word: u32, chosen: &dyn Fn(&Program) -> Vec<(u64, usize, u64)>| {
+            let mut p = program(name, &[word]);
+            p.chosen = chosen(&p);
+            cases.push((p, &ALL_WAYS, any_exit));
+        };
+    add("ldr x1, [x1, #8]!", 0xf840_8c21, &|_| {
+        vec![(GUEST, 1, DATA + 8)]
+    });
+    add("ldr x1, [x1], #8", 0xf840_8421, &|_| {
+        vec![(GUEST, 1, DATA + 8)]
+    });
+    add("ldp x3, x4, [x3], #16", 0xa8c1_1063, &|_| {
+        vec![(GUEST, 3, DATA + 16)]
+    });
+    add("ldp x5, x5, [x1]", 0xa940_1425, &|p| {
+        vec![(GUEST, 5, first_doubleword(p))]
+    });
+    add("str x3, [x3, #8]!", 0xf800_8c63, &|_| Vec::new());
+    add("stp x1, x2, [x1, #16]!", 0xa981_0821, &|_| Vec::new());
+    each(&cases);
+}
+
+/// Stores and loads across the end of the data into an unmapped page (carry.rs `page_crossing`): the probes run before
+/// the access, so the run faults with nothing of the access written, as the guest's does, though the host's chip writes
+/// the bytes below a fault.
+#[test]
+fn an_access_into_an_unmapped_page_faults_with_nothing_written() {
+    let end = DATA + 2 * PAGE_BYTES;
+    let mut cases: Vec<Case> = Vec::new();
+    for (name, word) in [
+        ("stur x2, [x1, #-4]", 0xf81f_c022u32),
+        ("stp x2, x3, [x1, #-8]", 0xa93f_8c22),
+        ("stur q0, [x1, #-8]", 0x3c9f_8020),
+        ("ldur x0, [x1, #-4]", 0xf85f_c020),
+        ("str x2, [x1, x4]", 0xf824_6822),
+        ("st1 {v0.16b-v2.16b}, [x5]", 0x4c00_60a0),
+    ] {
+        let p = program(name, &[word])
+            .with(1, end)
+            .with(4, -4i64 as u64)
+            .with(5, end - 40);
+        cases.push((p, &ALL_WAYS, |_| Ends::Fault));
+    }
+    // In a loop whose copy runs once x1 is found aligned: `str x3, [x15, x0, lsl #3]` names x15, which the window way
+    // withholds, so the lowest free register, x1, stands in for it; x1's test before the loop says nothing of x15, so
+    // the store still has its page test, and across the end of the data it faults with nothing written.
+    let mut looped = program(
+        "a stand-in for a base tested before the loop",
+        &[
+            0xf860_7822, // ldr x2, [x1, x0, lsl #3]
+            0xf820_79e3, // str x3, [x15, x0, lsl #3]
+            0xf100_0400, // subs x0, x0, #1
+            0x54ff_ffa1, // b.ne the ldr
+        ],
+    )
+    .with(0, 1)
+    .with(15, end - 12);
+    looped.look_ahead = LookAhead::Full;
+    cases.push((looped, &[WINDOW_WAY], |_| Ends::Fault));
+    each(&cases);
 }

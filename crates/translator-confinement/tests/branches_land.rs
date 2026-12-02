@@ -1098,3 +1098,127 @@ fn a_vector_pair_into_one_register_loads_its_first_element() {
         );
     }
 }
+
+/// Only a one-element load or store of more than one byte, at its base's alignment, through a base the loop does not
+/// write, has its base tested once before the loop (carry.rs `aligned_bases`): in a loop with `ldp x10, x11, [x5]` (a
+/// pair), `ldrb w13, [x6, x0]` (one byte), `ldar x14, [x7]` (a form that must be aligned, which tests its own) and `ldr
+/// x12, [x1, x0, lsl #3]`, only x1 is tested: after the look, `and x23, x1, #7` and the `cbz x23` to the copy.
+#[test]
+fn only_a_one_element_access_of_more_than_a_byte_has_its_base_tested_before_its_loop() {
+    let mut code = vec![
+        0xa940_2caa, // ldp x10, x11, [x5]
+        0x3860_68cd, // ldrb w13, [x6, x0]
+        0xc8df_fcee, // ldar x14, [x7]
+        load_indexed(12, 1),
+        0xf100_0400, // subs x0, x0, #1
+    ];
+    let back = -(code.len() as i64);
+    code.push(0x5400_0001 | ((back as u32) & 0x7_ffff) << 5); // b.ne the ldp
+    for way in [WINDOW_WAY, Way::Process] {
+        let t = translated(&code, LookAhead::Full, &way);
+        let what = format!("{way:?}: {:08x?}", t.words);
+        assert_eq!(t.words[0], LOOK, "{what}");
+        assert_eq!(t.words[2], and_low(23, 1, 3), "{what}: x1's test");
+        assert_eq!(t.words[3] & 0xff00_001f, 0xb400_0017, "{what}: cbz x23");
+        let copy = lands(&t.words, 3).expect("a branch") as usize;
+        assert_eq!(t.words[copy], LOOK, "{what}: the copy starts with its look");
+    }
+}
+
+/// A withheld register named by an instruction that needs no t of its own is stood in for by t (carry.rs
+/// `uses_scratch`, `carry`): in the machine and process ways, `add x18, x18, #1` is `ldr x23, [x28]` (x18's guest value,
+/// register page word 0), `add x23, x23, #1`, `str x23, [x28]`. In process every route may need t, so the lowest free
+/// register, x0, stands in, its own value kept in the page's first saved word (byte 24) around it.
+#[test]
+fn a_withheld_register_is_stood_in_for_by_t_where_the_route_needs_no_t() {
+    let code = [0x9100_0652]; // add x18, x18, #1
+    for way in [Way::Machine, Way::Process] {
+        let t = translated(&code, LookAhead::None, &way);
+        assert_eq!(
+            t.words[..3],
+            [0xf940_0397, 0x9100_06f7, 0xf900_0397],
+            "{way:?}: {:08x?}",
+            t.words
+        );
+    }
+    let t = translated(&code, LookAhead::None, &WINDOW_WAY);
+    assert_eq!(
+        t.words[..5],
+        [
+            0xf900_0f80,
+            0xf940_0380,
+            0x9100_0400,
+            0xf900_0380,
+            0xf940_0f80
+        ],
+        "{:08x?}",
+        t.words
+    );
+}
+
+/// The slow path a page test is counted as (guest-cpu `NativeReason`): in front of a load or store of more than 16
+/// bytes, an access that may cross a page; of 16 bytes or fewer, a host-model result routed; a one-byte access needs no
+/// page test.
+#[test]
+fn a_page_test_is_counted_by_the_access_s_size() {
+    use wcontainers_guest_cpu::position::NativeReason;
+    let request = NativeRequest {
+        look_ahead: LookAhead::None,
+        exact_replay: true,
+        stop: false,
+        step: false,
+    };
+    for (name, word, crossing, routed) in [
+        ("ldr x0, [x1]", 0xf940_0020u32, 0, 1),
+        ("ldr q0, [x1]", 0x3dc0_0020, 0, 1),
+        ("ld1 {v0.16b-v2.16b}, [x1]", 0x4c40_6020, 1, 0),
+        ("ldrb w0, [x1]", 0x3940_0020, 0, 0),
+    ] {
+        for way in [Way::Machine, Way::Process, WINDOW_WAY] {
+            let out = translate_instructions::<Translating>(
+                &word.to_le_bytes(),
+                GUEST,
+                &request,
+                &way,
+                &(),
+            )
+            .expect("translates");
+            let sites = |r| out.code().sites_of(r);
+            assert_eq!(
+                (
+                    sites(NativeReason::AccessMayCrossPage),
+                    sites(NativeReason::HostModelResultRouted)
+                ),
+                (crossing, routed),
+                "{name} {way:?}"
+            );
+        }
+    }
+}
+
+/// The guest pages between which the machine way's code moves by its address places alone (carry.rs `movable`): from
+/// `adrp`'s reach, 2^32 bytes (Arm ARM: 2^20 pages of 4 KiB either way), up to the slots' reach, 2^45, less a `b`'s
+/// reach, 2^27 bytes (Arm ARM: imm26 words either way), less a page; the process way's reach is 2^44.
+#[test]
+fn code_moves_between_the_pages_adrp_and_b_reach_from() {
+    use wcontainers_arm64::carry::movable;
+    assert_eq!(movable(Way::Machine), 1 << 32..(1 << 45) - (1 << 27) - 4096);
+    assert_eq!(movable(Way::Process), 1 << 32..(1 << 44) - (1 << 27) - 4096);
+}
+
+/// A call through a register other than x30 builds x30 once, before its last target's compare, so that its hit is one
+/// direct branch (carry.rs `jump`): `blr x5` writes one `movz x30` of its return address's low half; `blr x30`, whose
+/// target x30 holds, builds it once too, after the slot. (The process ways' floor calls build their entries in x30 too,
+/// other values.)
+#[test]
+fn a_call_through_a_register_builds_its_return_address_once() {
+    // movz x30, #0x1004: the low half of GUEST + 4 (Arm ARM, MOVZ: sf 1, hw 0, imm16, Rd 30).
+    let low_half = 0xd280_001e | ((GUEST + 4) as u32 & 0xffff) << 5;
+    for (name, word) in [("blr x5", 0xd63f_00a0u32), ("blr x30", 0xd63f_03c0)] {
+        for way in [Way::Machine, Way::Process, WINDOW_WAY] {
+            let t = translated(&[word], LookAhead::None, &way);
+            let built = t.words.iter().filter(|&&w| w == low_half).count();
+            assert_eq!(built, 1, "{name} {way:?}: {:08x?}", t.words);
+        }
+    }
+}
