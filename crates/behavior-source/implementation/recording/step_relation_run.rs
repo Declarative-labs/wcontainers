@@ -83,6 +83,7 @@ fn every_fetch_state_steps_through_the_step_relation_as_the_chip_did() {
     assert_eq!(stepped.cases, states);
     assert_eq!(stepped.stepped(), states);
     assert_eq!(stepped.by_list, states);
+    assert_eq!(stepped.by_decode, FETCHED_STATES);
     assert_eq!(stepped.fetch_faults, states - FETCHED_STATES);
     // ADD X1, X1, #1 decodes as no other listed instruction.
     assert_eq!(stepped.other_decodings, 0);
@@ -225,5 +226,6 @@ fn every_state_of_the_first_slice_steps_through_the_step_relation_as_each_chip_d
             (expected, 0, 0),
             "{folder}"
         );
+        assert_eq!(stepped.by_decode, expected, "{folder}");
     }
 }

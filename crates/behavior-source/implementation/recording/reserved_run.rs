@@ -210,4 +210,6 @@ fn every_reserved_word_steps_through_the_step_relation_as_the_chip_did() {
     // The first listed instruction each word decodes as is one it is reserved for, or one whose step gives the same.
     assert_eq!(stepped.by_list, LISTED_PATTERNS);
     assert_eq!(stepped.other_decodings, OTHER_DECODINGS);
+    // The one instruction Arm's decode gives each word is one it is reserved for too.
+    assert_eq!(stepped.by_decode, LISTED_PATTERNS);
 }

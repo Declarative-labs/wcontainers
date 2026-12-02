@@ -1,12 +1,14 @@
 //! The step relation's own executable reference, `step_reference`, run on what a chip did. Wherever it states a step,
 //! the state it gives must be the state the chip gave: through the recorded instruction alone, through every other
-//! listed instruction the word decodes as (the relation admits any of them), and through the whole list.
+//! listed instruction the word decodes as (the relation admits any of them), through the whole list, and through the
+//! one listed instruction Arm's decode gives the word.
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 
 use wcontainers_behavior_source_recording::Recording;
 use wcontainers_processor_architecture::ExecutionState;
+use wcontainers_processor_architecture_arm64::encoding::{Field, FixedBits};
 use wcontainers_processor_architecture_arm64::step::{fetch, step_reference, step_word};
 use wcontainers_processor_architecture_arm64::{
     Arm64, Instruction, InstructionClass, LISTED_INSTRUCTIONS, User,
@@ -24,6 +26,8 @@ pub struct Stepped {
     pub other_decodings: usize,
     /// The cases the reference steps with the whole list as its table.
     pub by_list: usize,
+    /// The cases the reference steps with the instruction Arm's decode gives the word as its table.
+    pub by_decode: usize,
 }
 
 impl Stepped {
@@ -50,6 +54,40 @@ fn to_reference_after(
 }
 
 type Processor = wcontainers_processor_architecture_arm64::Processor<()>;
+
+/// [immh](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding/Data-Processing----Scalar-Floating-Point-and-Advanced-SIMD?lang=en#asimdshf),
+/// never 0000 in an Advanced SIMD shift by immediate: those words are the modified immediate class's.
+const IMMH: Field = Field::new(19, 4);
+
+/// Of the listed instructions the word decodes as, the one Arm's decode gives it: the one inside each other one (it
+/// fixes every bit the other fixes, and more), or, of an Advanced SIMD modified immediate and a shift by immediate,
+/// the modified immediate, which fixes immh to 0000 where a shift by immediate leaves some of it free and requires it
+/// not to be 0000.
+///
+/// # Panics
+///
+/// Where no one listed instruction the word decodes as wins over every other.
+fn to_decoded(word: u32) -> Instruction<Infallible> {
+    let immh = IMMH.to_bits(u32::MAX);
+    let wins = |inner: FixedBits, outer: FixedBits| {
+        inner.mask & outer.mask == outer.mask
+            || (inner.mask & immh == immh
+                && IMMH.read(inner.value) == 0
+                && outer.mask & immh != immh)
+    };
+    let decodings: Vec<(Instruction<Infallible>, FixedBits)> = LISTED_INSTRUCTIONS
+        .iter()
+        .filter_map(|instruction| Some((*instruction, instruction.to_record()?.fixed_bits)))
+        .filter(|(_, bits)| bits.is_matching(word))
+        .collect();
+    match decodings
+        .iter()
+        .find(|(_, bits)| decodings.iter().all(|(_, other)| wins(*bits, *other)))
+    {
+        Some((instruction, _)) => *instruction,
+        None => panic!("{word:#010x} decodes as {decodings:?}, none inside every other"),
+    }
+}
 
 /// Checks that wherever the reference states a step of a recorded state, it gives the state the chip gave, memory
 /// unchanged included; returns what it stepped.
@@ -95,6 +133,13 @@ pub fn check_recording(recording: &Recording) -> Stepped {
             stepped.fetch_faults += 1;
             continue;
         };
+        let decoded = to_decoded(word);
+        let mut processor = before.processor.clone();
+        let is_stepped = step_word(&mut processor, word, &[decoded]);
+        stepped.by_decode += usize::from(agrees(
+            &[decoded],
+            to_reference_after(before, is_stepped, processor),
+        ));
         for other in LISTED_INSTRUCTIONS {
             if other == instruction
                 || other

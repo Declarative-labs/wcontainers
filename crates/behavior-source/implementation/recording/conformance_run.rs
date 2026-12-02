@@ -104,6 +104,11 @@ const STEPPED: [(InstructionClass, usize); 5] = [
 /// the relation states.
 const STEPPED_BY_LIST: usize = 220;
 const OTHER_DECODINGS: usize = 3;
+/// The states whose one instruction Arm's decode gives the word, the inner one of those it decodes as, is stated: the
+/// recorded one's 225 less those of HINT whose hint number names an instruction of its own, plus those of that
+/// instruction (XPACLRI); and among them the words MSR (immediate), RETAASPPCR, RETABSPPCR and PRFM (register) hold but
+/// CFINV, XAFLAG, AXFLAG, RETAA, RETAB and RPRFM take, which the whole list in its order misses.
+const STEPPED_BY_DECODE: usize = 228;
 
 #[test]
 fn every_deciding_state_steps_through_the_step_relation_as_the_chip_did() {
@@ -120,4 +125,5 @@ fn every_deciding_state_steps_through_the_step_relation_as_the_chip_did() {
         (stepped.by_list, stepped.other_decodings),
         (STEPPED_BY_LIST, OTHER_DECODINGS)
     );
+    assert_eq!(stepped.by_decode, STEPPED_BY_DECODE);
 }
