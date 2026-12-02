@@ -27,6 +27,8 @@ unsafe extern "C" {
     fn wc_caller_refused_resource(address: usize) -> i32;
     fn wc_caller_refused_allocations(address: usize) -> i32;
     fn wc_gallium_refuse_allocation(count: i64);
+    fn wc_caller_resource_churn(address: usize, rounds: i32) -> i32;
+    fn wc_caller_screen_destroy(address: usize);
 }
 
 /// Whether memory nothing reaches is left now (LeakSanitizer's check, in a build with it; never in one without).
@@ -270,6 +272,39 @@ fn resources_made_as_templated_and_let_go() {
     assert_eq!(calls.get(SCREEN_MADE.len()..), Some(&[RESOURCE_FILLED.to_string(), RESOURCE_FILLED.to_string(), "destroy".to_string()][..]), "after the screen was made");
     assert_eq!(log.deaths(), ["Resource", "Resource", "screen"], "each resource ended at its release, the screen last");
     assert!(!leaks_now(), "memory serve.c allocated for a resource is left");
+}
+
+/// Threads of their own making and letting go of resources on one screen at once (as Mesa's threads may): every resource
+/// is made and ends at its release, the screen's list of what serve.c holds stays whole (no crash, nothing freed twice,
+/// under AddressSanitizer), and nothing is left once the screen is destroyed.
+#[test]
+fn resources_made_and_let_go_on_many_threads() {
+    const THREADS: usize = 8;
+    const ROUNDS: i32 = 2000;
+    let recording = Recording::new();
+    let log = Arc::clone(&recording.log);
+    let address = wcontainers_gallium_direct::serve::serve(recording).expect("the screen is served");
+    let statuses: Vec<i32> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..THREADS)
+            .map(|_| {
+                scope.spawn(move || {
+                    #[expect(unsafe_code, reason = "caller.c: wc_caller_resource_churn takes the address serve returned (serve.c's live struct pipe_screen), destroyed only after every thread has ended, and makes and lets go of resources of it")]
+                    // SAFETY: the screen lives until the threads are joined; the call makes and lets go of its own resources.
+                    let status = unsafe { wc_caller_resource_churn(address, ROUNDS) };
+                    status
+                })
+            })
+            .collect();
+        threads.into_iter().map(|thread| thread.join().expect("a thread ended")).collect()
+    });
+    assert_eq!(statuses, [0; THREADS], "every resource made");
+    let made = THREADS * 2 * usize::try_from(ROUNDS).unwrap_or(usize::MAX);
+    assert_eq!(log.deaths().len(), made, "every resource ended at its release");
+    assert_eq!(log.alive(), 1, "the screen alone lives");
+    #[expect(unsafe_code, reason = "caller.c: wc_caller_screen_destroy takes the address serve returned (serve.c's live struct pipe_screen) and destroys it")]
+    // SAFETY: the screen serve made, not yet destroyed, used by no thread now.
+    unsafe { wc_caller_screen_destroy(address) };
+    assert!(!leaks_now(), "memory serve.c allocated is left");
 }
 
 /// A resource let go of through a screen that never made it is refused there (it lives on, and C frees nothing), and
@@ -547,18 +582,19 @@ fn panicking_run(run: &str) -> Result<(), String> {
         }
         ("left", _) => {
             let names: Vec<&str> = calls.iter().map(|call| call.split(' ').next().unwrap_or_default()).collect();
-            let expected: Vec<&str> = SCREEN_MADE.iter().copied().chain(["context_create", "create_blend_state", "create_rasterizer_state", "create_sampler_state", "create_sampler_state", "create_depth_stencil_alpha_state", "create_vertex_elements_state", "resource_create", "destroy", "destroy"]).collect();
+            let expected: Vec<&str> = SCREEN_MADE.iter().copied().chain(["context_create", "create_blend_state", "create_rasterizer_state", "create_sampler_state", "create_sampler_state", "create_depth_stencil_alpha_state", "create_vertex_elements_state", "resource_create", "destroy", "context_create", "destroy"]).collect();
             if (status, &names) != (0, &expected) {
                 return Err(format!("left: status {status} (0 expected), calls {names:?}, expected {expected:?}"));
             }
-            // The screen's, the context's, the six states' and the resource's drops, each of which panicked.
-            if log.panicked_drops() != 9 {
-                return Err(format!("left: {} drops panicked (9 expected: the screen, the context, six states, the resource)", log.panicked_drops()));
+            // The screen's, the two contexts', the six states' and the resource's drops, each of which panicked.
+            if log.panicked_drops() != 10 {
+                return Err(format!("left: {} drops panicked (10 expected: the screen, two contexts, six states, the resource)", log.panicked_drops()));
             }
-            // The context at its destroy; then, with the screen's, the states Mesa left behind (in the order Served
-            // declares their maps; the two samplers in either order), the resource, and the screen last.
+            // The first context at its destroy; then, with the screen's, the states Mesa left behind (in the order Served
+            // declares their maps; the two samplers in either order), the context left behind, the resource, and the
+            // screen last.
             let deaths = log.deaths();
-            let expected = ["context", "Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "Sampler", "VertexElements", "Resource", "screen"];
+            let expected = ["context", "Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "Sampler", "VertexElements", "context", "Resource", "screen"];
             if deaths != expected {
                 return Err(format!("left: deaths {deaths:?}, expected {expected:?}"));
             }
@@ -615,7 +651,7 @@ fn every_call_and_drop_panicking_stays_in_rust() {
     panicking_runs(&["every".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// States of every kind and a resource never given back, whose drops all panic: they die with the screen, each alone (a drop of one
+/// States of every kind, a resource and a context never given back, whose drops all panic: they die with the screen, each alone (a drop of one
 /// while another's panic unwinds would abort the process), before the screen, and the process lives.
 #[test]
 fn values_left_behind_die_alone_with_the_screen() {
