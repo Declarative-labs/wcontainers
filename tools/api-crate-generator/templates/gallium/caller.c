@@ -27,6 +27,8 @@ int wc_caller_refused_resource(uintptr_t address);
 int wc_caller_refused_allocations(uintptr_t address);
 int wc_caller_resource_churn(uintptr_t address, int rounds);
 void wc_caller_screen_destroy(uintptr_t address);
+/* serve.c's: how many objects of C's (contexts, resources) the screen at `address` holds. */
+size_t wc_gallium_held(uintptr_t address);
 /* serve.c's: asks for its allocation `count` from now on this thread to be refused (negative: none). */
 void wc_gallium_refuse_allocation(int64_t count);
 int drmGetCap(int fd, uint64_t capability, uint64_t *value);
@@ -267,8 +269,16 @@ int wc_caller_case(uintptr_t address, int which)
         screen->destroy(screen);
         return 3;
     }
-    const int status = cases[which](ctx);
+    /* serve.c holds the context while it lives, and nothing once it is destroyed. */
+    if (wc_gallium_held(address) != 1) {
+        ctx->destroy(ctx);
+        screen->destroy(screen);
+        return 4;
+    }
+    int status = cases[which](ctx);
     ctx->destroy(ctx);
+    if (status == 0 && wc_gallium_held(address) != 0)
+        status = 5;
     screen->destroy(screen);
     return status;
 }
@@ -287,8 +297,8 @@ int wc_caller_refused_context(uintptr_t address)
  * value of the template, Mesa's count at one reference (the caller's), this screen, and no next plane or client heap,
  * whatever the template held of those; a second is an object of its own. No template is refused, and none let go of
  * reaches nothing. Each is let go of as Mesa's last reference does (pipe_resource_reference, u_inlines.h:183). 0 when
- * all holds, else the first that does not (2 to 8, or 100 plus a check of resource_as_templated); the screen is
- * destroyed. */
+ * all holds, else the first that does not (2 to 10, or 100 plus a check of resource_as_templated); serve.c holds the two
+ * while they live and neither once let go of. The screen is destroyed. */
 int wc_caller_resources(uintptr_t address)
 {
     struct pipe_screen *screen = (struct pipe_screen *)address;
@@ -317,11 +327,15 @@ int wc_caller_resources(uintptr_t address)
         status = 7;
     else if (screen->resource_create(screen, NULL))
         status = 8;
+    else if (wc_gallium_held(address) != 2)
+        status = 9;
     screen->resource_destroy(screen, NULL);
     if (second)
         screen->resource_destroy(screen, second);
     if (made)
         screen->resource_destroy(screen, made);
+    if (status == 0 && wc_gallium_held(address) != 0)
+        status = 10;
     screen->destroy(screen);
     return status;
 }
@@ -354,21 +368,27 @@ void wc_caller_screen_destroy(uintptr_t address)
 }
 
 /* A resource of the first screen let go of through the second (which never made it): refused, so it lives on and C
- * frees nothing; the second destroyed; then let go of through its own screen. 0 when the resource was made; both
- * screens are destroyed. */
+ * frees nothing (the first still holds it, the second nothing); the second destroyed; then let go of through its own
+ * screen, which then holds nothing. 0 when all holds (2: no resource, 3 and 4: what each holds); both screens are
+ * destroyed. */
 int wc_caller_resource_elsewhere(uintptr_t first, uintptr_t second)
 {
     struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
     struct pipe_resource templat;
     filled_resource(&templat);
     struct pipe_resource *made = one->resource_create(one, &templat);
+    int status = made ? 0 : 2;
     if (made)
         two->resource_destroy(two, made);
+    if (status == 0 && (wc_gallium_held(first) != 1 || wc_gallium_held(second) != 0))
+        status = 3;
     two->destroy(two);
     if (made)
         one->resource_destroy(one, made);
+    if (status == 0 && wc_gallium_held(first) != 0)
+        status = 4;
     one->destroy(one);
-    return made ? 0 : 2;
+    return status;
 }
 
 /* A resource the implementation refuses (or whose call panics): Mesa is given none, and C frees the half of it C made
