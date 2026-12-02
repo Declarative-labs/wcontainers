@@ -960,6 +960,8 @@ fn float_clears_keep_their_bits() {
     eprintln!("{}", clears::float_clears_keep_their_bits(&mut b).unwrap());
 }
 
+/// Queries carried past a set's spare slots count each stretch.
+///
 /// A set of eight queries has eight spare slots, then a further page. Query 0 runs across seven
 /// splits, then (on a fresh device) nine, and passes only after the last, so its result is the
 /// last stretch's alone: seven stretches go on in seven of the eight spare slots, the last read
@@ -1040,8 +1042,9 @@ fn carried_across(splits: u32) {
     );
 }
 
-/// Query results outside the set are refused, as are ranges whose end passes 2^32; the last
-/// result itself is taken.
+/// Reads and resolves of results past the set's last query are refused.
+///
+/// So are ranges whose end passes 2^32; the last result itself is taken.
 #[test]
 fn query_results_outside_the_set_are_refused() {
     let mut b = device();

@@ -809,8 +809,9 @@ fn bindings_keep_to_their_buffer() {
     check(&mut b, Path::StorageBinding);
 }
 
-/// The rows of every format and aspect as the back end counts them (`row_bytes`, which every
-/// bound above reads) are [`FOOTPRINTS`]' blocks: two blocks and a texel more across and down take
+/// Rows count the blocks [`FOOTPRINTS`] gives every format and aspect.
+///
+/// `row_bytes` is what every bound above reads: two blocks and a texel more across and down take
 /// three blocks of its bytes each way. The two formats holding depth and stencil count, whole,
 /// their DXGI formats' sizes: four bytes for `D24_UNORM_S8_UINT` and eight for
 /// `D32_FLOAT_S8X24_UINT`. Needs no device, so the formats a device lacks are stated too.
@@ -837,9 +838,10 @@ fn rows_count_the_footprints_blocks() {
     );
 }
 
-/// The WebGPU feature a format needs to be held at all: ETC2 and ASTC are optional; every other
-/// format here is held on every device, the block-compressed ones decoded where they are not
-/// native.
+/// The WebGPU feature a format needs to be held at all.
+///
+/// ETC2 and ASTC are optional; every other format here is held on every device, the
+/// block-compressed ones decoded where they are not native.
 fn feature_for(format: Format) -> wgpu::Features {
     match format {
         Format::Etc2Rgb8Unorm
@@ -851,8 +853,10 @@ fn feature_for(format: Format) -> wgpu::Features {
     }
 }
 
-/// `path` made for every format and aspect the device can read back, at every layout: each one
-/// whose feature the device has, so a format lost from the device's list fails here.
+/// Checks `path` for every format and aspect the device can read back, at every layout.
+///
+/// Those are the ones whose feature the device has, so a format lost from the device's list
+/// fails here.
 fn every_format(what: &str, path: impl Fn(Footprint, Layout) -> Path) {
     let mut b = device();
     let features = b.device.features();

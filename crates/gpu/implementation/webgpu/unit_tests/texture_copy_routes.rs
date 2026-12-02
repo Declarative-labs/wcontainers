@@ -1,5 +1,6 @@
-//! The rules that pick a route for a copy between textures and for a read back of depth, each
-//! stated where its answer shows: the texels, and the slow paths taken.
+//! The rules that pick a route for a copy between textures and for a read back of depth.
+//!
+//! Each is stated where its answer shows: the texels, and the slow paths taken.
 //!
 //! WebGPU copies between two subresources itself, depth and stencil only whole and between
 //! equal formats; regions of one subresource go through a buffer (`CopyWithinTexture`); a
@@ -117,7 +118,7 @@ fn slow(b: &mut WebGpu, path: SlowPath) -> u64 {
     b.slow_paths().counts[path as usize]
 }
 
-/// The texels a region of `e` cut from texels of `full` (rows `width` texels of 4 bytes) holds.
+/// The texels of a region of `e` cut from `full`, whose rows are `width` texels of 4 bytes.
 fn cut(full: &[u8], width: u32, origin: [u32; 2], e: Extent) -> Vec<u8> {
     let mut out = Vec::new();
     for y in origin[1]..origin[1] + e.height {
@@ -134,9 +135,10 @@ fn texels(layer: u8) -> Vec<u8> {
         .collect()
 }
 
-/// Copies between distinct layers of one level go straight, whether the layers are next to each
-/// other either way; regions of one layer go through a buffer, as do slices of a 3D texture, which
-/// are one subresource.
+/// Copies between distinct layers of one level go straight, and within one through a buffer.
+///
+/// The layers may be next to each other either way. Regions of one layer go through a buffer, as
+/// do slices of a 3D texture, which are one subresource.
 #[test]
 fn copies_between_layers_go_straight_and_within_one_through_a_buffer() {
     let mut b = device();
@@ -218,8 +220,9 @@ fn copies_between_layers_go_straight_and_within_one_through_a_buffer() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// Two layers copied into a format of the same bits read otherwise (`rgba8uint` from
-/// `rgba8unorm`) go through a buffer holding both, and land as they were.
+/// Two layers copied into a format of the same bits read otherwise land whole.
+///
+/// The copy (`rgba8uint` from `rgba8unorm`) goes through a buffer holding both layers.
 #[test]
 fn layers_copied_through_a_buffer_land_whole() {
     let mut b = device();
@@ -251,15 +254,16 @@ fn layers_copied_through_a_buffer_land_whole() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// 32-bit float depth of `level` (4 by 4) holding k / 64 at texel k.
+/// Depth texels of a 4 by 4 level as 32-bit floats, k / 64 at texel k.
 fn depth_texels() -> Vec<u8> {
     (0..16u32)
         .flat_map(|k| (k as f32 / 64.0).to_le_bytes())
         .collect()
 }
 
-/// A whole level past the first is copied and read back by WebGPU itself, not drawn; part of a
-/// level is read back by a draw, also when it spans the level's whole height.
+/// A whole depth level past the first is copied and read back by WebGPU itself, not drawn.
+///
+/// Part of a level is read back by a draw, also when it spans the level's whole height.
 #[test]
 fn whole_depth_levels_past_the_first_are_copied_and_read_straight() {
     let mut b = device();
@@ -311,8 +315,10 @@ fn refused(b: &mut WebGpu, what: &str, copy: impl FnOnce(&mut WebGpu)) {
     *b.lost.lock().unwrap() = None;
 }
 
-/// Copies the interface does not name are refused: a combined depth-stencil format and a depth
-/// format either way, and depth from a format outside its typeless group.
+/// Copies the interface does not name are refused.
+///
+/// These are a combined depth-stencil format and a depth format either way, and depth from a
+/// format outside its typeless group.
 #[test]
 fn copies_between_other_groups_are_refused() {
     let mut b = device();
@@ -335,9 +341,11 @@ fn copies_between_other_groups_are_refused() {
     }
 }
 
-/// Depth and stencil drawn from a region need a single-sampled source and destination, the
-/// source made to be copied from and the destination to be copied into: each one breaking that
-/// alone is refused before anything is drawn.
+/// Depth and stencil copies by a draw are refused when they cannot be drawn.
+///
+/// A draw needs a single-sampled source and destination, the source made to be copied from and
+/// the destination to be copied into: each one breaking that alone is refused before anything is
+/// drawn.
 #[test]
 fn depth_and_stencil_copies_by_a_draw_are_refused_when_they_cannot_be_drawn() {
     let mut b = device();
@@ -382,6 +390,8 @@ fn depth_and_stencil_copies_by_a_draw_are_refused_when_they_cannot_be_drawn() {
     }
 }
 
+/// Depth read backs by a draw are refused when they cannot be drawn.
+///
 /// Part of a depth level is read back by a draw only from a single-sampled texture made to be
 /// copied from; otherwise the read back is refused before anything is drawn.
 #[test]

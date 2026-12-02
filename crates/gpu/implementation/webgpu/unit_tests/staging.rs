@@ -1,5 +1,6 @@
-//! The storage renames give up and the rings bytes are staged in, each stated against a model of
-//! what its own documentation promises.
+//! The storage renames give up and the rings bytes are staged in, each stated against a model.
+//!
+//! Each model is what the code's own documentation promises.
 //!
 //! The pool (memory.rs `Pool`) frees storage once the work of the serial it was retired in has
 //! completed, and a buffer or texture destroyed gives back the storage its renames made: free
@@ -56,12 +57,12 @@ impl Steps {
     }
 }
 
-/// The pool as its documentation states it, holding numbers of the buffers made.
+/// The pool as its documentation states it, holding the numbers of the buffers made.
 #[derive(Default)]
 struct Model {
-    /// (serial, buffer, key) in the order retired.
+    /// Each retired buffer as (serial, buffer, key), in the order retired.
     retired: Vec<(u64, usize, u64)>,
-    /// Free buffers by key, the last taken first.
+    /// The buffers free to take, by key, the last taken first.
     free: HashMap<u64, Vec<usize>>,
     /// Storage owed back by key.
     owed: HashMap<u64, u64>,
@@ -101,11 +102,13 @@ impl Model {
     }
 }
 
-/// Seeded steps on the pool and on a model of it: storage retired at a serial is free only once
-/// that serial has completed; taking storage gives back the last freed of its key; giving back
-/// storage destroys free storage of its key at once and the rest of what is owed as it becomes
-/// free. Every answer (storage taken, how much was destroyed) is the model's, and at each check
-/// exactly the storage the model destroyed is destroyed.
+/// Seeded steps on the pool and on a model of it answer alike and destroy the same storage.
+///
+/// Storage retired at a serial is free only once that serial has completed; taking storage gives
+/// back the last freed of its key; giving back storage destroys free storage of its key at once
+/// and the rest of what is owed as it becomes free. Every answer (storage taken, how much was
+/// destroyed) is the model's, and at each check exactly the storage the model destroyed is
+/// destroyed.
 #[test]
 fn the_pool_frees_and_destroys_storage_as_its_model_does() {
     let b = device();
@@ -193,8 +196,10 @@ fn the_pool_frees_and_destroys_storage_as_its_model_does() {
     );
 }
 
-/// Regions start at multiples of 256 bytes in the order asked; a region that does not fit makes
-/// a ring twice as large, or as large as the region when that is larger; a submit starts the ring
+/// The staging ring's regions, its growth, and its start again after a submit.
+///
+/// Regions start at multiples of 256 bytes in the order asked; a region that does not fit makes a
+/// ring twice as large, or as large as the region when that is larger; a submit starts the ring
 /// again from its beginning, keeping its buffer.
 #[test]
 fn the_staging_ring_doubles_and_starts_again_after_a_submit() {
@@ -273,9 +278,10 @@ fn frames_staging_most_of_the_ring_take_one_ring() {
     assert_eq!(b.counters().staging_rings - rings, 1, "{:?}", b.counters());
 }
 
-/// A clear with a non-zero pattern stages one block of 64 KiB of whole patterns and copies it over
-/// the range: the next region of the ring starts right after that block, and every byte of the
-/// megabyte holds the pattern.
+/// A clear with a non-zero pattern stages one block of 64 KiB of whole patterns.
+///
+/// It copies that block over the range: the next region of the ring starts right after the block,
+/// and every byte of the megabyte holds the pattern.
 #[test]
 fn a_pattern_clear_stages_one_block() {
     let mut b = device();
@@ -314,8 +320,10 @@ fn a_pattern_clear_stages_one_block() {
     assert!(got == want, "the clear");
 }
 
-/// A texture renamed twice and destroyed while the frame using its old storage runs: the pool
-/// owes back the two, and destroys them once that frame completes, counted as dropped.
+/// A destroyed texture's spares still in use are destroyed once their work completes.
+///
+/// The texture is renamed twice and destroyed while the frame using its old storage runs: the
+/// pool owes back the two, and destroys them once that frame completes, counted as dropped.
 #[test]
 fn a_destroyed_textures_spares_are_destroyed_when_its_work_completes() {
     let mut b = device();
@@ -382,8 +390,10 @@ fn a_destroyed_textures_spares_are_destroyed_when_its_work_completes() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// A buffer renamed twice whose old storage is free when it is destroyed: the pool destroys both
-/// at once, counted as dropped before any submit.
+/// A destroyed buffer's free spares are destroyed at once.
+///
+/// The buffer is renamed twice and its old storage is free when it is destroyed: the pool
+/// destroys both at once, counted as dropped before any submit.
 #[test]
 fn a_destroyed_buffers_free_spares_are_destroyed_at_once() {
     let mut b = device();

@@ -1110,8 +1110,7 @@ fn a_bound_uniform_moved_into_a_newer_arena_is_read_from_there() {
     assert_eq!(got, [200, 100, 50, 255, 200, 100, 50, 255]);
 }
 
-/// A full-target triangle whose corners are read from a vertex buffer and whose colour is the
-/// constant buffer's first vector.
+/// A triangle whose corners come from a vertex buffer and colour from the constant buffer.
 const VERTEX_COLOR_WGSL: &str = r#"
 struct C { color: vec4f }
 @group(1) @binding(0) var<uniform> c: C;
@@ -1119,10 +1118,11 @@ struct C { color: vec4f }
 @fragment fn ps() -> @location(0) vec4f { return c.color; }
 "#;
 
-/// A vertex buffer given new storage by a `Discard` between two draws of one pass: the second
-/// draw reads the new storage, so the triangle the first draw could not draw (its corners all one
-/// point) is drawn; and no set is checked again (the bind epoch stays) nor made again, as the
-/// buffer is in no set.
+/// A vertex buffer renamed between two draws of one pass is read from its new storage.
+///
+/// The `Discard` gives it new storage: the second draw reads it, so the triangle the first draw
+/// could not draw (its corners all one point) is drawn; and no set is checked again (the bind
+/// epoch stays) nor made again, as the buffer is in no set.
 #[test]
 fn a_vertex_buffer_renamed_between_draws_is_read_from_its_new_storage() {
     use wcontainers_gpu::draw::VertexBinding;

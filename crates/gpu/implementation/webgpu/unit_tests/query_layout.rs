@@ -1,7 +1,9 @@
-//! Where resolved query results and carried spare slots lie (memory.rs `query_parts`,
-//! `query_places`, `query_place` and `SpareLayout`), each stated against a layout built here slot
-//! by slot from what WebGPU asks: a resolve writes from a multiple of 256 bytes (32 results), so
-//! each page's part starts at the next such place, and no query from a set's count on is resolved.
+//! Where resolved query results and carried spare slots lie in the regions they resolve into.
+//!
+//! Each of memory.rs `query_parts`, `query_places`, `query_place` and `SpareLayout` is stated
+//! against a layout built here slot by slot from what WebGPU asks: a resolve writes from a
+//! multiple of 256 bytes (32 results), so each page's part starts at the next such place, and no
+//! query from a set's count on is resolved.
 //!
 //! Needs no device.
 
@@ -10,8 +12,10 @@ use crate::memory::{SpareLayout, query_parts, query_place, query_places};
 /// Results a resolve's destination offset must be a multiple of: 256 bytes of 8-byte results.
 const ALIGN: u32 = 256 / 8;
 
-/// The place of each result of `first..first + count`, laid out one by one: in order, a result
-/// that begins a new page of `max` queries going to the next multiple of `ALIGN`.
+/// The place of each result of `first..first + count`, laid out one by one.
+///
+/// In order, a result that begins a new page of `max` queries goes to the next multiple of
+/// `ALIGN`.
 fn laid_out(first: u32, count: u32, max: u32) -> Vec<u32> {
     let mut places = Vec::new();
     let mut next = 0u32;
@@ -25,8 +29,9 @@ fn laid_out(first: u32, count: u32, max: u32) -> Vec<u32> {
     places
 }
 
-/// The spare slots in the order they lie in the spare region, with `None` for the gap after the
-/// last own page's spare slots: that page's spare slots, then each further page's slots from a
+/// The spare slots in the order they lie in the spare region, `None` for the gap.
+///
+/// First the last own page's spare slots, then the gap, then each further page's slots from a
 /// multiple of `ALIGN`.
 fn spare_slots(l: SpareLayout, pages: usize) -> Vec<Option<(usize, u32)>> {
     let mut out: Vec<Option<(usize, u32)>> = (l.own_in_last..l.own_in_last + l.spares_last)
@@ -53,8 +58,10 @@ impl Steps {
     }
 }
 
-/// Every result's place, each part's start, results and alignment, and the places the region
-/// takes, for ranges inside one page, across several, and at WebGPU's own page size.
+/// Every result lies in its place, page by page at resolve alignments.
+///
+/// Each part's start, results and alignment and the places the region takes are stated too, for
+/// ranges inside one page, across several, and at WebGPU's own page size.
 #[test]
 fn query_results_lie_page_by_page_at_resolve_alignments() {
     let mut steps = Steps(0x0e57_9a9e);
@@ -101,8 +108,10 @@ fn query_results_lie_page_by_page_at_resolve_alignments() {
     }
 }
 
-/// Every spare slot's place, the places the region takes, and the resolves that fill it: one for
-/// the last own page's spare slots when it has any, and one for each further page.
+/// Every spare slot lies after the last own page's, then page by page.
+///
+/// The places the region takes and the resolves that fill it are stated too: one for the last own
+/// page's spare slots when it has any, and one for each further page.
 #[test]
 fn spare_slots_lie_after_the_last_pages_then_page_by_page() {
     let mut steps = Steps(0x5ba7e);

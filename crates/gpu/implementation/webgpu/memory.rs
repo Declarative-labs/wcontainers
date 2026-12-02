@@ -1931,10 +1931,12 @@ pub(crate) fn read_back_impl(
     }
 }
 
-/// Where the results of queries `first..first + count` lie in a resolve region: one part for
-/// each own page of WebGPU's `max` queries the range touches, as (first result, first place,
-/// results), the results of a part in order from its first place, each part starting at the next
-/// multiple of `PAGE_ALIGN` places after the one before (WebGPU's 256-byte resolve alignment).
+/// Where the results of queries `first..first + count` lie in a resolve region, page by page.
+///
+/// One part for each own page of WebGPU's `max` queries the range touches, as (first result,
+/// first place, results): the results of a part lie in order from its first place, and each part
+/// starts at the next multiple of `PAGE_ALIGN` places after the one before (WebGPU's 256-byte
+/// resolve alignment).
 pub(crate) fn query_parts(first: u32, count: u32, max: u32) -> Vec<(u32, u32, u32)> {
     let mut parts = Vec::new();
     let (mut i, mut place) = (first, 0);
@@ -1947,8 +1949,9 @@ pub(crate) fn query_parts(first: u32, count: u32, max: u32) -> Vec<(u32, u32, u3
     parts
 }
 
-/// The places a resolve region of `parts` takes: up to the last result, and one for no result,
-/// as a region is never empty.
+/// The places a resolve region of `parts` takes, one when it holds no result.
+///
+/// It takes the places up to the last result; a region is never empty.
 pub(crate) fn query_places(parts: &[(u32, u32, u32)]) -> u32 {
     parts.last().map_or(1, |&(_, at, n)| at + n)
 }
@@ -1959,9 +1962,10 @@ pub(crate) fn query_place(parts: &[(u32, u32, u32)], first: u32, i: u32, max: u3
     at + (i - first - r)
 }
 
-/// How a query set's spare slots lie in the region they resolve into: first the spare slots
-/// of the last own page, from place 0; then each further page's `max` slots, the first of them
-/// at the next multiple of `PAGE_ALIGN` places.
+/// How a query set's spare slots lie in the region they resolve into.
+///
+/// First the spare slots of the last own page, from place 0; then each further page's `max`
+/// slots, the first of them at the next multiple of `PAGE_ALIGN` places.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct SpareLayout {
     /// The set's own pages; the last is page `own_pages - 1`.
@@ -1991,9 +1995,10 @@ impl SpareLayout {
         self.spares_last.next_multiple_of(PAGE_ALIGN) + (pages - self.own_pages) as u32 * self.max
     }
 
-    /// The resolves that fill the spare region of a set of `pages` pages, as (page, its slots,
-    /// the place the first goes to). A last own page with no spare slot has none, as WebGPU
-    /// resolves no query from a set's count on.
+    /// The resolves that fill the spare region of a set of `pages` pages.
+    ///
+    /// Each is (page, its slots, the place the first goes to). A last own page with no spare slot
+    /// has none, as WebGPU resolves no query from a set's count on.
     pub(crate) fn resolves(self, pages: usize) -> Vec<(usize, Range<u32>, u32)> {
         let mut out = Vec::new();
         if self.spares_last > 0 {
