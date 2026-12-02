@@ -1,15 +1,16 @@
 //! What code translated at full look-ahead does as it runs, as the translator documents it, counted by the slow paths
 //! it takes: what a call knows of the stack pointer after it, where a call returns, which pages a frame check tests,
-//! the flags the runner gets on a way out, the progress count, and where a trap leaves the program counter.
+//! the flags the runner gets on a way out, the progress count, where a trap leaves the program counter, and at which
+//! byte each frame, group and loop proof bound stops testing.
 
 use dynasmrt::aarch64::Aarch64Relocation;
 use dynasmrt::{DynasmApi, DynasmLabelApi, VecAssembler, dynasm};
 use std::ops::Range;
 use wcontainers_abi::{Access, Exit, PAGE_SIZE, Permissions, RegisterBlock};
-use wcontainers_arm64::Arm64;
+use wcontainers_arm64::{Arm64, Host, Offer};
 use wcontainers_guest_cpu::{Guest, Personality};
 use wcontainers_translator::contract::Reason;
-use wcontainers_translator::{LookAhead, Optimise};
+use wcontainers_translator::{LookAhead, Optimise, ProgressCount, translate};
 use wcontainers_translator_test::guest::GuestTest;
 use wcontainers_translator_test::runner::{Machine, Pause, Paused, Stopped, Syscalls, fields};
 use wcontainers_x86::X86_64;
@@ -49,6 +50,16 @@ fn full(writable: &[Range<u64>]) -> Setup<'_> {
 /// Runs ARM64 code from its start with the stack pointer at [`STACK`], x4 given and every other register 0: how it
 /// stopped, the registers then, and the machine for its counters.
 fn run(code: &[u8], setup: &Setup<'_>, x4: u64) -> (Stopped, RegisterBlock, Machine<Arm64>) {
+    run_from(code, setup, x4, STACK)
+}
+
+/// [`run`] with the stack pointer starting at `sp`.
+fn run_from(
+    code: &[u8],
+    setup: &Setup<'_>,
+    x4: u64,
+    sp: u64,
+) -> (Stopped, RegisterBlock, Machine<Arm64>) {
     let slots = (PAGE_SIZE / Arm64::ALIGN) as u32;
     let mut machine = Machine::<Arm64>::new(MEMORY_BYTES, LOAD, slots, Syscalls::StandIn);
     machine.optimise_for(setup.optimise);
@@ -74,7 +85,7 @@ fn run(code: &[u8], setup: &Setup<'_>, x4: u64) -> (Stopped, RegisterBlock, Mach
     machine.set_registers(&RegisterBlock {
         x,
         pc: LOAD,
-        sp: STACK,
+        sp,
         ..RegisterBlock::ZERO
     });
     let (stopped, registers) = machine.run();
@@ -732,6 +743,63 @@ fn every_emitted_frame_and_group_bound_tests_exactly_its_bytes() {
             untested: 8,
             ends: [(Stopped::Finished(0), 0), (read_fault(STACK), 1)],
         },
+        EmittedBound {
+            place: "an ARM64 frame check's lowest byte, the bottom of the moves down it covers",
+            run: |down| {
+                let rest = down as u32 - 4000;
+                let code = assembled(|ops| {
+                    stack_down(ops, 4000);
+                    stack_down(ops, rest);
+                    stack_up(ops, rest);
+                    stack_up(ops, 4000);
+                });
+                run_arm64(&code, &[page(-1)], 0)
+            },
+            tested: page_bytes,
+            untested: page_bytes + 1,
+            // Past it the check leaves, the first move runs alone, and the second, entered from the table with nothing
+            // known, checks its own frame, which reaches the same page.
+            ends: [(Stopped::Finished(0), 0), (Stopped::Finished(0), 2)],
+        },
+        EmittedBound {
+            place: "an ARM64 frame check's highest byte, the last below the stack pointer",
+            run: |sp| {
+                let code = assembled(|ops| {
+                    stack_down(ops, 16);
+                    stack_up(ops, 16);
+                });
+                let (stopped, _, machine) =
+                    run_from(&code, &full(&[page(-1)]), 0, STACK.wrapping_add_signed(sp));
+                (stopped, machine.count(Reason::LeftToAddress))
+            },
+            tested: 0,
+            untested: 1,
+            ends: [(Stopped::Finished(0), 0), (Stopped::Finished(0), 1)],
+        },
+        EmittedBound {
+            place: "an ARM64 group check's lowest byte, from its second access",
+            run: |at| {
+                let code = assembled(
+                    |ops| dynasm!(ops ; .arch aarch64 ; ldrb w2, [x4, #8] ; ldr x1, [x4]),
+                );
+                run_arm64(&code, &[page(0)], STACK.wrapping_add_signed(at))
+            },
+            tested: 0,
+            untested: -1,
+            ends: [(Stopped::Finished(0), 0), (read_fault(STACK - 1), 1)],
+        },
+        EmittedBound {
+            place: "an ARM64 group check's highest byte, from its second access",
+            run: |at| {
+                let code = assembled(
+                    |ops| dynasm!(ops ; .arch aarch64 ; ldr x1, [x4] ; ldrb w2, [x4, #8]),
+                );
+                run_arm64(&code, &[page(-1)], STACK.wrapping_add_signed(at))
+            },
+            tested: -9,
+            untested: -8,
+            ends: [(Stopped::Finished(0), 0), (read_fault(STACK), 1)],
+        },
     ];
     for bound in bounds {
         assert_eq!(
@@ -1103,6 +1171,726 @@ fn a_load_that_moves_the_stack_pointer_up_first_is_checked_from_where_it_moved()
             };
             let (stopped, _, _) = run(&code, &setup, 0);
             assert_eq!(stopped, expected, "{look_ahead:?} {optimise:?}: the stop");
+        }
+    }
+}
+
+/// The shift ARM64's `add` and `sub` of an immediate may apply to it, so a count of pages fits in one instruction
+/// (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SUB--immediate---Subtract-immediate-value->).
+const SHIFTED_IMMEDIATE: u32 = 12;
+
+/// `sub sp, sp, #bytes`, as a count of pages shifted by [`SHIFTED_IMMEDIATE`] when the bytes do not fit unshifted.
+fn stack_down(ops: &mut Ops, bytes: u32) {
+    if bytes >> SHIFTED_IMMEDIATE == 0 {
+        dynasm!(ops ; .arch aarch64 ; sub sp, sp, #bytes);
+    } else {
+        assert_eq!(bytes % (1 << SHIFTED_IMMEDIATE), 0, "a move of whole pages");
+        let pages = bytes >> SHIFTED_IMMEDIATE;
+        dynasm!(ops ; .arch aarch64 ; sub sp, sp, #pages, lsl #12);
+    }
+}
+
+/// `add sp, sp, #bytes`, as [`stack_down`] writes its move.
+fn stack_up(ops: &mut Ops, bytes: u32) {
+    if bytes >> SHIFTED_IMMEDIATE == 0 {
+        dynasm!(ops ; .arch aarch64 ; add sp, sp, #bytes);
+    } else {
+        assert_eq!(bytes % (1 << SHIFTED_IMMEDIATE), 0, "a move of whole pages");
+        let pages = bytes >> SHIFTED_IMMEDIATE;
+        dynasm!(ops ; .arch aarch64 ; add sp, sp, #pages, lsl #12);
+    }
+}
+
+/// `ldrb w1, [sp, #at]`, or `ldurb` below the stack pointer
+/// (<https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDURB--Load-register-byte--unscaled-->).
+fn load_byte_at_sp(ops: &mut Ops, at: i64) {
+    if at >= 0 {
+        let at = at as u32;
+        dynasm!(ops ; .arch aarch64 ; ldrb w1, [sp, #at]);
+    } else {
+        let at = at as i32;
+        dynasm!(ops ; .arch aarch64 ; ldurb w1, [sp, #at]);
+    }
+}
+
+/// `ldrb w2, [x4, #at]`, or `ldurb` below x4.
+fn load_byte_at_x4(ops: &mut Ops, at: i64) {
+    if at >= 0 {
+        let at = at as u32;
+        dynasm!(ops ; .arch aarch64 ; ldrb w2, [x4, #at]);
+    } else {
+        let at = at as i32;
+        dynasm!(ops ; .arch aarch64 ; ldurb w2, [x4, #at]);
+    }
+}
+
+/// `cbz x0` to the second way, the first way, a branch past the second, then the second way: two ways that meet after
+/// the second, of which a run, where x0 is 0, takes the second.
+fn ways(ops: &mut Ops, first: impl FnOnce(&mut Ops), second: impl FnOnce(&mut Ops)) {
+    let (other, join) = (ops.new_dynamic_label(), ops.new_dynamic_label());
+    dynasm!(ops ; .arch aarch64 ; cbz x0, =>other);
+    first(ops);
+    dynasm!(ops ; .arch aarch64 ; b =>join ; =>other);
+    second(ops);
+    dynasm!(ops ; .arch aarch64 ; =>join);
+}
+
+/// The places a translation of ARM64 code at full look-ahead for speed checks memory: the accesses it checks by
+/// themselves and the frame and group checks, as in `shape.rs`.
+fn checked_arm64(code: &[u8]) -> (u64, u64) {
+    let translation = translate::<Arm64>(
+        code,
+        0..code.len() as u64,
+        None,
+        &[0],
+        LookAhead::Full,
+        Optimise::Speed,
+        ProgressCount::Absent,
+        Host {
+            fused_multiply_add: true,
+            arm_nans: true,
+        },
+        Offer::default(),
+    )
+    .expect("a translation");
+    let sites = translation.modules[0].sites;
+    (
+        sites[Reason::MemoryFault as usize],
+        sites[Reason::LeftToAddress as usize],
+    )
+}
+
+/// Where an ARM64 run starts: the stack pointer, x4, and the pages that allow reading and writing.
+struct Start {
+    sp: u64,
+    x4: u64,
+    writable: Vec<Range<u64>>,
+}
+
+/// A start with the stack pointer `sp` bytes from [`STACK`], x4 0 and the pages of `writable`.
+fn from_stack(sp: i64, writable: &[Range<u64>]) -> Start {
+    Start {
+        sp: STACK.wrapping_add_signed(sp),
+        x4: 0,
+        writable: writable.to_vec(),
+    }
+}
+
+/// A start with x4 `x4` bytes from [`STACK`], the stack pointer at [`STACK`] and the pages of `writable`.
+fn from_x4(x4: i64, writable: &[Range<u64>]) -> Start {
+    Start {
+        sp: STACK,
+        x4: STACK.wrapping_add_signed(x4),
+        writable: writable.to_vec(),
+    }
+}
+
+/// What one side of an ARM64 bound gives: the accesses checked alone and the frame and group checks, how the run
+/// stopped, and the times it left to code that checks every access.
+type Arm64End = ((u64, u64), Stopped, u64);
+
+/// A write that faults at `address`.
+fn write_fault(address: u64) -> Stopped {
+    Stopped::Exit(Exit::MemoryFault {
+        address,
+        access: Access::Write,
+    })
+}
+
+/// One place on ARM64 where a frame or group bound is made, joined, shifted or compared, or where an access is placed
+/// against one: the smallest function whose first untested byte sits at that bound, built for a value, and where its
+/// run starts for that value; the value on the tested side and the one past it, `step` away (a byte, or the least move
+/// the instruction's offset allows); and what each side gives. The stack pointer is a multiple of 16 at every access
+/// through it, as ARM64 checks, so a run's untested byte lies on a page that allows nothing only where that allows; the
+/// others run with every byte allowed, and their site counts decide.
+struct Arm64Bound {
+    place: &'static str,
+    code: fn(i64) -> Vec<u8>,
+    start: fn(i64) -> Start,
+    tested: i64,
+    untested: i64,
+    step: i64,
+    ends: [Arm64End; 2],
+}
+
+/// Every place on ARM64 where a frame or group bound is made, joined, shifted or compared, and every way an access
+/// through the stack pointer or a group's base is placed against one (write backs before and after the access, moving
+/// the base down and up, accesses wider than the move), at the byte where what one check tests ends: on the tested
+/// side the access goes unchecked or the check is left out, and past it the access is checked alone (faulting where its
+/// byte allows nothing) or the check is made, as the frame and group rules say. ARM64 has no red zone and keeps its
+/// return address in a register, so the frame rules' arms for those are x86-64's alone (`shape.rs`).
+#[test]
+fn every_frame_and_group_bound_holds_on_both_sides_of_its_byte_arm64() {
+    let fine = Stopped::Finished(0);
+    let bounds = [
+        // Two meeting rows first: a frame on the one way out of a branch is met with itself at every pass, so a meeting
+        // that moves a bound by a byte settles there, while two ways that meet (the last row) never settle.
+        Arm64Bound {
+            place: "a frame on the one way out of a branch, met with itself: its bottom",
+            code: |at| {
+                assembled(|ops| {
+                    let away = ops.new_dynamic_label();
+                    stack_down(ops, 32);
+                    dynasm!(ops ; .arch aarch64 ; cbnz x0, =>away);
+                    load_byte_at_sp(ops, at);
+                    exit(ops);
+                    dynasm!(ops ; .arch aarch64 ; =>away);
+                })
+            },
+            start: |_| from_stack(32, &[page(0)]),
+            tested: 0,
+            untested: -1,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((1, 1), read_fault(STACK - 1), 0)],
+        },
+        Arm64Bound {
+            place: "a frame on the one way out of a branch, met with itself: its top",
+            code: |at| {
+                assembled(|ops| {
+                    let away = ops.new_dynamic_label();
+                    stack_down(ops, 32);
+                    dynasm!(ops ; .arch aarch64 ; cbnz x0, =>away);
+                    load_byte_at_sp(ops, at);
+                    exit(ops);
+                    dynasm!(ops ; .arch aarch64 ; =>away);
+                })
+            },
+            start: |_| from_stack(0, &[page(-1)]),
+            tested: 31,
+            untested: 32,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((1, 1), read_fault(STACK), 0)],
+        },
+        Arm64Bound {
+            place: "a check with nothing known: its bottom, the move's, a shift down, an access's start",
+            code: |at| {
+                assembled(|ops| {
+                    stack_down(ops, 32);
+                    load_byte_at_sp(ops, at);
+                    stack_up(ops, 32);
+                })
+            },
+            start: |_| from_stack(32, &[page(0)]),
+            tested: 0,
+            untested: -1,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((1, 1), read_fault(STACK - 1), 0)],
+        },
+        Arm64Bound {
+            place: "a check with nothing known: its top, where the stack pointer was, a shift down, an access's end",
+            code: |at| {
+                assembled(|ops| {
+                    stack_down(ops, 32);
+                    load_byte_at_sp(ops, at);
+                    stack_up(ops, 32);
+                })
+            },
+            start: |_| from_stack(0, &[page(-1)]),
+            tested: 31,
+            untested: 32,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((1, 1), read_fault(STACK), 0)],
+        },
+        Arm64Bound {
+            place: "a check joined to the frame a move up left: the joined bottom is the check's",
+            code: |at| {
+                assembled(|ops| {
+                    stack_down(ops, 32);
+                    stack_up(ops, 16);
+                    stack_down(ops, 32);
+                    load_byte_at_sp(ops, at);
+                    stack_up(ops, 48);
+                })
+            },
+            start: |_| from_stack(48, &[page(0)]),
+            tested: 0,
+            untested: -1,
+            step: 1,
+            ends: [((0, 2), fine, 0), ((1, 2), read_fault(STACK - 1), 0)],
+        },
+        Arm64Bound {
+            place: "a check joined to the frame a move up left: the joined top is the frame's",
+            code: |at| {
+                assembled(|ops| {
+                    stack_down(ops, 32);
+                    stack_up(ops, 16);
+                    stack_down(ops, 32);
+                    load_byte_at_sp(ops, at);
+                    stack_up(ops, 48);
+                })
+            },
+            start: |_| from_stack(0, &[page(-1)]),
+            tested: 47,
+            untested: 48,
+            step: 1,
+            ends: [((0, 2), fine, 0), ((1, 2), read_fault(STACK), 0)],
+        },
+        Arm64Bound {
+            place: "a frame left the given gap above a check: joined only when they touch",
+            code: |gap| {
+                let gap = gap as u32;
+                assembled(|ops| {
+                    stack_down(ops, 16);
+                    // Too far for one check, so what is known is left far above the stack pointer, then brought back.
+                    stack_down(ops, 17 << SHIFTED_IMMEDIATE);
+                    stack_up(ops, 16 << SHIFTED_IMMEDIATE);
+                    stack_up(ops, (1 << SHIFTED_IMMEDIATE) - gap);
+                    stack_down(ops, 16);
+                    load_byte_at_sp(ops, 16);
+                })
+            },
+            start: |gap| from_stack(32 + gap, &[page(0)]),
+            tested: 0,
+            untested: 1,
+            step: 1,
+            ends: [((0, 2), fine, 0), ((1, 2), fine, 0)],
+        },
+        Arm64Bound {
+            place: "a move up by 16: no frame below the stack pointer",
+            code: |at| {
+                assembled(|ops| {
+                    stack_down(ops, 32);
+                    stack_up(ops, 16);
+                    load_byte_at_sp(ops, at);
+                })
+            },
+            start: |_| from_stack(16, &[pages(-1, 0)]),
+            tested: 0,
+            untested: -1,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((1, 1), fine, 0)],
+        },
+        Arm64Bound {
+            place: "a move up by a byte: no frame below the stack pointer",
+            code: |at| {
+                assembled(|ops| {
+                    stack_down(ops, 32);
+                    stack_up(ops, 1);
+                    load_byte_at_sp(ops, at);
+                })
+            },
+            start: |_| from_stack(31, &[pages(-1, 0)]),
+            tested: 0,
+            untested: -1,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((1, 1), fine, 0)],
+        },
+        Arm64Bound {
+            place: "a move up that leaves a byte of the frame, or none: a frame known, or nothing",
+            code: |up| {
+                assembled(|ops| {
+                    stack_down(ops, 32);
+                    stack_up(ops, up as u32);
+                    load_byte_at_sp(ops, 0);
+                })
+            },
+            start: |up| from_stack(32 - up, &[pages(-1, 0)]),
+            tested: 31,
+            untested: 32,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((1, 1), fine, 0)],
+        },
+        Arm64Bound {
+            place: "a move down by nothing or by a byte under a frame that reaches the stack pointer: no check, or one",
+            code: |down| {
+                assembled(|ops| {
+                    stack_down(ops, 32);
+                    stack_up(ops, 16);
+                    stack_down(ops, down as u32);
+                })
+            },
+            start: |_| from_stack(0, &[page(-1)]),
+            tested: 0,
+            untested: 1,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((0, 2), fine, 0)],
+        },
+        Arm64Bound {
+            place: "a move by nothing among the moves one check covers, a move up by a byte ending them",
+            code: |up| {
+                assembled(|ops| {
+                    stack_down(ops, 16);
+                    load_byte_at_sp(ops, -15);
+                    stack_up(ops, up as u32);
+                    stack_down(ops, 16);
+                })
+            },
+            start: |_| from_stack(16, &[pages(-1, 0)]),
+            tested: 0,
+            untested: 1,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((1, 2), fine, 0)],
+        },
+        Arm64Bound {
+            place: "the most one check covers, over moves that follow: one check, or two whose pages are more",
+            code: |last| {
+                assembled(|ops| {
+                    stack_down(ops, 15 << SHIFTED_IMMEDIATE);
+                    stack_down(ops, 4000);
+                    stack_down(ops, last as u32);
+                })
+            },
+            start: |_| from_stack(0, &[pages(-16, -1)]),
+            tested: 96,
+            untested: 97,
+            step: 1,
+            ends: [((0, 16), fine, 0), ((0, 17), fine, 1)],
+        },
+        Arm64Bound {
+            place: "a store that moves the stack pointer down first (pre-index), wider than its move: its end",
+            code: |down| {
+                let by = -(down as i32);
+                assembled(|ops| {
+                    dynasm!(ops ; .arch aarch64 ; str q0, [sp, #by]!);
+                    stack_up(ops, down as u32);
+                })
+            },
+            start: |_| from_stack(0, &[page(-1)]),
+            tested: 16,
+            untested: 15,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((1, 1), write_fault(STACK), 0)],
+        },
+        Arm64Bound {
+            place: "a load that moves the stack pointer up first (pre-index): its end at the frame's top",
+            code: |up| {
+                let by = up as i32;
+                assembled(|ops| {
+                    stack_down(ops, 32);
+                    dynasm!(ops ; .arch aarch64 ; ldr q0, [sp, #by]!);
+                })
+            },
+            start: |_| from_stack(0, &[page(-1)]),
+            tested: 16,
+            untested: 17,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((1, 1), read_fault(STACK), 0)],
+        },
+        Arm64Bound {
+            place: "a store that moves the stack pointer down after it (post-index): placed before the move, its end",
+            code: |frame| {
+                assembled(|ops| {
+                    stack_down(ops, frame as u32);
+                    dynasm!(ops ; .arch aarch64 ; str q0, [sp], #-16);
+                    stack_up(ops, frame as u32 + 16);
+                })
+            },
+            start: |frame| from_stack(frame, &[pages(-1, 0)]),
+            tested: 16,
+            untested: 15,
+            step: 1,
+            // The store's move follows the first with nothing between, so the first's check covers both.
+            ends: [((0, 1), fine, 0), ((1, 1), fine, 0)],
+        },
+        Arm64Bound {
+            place: "a load that moves the stack pointer up after it (post-index): placed before the move, its end",
+            code: |frame| {
+                assembled(|ops| {
+                    stack_down(ops, frame as u32);
+                    dynasm!(ops ; .arch aarch64 ; ldr q0, [sp], #16);
+                })
+            },
+            start: |frame| from_stack(frame, &[page(0)]),
+            tested: 16,
+            untested: 15,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((1, 1), fine, 0)],
+        },
+        Arm64Bound {
+            place: "a pair stored before a move down of 48 (post-index): placed before the move, its end",
+            code: |frame| {
+                assembled(|ops| {
+                    stack_down(ops, frame as u32);
+                    dynasm!(ops ; .arch aarch64 ; stp q0, q1, [sp], #-48);
+                    stack_up(ops, frame as u32 + 48);
+                })
+            },
+            start: |_| from_stack(0, &[page(-1)]),
+            tested: 32,
+            untested: 16,
+            step: 16,
+            // The pair's move follows the first with nothing between, so the first's check covers both.
+            ends: [((0, 1), fine, 0), ((1, 1), write_fault(STACK), 0)],
+        },
+        Arm64Bound {
+            place: "a pair stored after a move down (pre-index), then a move down: placed after the move, its end",
+            code: |down| {
+                let by = -(down as i32);
+                assembled(|ops| {
+                    dynasm!(ops ; .arch aarch64 ; stp q0, q1, [sp, #by]!);
+                    stack_down(ops, 16);
+                    stack_up(ops, down as u32 + 16);
+                })
+            },
+            start: |_| from_stack(0, &[page(-1)]),
+            tested: 32,
+            untested: 16,
+            step: 16,
+            ends: [((0, 1), fine, 0), ((1, 1), write_fault(STACK), 0)],
+        },
+        Arm64Bound {
+            place: "a group's span: its top, from a later access, the bottom of a new group and an access's end",
+            code: |at| {
+                assembled(|ops| {
+                    dynasm!(ops ; .arch aarch64 ; ldur x1, [x4, #-8]);
+                    load_byte_at_x4(ops, at);
+                })
+            },
+            start: |_| from_x4(8 - PAGE_SIZE as i64, &[page(-1)]),
+            tested: 4087,
+            untested: 4088,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((2, 0), read_fault(STACK), 0)],
+        },
+        Arm64Bound {
+            place: "a group's span: its bottom, from a later access, the top of a new group",
+            code: |at| {
+                assembled(|ops| {
+                    dynasm!(ops ; .arch aarch64 ; ldr x1, [x4, #4000]);
+                    load_byte_at_x4(ops, at);
+                })
+            },
+            start: |_| from_x4(88, &[page(0)]),
+            tested: -88,
+            untested: -89,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((2, 0), read_fault(STACK - 1), 0)],
+        },
+        Arm64Bound {
+            place: "a group's bottom kept from its second access, against a third",
+            code: |at| {
+                assembled(|ops| {
+                    dynasm!(ops ; .arch aarch64 ; ldr x1, [x4] ; ldurb w3, [x4, #-1]);
+                    load_byte_at_x4(ops, at);
+                })
+            },
+            start: |_| from_x4(1 - PAGE_SIZE as i64, &[page(-1)]),
+            tested: 4094,
+            untested: 4095,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((1, 1), read_fault(STACK), 0)],
+        },
+        Arm64Bound {
+            place: "a group's top kept from its second access, against a third",
+            code: |at| {
+                assembled(|ops| {
+                    dynasm!(ops ; .arch aarch64 ; ldrb w3, [x4, #100] ; ldr x1, [x4, #4000]);
+                    load_byte_at_x4(ops, at);
+                })
+            },
+            start: |_| from_x4(88, &[page(0)]),
+            tested: -88,
+            untested: -89,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((1, 1), read_fault(STACK - 1), 0)],
+        },
+        Arm64Bound {
+            place: "a group after a load that moves its base after it (post-index): placed before it, the next after",
+            code: |at| {
+                assembled(|ops| {
+                    dynasm!(ops ; .arch aarch64 ; ldr x1, [x4], #8);
+                    load_byte_at_x4(ops, at);
+                })
+            },
+            start: |_| from_x4(-(PAGE_SIZE as i64), &[page(-1)]),
+            tested: 4087,
+            untested: 4088,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((2, 0), read_fault(STACK), 0)],
+        },
+        Arm64Bound {
+            place: "a group joined by a load that moves its base first (pre-index): placed after the move",
+            code: |at| {
+                assembled(|ops| {
+                    load_byte_at_x4(ops, at);
+                    dynasm!(ops ; .arch aarch64 ; ldr x1, [x4, #-16]!);
+                })
+            },
+            start: |_| from_x4(16 - PAGE_SIZE as i64, &[page(-1)]),
+            tested: 4079,
+            untested: 4080,
+            step: 1,
+            ends: [((0, 1), fine, 0), ((2, 0), read_fault(STACK), 0)],
+        },
+        // Last: two ways that meet, whose meeting a plant that moves its bounds by a byte never settles.
+        Arm64Bound {
+            place: "two ways' frames meet in a byte, or only touch: a frame known, or nothing",
+            code: |up| {
+                let up = up as u32;
+                assembled(|ops| {
+                    ways(
+                        ops,
+                        |ops| stack_down(ops, 32),
+                        |ops| {
+                            stack_down(ops, 32);
+                            stack_down(ops, 17 << SHIFTED_IMMEDIATE);
+                            stack_up(ops, 16 << SHIFTED_IMMEDIATE);
+                            stack_up(ops, (1 << SHIFTED_IMMEDIATE) - up);
+                        },
+                    );
+                    load_byte_at_sp(ops, 31);
+                })
+            },
+            start: |up| from_stack(32 + up, &[page(0)]),
+            tested: 31,
+            untested: 32,
+            step: 1,
+            ends: [((0, 2), fine, 0), ((1, 2), fine, 0)],
+        },
+    ];
+    // Every side of every place, so one run names each place that does not hold.
+    let mut got = Vec::new();
+    let mut want = Vec::new();
+    for bound in bounds {
+        assert_eq!(
+            (bound.untested - bound.tested).abs(),
+            bound.step,
+            "{}: the untested value is a step past the tested one",
+            bound.place
+        );
+        for (value, end) in [bound.tested, bound.untested].into_iter().zip(bound.ends) {
+            let code = (bound.code)(value);
+            let start = (bound.start)(value);
+            let (stopped, _, machine) = run_from(&code, &full(&start.writable), start.x4, start.sp);
+            let ran = (
+                checked_arm64(&code),
+                stopped,
+                machine.count(Reason::LeftToAddress),
+            );
+            got.push((bound.place, value, ran));
+            want.push((bound.place, value, end));
+        }
+    }
+    assert_eq!(
+        got, want,
+        "at each place and value: the accesses checked alone and the frame and group checks, the stop, and the times \
+         it left to code that checks every access"
+    );
+}
+
+/// `movz x5, #4`, then a loop of `body`, `subs x5, x5, #1` and `b.ne` back: four turns, then an exit.
+fn four_turns(body: fn(&mut Ops)) -> Vec<u8> {
+    assembled(|ops| {
+        let top = ops.new_dynamic_label();
+        dynasm!(ops ; .arch aarch64 ; movz x5, #4 ; =>top);
+        body(ops);
+        dynasm!(ops ; .arch aarch64 ; subs x5, x5, #1 ; b.ne =>top);
+    })
+}
+
+/// [`four_turns`] of `body` run for size from x4 `x4` bytes from [`STACK`], with the pages of `writable` reading and
+/// writing: how it stopped, and the times the proof that its accesses are allowed failed at its entry.
+fn proven_run(body: fn(&mut Ops), x4: i64, writable: &[Range<u64>]) -> (Stopped, u64) {
+    let setup = Setup {
+        look_ahead: LookAhead::Full,
+        optimise: Optimise::Size,
+        writable,
+        count: false,
+    };
+    let (stopped, _, machine) = run(&four_turns(body), &setup, STACK.wrapping_add_signed(x4));
+    (stopped, machine.count(Reason::LoopNotProven))
+}
+
+/// Every bound of the bytes a loop's proof covers, from where its access is placed (its displacement and a write back
+/// before it), the turn its moving base has taken no step in, and the first and last turns, tests exactly the bytes its
+/// four turns touch: with the first byte past them on a page that allows nothing the proof holds and the copy without
+/// checks runs, and a byte further the proof fails, so the copy with checks runs and the access faults exactly.
+#[test]
+fn every_proven_region_bound_tests_exactly_its_bytes() {
+    let bounds = [
+        EmittedBound {
+            place: "a load that moves its base after it (post-index): the last turn's last byte",
+            run: |x4| {
+                proven_run(
+                    |ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4], #8),
+                    x4,
+                    &[page(-1)],
+                )
+            },
+            tested: -32,
+            untested: -31,
+            ends: [(Stopped::Finished(0), 0), (read_fault(STACK), 1)],
+        },
+        EmittedBound {
+            place: "a load that moves its base after it (post-index): the first turn's first byte",
+            run: |x4| {
+                proven_run(
+                    |ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4], #8),
+                    x4,
+                    &[page(0)],
+                )
+            },
+            tested: 0,
+            untested: -1,
+            ends: [(Stopped::Finished(0), 0), (read_fault(STACK - 1), 1)],
+        },
+        EmittedBound {
+            place: "a load that moves its base first (pre-index): the last turn's last byte",
+            run: |x4| {
+                proven_run(
+                    |ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4, #8]!),
+                    x4,
+                    &[page(-1)],
+                )
+            },
+            tested: -40,
+            untested: -39,
+            ends: [(Stopped::Finished(0), 0), (read_fault(STACK), 1)],
+        },
+        EmittedBound {
+            place: "a load that moves its base first (pre-index): the first turn's first byte",
+            run: |x4| {
+                proven_run(
+                    |ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4, #8]!),
+                    x4,
+                    &[page(0)],
+                )
+            },
+            tested: -8,
+            untested: -9,
+            ends: [(Stopped::Finished(0), 0), (read_fault(STACK - 1), 1)],
+        },
+        EmittedBound {
+            place: "a load after its base moves in the turn: the last turn's last byte",
+            run: |x4| {
+                proven_run(
+                    |ops| dynasm!(ops ; .arch aarch64 ; add x4, x4, #8 ; ldr x2, [x4]),
+                    x4,
+                    &[page(-1)],
+                )
+            },
+            tested: -40,
+            untested: -39,
+            ends: [(Stopped::Finished(0), 0), (read_fault(STACK), 1)],
+        },
+        EmittedBound {
+            place: "a load after its base moves in the turn: the first turn's first byte",
+            run: |x4| {
+                proven_run(
+                    |ops| dynasm!(ops ; .arch aarch64 ; add x4, x4, #8 ; ldr x2, [x4]),
+                    x4,
+                    &[page(0)],
+                )
+            },
+            tested: -8,
+            untested: -9,
+            ends: [(Stopped::Finished(0), 0), (read_fault(STACK - 1), 1)],
+        },
+    ];
+    for bound in bounds {
+        assert_eq!(
+            (bound.untested - bound.tested).abs(),
+            1,
+            "{}: the untested value is a byte past the tested one",
+            bound.place
+        );
+        for (value, end) in [bound.tested, bound.untested].into_iter().zip(bound.ends) {
+            assert_eq!(
+                (bound.run)(value),
+                end,
+                "{} from x4 at {value}: the stop and the times the proof failed",
+                bound.place
+            );
         }
     }
 }
