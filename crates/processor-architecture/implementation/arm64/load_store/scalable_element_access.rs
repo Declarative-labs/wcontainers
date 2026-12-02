@@ -95,6 +95,8 @@ pub struct ElementAccess {
     pub addressing: Addressing,
 }
 
+vstd::prelude::verus! {
+
 /// The [CONSTRAINED UNPREDICTABLE](https://developer.arm.com/documentation/ddi0602/latest/SVE-Instructions/LDFF1W--scalar-plus-vector---Gather-load-first-fault-unsigned-words-to-vector--vector-index--#:~:text=CONSTRAINED%20UNPREDICTABLE)
 /// value of an element at or after one whose FFR bit is clear that has no data, as the pseudocode chooses it: zero
 /// (`Unpredictable_SVELDNFZERO`) or what Zt held; an element whose access was performed may also hold its data
@@ -141,6 +143,8 @@ pub struct ElementAccessChoices {
     pub fault_address_tag: FaultAddressTag,
     pub unknown_elements: Option<UnknownElements>,
 }
+
+} // verus!
 
 impl UnknownElements {
     /// Every choice the pseudocode allows for a suppressed and an inactive element: zero or merge.

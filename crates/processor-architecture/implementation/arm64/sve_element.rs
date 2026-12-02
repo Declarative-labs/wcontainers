@@ -34,6 +34,8 @@ const BITMASK_PART_BITS: u32 = 6;
 /// Bits of a fraction an unsigned estimate reads and gives.
 const ESTIMATE_BITS: u32 = 9;
 
+vstd::prelude::verus! {
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[cfg_attr(
     feature = "bake",
@@ -240,6 +242,8 @@ pub enum ElementOperation {
         multiplies_destination: bool,
     },
 }
+
+} // verus!
 
 const fn vector(field: Field, values: VectorValues) -> ScalableOperand {
     ScalableOperand::Vector {

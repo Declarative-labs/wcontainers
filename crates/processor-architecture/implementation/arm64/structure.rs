@@ -59,9 +59,25 @@ const STACK_POINTER_ALIGNMENT: u64 = 16;
 /// The most bytes one instruction moves: four whole registers.
 const MAXIMUM_BYTES: usize = 4 * size_of::<u128>();
 
+vstd::prelude::verus! {
+
 /// A load or store of structures whose behavior is modeled.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StructureInstruction(Instruction<Infallible>);
+
+impl StructureInstruction {
+    /// The listed instruction this structure load or store is.
+    pub closed spec fn listed(self) -> Instruction<Infallible> {
+        self.0
+    }
+
+    pub const fn instruction(self) -> (instruction: Instruction<Infallible>)
+        ensures
+            instruction == self.listed(),
+    {
+        self.0
+    }
+}
 
 /// What the instruction does in each case the manual leaves open or a chip does its own way.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -76,6 +92,8 @@ pub struct StructureChoices {
     pub across_fault: Option<StoreAcrossFault>,
     pub fault_address_tag: FaultAddressTag,
 }
+
+} // verus!
 
 /// How an encoding takes its elements: whole registers, one lane of each, or one element replicated.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -190,10 +208,6 @@ impl StructureInstruction {
         } else {
             None
         }
-    }
-
-    pub const fn instruction(self) -> Instruction<Infallible> {
-        self.0
     }
 
     fn to_fixed_bits(self) -> FixedBits {

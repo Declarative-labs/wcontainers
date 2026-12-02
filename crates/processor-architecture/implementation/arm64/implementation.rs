@@ -386,6 +386,8 @@ pub const ZERO_PROCESSOR: Processor<()> = Processor {
     level_specific: (),
 };
 
+vstd::prelude::verus! {
+
 /// An instruction with one behavior for every case the manual leaves open or a chip does its own way.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PreciseInstruction<LevelSpecific> {
@@ -442,3 +444,5 @@ pub enum PreciseInstruction<LevelSpecific> {
     WithoutOptionalEncodings(DocumentedInstruction),
     LevelSpecific(LevelSpecific),
 }
+
+} // verus!

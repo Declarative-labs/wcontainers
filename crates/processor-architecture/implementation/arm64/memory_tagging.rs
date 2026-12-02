@@ -250,9 +250,25 @@ fn to_subtraction_flags(first: u64, second: u64, difference: u64) -> ConditionFl
     flags
 }
 
+vstd::prelude::verus! {
+
 /// LDG, a tag store or STGP, whose behavior is modeled.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct TagAccessInstruction(Instruction<Infallible>);
+
+impl TagAccessInstruction {
+    /// The listed instruction this tag access is.
+    pub closed spec fn listed(self) -> Instruction<Infallible> {
+        self.0
+    }
+
+    pub const fn instruction(self) -> (instruction: Instruction<Infallible>)
+        ensures
+            instruction == self.listed(),
+    {
+        self.0
+    }
+}
 
 /// What a tag load or store does in each case the manual leaves open or a chip does its own way.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -267,8 +283,6 @@ pub struct TagAccessChoices {
     pub across_fault: Option<StoreAcrossFault>,
     pub fault_address_tag: FaultAddressTag,
 }
-
-vstd::prelude::verus! {
 
 /// What a tag load or store moves.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -505,10 +519,6 @@ impl TagAccessInstruction {
             Some(_) => Some(Self(instruction)),
             None => None,
         }
-    }
-
-    pub const fn instruction(self) -> Instruction<Infallible> {
-        self.0
     }
 
     const fn to_access(self) -> Option<(TagAccess, Indexing)> {

@@ -22,6 +22,8 @@ const VECTOR_LENGTH_MULTIPLE: Field = Field::new(5, 6);
 /// Bytes of a predicate register at this vector length.
 const PREDICATE_BYTES: u32 = VECTOR_BYTES / u8::BITS;
 
+vstd::prelude::verus! {
+
 /// How a count changes the register it steps.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[cfg_attr(
@@ -89,6 +91,8 @@ pub enum CountOperation {
         decrement: bool,
     },
 }
+
+} // verus!
 
 const fn general(
     field: Field,

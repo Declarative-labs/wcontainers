@@ -282,6 +282,8 @@ pub fn to_system_register_access(field: u32) -> SystemRegisterAccess {
     }
 }
 
+vstd::prelude::verus! {
+
 /// What a chip or its executor fixes about the system registers EL0 reaches.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[cfg_attr(
@@ -308,6 +310,8 @@ pub struct SystemRegisterChoices {
     /// Whether the chip has FEAT_MTE, without which an MRS or MSR of PSTATE's TCO is undefined.
     pub memory_tagging: bool,
 }
+
+} // verus!
 
 /// What a Neoverse V2 under KVM shows, MEASURED by the measured set's `system_registers` survey on a Graviton4: its
 /// cache type and zero block size, the TPIDRRO_EL0 its guest holds, and FPCR's AHP, DN, FZ, RMode and FZ16 and FPSR's

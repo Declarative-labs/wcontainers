@@ -28,6 +28,8 @@ const UNSIGNED_IMMEDIATE: Field = Field::new(14, 7);
 /// The bits of a predicate's element of a byte.
 const BYTE: u32 = u8::BITS;
 
+vstd::prelude::verus! {
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[cfg_attr(
     feature = "bake",
@@ -173,6 +175,8 @@ pub enum PredicateOperation {
         negated: bool,
     },
 }
+
+} // verus!
 
 const fn predicate(field: Field, values: PredicateValues) -> ScalableOperand {
     ScalableOperand::Predicate { field, values }

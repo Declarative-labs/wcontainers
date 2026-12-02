@@ -736,11 +736,25 @@ pub const fn to_load_store_operation(instruction: Instruction<Infallible>) -> (o
     load_store_table!(instruction)
 }
 
-} // verus!
-
 /// A load or store whose behavior is modeled, with a choice for each case the manual leaves open.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct LoadStoreInstruction(Instruction<Infallible>);
+
+impl LoadStoreInstruction {
+    /// The listed instruction this load or store is.
+    pub closed spec fn listed(self) -> Instruction<Infallible> {
+        self.0
+    }
+
+    pub const fn instruction(self) -> (instruction: Instruction<Infallible>)
+        ensures
+            instruction == self.listed(),
+    {
+        self.0
+    }
+}
+
+} // verus!
 
 verus! {
 
@@ -847,10 +861,6 @@ impl LoadStoreInstruction {
             (Some(_), Some(_)) => Some(Self(instruction)),
             _ => None,
         }
-    }
-
-    pub const fn instruction(self) -> Instruction<Infallible> {
-        self.0
     }
 
     pub fn to_operation(self) -> LoadStoreOperation {

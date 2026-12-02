@@ -113,6 +113,8 @@ pub enum ScalableOperand {
     WrittenFirstFault,
 }
 
+vstd::prelude::verus! {
+
 /// What an SVE instruction computes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[cfg_attr(
@@ -126,6 +128,8 @@ pub enum ScalableOperation {
     Count(CountOperation),
     Move(MoveOperation),
 }
+
+} // verus!
 
 /// An SVE instruction of this module: what it computes and the operands its encoding holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

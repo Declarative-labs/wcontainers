@@ -57,11 +57,25 @@ use crate::sve_remaining_floating_point::decoded_remaining_floating_point;
 use crate::sve_remaining_integer::decoded_remaining_integer;
 use crate::{Exception, Instruction, Processor};
 
+vstd::prelude::verus! {
+
 /// An instruction whose manual leaves no choice, so its documented behavior is its only one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct DocumentedInstruction(Instruction<Infallible>);
 
-vstd::prelude::verus! {
+impl DocumentedInstruction {
+    /// The listed instruction this documented instruction is.
+    pub closed spec fn listed(self) -> Instruction<Infallible> {
+        self.0
+    }
+
+    pub const fn instruction(self) -> (instruction: Instruction<Infallible>)
+        ensures
+            instruction == self.listed(),
+    {
+        self.0
+    }
+}
 
 /// What the skeleton of each class computes for one instruction.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -535,10 +549,6 @@ impl DocumentedInstruction {
             (Some(_), Some(_)) => Some(Self(instruction)),
             _ => None,
         }
-    }
-
-    pub const fn instruction(self) -> Instruction<Infallible> {
-        self.0
     }
 
     /// Applies the instruction encoded in the word and returns where the next instruction is when it branches;

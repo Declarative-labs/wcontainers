@@ -102,6 +102,8 @@ pub struct ScalableAccess {
     pub predicate_register: bool,
 }
 
+vstd::prelude::verus! {
+
 /// What an SVE store writes of the active elements below a fault.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[cfg_attr(
@@ -132,6 +134,8 @@ pub struct ScalableAccessChoices {
     pub across_fault: Option<ScalableStoreAcrossFault>,
     pub fault_address_tag: FaultAddressTag,
 }
+
+} // verus!
 
 impl ScalableAccess {
     /// The esize of the register's elements in bits, none where the size field is smaller than the memory's element.

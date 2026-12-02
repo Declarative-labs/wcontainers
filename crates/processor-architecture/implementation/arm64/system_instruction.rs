@@ -46,9 +46,13 @@ const TRANSLATION_FAULT_LEVEL_0: u64 = 0b00_0100;
 const TRANSLATION_FAULT_LEVEL_3: u64 = 0b00_0111;
 const PERMISSION_FAULT_LEVEL_3: u64 = 0b00_1111;
 
+vstd::prelude::verus! {
+
 /// The features that change what an encoding of HINT, MSR (immediate), SYS or SYSL does at EL0, one bit each.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct SystemFeatures(u16);
+
+} // verus!
 
 impl SystemFeatures {
     pub const NONE: Self = Self(0);
@@ -156,6 +160,8 @@ fn list_feature_sets(mask: SystemFeatures) -> Vec<SystemFeatures> {
     }
 }
 
+vstd::prelude::verus! {
+
 /// What one of these instructions does with the choices a chip makes, each with the features of its instruction the
 /// chip has.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -176,7 +182,14 @@ pub enum SystemInstructionBehavior {
 }
 
 impl SystemInstructionBehavior {
-    pub const fn to_instruction(self) -> Instruction<Infallible> {
+    /// HINT, MSR (immediate), SYS or SYSL, as the behavior names it.
+    pub const fn to_instruction(self) -> (instruction: Instruction<Infallible>)
+        ensures
+            self is Hint ==> instruction == Instruction::<Infallible>::Hint,
+            self is PstateWrite ==> instruction == Instruction::<Infallible>::MsrImmediate,
+            self is System ==> instruction == Instruction::<Infallible>::Sys,
+            self is SystemWithResult ==> instruction == Instruction::<Infallible>::Sysl,
+    {
         match self {
             Self::Hint(..) => Instruction::Hint,
             Self::PstateWrite(_) => Instruction::MsrImmediate,
@@ -185,6 +198,8 @@ impl SystemInstructionBehavior {
         }
     }
 }
+
+} // verus!
 
 /// Every behavior a chip is known to show for the instruction, none for another instruction: one for each set of
 /// features, and each choice besides; what CPP RCTX does is a choice only with FEAT_SPECRES.
@@ -238,6 +253,8 @@ pub(crate) fn list_system_instruction_behaviors(
     }
 }
 
+vstd::prelude::verus! {
+
 /// What CPP RCTX does at EL0 with SCTLR_EL1.EnRCTX clear.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[cfg_attr(
@@ -251,6 +268,8 @@ pub enum PredictionRestriction {
     /// Traps to EL1 as CFP RCTX and DVP RCTX do, as [EnRCTX](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/SCTLR-EL1--System-Control-Register--EL1-#:~:text=EnRCTX%2C%20bit%20%5B10%5D) documents.
     Trapped,
 }
+
+} // verus!
 
 /// The op2 of CPP RCTX.
 const PREFETCH_PREDICTION_RESTRICTION_OP2: u32 = 7;

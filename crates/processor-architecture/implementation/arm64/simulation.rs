@@ -240,23 +240,53 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
         }
         undecided
     }
+}
 
-    /// The listed instruction this behavior is of, where the chip implements it; none for an instruction the chip
-    /// lacks, whose words the step relation, which states every listed instruction as implemented, does not describe,
-    /// and for MRS of CTR_EL0 and the level's own instructions, which the list does not hold.
-    pub(crate) fn to_implemented_instruction(&self) -> Option<Instruction<Infallible>> {
+vstd::prelude::verus! {
+
+impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
+    /// The listed instruction a behavior is of, where the chip implements it: the one its listing names. None for an
+    /// instruction the chip lacks, whose words the step relation, which states every listed instruction as implemented,
+    /// does not describe, and for MRS of CTR_EL0 and the level's own instructions, which the list does not hold.
+    pub(crate) open spec fn implemented_instruction(self) -> Option<Instruction<Infallible>> {
+        match self {
+            Self::Documented(documented) => Some(documented.listed()),
+            Self::WithoutOptionalEncodings(documented) => Some(documented.listed()),
+            Self::LoadStore { instruction, .. } => Some(instruction.listed()),
+            Self::Brk => Some(Instruction::Brk),
+            Self::Rdvl(_) => Some(Instruction::Rdvl),
+            Self::WaitForInterrupt(_) => Some(Instruction::Wfi),
+            Self::SystemRegisterMove { direction: AccessDirection::Read, .. } => Some(Instruction::Mrs),
+            Self::SystemRegisterMove { direction: AccessDirection::Write, .. } => Some(Instruction::MsrRegister),
+            Self::Scalable { instruction, .. } => Some(instruction),
+            Self::ScalableAccess { instruction, .. } => Some(instruction),
+            Self::ElementAccess { instruction, .. } => Some(instruction),
+            Self::Structure { instruction, .. } => Some(instruction.listed()),
+            Self::TagAccess { instruction, .. } => Some(instruction.listed()),
+            Self::SystemInstruction(crate::system_instruction::SystemInstructionBehavior::Hint(..)) => Some(Instruction::Hint),
+            Self::SystemInstruction(crate::system_instruction::SystemInstructionBehavior::PstateWrite(_)) => Some(Instruction::MsrImmediate),
+            Self::SystemInstruction(crate::system_instruction::SystemInstructionBehavior::System(..)) => Some(Instruction::Sys),
+            Self::SystemInstruction(crate::system_instruction::SystemInstructionBehavior::SystemWithResult(_)) => Some(Instruction::Sysl),
+            Self::Unimplemented(_) => None,
+            Self::MrsCtrEl0 { .. } => None,
+            Self::LevelSpecific(_) => None,
+        }
+    }
+
+    /// Returns the listed instruction this behavior is of, where the chip implements it.
+    pub(crate) fn to_implemented_instruction(&self) -> (instruction: Option<Instruction<Infallible>>)
+        ensures
+            instruction == self.implemented_instruction(),
+    {
         match *self {
             Self::Documented(documented) | Self::WithoutOptionalEncodings(documented) => {
                 Some(documented.instruction())
-            }
+            },
             Self::LoadStore { instruction, .. } => Some(instruction.instruction()),
             Self::Brk => Some(Instruction::Brk),
             Self::Rdvl(_) => Some(Instruction::Rdvl),
             Self::WaitForInterrupt(_) => Some(Instruction::Wfi),
-            Self::SystemRegisterMove {
-                direction: AccessDirection::Read,
-                ..
-            } => Some(Instruction::Mrs),
+            Self::SystemRegisterMove { direction: AccessDirection::Read, .. } => Some(Instruction::Mrs),
             Self::SystemRegisterMove { .. } => Some(Instruction::MsrRegister),
             Self::Scalable { instruction, .. }
             | Self::ScalableAccess { instruction, .. }
@@ -268,6 +298,8 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
         }
     }
 }
+
+} // verus!
 
 /// The user level adds no instruction, so it has none to simulate.
 impl Simulator<Arm64<User>> for Infallible {

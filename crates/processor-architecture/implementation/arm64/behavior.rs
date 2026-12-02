@@ -152,8 +152,6 @@ pub enum FaultAddressTag {
     ClearsTopNibble,
 }
 
-} // verus!
-
 /// What WFI does at EL0: EL1 traps it where [SCTLR_EL1.nTWI](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/SCTLR-EL1--System-Control-Register--EL1-#:~:text=nTWI%2C%20bit%20%5B16%5D) is clear, and it waits for an interrupt or
 /// completes where it is set.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -194,6 +192,8 @@ pub enum VectorLength {
     Bits1024,
     Bits2048,
 }
+
+} // verus!
 
 impl VectorLength {
     pub const fn to_bytes(self) -> i64 {
@@ -270,34 +270,6 @@ impl PreciseInstruction<Infallible> {
                 PreciseInstruction::WithoutOptionalEncodings(documented)
             }
             Self::LevelSpecific(never) => match never {},
-        }
-    }
-
-    pub const fn to_instruction(self) -> Instruction<Infallible> {
-        match self {
-            Self::Documented(documented) | Self::WithoutOptionalEncodings(documented) => {
-                documented.instruction()
-            }
-            Self::LoadStore { instruction, .. } => instruction.instruction(),
-            Self::Brk => Instruction::Brk,
-            Self::Rdvl(_) => Instruction::Rdvl,
-            Self::WaitForInterrupt(_) => Instruction::Wfi,
-            Self::SystemRegisterMove {
-                direction: AccessDirection::Read,
-                ..
-            } => Instruction::Mrs,
-            Self::SystemRegisterMove {
-                direction: AccessDirection::Write,
-                ..
-            } => Instruction::MsrRegister,
-            Self::MrsCtrEl0 { .. } => Instruction::MrsCtrEl0,
-            Self::Scalable { instruction, .. }
-            | Self::ScalableAccess { instruction, .. }
-            | Self::ElementAccess { instruction, .. }
-            | Self::Unimplemented(instruction) => instruction,
-            Self::Structure { instruction, .. } => instruction.instruction(),
-            Self::TagAccess { instruction, .. } => instruction.instruction(),
-            Self::SystemInstruction(behavior) => behavior.to_instruction(),
         }
     }
 }

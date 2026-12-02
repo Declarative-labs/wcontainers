@@ -21,6 +21,8 @@ const DUPLICATE_INDEX: &[Field] = &[Field::new(22, 2), Field::new(16, 5)];
 /// Bits of tsz in DUP (indexed).
 const DUPLICATE_SIZE_BITS: u32 = 5;
 
+vstd::prelude::verus! {
+
 /// What one element of a reduction combines, as a value of the element's bits or of 64 bits for a sum.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[cfg_attr(
@@ -103,6 +105,8 @@ pub enum MoveOperation {
     Select,
     Reduce(Reduction),
 }
+
+} // verus!
 
 const fn vector(field: Field, values: VectorValues) -> ScalableOperand {
     ScalableOperand::Vector {
