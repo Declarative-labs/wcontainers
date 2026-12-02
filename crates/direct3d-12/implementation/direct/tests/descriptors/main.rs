@@ -361,6 +361,12 @@ fn a_descriptor_of_another_devices_heap_is_refused() {
         rtv_line(7041, 1),
         "the same to its own device"
     );
+    let theirs_cbv = heap(other, CBV_SRV_UAV, 2, 7042);
+    assert_eq!(
+        create_srv(device, start(theirs_cbv) + SERVED_INCREMENT),
+        Vec::<String>::new(),
+        "a shader resource view into another device's heap"
+    );
 }
 
 #[test]
@@ -587,6 +593,23 @@ fn a_list_refuses_a_descriptor_past_its_heap_of_another_type_or_device_and_more_
         none,
         "another device's heap as the depth stencil view's (an RTV heap too)"
     );
+    let their_dsv = heap(other, DSV, 2, 7075);
+    assert_eq!(
+        om_set(
+            list,
+            1,
+            &[r],
+            false,
+            Some(start(their_dsv) + SERVED_INCREMENT)
+        ),
+        none,
+        "another device's DSV heap as the depth stencil view's"
+    );
+    assert_eq!(
+        om_set(list, 1, &[r], false, Some(d + SERVED_INCREMENT)),
+        om_line(&[(7071, 0)], Some((7072, 1))),
+        "its own device's"
+    );
     let nine: Vec<u64> = (0..9).map(|at| b + at * SERVED_INCREMENT).collect();
     assert_eq!(
         om_set(list, 9, &nine, false, None),
@@ -724,11 +747,21 @@ fn the_calling_glue_refuses_a_descriptor_past_its_heap_of_another_type_or_device
     let rtv = system_heap(&device, RTV, 3);
     let dsv = system_heap(&device, DSV, 2);
     let theirs = system_heap(&other, RTV, 3);
+    let theirs_cbv = system_heap(&other, CBV_SRV_UAV, 2);
     let none: [u64; 0] = [];
     assert_eq!(
         received_by_the_system(|| device.create_render_target_view(None, None, d(&rtv, 3))),
         none,
         "one past the count"
+    );
+    assert_eq!(
+        received_by_the_system(|| device.create_shader_resource_view(
+            None,
+            None,
+            d(&theirs_cbv, 1)
+        )),
+        none,
+        "an SRV into another device's heap"
     );
     assert_eq!(
         received_by_the_system(|| device.create_render_target_view(None, None, d(&rtv, u32::MAX))),
@@ -843,6 +876,7 @@ fn the_calling_glue_refuses_a_lists_descriptor_past_its_heap_of_another_type_or_
     let rtv = system_heap(&device, RTV, 3);
     let dsv = system_heap(&device, DSV, 2);
     let theirs = system_heap(&other, RTV, 3);
+    let their_dsv = system_heap(&other, DSV, 2);
     let nine = system_heap(&device, RTV, 9);
     let none: [u64; 0] = [];
     let refused = |call: &dyn Fn()| {
@@ -876,6 +910,11 @@ fn the_calling_glue_refuses_a_lists_descriptor_past_its_heap_of_another_type_or_
         refused(&|| list.om_set_render_targets(&[d(&theirs, 0)], None)),
         (none.to_vec(), -1),
         "another device's render target"
+    );
+    assert_eq!(
+        refused(&|| list.om_set_render_targets(&[d(&rtv, 0)], Some(d(&their_dsv, 1)))),
+        (none.to_vec(), -1),
+        "another device's DSV heap as the depth stencil view's"
     );
     let all: Vec<Descriptor<'_, SystemDirect3D12>> = (0..9).map(|at| d(&nine, at)).collect();
     assert_eq!(
