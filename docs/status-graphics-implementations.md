@@ -2499,6 +2499,71 @@ an example of the directx crate).
   w2, k3 and r12 planted again; the webgl sweep to its end with a shorter timeout, its native survivors through the Chrome suite, tests for
   the real ones; then webgpu's files. Waits on nothing. GI5 on x86-64 waits on a machine.
 
+## The twenty-fifth run (2026-12-01): every buffer range kept to its own buffer, the third guest byte route, t2 caught
+
+His main c92aa9f65 was already merged at the start (6d317965f); his 34 `interface.rs` files and the files beside them
+are byte-identical to it at the tip (MEASURED). Evidence (job scripts, plant lists, runner, logs) is in scratch
+graphics-implementations/evidence/r25; nothing but source is committed. ARM64 only.
+
+- (1) SECURITY first: a buffer range past its buffer's end. Uniform buffers written often share one API buffer (the
+  arena), so a range past one buffer's end reaches the next buffer, and WebGPU's own checks cannot see it. Every call
+  that turns a guest offset into a place in a buffer now refuses such a range by one rule (memory.rs `inside`:
+  offset plus length within the size, no wrap past 2^64): `write_buffer` and `write_buffer_from`, `copy_buffer` (both
+  ends; its sum could wrap before), `clear_buffer` (could wrap before), `read_back` of a buffer (had no bound),
+  `copy_buffer_to_texture` and `copy_texture_to_buffer` (had no bound; the rows and layers counted in 128 bits),
+  `resolve_queries`, binding sets' buffer ranges (had no bound), and a draw's vertex and index buffer offsets (a
+  guest offset past the end made wgpu panic the device thread). unit_tests/bounds.rs states it on three arena
+  buffers in a row: a range ending one byte and four bytes past the middle one's end, or passing 2^64, is refused
+  (the device lost with `Error`, nothing recorded) and all three keep every byte; ranges starting at zero or ending
+  exactly at the end land in the middle buffer alone.
+- (2) The check's second survivor: a read back finished into fewer bytes than it holds gives the first of them and
+  drops the rest, through `finish_read` and `finish_read_into`, for buffers and texture rows; a longer destination
+  keeps its bytes past the read (tested).
+- (3) GI5's third method: WebGPU overrides `write_texture_from`. A texture holding the guest's own format takes each
+  row once from the held bytes into the queue's staging memory (4 KiB parts), copied in the lead encoder ahead of
+  recorded commands or in command order; textures record a lead copy as buffers do, so an owned write after it goes
+  the same way and lands after it. Converted and decoded formats convert from one copy, as they do owned bytes. Tested
+  per route, in call order with owned writes, for rows longer than a part, too few bytes (refused), a BC texture on
+  both devices and a converted format; tests/guest_copies.rs observes the copy as for buffers (the two peak tests
+  now take turns: side by side, one's copies showed in the other's peak).
+- (4) webgl's t2: the check's texture-to-index copy used 8- to 32-bit integer texels, which `readPixels` repacks, so
+  even a buffer holding vertices took the host route and the GPU route's `unknown` was reached by nothing. The texels
+  are `rgba8unorm` now, and the check states the route (`HostCopyReadBack` once for an index-only buffer, none for
+  one holding vertices too). t2, t1, w2, k3 and r12 are caught.
+
+Plant lists and cargo-mutants, each baseline passing with no plant (MEASURED):
+
+| List (test command) | Commit | Rows | Caught | Survived | Did not build |
+|---|---|---|---|---|---|
+| buffer bounds, every path by bound, wrap and base, the check's u1 and u2 (lavapipe) | d21297ce7 | 32 | 32 | 0 | 0 |
+| `write_texture_from` and the texel route, by argument and branch (lavapipe) | d21297ce7 | 22 | 22 | 0 | 0 |
+| cargo-mutants, the run's changed lines of five webgpu files (`--in-diff`, lavapipe) | d21297ce7 | 127 | 122 | 0 | 5 unviable |
+| webgl t2, t1, w2, k3, r12 (full native and Chrome) | 29ce64f5b | 5 | 5 | 0 | 0 |
+
+The webgl flake is still open. Twice this run, both in the plant runner's own baseline, `lists_draw_the_largest_index_as_a_vertex`
+failed at "U8: copied from a texture, VERTEX | INDEX" (nothing drawn); it passed in 2 more runner baselines, 1 with
+prints added, 30 runs of the check alone, 12 of the whole Mesa binary, 30 of it six at a time (load 66 to 84) and 3
+of webgl's whole native command (MEASURED). Both this and r24's failure are 8-bit indices the GPU wrote into the
+buffer's data twin and the draw then read; the cause is not found.
+
+Unplanted at the tip (MEASURED): every graphics package checks with Mesa as before (opengl 1,412 errors, 1,403
+`unsafe`; nir all-targets 47); WASM-LIBS, the three examples and WASM-CLIPPY 0; webgpu on lavapipe 231 passed, the
+known 3 failed, 4 ignored; shaders 158; recording 377; CLIPPY-GPU, CLIPPY-NIR and FMT 0 (d21297ce7); webgl native
+176 passed, OpenGL ES direct 18, Chrome shared suite 89/89 (c674f8851; webgl unchanged since but for the check, whose
+full native and Chrome run is the replant baseline above). Lock ff4e327184dc1896, unchanged.
+
+### Milestones
+
+- Reached: the check's two blocking items, each with its test and the check's own plant caught; every sibling path
+  of the arena bound tested and planted; GI5's three methods overridden on WebGPU; t2 caught.
+- Not reached: a webgl suite that passes every time (above); survivors 0 over all of webgl's and webgpu's hand-written
+  Rust. The 155 webgl mutants the r24 sweep missed natively, each applied by cargo-mutants' own diff at 6d317965f and
+  run by the whole Chrome list (155 checks): 22 caught, 133 survive both (implementation.rs 108, caps.rs 18,
+  convert.rs 6, depth.rs 1; by function: caps 18, destroy_held 13, blit_keeps 10, copy_samples 8, stencil_copy_of 5,
+  blit_resolve 5, and 31 others with 4 or fewer) (MEASURED).
+- Next: the flake (it waits on nothing); tests for those 133, or the code reached by nothing removed; the other
+  2,058 webgl mutants and webgpu's files. GI5's cost on x86-64 waits on a machine.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -2617,3 +2682,9 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   conformance suite's edges to byte-sink, byte-source and volatile-bytes, and the kernel's to vstd as cargo
   regenerates the owner's main). Tools on the machine only: wasm-bindgen-cli 0.2.130, playwright-core 1.55.0, the linter
   build, deleted at the end. No hostile-guest suite exists, none was run.
+- Twenty-fifth run (6d317965f to 29ce64f5b): the same 424 lines (MEASURED with count-unsafe.sh at 6d317965f and
+  29ce64f5b: webgpu 19, shaders 71, shader-converters 5, nir 56, opengl 261, test-window 12, the rest 0; BLOCK 0); the
+  run's diff adds no line naming `unsafe`; no marked exception written; no new dependency (the lock unchanged). The
+  arena bound is a cross-buffer guard: every path to it is tested and planted. Tools on the machine only: cargo-mutants
+  27.1.0, wasm-bindgen-cli 0.2.130, playwright-core 1.55.0, deleted at the end. No hostile-guest suite exists, none was
+  run.
