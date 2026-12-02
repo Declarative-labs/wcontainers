@@ -2167,3 +2167,648 @@ fn a_counter_one_way_back_skips_bounds_no_turns() {
         "the stop and the times the proof failed"
     );
 }
+
+/// A loop and runs of it: from each x4, with the one page given (as [`page`] counts) reading and writing, how the run
+/// stops and the times the proof failed.
+struct StatedRuns {
+    place: &'static str,
+    code: Vec<u8>,
+    runs: Vec<(i64, i64, (Stopped, u64))>,
+}
+
+/// The runs at both bounds of the bytes a loop's turns touch, when `failed` is 1 for a loop whose proof covers exactly
+/// them and 0 for one with no proof: from `last` (the last byte touched is the one below [`STACK`]) the run finishes, a
+/// byte higher an access faults at [`STACK`]; from `first` (the first byte touched is [`STACK`]) the run finishes, a
+/// byte lower an access faults at the byte below [`STACK`].
+fn at_both_bounds(last: i64, first: i64, failed: u64) -> Vec<(i64, i64, (Stopped, u64))> {
+    let finished = Stopped::Finished(0);
+    vec![
+        (last, -1, (finished, 0)),
+        (last + 1, -1, (read_fault(STACK), failed)),
+        (first, 0, (finished, 0)),
+        (first - 1, 0, (read_fault(STACK - 1), failed)),
+    ]
+}
+
+/// Runs every loop of `loops` as its runs state.
+fn runs_as_stated(loops: Vec<StatedRuns>) {
+    for stated in loops {
+        for (x4, at, end) in stated.runs {
+            assert_eq!(
+                proven(&stated.code, x4, &[page(at)]),
+                end,
+                "{} from x4 at {x4}: the stop and the times the proof failed",
+                stated.place
+            );
+        }
+    }
+}
+
+/// `movz x5, #4` and a jump to a block placed last that moves x4 up by 8 and jumps back to a block placed before it,
+/// which loads at x4 (`ldr x2, [x4]`), counts x5 down and goes back to the move while it is not 0: the move comes first
+/// in every turn although it is placed after the load, so the four loads are at x4 + 8 to x4 + 32.
+fn moved_in_a_block_placed_after_its_access() -> Vec<u8> {
+    assembled(|ops| {
+        let (access, change, out) = (
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+        );
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; b =>change
+            ; =>access
+            ; ldr x2, [x4]
+            ; subs x5, x5, #1
+            ; b.ne =>change
+            ; b =>out
+            ; =>change
+            ; add x4, x4, #8
+            ; b =>access
+            ; =>out
+        )
+    })
+}
+
+/// `movz x5, #4` and a jump to a block placed last that loads at x4 and jumps back to a block placed before it, which
+/// moves x4 up by 8, counts x5 down and goes back to the load while it is not 0: the load comes first in every turn
+/// although it is placed after the move, so the four loads are at x4 to x4 + 24.
+fn access_in_a_block_placed_after_its_move() -> Vec<u8> {
+    assembled(|ops| {
+        let (access, change, out) = (
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+        );
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; b =>access
+            ; =>change
+            ; add x4, x4, #8
+            ; subs x5, x5, #1
+            ; b.ne =>access
+            ; b =>out
+            ; =>access
+            ; ldr x2, [x4]
+            ; b =>change
+            ; =>out
+        )
+    })
+}
+
+/// [`two_ways_in_a_turn`] with the block that moves x4 placed first, before the top: the turns still load at x4, move
+/// it, load at x4 + 8 and move it, and neither the load nor the move comes before the other in every turn.
+fn two_ways_in_a_turn_moved_first() -> Vec<u8> {
+    assembled(|ops| {
+        let (top, odd, join) = (
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+        );
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; b =>top
+            ; =>odd
+            ; add x4, x4, #8
+            ; b =>join
+            ; =>top
+            ; tbnz x5, #0, =>odd
+            ; ldr x2, [x4]
+            ; =>join
+            ; subs x5, x5, #1
+            ; b.ne =>top
+        )
+    })
+}
+
+/// `movz x5, #4` and a jump to a block placed last that counts x5 down and jumps back to a block placed before it,
+/// which loads at x4 and moves it up by 8 (`ldr x2, [x4], #8`) and goes back while x5 is not 0: the count comes before
+/// the comparison in every turn although it is placed after it, so the loop turns four times.
+fn counted_in_a_block_placed_after_its_comparison() -> Vec<u8> {
+    assembled(|ops| {
+        let (compare, change, out) = (
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+        );
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; b =>change
+            ; =>compare
+            ; ldr x2, [x4], #8
+            ; cmp x5, #0
+            ; b.ne =>change
+            ; b =>out
+            ; =>change
+            ; sub x5, x5, #1
+            ; b =>compare
+            ; =>out
+        )
+    })
+}
+
+/// `movz x5, #4`, then a top that loads at x4 and moves it up by 8 and jumps to a block placed last, which leaves when
+/// x5 is 0 and otherwise jumps back to a block placed between them that counts x5 down and goes to the top: the
+/// comparison comes before the count in every turn although it is placed after it, so the top runs five times.
+fn compared_in_a_block_placed_after_its_count() -> Vec<u8> {
+    assembled(|ops| {
+        let (top, change, compare, out) = (
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+        );
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; =>top
+            ; ldr x2, [x4], #8
+            ; b =>compare
+            ; =>change
+            ; sub x5, x5, #1
+            ; b =>top
+            ; =>compare
+            ; cmp x5, #0
+            ; b.eq =>out
+            ; b =>change
+            ; =>out
+        )
+    })
+}
+
+/// `movz x5, #4` and a jump to the top, placed after the only way back, which counts x5 down and jumps to the top; the
+/// top loads at x4 and moves it up by 8 and goes to the way back while x5 is not 0: the comparison comes before the
+/// count in every turn, so the top runs five times.
+fn counted_on_a_way_back_placed_first() -> Vec<u8> {
+    assembled(|ops| {
+        let (top, change) = (ops.new_dynamic_label(), ops.new_dynamic_label());
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; b =>top
+            ; =>change
+            ; sub x5, x5, #1
+            ; b =>top
+            ; =>top
+            ; ldr x2, [x4], #8
+            ; cmp x5, #0
+            ; b.ne =>change
+        )
+    })
+}
+
+/// `movz x5, #4` and a jump to the top, placed after the only way back, which is a jump to the top alone; the top loads
+/// at x4 and moves it up by 8 and leaves when x5 is 0, and a block after it counts x5 down and jumps to the way back:
+/// the count, placed after the way back, comes on every way back, so the top runs five times.
+fn counted_after_a_way_back_placed_first() -> Vec<u8> {
+    assembled(|ops| {
+        let (back, top, out) = (
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+        );
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; b =>top
+            ; =>back
+            ; b =>top
+            ; =>top
+            ; ldr x2, [x4], #8
+            ; cmp x5, #0
+            ; b.eq =>out
+            ; sub x5, x5, #1
+            ; b =>back
+            ; =>out
+        )
+    })
+}
+
+/// [`counted_on_one_way_back`] with the way back that counts x5 down placed first, before the top: the top loads at x4
+/// and moves it up by 8 and leaves when x5 is 0, a block after it goes back to the top while bit 3 of x4 is set, and
+/// otherwise jumps to the count. The count is placed before the way back that skips it, and the loop has no proof.
+fn counted_on_one_way_back_placed_first() -> Vec<u8> {
+    assembled(|ops| {
+        let (change, top, out) = (
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+        );
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; b =>top
+            ; =>change
+            ; sub x5, x5, #1
+            ; b =>top
+            ; =>top
+            ; ldr x2, [x4], #8
+            ; cmp x5, #0
+            ; b.eq =>out
+            ; tbnz x4, #3, =>top
+            ; b =>change
+            ; =>out
+        )
+    })
+}
+
+/// `movz x5, #4` and a jump to the top, placed after a block that counts x5 down and goes back to the top while it is
+/// not 0; the top loads at x4 and moves it up by 8, goes back to itself while bit 3 of x4 is set and otherwise jumps to
+/// the count. The counting exit is placed first but is not on the top's own way back, and the loop has no proof.
+fn counting_exit_placed_before_a_way_back_that_skips_it() -> Vec<u8> {
+    assembled(|ops| {
+        let (exit, top, out) = (
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+        );
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; b =>top
+            ; =>exit
+            ; sub x5, x5, #1
+            ; cmp x5, #0
+            ; b.ne =>top
+            ; b =>out
+            ; =>top
+            ; ldr x2, [x4], #8
+            ; tbnz x4, #3, =>top
+            ; b =>exit
+            ; =>out
+        )
+    })
+}
+
+/// `movz x5, #4`, then a top that loads at x4 and moves it up by 8 and goes back to itself while bit 3 of x4 is set,
+/// then a block that counts x5 down and goes back to the top while it is not 0: the counting exit is not on the top's
+/// own way back, and the loop has no proof.
+fn counting_exit_placed_after_a_way_back_that_skips_it() -> Vec<u8> {
+    assembled(|ops| {
+        let top = ops.new_dynamic_label();
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; =>top
+            ; ldr x2, [x4], #8
+            ; tbnz x4, #3, =>top
+            ; sub x5, x5, #1
+            ; cmp x5, #0
+            ; b.ne =>top
+        )
+    })
+}
+
+/// `movz x5, #4`, then a top that skips a count of x5 down while bit 3 of x4 is clear, then a block that loads at x4
+/// and moves it up by 8 and goes back while x5 is not 0: the count is placed before the comparison but comes only in
+/// some turns, and the loop has no proof.
+fn counted_on_one_way_placed_before_its_comparison() -> Vec<u8> {
+    assembled(|ops| {
+        let (top, compare) = (ops.new_dynamic_label(), ops.new_dynamic_label());
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; =>top
+            ; tbz x4, #3, =>compare
+            ; sub x5, x5, #1
+            ; =>compare
+            ; ldr x2, [x4], #8
+            ; cmp x5, #0
+            ; b.ne =>top
+        )
+    })
+}
+
+/// [`counted_on_one_way_placed_before_its_comparison`] with the count placed last, after the comparison, reached by a
+/// jump while bit 3 of x4 is set and jumping back to the comparison: the turns run as there, and the loop has no proof.
+fn counted_on_one_way_placed_after_its_comparison() -> Vec<u8> {
+    assembled(|ops| {
+        let (top, compare, change, out) = (
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+        );
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; =>top
+            ; tbz x4, #3, =>compare
+            ; b =>change
+            ; =>compare
+            ; ldr x2, [x4], #8
+            ; cmp x5, #0
+            ; b.ne =>top
+            ; b =>out
+            ; =>change
+            ; sub x5, x5, #1
+            ; b =>compare
+            ; =>out
+        )
+    })
+}
+
+/// The rule for how many steps a moving register has taken where it is read goes by which block comes first in every
+/// turn, never by which is placed first: in loops whose blocks are placed in an order that differs from the order the
+/// turn runs them, for an access's base (the move placed after the access it comes before, the access placed after the
+/// move it comes before, and neither first with the move placed first), for the counter at the counting exit (the count
+/// placed after the comparison it comes before, the comparison placed after the count it comes before, and the only way
+/// back placed first), for the rule that the count comes on every way back (placed after a way back, and placed before
+/// a way back that skips it), for the rule that the counting exit is on every way back (placed before and after a way
+/// back that skips it), and for a count on only one way of the turn (placed before and after the comparison), the proof
+/// covers exactly the bytes the turns touch, or covers more where neither block comes first, or is not made. From
+/// [`STACK`] less 40 and less 48 with only the page below allowed, the loops with no proof load at [`STACK`] on their
+/// last turn, checked, and fault there.
+#[test]
+fn every_steps_rule_use_goes_by_the_turn_not_by_the_placing() {
+    let finished = Stopped::Finished(0);
+    let unproven = || {
+        vec![
+            (-40, -1, (read_fault(STACK), 0)),
+            (-48, -1, (read_fault(STACK), 0)),
+        ]
+    };
+    runs_as_stated(vec![
+        StatedRuns {
+            place: "the base moved in a block placed after the access it comes before",
+            code: moved_in_a_block_placed_after_its_access(),
+            runs: at_both_bounds(-40, -8, 1),
+        },
+        StatedRuns {
+            place: "the base read in a block placed after the move it comes before",
+            code: access_in_a_block_placed_after_its_move(),
+            runs: at_both_bounds(-32, 0, 1),
+        },
+        StatedRuns {
+            place: "the base read on one way of the turn and moved on the other, the move placed first",
+            code: two_ways_in_a_turn_moved_first(),
+            runs: vec![
+                (-40, -1, (finished, 0)),
+                (-39, -1, (finished, 1)),
+                (0, 0, (finished, 0)),
+                (-1, 0, (read_fault(STACK - 1), 1)),
+            ],
+        },
+        StatedRuns {
+            place: "the counter moved in a block placed after the comparison it comes before",
+            code: counted_in_a_block_placed_after_its_comparison(),
+            runs: at_both_bounds(-32, 0, 1),
+        },
+        StatedRuns {
+            place: "the counter compared in a block placed after the count it comes before",
+            code: compared_in_a_block_placed_after_its_count(),
+            runs: at_both_bounds(-40, 0, 1),
+        },
+        StatedRuns {
+            place: "the counter moved on the only way back, placed first",
+            code: counted_on_a_way_back_placed_first(),
+            runs: at_both_bounds(-40, 0, 1),
+        },
+        StatedRuns {
+            place: "the counter moved in a block placed after the only way back",
+            code: counted_after_a_way_back_placed_first(),
+            runs: at_both_bounds(-40, 0, 1),
+        },
+        StatedRuns {
+            place: "the counter moved in a block placed before a way back that skips it",
+            code: counted_on_one_way_back_placed_first(),
+            runs: unproven(),
+        },
+        StatedRuns {
+            place: "the counting exit placed before a way back that skips it",
+            code: counting_exit_placed_before_a_way_back_that_skips_it(),
+            runs: unproven(),
+        },
+        StatedRuns {
+            place: "the counting exit placed after a way back that skips it",
+            code: counting_exit_placed_after_a_way_back_that_skips_it(),
+            runs: unproven(),
+        },
+        StatedRuns {
+            place: "the counter moved on one way of the turn, placed before the comparison",
+            code: counted_on_one_way_placed_before_its_comparison(),
+            runs: unproven(),
+        },
+        StatedRuns {
+            place: "the counter moved on one way of the turn, placed after the comparison",
+            code: counted_on_one_way_placed_after_its_comparison(),
+            runs: unproven(),
+        },
+    ]);
+}
+
+/// x5 set to `start` (`movz`, or `movn` of its complement when it is negative).
+fn set_x5(ops: &mut Ops, start: i16) {
+    if start < 0 {
+        let complement = u32::from((!start).cast_unsigned());
+        dynasm!(ops ; .arch aarch64 ; movn x5, #complement);
+    } else {
+        let start = u32::from(start.cast_unsigned());
+        dynasm!(ops ; .arch aarch64 ; movz x5, #start);
+    }
+}
+
+/// x5 set to `start`, then a loop of one block: `change` (which moves x5 by one), a load at x4 that moves x4 up by 8
+/// (`ldr x2, [x4], #8`) and `compare` (a comparison of x5 and a branch back to the top under it), then an exit.
+fn counted_by_a_comparison(
+    start: i16,
+    change: fn(&mut Ops),
+    compare: fn(&mut Ops, DynamicLabel),
+) -> Vec<u8> {
+    assembled(|ops| {
+        let top = ops.new_dynamic_label();
+        set_x5(ops, start);
+        dynasm!(ops ; .arch aarch64 ; =>top);
+        change(ops);
+        dynasm!(ops ; .arch aarch64 ; ldr x2, [x4], #8);
+        compare(ops, top);
+    })
+}
+
+/// x5 set to `start`, then a loop whose top loads at x4 and moves it up by 8 and leaves under `leave` (a comparison of
+/// x5 and a branch out), then a block that runs `change` (which moves x5 by one) and jumps back to the top.
+fn left_by_a_comparison_at_its_top(
+    start: i16,
+    leave: fn(&mut Ops, DynamicLabel),
+    change: fn(&mut Ops),
+) -> Vec<u8> {
+    assembled(|ops| {
+        let (top, out) = (ops.new_dynamic_label(), ops.new_dynamic_label());
+        set_x5(ops, start);
+        dynasm!(ops ; .arch aarch64 ; =>top ; ldr x2, [x4], #8);
+        leave(ops, out);
+        change(ops);
+        dynasm!(ops ; .arch aarch64 ; b =>top ; =>out);
+    })
+}
+
+/// The counting exit's turns, for each relation a comparison of the counter can go on under (below or above the bound,
+/// that bound itself in or out, unsigned and signed), with the count before the comparison in the turn (it reads the
+/// counter one step ahead) and after it (no step ahead), cover exactly the bytes the turns touch: four turns from a
+/// count before the comparison, five loads from one after it, as the ARM64 conditions decide.
+#[test]
+fn every_counting_exit_relation_and_step_ahead_tests_exactly_its_turns() {
+    let loops = [
+        (
+            "up by one while below 4, unsigned (b.lo), the count first",
+            counted_by_a_comparison(
+                0,
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #1),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #4 ; b.lo =>top),
+            ),
+            -32,
+        ),
+        (
+            "up by one while at most 3, unsigned (b.ls), the count first",
+            counted_by_a_comparison(
+                0,
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #1),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #3 ; b.ls =>top),
+            ),
+            -32,
+        ),
+        (
+            "down by one from 5 while above 1, unsigned (b.hi), the count first",
+            counted_by_a_comparison(
+                5,
+                |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #1),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #1 ; b.hi =>top),
+            ),
+            -32,
+        ),
+        (
+            "down by one from 5 while at least 2, unsigned (b.hs), the count first",
+            counted_by_a_comparison(
+                5,
+                |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #1),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #2 ; b.hs =>top),
+            ),
+            -32,
+        ),
+        (
+            "up by one from -4 while below 0, signed (b.lt), the count first",
+            counted_by_a_comparison(
+                -4,
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #1),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #0 ; b.lt =>top),
+            ),
+            -32,
+        ),
+        (
+            "down by one from 5 while above 1, signed (b.gt), the count first",
+            counted_by_a_comparison(
+                5,
+                |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #1),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #1 ; b.gt =>top),
+            ),
+            -32,
+        ),
+        (
+            "up by one, leaving at its top at 4 or more, unsigned (b.hs out), the count after",
+            left_by_a_comparison_at_its_top(
+                0,
+                |ops, out| dynasm!(ops ; .arch aarch64 ; cmp x5, #4 ; b.hs =>out),
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #1),
+            ),
+            -40,
+        ),
+        (
+            "down by one from 4, leaving at its top at 0 or less, unsigned (b.ls out), the count after",
+            left_by_a_comparison_at_its_top(
+                4,
+                |ops, out| dynasm!(ops ; .arch aarch64 ; cmp x5, #0 ; b.ls =>out),
+                |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #1),
+            ),
+            -40,
+        ),
+    ];
+    runs_as_stated(
+        loops
+            .into_iter()
+            .map(|(place, code, last)| StatedRuns {
+                place,
+                code,
+                runs: at_both_bounds(last, 0, 1),
+            })
+            .collect(),
+    );
+}
+
+/// The bytes x4 is from [`STACK`] for the loads of [`moving_32_bit_index`] from `start` to cover 32 bytes up to `top`
+/// bytes from [`STACK`]: its first load, at x4 plus `start` read as `extend` reads it, times 8, is 8 bytes below `top`.
+fn index_base(start: u32, signed: bool, top: i64) -> i64 {
+    let index = if signed {
+        i64::from(start.cast_signed())
+    } else {
+        i64::from(start)
+    };
+    top - 8 - index * 8
+}
+
+/// `movz x5, #4` and w6 set to `start`, then a loop of one block: a load at x4 plus w6 read as 32 bits, zero extended
+/// (or sign extended when `signed`) and times 8 (`ldr x2, [x4, w6, uxtw #3]`), w6 counted down by one, and x5 counted
+/// down and compared with a branch back while not 0: four loads, at w6 from `start` down to `start` less 3, each read
+/// as the extend reads it, so the index wraps when one of them is not a 32-bit value of that kind.
+fn moving_32_bit_index(start: u32, signed: bool) -> Vec<u8> {
+    let (low, high) = (start & 0xffff, start >> 16);
+    assembled(|ops| {
+        let top = ops.new_dynamic_label();
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; movz w6, #low
+            ; movk w6, #high, lsl #16
+            ; =>top
+        );
+        if signed {
+            dynasm!(ops ; .arch aarch64 ; ldr x2, [x4, w6, sxtw #3]);
+        } else {
+            dynasm!(ops ; .arch aarch64 ; ldr x2, [x4, w6, uxtw #3]);
+        }
+        dynasm!(ops ; .arch aarch64
+            ; sub w6, w6, #1
+            ; subs x5, x5, #1
+            ; b.ne =>top
+        );
+    })
+}
+
+/// A moving 32-bit index whose last value stays a 32-bit value of its kind (zero extended at least 0, sign extended at
+/// least -2^31) gets a proof that covers exactly the bytes its four turns touch; one whose last value is one less wraps
+/// to the far end of the 32 bits, so the proof fails though every other load lies on the allowed page, and the checked
+/// copy faults at the wrapped address: x4 plus the index's largest value times 8.
+#[test]
+fn every_moving_32_bit_index_bound_tests_exactly_its_turns() {
+    let largest = |signed: bool| -> i64 {
+        if signed {
+            i64::from(i32::MAX)
+        } else {
+            i64::from(u32::MAX)
+        }
+    };
+    let mut loops = Vec::new();
+    for (signed, lowest) in [(false, 0), (true, i32::MIN.cast_unsigned())] {
+        let kept = lowest + 3;
+        let wraps = lowest + 2;
+        let last = index_base(kept, signed, 0);
+        let first = index_base(kept, signed, 32);
+        loops.push(StatedRuns {
+            place: if signed {
+                "sign extended, the last value -2^31"
+            } else {
+                "zero extended, the last value 0"
+            },
+            code: moving_32_bit_index(kept, signed),
+            runs: at_both_bounds(last, first, 1),
+        });
+        let x4 = index_base(wraps, signed, 0);
+        loops.push(StatedRuns {
+            place: if signed {
+                "sign extended, the last value -2^31 less 1"
+            } else {
+                "zero extended, the last value -1"
+            },
+            code: moving_32_bit_index(wraps, signed),
+            runs: vec![(
+                x4,
+                -1,
+                (
+                    read_fault(STACK.wrapping_add_signed(x4 + largest(signed) * 8)),
+                    1,
+                ),
+            )],
+        });
+    }
+    runs_as_stated(loops);
+}
