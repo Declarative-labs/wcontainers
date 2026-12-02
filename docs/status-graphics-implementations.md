@@ -2564,6 +2564,78 @@ full native and Chrome run is the replant baseline above). Lock ff4e327184dc1896
 - Next: the flake (it waits on nothing); tests for those 133, or the code reached by nothing removed; the other
   2,058 webgl mutants and webgpu's files. GI5's cost on x86-64 waits on a machine.
 
+## The twenty-sixth run (2026-12-02): one generator for every arena range, the arena's slices, the flake measured
+
+His main c92aa9f65 was already merged (FETCH_HEAD an ancestor, 0 commits to take); his interface files are untouched
+(MEASURED). Evidence is in scratch graphics-implementations/evidence/r26; nothing but source is committed. ARM64 only.
+
+- (1) SECURITY: the check's three survivors (a depth aspect of `depth32float-stencil8` or `depth24plus-stencil8`, or
+  every uncompressed format, counted as one byte a texel by the buffer-texture bound) came from tests that used one
+  1-byte format. unit_tests/arena_ranges.rs is one generator: for every path that turns guest numbers into a range of
+  an arena buffer (writes, writes from held bytes, read backs, copies between buffers both ways, copies between a
+  buffer and a texture both ways for every format and aspect at three layouts, clears for each pattern length, query
+  resolves, uniform and storage binding ranges, and texture writes' byte counts), on three arena buffers in a row, it
+  makes the range ending exactly at the end (carried out, only its own bytes change), the same on buffers a byte
+  shorter, the range one unit on (byte, pattern, result, block), and the range past 2^64 (each refused, nothing
+  recorded, all three buffers keep every byte). Block sizes come from its own table of the WebGPU specification's
+  "texel block copy footprint" (DXGI sizes for the formats WebGPU lacks), not from the back end's. 76 of the 82 formats
+  and aspects run on lavapipe; ETC2 and ASTC (6) are not held by it.
+- (2) The bound was not the only one: every route of a buffer-texture copy through a staged texture checked it again
+  with the staged format, so an undercounted aspect was caught later by chance (k30 survived that way). The guest's
+  call is now bounded once (memory.rs `copy_buffer_texture`) and its routes copy their rows by `copy_rows`, which does
+  not check again.
+- (3) The arena's own slices: unit_tests/arena_slices.rs runs 900 seeded steps of creations, destroys, discards under
+  recorded copies, partial writes and submits against a model (every live buffer holds its bytes, every copy recorded
+  before a discard takes the bytes from before, no two live slices of one API buffer overlap, each inside its API
+  buffer), states that a full arena is replaced by one twice as large and one made for a large buffer holds four of
+  its slices, and that destroyed buffers' slices are taken again after a submit. bindings.rs states that a uniform
+  bound in a set and moved into a newer arena is read from there.
+- (4) Clears take only the interface's pattern lengths (1, 2, 4, 8, 16) and whole patterns, as webgl does; webgpu took
+  any length before. unit_tests/copy_routes.rs states the rules that pick routes: 16-bit depth from a buffer only
+  whole, counted at the copy's level; part of stencil drawn; every write route counting for vertex shadows; an ordered
+  depth write landing after recorded work and one nothing uses not splitting the pass; staged writes counted; whole
+  word copies in the arena and clears staying native; and Direct3D 12's gap rule (turned on in the device).
+- (5) The webgl flake: not reproduced, and the check now reports what it saw. 0 failures in 15,981 runs of the check
+  alone (plain, GL finish before each twin read, Mesa's shader cache off, two cores for four threads), 280 runs of the
+  whole Mesa binary, 160 of them four at once sharing a cold shader cache folder (Mesa wrote nothing to it), 24 runs of
+  webgl's whole native command each built from nothing, and 53.5 million readPixels-into-buffer-then-map runs of 1 by 1
+  texels plus 21,548 of 1024 by 1024 on two cores, none stale (MEASURED). So llvmpipe's map does wait for the copy, and
+  load, a cold cache and a fresh build do not bring it back. The same assertion fails when the copy into indices is not
+  marked unknown (plant w01): the message now says what the buffer holds, how many rewrites ran and what the same draw
+  gives again, which with w01 reads "holds [1, 2, 255, 3] (Ok(())), 0 rewrites, drawn again 0".
+
+Plant lists and cargo-mutants (MEASURED; each baseline passed with no plant):
+
+| List | Commit | Rows | Caught | Survived |
+|---|---|---|---|---|
+| arena: r25's 32 bound plants, the check's 23 bound plants (k16, k30, k31 among them), and each format row's block bytes one too small and one too large (160) | a8960607e | 215 | 199 | 16 |
+| the same arena list again at the run's last code | b25c9ee18 | 215 | 199 | 16 |
+| cargo-mutants `--in-diff`, the bound split | a8960607e | 3 | 3 | 0 |
+| cargo-mutants, memory.rs's 26 bound and arena functions | a8960607e | 326 | 267 | 57 (2 unviable) |
+| those 57 again with the new tests (lines since changed: 2 not run) | work, then 2740ffde3 | 55 | 40 | 15 |
+| cargo-mutants, the rest of memory.rs and packed.rs | 6d1ad51d9 | 645 | 525 | 68 (48 unviable, 4 timeouts) |
+| of those 68, the arena moves and slice releases, with the new tests | b25c9ee18 (before rustfmt) | 7 | 5 | 2 |
+
+The 16 arena survivors: the block bytes of ETC2 and ASTC (12), formats lavapipe does not hold; and of the two
+combined depth-stencil rows (4), which no copy bound reads (each aspect counts its own format's row); all 16 also
+survive the whole webgpu suite, and 15 the gpu crate, recording and trace tests. The 15 bound survivors are
+equivalent: `|` for `^` over distinct flags (5), the temporary's place kept in the same place of its word (`%` for
+`+`, 2), and the split of layered copies into textures for wgpu's Direct3D 12 (8: both routes are right on Vulkan;
+INFERRED that Direct3D 12 tells them apart). Of the rest's 68, 61 are not yet answered (`resolved` 15,
+`copy_texture_impl` 14, `aspect_as_colour` 6, the staging pool and ring 9, depth and stencil copies 9, and others); the
+renamed buffer's generation (`moved` `+` for `*`) and the extra bind group (`moved` `&&` for `||`) also survive.
+
+### Milestones
+
+- Reached: the check's blocking item (k16, k30, k31 caught, by the generator alone) and its siblings: every arena path
+  for every held format; the arena allocator stated against a model.
+- Not reached: survivors 0 over memory.rs and packed.rs (61 of the rest unanswered); the flake's cause.
+
+At b25c9ee18 (MEASURED): every graphics package checks with Mesa as before (opengl 1,412 errors, 1,403 `unsafe`; nir
+all-targets 47); WASM-LIBS, the three examples and WASM-CLIPPY 0; webgpu on lavapipe 244 passed, the known 3 failed
+(BC7 tolerance, 16-bit floats, the window read), 4 ignored; webgl native 176, OpenGL ES direct 18; shaders 158;
+recording 377; CLIPPY-GPU, CLIPPY-NIR and FMT 0. Lock ff4e327184dc1896, unchanged.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -2688,3 +2760,8 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   arena bound is a cross-buffer guard: every path to it is tested and planted. Tools on the machine only: cargo-mutants
   27.1.0, wasm-bindgen-cli 0.2.130, playwright-core 1.55.0, deleted at the end. No hostile-guest suite exists, none was
   run.
+- Twenty-sixth run (cdcbbc324 to b25c9ee18): the same 424 lines (MEASURED with count-unsafe.sh at cdcbbc324 and
+  b25c9ee18: webgpu 19, shaders 71, shader-converters 5, nir 56, opengl 261, test-window 12, the rest 0; BLOCK 0); the
+  run's .rs diff adds no line naming `unsafe`; no marked exception written; no new dependency (the lock unchanged).
+  The arena guard is now stated for every path, every held format and aspect, and the allocator itself. Tools on the
+  machine only: cargo-mutants 27.1.0, deleted at the end. No hostile-guest suite exists, none was run.
