@@ -1,0 +1,618 @@
+//! The descriptions of `statement/process_compose.rs`: what the translator emits in the host-process way
+//! (`Way::Process`) is described by its blocks.
+//!
+//! - [`describe`] finds, word by word from a piece's first, the blocks `process_compose.rs`'s `process_described` asks
+//!   for, with the same shapes (its `process_shape_ok`); where it finds none the piece is not covered.
+//! - Each pin of that file is, byte for byte, what the translator emits for the guest code this file names, with the
+//!   description `describe` finds; `compute` checks there that the description is one `process_described` accepts, and
+//!   `process_described_is_confined` proves every such piece confined as the process way can be.
+//! - Over every form of the instruction list, the pieces are counted described or not, at look-ahead none and full.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use wcontainers_arm64::{Arm64, Way, forms};
+use wcontainers_translator::{LookAhead, NativeRequest, translate_instructions};
+use wcontainers_translator_confinement::{Made, Reg, Step, decode};
+
+const PROCESS_COMPOSE: &str = include_str!("../statement/process_compose.rs");
+const GUEST: u64 = 0x40_1000;
+/// process.rs `PROCESS_ENTRIES` less one entry, and the process way's slot table and its bytes.
+const ENTRIES_PAGE: u64 = 1 << 45;
+const SLOTS: u64 = 1 << 46;
+const SLOT_TABLE_BYTES: u64 = 1 << 46;
+
+fn translated(code: &[u32], look_ahead: LookAhead) -> Option<Vec<u32>> {
+    let request = NativeRequest {
+        look_ahead,
+        exact_replay: true,
+        stop: false,
+        step: false,
+    };
+    let bytes: Vec<u8> = code.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let out = translate_instructions::<Arm64>(&bytes, GUEST, &request, &Way::Process, &())?;
+    Some(
+        out.bytes()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|w| u32::from_le_bytes(*w))
+            .collect(),
+    )
+}
+
+/// process_compose.rs `ProcessDesc`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Desc {
+    Straight { j: i64 },
+    Either { j: i64, by: i64 },
+    Branch { j: i64, by: i64 },
+    Stop { j: i64 },
+    Exit { j: i64, slot: u64 },
+    Call { j: i64, e: i64 },
+    Jump { j: i64, n: i64, link: bool },
+    Switch { j: i64, t: i64, k: i64 },
+}
+
+impl Desc {
+    fn entry(&self) -> i64 {
+        match *self {
+            Desc::Straight { j }
+            | Desc::Either { j, .. }
+            | Desc::Branch { j, .. }
+            | Desc::Stop { j }
+            | Desc::Exit { j, .. }
+            | Desc::Call { j, .. }
+            | Desc::Jump { j, .. }
+            | Desc::Switch { j, .. } => j,
+        }
+    }
+
+    /// The Verus expression.
+    fn verus(&self) -> String {
+        match *self {
+            Desc::Straight { j } => format!("ProcessDesc::Straight {{ j: {j} }}"),
+            Desc::Either { j, by } => format!("ProcessDesc::Either {{ j: {j}, by: {by} }}"),
+            Desc::Branch { j, by } => format!("ProcessDesc::Branch {{ j: {j}, by: {by} }}"),
+            Desc::Stop { j } => format!("ProcessDesc::Stop {{ j: {j} }}"),
+            Desc::Exit { j, slot } => format!("ProcessDesc::Exit {{ j: {j}, slot: {slot:#x} }}"),
+            Desc::Call { j, e } => format!("ProcessDesc::Call {{ j: {j}, e: {e} }}"),
+            Desc::Jump { j, n, link } => {
+                format!("ProcessDesc::Jump {{ j: {j}, n: {n}, link: {link} }}")
+            }
+            Desc::Switch { j, t, k } => {
+                format!("ProcessDesc::Switch {{ j: {j}, t: {t}, k: {k} }}")
+            }
+        }
+    }
+}
+
+/// copy.rs `exit_words`: `movz x23, #h0`, `movk x23, #h1, lsl #16`, `movk x23, #h2, lsl #32`, `br x23`.
+fn exit_words(slot: u64) -> [u32; 4] {
+    let half = |k: u32| (((slot >> (16 * k)) & 0xffff) as u32) << 5;
+    [
+        0xd280_0000 + half(0) + 23,
+        0xf280_0000 + (1 << 21) + half(1) + 23,
+        0xf280_0000 + (2 << 21) + half(2) + 23,
+        BR_X23,
+    ]
+}
+
+/// branch.rs `floor_call`: `str x30, [x28, #88]`, `movz/movk/movk x30, entry`, `blr x30`.
+fn floor_call(entry: u64) -> [u32; 5] {
+    let half = |k: u32| (((entry >> (16 * k)) & 0xffff) as u32) << 5;
+    [
+        0xf900_2f9e,
+        0xd280_001e + half(0),
+        0xf280_001e + (1 << 21) + half(1),
+        0xf280_001e + (2 << 21) + half(2),
+        0xd63f_03c0,
+    ]
+}
+
+/// process_compose.rs `process_entry`: entry `e` of the floor in a host process.
+fn process_entry(e: i64) -> u64 {
+    ENTRIES_PAGE + 16 * e as u64
+}
+
+/// process_compose.rs `ubfiz44`: `ubfiz x23, xN, #2, #44` (31: the zero register).
+fn ubfiz44(n: i64) -> u32 {
+    0xd37e_ac17 + ((n as u32) << 5)
+}
+
+/// compose.rs `BFXIL_X23`, `EOR_X23_TABLE`, `ADR_X23_12`, `add_x23_index`; copy.rs `BR_X23`.
+const BFXIL_X23: u32 = 0xb342_0ef7;
+const EOR_X23_TABLE: u32 = 0xd252_02f7;
+const BR_X23: u32 = 0xd61f_02e0;
+const ADR_X23_12: u32 = 0x1000_0077;
+
+fn add_x23_index(t: i64) -> u32 {
+    0x8b20_6af7 + ((t as u32) << 16)
+}
+
+/// The word goes on to the next word or ends the run, and keeps x28 and xT (process_compose.rs `goes_on`): a word
+/// decode.rs gives as writing registers or as an access, none of them x28 or xT (an access writing back x28 too).
+fn goes_on(step: &Step, t: u8) -> bool {
+    let kept = |writes: &[(Reg, Made)]| {
+        writes
+            .iter()
+            .all(|(r, _)| *r != Reg::X(28) && *r != Reg::X(t))
+    };
+    match step {
+        Step::Plain(writes) => kept(writes),
+        Step::Access(access) => {
+            let back = matches!(
+                access.base,
+                wcontainers_translator_confinement::Base::Reg(
+                    wcontainers_translator_confinement::Source::Reg(Reg::X(b))
+                ) if access.moved.is_some() && (b == 28 || b == t)
+            );
+            kept(&access.loads) && !back
+        }
+        _ => false,
+    }
+}
+
+/// Finds the description of `words` (process_compose.rs `process_described`): the blocks entered from the first word,
+/// each place a block goes on to described in turn. `Err` names the first word no block kind describes.
+fn describe(words: &[u32]) -> Result<Vec<Desc>, String> {
+    let len = words.len() as i64;
+    let mut descs: Vec<Desc> = Vec::new();
+    let mut todo: Vec<i64> = vec![0];
+    let mut seen = BTreeSet::new();
+    let at = |i: i64| -> Option<u32> { (0..len).contains(&i).then(|| words[i as usize]) };
+    let holds =
+        |j: i64, w: &[u32]| -> bool { (0..w.len()).all(|k| at(j + k as i64) == Some(w[k])) };
+    while let Some(j) = todo.pop() {
+        if !seen.insert(j) {
+            continue;
+        }
+        let Some(word) = at(j) else {
+            return Err(format!("word {j} outside the piece"));
+        };
+        let mut next = |d: Desc, goes: &[i64]| {
+            descs.push(d);
+            todo.extend_from_slice(goes);
+        };
+        let half = |i: i64, k: u32| u64::from((at(i).unwrap_or(0) >> 5) & 0xffff) << (16 * k);
+        let built = half(j, 0) + half(j + 1, 1) + half(j + 2, 2);
+        // The exit: the slot its three moves build, in the slot table, then its four words checked whole.
+        if (SLOTS..SLOTS + SLOT_TABLE_BYTES).contains(&built) && holds(j, &exit_words(built)) {
+            next(Desc::Exit { j, slot: built }, &[]);
+            continue;
+        }
+        // The floor call: the entry its moves build (from the second word), then its five words checked whole. It
+        // goes on at the word after it, where the floor returns.
+        let entry = half(j + 1, 0) + half(j + 2, 1) + half(j + 3, 2);
+        if entry > ENTRIES_PAGE && (entry - ENTRIES_PAGE).is_multiple_of(16) {
+            let e = ((entry - ENTRIES_PAGE) / 16) as i64;
+            if (1..=256).contains(&e) && holds(j, &floor_call(process_entry(e))) {
+                next(Desc::Call { j, e }, &[j + 5]);
+                continue;
+            }
+        }
+        // The jump's last words: the slot of xN's guest address (x31: the zero register's), then with a `blr` three
+        // words writing x30 alone, and `br x23`.
+        let n = i64::from((word >> 5) & 31);
+        if word == ubfiz44(n) && holds(j + 1, &[BFXIL_X23, EOR_X23_TABLE]) {
+            let link = (3..6).all(|k| {
+                matches!(at(j + k).map(decode), Some(Step::Plain(w)) if matches!(w.as_slice(), [(Reg::X(30), _)]))
+            }) && at(j + 6) == Some(BR_X23);
+            if at(j + 3) == Some(BR_X23) || link {
+                next(Desc::Jump { j, n, link }, &[]);
+                continue;
+            }
+        }
+        let step = decode(word);
+        // A switch on a byte loaded into xT: words keeping xT and x28, then `adr x23, #12`, `add x23, x23, xT, uxtx
+        // #2`, `br x23` and the table's 256 words.
+        if let Step::Access(access) = &step
+            && let [(Reg::X(t), Made::Range(0, 255))] = access.loads.as_slice()
+            && *t != 23
+            // A byte loaded into x28 is refused here, as a load of x28.
+            && goes_on(&step, 28)
+        {
+            let t = *t;
+            let k = words
+                .iter()
+                .skip(j as usize + 1)
+                .take_while(|&&w| w != ADR_X23_12 && goes_on(&decode(w), t))
+                .count() as i64;
+            let p = j + k + 1;
+            if at(p) == Some(ADR_X23_12)
+                && at(p + 1) == Some(add_x23_index(i64::from(t)))
+                && at(p + 2) == Some(BR_X23)
+            {
+                // process_compose.rs's `j + k + 4 + 256 <= len` needs no test: a table word past the piece is
+                // refused where it is entered.
+                let table: Vec<i64> = (0..256).map(|v| p + 3 + v).collect();
+                next(
+                    Desc::Switch {
+                        j,
+                        t: i64::from(t),
+                        k,
+                    },
+                    &table,
+                );
+                continue;
+            }
+        }
+        match step {
+            ref s if goes_on(s, 28) => next(Desc::Straight { j }, &[j + 1]),
+            Step::Branch {
+                by,
+                conditional: false,
+                link: false,
+            } => next(Desc::Branch { j, by }, &[j + by / 4]),
+            Step::Branch {
+                by, link: false, ..
+            } => next(Desc::Either { j, by }, &[j + 1, j + by / 4]),
+            Step::Leaves => next(Desc::Stop { j }, &[]),
+            other => return Err(format!("word {j} {word:#010x}: {other:?}")),
+        }
+    }
+    // process_compose.rs asks the first block to be entered at the first word.
+    descs.sort_by_key(Desc::entry);
+    Ok(descs)
+}
+
+/// A pin line of process_compose.rs.
+fn pin(name: &str, words: &[u32], descs: &[Desc]) -> String {
+    let words: Vec<String> = words.iter().map(|w| format!("{w:#010x}u32")).collect();
+    let descs: Vec<String> = descs.iter().map(Desc::verus).collect();
+    format!(
+        "proof fn pin_{name}() {{ assert(process_described(seq![{}], seq![{}])) by (compute); }}",
+        words.join(", "),
+        descs.join(", ")
+    )
+}
+
+/// The guest code of each pin, one for each block kind: an add and a load copied (Straight) with their exit; a `b`
+/// (Branch); a counted loop at full look-ahead (Either, and the look); `svc #0` (Call); `br x5`, `blr x5`, `ret` and
+/// `br x18` and `ret xzr` (Jump, the last target's compare, the withheld source, the zero register); `st1 {v19.16b-v21.16b}, [sp]`
+/// at full look-ahead, whose stack pointer's alignment test raises a signal (Stop); and a jump through a table of a
+/// loaded byte (Switch: `adr x1, .+16; ldrb w2, [x0]; add x1, x1, x2, lsl #2; br x1`).
+fn pinned() -> Vec<(&'static str, Vec<u32>, LookAhead)> {
+    vec![
+        ("add", vec![0x9100_0420], LookAhead::None),
+        ("load", vec![0xf940_0022], LookAhead::None),
+        ("branch", vec![0x1400_0002], LookAhead::None),
+        (
+            "counted_loop",
+            vec![0x9100_0421, 0xf100_0400, 0x54ff_ffc1, 0xd61f_03c0],
+            LookAhead::Full,
+        ),
+        ("system_call", vec![0xd400_0001], LookAhead::None),
+        ("jump", vec![0xd61f_00a0], LookAhead::None),
+        ("call", vec![0xd63f_00a0], LookAhead::None),
+        ("return", vec![0xd65f_03c0], LookAhead::None),
+        ("jump_withheld", vec![0xd61f_0240], LookAhead::None),
+        ("return_zero", vec![0xd65f_03e0], LookAhead::None),
+        ("stack_alignment", vec![0x4c00_63f3], LookAhead::Full),
+        (
+            "switch",
+            vec![0x1000_0081, 0x3940_0002, 0x8b02_0821, 0xd61f_0020],
+            LookAhead::Full,
+        ),
+    ]
+}
+
+#[test]
+fn every_pin_of_the_process_composition_is_what_the_translator_emits_described() {
+    let lines: Vec<&str> = PROCESS_COMPOSE
+        .lines()
+        .filter(|l| l.starts_with("proof fn pin_"))
+        .collect();
+    let made: Vec<String> = pinned()
+        .iter()
+        .map(|(name, code, look_ahead)| {
+            let words =
+                translated(code, *look_ahead).unwrap_or_else(|| panic!("{name} translates"));
+            let descs = describe(&words).unwrap_or_else(|e| panic!("{name}: {e}"));
+            pin(name, &words, &descs)
+        })
+        .collect();
+    if lines != made {
+        for line in &made {
+            println!("{line}");
+        }
+    }
+    assert_eq!(
+        lines, made,
+        "each pin is the translator's words for its guest code, with their description"
+    );
+}
+
+/// Each pin names the block kind it is there for.
+#[test]
+fn the_pins_hold_every_block_kind() {
+    let mut kinds = BTreeSet::new();
+    for (name, code, look_ahead) in pinned() {
+        let words = translated(&code, look_ahead).unwrap_or_else(|| panic!("{name} translates"));
+        for d in describe(&words).unwrap_or_else(|e| panic!("{name}: {e}")) {
+            kinds.insert(format!("{d:?}").split(' ').next().unwrap_or("").to_string());
+        }
+    }
+    let all: BTreeSet<String> = [
+        "Straight", "Either", "Branch", "Stop", "Exit", "Call", "Jump", "Switch",
+    ]
+    .into_iter()
+    .map(String::from)
+    .collect();
+    assert_eq!(kinds, all);
+}
+
+#[derive(Default)]
+struct Count {
+    pieces: u64,
+    described: u64,
+    forms: u64,
+    forms_described: u64,
+    /// Why pieces are not described, by the kind of the word that stops them, and an example.
+    why: BTreeMap<String, (u64, String)>,
+}
+
+#[test]
+fn the_process_composition_covers_this_much_of_the_instruction_list() {
+    let all = forms::all();
+    let mut rng = fastrand::Rng::with_seed(0x2545_f491_4f6c_dd1d);
+    let mut counts = [Count::default(), Count::default()];
+    for form in all {
+        for (look_ahead, count) in [LookAhead::None, LookAhead::Full]
+            .into_iter()
+            .zip(counts.iter_mut())
+        {
+            let mut every = true;
+            let mut any = false;
+            for _ in 0..8 {
+                let word = form.word(rng.u32(..));
+                let Some(words) = translated(&[word], look_ahead) else {
+                    continue;
+                };
+                any = true;
+                count.pieces += 1;
+                match describe(&words) {
+                    Ok(_) => count.described += 1,
+                    Err(e) => {
+                        every = false;
+                        let kind: String = e
+                            .split(": ")
+                            .nth(1)
+                            .unwrap_or(&e)
+                            .chars()
+                            .take(24)
+                            .collect();
+                        let entry = count.why.entry(kind).or_insert((0, String::new()));
+                        entry.0 += 1;
+                        if entry.1.is_empty() {
+                            entry.1 = format!("{} {word:#010x}: {e}", form.name);
+                        }
+                    }
+                }
+            }
+            if any {
+                count.forms += 1;
+                count.forms_described += u64::from(every);
+            }
+        }
+    }
+    for (name, count) in ["none", "full"].into_iter().zip(&counts) {
+        println!(
+            "look-ahead {name}: forms {} of which every piece described {}; pieces {} described {}",
+            count.forms, count.forms_described, count.pieces, count.described
+        );
+        let mut why: Vec<_> = count.why.iter().collect();
+        why.sort_by_key(|(_, (n, _))| std::cmp::Reverse(*n));
+        for (kind, (n, example)) in why.iter().take(25) {
+            println!("    {n} {kind}: e.g. {example}");
+        }
+    }
+    let measured = counts.map(|c| (c.forms, c.forms_described, c.pieces, c.described));
+    // Measured 2026-12-02 (seventeenth run): every piece is described at either look-ahead. Each figure rests on the
+    // meaning of each word, which is a hypothesis taken from decode.rs (process_compose.rs `process_all_meant`).
+    assert_eq!(
+        measured,
+        [(4429, 4429, 35432, 35432), (4429, 4429, 35432, 35432)]
+    );
+}
+
+/// The words this file builds are Arm's encodings (Arm ARM: MOVZ, MOVK, BR, STR and BLR, UBFIZ, BFXIL, EOR, ADR, ADD
+/// (extended register); checked against GNU as 2.44 by hand).
+#[test]
+fn the_word_builders_are_the_arm_encodings() {
+    // movz x23, #0x4010; movk x23, #0x4000, lsl #16; movk x23, #0x4000, lsl #32; br x23.
+    assert_eq!(
+        exit_words(0x4000_4000_4010),
+        [0xd288_0217, 0xf2a8_0017, 0xf2c8_0017, 0xd61f_02e0]
+    );
+    // str x30, [x28, #88]; movz x30, #0x20; movk x30, #0, lsl #16; movk x30, #0x2000, lsl #32; blr x30.
+    assert_eq!(
+        floor_call(process_entry(2)),
+        [
+            0xf900_2f9e,
+            0xd280_041e,
+            0xf2a0_001e,
+            0xf2c4_001e,
+            0xd63f_03c0
+        ]
+    );
+    // ubfiz x23, x5, #2, #44 and ubfiz x23, xzr, #2, #44.
+    assert_eq!(ubfiz44(5), 0xd37e_acb7);
+    assert_eq!(ubfiz44(31), 0xd37e_aff7);
+    // add x23, x23, x2, uxtx #2.
+    assert_eq!(add_x23_index(2), 0x8b22_6af7);
+}
+
+/// Each guard of [`describe`] (and so of process_compose.rs `process_shape_ok`), by hand-written words: the piece with
+/// the guard met is described as stated, and with it broken is refused at the word stated.
+#[test]
+fn describe_refuses_what_the_process_composition_refuses() {
+    let slot = SLOTS + 4 * GUEST;
+    let exit = exit_words(slot);
+    let joined = |parts: &[&[u32]]| parts.concat();
+    let ok = |words: &[u32], descs: &[Desc]| {
+        assert_eq!(describe(words), Ok(descs.to_vec()), "{words:x?}");
+    };
+    let refused = |words: &[u32], at: &str| {
+        let e = describe(words).expect_err("refused");
+        assert!(e.starts_with(at), "{words:x?}: {e}");
+    };
+    // An exit into the table, at its first and last slot; one below it or past it is no exit, and its `br x23` is a
+    // jump through a register.
+    ok(&exit, &[Desc::Exit { j: 0, slot }]);
+    ok(&exit_words(SLOTS), &[Desc::Exit { j: 0, slot: SLOTS }]);
+    let last = SLOTS + SLOT_TABLE_BYTES - 4;
+    ok(&exit_words(last), &[Desc::Exit { j: 0, slot: last }]);
+    refused(&exit_words(SLOTS - 4), "word 3 0xd61f02e0: Jump");
+    refused(
+        &exit_words(SLOTS + SLOT_TABLE_BYTES),
+        "word 3 0xd61f02e0: Jump",
+    );
+    // A floor call to entries 1 and 256, then `ldr x30, [x28, #88]` and an exit; entry 0, entry 257 and an address
+    // between two entries are no call, and their `blr x30` is a call through a register. A call at the piece's end
+    // goes on to no word.
+    let back = 0xf940_2f9e;
+    for e in [1, 256] {
+        ok(
+            &joined(&[&floor_call(process_entry(e)), &[back], &exit]),
+            &[
+                Desc::Call { j: 0, e },
+                Desc::Straight { j: 5 },
+                Desc::Exit { j: 6, slot },
+            ],
+        );
+    }
+    for entry in [process_entry(0), process_entry(257), process_entry(1) + 8] {
+        refused(
+            &joined(&[&floor_call(entry), &[back], &exit]),
+            "word 4 0xd63f03c0: Jump",
+        );
+    }
+    refused(&floor_call(process_entry(1)), "word 5 outside the piece");
+    // The jump: from x5 and from the zero register, and with a call's three words writing x30; a `ubfiz` of 45 bits,
+    // a missing `bfxil`, or a word writing x29 among the call's three is no jump.
+    let jump = |n: i64| [ubfiz44(n), BFXIL_X23, EOR_X23_TABLE, BR_X23];
+    ok(
+        &jump(5),
+        &[Desc::Jump {
+            j: 0,
+            n: 5,
+            link: false,
+        }],
+    );
+    ok(
+        &jump(31),
+        &[Desc::Jump {
+            j: 0,
+            n: 31,
+            link: false,
+        }],
+    );
+    let link = [0xd280_003e, 0xf2a0_081e, 0xf2c0_001e];
+    ok(
+        &joined(&[&jump(5)[..3], &link, &[BR_X23]]),
+        &[Desc::Jump {
+            j: 0,
+            n: 5,
+            link: true,
+        }],
+    );
+    refused(
+        &[0xd37e_b0b7, BFXIL_X23, EOR_X23_TABLE, BR_X23],
+        "word 3 0xd61f02e0: Jump",
+    );
+    refused(
+        &[ubfiz44(5), EOR_X23_TABLE, BR_X23],
+        "word 2 0xd61f02e0: Jump",
+    );
+    refused(
+        &joined(&[&jump(5)[..3], &[0xd280_003d, link[1], link[2]], &[BR_X23]]),
+        "word 6 0xd61f02e0: Jump",
+    );
+    // The switch on `ldrb w2, [x0]` past `add x1, x1, x2, lsl #2`, into a table of `udf`s; with x2 written between,
+    // the byte loaded into x23, or a table one word short, it is no switch.
+    let table = [0u32; 256];
+    let switch = |load: u32, between: u32, t: i64, table: &[u32]| {
+        joined(&[
+            &[load, between, ADR_X23_12, add_x23_index(t), BR_X23],
+            table,
+        ])
+    };
+    let mut descs = vec![Desc::Switch { j: 0, t: 2, k: 1 }];
+    descs.extend((5..261).map(|j| Desc::Stop { j }));
+    ok(&switch(0x3940_0002, 0x8b02_0821, 2, &table), &descs);
+    refused(
+        &switch(0x3940_0002, 0x9100_0442, 2, &table),
+        "word 4 0xd61f02e0: Jump",
+    );
+    refused(
+        &switch(0x3940_0017, 0x8b17_0821, 23, &table),
+        "word 4 0xd61f02e0: Jump",
+    );
+    refused(
+        &switch(0x3940_0002, 0x8b02_0821, 2, &table[..255]),
+        "word 260 outside the piece",
+    );
+    // A word that writes x28, loads it, or writes back a base in it; a system call; a jump through x5 not by its slot;
+    // a call `bl`; and a branch past the piece's end.
+    refused(
+        &joined(&[&[0xaa00_03fc], &exit]),
+        "word 0 0xaa0003fc: Plain",
+    );
+    refused(
+        &joined(&[&[0xf940_001c], &exit]),
+        "word 0 0xf940001c: Access",
+    );
+    refused(
+        &joined(&[&[0xf840_8780], &exit]),
+        "word 0 0xf8408780: Access",
+    );
+    refused(
+        &joined(&[&[0xd400_0001], &exit]),
+        "word 0 0xd4000001: SystemCall",
+    );
+    refused(&[0xd61f_00a0], "word 0 0xd61f00a0: Jump");
+    refused(
+        &joined(&[&[0x9400_0002], &exit]),
+        "word 0 0x94000002: Branch",
+    );
+    refused(
+        &joined(&[&[0x1400_0006], &exit]),
+        "word 6 outside the piece",
+    );
+    // A branch and a conditional branch inside the piece; `brk #5` ends the run.
+    ok(
+        &joined(&[&[0x1400_0001], &exit]),
+        &[Desc::Branch { j: 0, by: 4 }, Desc::Exit { j: 1, slot }],
+    );
+    ok(
+        &joined(&[&[0xb400_0045, 0xd420_00a0], &exit]),
+        &[
+            Desc::Either { j: 0, by: 8 },
+            Desc::Stop { j: 1 },
+            Desc::Exit { j: 2, slot },
+        ],
+    );
+}
+
+/// [`goes_on`] keeps x28 and xT: a register write or a load of either, or a base of either written back, is refused;
+/// a write or a load of another register, and a base written back elsewhere, are not.
+#[test]
+fn goes_on_keeps_the_frame_and_the_named_register() {
+    let on = |word: u32, t: u8| goes_on(&decode(word), t);
+    // add x5, x5, #1; mov x28, x0.
+    assert!(on(0x9100_04a5, 28));
+    assert!(!on(0x9100_04a5, 5));
+    assert!(!on(0xaa00_03fc, 28));
+    // ldr x0, [x1]; ldr x28, [x0]; ldr x0, [x28], #8; ldr x0, [x5], #8.
+    assert!(on(0xf940_0020, 28));
+    assert!(!on(0xf940_0020, 0));
+    // ldr x0, [x5]: a base read, not written.
+    assert!(on(0xf940_00a0, 5));
+    assert!(!on(0xf940_001c, 28));
+    assert!(!on(0xf840_8780, 28));
+    assert!(on(0xf840_84a0, 28));
+    assert!(!on(0xf840_84a0, 5));
+    // b .+8 and svc #0 do not go on.
+    assert!(!on(0x1400_0002, 28));
+    assert!(!on(0xd400_0001, 28));
+}
