@@ -2597,13 +2597,13 @@ const LOAD_PREDICATE: u32 = 0x8580_0040;
 /// The four words after the instruction in the states that read or write their own page.
 const OWN_PAGE_WORDS: [u32; 4] = [0x1111_1111, 0, 0x2222_2222, 0];
 
-/// An instruction that reads or writes its own page, which EL0 may write and fetch from, reads the bytes the state gives
-/// there and reports the bytes it changed from those, as the Arm manual gives each.
+/// An instruction on a page EL0 may write and fetch from reads the state's bytes there and reports what it changed.
 ///
-/// X2 holds the address after the instruction, where the words are 0x1111_1111, 0, 0x2222_2222 and 0, and X3 holds 1.
-/// STR WZR changes the first word to 0; STP XZR, XZR the first and third, each its own run; LDADD W3, W4 loads
-/// 0x1111_1111 into W4 and stores 0x1111_1112, a change of its lowest byte only; LDR Q0 loads the sixteen bytes, and
-/// LDR P0, at the shortest vector length where the chip has SVE, the first two. Each leads to the next word.
+/// Each value is the one the Arm manual gives. X2 holds the address after the instruction, where the words are
+/// 0x1111_1111, 0, 0x2222_2222 and 0, and X3 holds 1. STR WZR changes the first word to 0; STP XZR, XZR the first and
+/// third, each its own run; LDADD W3, W4 loads 0x1111_1111 into W4 and stores 0x1111_1112, a change of its lowest byte
+/// only; LDR Q0 loads the sixteen bytes, and LDR P0, at the shortest vector length where the chip has SVE, the first
+/// two. Each leads to the next word.
 #[test]
 #[ignore = "needs KVM"]
 fn an_instruction_that_reads_or_writes_its_own_page_reports_what_the_state_gives_there() {
