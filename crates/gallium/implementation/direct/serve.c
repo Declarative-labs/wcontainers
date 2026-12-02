@@ -181,6 +181,20 @@ static void wc_let_go(struct wc_screen *s, struct wc_link *link)
     free(link->whole);
 }
 
+/* How many objects of C's the screen at `address` holds (for the tests: one let go of is held no longer). */
+size_t wc_gallium_held(uintptr_t address);
+
+size_t wc_gallium_held(uintptr_t address)
+{
+    struct wc_screen *s = (struct wc_screen *)address;
+    size_t count = 0;
+    wc_held_lock(s);
+    for (const struct wc_link *link = s->held.next; link != &s->held; link = link->next)
+        count++;
+    wc_held_unlock(s);
+    return count;
+}
+
 /* Frees everything the screen still holds (what Mesa left behind), at its end. */
 static void wc_let_go_all(struct wc_screen *s)
 {

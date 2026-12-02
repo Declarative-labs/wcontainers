@@ -30,6 +30,7 @@ unsafe extern "C" {
     fn wc_gallium_refuse_allocation(count: i64);
     fn wc_caller_resource_churn(address: usize, rounds: i32) -> i32;
     fn wc_caller_screen_destroy(address: usize);
+    fn wc_gallium_held(address: usize) -> usize;
 }
 
 /// Whether memory nothing reaches is left now (LeakSanitizer's check, in a build with it; never in one without).
@@ -1557,97 +1558,129 @@ fn a_refused_context_is_none() {
 /// A resource made from caller.c's template of every field its own reaches the implementation as that template
 /// (`RESOURCE_FILLED`), and Mesa's object holds what Mesa reads back of it (caller.c's checks: every field of the
 /// template, Mesa's count at one reference, this screen, no next plane or client heap); a second is its own object; no
-/// template, and none let go of, reach nothing; each resource let go of ends with the glue's handle, before the screen;
-/// nothing serve.c allocated is left (under AddressSanitizer, as the bar runs it, LeakSanitizer is asked).
+/// template, and none let go of, reach nothing; each resource let go of ends with the glue's handle, before the screen,
+/// and is no longer held by serve.c; nothing serve.c allocated is left (under AddressSanitizer, as the bar runs it,
+/// LeakSanitizer is asked). A process of its own.
 #[test]
 fn resources_made_as_templated_and_let_go() {
-    let recording = Recording::new();
-    let log = Arc::clone(&recording.log);
-    let address = wcontainers_gallium_direct::serve::serve(recording).expect("the screen is served");
-    #[expect(unsafe_code, reason = "caller.c: wc_caller_resources takes the address serve returned (serve.c's live struct pipe_screen), makes and lets go of resources and destroys the screen")]
-    // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
-    let status = unsafe { wc_caller_resources(address) };
-    let check = usize::try_from(status).ok().and_then(|number| number.checked_sub(101)).and_then(|at| RESOURCE_CHECKS.get(at));
-    assert_eq!(status, 0, "Mesa's resource differs (check {check:?})");
-    let calls = log.calls();
-    assert_eq!(calls.get(SCREEN_MADE.len()..), Some(&[RESOURCE_FILLED.to_string(), RESOURCE_FILLED.to_string(), "destroy".to_string()][..]), "after the screen was made");
-    assert_eq!(log.deaths(), ["Resource", "Resource", "screen"], "each resource ended at its release, the screen last");
-    assert!(!leaks_now(), "memory serve.c allocated for a resource is left");
+    panicking_runs(&["resources".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
 /// Threads of their own making and letting go of resources on one screen at once (as Mesa's threads may): every resource
 /// is made and ends at its release, the screen's list of what serve.c holds stays whole (no crash, nothing freed twice,
-/// under AddressSanitizer), and nothing is left once the screen is destroyed.
+/// under AddressSanitizer) and ends empty, and nothing is left once the screen is destroyed. A process of its own.
 #[test]
 fn resources_made_and_let_go_on_many_threads() {
-    const THREADS: usize = 8;
-    const ROUNDS: i32 = 2000;
-    let recording = Recording::new();
-    let log = Arc::clone(&recording.log);
-    let address = wcontainers_gallium_direct::serve::serve(recording).expect("the screen is served");
-    let statuses: Vec<i32> = std::thread::scope(|scope| {
-        let threads: Vec<_> = (0..THREADS)
-            .map(|_| {
-                scope.spawn(move || {
-                    #[expect(unsafe_code, reason = "caller.c: wc_caller_resource_churn takes the address serve returned (serve.c's live struct pipe_screen), destroyed only after every thread has ended, and makes and lets go of resources of it")]
-                    // SAFETY: the screen lives until the threads are joined; the call makes and lets go of its own resources.
-                    let status = unsafe { wc_caller_resource_churn(address, ROUNDS) };
-                    status
-                })
-            })
-            .collect();
-        threads.into_iter().map(|thread| thread.join().expect("a thread ended")).collect()
-    });
-    assert_eq!(statuses, [0; THREADS], "every resource made");
-    let made = THREADS * 2 * usize::try_from(ROUNDS).unwrap_or(usize::MAX);
-    assert_eq!(log.deaths().len(), made, "every resource ended at its release");
-    assert_eq!(log.alive(), 1, "the screen alone lives");
-    #[expect(unsafe_code, reason = "caller.c: wc_caller_screen_destroy takes the address serve returned (serve.c's live struct pipe_screen) and destroys it")]
-    // SAFETY: the screen serve made, not yet destroyed, used by no thread now.
-    unsafe { wc_caller_screen_destroy(address) };
-    assert!(!leaks_now(), "memory serve.c allocated is left");
+    panicking_runs(&["many threads".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// A resource let go of through a screen that never made it is refused there (it lives on, and C frees nothing), and
-/// ends when let go of through its own screen: the second screen's implementation receives nothing but its destroy.
+/// A resource let go of through a screen that never made it is refused there (it lives on, still held by its own
+/// screen's serve.c, and C frees nothing), and ends when let go of through its own screen: the second screen's
+/// implementation receives nothing but its destroy. A process of its own.
 #[test]
 fn a_resource_let_go_of_elsewhere_lives_on() {
-    let (first, second) = (Recording::new(), Recording::new());
-    let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
-    let one = wcontainers_gallium_direct::serve::serve(first).expect("the first screen is served");
-    let two = wcontainers_gallium_direct::serve::serve(second).expect("the second screen is served");
-    #[expect(unsafe_code, reason = "caller.c: wc_caller_resource_elsewhere takes the two addresses serve returned (serve.c's live struct pipe_screen), makes a resource of the first, lets it go through both and destroys both")]
-    // SAFETY: both addresses are screens serve made just now, not yet destroyed; the call destroys both.
-    let status = unsafe { wc_caller_resource_elsewhere(one, two) };
-    assert_eq!(status, 0, "the first screen made a resource");
-    assert_eq!(first_log.calls().get(SCREEN_MADE.len()..), Some(&[RESOURCE_FILLED.to_string(), "destroy".to_string()][..]), "the first screen's implementation");
-    assert_eq!(second_log.calls().get(SCREEN_MADE.len()..), Some(&["destroy".to_string()][..]), "the second screen's implementation");
-    assert_eq!(first_log.deaths(), ["Resource", "screen"], "the resource ended through its own screen");
-    assert_eq!(second_log.deaths(), ["screen"], "the second screen ended alone");
-    assert!(!leaks_now(), "memory serve.c allocated for the resource is left");
+    panicking_runs(&["elsewhere".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
 /// serve.c's allocations refused: a screen not served (serve answers None and the implementation, never asked, ends);
-/// a context and a resource not given, the implementation never asked; nothing left.
+/// a context and a resource not given, the implementation never asked; nothing left. A process of its own.
 #[test]
 fn a_refused_allocation_gives_mesa_nothing() {
-    let recording = Recording::new();
-    let log = Arc::clone(&recording.log);
-    #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a number of this thread, reading nothing")]
-    // SAFETY: a plain call of our own C function.
-    unsafe { wc_gallium_refuse_allocation(0) };
-    assert_eq!(wcontainers_gallium_direct::serve::serve(recording), None, "a screen served with its allocation refused");
-    assert!(log.calls().is_empty(), "the implementation asked: {:?}", log.calls());
-    assert_eq!(log.deaths(), ["screen"], "the implementation ended");
-    let recording = Recording::new();
-    let log = Arc::clone(&recording.log);
-    let address = wcontainers_gallium_direct::serve::serve(recording).expect("the screen is served");
-    #[expect(unsafe_code, reason = "caller.c: wc_caller_refused_allocations takes the address serve returned (serve.c's live struct pipe_screen), asks a context and a resource with allocations refused and destroys it")]
-    // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
-    let status = unsafe { wc_caller_refused_allocations(address) };
-    assert_eq!(status, 0, "Mesa was given an object whose allocation was refused");
-    assert_eq!(log.calls().get(SCREEN_MADE.len()..), Some(&["destroy".to_string()][..]), "after the screen was made");
-    assert!(!leaks_now(), "memory is left");
+    panicking_runs(&["refused allocations".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// `got` as `expected`, else what differs.
+fn same<T: PartialEq + std::fmt::Debug>(got: T, expected: T, what: &str) -> Result<(), String> {
+    if got == expected { Ok(()) } else { Err(format!("{what}: {got:?}, expected {expected:?}")) }
+}
+
+/// The resources' runs (`resources`, `many threads`, `elsewhere`, `refused allocations`), each in the process
+/// `one_panicking_run` makes for it; None for a run of another name.
+fn resource_run(run: &str) -> Option<Result<(), String>> {
+    let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
+    let destroyed = || vec!["destroy".to_string()];
+    let result = match run {
+        "resources" => (|| -> Result<(), String> {
+            let recording = Recording::new();
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_resources takes the address serve returned (serve.c's live struct pipe_screen), makes and lets go of resources and destroys the screen")]
+            // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
+            let status = unsafe { wc_caller_resources(address) };
+            let check = usize::try_from(status).ok().and_then(|number| number.checked_sub(101)).and_then(|at| RESOURCE_CHECKS.get(at));
+            same(status, 0, &format!("C's status (check {check:?})"))?;
+            same(after(&log), Some(vec![RESOURCE_FILLED.to_string(), RESOURCE_FILLED.to_string(), "destroy".to_string()]), "after the screen was made")?;
+            same(log.deaths(), vec!["Resource", "Resource", "screen"], "each resource ended at its release, the screen last")?;
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        "many threads" => (|| -> Result<(), String> {
+            const THREADS: usize = 8;
+            const ROUNDS: i32 = 2000;
+            let recording = Recording::new();
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+            let statuses: Vec<i32> = std::thread::scope(|scope| {
+                let threads: Vec<_> = (0..THREADS)
+                    .map(|_| {
+                        scope.spawn(move || {
+                            #[expect(unsafe_code, reason = "caller.c: wc_caller_resource_churn takes the address serve returned (serve.c's live struct pipe_screen), destroyed only after every thread has ended, and makes and lets go of resources of it")]
+                            // SAFETY: the screen lives until the threads are joined; the call makes and lets go of its own resources.
+                            let status = unsafe { wc_caller_resource_churn(address, ROUNDS) };
+                            status
+                        })
+                    })
+                    .collect();
+                threads.into_iter().map(|thread| thread.join().unwrap_or(-1)).collect()
+            });
+            same(statuses, vec![0; THREADS], "every resource made")?;
+            same(log.deaths().len(), THREADS * 2 * usize::try_from(ROUNDS).unwrap_or(usize::MAX), "every resource ended at its release")?;
+            same(log.alive(), 1, "the screen alone lives")?;
+            #[expect(unsafe_code, reason = "serve.c: wc_gallium_held takes the address serve returned (serve.c's live struct pipe_screen) and counts what it holds")]
+            // SAFETY: the screen serve made, not yet destroyed, used by no thread now.
+            let held = unsafe { wc_gallium_held(address) };
+            same(held, 0, "what serve.c holds once every resource was let go of")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_screen_destroy takes the address serve returned (serve.c's live struct pipe_screen) and destroys it")]
+            // SAFETY: the screen serve made, not yet destroyed, used by no thread now.
+            unsafe { wc_caller_screen_destroy(address) };
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        "elsewhere" => (|| -> Result<(), String> {
+            let (first, second) = (Recording::new(), Recording::new());
+            let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
+            let one = wcontainers_gallium_direct::serve::serve(first).ok_or("the first screen is not served")?;
+            let two = wcontainers_gallium_direct::serve::serve(second).ok_or("the second screen is not served")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_resource_elsewhere takes the two addresses serve returned (serve.c's live struct pipe_screen), makes a resource of the first, lets it go through both and destroys both")]
+            // SAFETY: both addresses are screens serve made just now, not yet destroyed; the call destroys both.
+            let status = unsafe { wc_caller_resource_elsewhere(one, two) };
+            same(status, 0, "C's status")?;
+            same(after(&first_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the first screen's implementation")?;
+            same(after(&second_log), Some(destroyed()), "the second screen's implementation")?;
+            same(first_log.deaths(), vec!["Resource", "screen"], "the resource ended through its own screen")?;
+            same(second_log.deaths(), vec!["screen"], "the second screen ended alone")?;
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        "refused allocations" => (|| -> Result<(), String> {
+            let recording = Recording::new();
+            let log = Arc::clone(&recording.log);
+            #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a number of this thread, reading nothing")]
+            // SAFETY: a plain call of our own C function.
+            unsafe { wc_gallium_refuse_allocation(0) };
+            same(wcontainers_gallium_direct::serve::serve(recording), None, "a screen served with its allocation refused")?;
+            same(log.calls(), Vec::new(), "what the implementation was asked")?;
+            same(log.deaths(), vec!["screen"], "the implementation ended")?;
+            let recording = Recording::new();
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_refused_allocations takes the address serve returned (serve.c's live struct pipe_screen), asks a context and a resource with allocations refused and destroys it")]
+            // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
+            let status = unsafe { wc_caller_refused_allocations(address) };
+            same(status, 0, "C's status (2: a context given, 3: a resource given)")?;
+            same(after(&log), Some(destroyed()), "after the screen was made")?;
+            same(leaks_now(), false, "memory is left")
+        })(),
+        _ => return None,
+    };
+    Some(result)
 }
 
 /// A resource the implementation refuses, or whose call panics: Mesa is given none, the implementation received the
@@ -1793,6 +1826,9 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// `readers` (those calls panicking) or `answers k` (answer run k, no panic). What C sees and what reached the implementation must be as stated, every value of the implementation
 /// must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
+    if let Some(result) = resource_run(run) {
+        return result;
+    }
     let refused = match run {
         "refused resource" => Some(Recording::answering(Answers { objects: false, ..Answers::default() })),
         "panicking resource" => Some(Recording::panicking(SCREEN_MADE.len(), SCREEN_MADE.len() + 1, Drops::Quiet)),
