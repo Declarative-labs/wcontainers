@@ -55,9 +55,9 @@ enum Served {
     /// A counted object the screen makes from one plain structure Mesa points at (its template): (kind, structure). C
     /// makes Mesa's object from the template, with Mesa's count at one reference, and keeps the object's key in it.
     ScreenMake(&'static str, &'static str),
-    /// A counted object Mesa lets go of (its count reached zero): (kind). The glue's handle is let go; the object ends
-    /// with its last handle.
-    Release(&'static str),
+    /// A counted object Mesa lets go of (its count reached zero): (kind, structure). The glue's handle is let go; the
+    /// object ends with its last handle.
+    Release(&'static str, &'static str),
 }
 
 /// The slice, in the table's order: (structure, pointer, how).
@@ -71,7 +71,7 @@ const SLICE: &[(&str, &str, Served)] = &[
     ("pipe_screen", "is_format_supported", Served::FormatSupported),
     ("pipe_screen", "resource_create", Served::ScreenMake("Resource", "pipe_resource")),
     // (Mesa's last reference let go: pipe_resource_reference, u_inlines.h:183.)
-    ("pipe_screen", "resource_destroy", Served::Release("Resource")),
+    ("pipe_screen", "resource_destroy", Served::Release("Resource", "pipe_resource")),
     ("pipe_context", "create_blend_state", Served::Make("Blend", "pipe_blend_state")),
     ("pipe_context", "bind_blend_state", Served::Bind("Blend")),
     ("pipe_context", "delete_blend_state", Served::Delete("Blend")),
@@ -109,7 +109,7 @@ pub fn served_structures() -> Vec<&'static str> {
         .iter()
         .filter_map(|(_, _, how)| match how {
             Served::Make(_, structure) | Served::MakeList(_, structure, _) | Served::Set(structure) | Served::SetValue(structure) | Served::SetSlots(structure, _, _) | Served::ScreenMake(_, structure) => Some(*structure),
-            Served::ContextCreate | Served::ScreenDestroy | Served::ContextDestroy | Served::Bind(_) | Served::BindSlots(..) | Served::Delete(_) | Served::SetNumber(..) | Served::ScreenBytes | Served::FormatSupported | Served::ContextAnswer(..) | Served::Release(_) => None,
+            Served::ContextCreate | Served::ScreenDestroy | Served::ContextDestroy | Served::Bind(_) | Served::BindSlots(..) | Served::Delete(_) | Served::SetNumber(..) | Served::ScreenBytes | Served::FormatSupported | Served::ContextAnswer(..) | Served::Release(..) => None,
         })
         .collect()
 }
@@ -177,7 +177,7 @@ fn entry_types(how: Served) -> (String, String, String, &'static str) {
         ),
         Served::ContextAnswer(_, rust, _, _) => (c_carried(rust).into(), String::new(), String::new(), rust),
         Served::ScreenMake(_, structure) => ("uintptr_t".into(), format!("struct {} state", c_flat(structure)), format!("state: {}", rust_flat(structure)), "usize"),
-        Served::Release(_) => ("uint8_t".into(), "uintptr_t object".into(), "object: usize".into(), "u8"),
+        Served::Release(..) => ("uint8_t".into(), "uintptr_t object".into(), "object: usize".into(), "u8"),
     }
 }
 
@@ -239,7 +239,7 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
     let (_, _, params, ret) = entry_types(how);
     let params = if params.is_empty() { String::new() } else { format!(", {params}") };
     let (key_params, find_context) = match how {
-        Served::ContextCreate | Served::ScreenDestroy | Served::ScreenBytes | Served::FormatSupported | Served::ScreenMake(..) | Served::Release(_) => ("screen: usize, _context: usize", ""),
+        Served::ContextCreate | Served::ScreenDestroy | Served::ScreenBytes | Served::FormatSupported | Served::ScreenMake(..) | Served::Release(..) => ("screen: usize, _context: usize", ""),
         _ => ("screen: usize, context: usize", "    let Some(context) = served.contexts.get(context) else { return 0 };\n"),
     };
     let find_screen = "    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };\n";
@@ -292,7 +292,7 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
         ),
         // (The glue's handle is let go whoever else holds one: the object ends with the last, its drop under the shield's
         // guard. C frees its own part when the key was held.)
-        Served::Release(kind) => format!("{find_screen}    u8::from(served.{}.remove(object).is_some())\n", field_of(kind)),
+        Served::Release(kind, _) => format!("{find_screen}    u8::from(served.{}.remove(object).is_some())\n", field_of(kind)),
     };
     // (An entry that returns nothing refuses by returning, and ends with the call; one that answers refuses with its
     // failure.)
@@ -302,7 +302,7 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
     // that takes a key out guards the implementation's call alone, since it answers that it took the key whatever the
     // call does; nothing else in it can panic: the values it ends are each dropped under a guard of their own.)
     let body = match how {
-        Served::ScreenDestroy | Served::ContextDestroy | Served::Release(_) => body,
+        Served::ScreenDestroy | Served::ContextDestroy | Served::Release(..) => body,
         _ => format!("    registry::guarded({failed}, || {{\n{}    }})\n", body.lines().map(|line| format!("    {line}\n")).collect::<String>()),
     };
     format!("/// Mesa's `{structure}.{pointer}`, from its trampoline in serve.c.\nextern \"C\" fn {name}<G: Servable>({key_params}{params}){} {{\n{body}}}\n", returning(ret))
@@ -356,13 +356,10 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> String {
             counted = c_counted(kind),
             flat = c_flat(structure)
         ),
-        Served::Release(kind) => {
-            let structure = COUNTED_HELD.iter().find(|(held, _, _)| *held == kind).map_or("pipe_resource", |(_, _, structure)| structure);
-            format!(
-                "static void wc_{name}(struct pipe_screen *screen, struct {structure} *object)\n{{\n    struct wc_screen *s = (struct wc_screen *)screen;\n    if (!object)\n        return;\n    struct {counted} *held = (struct {counted} *)object;\n    if (s->table->{name}(s->key, 0, held->key))\n        wc_let_go(s, &held->link);\n}}\n",
-                counted = c_counted(kind)
-            )
-        }
+        Served::Release(kind, structure) => format!(
+            "static void wc_{name}(struct pipe_screen *screen, struct {structure} *object)\n{{\n    struct wc_screen *s = (struct wc_screen *)screen;\n    if (!object)\n        return;\n    struct {counted} *held = (struct {counted} *)object;\n    if (s->table->{name}(s->key, 0, held->key))\n        wc_let_go(s, &held->link);\n}}\n",
+            counted = c_counted(kind)
+        ),
         // (The slots past the bound are refused as the count past it: start_slot + count at most the bound.)
         Served::SetSlots(structure, bound, list) => format!(
             "static void wc_{name}(struct pipe_context *pipe, unsigned start_slot, unsigned count, const struct {structure} *states)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (count > {bound} || start_slot > {bound} - count || (count && !states))\n        return;\n    struct wc_{list}_list list;\n    memset(&list, 0, sizeof list);\n    list.count = count;\n    for (unsigned i = 0; i < count; i++)\n        {flat}_from(&states[i], &list.elements[i]);\n    c->screen->table->{name}(c->screen->key, c->key, start_slot, list);\n}}\n",
@@ -536,7 +533,7 @@ mod tests {
         let made = rust_function("pipe_screen", "resource_create", Served::ScreenMake("Resource", "pipe_resource"), &|_| true, &|_| Vec::new());
         let expected = format!("extern \"C\" fn resource_create<G: Servable>(screen: usize, _context: usize, state: {flat}) -> usize {{\n    registry::guarded(0, || {{\n        let Some(served) = registry::screen::<Served<G>>(screen) else {{ return 0 }};\n        let held = Held::<G>::new();\n        let Some(owned) = state.owned(&held) else {{ return 0 }};\n        served.screen.resource_create(&owned).map_or(0, |made| served.resources.insert(Arc::new(made)))\n    }})\n}}\n");
         assert!(made.ends_with(&expected), "{made}");
-        let released = rust_function("pipe_screen", "resource_destroy", Served::Release("Resource"), &|_| true, &|_| Vec::new());
+        let released = rust_function("pipe_screen", "resource_destroy", Served::Release("Resource", "pipe_resource"), &|_| true, &|_| Vec::new());
         assert!(released.ends_with("extern \"C\" fn resource_destroy<G: Servable>(screen: usize, _context: usize, object: usize) -> u8 {\n    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };\n    u8::from(served.resources.remove(object).is_some())\n}\n"), "{released}");
         assert_eq!(super::c_counted("Resource"), "wc_resource");
         assert_eq!(super::field_of("Resource"), "resources");
