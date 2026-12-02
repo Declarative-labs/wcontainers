@@ -12,6 +12,13 @@
 
 #include "flat.h"
 
+/* The most bytes of a name kept (serve.rs BYTES), and the bytes Rust gives (serve.rs `Bytes`). */
+#define WC_BYTES 256
+
+struct wc_bytes {
+    uint8_t bytes[WC_BYTES];
+};
+
 struct wc_keys {
     uint32_t count;
     uintptr_t keys[PIPE_MAX_SAMPLERS];
@@ -37,6 +44,10 @@ struct wc_table {
     uintptr_t (*context_create)(uintptr_t screen, uintptr_t context, uintptr_t priv, uint32_t flags);
     uint8_t (*screen_destroy)(uintptr_t screen, uintptr_t context);
     uint8_t (*context_destroy)(uintptr_t screen, uintptr_t context);
+    struct wc_bytes (*get_name)(uintptr_t screen, uintptr_t context);
+    struct wc_bytes (*get_vendor)(uintptr_t screen, uintptr_t context);
+    struct wc_bytes (*get_device_vendor)(uintptr_t screen, uintptr_t context);
+    uint8_t (*is_format_supported)(uintptr_t screen, uintptr_t context, uint32_t format, uint32_t target, uint32_t sample_count, uint32_t storage_sample_count, uint32_t bindings);
     uintptr_t (*create_blend_state)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_blend_state state);
     void (*bind_blend_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
     void (*delete_blend_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
@@ -63,6 +74,8 @@ struct wc_table {
     void (*set_active_query_state)(uintptr_t screen, uintptr_t context, uint8_t enable);
     void (*texture_barrier)(uintptr_t screen, uintptr_t context, uint32_t flags);
     void (*memory_barrier)(uintptr_t screen, uintptr_t context, uint32_t flags);
+    uint64_t (*get_timestamp)(uintptr_t screen, uintptr_t context);
+    uint32_t (*get_device_reset_status)(uintptr_t screen, uintptr_t context);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
     struct wc_flat_pipe_compute_caps (*compute_caps)(uintptr_t screen, uintptr_t context);
@@ -72,6 +85,9 @@ struct wc_screen {
     struct pipe_screen base;
     uintptr_t key;
     const struct wc_table *table;
+    char get_name[WC_BYTES + 1];
+    char get_vendor[WC_BYTES + 1];
+    char get_device_vendor[WC_BYTES + 1];
 };
 
 struct wc_context {
@@ -83,6 +99,12 @@ struct wc_context {
 static void wc_context_pointers(struct pipe_context *pipe);
 uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table);
 size_t wc_table_size(void);
+
+/* Bytes Rust gave, copied into `kept` (WC_BYTES + 1 bytes, zero, so the text ends there at the latest). */
+static void wc_bytes_kept(const struct wc_bytes given, char *kept)
+{
+    memcpy(kept, given.bytes, WC_BYTES);
+}
 
 static struct pipe_context *wc_context_create(struct pipe_screen *screen, void *priv, unsigned flags)
 {
@@ -117,6 +139,27 @@ static void wc_context_destroy(struct pipe_context *pipe)
     struct wc_context *c = (struct wc_context *)pipe;
     if (c->screen->table->context_destroy(c->screen->key, c->key))
         free(c);
+}
+
+static const char *wc_get_name(struct pipe_screen *screen)
+{
+    return ((struct wc_screen *)screen)->get_name;
+}
+
+static const char *wc_get_vendor(struct pipe_screen *screen)
+{
+    return ((struct wc_screen *)screen)->get_vendor;
+}
+
+static const char *wc_get_device_vendor(struct pipe_screen *screen)
+{
+    return ((struct wc_screen *)screen)->get_device_vendor;
+}
+
+static bool wc_is_format_supported(struct pipe_screen *screen, enum pipe_format format, enum pipe_texture_target target, unsigned sample_count, unsigned storage_sample_count, unsigned bindings)
+{
+    struct wc_screen *s = (struct wc_screen *)screen;
+    return s->table->is_format_supported(s->key, 0, (uint32_t)format, (uint32_t)target, sample_count, storage_sample_count, bindings) != 0;
 }
 
 static void *wc_create_blend_state(struct pipe_context *pipe, const struct pipe_blend_state *state)
@@ -333,6 +376,18 @@ static void wc_memory_barrier(struct pipe_context *pipe, unsigned flags)
     c->screen->table->memory_barrier(c->screen->key, c->key, (uint32_t)flags);
 }
 
+static uint64_t wc_get_timestamp(struct pipe_context *pipe)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    return (uint64_t)c->screen->table->get_timestamp(c->screen->key, c->key);
+}
+
+static enum pipe_reset_status wc_get_device_reset_status(struct pipe_context *pipe)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    return (enum pipe_reset_status)c->screen->table->get_device_reset_status(c->screen->key, c->key);
+}
+
 static void wc_context_pointers(struct pipe_context *pipe)
 {
     pipe->destroy = wc_context_destroy;
@@ -362,6 +417,8 @@ static void wc_context_pointers(struct pipe_context *pipe)
     pipe->set_active_query_state = wc_set_active_query_state;
     pipe->texture_barrier = wc_texture_barrier;
     pipe->memory_barrier = wc_memory_barrier;
+    pipe->get_timestamp = wc_get_timestamp;
+    pipe->get_device_reset_status = wc_get_device_reset_status;
 }
 
 uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)
@@ -374,6 +431,10 @@ uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)
     struct pipe_screen *screen = &s->base;
     screen->context_create = wc_context_create;
     screen->destroy = wc_screen_destroy;
+    screen->get_name = wc_get_name;
+    screen->get_vendor = wc_get_vendor;
+    screen->get_device_vendor = wc_get_device_vendor;
+    screen->is_format_supported = wc_is_format_supported;
     for (int32_t stage = 0; stage < MESA_SHADER_MESH_STAGES; stage++) {
         const struct wc_flat_pipe_shader_caps flat = table->shader_caps(key, 0, stage);
         wc_flat_pipe_shader_caps_to(&flat, (struct pipe_shader_caps *)&screen->shader_caps[stage]);
@@ -383,6 +444,9 @@ uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)
     wc_flat_pipe_caps_to(&caps, (struct pipe_caps *)&screen->caps);
     const struct wc_flat_pipe_compute_caps compute = table->compute_caps(key, 0);
     wc_flat_pipe_compute_caps_to(&compute, (struct pipe_compute_caps *)&screen->compute_caps);
+    wc_bytes_kept(table->get_name(key, 0), s->get_name);
+    wc_bytes_kept(table->get_vendor(key, 0), s->get_vendor);
+    wc_bytes_kept(table->get_device_vendor(key, 0), s->get_device_vendor);
     return (uintptr_t)screen;
 }
 

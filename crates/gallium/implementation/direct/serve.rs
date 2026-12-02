@@ -1,5 +1,6 @@
 // Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.
-//! The serving glue's first slice: the screen's and the context's life, the five states, the setters of plain values and of numbers. Each entry of
+//! The serving glue's first slice: the screen's and the context's life, the five states, the setters of plain values and of numbers, the
+//! screen's names and the readers of plain answers. Each entry of
 //! `Table` is called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,
 //! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.
 //! Every entry runs under `registry::guarded` (a destroy, which answers that it took its key out, guards the
@@ -37,6 +38,30 @@ pub struct VertexElementsList {
     pub elements: [FlatVertexElement; 32],
 }
 
+/// The most bytes of a name the glue gives Mesa (serve.c's WC_BYTES): Mesa's own drivers keep their names in buffers of
+/// fixed size too.
+pub const BYTES: usize = 256;
+
+/// Bytes the implementation gives Mesa (a name), as serve.c's `struct wc_bytes`: C keeps all BYTES and reads them as text,
+/// which ends at the first zero byte.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct Bytes {
+    /// The bytes, zero after those given.
+    pub bytes: [u8; BYTES],
+}
+
+impl Bytes {
+    /// The first BYTES of `given`, zero after them.
+    pub fn of(given: &[u8]) -> Bytes {
+        let mut bytes = [0; BYTES];
+        for (to, from) in bytes.iter_mut().zip(given) {
+            *to = *from;
+        }
+        Bytes { bytes }
+    }
+}
+
 /// A bounded list of `pipe_scissor_state` for `set_scissor_states`, as serve.c's `struct wc_scissor_list`: `count` of them, at most
 /// 16 (PIPE_MAX_VIEWPORTS).
 #[repr(C)]
@@ -68,6 +93,14 @@ pub struct Table {
     screen_destroy: extern "C" fn(usize, usize) -> u8,
     /// `pipe_context.destroy`.
     context_destroy: extern "C" fn(usize, usize) -> u8,
+    /// `pipe_screen.get_name`.
+    get_name: extern "C" fn(usize, usize) -> Bytes,
+    /// `pipe_screen.get_vendor`.
+    get_vendor: extern "C" fn(usize, usize) -> Bytes,
+    /// `pipe_screen.get_device_vendor`.
+    get_device_vendor: extern "C" fn(usize, usize) -> Bytes,
+    /// `pipe_screen.is_format_supported`.
+    is_format_supported: extern "C" fn(usize, usize, u32, u32, u32, u32, u32) -> u8,
     /// `pipe_context.create_blend_state`.
     create_blend_state: extern "C" fn(usize, usize, FlatBlendState) -> usize,
     /// `pipe_context.bind_blend_state`.
@@ -120,6 +153,10 @@ pub struct Table {
     texture_barrier: extern "C" fn(usize, usize, u32),
     /// `pipe_context.memory_barrier`.
     memory_barrier: extern "C" fn(usize, usize, u32),
+    /// `pipe_context.get_timestamp`.
+    get_timestamp: extern "C" fn(usize, usize) -> u64,
+    /// `pipe_context.get_device_reset_status`.
+    get_device_reset_status: extern "C" fn(usize, usize) -> u32,
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -165,6 +202,10 @@ impl<G: Servable> Served<G> {
             context_create: context_create::<G>,
             screen_destroy: screen_destroy::<G>,
             context_destroy: context_destroy::<G>,
+            get_name: get_name::<G>,
+            get_vendor: get_vendor::<G>,
+            get_device_vendor: get_device_vendor::<G>,
+            is_format_supported: is_format_supported::<G>,
             create_blend_state: create_blend_state::<G>,
             bind_blend_state: bind_blend_state::<G>,
             delete_blend_state: delete_blend_state::<G>,
@@ -191,6 +232,8 @@ impl<G: Servable> Served<G> {
             set_active_query_state: set_active_query_state::<G>,
             texture_barrier: texture_barrier::<G>,
             memory_barrier: memory_barrier::<G>,
+            get_timestamp: get_timestamp::<G>,
+            get_device_reset_status: get_device_reset_status::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
@@ -243,6 +286,38 @@ extern "C" fn context_destroy<G: Servable>(screen: usize, context: usize) -> u8 
     let Some(context) = served.contexts.take(context) else { return 0 };
     registry::guarded((), || context.destroy());
     1
+}
+
+/// Mesa's `pipe_screen.get_name`, from its trampoline in serve.c.
+extern "C" fn get_name<G: Servable>(screen: usize, _context: usize) -> Bytes {
+    registry::guarded(Bytes::of(&[]), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return Bytes::of(&[]) };
+        Bytes::of(&served.screen.get_name())
+    })
+}
+
+/// Mesa's `pipe_screen.get_vendor`, from its trampoline in serve.c.
+extern "C" fn get_vendor<G: Servable>(screen: usize, _context: usize) -> Bytes {
+    registry::guarded(Bytes::of(&[]), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return Bytes::of(&[]) };
+        Bytes::of(&served.screen.get_vendor())
+    })
+}
+
+/// Mesa's `pipe_screen.get_device_vendor`, from its trampoline in serve.c.
+extern "C" fn get_device_vendor<G: Servable>(screen: usize, _context: usize) -> Bytes {
+    registry::guarded(Bytes::of(&[]), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return Bytes::of(&[]) };
+        Bytes::of(&served.screen.get_device_vendor())
+    })
+}
+
+/// Mesa's `pipe_screen.is_format_supported`, from its trampoline in serve.c.
+extern "C" fn is_format_supported<G: Servable>(screen: usize, _context: usize, format: u32, target: u32, sample_count: u32, storage_sample_count: u32, bindings: u32) -> u8 {
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        u8::from(served.screen.is_format_supported(values::Format(format), values::TextureTarget(target), sample_count, storage_sample_count, bindings))
+    })
 }
 
 /// Mesa's `pipe_context.create_blend_state`, from its trampoline in serve.c.
@@ -536,6 +611,25 @@ extern "C" fn memory_barrier<G: Servable>(screen: usize, context: usize, flags: 
     })
 }
 
+/// Mesa's `pipe_context.get_timestamp`, from its trampoline in serve.c.
+extern "C" fn get_timestamp<G: Servable>(screen: usize, context: usize) -> u64 {
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        context.get_timestamp()
+    })
+}
+
+/// Mesa's `pipe_context.get_device_reset_status`, from its trampoline in serve.c.
+extern "C" fn get_device_reset_status<G: Servable>(screen: usize, context: usize) -> u32 {
+    registry::guarded(values::ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET.0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return values::ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET.0 };
+        let Some(context) = served.contexts.get(context) else { return values::ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET.0 };
+        let answer = context.get_device_reset_status();
+        if [values::ResetStatus::PIPE_NO_RESET, values::ResetStatus::PIPE_GUILTY_CONTEXT_RESET, values::ResetStatus::PIPE_INNOCENT_CONTEXT_RESET].contains(&answer) { answer.0 } else { values::ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET.0 }
+    })
+}
+
 /// Mesa's `pipe_screen.shader_caps[stage]`, asked once by serve.c while it makes the screen: zero (Mesa sets no default)
 /// as the implementation changes it; zero where the implementation panics.
 extern "C" fn shader_caps<G: Servable>(screen: usize, _context: usize, stage: i32) -> FlatShaderCaps {
@@ -583,12 +677,23 @@ mod tests {
 
     use wcontainers_gallium_recording::{Drops, Recording, RecordingContext};
 
-    use super::{Served, caps, compute_caps, context_destroy, screen_destroy, shader_caps};
+    use super::{Served, caps, compute_caps, context_destroy, get_device_reset_status, get_device_vendor, get_name, get_timestamp, get_vendor, is_format_supported, screen_destroy, shader_caps};
     use crate::flat::{FlatCaps, FlatComputeCaps, FlatShaderCaps};
     use crate::registry;
 
     /// A key no call handed out.
     const NEVER_HANDED_OUT: usize = usize::MAX;
+
+    /// The bytes C keeps of a name: all of a short one (a zero byte in it too), at most BYTES of a long one; zero after
+    /// them.
+    #[test]
+    fn bytes_kept_within_their_room() {
+        let mut short = [0; super::BYTES];
+        short[..6].copy_from_slice(b"na\0me!");
+        assert_eq!(super::Bytes::of(b"na\0me!").bytes, short);
+        assert_eq!(super::Bytes::of(&[b'x'; super::BYTES + 1]).bytes, [b'x'; super::BYTES]);
+        assert_eq!(super::Bytes::of(&[]).bytes, [0; super::BYTES]);
+    }
 
     /// A destroy of a key not held answers 0 (nothing live; C frees nothing) and reaches no implementation: a context's on
     /// a screen being served, a screen's; the screen's own destroy then answers 1 and reaches its implementation once.
@@ -619,6 +724,25 @@ mod tests {
         let zero_compute = FlatComputeCaps::of(&wcontainers_gallium::ComputeCaps::default());
         assert_eq!(format!("{:?}", compute_caps::<Recording>(key, 0)), format!("{zero_compute:?}"), "the compute capabilities");
         assert_eq!(log.calls().len(), 3, "each capability call reached the implementation (and panicked)");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+    }
+
+    /// A reader given a key not held answers its failure and reaches no implementation: the names of a screen not served
+    /// are empty, a format of one unsupported; a context not held has timestamp 0 and a reset of unknown cause.
+    #[test]
+    fn readers_of_keys_not_held_answer_their_failures() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        for (which, named) in [get_name::<Recording>, get_vendor::<Recording>, get_device_vendor::<Recording>].into_iter().enumerate() {
+            assert_eq!(named(NEVER_HANDED_OUT, 0).bytes, [0; super::BYTES], "name {which} of a screen not served");
+        }
+        assert_eq!(is_format_supported::<Recording>(NEVER_HANDED_OUT, 0, 1, 2, 3, 4, 5), 0, "a format of a screen not served");
+        assert_eq!(get_timestamp::<Recording>(key, NEVER_HANDED_OUT), 0, "the timestamp of a context not held");
+        assert_eq!(get_device_reset_status::<Recording>(key, NEVER_HANDED_OUT), wcontainers_gallium::values::ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET.0, "the reset status of a context not held");
+        assert_eq!(get_timestamp::<Recording>(NEVER_HANDED_OUT, NEVER_HANDED_OUT), 0, "the timestamp on a screen not served");
+        assert_eq!(get_device_reset_status::<Recording>(NEVER_HANDED_OUT, NEVER_HANDED_OUT), wcontainers_gallium::values::ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET.0, "the reset status on a screen not served");
+        assert!(log.calls().is_empty(), "no implementation reached: {:?}", log.calls());
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
     }
 

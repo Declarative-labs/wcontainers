@@ -38,13 +38,33 @@ pub struct Log {
     panicked_drops: AtomicUsize,
     /// What died, in order: `screen`, `context`, or an object's kind.
     deaths: Mutex<Vec<&'static str>>,
+    /// What the methods answer.
+    answers: Answers,
+}
+
+/// What the recording's methods answer: every number and declared value one number, every flag one flag, and the bytes of
+/// every method answering bytes.
+#[derive(Clone, Debug)]
+pub struct Answers {
+    /// The number (0 by default): a number or a declared value of a type it does not fit is 0.
+    pub number: u64,
+    /// The flag (true by default).
+    pub truth: bool,
+    /// The bytes; none (the default): each method's own name.
+    pub bytes: Option<Vec<u8>>,
+}
+
+impl Default for Answers {
+    fn default() -> Answers {
+        Answers { number: 0, truth: true, bytes: None }
+    }
 }
 
 impl Log {
     /// A log whose calls numbered from `first` to before `past` panic once recorded, and whose values' drops behave as
     /// `drops` says.
     pub fn panicking(first: usize, past: usize, drops: Drops) -> Log {
-        Log { calls: Mutex::default(), made: AtomicUsize::default(), panicking_calls: (first, past), drops, alive: AtomicIsize::default(), panicked_drops: AtomicUsize::default(), deaths: Mutex::default() }
+        Log { calls: Mutex::default(), made: AtomicUsize::default(), panicking_calls: (first, past), drops, alive: AtomicIsize::default(), panicked_drops: AtomicUsize::default(), deaths: Mutex::default(), answers: Answers::default() }
     }
 
     /// Records one call; then panics if it is one of the panicking calls.
@@ -78,6 +98,21 @@ impl Log {
     /// How many drops of this log's values panicked.
     pub fn panicked_drops(&self) -> usize {
         self.panicked_drops.load(Ordering::SeqCst)
+    }
+
+    /// The number every method answering a number or a declared value gives, in its type (0 where it does not fit).
+    pub fn number<T: TryFrom<u64> + Default>(&self) -> T {
+        T::try_from(self.answers.number).unwrap_or_default()
+    }
+
+    /// The flag every method answering a flag gives.
+    pub fn truth(&self) -> bool {
+        self.answers.truth
+    }
+
+    /// The bytes `method` answers: the answers' bytes, or the method's own name.
+    pub fn bytes(&self, method: &str) -> Vec<u8> {
+        self.answers.bytes.clone().unwrap_or_else(|| method.as_bytes().to_vec())
     }
 
     /// What died, in order: `screen`, `context`, or an object's kind.
@@ -182,6 +217,11 @@ impl Recording {
         Recording::with(Log::default(), Some(seed), false)
     }
 
+    /// A screen recording into a new log whose methods answer as `answers` say.
+    pub fn answering(answers: Answers) -> Recording {
+        Recording::with(Log { answers, ..Log::default() }, None, false)
+    }
+
     /// A screen recording into a new log that refuses every context asked of it.
     pub fn refusing_contexts() -> Recording {
         Recording::with(Log::default(), None, true)
@@ -249,7 +289,7 @@ impl Gallium for Recording {
 
     fn fence_finish(&self, ctx: Option<&Self::Context>, fence: &Arc<Self::Fence>, timeout: u64) -> bool {
         self.log.record(format!("fence_finish ctx {ctx:?} fence {fence:?} timeout {timeout:?}"));
-        true
+        self.log.truth()
     }
 
     fn flush_frontbuffer(&self, ctx: Option<&Self::Context>, resource: &Arc<Self::Resource>, level: u32, layer: u32, winsys_drawable_handle: u64, subbox: Option<&PipeBox>) {
@@ -258,22 +298,22 @@ impl Gallium for Recording {
 
     fn get_device_vendor(&self) -> Vec<u8> {
         self.log.record("get_device_vendor".to_string());
-        b"recording".to_vec()
+        self.log.bytes("get_device_vendor")
     }
 
     fn get_name(&self) -> Vec<u8> {
         self.log.record("get_name".to_string());
-        b"recording".to_vec()
+        self.log.bytes("get_name")
     }
 
     fn get_vendor(&self) -> Vec<u8> {
         self.log.record("get_vendor".to_string());
-        b"recording".to_vec()
+        self.log.bytes("get_vendor")
     }
 
     fn is_format_supported(&self, format: values::Format, target: values::TextureTarget, sample_count: u32, storage_sample_count: u32, bindings: u32) -> bool {
         self.log.record(format!("is_format_supported format {format:?} target {target:?} sample_count {sample_count:?} storage_sample_count {storage_sample_count:?} bindings {bindings:?}"));
-        true
+        self.log.truth()
     }
 
     fn resource_create(&self, templat: &ResourceTemplate) -> Option<Self::Resource> {
@@ -537,7 +577,7 @@ impl GalliumContext for RecordingContext {
 
     fn end_query_end_only_query(&self, q: &<Self::Screen as Gallium>::EndOnlyQuery) -> bool {
         self.log.record(format!("end_query_end_only_query q {q:?}"));
-        true
+        self.log.truth()
     }
 
     fn flush(&self, flags: values::FlushFlags) -> Option<<Self::Screen as Gallium>::Fence> {
@@ -551,27 +591,27 @@ impl GalliumContext for RecordingContext {
 
     fn generate_mipmap(&self, resource: &Arc<<Self::Screen as Gallium>::Resource>, format: values::Format, base_level: u32, last_level: u32, first_layer: u32, last_layer: u32) -> bool {
         self.log.record(format!("generate_mipmap resource {resource:?} format {format:?} base_level {base_level:?} last_level {last_level:?} first_layer {first_layer:?} last_layer {last_layer:?}"));
-        true
+        self.log.truth()
     }
 
     fn get_device_reset_status(&self) -> values::ResetStatus {
         self.log.record("get_device_reset_status".to_string());
-        values::ResetStatus(0)
+        values::ResetStatus(self.log.number())
     }
 
     fn get_query_result(&self, q: &<Self::Screen as Gallium>::Query, wait: bool, result: &mut [u8]) -> bool {
         self.log.record(format!("get_query_result q {q:?} wait {wait:?} result {result:?}"));
-        true
+        self.log.truth()
     }
 
     fn get_query_result_end_only_query(&self, q: &<Self::Screen as Gallium>::EndOnlyQuery, wait: bool, result: &mut [u8]) -> bool {
         self.log.record(format!("get_query_result_end_only_query q {q:?} wait {wait:?} result {result:?}"));
-        true
+        self.log.truth()
     }
 
     fn get_timestamp(&self) -> u64 {
         self.log.record("get_timestamp".to_string());
-        0
+        self.log.number()
     }
 
     fn launch_grid(&self, info: &GridInfo<'_, <Self::Screen as Gallium>::Resource>) {

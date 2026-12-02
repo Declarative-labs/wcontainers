@@ -20,6 +20,7 @@ int wc_caller_caps(uintptr_t address);
 int wc_caller_two_screens(uintptr_t first, uintptr_t second);
 int wc_caller_refused_context(uintptr_t address);
 int wc_caller_left_behind(uintptr_t address);
+int wc_caller_answers(uintptr_t address, const char *name, const char *vendor, const char *device_vendor, int supported, uint64_t timestamp, int status);
 int wc_caller_leaks_now(void);
 int drmGetCap(int fd, uint64_t capability, uint64_t *value);
 
@@ -662,6 +663,41 @@ int wc_caller_left_behind(uintptr_t address)
     ctx->destroy(ctx);
     screen->destroy(screen);
     return status;
+}
+
+/* The screen's names and the readers' answers against what the implementation was made to give: a context made, a
+ * format, a target and three numbers of their own asked of is_format_supported, the context's timestamp and reset status
+ * read, the context and the screen destroyed. 0 when every answer is the one expected, else the number of the first
+ * that differs (2 to 7); 1 when no context was given. */
+int wc_caller_answers(uintptr_t address, const char *name, const char *vendor, const char *device_vendor, int supported, uint64_t timestamp, int status)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    const char *names[3] = {screen->get_name(screen), screen->get_vendor(screen), screen->get_device_vendor(screen)};
+    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
+    if (!ctx) {
+        screen->destroy(screen);
+        return 1;
+    }
+    const bool format = screen->is_format_supported(screen, PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_TEXTURE_2D_ARRAY, 4, 2, PIPE_BIND_RENDER_TARGET | PIPE_BIND_SAMPLER_VIEW);
+    const uint64_t time = ctx->get_timestamp(ctx);
+    const enum pipe_reset_status reset = ctx->get_device_reset_status(ctx);
+    /* (The names live in the screen: compared before it is destroyed.) */
+    int result = 0;
+    if (strcmp(names[0], name))
+        result = 2;
+    else if (strcmp(names[1], vendor))
+        result = 3;
+    else if (strcmp(names[2], device_vendor))
+        result = 4;
+    else if (format != (supported != 0))
+        result = 5;
+    else if (time != timestamp)
+        result = 6;
+    else if ((int)reset != status)
+        result = 7;
+    ctx->destroy(ctx);
+    screen->destroy(screen);
+    return result;
 }
 
 /* LeakSanitizer's check of the memory nothing reaches, linked only into a program built with it. */
