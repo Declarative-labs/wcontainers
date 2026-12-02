@@ -701,7 +701,7 @@ impl Writer<'_, '_> {
             text.push_str(super::hostile::HOSTILE_IDENTITY);
         }
         if hostile {
-            text.push_str(if self.answers_null(api) { super::hostile::HOSTILE_ASKED } else { super::hostile::HOSTILE_NOT_ASKED });
+            text.push_str(if self.asked_apis().is_ok_and(|apis| apis.contains(&api)) { super::hostile::HOSTILE_ASKED } else { super::hostile::HOSTILE_NOT_ASKED });
         }
         let named = !hostile && answers_named(spec.folder);
         if named {

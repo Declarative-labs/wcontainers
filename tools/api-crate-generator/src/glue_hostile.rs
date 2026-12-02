@@ -410,7 +410,7 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
 /// The bytes the hostile implementation lends for a Map: a length that changes on every call, counts past the buffer,
 /// other bytes on every read, the plan's lies at the site `Mapped`, and at `Drop` when they drop.
 /// The count of calls of the API's methods asked of the implementation on each thread, in a crate whose API has an entry
-/// the C caller's null sweep reads it for (src/glue_c_caller.rs `answers_null`).
+/// the C caller's null sweep reads it for (src/glue_c_caller.rs `asked_apis`).
 pub(super) const HOSTILE_ASKED: &str = r#"
 std::thread_local! {
     /// How many calls of the API's methods reached the implementation on this thread.

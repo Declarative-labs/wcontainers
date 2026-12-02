@@ -80,6 +80,8 @@ struct Caller {
     exports: Vec<(usize, String)>,
     called: usize,
     case_names: Vec<String>,
+    /// Per case: the API of the interface whose entry it calls.
+    case_apis: Vec<usize>,
     reach: Reach,
     /// Per case, then per export: the out-pointers (bit n: parameter n) through which, passed null, the call goes on
     /// and hands out nothing (an object out that is optional or of a method with no status).
@@ -335,6 +337,7 @@ impl Writer<'_, '_> {
         let mut case = 0_usize;
         let mut case_interface: Vec<usize> = Vec::new();
         let mut case_names: Vec<String> = Vec::new();
+        let mut case_apis: Vec<usize> = Vec::new();
         let mut case_makes: Vec<Vec<usize>> = Vec::new();
         let mut case_riid: Vec<bool> = Vec::new();
         let mut case_object_out: Vec<bool> = Vec::new();
@@ -364,6 +367,7 @@ impl Writer<'_, '_> {
                 let _ = writeln!(cases, "        void *this = pick_this(s, right);\n        if (this == right) s->reached[{case}]++;");
                 case_interface.push(interface_index);
                 case_names.push(format!("{}::{}", key.1, slot.method.name));
+                case_apis.push(g.interface_api[key]);
                 let case_place = format!("{}::{}", key.1, slot.method.name);
                 case_asks.push(!g.exceptions().any(|exception| matches!(exception, crate::api::Exception::Kept { getter } if *getter == case_place)));
                 case_makes.push(slot.glued.as_ref().map(|glued| self.kinds_made(glued, g.interface_api[key])).unwrap_or_default());
@@ -447,7 +451,7 @@ impl Writer<'_, '_> {
         let _ = writeln!(c, "static void call_slot(State *s, uint64_t which, void *right) {{\n    switch (which) {{\n{cases}    default: break;\n    }}\n}}\n");
         let _ = writeln!(c, "static void call_export(State *s, const uintptr_t *exports, uint64_t which) {{\n    if (which < EXPORTS) s->reached[CASES + which]++;\n    switch (which) {{\n{export_cases}    default: (void)exports; break;\n    }}\n}}\n");
         c.push_str(C_RUN_ENTRY);
-        Ok(Caller { c, exports, called, case_names, reach, null_answered: case_null_answered.into_iter().chain(export_null_answered).collect(), checked: case_checked.into_iter().chain(export_checked).collect() })
+        Ok(Caller { c, exports, called, case_names, case_apis, reach, null_answered: case_null_answered.into_iter().chain(export_null_answered).collect(), checked: case_checked.into_iter().chain(export_checked).collect() })
     }
 
     /// Whether `param` of the method at `place` is a description an exception line has the glues judge.
@@ -531,21 +535,31 @@ impl Writer<'_, '_> {
         Reach { reachable, unreachable_interfaces }
     }
 
-    /// Whether an entry of API `api`'s tables, or an export of it, has an out-pointer through which, passed null, the call
-    /// goes on and hands out nothing: the C caller's null sweep then reads the count of calls `api`'s hostile crate was
-    /// asked (src/glue_hostile.rs HOSTILE_ASKED), which only such a crate keeps.
-    pub(super) fn answers_null(&self, api: usize) -> bool {
+    /// The APIs whose hostile crates count the calls they are asked (src/glue_hostile.rs HOSTILE_ASKED): the API of each
+    /// case and export of the C caller with an out-pointer through which, passed null, the call goes on and hands out
+    /// nothing, whose null sweep reads that count. Worked out once from the C caller itself.
+    pub(super) fn asked_apis(&self) -> Result<BTreeSet<usize>, String> {
+        if let Some(apis) = self.asked.borrow().as_ref() {
+            return Ok(apis.clone());
+        }
         let g = self.g;
-        let saved = self.not_glued.borrow().len();
+        let interfaces: Vec<Key> = g.interface_api.keys().filter(|key| g.read.interfaces.contains_key(*key)).cloned().collect();
+        let index: BTreeMap<Key, usize> = interfaces.iter().enumerate().map(|(at, key)| (key.clone(), at)).collect();
         let previous = self.current.get();
-        self.current.set(api);
-        let in_tables = g.interface_api.iter().filter(|(key, owner)| **owner == api && g.read.interfaces.contains_key(*key)).any(|(key, _)| {
-            self.slots(key).iter().any(|slot| slot.interface == *key && slot.glued.as_ref().is_some_and(|glued| null_answered(glued, slot.method) != 0))
-        });
-        let in_exports = self.export_functions(api).into_iter().any(|function| self.glue_of(function, &function.name).is_ok_and(|glued| null_answered(&glued, function) != 0));
-        self.not_glued.borrow_mut().truncate(saved);
+        let caller = self.c_caller(&Plan { interfaces, index });
         self.current.set(previous);
-        in_tables || in_exports
+        let caller = caller?;
+        let apis: BTreeSet<usize> = caller
+            .case_apis
+            .iter()
+            .copied()
+            .chain(caller.exports.iter().map(|(api, _)| *api))
+            .zip(&caller.null_answered)
+            .filter(|(_, mask)| **mask != 0)
+            .map(|(api, _)| api)
+            .collect();
+        *self.asked.borrow_mut() = Some(apis.clone());
+        Ok(apis)
     }
 
     /// The exports of `api` the serving glue writes, as write_direct selects them.
@@ -635,7 +649,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let interfaces: Vec<Key> = g.interface_api.keys().filter(|key| g.read.interfaces.contains_key(*key)).cloned().collect();
     let index: BTreeMap<Key, usize> = interfaces.iter().enumerate().map(|(at, key)| (key.clone(), at)).collect();
     let plan = Plan { interfaces, index };
-    let Caller { c, exports, called, case_names, reach, null_answered, checked } = writer.c_caller(&plan)?;
+    let Caller { c, exports, called, case_names, reach, null_answered, checked, .. } = writer.c_caller(&plan)?;
     // The interfaces no object the caller can hold answers must be exactly those src/api.rs names, each with its reason.
     // The spike's slice is Direct3D 11 cut down; Direct3D 12 is cut to what its users call, a set of its own kind.
     let sliced = g.apis.iter().any(|api| api.folder == "direct3d-11" && !api.only.is_empty());
@@ -730,7 +744,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let _ = writeln!(lib, "    vec![{}]\n}}\n", fields.join(", "));
     // Every hostile crate whose objects answer an entry or export the null sweep calls with an out-pointer null that is
     // answered by handing out nothing: each counts the calls it is asked on each thread.
-    let hostiles: Vec<usize> = (0..g.apis.len()).filter(|&api| writer.answers_null(api)).collect();
+    let hostiles: Vec<usize> = writer.asked_apis()?.into_iter().collect();
     let sums: Vec<String> = hostiles.iter().map(|&api| format!("{}_hostile::asked_here()", package(g.apis[api]).replace('-', "_"))).collect();
     let _ = writeln!(lib, "/// How many calls of the APIs' methods reached the hostile implementations on this thread, which C reads before and\n/// after a call of its own.\nextern \"C\" fn asked_here() -> u64 {{\n    {}\n}}\n", sums.join("\n        .wrapping_add(") + &")".repeat(sums.len().saturating_sub(1)));
     let _ = writeln!(lib, "/// Runs `calls` calls on each of `threads` threads of C, from `seed`, over `exports` (C's order); returns what C counted,\n/// or none when C refused the arguments.\npub fn run(seed: u64, calls: u64, threads: u32, exports: &[usize]) -> Option<Counted> {{");
@@ -751,9 +765,12 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     for &api in served.iter().filter(|&&api| own_library(api)) {
         dev.push(format!("{}-hostile = {{ path = \"../../../{}/implementation/hostile\" }}", package(g.apis[api]), g.apis[api].folder));
     }
-    // The other hostile crates whose counts the C caller reads.
-    for &api in hostiles.iter().filter(|&&api| api != d3d11 && !(served.contains(&api) && own_library(api))) {
-        dev.push(format!("{}-hostile = {{ path = \"../../../{}/implementation/hostile\" }}", package(g.apis[api]), g.apis[api].folder));
+    // The other hostile crates whose counts the C caller reads, each once.
+    for &api in &hostiles {
+        let line = format!("{}-hostile = {{ path = \"../../../{}/implementation/hostile\" }}", package(g.apis[api]), g.apis[api].folder);
+        if api != d3d11 && !dev.contains(&line) {
+            dev.push(line);
+        }
     }
     dev.push(format!("{} = {{ path = \"../..\" }}", package(g.apis[d3d11])));
     for spec in g.apis.iter() {

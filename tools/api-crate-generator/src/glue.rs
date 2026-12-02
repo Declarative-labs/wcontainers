@@ -228,6 +228,8 @@ pub(super) struct Writer<'g, 'a> {
     pub(super) outcomes: RefCell<BTreeMap<String, Outcome>>,
     /// What the generator could not write without a panic or a null entry: each fails the generator.
     pub(super) failures: RefCell<Vec<String>>,
+    /// The APIs whose hostile crates count their asks, once worked out (src/glue_c_caller.rs `asked_apis`).
+    pub(super) asked: RefCell<Option<std::collections::BTreeSet<usize>>>,
     /// The API whose direct crate is being written: its own items are named without a crate path.
     current: std::cell::Cell<usize>,
     /// Whether the recorder being written is the hostile one (src/glue_hostile.rs).
@@ -260,6 +262,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             not_glued: RefCell::new(Vec::new()),
             outcomes: RefCell::new(BTreeMap::new()),
             failures: RefCell::new(Vec::new()),
+            asked: RefCell::new(None),
             current: std::cell::Cell::new(NOWHERE),
             hostile: std::cell::Cell::new(false),
             struct_values: RefCell::new(BTreeMap::new()),
