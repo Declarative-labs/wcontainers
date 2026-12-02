@@ -535,9 +535,10 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     write(direct.join("serve.rs"), &serve_rust)?;
     write(direct.join("serve.c"), &serve_c)?;
     let (fills_c, fills_rust) = caller_fills(header)?;
+    let (resource_c, resource_rust) = resource_fills(header)?;
     let (caps_c, caps_checks, _) = caps_filled(header)?;
-    write(direct.join("caller.c"), &format!("{HEADER_C}{}", include_str!("../templates/gallium/caller.c").replace("/* FILLED */\n", &fills_c).replace("/* CAPS FILLED */\n", &caps_c)))?;
-    write(direct.join("tests").join("served.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/served.rs").replace("// FILLED\n", &fills_rust).replace("// CAPS CHECKS\n", &caps_checks)))?;
+    write(direct.join("caller.c"), &format!("{HEADER_C}{}", include_str!("../templates/gallium/caller.c").replace("/* FILLED */\n", &fills_c).replace("/* CAPS FILLED */\n", &caps_c).replace("/* RESOURCE FILLED */\n", &resource_c)))?;
+    write(direct.join("tests").join("served.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/served.rs").replace("// FILLED\n", &fills_rust).replace("// CAPS CHECKS\n", &caps_checks).replace("// RESOURCE FILLED\n", &resource_rust)))?;
     // The plant list goes beside the crates written, never into a crate: only source is kept in the repository.
     let plants = crate_folder.ancestors().nth(2).ok_or("the crate's folder is under <out>/crates")?.join("plants");
     std::fs::create_dir_all(&plants).map_err(|error| error.to_string())?;
@@ -595,6 +596,30 @@ fn caller_fills(header: &Header) -> Result<(String, String), String> {
         let _ = writeln!(rust, "    {:?},", format!("{call} {received}"));
     }
     rust.push_str("];\n");
+    Ok((c, rust))
+}
+
+/// The hostile caller's resource template, every field the trait carries a value of its own (`filled_resource`), and
+/// its check that a resource made from it holds those values (`resource_as_templated`, each check numbered); and
+/// served.rs's `RESOURCE_FILLED` (the call the implementation must receive) and `RESOURCE_CHECKS` (each check's name).
+fn resource_fills(header: &Header) -> Result<(String, String), String> {
+    // (Past every value the first case's states take, so no two fields of the two share one.)
+    let mut counter = 5000_u64;
+    let (assignments, debug, _) = crate::gallium_interface::filled(header, "pipe_resource", "templat->", &mut counter)?;
+    let mut c = format!("/* A resource template with every field the trait carries set to a value of its own (written by the generator, which\n * states in tests/served.rs the template the implementation must receive). */\nstatic void filled_resource(struct pipe_resource *templat)\n{{\n    memset(templat, 0, sizeof *templat);\n{assignments}}}\n\n/* 0 when a resource made from filled_resource's template holds every value it set, else the number of the first it\n * does not (tests/served.rs's RESOURCE_CHECKS names each). */\nstatic int resource_as_templated(const struct pipe_resource *made)\n{{\n    int status = 0;\n");
+    let mut names = String::from("/// What each check of caller.c's `resource_as_templated` holds, by its number less one.\nconst RESOURCE_CHECKS: &[&str] = &[\n");
+    let mut number = 0_usize;
+    for line in assignments.lines() {
+        if let Some((place, value)) = line.trim().strip_suffix(';').and_then(|statement| statement.split_once(" = ")) {
+            number += 1;
+            let made = place.replacen("templat->", "made->", 1);
+            let _ = writeln!(c, "    if (status == 0 && {made} != {value})\n        status = {number};");
+            let _ = writeln!(names, "    \"{made} = {value}\",");
+        }
+    }
+    c.push_str("    return status;\n}\n\n");
+    names.push_str("];\n\n");
+    let rust = format!("{names}/// The call a resource made from caller.c's `filled_resource` must reach the implementation as.\nconst RESOURCE_FILLED: &str = {:?};\n", format!("resource_create templat {debug}"));
     Ok((c, rust))
 }
 
