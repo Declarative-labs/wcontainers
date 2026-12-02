@@ -11,8 +11,9 @@ use wcontainers_instruction_input_domain_arm64::{
     AccessPlacement, Arm64InputDomain, CodePlacement, DataPage, OperandType, OperandValue,
 };
 use wcontainers_processor_architecture::ProcessorArchitecture;
+use wcontainers_processor_architecture_arm64::floating_point::Precision;
 use wcontainers_processor_architecture_arm64::load_store::Transfer;
-use wcontainers_processor_architecture_arm64::operand::Operand;
+use wcontainers_processor_architecture_arm64::operand::{Operand, RegisterThirtyOne};
 use wcontainers_processor_architecture_arm64::system_instruction::to_system_instruction_bytes;
 use wcontainers_processor_architecture_arm64::system_register::{
     SystemRegisterAccess, to_system_register_access,
@@ -466,4 +467,165 @@ fn only_the_first_condition_and_flags_of_each_path_vary_the_sources() {
         }
     }
     assert!(first > 0 && other > 0, "{first} {other}");
+}
+
+/// A register's value the state does not hold takes one value: one given to the zero register, or to a register a later
+/// operand names again, whose value the state holds instead; one the state holds takes several somewhere.
+#[test]
+fn a_register_value_the_state_does_not_hold_takes_one_value() {
+    let (mut not_held, mut held) = (0, 0);
+    for instruction in Arm64::<User>::list_instructions() {
+        let Some(record) = instruction.to_record() else {
+            continue;
+        };
+        let integer_class = matches!(
+            record.class,
+            InstructionClass::DataProcessingImmediate | InstructionClass::DataProcessingRegister
+        );
+        let (types, operands) = to_cases(instruction);
+        if !integer_class || !types.iter().all(|t| is_plain_integer(*t)) {
+            continue;
+        }
+        // Each register value with the operand that names its register, and whether 31 is the zero register there.
+        let values: Vec<(usize, usize, bool)> = (0..types.len())
+            .filter_map(|index| match types[index] {
+                OperandType::RegisterValue {
+                    field, thirty_one, ..
+                } => {
+                    let number = types
+                        .iter()
+                        .position(|t| *t == OperandType::RegisterNumber(field))?;
+                    Some((index, number, thirty_one == RegisterThirtyOne::ZeroRegister))
+                }
+                _ => None,
+            })
+            .collect();
+        for states in group(&operands, |index| {
+            !is_decided_by_the_register_choice(types[index])
+        })
+        .values()
+        {
+            let state = states[0];
+            for (place, (value, number, zero)) in values.iter().enumerate() {
+                // Number 31 is the zero register or the stack pointer, as each operand reads it.
+                let named_again = values[place + 1..].iter().any(|(_, later, later_zero)| {
+                    state[*later] == state[*number]
+                        && (state[*number] != OperandValue::RegisterNumber(31)
+                            || later_zero == zero)
+                });
+                if (*zero && state[*number] == OperandValue::RegisterNumber(31)) || named_again {
+                    not_held += 1;
+                    assert_eq!(
+                        count_values(states, *value),
+                        1,
+                        "{instruction:?}: {:?}",
+                        types[*value]
+                    );
+                } else if count_values(states, *value) > 1 {
+                    held += 1;
+                }
+            }
+        }
+    }
+    assert!(not_held > 0 && held > 0, "{not_held} {held}");
+}
+
+/// The biased exponent and the fraction of a value of the precision, as IEEE 754 lays them out.
+fn to_exponent_and_fraction(bits: u64, precision: Precision) -> (u64, u64) {
+    let fraction_bits = precision.to_fraction_bits();
+    (
+        (bits >> fraction_bits) & ((1 << precision.to_exponent_bits()) - 1),
+        bits & ((1 << fraction_bits) - 1),
+    )
+}
+
+/// FPCR's [RMode](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/FPCR--Floating-point-Control-Register),
+/// bits 23:22, and its flush controls FZ (24) and FZ16 (19).
+const ROUNDING: u64 = 0b11 << 22;
+const FLUSH: u64 = (1 << 24) | (1 << 19);
+
+/// A scalar floating-point source that is a NaN or an infinity rounds no result, so the rounding mode takes one value;
+/// with no subnormal source nothing is flushed, so the flush controls take one value too; with finite sources each
+/// takes every value somewhere. Under the first register choice, where the values take every combination.
+#[test]
+fn a_nonfinite_source_leaves_the_rounding_mode_one_value() {
+    let (mut nonfinite, mut finite) = (0, 0);
+    for instruction in Arm64::<User>::list_instructions() {
+        let Some(record) = instruction.to_record() else {
+            continue;
+        };
+        let conditional = record
+            .operands
+            .iter()
+            .any(|operand| matches!(operand, Operand::Condition(_)));
+        if record.class != InstructionClass::FloatingPoint || conditional {
+            continue;
+        }
+        let (types, operands) = to_cases(instruction);
+        let Some(control) = types
+            .iter()
+            .position(|t| matches!(t, OperandType::FloatingPointControl(_)))
+        else {
+            continue;
+        };
+        // Each source with the operand naming its register and its precision.
+        let sources: Vec<(usize, Option<usize>, Precision)> = (0..types.len())
+            .filter_map(|index| match types[index] {
+                OperandType::FloatingPointValue { field, precision } => Some((
+                    index,
+                    types
+                        .iter()
+                        .position(|t| *t == OperandType::VectorRegisterNumber(field)),
+                    precision,
+                )),
+                _ => None,
+            })
+            .collect();
+        if sources.is_empty() {
+            continue;
+        }
+        for states in group(&operands, |index| index != control).values() {
+            let state = states[0];
+            if !is_first_register_choice(&types, state) {
+                continue;
+            }
+            let (mut any_nonfinite, mut any_subnormal) = (false, false);
+            for (place, (value, number, precision)) in sources.iter().enumerate() {
+                // A source whose register a later source names again is not held.
+                let named_again = sources[place + 1..].iter().any(|(_, later, _)| {
+                    number.is_some() && later.map(|i| state[i]) == number.map(|i| state[i])
+                });
+                let OperandValue::Bits(bits) = state[*value] else {
+                    continue;
+                };
+                if named_again {
+                    continue;
+                }
+                let (exponent, fraction) = to_exponent_and_fraction(bits, *precision);
+                any_nonfinite |= exponent == (1 << precision.to_exponent_bits()) - 1;
+                any_subnormal |= exponent == 0 && fraction != 0;
+            }
+            let count = |mask: u64| {
+                let mut seen: Vec<u64> = Vec::new();
+                for state in states {
+                    if let OperandValue::Bits(bits) = state[control]
+                        && !seen.contains(&(bits & mask))
+                    {
+                        seen.push(bits & mask);
+                    }
+                }
+                seen.len()
+            };
+            if any_nonfinite {
+                nonfinite += 1;
+                assert_eq!(count(ROUNDING), 1, "{instruction:?}");
+                if !any_subnormal {
+                    assert_eq!(count(FLUSH), 1, "{instruction:?}");
+                }
+            } else if count(ROUNDING) == 4 {
+                finite += 1;
+            }
+        }
+    }
+    assert!(nonfinite > 0 && finite > 0, "{nonfinite} {finite}");
 }
