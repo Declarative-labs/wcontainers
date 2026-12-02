@@ -1109,3 +1109,73 @@ fn a_bound_uniform_moved_into_a_newer_arena_is_read_from_there() {
     assert_eq!(b.status(), DeviceStatus::Ok);
     assert_eq!(got, [200, 100, 50, 255, 200, 100, 50, 255]);
 }
+
+/// A full-target triangle whose corners are read from a vertex buffer and whose colour is the
+/// constant buffer's first vector.
+const VERTEX_COLOR_WGSL: &str = r#"
+struct C { color: vec4f }
+@group(1) @binding(0) var<uniform> c: C;
+@vertex fn vs(@location(0) p: vec2f) -> @builtin(position) vec4f { return vec4f(p, 0.0, 1.0); }
+@fragment fn ps() -> @location(0) vec4f { return c.color; }
+"#;
+
+/// A vertex buffer given new storage by a `Discard` between two draws of one pass: the second
+/// draw reads the new storage, so the triangle the first draw could not draw (its corners all one
+/// point) is drawn; and the set the draws share is not made again, as the buffer is in no set.
+#[test]
+fn a_vertex_buffer_renamed_between_draws_is_read_from_its_new_storage() {
+    use wcontainers_gpu::draw::VertexBinding;
+    let mut b = device();
+    let k = Kit {
+        program: draw::program(&mut b, VERTEX_COLOR_WGSL).unwrap(),
+        vertex_layout: b
+            .create_vertex_layout(&draw::layout(
+                &[(8, StepMode::Vertex)],
+                &[(0, 0, VertexFormat::Float32x2)],
+            ))
+            .unwrap(),
+        ..kit(&mut b, Format::Rgba8Unorm, 1, &draw::opaque())
+    };
+    let corners = |c: [f32; 6]| -> Vec<u8> { c.iter().flat_map(|v| v.to_le_bytes()).collect() };
+    let vertices = b
+        .create_buffer(&BufferDesc {
+            size: 24,
+            usage: BufferUsage::VERTEX | BufferUsage::COPY_DST,
+            intent: MapIntent::Often,
+        })
+        .unwrap();
+    b.write_buffer(&vertices, 0, &corners([0.0; 6]), WriteMode::Ordered);
+    let ub = constants(&mut b, 16, MapIntent::Rarely);
+    b.write_buffer(&ub, 0, &unorm([30, 60, 90, 255]), WriteMode::Ordered);
+    let s = set(&mut b, &ub, 0);
+    let call = |b: &mut WebGpu| {
+        let streams = [Some(VertexBinding {
+            buffer: &vertices,
+            offset: 0,
+        })];
+        b.draw(&DrawCall {
+            vertex_buffers: &streams,
+            ..draw_call(&k, [None, Some(&s), None, None], &whole(1))
+        });
+    };
+    let before = *b.counters();
+    begin(&mut b, &k, [0.0; 4]);
+    call(&mut b);
+    b.write_buffer(
+        &vertices,
+        0,
+        &corners([-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]),
+        WriteMode::Discard,
+    );
+    call(&mut b);
+    let got = finish(&mut b, &k, 4);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    let c = *b.counters();
+    assert_eq!(c.renames - before.renames, 1, "{c:?}");
+    assert_eq!(
+        got,
+        [30, 60, 90, 255],
+        "the second draw read the old storage"
+    );
+    assert_eq!(c.bind_groups - before.bind_groups, 1, "{c:?}");
+}

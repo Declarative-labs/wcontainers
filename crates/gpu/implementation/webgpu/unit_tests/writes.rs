@@ -959,3 +959,100 @@ fn float_clears_keep_their_bits() {
     let mut b = device();
     eprintln!("{}", clears::float_clears_keep_their_bits(&mut b).unwrap());
 }
+
+/// A set of eight queries has eight spare slots, then a further page. Query 0 runs across nine
+/// splits and passes only after the last, so its result is the last stretch's alone: its first
+/// eight stretches go on in the eight spare slots and the ninth on the further page; query 1,
+/// begun on that page, draws the same triangle once, so both read the same count (the interface
+/// adds each stretch's result into the query). Query 2 passed last frame in its own slot, is
+/// begun on the further page and draws nothing: zero. Read back and resolved alike.
+#[test]
+fn queries_carried_past_the_sets_spare_slots_count_each_stretch() {
+    let mut b = device();
+    let p = draw::prepare(&mut b, scene::Scene::Triangle, draw::Twist::None).unwrap();
+    let t = draw::targets(&mut b, None).unwrap();
+    let queries = b.create_query_set(QueryKind::OcclusionAny, 8).unwrap();
+    let results = buffer(&mut b, 24, BufferUsage::empty(), MapIntent::Rarely);
+    let scratch = buffer(&mut b, 16, BufferUsage::empty(), MapIntent::Rarely);
+    let sink = buffer(&mut b, 16, BufferUsage::empty(), MapIntent::Rarely);
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: Some(&queries),
+    };
+    pass.colors[0] = Some(ColorAttachment {
+        view: &t.color_view,
+        depth_slice: 0,
+        resolve: None,
+        load: LoadOp::Clear(scene::CLEAR.map(f32::to_bits)),
+        store: StoreOp::Store,
+    });
+    b.begin_pass(&pass);
+    b.begin_query(2);
+    draw::draw(&mut b, &p);
+    b.end_query();
+    b.end_pass();
+    b.submit();
+    let segmented = b.slow_paths().counts[SlowPath::QueriesSegmented as usize];
+    // A copy reading the scratch buffer is recorded first, so each ordered write of it splits.
+    b.copy_buffer(&scratch, 0, &sink, 0, 16);
+    b.begin_pass(&pass);
+    b.begin_query(0);
+    for k in 0..9u32 {
+        b.write_buffer(&scratch, 0, &words(k), WriteMode::Ordered);
+    }
+    draw::draw(&mut b, &p);
+    b.end_query();
+    b.begin_query(1);
+    draw::draw(&mut b, &p);
+    b.end_query();
+    b.begin_query(2);
+    b.end_query();
+    b.end_pass();
+    b.resolve_queries(&queries, 0, 3, &results, 0).unwrap();
+    let read = b.read_queries(&queries, 0, 3).unwrap();
+    let answers = read_buffer_back(&mut b, &results, 24);
+    b.submit();
+    let as_words = |bytes: Vec<u8>| -> Vec<u64> {
+        bytes
+            .chunks(8)
+            .map(|c| u64::from_le_bytes(c.try_into().unwrap()))
+            .collect()
+    };
+    let resolved = as_words(finish(&mut b, answers, 24));
+    let read = as_words(finish(&mut b, read, 24));
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    eprintln!("query results resolved {resolved:?}, read {read:?}");
+    assert_eq!(resolved, read);
+    assert!(resolved[1] != 0, "{resolved:?}");
+    assert_eq!(resolved, [resolved[1], resolved[1], 0]);
+    assert_eq!(
+        b.slow_paths().counts[SlowPath::QueriesSegmented as usize] - segmented,
+        9
+    );
+}
+
+/// Query results outside the set are refused, as are ranges whose end passes 2^32; the last
+/// result itself is taken.
+#[test]
+fn query_results_outside_the_set_are_refused() {
+    let mut b = device();
+    let queries = b.create_query_set(QueryKind::OcclusionAny, 3).unwrap();
+    let results = buffer(&mut b, 32, BufferUsage::empty(), MapIntent::Rarely);
+    for (first, count) in [(0, 4), (2, 2), (3, 1), (u32::MAX, 2)] {
+        assert!(
+            b.read_queries(&queries, first, count).is_err(),
+            "read {count} from {first}"
+        );
+        assert!(
+            b.resolve_queries(&queries, first, count, &results, 0)
+                .is_err(),
+            "resolve {count} from {first}"
+        );
+    }
+    assert!(b.read_queries(&queries, 2, 1).is_ok());
+    assert!(b.resolve_queries(&queries, 0, 3, &results, 8).is_ok());
+    b.submit();
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
