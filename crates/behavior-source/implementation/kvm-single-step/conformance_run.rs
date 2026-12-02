@@ -1,7 +1,4 @@
-//! The behavior source suite's case with a stated reference on this host's chip, which needs ARM64 Linux with KVM.
-//!
-//! Its other cases compare the source with itself (execute with execute in place, one run with another, and the
-//! behavior measured from the source with the source), so they are not run here; the unit tests state each value.
+//! The behavior source suite on this host's chip, which needs ARM64 Linux with KVM.
 
 #![cfg(all(target_arch = "aarch64", target_os = "linux"))]
 
@@ -50,13 +47,8 @@ fn to_unexecutable() -> Vec<ExecutionState<'static, Arm64<User>>> {
     .collect()
 }
 
-/// Each state the list names is refused, and the states after it run as on a source that met no error.
-#[test]
-fn next_state_after_an_error_executes_as_on_a_fresh_source() {
-    wcontainers_behavior_source_conformance::next_state_after_an_error_executes_as_on_a_fresh_source(
-        chip(),
-        chip(),
-        CriticalValueCut::default(),
-        to_unexecutable(),
-    );
-}
+wcontainers_behavior_source_conformance::tests!(
+    chip(),
+    CriticalValueCut::default(),
+    to_unexecutable()
+);
