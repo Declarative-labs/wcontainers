@@ -4417,9 +4417,11 @@ dependencies = [
 name = "wcontainers-direct3d-12-direct"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "wcontainers-component-object-model",
  "wcontainers-component-object-model-direct",
  "wcontainers-direct3d-12",
+ "wcontainers-direct3d-12-recorder",
  "wcontainers-direct3d-common",
  "wcontainers-direct3d-common-direct",
  "wcontainers-directx-graphics-infrastructure",

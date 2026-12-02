@@ -17,6 +17,21 @@ wcontainers-direct3d-common-direct = { path = "../../../direct3d-common/implemen
 wcontainers-directx-graphics-infrastructure = { path = "../../../directx-graphics-infrastructure" }
 wcontainers-volatile-bytes = { path = "../../../volatile-bytes" }
 
+[features]
+# The C test (tests/descriptors): build.rs compiles its C only with this feature, which the suite's job turns on.
+c-caller = ["dep:cc"]
+
+[build-dependencies]
+cc = { version = "1", optional = true }
+
+[[test]]
+name = "descriptors"
+path = "tests/descriptors/main.rs"
+required-features = ["c-caller"]
+
+[dev-dependencies]
+wcontainers-direct3d-12-recorder = { path = "../recorder" }
+
 # A C boundary: its own table only so that unsafe code is denied, not forbidden, each use marked with its reason;
 # every other line is the workspace's ([workspace.lints] of the root manifest).
 [lints.rust]

@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, COUNTED };
+enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, COUNTED };
 
 typedef struct GuidAbi { uint32_t data1; uint16_t data2, data3; uint8_t data4[8]; } GuidAbi;
 
@@ -656,6 +656,9 @@ struct State {
        never for a getter answered from what the glue recorded); bit 32 when the case was called with its checked
        description zeroed. */
     uint64_t answered[CASES + EXPORTS + 1];
+    /* The heaps' starts the serving glue answered (the descriptor line), the newest last, of which a descriptor is made. */
+    uint64_t starts[16];
+    uint32_t starts_count, starts_at;
 };
 
 static uint64_t next(State *s) {
@@ -679,6 +682,31 @@ static uint64_t pick_value(State *s) {
     case 0: return EDGES[below(s, sizeof EDGES / sizeof EDGES[0])];
     case 1: return below(s, 16);
     case 2: return below(s, 1024);
+    default: return next(s);
+    }
+}
+
+/* The descriptor line: a start the serving glue answered, kept for descriptors to come; every other value, none. */
+static void remember_start(State *s, uint64_t start) {
+    if (!start) return;
+    s->starts[s->starts_at] = start;
+    s->starts_at = (s->starts_at + 1) % 16;
+    if (s->starts_count < 16) s->starts_count++;
+}
+
+/* A descriptor's address of C's choosing: mostly one of a heap the serving glue answered a start for (a live one, or one
+   released since: stale), at a small index; else null, between two descriptors, in the next heap's span, below every
+   heap, or random. */
+static uint64_t pick_descriptor(State *s) {
+    s->counted[DESCRIPTORS_PASSED]++;
+    uint64_t start = s->starts_count ? s->starts[below(s, s->starts_count)] : (1ull << 44);
+    if (s->polite || below(s, 2)) return start + 32 * below(s, 3);
+    switch (below(s, 6)) {
+    case 0: return 0;
+    case 1: return start + 1 + below(s, 31);
+    case 2: return start + (1ull << 32);
+    case 3: return start - 32;
+    case 4: return start + 32 * pick_value(s);
     default: return next(s);
     }
 }
@@ -8484,13 +8512,20 @@ static void call_slot(State *s, uint64_t which, void *right) {
     case 458: { /* ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart */
         void *this = pick_this(s, right);
         if (this == right) s->reached[458]++;
-        uint8_t *w0 = out_bytes_fixed(s, 8);
-        typedef uint8_t * (*F)(void *, uint8_t *);
+        typedef uint8_t *(*F)(void *, uint8_t *);
         F f = (F)((*(void ***)right)[9]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        (void)f(this, w0);
-        if (w0) { for (uint64_t i = 0; i < 8; i++) if (w0[i]) { s->counted[REFUSED_WRONG]++; break; } free(w0); }
-        s->counted[REFUSED]++;
+        uint8_t *w0 = out_bytes_fixed(s, 8);
+        uint8_t *returned = f(this, w0);
+        s->counted[ANSWERED]++;
+        if (returned != w0) s->counted[ANSWERED_WRONG]++;
+        if (w0) {
+            uint64_t value;
+            memcpy(&value, w0, 8);
+            if (value && (value < (1ull << 44) || (value - (1ull << 44)) % (1ull << 32))) s->counted[ANSWERED_WRONG]++;
+            remember_start(s, value);
+            free(w0);
+        }
         break;
     }
     case 459: { /* ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart */
@@ -8644,11 +8679,10 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef uint32_t (*F)(void *, int32_t);
         F f = (F)((*(void ***)right)[15]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        int32_t a0 = (int32_t)pick_value(s);
-        (void)f(this, a0);
-        int ok = 1;
-        s->counted[ok ? SUCCEEDED : FAILED]++;
-        s->last_ok = ok;
+        int32_t type = (int32_t)pick_value(s);
+        uint32_t increment = f(this, type);
+        s->counted[ANSWERED]++;
+        if (increment != ((type >= 0 && type < 4) ? 32u : 0u) && !(increment == 0 && this != right)) s->counted[ANSWERED_WRONG]++;
         break;
     }
     case 469: { /* ID3D12Device::CreateRootSignature */
@@ -8689,11 +8723,17 @@ static void call_slot(State *s, uint64_t which, void *right) {
     case 471: { /* ID3D12Device::CreateShaderResourceView */
         void *this = pick_this(s, right);
         if (this == right) s->reached[471]++;
-        typedef void (*F)(void *, void *, uint8_t *, uint64_t);
+        typedef void (*F)(void *, void *, const uint8_t *, uint64_t);
         F f = (F)((*(void ***)right)[18]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        f(this, (void *)pick_object(s, 1), (uint8_t *)pick_object(s, 1), (uint64_t)pick_value(s));
-        s->counted[REFUSED]++;
+        void *a0 = s->polite ? held_kind_polite(s, 91, 1) : s->null_out >= 0 ? held_kind(s, 91) : pick_object(s, 1);
+        uint8_t *a1 = maybe_bytes(s, 40);
+        uint64_t a2 = (uint64_t)pick_descriptor(s);
+        f(this, a0, a1, a2);
+        int ok = 1;
+        s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
+        free((void *)a1);
         break;
     }
     case 472: { /* ID3D12Device::CreateUnorderedAccessView */
@@ -8709,11 +8749,17 @@ static void call_slot(State *s, uint64_t which, void *right) {
     case 473: { /* ID3D12Device::CreateRenderTargetView */
         void *this = pick_this(s, right);
         if (this == right) s->reached[473]++;
-        typedef void (*F)(void *, void *, uint8_t *, uint64_t);
+        typedef void (*F)(void *, void *, const uint8_t *, uint64_t);
         F f = (F)((*(void ***)right)[20]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        f(this, (void *)pick_object(s, 1), (uint8_t *)pick_object(s, 1), (uint64_t)pick_value(s));
-        s->counted[REFUSED]++;
+        void *a0 = s->polite ? held_kind_polite(s, 91, 1) : s->null_out >= 0 ? held_kind(s, 91) : pick_object(s, 1);
+        uint8_t *a1 = maybe_bytes(s, 24);
+        uint64_t a2 = (uint64_t)pick_descriptor(s);
+        f(this, a0, a1, a2);
+        int ok = 1;
+        s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
+        free((void *)a1);
         break;
     }
     case 474: { /* ID3D12Device::CreateDepthStencilView */
@@ -9503,11 +9549,23 @@ static void call_slot(State *s, uint64_t which, void *right) {
     case 538: { /* ID3D12GraphicsCommandList::OMSetRenderTargets */
         void *this = pick_this(s, right);
         if (this == right) s->reached[538]++;
-        typedef void (*F)(void *, uint32_t, uint8_t *, int32_t, uint8_t *);
+        typedef void (*F)(void *, uint32_t, const uint8_t *, int32_t, const uint8_t *);
         F f = (F)((*(void ***)right)[46]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        f(this, (uint32_t)pick_value(s), (uint8_t *)pick_object(s, 1), (int32_t)pick_value(s), (uint8_t *)pick_object(s, 1));
-        s->counted[REFUSED]++;
+        uint64_t n0 = pick_count(s);
+        uint32_t a0 = (uint32_t)n0;
+        uint64_t a1_n = a2 ? 1 : n0;
+        uint8_t *a1 = elements(s, a1_n, 8);
+        if (a1) for (uint64_t i = 0; i < (a1_n > MOST ? 1 : a1_n); i++) { uint64_t value = pick_descriptor(s); memcpy(a1 + i * 8, &value, 8); }
+        int32_t a2 = (int32_t)below(s, 2);
+        uint8_t *a3 = below(s, 4) ? elements(s, 1, 8) : NULL;
+        if (a3) { uint64_t value = pick_descriptor(s); memcpy(a3, &value, 8); }
+        f(this, a0, a1, a2, a3);
+        int ok = 1;
+        s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
+        free((void *)a1);
+        free((void *)a3);
         break;
     }
     case 539: { /* ID3D12GraphicsCommandList::ClearDepthStencilView */
@@ -9523,11 +9581,20 @@ static void call_slot(State *s, uint64_t which, void *right) {
     case 540: { /* ID3D12GraphicsCommandList::ClearRenderTargetView */
         void *this = pick_this(s, right);
         if (this == right) s->reached[540]++;
-        typedef void (*F)(void *, uint64_t, uint8_t *, uint32_t, uint8_t *);
+        typedef void (*F)(void *, uint64_t, const uint8_t *, uint32_t, const uint8_t *);
         F f = (F)((*(void ***)right)[48]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        f(this, (uint64_t)pick_value(s), (uint8_t *)pick_object(s, 1), (uint32_t)pick_value(s), (uint8_t *)pick_object(s, 1));
-        s->counted[REFUSED]++;
+        uint64_t n2 = pick_count(s);
+        uint64_t a0 = (uint64_t)pick_descriptor(s);
+        uint8_t *a1 = maybe_bytes(s, 16);
+        uint32_t a2 = (uint32_t)n2;
+        uint8_t *a3 = elements(s, n2, 16);
+        f(this, a0, a1, a2, a3);
+        int ok = 1;
+        s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
+        free((void *)a1);
+        free((void *)a3);
         break;
     }
     case 541: { /* ID3D12GraphicsCommandList::ClearUnorderedAccessViewUint */

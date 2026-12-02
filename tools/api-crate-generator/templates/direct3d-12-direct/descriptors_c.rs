@@ -1,0 +1,504 @@
+//! The descriptor line across both glues (src/api.rs `Exception::Descriptors`), meant to run under AddressSanitizer too (C
+//! in descriptors.c, compiled by build.rs under the `c-caller` feature). Every outcome stated is the line's, from
+//! d3d12.h's documentation of each method and the serving glue's own addresses (descriptors.rs), never from the glues' code:
+//!
+//! - the serving glue, called by C as d3d12.dll is, over the recorder: a descriptor reaches the implementation as its heap
+//!   and index; an address that is no descriptor, an index past the heap's count, a heap of another type or device, and a
+//!   heap no longer alive are each refused before the implementation is asked;
+//! - the calling glue, over a stand-in d3d12.dll in C: a descriptor reaches the system as the heap's start plus the index
+//!   times the device's increment for its type, the stand-in's own; a heap the glue did not record, of another device or
+//!   type, an index past the count, and an object no device made are each refused before the system is called. The
+//!   stand-in writes or reads each descriptor it is passed for its type's increment, within a block of exactly the heap's
+//!   size: a descriptor past its heap is an AddressSanitizer report.
+//!
+//! Run with one test thread: the recorder's log and the stand-in's record are the process's.
+
+use core::ptr::null_mut;
+
+use wcontainers_component_object_model::structures::Guid;
+use wcontainers_component_object_model_direct::{Raw, guid_bytes};
+use wcontainers_direct3d_12::constants as ids;
+use wcontainers_direct3d_12::enumerations::{CommandListType, DescriptorHeapFlags, DescriptorHeapType};
+use wcontainers_direct3d_12::structures::DescriptorHeapDesc;
+use wcontainers_direct3d_12::{Descriptor, Device as _, Direct3D12 as _, GraphicsCommandList as _, UnknownObject};
+use wcontainers_direct3d_12_direct::{Library, SystemDescriptorHeap, SystemDevice, SystemDirect3D12, SystemGraphicsCommandList, exports};
+use wcontainers_direct3d_12_recorder::{Recorder, answer_next, arguments_logged, arguments_since, calls};
+use wcontainers_direct3d_common::enumerations::FeatureLevel;
+
+#[expect(unsafe_code, reason = "descriptors.c, which build.rs compiles under the c-caller feature")]
+unsafe extern "C" {
+    fn desc_create_device(create: usize, riid: *const u8, out: *mut Raw) -> i32;
+    fn desc_create_heap(device: Raw, heap_type: i32, count: u32, riid: *const u8, out: *mut Raw) -> i32;
+    fn desc_start(heap: Raw) -> u64;
+    fn desc_increment(device: Raw, heap_type: i32) -> u32;
+    fn desc_create_rtv(device: Raw, handle: u64);
+    fn desc_create_srv(device: Raw, handle: u64);
+    fn desc_create_list(device: Raw, allocator_riid: *const u8, list_riid: *const u8, allocator: *mut Raw, list: *mut Raw) -> i32;
+    fn desc_create_by_allocator(device: Raw, riid: *const u8, out: *mut Raw) -> i32;
+    fn desc_clear(list: Raw, handle: u64);
+    fn desc_om_set(list: Raw, count: u32, handles: *const u64, given: u32, range: i32, has_depth: i32, depth: u64);
+    fn desc_release(object: Raw) -> u32;
+    fn standin_answer_next(kind: i32);
+    fn standin_zero_start_next();
+    fn standin_heap_start(heap: Raw) -> u64;
+    fn standin_forget();
+    fn standin_received_count() -> u32;
+    fn standin_received(at: u32) -> u64;
+    fn standin_om_count() -> u32;
+    fn standin_om_range() -> i32;
+    fn standin_om_depth() -> u64;
+    fn standin_live() -> i64;
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's stand-in D3D12CreateDevice, the export the calling glue calls")]
+unsafe extern "system" {
+    fn standin_create_device(adapter: Raw, level: i32, riid: *const u8, out: *mut Raw) -> i32;
+}
+
+/// D3D12_DESCRIPTOR_HEAP_TYPE: CBV_SRV_UAV, RTV and DSV.
+const CBV_SRV_UAV: i32 = 0;
+const RTV: i32 = 2;
+const DSV: i32 = 3;
+/// Where the serving glue's first heap starts, the span each heap gets and the bytes between two of its descriptors
+/// (descriptors.rs, as its design states them).
+const SERVED_BASE: u64 = 1 << 44;
+const SPAN: u64 = 1 << 32;
+const SERVED_INCREMENT: u64 = 32;
+/// The stand-in's increments (descriptors.c `INCREMENTS`): CBV_SRV_UAV 64, RTV 48, DSV 40.
+const STAND_IN_CBV_SRV_UAV: u64 = 64;
+const STAND_IN_RTV: u64 = 48;
+const STAND_IN_DSV: u64 = 40;
+/// The stand-in's kinds of object (descriptors.c).
+const STAND_IN_HEAP: i32 = 1;
+const STAND_IN_LIST: i32 = 2;
+/// E_INVALIDARG, as C receives it.
+const E_INVALIDARG: i32 = wcontainers_component_object_model::constants::E_INVALIDARG.0;
+
+fn iid(guid: &Guid) -> [u8; 16] {
+    guid_bytes(guid)
+}
+
+// ---- The serving glue, over the recorder.
+
+/// Calls C through the serving glue's exports of the recorder.
+struct Served {
+    create: usize,
+}
+
+impl Served {
+    fn new() -> Served {
+        Served { create: exports(Recorder).d_3d12_create_device as usize }
+    }
+
+    fn device(&self) -> Raw {
+        let mut device: Raw = null_mut();
+        #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+        // SAFETY: `create` is the serving glue's export D3D12CreateDevice; the id and the out-pointer are ours.
+        let status = unsafe { desc_create_device(self.create, iid(&ids::IID_ID3D12_DEVICE).as_ptr(), &raw mut device) };
+        assert_eq!(status, 0, "a device");
+        device
+    }
+}
+
+fn heap(device: Raw, heap_type: i32, count: u32, identity: u64) -> Raw {
+    answer_next(identity);
+    let mut heap: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `device` is a device the serving glue served; the id and the out-pointer are ours.
+    let status = unsafe { desc_create_heap(device, heap_type, count, iid(&ids::IID_ID3D12_DESCRIPTOR_HEAP).as_ptr(), &raw mut heap) };
+    assert_eq!(status, 0, "a heap");
+    heap
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn start(heap: Raw) -> u64 {
+    // SAFETY: `heap` is a heap the serving glue served.
+    unsafe { desc_start(heap) }
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn release(object: Raw) -> u32 {
+    // SAFETY: `object` is an object of the serving glue's, one of whose references the test gives back.
+    unsafe { desc_release(object) }
+}
+
+/// What the recorder received during `call`.
+fn received_by_the_implementation(call: impl FnOnce()) -> Vec<String> {
+    let before = arguments_logged();
+    call();
+    arguments_since(before)
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn create_rtv(device: Raw, handle: u64) -> Vec<String> {
+    // SAFETY: `device` is a device the serving glue served; a descriptor's address is a number.
+    received_by_the_implementation(|| unsafe { desc_create_rtv(device, handle) })
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn create_srv(device: Raw, handle: u64) -> Vec<String> {
+    // SAFETY: as `create_rtv`.
+    received_by_the_implementation(|| unsafe { desc_create_srv(device, handle) })
+}
+
+fn rtv_line(identity: u64, index: u32) -> Vec<String> {
+    vec![format!("ID3D12Device::CreateRenderTargetView(resource=\"none\", desc=None, dest_descriptor=\"#direct3d_12::DescriptorHeap@{identity} at {index}\")")]
+}
+
+#[test]
+fn a_heaps_start_is_its_own_span_and_every_heap_type_has_the_glues_increment() {
+    let served = Served::new();
+    let device = served.device();
+    let rtv = heap(device, RTV, 3, 7001);
+    let first = start(rtv);
+    assert!(first >= SERVED_BASE && (first - SERVED_BASE).is_multiple_of(SPAN), "a start is a whole span past 2^44: {first:#x}");
+    let second = start(heap(device, RTV, 3, 7002));
+    assert!(second >= first + SPAN, "a later heap's start is a later span: {first:#x} then {second:#x}");
+    assert_eq!(start(rtv), first, "asked again, the same start");
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `device` is a device the serving glue served.
+    let increments: Vec<u32> = [CBV_SRV_UAV, 1, RTV, DSV, 4, -1].iter().map(|t| unsafe { desc_increment(device, *t) }).collect();
+    assert_eq!(increments, [32, 32, 32, 32, 0, 0], "32 for each heap type, zero for D3D12_DESCRIPTOR_HEAP_TYPE_NUM_TYPES and -1");
+    assert_eq!(calls("ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart"), Vec::<String>::new(), "the implementation is never asked a start");
+    assert_eq!(calls("ID3D12Device::GetDescriptorHandleIncrementSize"), Vec::<String>::new(), "nor an increment");
+}
+
+#[test]
+fn a_descriptor_reaches_the_implementation_as_its_heap_and_index() {
+    let served = Served::new();
+    let device = served.device();
+    let rtv = heap(device, RTV, 3, 7011);
+    let first = start(rtv);
+    assert_eq!(create_rtv(device, first), rtv_line(7011, 0));
+    assert_eq!(create_rtv(device, first + 2 * SERVED_INCREMENT), rtv_line(7011, 2), "the heap's last");
+    let cbv = heap(device, CBV_SRV_UAV, 2, 7012);
+    assert_eq!(
+        create_srv(device, start(cbv) + SERVED_INCREMENT),
+        vec!["ID3D12Device::CreateShaderResourceView(resource=\"none\", desc=None, dest_descriptor=\"#direct3d_12::DescriptorHeap@7012 at 1\")".to_string()]
+    );
+}
+
+#[test]
+fn an_address_that_is_no_descriptor_of_the_heap_is_refused_before_the_implementation() {
+    let served = Served::new();
+    let device = served.device();
+    let rtv = heap(device, RTV, 3, 7021);
+    let first = start(rtv);
+    let none: Vec<String> = Vec::new();
+    assert_eq!(create_rtv(device, first + 3 * SERVED_INCREMENT), none, "one past the heap's count");
+    assert_eq!(create_rtv(device, first + 16), none, "between two descriptors");
+    assert_eq!(create_rtv(device, first + 1), none, "between two descriptors");
+    assert_eq!(create_rtv(device, 0), none, "null");
+    assert_eq!(create_rtv(device, SERVED_BASE - SERVED_INCREMENT), none, "below every heap");
+    assert_eq!(create_rtv(device, u64::MAX), none, "the largest address");
+}
+
+#[test]
+fn a_descriptor_of_a_heap_of_another_type_is_refused() {
+    let served = Served::new();
+    let device = served.device();
+    let rtv = heap(device, RTV, 2, 7031);
+    let dsv = heap(device, DSV, 2, 7032);
+    let none: Vec<String> = Vec::new();
+    assert_eq!(create_srv(device, start(rtv) + SERVED_INCREMENT), none, "a shader resource view into an RTV heap");
+    assert_eq!(create_rtv(device, start(dsv) + SERVED_INCREMENT), none, "a render target view into a DSV heap");
+    assert_eq!(create_rtv(device, start(rtv) + SERVED_INCREMENT), rtv_line(7031, 1), "the same into its own type");
+}
+
+#[test]
+fn a_descriptor_of_another_devices_heap_is_refused() {
+    let served = Served::new();
+    let device = served.device();
+    let other = served.device();
+    let theirs = heap(other, RTV, 2, 7041);
+    assert_eq!(create_rtv(device, start(theirs) + SERVED_INCREMENT), Vec::<String>::new());
+    assert_eq!(create_rtv(other, start(theirs) + SERVED_INCREMENT), rtv_line(7041, 1), "the same to its own device");
+}
+
+#[test]
+fn a_descriptor_of_a_heap_no_longer_alive_is_refused_and_its_span_never_given_again() {
+    let served = Served::new();
+    let device = served.device();
+    let gone = heap(device, RTV, 2, 7051);
+    let gone_start = start(gone);
+    assert_eq!(create_rtv(device, gone_start + SERVED_INCREMENT), rtv_line(7051, 1), "alive");
+    assert_eq!(release(gone), 0, "the last reference");
+    assert_eq!(create_rtv(device, gone_start + SERVED_INCREMENT), Vec::<String>::new(), "no longer alive");
+    let later = heap(device, RTV, 2, 7052);
+    assert!(start(later) >= gone_start + SPAN, "a later heap is given a later span, not the dead one's");
+    assert_eq!(create_rtv(device, gone_start + SERVED_INCREMENT), Vec::<String>::new(), "the dead heap's descriptor finds no later heap");
+}
+
+#[test]
+fn a_heap_another_method_made_has_no_start_and_a_heap_past_the_span_is_refused() {
+    let served = Served::new();
+    let device = served.device();
+    let mut other: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `device` is a device the serving glue served; the id and the out-pointer are ours.
+    let status = unsafe { desc_create_by_allocator(device, iid(&ids::IID_ID3D12_DESCRIPTOR_HEAP).as_ptr(), &raw mut other) };
+    assert_eq!(status, 0, "the recorder answers a heap for the heap's interface id");
+    assert_eq!(start(other), 0, "a heap no CreateDescriptorHeap made is given no span");
+    let asked = calls("ID3D12Device::CreateDescriptorHeap").len();
+    let mut big: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: as above.
+    let status = unsafe { desc_create_heap(device, RTV, (1 << 27) + 1, iid(&ids::IID_ID3D12_DESCRIPTOR_HEAP).as_ptr(), &raw mut big) };
+    assert_eq!(status, E_INVALIDARG, "2^27 + 1 descriptors do not fit a span of 2^32 bytes at 32 apart");
+    assert_eq!(calls("ID3D12Device::CreateDescriptorHeap").len(), asked, "refused before the implementation is asked");
+    assert!(big.is_null());
+}
+
+/// A command list of the serving glue's, made by `device`.
+fn list(device: Raw) -> Raw {
+    let (mut allocator, mut list): (Raw, Raw) = (null_mut(), null_mut());
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `device` is a device the serving glue served; the ids and the out-pointers are ours.
+    let status = unsafe {
+        desc_create_list(device, iid(&ids::IID_ID3D12_COMMAND_ALLOCATOR).as_ptr(), iid(&ids::IID_ID3D12_GRAPHICS_COMMAND_LIST).as_ptr(), &raw mut allocator, &raw mut list)
+    };
+    assert_eq!(status, 0, "a list");
+    list
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn clear(list: Raw, handle: u64) -> Vec<String> {
+    // SAFETY: `list` is a list the serving glue served.
+    received_by_the_implementation(|| unsafe { desc_clear(list, handle) })
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn om_set(list: Raw, count: u32, handles: &[u64], range: bool, depth: Option<u64>) -> Vec<String> {
+    let given = u32::try_from(handles.len()).expect("a few");
+    // SAFETY: `list` is a list the serving glue served; `handles` holds `given` handles, copied by C to a block of exactly
+    // that many.
+    received_by_the_implementation(|| unsafe { desc_om_set(list, count, handles.as_ptr(), given, i32::from(range), i32::from(depth.is_some()), depth.unwrap_or(0)) })
+}
+
+fn om_line(targets: &[(u64, u32)], depth: Option<(u64, u32)>) -> Vec<String> {
+    let targets: Vec<String> = targets.iter().map(|(identity, index)| format!("#direct3d_12::DescriptorHeap@{identity} at {index}")).collect();
+    let depth = depth.map_or("none".to_string(), |(identity, index)| format!("#direct3d_12::DescriptorHeap@{identity} at {index}"));
+    vec![format!("ID3D12GraphicsCommandList::OMSetRenderTargets(render_target_descriptors={targets:?}, depth_stencil_descriptor={depth:?})")]
+}
+
+#[test]
+fn a_list_passes_its_own_devices_descriptors_of_the_type_each_takes() {
+    let served = Served::new();
+    let device = served.device();
+    let list = list(device);
+    let rtv = heap(device, RTV, 3, 7061);
+    let dsv = heap(device, DSV, 2, 7062);
+    let (r, d) = (start(rtv), start(dsv));
+    assert_eq!(
+        clear(list, r + SERVED_INCREMENT),
+        vec!["ID3D12GraphicsCommandList::ClearRenderTargetView(render_target_view=\"#direct3d_12::DescriptorHeap@7061 at 1\", color_rgba=[0.25, 0.5, 0.75, 1.0], rects=[])".to_string()]
+    );
+    assert_eq!(clear(list, d + SERVED_INCREMENT), Vec::<String>::new(), "a DSV descriptor cleared as a render target");
+    assert_eq!(om_set(list, 2, &[r, r + 2 * SERVED_INCREMENT], false, Some(d + SERVED_INCREMENT)), om_line(&[(7061, 0), (7061, 2)], Some((7062, 1))), "an array");
+    assert_eq!(om_set(list, 2, &[r + SERVED_INCREMENT], true, None), om_line(&[(7061, 1), (7061, 2)], None), "a range of two from the second");
+    assert_eq!(om_set(list, 0, &[], false, None), om_line(&[], None), "none");
+}
+
+#[test]
+fn a_list_refuses_a_descriptor_past_its_heap_of_another_type_or_device_and_more_than_eight() {
+    let served = Served::new();
+    let device = served.device();
+    let other = served.device();
+    let list = list(device);
+    let rtv = heap(device, RTV, 3, 7071);
+    let dsv = heap(device, DSV, 2, 7072);
+    let theirs = heap(other, RTV, 3, 7073);
+    let big = heap(device, RTV, 9, 7074);
+    let (r, d, t, b) = (start(rtv), start(dsv), start(theirs), start(big));
+    let none: Vec<String> = Vec::new();
+    assert_eq!(clear(list, t + SERVED_INCREMENT), none, "another device's heap");
+    assert_eq!(om_set(list, 2, &[r + 2 * SERVED_INCREMENT], true, None), none, "a range of two from the last");
+    assert_eq!(om_set(list, 2, &[r, r + 3 * SERVED_INCREMENT], false, None), none, "an array's second past the heap");
+    assert_eq!(om_set(list, 1, &[r], false, Some(r)), none, "an RTV descriptor as the depth stencil view's");
+    assert_eq!(om_set(list, 1, &[d], false, None), none, "a DSV descriptor as a render target's");
+    assert_eq!(om_set(list, 1, &[t], false, None), none, "another device's render target");
+    assert_eq!(om_set(list, 1, &[r], false, Some(t)), none, "another device's heap as the depth stencil view's (an RTV heap too)");
+    let nine: Vec<u64> = (0..9).map(|at| b + at * SERVED_INCREMENT).collect();
+    assert_eq!(om_set(list, 9, &nine, false, None), none, "nine render targets, past D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT");
+    assert_eq!(om_set(list, 9, &[b], true, None), none, "a range of nine");
+    let eight: Vec<(u64, u32)> = (0..8).map(|at| (7074, at)).collect();
+    assert_eq!(om_set(list, 8, &[b], true, None), om_line(&eight, None), "a range of eight, the most");
+}
+
+// ---- The calling glue, over the stand-in.
+
+/// The calling glue over the stand-in d3d12.dll.
+fn system() -> SystemDirect3D12 {
+    #[expect(unsafe_code, reason = "the calling glue over descriptors.c's stand-in")]
+    // SAFETY: `standin_create_device` is the stand-in's D3D12CreateDevice, which takes what d3d12.h's export takes.
+    unsafe {
+        SystemDirect3D12::new(Library { d_3d12_create_device: standin_create_device })
+    }
+}
+
+fn desc(heap_type: i32, count: u32) -> DescriptorHeapDesc {
+    DescriptorHeapDesc { type_: DescriptorHeapType(heap_type), num_descriptors: count, flags: DescriptorHeapFlags(0), node_mask: 0 }
+}
+
+fn system_device(api: &SystemDirect3D12) -> SystemDevice<SystemDirect3D12> {
+    match api.create_device(None, FeatureLevel(0xb000), &ids::IID_ID3D12_DEVICE) {
+        Ok(UnknownObject::Device(device)) => device,
+        _ => panic!("the stand-in's device"),
+    }
+}
+
+fn system_heap(device: &SystemDevice<SystemDirect3D12>, heap_type: i32, count: u32) -> SystemDescriptorHeap<SystemDirect3D12> {
+    match device.create_descriptor_heap(&desc(heap_type, count), &ids::IID_ID3D12_DESCRIPTOR_HEAP) {
+        Ok(UnknownObject::DescriptorHeap(heap)) => heap,
+        _ => panic!("the stand-in's heap"),
+    }
+}
+
+fn system_list(device: &SystemDevice<SystemDirect3D12>) -> SystemGraphicsCommandList<SystemDirect3D12> {
+    let Ok(UnknownObject::CommandAllocator(allocator)) = device.create_command_allocator(CommandListType(0), &ids::IID_ID3D12_COMMAND_ALLOCATOR) else { panic!("an allocator") };
+    match device.create_command_list(0, CommandListType(0), &allocator, None, &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST) {
+        Ok(UnknownObject::GraphicsCommandList(list)) => list,
+        _ => panic!("the stand-in's list"),
+    }
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+fn heap_start(heap: &SystemDescriptorHeap<SystemDirect3D12>) -> u64 {
+    // SAFETY: the heap's pointer is a stand-in heap, live while `heap` is.
+    unsafe { standin_heap_start(heap.raw()) }
+}
+
+/// The `at`th descriptor the stand-in was passed since it last forgot.
+#[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+fn system_received(at: u32) -> u64 {
+    // SAFETY: the stand-in's record, read on the test's one thread.
+    unsafe { standin_received(at) }
+}
+
+/// What the stand-in was passed during `call`: each descriptor, in order.
+#[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+fn received_by_the_system(call: impl FnOnce()) -> Vec<u64> {
+    // SAFETY: the stand-in's record, forgotten on the test's one thread.
+    unsafe { standin_forget() };
+    call();
+    // SAFETY: the stand-in's record, read on the test's one thread.
+    let count = unsafe { standin_received_count() };
+    (0..count).map(system_received).collect()
+}
+
+fn d(heap: &SystemDescriptorHeap<SystemDirect3D12>, index: u32) -> Descriptor<'_, SystemDirect3D12> {
+    Descriptor { heap, index }
+}
+
+#[test]
+fn the_system_is_passed_the_heaps_start_plus_the_index_times_its_own_increment() {
+    let api = system();
+    let device = system_device(&api);
+    let rtv = system_heap(&device, RTV, 3);
+    let cbv = system_heap(&device, CBV_SRV_UAV, 2);
+    let r = heap_start(&rtv);
+    assert_eq!(received_by_the_system(|| device.create_render_target_view(None, None, d(&rtv, 0))), [r]);
+    assert_eq!(received_by_the_system(|| device.create_render_target_view(None, None, d(&rtv, 2))), [r + 2 * STAND_IN_RTV], "the last");
+    assert_eq!(received_by_the_system(|| device.create_shader_resource_view(None, None, d(&cbv, 1))), [heap_start(&cbv) + STAND_IN_CBV_SRV_UAV]);
+}
+
+#[test]
+fn the_calling_glue_refuses_a_descriptor_past_its_heap_of_another_type_or_device_or_heap_it_did_not_record() {
+    let api = system();
+    let device = system_device(&api);
+    let other = system_device(&api);
+    let rtv = system_heap(&device, RTV, 3);
+    let dsv = system_heap(&device, DSV, 2);
+    let theirs = system_heap(&other, RTV, 3);
+    let none: [u64; 0] = [];
+    assert_eq!(received_by_the_system(|| device.create_render_target_view(None, None, d(&rtv, 3))), none, "one past the count");
+    assert_eq!(received_by_the_system(|| device.create_render_target_view(None, None, d(&rtv, u32::MAX))), none);
+    assert_eq!(received_by_the_system(|| device.create_shader_resource_view(None, None, d(&rtv, 1))), none, "an SRV into an RTV heap");
+    assert_eq!(received_by_the_system(|| device.create_render_target_view(None, None, d(&dsv, 1))), none, "an RTV into a DSV heap");
+    assert_eq!(received_by_the_system(|| device.create_render_target_view(None, None, d(&theirs, 1))), none, "another device's heap");
+    // A heap another method made: no record of its start, count or type.
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's next making, on the test's one thread.
+    unsafe { standin_answer_next(STAND_IN_HEAP) };
+    let Ok(UnknownObject::DescriptorHeap(unrecorded)) = device.create_command_allocator(CommandListType(0), &ids::IID_ID3D12_DESCRIPTOR_HEAP) else { panic!("a heap by another method") };
+    assert_eq!(received_by_the_system(|| device.create_render_target_view(None, None, d(&unrecorded, 0))), none, "a heap no CreateDescriptorHeap made");
+    // A heap whose start the system answers as zero.
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: as above.
+    unsafe { standin_zero_start_next() };
+    let zero = system_heap(&device, RTV, 3);
+    assert_eq!(received_by_the_system(|| device.create_render_target_view(None, None, d(&zero, 0))), none, "a heap of no memory");
+}
+
+#[test]
+fn the_calling_glue_passes_a_lists_own_devices_descriptors_as_an_array() {
+    let api = system();
+    let device = system_device(&api);
+    let list = system_list(&device);
+    let rtv = system_heap(&device, RTV, 3);
+    let dsv = system_heap(&device, DSV, 2);
+    let (r, s) = (heap_start(&rtv), heap_start(&dsv));
+    assert_eq!(received_by_the_system(|| list.clear_render_target_view(d(&rtv, 1), &[0.0; 4], &[])), [r + STAND_IN_RTV]);
+    assert_eq!(received_by_the_system(|| list.om_set_render_targets(&[d(&rtv, 0), d(&rtv, 2)], Some(d(&dsv, 1)))), [r, r + 2 * STAND_IN_RTV]);
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's record, on the test's one thread.
+    let (count, range, depth) = unsafe { (standin_om_count(), standin_om_range(), standin_om_depth()) };
+    assert_eq!((count, range, depth), (2, 0, s + STAND_IN_DSV), "two, an array (FALSE), the depth stencil view's");
+    assert_eq!(received_by_the_system(|| list.om_set_render_targets(&[], None)), [0_u64; 0]);
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: as above.
+    let (count, range, depth) = unsafe { (standin_om_count(), standin_om_range(), standin_om_depth()) };
+    assert_eq!((count, range, depth), (0, 0, 0), "none, and no depth stencil view");
+}
+
+#[test]
+fn the_calling_glue_refuses_a_lists_descriptor_past_its_heap_of_another_type_or_device_and_more_than_eight() {
+    let api = system();
+    let device = system_device(&api);
+    let other = system_device(&api);
+    let list = system_list(&device);
+    let rtv = system_heap(&device, RTV, 3);
+    let dsv = system_heap(&device, DSV, 2);
+    let theirs = system_heap(&other, RTV, 3);
+    let nine = system_heap(&device, RTV, 9);
+    let none: [u64; 0] = [];
+    let refused = |call: &dyn Fn()| {
+        let passed = received_by_the_system(call);
+        #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+        // SAFETY: the stand-in's record, on the test's one thread.
+        let range = unsafe { standin_om_range() };
+        (passed, range)
+    };
+    assert_eq!(refused(&|| list.clear_render_target_view(d(&theirs, 1), &[0.0; 4], &[])), (none.to_vec(), -1), "another device's heap");
+    assert_eq!(refused(&|| list.clear_render_target_view(d(&dsv, 1), &[0.0; 4], &[])), (none.to_vec(), -1), "a DSV descriptor cleared");
+    assert_eq!(refused(&|| list.om_set_render_targets(&[d(&rtv, 0), d(&rtv, 3)], None)), (none.to_vec(), -1), "the second past the heap");
+    assert_eq!(refused(&|| list.om_set_render_targets(&[d(&rtv, 0)], Some(d(&rtv, 1)))), (none.to_vec(), -1), "an RTV as the depth stencil view's");
+    assert_eq!(refused(&|| list.om_set_render_targets(&[d(&theirs, 0)], None)), (none.to_vec(), -1), "another device's render target");
+    let all: Vec<Descriptor<'_, SystemDirect3D12>> = (0..9).map(|at| d(&nine, at)).collect();
+    assert_eq!(refused(&|| list.om_set_render_targets(&all, None)), (none.to_vec(), -1), "nine, past D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT");
+    assert_eq!(received_by_the_system(|| list.om_set_render_targets(&all[..8], None)).len(), 8, "eight, the most");
+    // A list the library's export made: no device made it.
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's next making, on the test's one thread.
+    unsafe { standin_answer_next(STAND_IN_LIST) };
+    let Ok(UnknownObject::GraphicsCommandList(orphan)) = api.create_device(None, FeatureLevel(0xb000), &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST) else { panic!("a list by the export") };
+    assert_eq!(refused(&|| orphan.clear_render_target_view(d(&rtv, 1), &[0.0; 4], &[])), (none.to_vec(), -1), "a list no device made");
+}
+
+#[test]
+fn every_stand_in_object_is_given_back() {
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's count, read on the test's one thread.
+    let before = unsafe { standin_live() };
+    {
+        let api = system();
+        let device = system_device(&api);
+        let list = system_list(&device);
+        let rtv = system_heap(&device, RTV, 3);
+        list.clear_render_target_view(d(&rtv, 1), &[0.0; 4], &[]);
+    }
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: as above.
+    let after = unsafe { standin_live() };
+    assert_eq!(after, before, "every object the calling glue held, and the device each recorded, given back");
+}

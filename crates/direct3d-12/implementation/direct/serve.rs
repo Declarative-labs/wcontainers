@@ -115,7 +115,7 @@ impl<V: direct3d_12::DescriptorHeap> Tables<V> {
         device_child_get_device: device_child_get_device_refused,
         descriptor_heap_get_desc: descriptor_heap_get_desc::<V>,
         descriptor_heap_get_cpu_descriptor_handle_for_heap_start:
-            descriptor_heap_get_cpu_descriptor_handle_for_heap_start_refused,
+            descriptor_heap_get_cpu_descriptor_handle_for_heap_start_answered::<V>,
         descriptor_heap_get_gpu_descriptor_handle_for_heap_start:
             descriptor_heap_get_gpu_descriptor_handle_for_heap_start_refused,
     };
@@ -141,12 +141,13 @@ impl<V: direct3d_12::Device> Tables<V> {
         device_create_command_list: device_create_command_list::<V>,
         device_check_feature_support: device_check_feature_support_refused,
         device_create_descriptor_heap: device_create_descriptor_heap::<V>,
-        device_get_descriptor_handle_increment_size: device_get_descriptor_handle_increment_size::<V>,
+        device_get_descriptor_handle_increment_size:
+            device_get_descriptor_handle_increment_size_answered::<V>,
         device_create_root_signature: device_create_root_signature::<V>,
         device_create_constant_buffer_view: device_create_constant_buffer_view_refused,
-        device_create_shader_resource_view: device_create_shader_resource_view_refused,
+        device_create_shader_resource_view: device_create_shader_resource_view::<V>,
         device_create_unordered_access_view: device_create_unordered_access_view_refused,
-        device_create_render_target_view: device_create_render_target_view_refused,
+        device_create_render_target_view: device_create_render_target_view::<V>,
         device_create_depth_stencil_view: device_create_depth_stencil_view_refused,
         device_create_sampler: device_create_sampler_refused,
         device_copy_descriptors: device_copy_descriptors_refused,
@@ -286,11 +287,11 @@ impl<V: direct3d_12::GraphicsCommandList> Tables<V> {
                 graphics_command_list_ia_set_vertex_buffers_refused,
             graphics_command_list_so_set_targets: graphics_command_list_so_set_targets_refused,
             graphics_command_list_om_set_render_targets:
-                graphics_command_list_om_set_render_targets_refused,
+                graphics_command_list_om_set_render_targets::<V>,
             graphics_command_list_clear_depth_stencil_view:
                 graphics_command_list_clear_depth_stencil_view_refused,
             graphics_command_list_clear_render_target_view:
-                graphics_command_list_clear_render_target_view_refused,
+                graphics_command_list_clear_render_target_view::<V>,
             graphics_command_list_clear_unordered_access_view_uint:
                 graphics_command_list_clear_unordered_access_view_uint_refused,
             graphics_command_list_clear_unordered_access_view_float:
@@ -1072,26 +1073,31 @@ pub(crate) unsafe extern "system" fn descriptor_heap_get_desc<V: direct3d_12::De
     guarded(ret_val, body)
 }
 
-/// `ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers the caller's pointer, zero bytes written through it. The call is counted (`refusals_reached`).
+/// `ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart` as the C side calls it, answered by the serving glue (the descriptor line, src/api.rs): the start of the
+/// heap's own descriptors, from the number it gave the heap when it served it; zero for an object it gave none. The
+/// implementation is never asked.
 ///
 /// # Safety
-/// Every pointer it writes through is what the metadata describes for this entry: writable for the call, or null.
+/// The pointer it writes through is what the metadata describes for this entry: writable for the call, or null.
 #[expect(
     unsafe_code,
     reason = "ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn descriptor_heap_get_cpu_descriptor_handle_for_heap_start_refused(
-    _this: Raw,
+pub(crate) unsafe extern "system" fn descriptor_heap_get_cpu_descriptor_handle_for_heap_start_answered<
+    V: Send + Sync + 'static,
+>(
+    this: Raw,
     p0: *mut u8,
 ) -> *mut u8 {
-    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    let start = guarded(0, || {
+        object::<V>(KEY, this.addr()).map_or(0, |found| crate::heaps::served_start_of(&found))
+    });
     #[expect(
         unsafe_code,
         reason = "ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart: RetVal, as the header declares it for the C side"
     )]
-    // SAFETY: the metadata's `RetVal` is `Out`: one value of this size to write, or null, for the call.
-    let _ = unsafe { write_bytes(p0, &[u8::MIN; 8]) };
+    // SAFETY: the metadata's `RetVal` is `Out`: one descriptor handle (a SIZE_T) to write, or null, for the call.
+    let _ = unsafe { write_bytes(p0, &start.to_le_bytes()) };
     p0
 }
 
@@ -1164,13 +1170,16 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
             let riid = riid.ok_or(E_INVALIDARG)?;
             let command_queue_value = found.value().create_command_queue(&desc, &riid)?;
             let command_queue_value = Shield::new(command_queue_value);
+            let this_weak = found.weak();
             drop(found);
             let command_queue_answer = match command_queue_value.take() {
                 direct3d_12::UnknownObject::CommandAllocator(object) => {
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         command_allocator_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::CommandAllocator,
                         >,
@@ -1188,7 +1197,9 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
                         serve(
                             KEY,
                             object,
-                            record(),
+                            this_weak.map_or_else(record, |weak| {
+                                record_related(crate::heaps::DEVICE_ROLE, weak)
+                            }),
                             command_queue_interfaces::<
                                 <V::Api as direct3d_12::Direct3D12>::CommandQueue,
                             >,
@@ -1205,7 +1216,9 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         descriptor_heap_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
                         >,
@@ -1222,7 +1235,9 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         device_interfaces::<<V::Api as direct3d_12::Direct3D12>::Device>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -1237,7 +1252,9 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         fence_interfaces::<<V::Api as direct3d_12::Direct3D12>::Fence>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -1252,7 +1269,9 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         graphics_command_list_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
                         >,
@@ -1269,7 +1288,9 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         pipeline_state_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::PipelineState,
                         >,
@@ -1286,7 +1307,9 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         query_heap_interfaces::<<V::Api as direct3d_12::Direct3D12>::QueryHeap>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -1301,7 +1324,9 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         resource_interfaces::<<V::Api as direct3d_12::Direct3D12>::Resource>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -1316,7 +1341,9 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         root_signature_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::RootSignature,
                         >,
@@ -1384,13 +1411,16 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
             let riid = riid.ok_or(E_INVALIDARG)?;
             let command_allocator_value = found.value().create_command_allocator(type_, &riid)?;
             let command_allocator_value = Shield::new(command_allocator_value);
+            let this_weak = found.weak();
             drop(found);
             let command_allocator_answer = match command_allocator_value.take() {
                 direct3d_12::UnknownObject::CommandAllocator(object) => {
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         command_allocator_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::CommandAllocator,
                         >,
@@ -1408,7 +1438,9 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
                         serve(
                             KEY,
                             object,
-                            record(),
+                            this_weak.map_or_else(record, |weak| {
+                                record_related(crate::heaps::DEVICE_ROLE, weak)
+                            }),
                             command_queue_interfaces::<
                                 <V::Api as direct3d_12::Direct3D12>::CommandQueue,
                             >,
@@ -1425,7 +1457,9 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         descriptor_heap_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
                         >,
@@ -1442,7 +1476,9 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         device_interfaces::<<V::Api as direct3d_12::Direct3D12>::Device>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -1457,7 +1493,9 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         fence_interfaces::<<V::Api as direct3d_12::Direct3D12>::Fence>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -1472,7 +1510,9 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         graphics_command_list_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
                         >,
@@ -1489,7 +1529,9 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         pipeline_state_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::PipelineState,
                         >,
@@ -1506,7 +1548,9 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         query_heap_interfaces::<<V::Api as direct3d_12::Direct3D12>::QueryHeap>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -1521,7 +1565,9 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         resource_interfaces::<<V::Api as direct3d_12::Direct3D12>::Resource>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -1536,7 +1582,9 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         root_signature_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::RootSignature,
                         >,
@@ -1629,13 +1677,16 @@ pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::
                 &riid,
             )?;
             let command_list_value = Shield::new(command_list_value);
+            let this_weak = found.weak();
             drop(found);
             let command_list_answer = match command_list_value.take() {
                 direct3d_12::UnknownObject::CommandAllocator(object) => {
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         command_allocator_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::CommandAllocator,
                         >,
@@ -1653,7 +1704,9 @@ pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::
                         serve(
                             KEY,
                             object,
-                            record(),
+                            this_weak.map_or_else(record, |weak| {
+                                record_related(crate::heaps::DEVICE_ROLE, weak)
+                            }),
                             command_queue_interfaces::<
                                 <V::Api as direct3d_12::Direct3D12>::CommandQueue,
                             >,
@@ -1670,7 +1723,9 @@ pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         descriptor_heap_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
                         >,
@@ -1687,7 +1742,9 @@ pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         device_interfaces::<<V::Api as direct3d_12::Direct3D12>::Device>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -1702,7 +1759,9 @@ pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         fence_interfaces::<<V::Api as direct3d_12::Direct3D12>::Fence>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -1717,7 +1776,9 @@ pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         graphics_command_list_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
                         >,
@@ -1734,7 +1795,9 @@ pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         pipeline_state_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::PipelineState,
                         >,
@@ -1751,7 +1814,9 @@ pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         query_heap_interfaces::<<V::Api as direct3d_12::Direct3D12>::QueryHeap>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -1766,7 +1831,9 @@ pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         resource_interfaces::<<V::Api as direct3d_12::Direct3D12>::Resource>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -1781,7 +1848,9 @@ pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         root_signature_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::RootSignature,
                         >,
@@ -1862,17 +1931,24 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
             let riid_read = unsafe { read_bytes(riid, &mut riid_bytes) };
             let riid = riid_read.then(|| decode_guid(&riid_bytes));
             let riid = riid.ok_or(E_INVALIDARG)?;
+            if !crate::heaps::served_heap_fits(&descriptor_heap_desc) {
+                return Err(E_INVALIDARG);
+            }
+            let ppv_heap_number = crate::heaps::number().ok_or(E_OUTOFMEMORY)?;
             let ppv_heap_value = found
                 .value()
                 .create_descriptor_heap(&descriptor_heap_desc, &riid)?;
             let ppv_heap_value = Shield::new(ppv_heap_value);
+            let this_weak = found.weak();
             drop(found);
             let ppv_heap_answer = match ppv_heap_value.take() {
                 direct3d_12::UnknownObject::CommandAllocator(object) => {
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         command_allocator_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::CommandAllocator,
                         >,
@@ -1890,7 +1966,9 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
                         serve(
                             KEY,
                             object,
-                            record(),
+                            this_weak.map_or_else(record, |weak| {
+                                record_related(crate::heaps::DEVICE_ROLE, weak)
+                            }),
                             command_queue_interfaces::<
                                 <V::Api as direct3d_12::Direct3D12>::CommandQueue,
                             >,
@@ -1907,12 +1985,22 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        {
+                            let mut made = this_weak.map_or_else(record, |weak| {
+                                record_related(crate::heaps::DEVICE_ROLE, weak)
+                            });
+                            made.push(Box::new(Recorded(descriptor_heap_desc)));
+                            made.push(Box::new(ppv_heap_number));
+                            made
+                        },
                         descriptor_heap_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
                         >,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
+                    crate::heaps::enter::<<V::Api as direct3d_12::Direct3D12>::DescriptorHeap>(
+                        &served,
+                    );
                     query::<<V::Api as direct3d_12::Direct3D12>::DescriptorHeap>(
                         KEY,
                         served.address(),
@@ -1924,7 +2012,9 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         device_interfaces::<<V::Api as direct3d_12::Direct3D12>::Device>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -1939,7 +2029,9 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         fence_interfaces::<<V::Api as direct3d_12::Direct3D12>::Fence>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -1954,7 +2046,9 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         graphics_command_list_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
                         >,
@@ -1971,7 +2065,9 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         pipeline_state_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::PipelineState,
                         >,
@@ -1988,7 +2084,9 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         query_heap_interfaces::<<V::Api as direct3d_12::Direct3D12>::QueryHeap>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -2003,7 +2101,9 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         resource_interfaces::<<V::Api as direct3d_12::Direct3D12>::Resource>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -2018,7 +2118,9 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         root_signature_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::RootSignature,
                         >,
@@ -2050,37 +2152,6 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
         wcontainers_component_object_model_direct::status(&answer)
     };
     guarded(E_FAIL.0, body)
-}
-
-/// `ID3D12Device::GetDescriptorHandleIncrementSize` as the C side calls it.
-///
-/// # Safety
-/// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.
-#[expect(
-    unsafe_code,
-    reason = "ID3D12Device::GetDescriptorHandleIncrementSize, which the C side calls"
-)]
-pub(crate) unsafe extern "system" fn device_get_descriptor_handle_increment_size<
-    V: direct3d_12::Device,
->(
-    this: Raw,
-    descriptor_heap_type: i32,
-) -> u32 {
-    #[deny(unsafe_code)]
-    let body = move || {
-        let answer = guarded(None, move || {
-            let found = object::<V>(KEY, this.addr())?;
-            let descriptor_heap_type =
-                direct3d_12::enumerations::DescriptorHeapType(descriptor_heap_type);
-            let returned = found
-                .value()
-                .get_descriptor_handle_increment_size(descriptor_heap_type);
-            drop(found);
-            Some((returned,))
-        });
-        answer.map_or(Default::default(), |written| written.0)
-    };
-    guarded(Default::default(), body)
 }
 
 /// `ID3D12Device::CreateRootSignature` as the C side calls it.
@@ -2144,13 +2215,16 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
                     .value()
                     .create_root_signature(node_mask, &blob_with_root_signature, &riid)?;
             let ppv_root_signature_value = Shield::new(ppv_root_signature_value);
+            let this_weak = found.weak();
             drop(found);
             let ppv_root_signature_answer = match ppv_root_signature_value.take() {
                 direct3d_12::UnknownObject::CommandAllocator(object) => {
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         command_allocator_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::CommandAllocator,
                         >,
@@ -2168,7 +2242,9 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
                         serve(
                             KEY,
                             object,
-                            record(),
+                            this_weak.map_or_else(record, |weak| {
+                                record_related(crate::heaps::DEVICE_ROLE, weak)
+                            }),
                             command_queue_interfaces::<
                                 <V::Api as direct3d_12::Direct3D12>::CommandQueue,
                             >,
@@ -2185,7 +2261,9 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         descriptor_heap_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
                         >,
@@ -2202,7 +2280,9 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         device_interfaces::<<V::Api as direct3d_12::Direct3D12>::Device>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -2217,7 +2297,9 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         fence_interfaces::<<V::Api as direct3d_12::Direct3D12>::Fence>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -2232,7 +2314,9 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         graphics_command_list_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
                         >,
@@ -2249,7 +2333,9 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         pipeline_state_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::PipelineState,
                         >,
@@ -2266,7 +2352,9 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         query_heap_interfaces::<<V::Api as direct3d_12::Direct3D12>::QueryHeap>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -2281,7 +2369,9 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         resource_interfaces::<<V::Api as direct3d_12::Direct3D12>::Resource>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -2296,7 +2386,9 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         root_signature_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::RootSignature,
                         >,
@@ -2329,6 +2421,128 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
         wcontainers_component_object_model_direct::status(&answer)
     };
     guarded(E_FAIL.0, body)
+}
+
+/// `ID3D12Device::CreateShaderResourceView` as the C side calls it.
+///
+/// # Safety
+/// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.
+#[expect(
+    unsafe_code,
+    reason = "ID3D12Device::CreateShaderResourceView, which the C side calls"
+)]
+pub(crate) unsafe extern "system" fn device_create_shader_resource_view<V: direct3d_12::Device>(
+    this: Raw,
+    resource: Raw,
+    desc: *const u8,
+    dest_descriptor: u64,
+) {
+    #[deny(unsafe_code)]
+    let body = move || {
+        let answer = guarded(None, move || {
+            let found = object::<V>(KEY, this.addr())?;
+            let resource_found = if resource.is_null() {
+                None
+            } else {
+                Some(object::<<V::Api as direct3d_12::Direct3D12>::Resource>(
+                    KEY,
+                    resource.addr(),
+                )?)
+            };
+            let mut desc_bytes = [u8::MIN;
+                size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderResourceViewDescLayout>()];
+            let desc_null = desc.is_null();
+            #[expect(
+                unsafe_code,
+                reason = "ID3D12Device::CreateShaderResourceView: pDesc, as the header declares it for the C side"
+            )]
+            // SAFETY: the metadata's `pDesc` is `In` and `Const`: one `ShaderResourceViewDesc` of 40 bytes, readable for the call.
+            let desc_read = unsafe { read_bytes(desc, &mut desc_bytes) };
+            let desc = desc_read.then(|| {
+                decode_windows_win32_graphics_direct_3d12_d_3d12_shader_resource_view_desc(
+                    &desc_bytes,
+                )
+            });
+            if !desc_read && !desc_null {
+                return None;
+            }
+            let call_device = crate::heaps::identity_of(&found);
+            let dest_descriptor_found = usize::try_from(dest_descriptor).ok().and_then(|address| crate::heaps::served_heap::<<V::Api as direct3d_12::Direct3D12>::DescriptorHeap>(address, 0, call_device.as_ref()))?;
+            let () = found.value().create_shader_resource_view(
+                resource_found.as_ref().map(|held| held.value()),
+                desc.as_ref(),
+                direct3d_12::Descriptor {
+                    heap: dest_descriptor_found.0.value(),
+                    index: dest_descriptor_found.1,
+                },
+            );
+            drop(found);
+            Some(())
+        });
+        let _ = answer;
+    };
+    guarded((), body)
+}
+
+/// `ID3D12Device::CreateRenderTargetView` as the C side calls it.
+///
+/// # Safety
+/// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.
+#[expect(
+    unsafe_code,
+    reason = "ID3D12Device::CreateRenderTargetView, which the C side calls"
+)]
+pub(crate) unsafe extern "system" fn device_create_render_target_view<V: direct3d_12::Device>(
+    this: Raw,
+    resource: Raw,
+    desc: *const u8,
+    dest_descriptor: u64,
+) {
+    #[deny(unsafe_code)]
+    let body = move || {
+        let answer = guarded(None, move || {
+            let found = object::<V>(KEY, this.addr())?;
+            let resource_found = if resource.is_null() {
+                None
+            } else {
+                Some(object::<<V::Api as direct3d_12::Direct3D12>::Resource>(
+                    KEY,
+                    resource.addr(),
+                )?)
+            };
+            let mut desc_bytes = [u8::MIN;
+                size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetViewDescLayout>()];
+            let desc_null = desc.is_null();
+            #[expect(
+                unsafe_code,
+                reason = "ID3D12Device::CreateRenderTargetView: pDesc, as the header declares it for the C side"
+            )]
+            // SAFETY: the metadata's `pDesc` is `In` and `Const`: one `RenderTargetViewDesc` of 24 bytes, readable for the call.
+            let desc_read = unsafe { read_bytes(desc, &mut desc_bytes) };
+            let desc = desc_read.then(|| {
+                decode_windows_win32_graphics_direct_3d12_d_3d12_render_target_view_desc(
+                    &desc_bytes,
+                )
+            });
+            if !desc_read && !desc_null {
+                return None;
+            }
+            let call_device = crate::heaps::identity_of(&found);
+            let dest_descriptor_found = usize::try_from(dest_descriptor).ok().and_then(|address| crate::heaps::served_heap::<<V::Api as direct3d_12::Direct3D12>::DescriptorHeap>(address, 2, call_device.as_ref()))?;
+            let () = found.value().create_render_target_view(
+                resource_found.as_ref().map(|held| held.value()),
+                desc.as_ref(),
+                direct3d_12::Descriptor {
+                    heap: dest_descriptor_found.0.value(),
+                    index: dest_descriptor_found.1,
+                },
+            );
+            drop(found);
+            Some(())
+        });
+        let _ = answer;
+    };
+    guarded((), body)
 }
 
 /// `ID3D12Device::CreateCommittedResource` as the C side calls it.
@@ -2422,13 +2636,16 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
                 &riid_resource,
             )?;
             let ppv_resource_value = Shield::new(ppv_resource_value);
+            let this_weak = found.weak();
             drop(found);
             let ppv_resource_answer = match ppv_resource_value.take() {
                 direct3d_12::UnknownObject::CommandAllocator(object) => {
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         command_allocator_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::CommandAllocator,
                         >,
@@ -2446,7 +2663,9 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
                         serve(
                             KEY,
                             object,
-                            record(),
+                            this_weak.map_or_else(record, |weak| {
+                                record_related(crate::heaps::DEVICE_ROLE, weak)
+                            }),
                             command_queue_interfaces::<
                                 <V::Api as direct3d_12::Direct3D12>::CommandQueue,
                             >,
@@ -2463,7 +2682,9 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         descriptor_heap_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
                         >,
@@ -2480,7 +2701,9 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         device_interfaces::<<V::Api as direct3d_12::Direct3D12>::Device>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -2495,7 +2718,9 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         fence_interfaces::<<V::Api as direct3d_12::Direct3D12>::Fence>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -2510,7 +2735,9 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         graphics_command_list_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
                         >,
@@ -2527,7 +2754,9 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         pipeline_state_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::PipelineState,
                         >,
@@ -2544,7 +2773,9 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         query_heap_interfaces::<<V::Api as direct3d_12::Direct3D12>::QueryHeap>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -2559,7 +2790,9 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         resource_interfaces::<<V::Api as direct3d_12::Direct3D12>::Resource>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -2574,7 +2807,9 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         root_signature_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::RootSignature,
                         >,
@@ -2649,13 +2884,16 @@ pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>
             let riid = riid.ok_or(E_INVALIDARG)?;
             let fence_value = found.value().create_fence(initial_value, flags, &riid)?;
             let fence_value = Shield::new(fence_value);
+            let this_weak = found.weak();
             drop(found);
             let fence_answer = match fence_value.take() {
                 direct3d_12::UnknownObject::CommandAllocator(object) => {
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         command_allocator_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::CommandAllocator,
                         >,
@@ -2673,7 +2911,9 @@ pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>
                         serve(
                             KEY,
                             object,
-                            record(),
+                            this_weak.map_or_else(record, |weak| {
+                                record_related(crate::heaps::DEVICE_ROLE, weak)
+                            }),
                             command_queue_interfaces::<
                                 <V::Api as direct3d_12::Direct3D12>::CommandQueue,
                             >,
@@ -2690,7 +2930,9 @@ pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         descriptor_heap_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
                         >,
@@ -2707,7 +2949,9 @@ pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         device_interfaces::<<V::Api as direct3d_12::Direct3D12>::Device>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -2722,7 +2966,9 @@ pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         fence_interfaces::<<V::Api as direct3d_12::Direct3D12>::Fence>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -2737,7 +2983,9 @@ pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         graphics_command_list_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
                         >,
@@ -2754,7 +3002,9 @@ pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         pipeline_state_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::PipelineState,
                         >,
@@ -2771,7 +3021,9 @@ pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         query_heap_interfaces::<<V::Api as direct3d_12::Direct3D12>::QueryHeap>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -2786,7 +3038,9 @@ pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         resource_interfaces::<<V::Api as direct3d_12::Direct3D12>::Resource>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -2801,7 +3055,9 @@ pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         root_signature_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::RootSignature,
                         >,
@@ -3021,13 +3277,16 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
             let riid = riid.ok_or(E_INVALIDARG)?;
             let ppv_heap_value = found.value().create_query_heap(&desc, &riid)?;
             let ppv_heap_value = Shield::new(ppv_heap_value);
+            let this_weak = found.weak();
             drop(found);
             let ppv_heap_answer = match ppv_heap_value.take() {
                 direct3d_12::UnknownObject::CommandAllocator(object) => {
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         command_allocator_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::CommandAllocator,
                         >,
@@ -3045,7 +3304,9 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
                         serve(
                             KEY,
                             object,
-                            record(),
+                            this_weak.map_or_else(record, |weak| {
+                                record_related(crate::heaps::DEVICE_ROLE, weak)
+                            }),
                             command_queue_interfaces::<
                                 <V::Api as direct3d_12::Direct3D12>::CommandQueue,
                             >,
@@ -3062,7 +3323,9 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         descriptor_heap_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
                         >,
@@ -3079,7 +3342,9 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         device_interfaces::<<V::Api as direct3d_12::Direct3D12>::Device>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -3094,7 +3359,9 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         fence_interfaces::<<V::Api as direct3d_12::Direct3D12>::Fence>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -3109,7 +3376,9 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         graphics_command_list_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
                         >,
@@ -3126,7 +3395,9 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         pipeline_state_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::PipelineState,
                         >,
@@ -3143,7 +3414,9 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         query_heap_interfaces::<<V::Api as direct3d_12::Direct3D12>::QueryHeap>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -3158,7 +3431,9 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         resource_interfaces::<<V::Api as direct3d_12::Direct3D12>::Resource>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;
@@ -3173,7 +3448,9 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        this_weak.map_or_else(record, |weak| {
+                            record_related(crate::heaps::DEVICE_ROLE, weak)
+                        }),
                         root_signature_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::RootSignature,
                         >,
@@ -3281,23 +3558,36 @@ pub(crate) extern "system" fn device_check_feature_support_refused(
     wcontainers_component_object_model::constants::E_NOTIMPL.0
 }
 
+/// `ID3D12Device::GetDescriptorHandleIncrementSize` as the C side calls it, answered by the serving glue (the descriptor line, src/api.rs): its own
+/// increment for a heap type, for one of its objects; zero otherwise. The implementation is never asked.
+///
+/// # Safety
+/// Nothing is read or written through a pointer.
+#[expect(
+    unsafe_code,
+    reason = "ID3D12Device::GetDescriptorHandleIncrementSize, which the C side calls"
+)]
+pub(crate) unsafe extern "system" fn device_get_descriptor_handle_increment_size_answered<
+    V: Send + Sync + 'static,
+>(
+    this: Raw,
+    p0: i32,
+) -> u32 {
+    guarded(0, || {
+        if object::<V>(KEY, this.addr()).is_some() {
+            crate::descriptors::served_increment(p0)
+        } else {
+            0
+        }
+    })
+}
+
 /// `ID3D12Device::CreateConstantBufferView` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
 /// answers no result (nothing done). The call is counted (`refusals_reached`).
 pub(crate) extern "system" fn device_create_constant_buffer_view_refused(
     _this: Raw,
     _p0: *mut u8,
     _p1: u64,
-) {
-    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-}
-
-/// `ID3D12Device::CreateShaderResourceView` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers no result (nothing done). The call is counted (`refusals_reached`).
-pub(crate) extern "system" fn device_create_shader_resource_view_refused(
-    _this: Raw,
-    _p0: Raw,
-    _p1: *mut u8,
-    _p2: u64,
 ) {
     REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
 }
@@ -3310,17 +3600,6 @@ pub(crate) extern "system" fn device_create_unordered_access_view_refused(
     _p1: Raw,
     _p2: *mut u8,
     _p3: u64,
-) {
-    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-}
-
-/// `ID3D12Device::CreateRenderTargetView` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers no result (nothing done). The call is counted (`refusals_reached`).
-pub(crate) extern "system" fn device_create_render_target_view_refused(
-    _this: Raw,
-    _p0: Raw,
-    _p1: *mut u8,
-    _p2: u64,
 ) {
     REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
 }
@@ -4226,6 +4505,195 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_graphics_root_sig
     guarded((), body)
 }
 
+/// `ID3D12GraphicsCommandList::OMSetRenderTargets` as the C side calls it.
+///
+/// # Safety
+/// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.
+#[expect(
+    unsafe_code,
+    reason = "ID3D12GraphicsCommandList::OMSetRenderTargets, which the C side calls"
+)]
+pub(crate) unsafe extern "system" fn graphics_command_list_om_set_render_targets<
+    V: direct3d_12::GraphicsCommandList,
+>(
+    this: Raw,
+    num_render_target_descriptors: u32,
+    render_target_descriptors: *const u8,
+    r_ts_single_handle_to_descriptor_range: i32,
+    depth_stencil_descriptor: *const u8,
+) {
+    #[deny(unsafe_code)]
+    let body = move || {
+        let answer = guarded(None, move || {
+            let found = object::<V>(KEY, this.addr())?;
+            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, 0);
+            if num_render_target_descriptors > 8 {
+                return None;
+            }
+            let render_target_descriptors_found = if num_render_target_descriptors == 0 {
+                Vec::new()
+            } else {
+                let render_target_descriptors_length =
+                    if r_ts_single_handle_to_descriptor_range != 0 {
+                        1
+                    } else {
+                        usize::try_from(num_render_target_descriptors).ok()?
+                    };
+                #[expect(
+                    unsafe_code,
+                    reason = "ID3D12GraphicsCommandList::OMSetRenderTargets: pRenderTargetDescriptors, as the header declares it for the C side"
+                )]
+                // SAFETY: the descriptor line (src/api.rs): `pRenderTargetDescriptors` is one descriptor handle (a SIZE_T) when `RTsSingleHandleToDescriptorRange` is TRUE, else `NumRenderTargetDescriptors` of them, readable for the call, or null.
+                let render_target_descriptors_bytes = unsafe {
+                    read_only_at(
+                        render_target_descriptors,
+                        render_target_descriptors_length * size_of::<usize>(),
+                    )
+                };
+                let render_target_descriptors_addresses: Vec<usize> =
+                    render_target_descriptors_bytes?
+                        .as_chunks::<{ size_of::<usize>() }>()
+                        .0
+                        .iter()
+                        .map(|element| get_usize(element, usize::MIN))
+                        .collect();
+                crate::heaps::served_list::<<V::Api as direct3d_12::Direct3D12>::DescriptorHeap>(
+                    &render_target_descriptors_addresses,
+                    r_ts_single_handle_to_descriptor_range != 0,
+                    num_render_target_descriptors,
+                    2,
+                    call_device.as_ref(),
+                )?
+            };
+            let render_target_descriptors: Vec<direct3d_12::Descriptor<'_, V::Api>> =
+                render_target_descriptors_found
+                    .iter()
+                    .map(|(heap, index)| direct3d_12::Descriptor {
+                        heap: heap.value(),
+                        index: *index,
+                    })
+                    .collect();
+            let depth_stencil_descriptor_found = if depth_stencil_descriptor.is_null() {
+                None
+            } else {
+                let mut depth_stencil_descriptor_bytes = [u8::MIN; size_of::<usize>()];
+                #[expect(
+                    unsafe_code,
+                    reason = "ID3D12GraphicsCommandList::OMSetRenderTargets: pDepthStencilDescriptor, as the header declares it for the C side"
+                )]
+                // SAFETY: the metadata's `pDepthStencilDescriptor` is `In` and `Const`: one descriptor handle (a SIZE_T), readable for the call, or null.
+                let depth_stencil_descriptor_read = unsafe {
+                    read_bytes(
+                        depth_stencil_descriptor,
+                        &mut depth_stencil_descriptor_bytes,
+                    )
+                };
+                if !depth_stencil_descriptor_read {
+                    return None;
+                }
+                Some(crate::heaps::served_heap::<
+                    <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
+                >(
+                    get_usize(&depth_stencil_descriptor_bytes, usize::MIN),
+                    3,
+                    call_device.as_ref(),
+                )?)
+            };
+            let () = found.value().om_set_render_targets(
+                &render_target_descriptors,
+                depth_stencil_descriptor_found
+                    .as_ref()
+                    .map(|(heap, index)| direct3d_12::Descriptor {
+                        heap: heap.value(),
+                        index: *index,
+                    }),
+            );
+            drop(found);
+            Some(())
+        });
+        let _ = answer;
+    };
+    guarded((), body)
+}
+
+/// `ID3D12GraphicsCommandList::ClearRenderTargetView` as the C side calls it.
+///
+/// # Safety
+/// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.
+#[expect(
+    unsafe_code,
+    reason = "ID3D12GraphicsCommandList::ClearRenderTargetView, which the C side calls"
+)]
+pub(crate) unsafe extern "system" fn graphics_command_list_clear_render_target_view<
+    V: direct3d_12::GraphicsCommandList,
+>(
+    this: Raw,
+    render_target_view: u64,
+    color_rgba: *const u8,
+    num_rects: u32,
+    rects: *const u8,
+) {
+    #[deny(unsafe_code)]
+    let body = move || {
+        let answer = guarded(None, move || {
+            let found = object::<V>(KEY, this.addr())?;
+            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, 0);
+            let render_target_view_found =
+                usize::try_from(render_target_view)
+                    .ok()
+                    .and_then(|address| {
+                        crate::heaps::served_heap::<
+                            <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
+                        >(address, 2, call_device.as_ref())
+                    })?;
+            #[expect(
+                unsafe_code,
+                reason = "ID3D12GraphicsCommandList::ClearRenderTargetView: ColorRGBA, as the header declares it for the C side"
+            )]
+            // SAFETY: the metadata's `NativeArrayInfo` gives `ColorRGBA` 4 elements of 4 bytes (16 bytes), readable for the call, or null.
+            let color_rgba_bytes = unsafe { read_only_at(color_rgba, 16) };
+            let color_rgba_null = color_rgba.is_null();
+            let color_rgba = color_rgba_bytes.map(|bytes| {
+                core::array::from_fn(|index| get_f32(&bytes[index * 4..], usize::MIN))
+            });
+            let color_rgba = color_rgba?;
+            let rects_count = usize::try_from(num_rects)
+                .ok()
+                .filter(|count| *count <= 1 << 16)?;
+            let rects_bytes = if rects_count == 0 || rects.is_null() {
+                Some(Vec::new())
+            } else {
+                #[expect(
+                    unsafe_code,
+                    reason = "ID3D12GraphicsCommandList::ClearRenderTargetView: pRects, as the header declares it for the C side"
+                )]
+                // SAFETY: the metadata's `NativeArrayInfo` names `NumRects` as the count of `pRects`: that many elements of 16 bytes, readable for the call.
+                unsafe {
+                    read_only_at(rects, rects_count * 16)
+                }
+            };
+            let rects: Vec<_> = rects_bytes?
+                .as_chunks::<16>()
+                .0
+                .iter()
+                .map(|element| decode_windows_win32_foundation_rect(element))
+                .collect();
+            let () = found.value().clear_render_target_view(
+                direct3d_12::Descriptor {
+                    heap: render_target_view_found.0.value(),
+                    index: render_target_view_found.1,
+                },
+                &color_rgba,
+                &rects,
+            );
+            drop(found);
+            Some(())
+        });
+        let _ = answer;
+    };
+    guarded((), body)
+}
+
 /// `ID3D12GraphicsCommandList::BeginQuery` as the C side calls it.
 ///
 /// # Safety
@@ -4613,18 +5081,6 @@ pub(crate) extern "system" fn graphics_command_list_so_set_targets_refused(
     REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
 }
 
-/// `ID3D12GraphicsCommandList::OMSetRenderTargets` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers no result (nothing done). The call is counted (`refusals_reached`).
-pub(crate) extern "system" fn graphics_command_list_om_set_render_targets_refused(
-    _this: Raw,
-    _p0: u32,
-    _p1: *mut u8,
-    _p2: i32,
-    _p3: *mut u8,
-) {
-    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-}
-
 /// `ID3D12GraphicsCommandList::ClearDepthStencilView` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
 /// answers no result (nothing done). The call is counted (`refusals_reached`).
 pub(crate) extern "system" fn graphics_command_list_clear_depth_stencil_view_refused(
@@ -4635,18 +5091,6 @@ pub(crate) extern "system" fn graphics_command_list_clear_depth_stencil_view_ref
     _p3: u8,
     _p4: u32,
     _p5: *mut u8,
-) {
-    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-}
-
-/// `ID3D12GraphicsCommandList::ClearRenderTargetView` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers no result (nothing done). The call is counted (`refusals_reached`).
-pub(crate) extern "system" fn graphics_command_list_clear_render_target_view_refused(
-    _this: Raw,
-    _p0: u64,
-    _p1: *mut u8,
-    _p2: u32,
-    _p3: *mut u8,
 ) {
     REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
 }

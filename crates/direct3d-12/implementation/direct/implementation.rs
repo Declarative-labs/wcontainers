@@ -9,12 +9,10 @@ pub mod abi;
 mod call;
 #[path = "data.rs"]
 mod data;
-#[allow(
-    dead_code,
-    reason = "the (heap, index) descriptor line's rules (D3), reached by their tests until both glues call them"
-)]
 #[path = "descriptors.rs"]
 mod descriptors;
+#[path = "heaps.rs"]
+mod heaps;
 #[path = "serve.rs"]
 mod serve;
 

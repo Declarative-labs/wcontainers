@@ -122,6 +122,9 @@ const REASONS: &[(Match, &[Reliance])] = &[
     (Match::Contains("the hostile C caller's"), &[Reliance::StandIn, Reliance::Layout]),
     (Match::Contains("the calling glue over exact.c's stand-in"), &[Reliance::StandIn, Reliance::LibraryExport, Reliance::Layout]),
     (Match::Contains("exact.c"), &[Reliance::StandIn, Reliance::Layout]),
+    (Match::Contains("the calling glue over descriptors.c's stand-in"), &[Reliance::StandIn, Reliance::LibraryExport, Reliance::Layout]),
+    (Match::Contains("descriptors.c's stand-in D3D12CreateDevice"), &[Reliance::StandIn, Reliance::LibraryExport, Reliance::Layout]),
+    (Match::Contains("descriptors.c"), &[Reliance::StandIn, Reliance::Layout]),
     (Match::Contains("our own serving glue's exports"), &[Reliance::LibraryExport, Reliance::Layout]),
     (Match::Contains("an older interface of the kind"), &[Reliance::Layout, Reliance::LiveObject]),
 ];

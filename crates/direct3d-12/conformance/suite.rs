@@ -304,6 +304,12 @@ struct Objects<A: direct3d_12::Direct3D12> {
     s59: Option<<A as direct3d_12::Direct3D12>::Resource>,
     k60: Option<<A as direct3d_12::Direct3D12>::RootSignature>,
     s60: Option<<A as direct3d_12::Direct3D12>::RootSignature>,
+    /// A descriptor heap of type 0, for the descriptors of that type the methods take.
+    d0: Option<<A as direct3d_12::Direct3D12>::DescriptorHeap>,
+    /// A descriptor heap of type 2, for the descriptors of that type the methods take.
+    d2: Option<<A as direct3d_12::Direct3D12>::DescriptorHeap>,
+    /// A descriptor heap of type 3, for the descriptors of that type the methods take.
+    d3: Option<<A as direct3d_12::Direct3D12>::DescriptorHeap>,
 }
 
 impl<A: direct3d_12::Direct3D12> Objects<A> {
@@ -334,6 +340,9 @@ impl<A: direct3d_12::Direct3D12> Objects<A> {
             s59: None,
             k60: None,
             s60: None,
+            d0: None,
+            d2: None,
+            d3: None,
         }
     }
 
@@ -3989,6 +3998,242 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             o.s60 = Some(p0);
         }
     }
+    // A GraphicsCommandList made by the device (the descriptor line): the first of the device's makers that answers one.
+    let mut remade = false;
+    // ID3D12Device::CreateCommandQueue for GraphicsCommandList
+    if !remade {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k54.as_ref()?;
+                let answer = direct3d_12::Device::create_command_queue(
+                    this,
+                    &direct3d_12::structures::CommandQueueDesc {
+                        type_: direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
+                        priority: 65_i32,
+                        flags:
+                            direct3d_12::enumerations::D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT,
+                        node_mask: 79_u32,
+                    },
+                    &direct3d_12::constants::IID_ID3D12_GRAPHICS_COMMAND_LIST,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
+            o.k56 = Some(p0);
+            remade = true;
+        }
+    }
+    // ID3D12Device::CreateCommandAllocator for GraphicsCommandList
+    if !remade {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k54.as_ref()?;
+                let answer = direct3d_12::Device::create_command_allocator(
+                    this,
+                    direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
+                    &direct3d_12::constants::IID_ID3D12_GRAPHICS_COMMAND_LIST,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
+            o.k56 = Some(p0);
+            remade = true;
+        }
+    }
+    // ID3D12Device::CreateCommandList for GraphicsCommandList
+    if !remade {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k54.as_ref()?;
+                let v1 = o.k51.as_ref()?;
+                let answer = direct3d_12::Device::create_command_list(
+                    this,
+                    27_u32,
+                    direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
+                    v1,
+                    o.k57.as_ref(),
+                    &direct3d_12::constants::IID_ID3D12_GRAPHICS_COMMAND_LIST,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
+            o.k56 = Some(p0);
+            remade = true;
+        }
+    }
+    // ID3D12Device::CreateDescriptorHeap for GraphicsCommandList
+    if !remade {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k54.as_ref()?;
+                let answer = direct3d_12::Device::create_descriptor_heap(
+                    this,
+                    &direct3d_12::structures::DescriptorHeapDesc {
+                        type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
+                        num_descriptors: 41_u32,
+                        flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                        node_mask: 55_u32,
+                    },
+                    &direct3d_12::constants::IID_ID3D12_GRAPHICS_COMMAND_LIST,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
+            o.k56 = Some(p0);
+            remade = true;
+        }
+    }
+    // ID3D12Device::CreateRootSignature for GraphicsCommandList
+    if !remade {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k54.as_ref()?;
+                let answer = direct3d_12::Device::create_root_signature(
+                    this,
+                    27_u32,
+                    &[119_u8],
+                    &direct3d_12::constants::IID_ID3D12_GRAPHICS_COMMAND_LIST,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
+            o.k56 = Some(p0);
+            remade = true;
+        }
+    }
+    // ID3D12Device::CreateCommittedResource for GraphicsCommandList
+    if !remade {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k54.as_ref()?;
+                let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: 81_u32, visible_node_mask: 88_u32 }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: 65_u64, width: 72_u64, height: 79_u32, depth_or_array_size: 86_u16, mip_levels: 93_u16, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 114_u32, quality: 121_u32 }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_GRAPHICS_COMMAND_LIST);
+                answer.ok()
+            })
+        };
+        if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
+            o.k56 = Some(p0);
+            remade = true;
+        }
+    }
+    // ID3D12Device::CreateFence for GraphicsCommandList
+    if !remade {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k54.as_ref()?;
+                let answer = direct3d_12::Device::create_fence(
+                    this,
+                    54_u64,
+                    direct3d_12::enumerations::D3D12_FENCE_FLAG_SHARED,
+                    &direct3d_12::constants::IID_ID3D12_GRAPHICS_COMMAND_LIST,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
+            o.k56 = Some(p0);
+            remade = true;
+        }
+    }
+    // ID3D12Device::CreateQueryHeap for GraphicsCommandList
+    if !remade {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k54.as_ref()?;
+                let answer = direct3d_12::Device::create_query_heap(
+                    this,
+                    &direct3d_12::structures::QueryHeapDesc {
+                        type_: direct3d_12::enumerations::D3D12_QUERY_HEAP_TYPE_TIMESTAMP,
+                        count: 65_u32,
+                        node_mask: 72_u32,
+                    },
+                    &direct3d_12::constants::IID_ID3D12_GRAPHICS_COMMAND_LIST,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(direct3d_12::UnknownObject::GraphicsCommandList(p0)) = answer {
+            o.k56 = Some(p0);
+            remade = true;
+        }
+    }
+    let _ = remade;
+    // The descriptor line's heaps (src/api.rs): one of each type its methods take.
+    if o.d0.is_none()
+        && let Some(device) = o.k54.as_ref()
+    {
+        let made = made(|| {
+            direct3d_12::Device::create_descriptor_heap(
+                device,
+                &direct3d_12::structures::DescriptorHeapDesc {
+                    type_: direct3d_12::enumerations::DescriptorHeapType(0),
+                    num_descriptors: 2_u32,
+                    flags: direct3d_12::enumerations::DescriptorHeapFlags(0),
+                    node_mask: 1_u32,
+                },
+                &direct3d_12::constants::IID_ID3D12_DESCRIPTOR_HEAP,
+            )
+            .ok()
+        });
+        o.d0 = match made {
+            Some(direct3d_12::UnknownObject::DescriptorHeap(heap)) => Some(heap),
+            _ => None,
+        };
+    }
+    if o.d2.is_none()
+        && let Some(device) = o.k54.as_ref()
+    {
+        let made = made(|| {
+            direct3d_12::Device::create_descriptor_heap(
+                device,
+                &direct3d_12::structures::DescriptorHeapDesc {
+                    type_: direct3d_12::enumerations::DescriptorHeapType(2),
+                    num_descriptors: 2_u32,
+                    flags: direct3d_12::enumerations::DescriptorHeapFlags(0),
+                    node_mask: 1_u32,
+                },
+                &direct3d_12::constants::IID_ID3D12_DESCRIPTOR_HEAP,
+            )
+            .ok()
+        });
+        o.d2 = match made {
+            Some(direct3d_12::UnknownObject::DescriptorHeap(heap)) => Some(heap),
+            _ => None,
+        };
+    }
+    if o.d3.is_none()
+        && let Some(device) = o.k54.as_ref()
+    {
+        let made = made(|| {
+            direct3d_12::Device::create_descriptor_heap(
+                device,
+                &direct3d_12::structures::DescriptorHeapDesc {
+                    type_: direct3d_12::enumerations::DescriptorHeapType(3),
+                    num_descriptors: 2_u32,
+                    flags: direct3d_12::enumerations::DescriptorHeapFlags(0),
+                    node_mask: 1_u32,
+                },
+                &direct3d_12::constants::IID_ID3D12_DESCRIPTOR_HEAP,
+            )
+            .ok()
+        });
+        o.d3 = match made {
+            Some(direct3d_12::UnknownObject::DescriptorHeap(heap)) => Some(heap),
+            _ => None,
+        };
+    }
     o.kinds_held()
 }
 
@@ -4117,13 +4362,6 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         })
     });
     answers.not_called_since(noted, "ID3D12DescriptorHeap::GetDesc on DescriptorHeap");
-    // ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart on DescriptorHeap
-    driven.attempt(|| {
-        let Some(this) = o.k53.as_ref() else {
-            return false;
-        };
-        answered(direct3d_12::DescriptorHeap::get_cpu_descriptor_handle_for_heap_start(this))
-    });
     // ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart on DescriptorHeap
     driven.attempt(|| {
         let Some(this) = o.k53.as_ref() else {
@@ -4243,29 +4481,6 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         })
     });
     answers.not_called_since(noted, "ID3D12Device::CreateDescriptorHeap on Device");
-    // ID3D12Device::GetDescriptorHandleIncrementSize on Device
-    let noted = answers.len();
-    answers.start();
-    driven.attempt(|| {
-        let Some(this) = o.k54.as_ref() else {
-            return false;
-        };
-        answered({
-            let answer = direct3d_12::Device::get_descriptor_handle_increment_size(
-                this,
-                direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
-            );
-            answers.push(format!(
-                "ID3D12Device::GetDescriptorHandleIncrementSize -> {}",
-                format!("{:?}", &answer)
-            ));
-            answer
-        })
-    });
-    answers.not_called_since(
-        noted,
-        "ID3D12Device::GetDescriptorHandleIncrementSize on Device",
-    );
     // ID3D12Device::CreateRootSignature on Device
     let noted = answers.len();
     answers.start();
@@ -4292,15 +4507,23 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
     });
     answers.not_called_since(noted, "ID3D12Device::CreateRootSignature on Device");
     // ID3D12Device::CreateShaderResourceView on Device
+    let noted = answers.len();
+    answers.start();
     driven.attempt(|| {
         let Some(this) = o.k54.as_ref() else { return false; };
-        answered(direct3d_12::Device::create_shader_resource_view(this, o.k59.as_ref(), Some(&direct3d_12::structures::ShaderResourceViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_12::enumerations::D3D12_SRV_DIMENSION_BUFFER, shader4_component_mapping: 72_u32, anonymous: direct3d_12::structures::ShaderResourceViewDescAnonymous { buffer: direct3d_12::structures::BufferSrv { first_element: 0x565554535251504f_u64, num_elements: 0x5a595857_u32, structure_byte_stride: 0x5e5d5c5b_u32, flags: direct3d_12::enumerations::BufferSrvFlags(0x6261605f_i32) }, texture_1d: direct3d_12::structures::Tex1DSrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, resource_min_lod_clamp: f32::from_bits(0x5a595857) }, texture_1d_array: direct3d_12::structures::Tex1DArraySrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, first_array_slice: 0x5a595857_u32, array_size: 0x5e5d5c5b_u32, resource_min_lod_clamp: f32::from_bits(0x6261605f) }, texture_2d: direct3d_12::structures::Tex2DSrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, plane_slice: 0x5a595857_u32, resource_min_lod_clamp: f32::from_bits(0x5e5d5c5b) }, texture_2d_array: direct3d_12::structures::Tex2DArraySrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, first_array_slice: 0x5a595857_u32, array_size: 0x5e5d5c5b_u32, plane_slice: 0x6261605f_u32, resource_min_lod_clamp: f32::from_bits(0x0) }, texture_2dms: direct3d_12::structures::Tex2DmsSrv { unused_field_nothing_to_define: 0x5251504f_u32 }, texture_2dms_array: direct3d_12::structures::Tex2DmsArraySrv { first_array_slice: 0x5251504f_u32, array_size: 0x56555453_u32 }, texture_3d: direct3d_12::structures::Tex3DSrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, resource_min_lod_clamp: f32::from_bits(0x5a595857) }, texture_cube: direct3d_12::structures::TexcubeSrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, resource_min_lod_clamp: f32::from_bits(0x5a595857) }, texture_cube_array: direct3d_12::structures::TexcubeArraySrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, first_2d_array_face: 0x5a595857_u32, num_cubes: 0x5e5d5c5b_u32, resource_min_lod_clamp: f32::from_bits(0x6261605f) }, raytracing_acceleration_structure: direct3d_12::structures::RaytracingAccelerationStructureSrv { location: 0x565554535251504f_u64 } } }), direct3d_12::structures::CpuDescriptorHandle { ptr: 106_usize }))
+        let Some(v1) = o.d0.as_ref() else { return false; };
+        answered({ let answer = direct3d_12::Device::create_shader_resource_view(this, o.k59.as_ref(), Some(&direct3d_12::structures::ShaderResourceViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_12::enumerations::D3D12_SRV_DIMENSION_BUFFER, shader4_component_mapping: 72_u32, anonymous: direct3d_12::structures::ShaderResourceViewDescAnonymous { buffer: direct3d_12::structures::BufferSrv { first_element: 0x565554535251504f_u64, num_elements: 0x5a595857_u32, structure_byte_stride: 0x5e5d5c5b_u32, flags: direct3d_12::enumerations::BufferSrvFlags(0x6261605f_i32) }, texture_1d: direct3d_12::structures::Tex1DSrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, resource_min_lod_clamp: f32::from_bits(0x5a595857) }, texture_1d_array: direct3d_12::structures::Tex1DArraySrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, first_array_slice: 0x5a595857_u32, array_size: 0x5e5d5c5b_u32, resource_min_lod_clamp: f32::from_bits(0x6261605f) }, texture_2d: direct3d_12::structures::Tex2DSrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, plane_slice: 0x5a595857_u32, resource_min_lod_clamp: f32::from_bits(0x5e5d5c5b) }, texture_2d_array: direct3d_12::structures::Tex2DArraySrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, first_array_slice: 0x5a595857_u32, array_size: 0x5e5d5c5b_u32, plane_slice: 0x6261605f_u32, resource_min_lod_clamp: f32::from_bits(0x0) }, texture_2dms: direct3d_12::structures::Tex2DmsSrv { unused_field_nothing_to_define: 0x5251504f_u32 }, texture_2dms_array: direct3d_12::structures::Tex2DmsArraySrv { first_array_slice: 0x5251504f_u32, array_size: 0x56555453_u32 }, texture_3d: direct3d_12::structures::Tex3DSrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, resource_min_lod_clamp: f32::from_bits(0x5a595857) }, texture_cube: direct3d_12::structures::TexcubeSrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, resource_min_lod_clamp: f32::from_bits(0x5a595857) }, texture_cube_array: direct3d_12::structures::TexcubeArraySrv { most_detailed_mip: 0x5251504f_u32, mip_levels: 0x56555453_u32, first_2d_array_face: 0x5a595857_u32, num_cubes: 0x5e5d5c5b_u32, resource_min_lod_clamp: f32::from_bits(0x6261605f) }, raytracing_acceleration_structure: direct3d_12::structures::RaytracingAccelerationStructureSrv { location: 0x565554535251504f_u64 } } }), direct3d_12::Descriptor { heap: v1, index: 1 }); answers.push("ID3D12Device::CreateShaderResourceView -> nothing".to_string()); answer })
     });
+    answers.not_called_since(noted, "ID3D12Device::CreateShaderResourceView on Device");
     // ID3D12Device::CreateRenderTargetView on Device
+    let noted = answers.len();
+    answers.start();
     driven.attempt(|| {
         let Some(this) = o.k54.as_ref() else { return false; };
-        answered(direct3d_12::Device::create_render_target_view(this, o.k59.as_ref(), Some(&direct3d_12::structures::RenderTargetViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_12::enumerations::D3D12_RTV_DIMENSION_BUFFER, anonymous: direct3d_12::structures::RenderTargetViewDescAnonymous { buffer: direct3d_12::structures::BufferRtv { first_element: 0x4f4e4d4c4b4a4948_u64, num_elements: 0x53525150_u32 }, texture_1d: direct3d_12::structures::Tex1DRtv { mip_slice: 0x4b4a4948_u32 }, texture_1d_array: direct3d_12::structures::Tex1DArrayRtv { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32 }, texture_2d: direct3d_12::structures::Tex2DRtv { mip_slice: 0x4b4a4948_u32, plane_slice: 0x4f4e4d4c_u32 }, texture_2d_array: direct3d_12::structures::Tex2DArrayRtv { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32, plane_slice: 0x0_u32 }, texture_2dms: direct3d_12::structures::Tex2DmsRtv { unused_field_nothing_to_define: 0x4b4a4948_u32 }, texture_2dms_array: direct3d_12::structures::Tex2DmsArrayRtv { first_array_slice: 0x4b4a4948_u32, array_size: 0x4f4e4d4c_u32 }, texture_3d: direct3d_12::structures::Tex3DRtv { mip_slice: 0x4b4a4948_u32, first_w_slice: 0x4f4e4d4c_u32, w_size: 0x53525150_u32 } } }), direct3d_12::structures::CpuDescriptorHandle { ptr: 106_usize }))
+        let Some(v1) = o.d2.as_ref() else { return false; };
+        answered({ let answer = direct3d_12::Device::create_render_target_view(this, o.k59.as_ref(), Some(&direct3d_12::structures::RenderTargetViewDesc { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, view_dimension: direct3d_12::enumerations::D3D12_RTV_DIMENSION_BUFFER, anonymous: direct3d_12::structures::RenderTargetViewDescAnonymous { buffer: direct3d_12::structures::BufferRtv { first_element: 0x4f4e4d4c4b4a4948_u64, num_elements: 0x53525150_u32 }, texture_1d: direct3d_12::structures::Tex1DRtv { mip_slice: 0x4b4a4948_u32 }, texture_1d_array: direct3d_12::structures::Tex1DArrayRtv { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32 }, texture_2d: direct3d_12::structures::Tex2DRtv { mip_slice: 0x4b4a4948_u32, plane_slice: 0x4f4e4d4c_u32 }, texture_2d_array: direct3d_12::structures::Tex2DArrayRtv { mip_slice: 0x4b4a4948_u32, first_array_slice: 0x4f4e4d4c_u32, array_size: 0x53525150_u32, plane_slice: 0x0_u32 }, texture_2dms: direct3d_12::structures::Tex2DmsRtv { unused_field_nothing_to_define: 0x4b4a4948_u32 }, texture_2dms_array: direct3d_12::structures::Tex2DmsArrayRtv { first_array_slice: 0x4b4a4948_u32, array_size: 0x4f4e4d4c_u32 }, texture_3d: direct3d_12::structures::Tex3DRtv { mip_slice: 0x4b4a4948_u32, first_w_slice: 0x4f4e4d4c_u32, w_size: 0x53525150_u32 } } }), direct3d_12::Descriptor { heap: v1, index: 1 }); answers.push("ID3D12Device::CreateRenderTargetView -> nothing".to_string()); answer })
     });
+    answers.not_called_since(noted, "ID3D12Device::CreateRenderTargetView on Device");
     // ID3D12Device::CreateCommittedResource on Device
     let noted = answers.len();
     answers.start();
@@ -4720,35 +4943,62 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         ))
     });
     // ID3D12GraphicsCommandList::OMSetRenderTargets on GraphicsCommandList
+    let noted = answers.len();
+    answers.start();
     driven.attempt(|| {
         let Some(this) = o.k56.as_ref() else {
             return false;
         };
-        answered(direct3d_12::GraphicsCommandList::om_set_render_targets(
-            this,
-            102_u32,
-            Some(&direct3d_12::structures::CpuDescriptorHandle { ptr: 8_usize }),
-            true,
-            Some(&direct3d_12::structures::CpuDescriptorHandle { ptr: 2_usize }),
-        ))
+        let Some(v1) = o.d2.as_ref() else {
+            return false;
+        };
+        let Some(v2) = o.d3.as_ref() else {
+            return false;
+        };
+        answered({
+            let answer = direct3d_12::GraphicsCommandList::om_set_render_targets(
+                this,
+                &[direct3d_12::Descriptor { heap: v1, index: 1 }],
+                Some(direct3d_12::Descriptor { heap: v2, index: 1 }),
+            );
+            answers.push("ID3D12GraphicsCommandList::OMSetRenderTargets -> nothing".to_string());
+            answer
+        })
     });
+    answers.not_called_since(
+        noted,
+        "ID3D12GraphicsCommandList::OMSetRenderTargets on GraphicsCommandList",
+    );
     // ID3D12GraphicsCommandList::ClearRenderTargetView on GraphicsCommandList
+    let noted = answers.len();
+    answers.start();
     driven.attempt(|| {
         let Some(this) = o.k56.as_ref() else {
             return false;
         };
-        answered(direct3d_12::GraphicsCommandList::clear_render_target_view(
-            this,
-            direct3d_12::structures::CpuDescriptorHandle { ptr: 14_usize },
-            &core::array::from_fn(|_| 75.5_f32),
-            &[component_object_model::structures::Rect {
-                left: 8_i32,
-                top: 15_i32,
-                right: 22_i32,
-                bottom: 29_i32,
-            }],
-        ))
+        let Some(v1) = o.d2.as_ref() else {
+            return false;
+        };
+        answered({
+            let answer = direct3d_12::GraphicsCommandList::clear_render_target_view(
+                this,
+                direct3d_12::Descriptor { heap: v1, index: 1 },
+                &core::array::from_fn(|_| 75.5_f32),
+                &[component_object_model::structures::Rect {
+                    left: 8_i32,
+                    top: 15_i32,
+                    right: 22_i32,
+                    bottom: 29_i32,
+                }],
+            );
+            answers.push("ID3D12GraphicsCommandList::ClearRenderTargetView -> nothing".to_string());
+            answer
+        })
     });
+    answers.not_called_since(
+        noted,
+        "ID3D12GraphicsCommandList::ClearRenderTargetView on GraphicsCommandList",
+    );
     // ID3D12GraphicsCommandList::BeginQuery on GraphicsCommandList
     let noted = answers.len();
     answers.start();
@@ -4940,11 +5190,11 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
 }
 
 /// The number of methods and exports the suite calls where it holds the objects and can make the arguments.
-const CALLS: usize = 53;
+const CALLS: usize = 51;
 
 /// The number of answers the suite notes and compares: each answer of a method both glues carry to the
 /// implementation, and the caller's bytes after each such method that writes them.
-const COMPARED: usize = 34;
+const COMPARED: usize = 37;
 
 /// Makes an object of every kind the implementation makes and calls every method of every kind and every export on
 /// them: no method panics, a failure is negative, an object handed out equals its clone.

@@ -524,6 +524,40 @@ impl<'a> Generator<'a> {
         self.exceptions().find(|e| matches!(e, Exception::BoundObject { method: m, .. } if *m == method))
     }
 
+    /// The (heap, index) descriptor line of the set, if any (src/api.rs `Exception::Descriptors`).
+    fn descriptors_line(&self) -> Option<&'static Exception> {
+        self.exceptions().find(|e| matches!(e, Exception::Descriptors { .. }))
+    }
+
+    /// The heap type a method's descriptor parameter is of, and its list (count, range flag, most), if the parameter is one
+    /// (src/api.rs `Exception::DescriptorOf`).
+    fn descriptor_of(&self, method: &str, param: &str) -> Option<(i32, Option<(&'static str, &'static str, u32)>)> {
+        self.exceptions().find_map(|e| match e {
+            Exception::DescriptorOf { method: m, param: p, heap_type, list } if *m == method && *p == param => Some((*heap_type, *list)),
+            _ => None,
+        })
+    }
+
+    /// Whether a method's parameter is the count or the range flag of a list of descriptors: dropped from the trait (the
+    /// list's length is its slice's).
+    fn descriptor_list_member(&self, method: &str, param: &str) -> bool {
+        self.exceptions().any(|e| matches!(e, Exception::DescriptorOf { method: m, list: Some((count, range, _)), .. } if *m == method && (*count == param || *range == param)))
+    }
+
+    /// The API whose interface crate holds the descriptor line's `Descriptor`: the one of its heap's interface.
+    fn descriptor_api(&self) -> Option<usize> {
+        let Some(Exception::Descriptors { heap, .. }) = self.descriptors_line() else { return None };
+        self.interface_api.iter().find(|(k, _)| k.1 == *heap).map(|(_, &api)| api)
+    }
+
+    /// The path of the trait's `Descriptor`, named from API `from`.
+    fn descriptor_path(&self, from: usize) -> String {
+        match self.descriptor_api() {
+            Some(api) if api != from => format!("{}::Descriptor", alias(self.apis[api])),
+            _ => "crate::Descriptor".to_string(),
+        }
+    }
+
     /// The kinds an interface pointer of this type may point at.
     fn kinds_deriving(&self, interface_key: &Key) -> Vec<usize> {
         (0..self.kinds.len()).filter(|&kind| self.kinds[kind].ancestors.contains(interface_key)).collect()
@@ -844,8 +878,13 @@ impl<'a> Generator<'a> {
                 self.count(Row::ExceptionLine);
                 continue;
             }
-            if let Some(passed) = self.exception_parameter(method_place, param, at) {
+            if self.descriptor_list_member(method_place, &param.name) {
+                // A list of descriptors' count and range flag: the list's length is its slice's (the descriptor line).
                 self.count(Row::ExceptionLine);
+                continue;
+            }
+            if let Some(passed) = self.exception_parameter(method_place, param, at) {
+                self.count(if self.descriptor_of(method_place, &param.name).is_some() { Row::Descriptor } else { Row::ExceptionLine });
                 match passed {
                     Passed::In(rust) => inputs.push((names::value_name(&param.name), rust)),
                     Passed::Out(rust) => outputs.push(rust),
@@ -897,6 +936,18 @@ impl<'a> Generator<'a> {
 
     /// A parameter an exception line of src/api.rs maps, if any.
     fn exception_parameter(&self, method: &str, param: &Param, at: At<'_>) -> Option<Passed> {
+        if let Some((_, list)) = self.descriptor_of(method, &param.name) {
+            // A descriptor (the (heap, index) line): a heap the call holds and an index into it; a list of them; an
+            // optional one by pointer as an `Option`.
+            let one = format!("{}<'_, {}>", self.descriptor_path(at.api), at.api_type);
+            return Some(Passed::In(if list.is_some() {
+                format!("&[{one}]")
+            } else if pointee(&param.ty).is_some() && param.is_optional {
+                format!("Option<{one}>")
+            } else {
+                one
+            }));
+        }
         if self.upload_of(method, &param.name).is_some() {
             return Some(Passed::In("&[u8]".to_string()));
         }
@@ -1189,6 +1240,17 @@ impl<'a> Generator<'a> {
     fn object_enums(&self, api: usize, out: &mut String) {
         let top = self.top_path(api, api);
         let top = top.trim_start_matches("crate::");
+        // The (heap, index) descriptor line's descriptor, in the crate of its heap's interface.
+        if let Some(Exception::Descriptors { handle, heap, .. }) = self.descriptors_line()
+            && self.descriptor_api() == Some(api)
+            && let Some(&kind) = self.interface_api.keys().find(|k| k.1 == *heap).and_then(|k| self.kind_of.get(k))
+        {
+            let heap_type = self.kind_type(kind, At { api, api_type: "A" });
+            let _ = writeln!(out, "/// A descriptor, the header's `{handle}`: the one `heap` holds at `index`. The call holds the heap, so that its");
+            let _ = writeln!(out, "/// memory lives while the descriptor is written or read; a glue refuses a heap it did not record, of another device,");
+            let _ = writeln!(out, "/// or of a type the method does not take, and an index past the heap's count (the descriptor line, src/api.rs).");
+            let _ = writeln!(out, "pub struct Descriptor<'a, A: {top}> {{\n    pub heap: &'a {heap_type},\n    pub index: u32,\n}}\n");
+        }
         for (interface_key, suffix) in self
             .needs_ref
             .borrow()
@@ -1865,7 +1927,7 @@ fn rewrite_direct_paths(text: &str, generator: &Generator<'_>, api: usize) -> St
 
 /// In interface.rs, items of the crate's root are named without `crate::`.
 fn rewrite_root_paths(text: &str) -> String {
-    text.replace("<Self::Api as crate::", "<Self::Api as ").replace("<Self as crate::", "<Self as ").replace("<A as crate::", "<A as ").replace("&crate::", "&").replace("(crate::", "(").replace(" crate::", " ").replace("<crate::", "<")
+    text.replace("<Self::Api as crate::", "<Self::Api as ").replace("<Self as crate::", "<Self as ").replace("<A as crate::", "<A as ").replace("&crate::", "&").replace("(crate::", "(").replace(" crate::", " ").replace("<crate::", "<").replace("[crate::", "[")
 }
 
 /// Formats every Rust file written with the toolchain's rustfmt, so that the output is the formatter's.

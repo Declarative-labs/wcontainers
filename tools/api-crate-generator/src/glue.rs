@@ -126,6 +126,14 @@ enum Part {
     /// Bytes uploaded into a subresource (an exception line): the indices of the resource, the subresource, the box and
     /// the two pitches their length follows from; the trait's `&[u8]`.
     Upload { resource: usize, subresource: usize, region: usize, row_pitch: usize, depth_pitch: usize },
+    /// A descriptor (the descriptor line of src/api.rs): C's handle by value (the address, a `u64`), or by pointer to one
+    /// (`optional`: null for none); of a heap of type `heap_type`. The trait's `Descriptor { heap, index }`.
+    Descriptor { heap_type: i32, by_pointer: bool, optional: bool },
+    /// A list of descriptors (the descriptor line): the indices of its count and of its range flag, at most `most`, of a heap
+    /// of type `heap_type`. The trait's `&[Descriptor]`.
+    Descriptors { count: usize, range: usize, heap_type: i32, most: u32 },
+    /// A list of descriptors' range flag (a BOOL): whether the list is that many from the one given; dropped from the trait.
+    RangeFlag,
 }
 
 /// What an entry that refuses its method writes through one of its parameters.
@@ -776,7 +784,8 @@ impl<'g, 'a> Writer<'g, 'a> {
         if place.starts_with("ID3D12") {
             let mut seen = BTreeSet::new();
             let mut found = Vec::new();
-            for param in &method.params {
+            // A descriptor's address is carried by its own line, as (heap, index).
+            for param in method.params.iter().filter(|param| self.g.descriptor_of(place, &param.name).is_none()) {
                 self.uint64s(place, &param.name, &param.ty, &mut seen, &mut found);
             }
             self.uint64s(place, "return", &method.return_type, &mut seen, &mut found);
@@ -877,6 +886,24 @@ impl<'g, 'a> Writer<'g, 'a> {
     /// A parameter an exception line of src/api.rs maps, if any.
     fn exception_part(&self, place: &str, method: &Method, param: &Param) -> Result<Option<Part>, String> {
         let position = |name: &str| method.params.iter().position(|p| p.name == name).ok_or_else(|| format!("no parameter {name}"));
+        // The descriptor line: a descriptor, a list of them, and a list's count and range flag.
+        if let Some((heap_type, list)) = self.g.descriptor_of(place, &param.name) {
+            let Some(Exception::Descriptors { handle, .. }) = self.g.descriptors_line() else { return Err("a descriptor with no descriptor line".to_string()) };
+            let by_pointer = pointee(&param.ty).is_some();
+            let of = if by_pointer { pointee(&param.ty).and_then(|(inner, depth, _)| (depth == 1).then(|| named(inner)).flatten()) } else { named(&param.ty) };
+            if of.is_none_or(|k| k.1 != *handle) || param.is_out {
+                return Err(format!("a descriptor's line on a parameter that is no {handle} in"));
+            }
+            return Ok(Some(match list {
+                Some((count, range, most)) if by_pointer => Part::Descriptors { count: position(count)?, range: position(range)?, heap_type, most },
+                Some(_) => return Err("a list of descriptors by value".to_string()),
+                None => Part::Descriptor { heap_type, by_pointer, optional: param.is_optional },
+            }));
+        }
+        if self.g.descriptor_list_member(place, &param.name) {
+            let is_range = self.g.exceptions().any(|e| matches!(e, Exception::DescriptorOf { method: m, list: Some((_, range, _)), .. } if *m == place && *range == param.name));
+            return Ok(Some(if is_range { Part::RangeFlag } else { Part::Count }));
+        }
         if let Some(Exception::Upload { resource, subresource, region, row_pitch, depth_pitch, .. }) = self.g.upload_of(place, &param.name) {
             return Ok(Some(Part::Upload {
                 resource: position(resource)?,

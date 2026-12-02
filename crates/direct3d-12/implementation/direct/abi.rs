@@ -170,10 +170,11 @@ pub(crate) struct DeviceTable {
         unsafe extern "system" fn(Raw, u32, *const u8, usize, *const u8, *mut Raw) -> i32,
     pub(crate) device_create_constant_buffer_view: unsafe extern "system" fn(Raw, *mut u8, u64),
     pub(crate) device_create_shader_resource_view:
-        unsafe extern "system" fn(Raw, Raw, *mut u8, u64),
+        unsafe extern "system" fn(Raw, Raw, *const u8, u64),
     pub(crate) device_create_unordered_access_view:
         unsafe extern "system" fn(Raw, Raw, Raw, *mut u8, u64),
-    pub(crate) device_create_render_target_view: unsafe extern "system" fn(Raw, Raw, *mut u8, u64),
+    pub(crate) device_create_render_target_view:
+        unsafe extern "system" fn(Raw, Raw, *const u8, u64),
     pub(crate) device_create_depth_stencil_view: unsafe extern "system" fn(Raw, Raw, *mut u8, u64),
     pub(crate) device_create_sampler: unsafe extern "system" fn(Raw, *mut u8, u64),
     pub(crate) device_copy_descriptors:
@@ -369,11 +370,11 @@ pub(crate) struct GraphicsCommandListTable {
     pub(crate) graphics_command_list_so_set_targets:
         unsafe extern "system" fn(Raw, u32, u32, *mut u8),
     pub(crate) graphics_command_list_om_set_render_targets:
-        unsafe extern "system" fn(Raw, u32, *mut u8, i32, *mut u8),
+        unsafe extern "system" fn(Raw, u32, *const u8, i32, *const u8),
     pub(crate) graphics_command_list_clear_depth_stencil_view:
         unsafe extern "system" fn(Raw, u64, i32, f32, u8, u32, *mut u8),
     pub(crate) graphics_command_list_clear_render_target_view:
-        unsafe extern "system" fn(Raw, u64, *mut u8, u32, *mut u8),
+        unsafe extern "system" fn(Raw, u64, *const u8, u32, *const u8),
     pub(crate) graphics_command_list_clear_unordered_access_view_uint:
         unsafe extern "system" fn(Raw, u64, u64, Raw, *mut u8, u32, *mut u8),
     pub(crate) graphics_command_list_clear_unordered_access_view_float:

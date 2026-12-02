@@ -29,8 +29,8 @@ const MOST: u64 = 1 << 16;
 const NULL_TRIES: u32 = 1024;
 
 /// What one run counts, in the order the C writes them.
-const COUNTED: [&str; 23] = [
-    "calls", "swept", "skipped", "succeeded", "failed", "adopted", "released", "stale_this", "wrong_this", "null_this", "garbage_this", "big_counts", "past_limit", "null_pointers", "exports_called", "query_interfaces", "query_left_pointer", "refused", "refused_wrong", "null_outs", "null_out_accepted", "checked_calls", "checked_accepted",
+const COUNTED: [&str; 26] = [
+    "calls", "swept", "skipped", "succeeded", "failed", "adopted", "released", "stale_this", "wrong_this", "null_this", "garbage_this", "big_counts", "past_limit", "null_pointers", "exports_called", "query_interfaces", "query_left_pointer", "refused", "refused_wrong", "null_outs", "null_out_accepted", "checked_calls", "checked_accepted", "answered", "answered_wrong", "descriptors_passed",
 ];
 
 /// The bit of a case's word in `answered` (caller.c) that says the case was called with its checked description zeroed;
@@ -234,6 +234,24 @@ impl Writer<'_, '_> {
                     let _ = writeln!(after, "        if ({a} && {n} <= MOST) for (uint64_t i = 0; i < {n}; i++) adopt(s, ok ? {a}[i] : NULL, {interface});");
                     frees.push(a.clone());
                 }
+                Part::Descriptor { by_pointer: false, .. } => {
+                    let _ = writeln!(text, "        {c} {a} = ({c})pick_descriptor(s);");
+                }
+                Part::Descriptor { by_pointer: true, .. } => {
+                    // One descriptor handle by pointer, or null now and then (none).
+                    let _ = writeln!(text, "        uint8_t *{a} = below(s, 4) ? elements(s, 1, 8) : NULL;\n        if ({a}) {{ uint64_t value = pick_descriptor(s); memcpy({a}, &value, 8); }}");
+                    frees.push(a.clone());
+                }
+                Part::Descriptors { count, range, .. } => {
+                    // That many descriptor handles (one for a range), each of C's choosing; the count as C chose it.
+                    let n = counts.get(count).cloned().unwrap_or_else(|| "0".to_string());
+                    let _ = writeln!(text, "        uint64_t {a}_n = a{range} ? 1 : {n};\n        uint8_t *{a} = elements(s, {a}_n, 8);");
+                    let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ({a}_n > MOST ? 1 : {a}_n); i++) {{ uint64_t value = pick_descriptor(s); memcpy({a} + i * 8, &value, 8); }}");
+                    frees.push(a.clone());
+                }
+                Part::RangeFlag => {
+                    let _ = writeln!(text, "        {c} {a} = ({c})below(s, 2);");
+                }
                 Part::InitialData { .. } | Part::Upload { .. } => {
                     // The bytes' length follows from a description C does not hold: none passed, which the glue refuses.
                     let _ = writeln!(text, "        const uint8_t *{a} = NULL;");
@@ -396,6 +414,11 @@ impl Writer<'_, '_> {
                 match &slot.glued {
                     Some(glued) => {
                         cases.push_str(&self.c_call(plan, glued, slot.method, &format!("{}::{}", key.1, slot.method.name), &format!("(*(void ***)right)[{place}]"), Some("this"))?);
+                        called += 1;
+                    }
+                    None if self.answers(&case_place) => {
+                        let refusal = self.refusal(slot.method).map_err(|why| format!("{}::{}: {why}", key.1, slot.method.name))?;
+                        cases.push_str(&self.answered_call(&case_place, &refusal, &format!("(*(void ***)right)[{place}]"))?);
                         called += 1;
                     }
                     None => {
@@ -738,6 +761,32 @@ fn refused_call(refusal: &super::Refusal, status: bool, function: &str) -> Resul
     Ok(text)
 }
 
+impl Writer<'_, '_> {
+    /// A case of an entry the serving glue answers itself (the descriptor line's start or increment): the call, its answer
+    /// kept (a start, for descriptors to come) and checked against what the line promises.
+    fn answered_call(&self, place: &str, refusal: &super::Refusal, function: &str) -> Result<String, String> {
+        let Some(crate::api::Exception::Descriptors { start, .. }) = self.g.descriptors_line() else { return Err("an answered entry with no descriptor line".to_string()) };
+        let mut text = String::new();
+        if place == *start {
+            // RetVal: the handle written through the caller's pointer, which is answered; zero, or the start of a heap's
+            // span (2^44 and a whole number of 2^32 spans past it).
+            let _ = writeln!(text, "        typedef uint8_t *(*F)(void *, uint8_t *);\n        F f = (F)({function});\n        if (!f) {{ fprintf(stderr, \"C CALLER: a null entry\\n\"); abort(); }}");
+            let _ = writeln!(text, "        uint8_t *w0 = out_bytes_fixed(s, 8);\n        uint8_t *returned = f(this, w0);\n        s->counted[ANSWERED]++;");
+            let _ = writeln!(text, "        if (returned != w0) s->counted[ANSWERED_WRONG]++;");
+            let _ = writeln!(text, "        if (w0) {{\n            uint64_t value;\n            memcpy(&value, w0, 8);\n            if (value && (value < (1ull << 44) || (value - (1ull << 44)) % (1ull << 32))) s->counted[ANSWERED_WRONG]++;\n            remember_start(s, value);\n            free(w0);\n        }}");
+        } else {
+            // The increment: 32 for each heap type (0 to 3) of a device of ours, zero for any other type; zero or 32 for
+            // any `this`.
+            let returned = c_type(&refusal.returned);
+            let parameter = refusal.params.first().map_or("", |(_, c, _)| c_type(c));
+            let _ = writeln!(text, "        typedef {returned} (*F)(void *, {parameter});\n        F f = (F)({function});\n        if (!f) {{ fprintf(stderr, \"C CALLER: a null entry\\n\"); abort(); }}");
+            let _ = writeln!(text, "        {parameter} type = ({parameter})pick_value(s);\n        {returned} increment = f(this, type);\n        s->counted[ANSWERED]++;");
+            let _ = writeln!(text, "        if (increment != ((type >= 0 && type < 4) ? 32u : 0u) && !(increment == 0 && this != right)) s->counted[ANSWERED_WRONG]++;");
+        }
+        Ok(text)
+    }
+}
+
 /// Writes the C caller crate beside Direct3D 11's direct crate: caller.c, build.rs, lib.rs, the manifest and the test.
 pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) -> Result<String, String> {
     let g = writer.g;
@@ -930,7 +979,7 @@ const C_PRELUDE: &str = r#"#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, COUNTED };
+enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, COUNTED };
 
 typedef struct GuidAbi { uint32_t data1; uint16_t data2, data3; uint8_t data4[8]; } GuidAbi;
 
@@ -981,6 +1030,9 @@ struct State {
        never for a getter answered from what the glue recorded); bit 32 when the case was called with its checked
        description zeroed. */
     uint64_t answered[CASES + EXPORTS + 1];
+    /* The heaps' starts the serving glue answered (the descriptor line), the newest last, of which a descriptor is made. */
+    uint64_t starts[16];
+    uint32_t starts_count, starts_at;
 };
 
 static uint64_t next(State *s) {
@@ -1004,6 +1056,31 @@ static uint64_t pick_value(State *s) {
     case 0: return EDGES[below(s, sizeof EDGES / sizeof EDGES[0])];
     case 1: return below(s, 16);
     case 2: return below(s, 1024);
+    default: return next(s);
+    }
+}
+
+/* The descriptor line: a start the serving glue answered, kept for descriptors to come; every other value, none. */
+static void remember_start(State *s, uint64_t start) {
+    if (!start) return;
+    s->starts[s->starts_at] = start;
+    s->starts_at = (s->starts_at + 1) % 16;
+    if (s->starts_count < 16) s->starts_count++;
+}
+
+/* A descriptor's address of C's choosing: mostly one of a heap the serving glue answered a start for (a live one, or one
+   released since: stale), at a small index; else null, between two descriptors, in the next heap's span, below every
+   heap, or random. */
+static uint64_t pick_descriptor(State *s) {
+    s->counted[DESCRIPTORS_PASSED]++;
+    uint64_t start = s->starts_count ? s->starts[below(s, s->starts_count)] : (1ull << 44);
+    if (s->polite || below(s, 2)) return start + 32 * below(s, 3);
+    switch (below(s, 6)) {
+    case 0: return 0;
+    case 1: return start + 1 + below(s, 31);
+    case 2: return start + (1ull << 32);
+    case 3: return start - 32;
+    case 4: return start + 32 * pick_value(s);
     default: return next(s);
     }
 }

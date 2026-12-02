@@ -151,6 +151,28 @@ impl Drop for Live {
     }
 }
 
+std::thread_local! {
+    /// The identities the next makings of objects on this thread answer, oldest first (`answer_next`).
+    static ANSWER_NEXT: std::cell::RefCell<std::collections::VecDeque<u64>> = std::cell::RefCell::default();
+}
+
+/// Makes the next making of an object on this thread (a method's answer, as a real system's getter answers the object
+/// that was set) answer the object of identity `identity`, which is then equal to it.
+pub fn answer_next(identity: u64) {
+    ANSWER_NEXT.with(|next| next.borrow_mut().push_back(identity));
+}
+
+/// The object a making answers: of the oldest identity `answer_next` named on this thread, else a new one.
+fn live_for() -> Arc<Live> {
+    match ANSWER_NEXT.with(|next| next.borrow_mut().pop_front()) {
+        Some(identity) => {
+            LIVE.fetch_add(1, Ordering::SeqCst);
+            Arc::new(Live(identity))
+        }
+        None => Live::new(),
+    }
+}
+
 /// A recorded object of the kind `CommandAllocator`.
 pub struct RecordedCommandAllocator<A> {
     live: Arc<Live>,
@@ -158,10 +180,10 @@ pub struct RecordedCommandAllocator<A> {
 }
 
 impl<A> RecordedCommandAllocator<A> {
-    /// A new object, of an identity of its own.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedCommandAllocator<A> {
         RecordedCommandAllocator {
-            live: Live::new(),
+            live: live_for(),
             api: PhantomData,
         }
     }
@@ -211,10 +233,10 @@ pub struct RecordedCommandQueue<A> {
 }
 
 impl<A> RecordedCommandQueue<A> {
-    /// A new object, of an identity of its own.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedCommandQueue<A> {
         RecordedCommandQueue {
-            live: Live::new(),
+            live: live_for(),
             api: PhantomData,
         }
     }
@@ -264,10 +286,10 @@ pub struct RecordedDescriptorHeap<A> {
 }
 
 impl<A> RecordedDescriptorHeap<A> {
-    /// A new object, of an identity of its own.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedDescriptorHeap<A> {
         RecordedDescriptorHeap {
-            live: Live::new(),
+            live: live_for(),
             api: PhantomData,
         }
     }
@@ -317,10 +339,10 @@ pub struct RecordedDevice<A> {
 }
 
 impl<A> RecordedDevice<A> {
-    /// A new object, of an identity of its own.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedDevice<A> {
         RecordedDevice {
-            live: Live::new(),
+            live: live_for(),
             api: PhantomData,
         }
     }
@@ -370,10 +392,10 @@ pub struct RecordedFence<A> {
 }
 
 impl<A> RecordedFence<A> {
-    /// A new object, of an identity of its own.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedFence<A> {
         RecordedFence {
-            live: Live::new(),
+            live: live_for(),
             api: PhantomData,
         }
     }
@@ -423,10 +445,10 @@ pub struct RecordedGraphicsCommandList<A> {
 }
 
 impl<A> RecordedGraphicsCommandList<A> {
-    /// A new object, of an identity of its own.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedGraphicsCommandList<A> {
         RecordedGraphicsCommandList {
-            live: Live::new(),
+            live: live_for(),
             api: PhantomData,
         }
     }
@@ -476,10 +498,10 @@ pub struct RecordedPipelineState<A> {
 }
 
 impl<A> RecordedPipelineState<A> {
-    /// A new object, of an identity of its own.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedPipelineState<A> {
         RecordedPipelineState {
-            live: Live::new(),
+            live: live_for(),
             api: PhantomData,
         }
     }
@@ -529,10 +551,10 @@ pub struct RecordedQueryHeap<A> {
 }
 
 impl<A> RecordedQueryHeap<A> {
-    /// A new object, of an identity of its own.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedQueryHeap<A> {
         RecordedQueryHeap {
-            live: Live::new(),
+            live: live_for(),
             api: PhantomData,
         }
     }
@@ -582,10 +604,10 @@ pub struct RecordedResource<A> {
 }
 
 impl<A> RecordedResource<A> {
-    /// A new object, of an identity of its own.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedResource<A> {
         RecordedResource {
-            live: Live::new(),
+            live: live_for(),
             api: PhantomData,
         }
     }
@@ -635,10 +657,10 @@ pub struct RecordedRootSignature<A> {
 }
 
 impl<A> RecordedRootSignature<A> {
-    /// A new object, of an identity of its own.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedRootSignature<A> {
         RecordedRootSignature {
-            live: Live::new(),
+            live: live_for(),
             api: PhantomData,
         }
     }
@@ -770,13 +792,6 @@ impl<A: Recorded> direct3d_12::DescriptorHeap for RecordedDescriptorHeap<A> {
             flags: direct3d_12::enumerations::DescriptorHeapFlags(18),
             node_mask: 25_u32,
         }
-    }
-    fn get_cpu_descriptor_handle_for_heap_start(
-        &self,
-    ) -> direct3d_12::structures::CpuDescriptorHandle {
-        record("ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart()".to_string());
-        record_arguments("ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart()".to_string());
-        direct3d_12::structures::CpuDescriptorHandle { ptr: 0_usize }
     }
     fn get_gpu_descriptor_handle_for_heap_start(
         &self,
@@ -1272,21 +1287,6 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
             },
         )
     }
-    fn get_descriptor_handle_increment_size(
-        &self,
-        descriptor_heap_type: direct3d_12::enumerations::DescriptorHeapType,
-    ) -> u32 {
-        let _ = &descriptor_heap_type;
-        record(format!(
-            "ID3D12Device::GetDescriptorHandleIncrementSize(descriptor_heap_type={:?})",
-            descriptor_heap_type
-        ));
-        record_arguments(format!(
-            "ID3D12Device::GetDescriptorHandleIncrementSize(descriptor_heap_type={:?})",
-            descriptor_heap_type
-        ));
-        34_u32
-    }
     fn create_root_signature(
         &self,
         node_mask: u32,
@@ -1402,7 +1402,7 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
         &self,
         resource: Option<&<Self::Api as direct3d_12::Direct3D12>::Resource>,
         desc: Option<&direct3d_12::structures::ShaderResourceViewDesc>,
-        dest_descriptor: direct3d_12::structures::CpuDescriptorHandle,
+        dest_descriptor: direct3d_12::Descriptor<'_, Self::Api>,
     ) {
         let _ = &resource;
         let _ = &desc;
@@ -1415,14 +1415,21 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
                 |object| named("direct3d_12::Resource", object.identity())
             ),
             desc,
-            dest_descriptor
+            format!(
+                "{} at {}",
+                named(
+                    "direct3d_12::DescriptorHeap",
+                    dest_descriptor.heap.identity()
+                ),
+                dest_descriptor.index
+            )
         ));
     }
     fn create_render_target_view(
         &self,
         resource: Option<&<Self::Api as direct3d_12::Direct3D12>::Resource>,
         desc: Option<&direct3d_12::structures::RenderTargetViewDesc>,
-        dest_descriptor: direct3d_12::structures::CpuDescriptorHandle,
+        dest_descriptor: direct3d_12::Descriptor<'_, Self::Api>,
     ) {
         let _ = &resource;
         let _ = &desc;
@@ -1435,7 +1442,14 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
                 |object| named("direct3d_12::Resource", object.identity())
             ),
             desc,
-            dest_descriptor
+            format!(
+                "{} at {}",
+                named(
+                    "direct3d_12::DescriptorHeap",
+                    dest_descriptor.heap.identity()
+                ),
+                dest_descriptor.index
+            )
         ));
     }
     fn create_committed_resource(
@@ -2169,27 +2183,35 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
     }
     fn om_set_render_targets(
         &self,
-        num_render_target_descriptors: u32,
-        render_target_descriptors: Option<&direct3d_12::structures::CpuDescriptorHandle>,
-        r_ts_single_handle_to_descriptor_range: bool,
-        depth_stencil_descriptor: Option<&direct3d_12::structures::CpuDescriptorHandle>,
+        render_target_descriptors: &[direct3d_12::Descriptor<'_, Self::Api>],
+        depth_stencil_descriptor: Option<direct3d_12::Descriptor<'_, Self::Api>>,
     ) {
-        let _ = &num_render_target_descriptors;
         let _ = &render_target_descriptors;
-        let _ = &r_ts_single_handle_to_descriptor_range;
         let _ = &depth_stencil_descriptor;
         record("ID3D12GraphicsCommandList::OMSetRenderTargets()".to_string());
         record_arguments(format!(
-            "ID3D12GraphicsCommandList::OMSetRenderTargets(num_render_target_descriptors={:?}, render_target_descriptors={:?}, r_ts_single_handle_to_descriptor_range={:?}, depth_stencil_descriptor={:?})",
-            num_render_target_descriptors,
-            render_target_descriptors,
-            r_ts_single_handle_to_descriptor_range,
-            depth_stencil_descriptor
+            "ID3D12GraphicsCommandList::OMSetRenderTargets(render_target_descriptors={:?}, depth_stencil_descriptor={:?})",
+            render_target_descriptors
+                .iter()
+                .map(|object| format!(
+                    "{} at {}",
+                    named("direct3d_12::DescriptorHeap", object.heap.identity()),
+                    object.index
+                ))
+                .collect::<Vec<_>>(),
+            depth_stencil_descriptor.as_ref().map_or_else(
+                || "none".to_string(),
+                |object| format!(
+                    "{} at {}",
+                    named("direct3d_12::DescriptorHeap", object.heap.identity()),
+                    object.index
+                )
+            )
         ));
     }
     fn clear_render_target_view(
         &self,
-        render_target_view: direct3d_12::structures::CpuDescriptorHandle,
+        render_target_view: direct3d_12::Descriptor<'_, Self::Api>,
         color_rgba: &[f32; direct3d_12::constants::GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW_COLOR_RGBA_LENGTH],
         rects: &[component_object_model::structures::Rect],
     ) {
@@ -2199,7 +2221,16 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         record("ID3D12GraphicsCommandList::ClearRenderTargetView()".to_string());
         record_arguments(format!(
             "ID3D12GraphicsCommandList::ClearRenderTargetView(render_target_view={:?}, color_rgba={:?}, rects={:?})",
-            render_target_view, color_rgba, rects
+            format!(
+                "{} at {}",
+                named(
+                    "direct3d_12::DescriptorHeap",
+                    render_target_view.heap.identity()
+                ),
+                render_target_view.index
+            ),
+            color_rgba,
+            rects
         ));
     }
     fn begin_query(

@@ -73,7 +73,10 @@ impl Writer<'_, '_> {
             let c = match part {
                 Part::Value { c, .. } => c.clone(),
                 Part::Count => self.count_c_type(&param.ty),
-                Part::StructIn { .. } | Part::ValuesIn { .. } | Part::InitialData { .. } | Part::Riid | Part::FixedIn { .. } | Part::TextIn { .. } | Part::Upload { .. } => "*const u8".to_string(),
+                Part::StructIn { .. } | Part::ValuesIn { .. } | Part::InitialData { .. } | Part::Riid | Part::FixedIn { .. } | Part::TextIn { .. } | Part::Upload { .. } | Part::Descriptor { by_pointer: true, .. } | Part::Descriptors { .. } => "*const u8".to_string(),
+                // A descriptor by value: its one field, the address (a SIZE_T), as the structure crosses by value.
+                Part::Descriptor { by_pointer: false, .. } => "u64".to_string(),
+                Part::RangeFlag => "i32".to_string(),
                 Part::ObjectIn { .. } | Part::UnknownIn { .. } => "Raw".to_string(),
                 Part::ObjectsIn { .. } => "*const Raw".to_string(),
                 Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::ObjectsOut { .. } => "*mut Raw".to_string(),
@@ -252,6 +255,8 @@ impl Writer<'_, '_> {
         }
         let mut args = Vec::new();
         let mut outs: Vec<(String, &Part, String)> = Vec::new();
+        // Whether the call's device is bound yet (`call_device`), for a descriptor's judgment.
+        let mut call_device = false;
         let counts: Vec<&String> = Vec::new();
         let _ = counts;
         for ((name, part), param) in glued.parts.iter().zip(&method.params) {
@@ -486,6 +491,49 @@ impl Writer<'_, '_> {
                         args.push(format!("&{name}"));
                     }
                 }
+                Part::Descriptor { heap_type, by_pointer, optional } => {
+                    // The descriptor line (src/api.rs): the C side's address decoded to (heap, index) of one of our heaps,
+                    // alive, of the call's device and the type the method takes, the index below its count; else refused.
+                    let (heap, descriptor) = self.descriptor_types(api_type, &mut inner, place, &mut call_device);
+                    let refused = if status { "Err(E_INVALIDARG)" } else { "None" };
+                    if *by_pointer {
+                        let _ = writeln!(inner, "            let {name}_found = if {name}.is_null() {{ None }} else {{");
+                        let _ = writeln!(inner, "                let mut {name}_bytes = [u8::MIN; size_of::<usize>()];");
+                        let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
+                        let _ = writeln!(inner, "                // SAFETY: the metadata's `{metadata}` is `In` and `Const`: one descriptor handle (a SIZE_T), readable for the call, or null.");
+                        let _ = writeln!(inner, "                let {name}_read = unsafe {{ read_bytes({name}, &mut {name}_bytes) }};");
+                        let _ = writeln!(inner, "                if !{name}_read {{ return {refused}; }}");
+                        let _ = writeln!(inner, "                Some({})\n            }};", fail(&format!("crate::heaps::served_heap::<{heap}>(get_usize(&{name}_bytes, usize::MIN), {heap_type}, call_device.as_ref())"), "E_INVALIDARG"));
+                        if *optional {
+                            args.push(format!("{name}_found.as_ref().map(|(heap, index)| {descriptor} {{ heap: heap.value(), index: *index }})"));
+                        } else {
+                            let _ = writeln!(inner, "            let {name}_found = {};", fail(&format!("{name}_found"), "E_INVALIDARG"));
+                            args.push(format!("{descriptor} {{ heap: {name}_found.0.value(), index: {name}_found.1 }}"));
+                        }
+                    } else {
+                        let _ = writeln!(inner, "            let {name}_found = {};", fail(&format!("usize::try_from({name}).ok().and_then(|address| crate::heaps::served_heap::<{heap}>(address, {heap_type}, call_device.as_ref()))"), "E_INVALIDARG"));
+                        args.push(format!("{descriptor} {{ heap: {name}_found.0.value(), index: {name}_found.1 }}"));
+                    }
+                }
+                Part::Descriptors { count, range, heap_type, most } => {
+                    // A list of descriptors (the descriptor line): at most `most`; an array of that many addresses, or one
+                    // and that many from it in its heap; each decoded and judged as one descriptor is.
+                    let (heap, descriptor) = self.descriptor_types(api_type, &mut inner, place, &mut call_device);
+                    let refused = if status { "Err(E_INVALIDARG)" } else { "None" };
+                    let (count_name, range_name) = (&glued.parts[*count].0, &glued.parts[*range].0);
+                    let (count_metadata, range_metadata) = (&method.params[*count].name, &method.params[*range].name);
+                    let _ = writeln!(inner, "            if {count_name} > {most} {{ return {refused}; }}");
+                    let _ = writeln!(inner, "            let {name}_found = if {count_name} == 0 {{ Vec::new() }} else {{");
+                    let _ = writeln!(inner, "                let {name}_length = if {range_name} != 0 {{ 1 }} else {{ {} }};", fail(&format!("usize::try_from({count_name}).ok()"), "E_INVALIDARG"));
+                    let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
+                    let _ = writeln!(inner, "                // SAFETY: the descriptor line (src/api.rs): `{metadata}` is one descriptor handle (a SIZE_T) when `{range_metadata}` is TRUE, else `{count_metadata}` of them, readable for the call, or null.");
+                    let _ = writeln!(inner, "                let {name}_bytes = unsafe {{ read_only_at({name}, {name}_length * size_of::<usize>()) }};");
+                    let _ = writeln!(inner, "                let {name}_addresses: Vec<usize> = {}.as_chunks::<{{ size_of::<usize>() }}>().0.iter().map(|element| get_usize(element, usize::MIN)).collect();", fail(&format!("{name}_bytes"), "E_INVALIDARG"));
+                    let _ = writeln!(inner, "                {}\n            }};", fail(&format!("crate::heaps::served_list::<{heap}>(&{name}_addresses, {range_name} != 0, {count_name}, {heap_type}, call_device.as_ref())"), "E_INVALIDARG"));
+                    let _ = writeln!(inner, "            let {name}: Vec<{descriptor}<'_, {api_type}>> = {name}_found.iter().map(|(heap, index)| {descriptor} {{ heap: heap.value(), index: *index }}).collect();");
+                    args.push(format!("&{name}"));
+                }
+                Part::RangeFlag => {}
                 Part::CountByPointer => {}
                 Part::ObjectOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::LentOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::FixedOut { .. } | Part::ValuesOut { .. } | Part::ObjectsOut { .. } => {
                     outs.push((name.clone(), part, metadata.clone()));
@@ -644,6 +692,14 @@ impl Writer<'_, '_> {
                     let _ = writeln!(inner, "                return Ok((answered.into_address().get().to_ne_bytes(),));\n            }}");
                 }
             }
+            // The descriptor line's making method: a heap whose descriptors do not fit the span each heap gets is refused,
+            // and a number given, before the implementation is asked.
+            if let Some((_, desc_name)) = self.made_heap(place)
+                && let Some((name, _, _)) = outs.iter().find(|(_, part, _)| matches!(part, Part::InterfaceOut { .. }))
+            {
+                let _ = writeln!(inner, "            if !crate::heaps::served_heap_fits(&{desc_name}) {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { "None" });
+                let _ = writeln!(inner, "            let {name}_number = {};", fail("crate::heaps::number()", "E_OUTOFMEMORY"));
+            }
             let _ = writeln!(inner, "            let {pattern} = {call}{};", if status { "?" } else { "" });
             // Every value of the implementation's the call hands over (its objects, and memory it lends) is shielded at
             // once: a check below may return before it is served, and the values left would then drop one after another
@@ -709,8 +765,10 @@ impl Writer<'_, '_> {
                     written.push(format!("{name}_bytes"));
                 }
             }
-            // The object that made the new ones, related to them in their records before they are served.
-            let relates_maker = bound.is_some() && this_role.is_some() && outs.iter().any(|(_, part, _)| matches!(part, Part::ObjectOut { made: true, .. }));
+            // The object that made the new ones, related to them in their records before they are served; and (the
+            // descriptor line) the device, in every object one of its methods makes.
+            let device_maker = bound.is_some() && self.of_descriptor_device(place) && outs.iter().any(|(_, part, _)| matches!(part, Part::InterfaceOut { .. }));
+            let relates_maker = device_maker || bound.is_some() && this_role.is_some() && outs.iter().any(|(_, part, _)| matches!(part, Part::ObjectOut { made: true, .. }));
             if relates_maker {
                 let _ = writeln!(inner, "            let this_weak = found.weak();");
             }
@@ -744,12 +802,23 @@ impl Writer<'_, '_> {
                         let refused = if status { "return Err(E_NOINTERFACE);" } else { "return None;" };
                         let api_of = self.current.get();
                         let mut arms: Vec<String> = Vec::new();
+                        let made_heap = self.made_heap(place);
                         for kind in (0..self.g.kinds.len()).filter(|&k| self.g.kinds[k].api == api_of) {
                             let kind_type = self.kind_type(kind, api_type);
                             let interfaces = self.interfaces_fn(kind, api_of);
-                            let served = fail(&format!("serve(KEY, object, record(), {interfaces}::<{kind_type}>)"), "E_OUTOFMEMORY");
+                            let mut made_record = if device_maker { "this_weak.map_or_else(record, |weak| record_related(crate::heaps::DEVICE_ROLE, weak))".to_string() } else { "record()".to_string() };
+                            let mut entered = String::new();
+                            // A heap the descriptor line's making method made: its description and number recorded, and the
+                            // heap entered in the numbering once served.
+                            if let Some((heap_kind, desc_name)) = &made_heap
+                                && *heap_kind == kind
+                            {
+                                made_record = format!("{{ let mut made = {made_record}; made.push(Box::new(Recorded({desc_name}))); made.push(Box::new({name}_number)); made }}");
+                                entered = format!("crate::heaps::enter::<{kind_type}>(&served); ");
+                            }
+                            let served = fail(&format!("serve(KEY, object, {made_record}, {interfaces}::<{kind_type}>)"), "E_OUTOFMEMORY");
                             let answer = fail(&format!("query::<{kind_type}>(KEY, served.address(), &{riid_name})"), "E_NOINTERFACE");
-                            arms.push(format!("{}::UnknownObject::{}(object) => {{ let served = {served}; {answer} }}", alias(self.g.apis[api_of]), self.g.kinds[kind].name));
+                            arms.push(format!("{}::UnknownObject::{}(object) => {{ let served = {served}; {entered}{answer} }}", alias(self.g.apis[api_of]), self.g.kinds[kind].name));
                         }
                         arms.push(format!("{}::UnknownObject::Unknown(_) => {{ {refused} }}", alias(self.g.apis[api_of])));
                         let _ = writeln!(inner, "            let {name}_answer = match {name}_value.take() {{ {} }};", arms.join(", "));
@@ -986,6 +1055,82 @@ impl Writer<'_, '_> {
         text
     }
 
+    /// Whether the serving glue answers `place` itself: the descriptor line's start or increment, in its API.
+    pub(super) fn answers(&self, place: &str) -> bool {
+        self.descriptor_kinds(self.current.get()).is_some() && matches!(self.g.descriptors_line(), Some(Exception::Descriptors { start, increment, .. }) if *start == place || *increment == place)
+    }
+
+    /// The entry of the descriptor line's start (`ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart`, its handle
+    /// returned through the pointer C passes) or increment (`ID3D12Device::GetDescriptorHandleIncrementSize`), which the
+    /// serving glue answers itself: none for any other place.
+    fn answered_entry(&self, slot: &str, place: &str, refusal: &super::Refusal) -> Option<String> {
+        if !self.answers(place) {
+            return None;
+        }
+        let Some(Exception::Descriptors { start, .. }) = self.g.descriptors_line() else { return None };
+        let mut text = String::new();
+        let mut list = vec!["this: Raw".to_string()];
+        list.extend(refusal.params.iter().enumerate().map(|(at, (_, c, _))| format!("p{at}: {c}")));
+        let returned = &refusal.returned;
+        if place == *start {
+            let _ = writeln!(text, "/// `{place}` as the C side calls it, answered by the serving glue (the descriptor line, src/api.rs): the start of the
+/// heap's own descriptors, from the number it gave the heap when it served it; zero for an object it gave none. The
+/// implementation is never asked.
+///
+/// # Safety
+/// The pointer it writes through is what the metadata describes for this entry: writable for the call, or null.");
+            let _ = writeln!(text, "#[expect(unsafe_code, reason = \"{place}, which the C side calls\")]");
+            let _ = writeln!(text, "pub(crate) unsafe extern \"system\" fn {slot}_answered<V: Send + Sync + 'static>({}) -> {returned} {{", list.join(", "));
+            let _ = writeln!(text, "    let start = guarded(0, || object::<V>(KEY, this.addr()).map_or(0, |found| crate::heaps::served_start_of(&found)));");
+            let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{place}: RetVal, as the header declares it for the C side\")]\n    // SAFETY: the metadata's `RetVal` is `Out`: one descriptor handle (a SIZE_T) to write, or null, for the call.");
+            let _ = writeln!(text, "    let _ = unsafe {{ write_bytes(p0, &start.to_le_bytes()) }};\n    p0\n}}\n");
+        } else {
+            let _ = writeln!(text, "/// `{place}` as the C side calls it, answered by the serving glue (the descriptor line, src/api.rs): its own
+/// increment for a heap type, for one of its objects; zero otherwise. The implementation is never asked.
+///
+/// # Safety
+/// Nothing is read or written through a pointer.");
+            let _ = writeln!(text, "#[expect(unsafe_code, reason = \"{place}, which the C side calls\")]");
+            let _ = writeln!(text, "pub(crate) unsafe extern \"system\" fn {slot}_answered<V: Send + Sync + 'static>({}) -> {returned} {{", list.join(", "));
+            let _ = writeln!(text, "    guarded(0, || if object::<V>(KEY, this.addr()).is_some() {{ crate::descriptors::served_increment(p0) }} else {{ 0 }})\n}}\n");
+        }
+        Some(text)
+    }
+
+    /// Whether `place` is a method of the descriptor line's device kind, in the API whose glue is being written.
+    fn of_descriptor_device(&self, place: &str) -> bool {
+        let Some((device_kind, _)) = self.descriptor_kinds(self.current.get()) else { return false };
+        let interface = place.split("::").next().unwrap_or_default();
+        self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)) == Some(&device_kind)
+    }
+
+    /// When `place` is the descriptor line's making method: the heap kind and the name of its description's parameter.
+    fn made_heap(&self, place: &str) -> Option<(usize, String)> {
+        let (_, heap_kind) = self.descriptor_kinds(self.current.get())?;
+        let Some(Exception::Descriptors { made_by, desc, .. }) = self.g.descriptors_line() else { return None };
+        (*made_by == place).then(|| (heap_kind, names::value_name(desc)))
+    }
+
+    /// For a serving entry's descriptor: the heap kind's type and the trait's `Descriptor` path, and (once per entry) the
+    /// binding of `call_device`, the device the call is of: the object itself for a method of the device, else the device
+    /// that made it (its record's relation).
+    fn descriptor_types(&self, api_type: &str, inner: &mut String, place: &str, bound: &mut bool) -> (String, String) {
+        let api = self.current.get();
+        let (device_kind, heap_kind) = self.descriptor_kinds(api).unwrap_or((usize::MAX, usize::MAX));
+        if !*bound {
+            *bound = true;
+            let interface = place.split("::").next().unwrap_or_default();
+            let of_device = self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)) == Some(&device_kind);
+            if of_device {
+                let _ = writeln!(inner, "            let call_device = crate::heaps::identity_of(&found);");
+            } else {
+                let _ = writeln!(inner, "            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, 0);");
+            }
+        }
+        let heap = if heap_kind == usize::MAX { String::new() } else { self.kind_type(heap_kind, api_type) };
+        (heap, format!("{}::Descriptor", alias(self.g.apis[api])))
+    }
+
     fn method_name_of(method: &Method, export: bool, writer: &Writer<'_, '_>) -> String {
         if export {
             let prefixes = writer.g.apis[writer.current.get()].function_prefixes;
@@ -1065,6 +1210,16 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
                 continue;
             }
             let place = format!("{}::{}", slot.interface.1, slot.method.name);
+            // The descriptor line's start and increment: answered by the serving glue itself, never asking the
+            // implementation (neither is a trait method).
+            if let Some(answered) = writer.answered_entry(&slot.name, &place, &refusal) {
+                serve.push_str(&answered);
+                let mut outcomes = writer.outcomes.borrow_mut();
+                let outcome = outcomes.entry(place.clone()).or_default();
+                outcome.serving.insert("answered: the serving glue answers its own value (the descriptor line), never asking the implementation".to_string());
+                outcome.reason.get_or_insert_with(|| "the descriptor line's: the serving glue answers it, the calling glue asks it only to record a heap it made".to_string());
+                continue;
+            }
             if !serve.contains("static REFUSALS_REACHED") {
                 serve.push_str(REFUSAL_COUNT);
             }
@@ -1092,6 +1247,8 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
         for slot in &slots {
             if slot.glued.is_some() {
                 let _ = writeln!(tables, "        {}: {}::<V>,", slot.name, slot.name);
+            } else if writer.answers(&format!("{}::{}", slot.interface.1, slot.method.name)) {
+                let _ = writeln!(tables, "        {}: {}_answered::<V>,", slot.name, slot.name);
             } else {
                 let _ = writeln!(tables, "        {}: {}_refused,", slot.name, slot.name);
             }
@@ -1411,7 +1568,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     };
     // Direct3D 12's descriptor rules (templates/direct3d-12-direct/descriptors.rs), the (heap, index) line's.
     let descriptors = spec.folder == "direct3d-12";
-    let lengths_module = if descriptors { format!("{lengths_module}#[allow(dead_code, reason = \"the (heap, index) descriptor line's rules (D3), reached by their tests until both glues call them\")]\n#[path = \"descriptors.rs\"]\nmod descriptors;\n") } else { lengths_module.to_string() };
+    let lengths_module = if descriptors { format!("{lengths_module}#[path = \"descriptors.rs\"]\nmod descriptors;\n#[path = \"heaps.rs\"]\nmod heaps;\n") } else { lengths_module.to_string() };
     let lib = format!(
         "//! {HEADER}\n//!\n//! {} through its C ABI: the serving glue (raw C calls in, any implementation of the traits out) and the\n//! calling glue (the C side's objects as an implementation of the traits). Every `unsafe` of the API is here, each marked.\n\n#[path = \"abi.rs\"]\npub mod abi;\n#[path = \"call.rs\"]\nmod call;\n#[path = \"data.rs\"]\nmod data;\n{lengths_module}#[path = \"serve.rs\"]\nmod serve;\n\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use abi::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use call::*;\n#[allow(unused_imports, reason = \"what another crate of the set names is public; a module may have none\")]\npub use serve::*;\n\nuse wcontainers_component_object_model_direct::GlueKey;\n\n#[expect(unsafe_code, reason = \"the glue's key, which only this crate's glue holds\")]\n// SAFETY: kept in this private static and passed only to the COM crate's glue functions.\nstatic KEY: GlueKey = unsafe {{ GlueKey::new() }};\n",
         spec.summary.trim_end_matches('.')
@@ -1454,6 +1611,8 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     if descriptors {
         files.push(("descriptors.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-12-direct/descriptors.rs"))));
         files.push(("descriptors_tests.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-12-direct/descriptors_tests.rs"))));
+        files.push(("heaps.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-12-direct/heaps.rs"))));
+        files.push(("heaps_tests.rs", format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-12-direct/heaps_tests.rs"))));
     }
     let mut all = String::new();
     for (name, text) in &files {
@@ -1487,6 +1646,16 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     }
     if all.contains("VolatileBytes") {
         let _ = writeln!(manifest, "wcontainers-volatile-bytes = {{ path = \"../../../volatile-bytes\" }}");
+    }
+    // The descriptor line's C test (tests/descriptors): its C compiled by build.rs only under the `c-caller` feature, which
+    // the suite's job turns on; the recorder is the serving glue's implementation there.
+    if descriptors {
+        let _ = writeln!(manifest, "\n[features]\n# The C test (tests/descriptors): build.rs compiles its C only with this feature, which the suite's job turns on.\nc-caller = [\"dep:cc\"]\n\n[build-dependencies]\ncc = {{ version = \"1\", optional = true }}\n\n[[test]]\nname = \"descriptors\"\npath = \"tests/descriptors/main.rs\"\nrequired-features = [\"c-caller\"]\n\n[dev-dependencies]\n{}-recorder = {{ path = \"../recorder\" }}", package(spec));
+        std::fs::write(folder.join("build.rs"), include_str!("../templates/direct3d-12-direct/build.rs")).map_err(|error| format!("build.rs: {error}"))?;
+        let tests = folder.join("tests").join("descriptors");
+        std::fs::create_dir_all(&tests).map_err(|error| format!("{}: {error}", tests.display()))?;
+        std::fs::write(tests.join("descriptors.c"), include_str!("../templates/direct3d-12-direct/descriptors_c.c")).map_err(|error| format!("descriptors.c: {error}"))?;
+        std::fs::write(tests.join("main.rs"), format!("//! {HEADER}\n//!\n{}", include_str!("../templates/direct3d-12-direct/descriptors_c.rs"))).map_err(|error| format!("main.rs: {error}"))?;
     }
     manifest.push_str("\n# A C boundary: its own table only so that unsafe code is denied, not forbidden, each use marked with its reason;\n# every other line is the workspace's ([workspace.lints] of the root manifest).\n[lints.rust]\nunsafe_code = \"deny\"\nunsafe_op_in_unsafe_fn = \"deny\"\n\n[lints.clippy]\ntype_complexity = \"allow\"\n");
     std::fs::write(folder.join("Cargo.toml"), manifest).map_err(|error| error.to_string())?;

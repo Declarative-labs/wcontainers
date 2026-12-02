@@ -3,8 +3,8 @@
 //! The descriptor rules on chosen values, each stating the right answer.
 
 use super::{
-    SERVED_INCREMENT, SERVED_MOST, served_descriptor, served_fits, served_start, system_address,
-    system_range,
+    SERVED_INCREMENT, SERVED_MOST, served_address, served_descriptor, served_fits,
+    served_increment, served_start, system_address,
 };
 
 /// A heap of the system's: four descriptors of 32 bytes from 0x1000.
@@ -46,55 +46,6 @@ fn a_system_address_is_the_start_plus_the_index_times_the_increment_below_the_co
         system_address(usize::MAX - 0x60, INCREMENT, COUNT, 3),
         Some(usize::MAX),
         "the largest address"
-    );
-}
-
-#[test]
-fn a_system_range_ends_inside_the_heap() {
-    assert_eq!(
-        system_range(START, INCREMENT, COUNT, 0, 4),
-        Some(0x1000),
-        "the whole heap"
-    );
-    assert_eq!(
-        system_range(START, INCREMENT, COUNT, 2, 2),
-        Some(0x1040),
-        "the last two"
-    );
-    assert_eq!(
-        system_range(START, INCREMENT, COUNT, 3, 1),
-        Some(0x1060),
-        "the last alone"
-    );
-    assert_eq!(
-        system_range(START, INCREMENT, COUNT, 2, 3),
-        None,
-        "one past the last"
-    );
-    assert_eq!(
-        system_range(START, INCREMENT, COUNT, 0, 5),
-        None,
-        "one more than the heap holds"
-    );
-    assert_eq!(
-        system_range(START, INCREMENT, COUNT, 1, 0),
-        None,
-        "an empty range"
-    );
-    assert_eq!(
-        system_range(START, INCREMENT, COUNT, u32::MAX, 2),
-        None,
-        "an index whose range wraps"
-    );
-    assert_eq!(
-        system_range(START, 1, u32::MAX, u32::MAX - 2, 2),
-        Some(START + (u32::MAX - 2) as usize),
-        "a range ending at the largest heap's last"
-    );
-    assert_eq!(
-        system_range(START, 1, u32::MAX, u32::MAX - 1, 3),
-        None,
-        "a range of the largest heap whose last index wraps"
     );
 }
 
@@ -166,4 +117,59 @@ fn a_served_address_decodes_to_its_heap_and_index_and_no_other() {
         Some((u32::MAX - (1 << 12), (1 << 27) - 1)),
         "the largest address's descriptor"
     );
+}
+
+#[test]
+fn the_served_increment_is_the_glues_own_for_each_heap_type() {
+    // D3D12_DESCRIPTOR_HEAP_TYPE: CBV_SRV_UAV 0, SAMPLER 1, RTV 2, DSV 3; NUM_TYPES 4 is no heap's type.
+    assert_eq!(served_increment(0), 32);
+    assert_eq!(served_increment(1), 32);
+    assert_eq!(served_increment(2), 32);
+    assert_eq!(served_increment(3), 32);
+    assert_eq!(
+        served_increment(4),
+        0,
+        "D3D12_DESCRIPTOR_HEAP_TYPE_NUM_TYPES"
+    );
+    assert_eq!(served_increment(-1), 0);
+    assert_eq!(served_increment(i32::MAX), 0);
+    assert_eq!(served_increment(i32::MIN), 0);
+}
+
+#[test]
+fn a_served_address_is_its_heaps_start_plus_the_index_times_thirty_two() {
+    assert_eq!(served_address(0, 0), Some(1 << 44));
+    assert_eq!(served_address(0, 1), Some((1 << 44) + 32));
+    assert_eq!(
+        served_address(3, 5),
+        Some((1 << 44) + 3 * (1 << 32) + 5 * 32)
+    );
+    assert_eq!(
+        served_address(3, (1 << 27) - 1),
+        Some((1 << 44) + 4 * (1 << 32) - 32),
+        "the span's last descriptor"
+    );
+    assert_eq!(
+        served_address(3, 1 << 27),
+        None,
+        "past the span's room: the next heap's first"
+    );
+    assert_eq!(served_address(3, u32::MAX), None);
+    assert_eq!(
+        served_address(u32::MAX - 4096, (1 << 27) - 1),
+        Some(usize::MAX - 31),
+        "the largest address's descriptor"
+    );
+    assert_eq!(
+        served_address(u32::MAX - 4095, 0),
+        None,
+        "a span past the largest address"
+    );
+    for (number, index) in [(0_u32, 0_u32), (9, 1), (200, (1 << 27) - 1)] {
+        assert_eq!(
+            served_address(number, index).and_then(served_descriptor),
+            Some((number, index)),
+            "decoded again"
+        );
+    }
 }

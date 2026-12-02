@@ -2,8 +2,8 @@
 //! system writes descriptors at) crosses only as a heap the call holds and an index into it.
 //!
 //! - The calling glue turns (heap, index) into the system's address: the heap's start plus the index times the device's
-//!   increment for the heap's type, only for an index below the heap's count (for a range, its last descriptor too), so
-//!   that no address past the heap reaches the system.
+//!   increment for the heap's type, only for an index below the heap's count, so that no address past the heap reaches the
+//!   system (a list is passed as an array of such addresses, never as a range).
 //! - The serving glue hands the C side addresses of its own, never the implementation's: each heap it serves gets a span
 //!   of its own, numbered as heaps cross, and its descriptors are `SERVED_INCREMENT` bytes apart; an address the C side
 //!   passes back is decoded to (heap number, index) or refused. The increment is the glue's, not the implementation's:
@@ -34,14 +34,6 @@ pub(crate) fn system_address(start: usize, increment: u32, count: u32, index: u3
     start.checked_add(offset)
 }
 
-/// The system's address of the first of `length` descriptors from `index` (a range the system writes or reads in
-/// order); none when the range is empty or its last descriptor is past the heap.
-pub(crate) fn system_range(start: usize, increment: u32, count: u32, index: u32, length: u32) -> Option<usize> {
-    let last = index.checked_add(length.checked_sub(1)?)?;
-    system_address(start, increment, count, last)?;
-    system_address(start, increment, count, index)
-}
-
 /// The start the serving glue answers for the heap it numbered `number`; none past the largest address.
 pub(crate) fn served_start(number: u32) -> Option<usize> {
     // A u32 times 2^32 is below 2^64: only the addition of the base can pass the largest address.
@@ -52,6 +44,24 @@ pub(crate) fn served_start(number: u32) -> Option<usize> {
 /// Whether a heap of `count` descriptors fits the span the serving glue gives each heap.
 pub(crate) fn served_fits(count: u32) -> bool {
     count <= SERVED_MOST
+}
+
+/// The kinds of heap (D3D12_DESCRIPTOR_HEAP_TYPE_NUM_TYPES): types 0 to 3 are heaps' types, any other none.
+const HEAP_TYPES: i32 = 4;
+
+/// The increment the serving glue answers for a heap type: `SERVED_INCREMENT` for each of the four types, zero for a value
+/// that is no heap type.
+pub(crate) fn served_increment(heap_type: i32) -> u32 {
+    if (0..HEAP_TYPES).contains(&heap_type) { SERVED_INCREMENT } else { 0 }
+}
+
+/// The address the serving glue answers for descriptor `index` of the heap it numbered `number`; none for an index past the
+/// span's room or an address past the largest.
+pub(crate) fn served_address(number: u32, index: u32) -> Option<usize> {
+    if index >= SERVED_MOST {
+        return None;
+    }
+    served_start(number)?.checked_add(usize::try_from(u64::from(index) * u64::from(SERVED_INCREMENT)).ok()?)
 }
 
 /// Decodes an address the C side passes to the serving glue: the heap number and the index of the descriptor at it, or

@@ -39,6 +39,7 @@ use crate::serve::*;
 pub struct SystemCommandAllocator<A> {
     object: ForeignObject<CommandAllocatorTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemCommandAllocator<A> {
@@ -68,6 +69,7 @@ impl<A> SystemCommandAllocator<A> {
             Some(SystemCommandAllocator {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -104,6 +106,7 @@ impl<A> SystemCommandAllocator<A> {
             Some(SystemCommandAllocator {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -138,6 +141,7 @@ impl<A> Clone for SystemCommandAllocator<A> {
         SystemCommandAllocator {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -160,6 +164,7 @@ impl<A> Hash for SystemCommandAllocator<A> {
 pub struct SystemCommandQueue<A> {
     object: ForeignObject<CommandQueueTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemCommandQueue<A> {
@@ -189,6 +194,7 @@ impl<A> SystemCommandQueue<A> {
             Some(SystemCommandQueue {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -224,6 +230,7 @@ impl<A> SystemCommandQueue<A> {
             Some(SystemCommandQueue {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -258,6 +265,7 @@ impl<A> Clone for SystemCommandQueue<A> {
         SystemCommandQueue {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -280,6 +288,8 @@ impl<A> Hash for SystemCommandQueue<A> {
 pub struct SystemDescriptorHeap<A> {
     object: ForeignObject<DescriptorHeapTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
+    descriptors: Option<std::sync::Arc<crate::heaps::HeapRecord>>,
 }
 
 impl<A> SystemDescriptorHeap<A> {
@@ -309,6 +319,8 @@ impl<A> SystemDescriptorHeap<A> {
             Some(SystemDescriptorHeap {
                 object,
                 api: PhantomData,
+                device: None,
+                descriptors: None,
             })
         };
         body()
@@ -345,6 +357,8 @@ impl<A> SystemDescriptorHeap<A> {
             Some(SystemDescriptorHeap {
                 object,
                 api: PhantomData,
+                device: None,
+                descriptors: None,
             })
         };
         body()
@@ -379,6 +393,8 @@ impl<A> Clone for SystemDescriptorHeap<A> {
         SystemDescriptorHeap {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
+            descriptors: self.descriptors.clone(),
         }
     }
 }
@@ -520,6 +536,7 @@ impl<A> Hash for SystemDevice<A> {
 pub struct SystemFence<A> {
     object: ForeignObject<FenceTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemFence<A> {
@@ -549,6 +566,7 @@ impl<A> SystemFence<A> {
             Some(SystemFence {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -582,6 +600,7 @@ impl<A> SystemFence<A> {
             Some(SystemFence {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -616,6 +635,7 @@ impl<A> Clone for SystemFence<A> {
         SystemFence {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -638,6 +658,7 @@ impl<A> Hash for SystemFence<A> {
 pub struct SystemGraphicsCommandList<A> {
     object: ForeignObject<GraphicsCommandListTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemGraphicsCommandList<A> {
@@ -667,6 +688,7 @@ impl<A> SystemGraphicsCommandList<A> {
             Some(SystemGraphicsCommandList {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -703,6 +725,7 @@ impl<A> SystemGraphicsCommandList<A> {
             Some(SystemGraphicsCommandList {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -737,6 +760,7 @@ impl<A> Clone for SystemGraphicsCommandList<A> {
         SystemGraphicsCommandList {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -759,6 +783,7 @@ impl<A> Hash for SystemGraphicsCommandList<A> {
 pub struct SystemPipelineState<A> {
     object: ForeignObject<PipelineStateTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemPipelineState<A> {
@@ -788,6 +813,7 @@ impl<A> SystemPipelineState<A> {
             Some(SystemPipelineState {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -823,6 +849,7 @@ impl<A> SystemPipelineState<A> {
             Some(SystemPipelineState {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -857,6 +884,7 @@ impl<A> Clone for SystemPipelineState<A> {
         SystemPipelineState {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -879,6 +907,7 @@ impl<A> Hash for SystemPipelineState<A> {
 pub struct SystemQueryHeap<A> {
     object: ForeignObject<QueryHeapTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemQueryHeap<A> {
@@ -908,6 +937,7 @@ impl<A> SystemQueryHeap<A> {
             Some(SystemQueryHeap {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -942,6 +972,7 @@ impl<A> SystemQueryHeap<A> {
             Some(SystemQueryHeap {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -976,6 +1007,7 @@ impl<A> Clone for SystemQueryHeap<A> {
         SystemQueryHeap {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -998,6 +1030,7 @@ impl<A> Hash for SystemQueryHeap<A> {
 pub struct SystemResource<A> {
     object: ForeignObject<ResourceTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemResource<A> {
@@ -1027,6 +1060,7 @@ impl<A> SystemResource<A> {
             Some(SystemResource {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -1061,6 +1095,7 @@ impl<A> SystemResource<A> {
             Some(SystemResource {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -1095,6 +1130,7 @@ impl<A> Clone for SystemResource<A> {
         SystemResource {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -1117,6 +1153,7 @@ impl<A> Hash for SystemResource<A> {
 pub struct SystemRootSignature<A> {
     object: ForeignObject<RootSignatureTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemRootSignature<A> {
@@ -1146,6 +1183,7 @@ impl<A> SystemRootSignature<A> {
             Some(SystemRootSignature {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -1181,6 +1219,7 @@ impl<A> SystemRootSignature<A> {
             Some(SystemRootSignature {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -1215,6 +1254,7 @@ impl<A> Clone for SystemRootSignature<A> {
         SystemRootSignature {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -1276,6 +1316,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemCommandAllocator {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::CommandAllocator(object));
             }
@@ -1300,6 +1341,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemCommandQueue {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::CommandQueue(object));
             }
@@ -1325,6 +1367,8 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemDescriptorHeap {
                     object,
                     api: PhantomData,
+                    device: None,
+                    descriptors: None,
                 };
                 return Some(direct3d_12::UnknownObject::DescriptorHeap(object));
             }
@@ -1369,6 +1413,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemFence {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::Fence(object));
             }
@@ -1394,6 +1439,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemGraphicsCommandList {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::GraphicsCommandList(object));
             }
@@ -1418,6 +1464,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemPipelineState {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::PipelineState(object));
             }
@@ -1441,6 +1488,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemQueryHeap {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::QueryHeap(object));
             }
@@ -1464,6 +1512,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemResource {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::Resource(object));
             }
@@ -1487,6 +1536,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemRootSignature {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::RootSignature(object));
             }
@@ -1505,6 +1555,94 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
         ))
     };
     body()
+}
+
+/// Records the device in each object one of its methods made (the descriptor line, src/api.rs): a descriptor is passed
+/// to the system only for a call of its heap's own device.
+fn made_by_device<A: System>(
+    made: direct3d_12::UnknownObject<A>,
+    device: &ForeignObject<DeviceTable>,
+) -> direct3d_12::UnknownObject<A> {
+    match made {
+        direct3d_12::UnknownObject::CommandAllocator(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::CommandAllocator(object)
+        }
+        direct3d_12::UnknownObject::CommandQueue(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::CommandQueue(object)
+        }
+        direct3d_12::UnknownObject::DescriptorHeap(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::DescriptorHeap(object)
+        }
+        direct3d_12::UnknownObject::Fence(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::Fence(object)
+        }
+        direct3d_12::UnknownObject::GraphicsCommandList(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::GraphicsCommandList(object)
+        }
+        direct3d_12::UnknownObject::PipelineState(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::PipelineState(object)
+        }
+        direct3d_12::UnknownObject::QueryHeap(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::QueryHeap(object)
+        }
+        direct3d_12::UnknownObject::Resource(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::Resource(object)
+        }
+        direct3d_12::UnknownObject::RootSignature(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::RootSignature(object)
+        }
+        other => other,
+    }
+}
+
+/// Records in a heap made with `desc` where the system's descriptors start and the device's increment for its type (the
+/// descriptor line, src/api.rs); a heap whose start the system answers as zero gets no record, and no descriptor of it passes.
+fn record_heap<A: System>(
+    made: direct3d_12::UnknownObject<A>,
+    device: &ForeignObject<DeviceTable>,
+    desc: &direct3d_12::structures::DescriptorHeapDesc,
+) -> direct3d_12::UnknownObject<A> {
+    let direct3d_12::UnknownObject::DescriptorHeap(mut heap) = made else {
+        return made;
+    };
+    let mut start = Aligned::<{ size_of::<usize>() }>::default();
+    #[expect(
+        unsafe_code,
+        reason = "ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart, called out"
+    )]
+    // SAFETY: a live object whose table holds `ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart` where the metadata orders it; the structure it returns by value (one SIZE_T) is written to our buffer, which it is passed.
+    let _ = unsafe {
+        (heap
+            .object
+            .entry_points()
+            .descriptor_heap_get_cpu_descriptor_handle_for_heap_start)(
+            heap.object.raw(),
+            start.0.as_mut_ptr(),
+        )
+    };
+    #[expect(
+        unsafe_code,
+        reason = "ID3D12Device::GetDescriptorHandleIncrementSize, called out"
+    )]
+    // SAFETY: a live object whose table holds `ID3D12Device::GetDescriptorHandleIncrementSize` where the metadata orders it; a heap type by value.
+    let increment = unsafe {
+        (device
+            .entry_points()
+            .device_get_descriptor_handle_increment_size)(device.raw(), desc.type_.0)
+    };
+    heap.descriptors =
+        crate::heaps::HeapRecord::new(desc, get_usize(&start.0, usize::MIN), increment)
+            .map(std::sync::Arc::new);
+    direct3d_12::UnknownObject::DescriptorHeap(heap)
 }
 
 /// An API value whose objects are the C side's: every kind is this crate's object type.
@@ -1599,12 +1737,6 @@ impl<A: System> direct3d_12::DescriptorHeap for SystemDescriptorHeap<A> {
         let _ = returned;
         ret_val
     }
-    fn get_cpu_descriptor_handle_for_heap_start(
-        &self,
-    ) -> direct3d_12::structures::CpuDescriptorHandle {
-        // Refused by its form (the report's NOT GLUED): the system is not called.
-        direct3d_12::structures::CpuDescriptorHandle { ptr: 0_usize }
-    }
     fn get_gpu_descriptor_handle_for_heap_start(
         &self,
     ) -> direct3d_12::structures::GpuDescriptorHandle {
@@ -1657,6 +1789,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         let Some(command_queue) = (unsafe { unknown_object_of::<A>(riid, command_queue) }) else {
             return Err(E_FAIL);
         };
+        let command_queue = made_by_device(command_queue, &self.object);
         Ok(command_queue)
     }
     fn create_command_allocator(
@@ -1691,6 +1824,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         else {
             return Err(E_FAIL);
         };
+        let command_allocator = made_by_device(command_allocator, &self.object);
         Ok(command_allocator)
     }
     fn create_graphics_pipeline_state(
@@ -1752,6 +1886,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         let Some(command_list) = (unsafe { unknown_object_of::<A>(riid, command_list) }) else {
             return Err(E_FAIL);
         };
+        let command_list = made_by_device(command_list, &self.object);
         Ok(command_list)
     }
     fn create_descriptor_heap(
@@ -1789,27 +1924,9 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         let Some(ppv_heap) = (unsafe { unknown_object_of::<A>(riid, ppv_heap) }) else {
             return Err(E_FAIL);
         };
+        let ppv_heap = made_by_device(ppv_heap, &self.object);
+        let ppv_heap = record_heap(ppv_heap, &self.object, descriptor_heap_desc);
         Ok(ppv_heap)
-    }
-    fn get_descriptor_handle_increment_size(
-        &self,
-        descriptor_heap_type: direct3d_12::enumerations::DescriptorHeapType,
-    ) -> u32 {
-        #[expect(
-            unsafe_code,
-            reason = "ID3D12Device::GetDescriptorHandleIncrementSize, called out"
-        )]
-        // SAFETY: a live object whose table holds `ID3D12Device::GetDescriptorHandleIncrementSize` where the metadata orders it; every pointer passed is ours for the call.
-        let returned = unsafe {
-            (self
-                .object
-                .entry_points()
-                .device_get_descriptor_handle_increment_size)(
-                self.object.raw(),
-                descriptor_heap_type.0,
-            )
-        };
-        returned
     }
     fn create_root_signature(
         &self,
@@ -1846,29 +1963,105 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         else {
             return Err(E_FAIL);
         };
+        let ppv_root_signature = made_by_device(ppv_root_signature, &self.object);
         Ok(ppv_root_signature)
     }
     fn create_shader_resource_view(
         &self,
         resource: Option<&<Self::Api as direct3d_12::Direct3D12>::Resource>,
         desc: Option<&direct3d_12::structures::ShaderResourceViewDesc>,
-        dest_descriptor: direct3d_12::structures::CpuDescriptorHandle,
+        dest_descriptor: direct3d_12::Descriptor<'_, Self::Api>,
     ) {
-        let _ = resource;
-        let _ = desc;
-        let _ = dest_descriptor;
-        // Refused by its kinds (src/kinds.rs), the system never called: DestDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE.ptr: an integer of pointer width, which the system may take as an address.
+        let desc_bytes = desc.map(|value| {
+            let mut bytes = Aligned::<
+                { size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderResourceViewDescLayout>() },
+            >::default();
+            encode_windows_win32_graphics_direct_3d12_d_3d12_shader_resource_view_desc(
+                value,
+                &mut bytes.0,
+            );
+            bytes
+        });
+        let Some(dest_descriptor_address) = crate::heaps::system_descriptor(
+            dest_descriptor.heap.descriptors.as_deref(),
+            dest_descriptor
+                .heap
+                .device
+                .as_ref()
+                .map(|device| device.raw()),
+            Some(self.object.raw()),
+            0,
+            dest_descriptor.index,
+        ) else {
+            return;
+        };
+        let Ok(dest_descriptor_address) = u64::try_from(dest_descriptor_address) else {
+            return;
+        };
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12Device::CreateShaderResourceView, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12Device::CreateShaderResourceView` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .device_create_shader_resource_view)(
+                self.object.raw(),
+                resource.map_or(null_mut(), |held| held.raw()),
+                desc_bytes.as_ref().map_or(null(), |bytes| bytes.0.as_ptr()),
+                dest_descriptor_address,
+            )
+        };
+        let () = returned;
     }
     fn create_render_target_view(
         &self,
         resource: Option<&<Self::Api as direct3d_12::Direct3D12>::Resource>,
         desc: Option<&direct3d_12::structures::RenderTargetViewDesc>,
-        dest_descriptor: direct3d_12::structures::CpuDescriptorHandle,
+        dest_descriptor: direct3d_12::Descriptor<'_, Self::Api>,
     ) {
-        let _ = resource;
-        let _ = desc;
-        let _ = dest_descriptor;
-        // Refused by its kinds (src/kinds.rs), the system never called: DestDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE.ptr: an integer of pointer width, which the system may take as an address.
+        let desc_bytes = desc.map(|value| {
+            let mut bytes = Aligned::<
+                { size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetViewDescLayout>() },
+            >::default();
+            encode_windows_win32_graphics_direct_3d12_d_3d12_render_target_view_desc(
+                value,
+                &mut bytes.0,
+            );
+            bytes
+        });
+        let Some(dest_descriptor_address) = crate::heaps::system_descriptor(
+            dest_descriptor.heap.descriptors.as_deref(),
+            dest_descriptor
+                .heap
+                .device
+                .as_ref()
+                .map(|device| device.raw()),
+            Some(self.object.raw()),
+            2,
+            dest_descriptor.index,
+        ) else {
+            return;
+        };
+        let Ok(dest_descriptor_address) = u64::try_from(dest_descriptor_address) else {
+            return;
+        };
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12Device::CreateRenderTargetView, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12Device::CreateRenderTargetView` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self.object.entry_points().device_create_render_target_view)(
+                self.object.raw(),
+                resource.map_or(null_mut(), |held| held.raw()),
+                desc_bytes.as_ref().map_or(null(), |bytes| bytes.0.as_ptr()),
+                dest_descriptor_address,
+            )
+        };
+        let () = returned;
     }
     fn create_committed_resource(
         &self,
@@ -1930,6 +2123,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         else {
             return Err(E_FAIL);
         };
+        let ppv_resource = made_by_device(ppv_resource, &self.object);
         Ok(ppv_resource)
     }
     fn create_fence(
@@ -1962,6 +2156,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         let Some(fence) = (unsafe { unknown_object_of::<A>(riid, fence) }) else {
             return Err(E_FAIL);
         };
+        let fence = made_by_device(fence, &self.object);
         Ok(fence)
     }
     fn get_copyable_footprints(
@@ -2102,6 +2297,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         let Some(ppv_heap) = (unsafe { unknown_object_of::<A>(riid, ppv_heap) }) else {
             return Err(E_FAIL);
         };
+        let ppv_heap = made_by_device(ppv_heap, &self.object);
         Ok(ppv_heap)
     }
 }
@@ -2472,27 +2668,144 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
     }
     fn om_set_render_targets(
         &self,
-        num_render_target_descriptors: u32,
-        render_target_descriptors: Option<&direct3d_12::structures::CpuDescriptorHandle>,
-        r_ts_single_handle_to_descriptor_range: bool,
-        depth_stencil_descriptor: Option<&direct3d_12::structures::CpuDescriptorHandle>,
+        render_target_descriptors: &[direct3d_12::Descriptor<'_, Self::Api>],
+        depth_stencil_descriptor: Option<direct3d_12::Descriptor<'_, Self::Api>>,
     ) {
-        let _ = num_render_target_descriptors;
-        let _ = render_target_descriptors;
-        let _ = r_ts_single_handle_to_descriptor_range;
-        let _ = depth_stencil_descriptor;
-        // Refused by its kinds (src/kinds.rs), the system never called: pRenderTargetDescriptors: D3D12_CPU_DESCRIPTOR_HANDLE.ptr: an integer of pointer width, which the system may take as an address; pDepthStencilDescriptor: D3D12_CPU_DESCRIPTOR_HANDLE.ptr: an integer of pointer width, which the system may take as an address.
+        let Ok(num_render_target_descriptors) = u32::try_from(render_target_descriptors.len())
+        else {
+            return;
+        };
+        if render_target_descriptors.len() > 8 {
+            return;
+        }
+        let mut render_target_descriptors_c: Vec<usize> = Vec::new();
+        for descriptor in render_target_descriptors {
+            let Some(address) = crate::heaps::system_descriptor(
+                descriptor.heap.descriptors.as_deref(),
+                descriptor.heap.device.as_ref().map(|device| device.raw()),
+                self.device.as_ref().map(|device| device.raw()),
+                2,
+                descriptor.index,
+            ) else {
+                return;
+            };
+            render_target_descriptors_c.push(address);
+        }
+        let depth_stencil_descriptor_address: Option<usize> = match &depth_stencil_descriptor {
+            None => None,
+            Some(descriptor) => {
+                let Some(address) = crate::heaps::system_descriptor(
+                    descriptor.heap.descriptors.as_deref(),
+                    descriptor.heap.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                    3,
+                    descriptor.index,
+                ) else {
+                    return;
+                };
+                Some(address)
+            }
+        };
+        let depth_stencil_descriptor_bytes = depth_stencil_descriptor_address.map(|address| {
+            let mut bytes = Aligned::<{ size_of::<usize>() }>::default();
+            put_usize(&mut bytes.0, usize::MIN, address);
+            bytes
+        });
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::OMSetRenderTargets, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::OMSetRenderTargets` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_om_set_render_targets)(
+                self.object.raw(),
+                num_render_target_descriptors,
+                if render_target_descriptors_c.is_empty() {
+                    null()
+                } else {
+                    render_target_descriptors_c.as_ptr().cast::<u8>()
+                },
+                0,
+                depth_stencil_descriptor_bytes
+                    .as_ref()
+                    .map_or(null(), |bytes| bytes.0.as_ptr()),
+            )
+        };
+        let () = returned;
     }
     fn clear_render_target_view(
         &self,
-        render_target_view: direct3d_12::structures::CpuDescriptorHandle,
+        render_target_view: direct3d_12::Descriptor<'_, Self::Api>,
         color_rgba: &[f32; direct3d_12::constants::GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW_COLOR_RGBA_LENGTH],
         rects: &[component_object_model::structures::Rect],
     ) {
-        let _ = render_target_view;
-        let _ = color_rgba;
-        let _ = rects;
-        // Refused by its kinds (src/kinds.rs), the system never called: RenderTargetView: D3D12_CPU_DESCRIPTOR_HANDLE.ptr: an integer of pointer width, which the system may take as an address.
+        let Some(render_target_view_address) = crate::heaps::system_descriptor(
+            render_target_view.heap.descriptors.as_deref(),
+            render_target_view
+                .heap
+                .device
+                .as_ref()
+                .map(|device| device.raw()),
+            self.device.as_ref().map(|device| device.raw()),
+            2,
+            render_target_view.index,
+        ) else {
+            return;
+        };
+        let Ok(render_target_view_address) = u64::try_from(render_target_view_address) else {
+            return;
+        };
+        let mut color_rgba_bytes = Aligned::<16>::default();
+        for (value, bytes) in color_rgba
+            .iter()
+            .zip(color_rgba_bytes.0.as_chunks_mut::<4>().0.iter_mut())
+        {
+            put_f32(bytes, usize::MIN, *value);
+        }
+        let Ok(num_rects) = u32::try_from(rects.len()) else {
+            return;
+        };
+        let Some(rects_length) = rects.len().checked_mul(16) else {
+            return;
+        };
+        let mut rects_bytes = vec![u8::MIN; rects_length.next_multiple_of(8)];
+        for (value, bytes) in rects
+            .iter()
+            .zip(rects_bytes.as_chunks_mut::<16>().0.iter_mut())
+        {
+            encode_windows_win32_foundation_rect(value, bytes);
+        }
+        let rects_c: Vec<u64> = rects_bytes
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|word| u64::from_ne_bytes(*word))
+            .collect();
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::ClearRenderTargetView, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::ClearRenderTargetView` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_clear_render_target_view)(
+                self.object.raw(),
+                render_target_view_address,
+                color_rgba_bytes.0.as_ptr(),
+                num_rects,
+                if rects_c.is_empty() {
+                    null()
+                } else {
+                    rects_c.as_ptr().cast::<u8>()
+                },
+            )
+        };
+        let () = returned;
     }
     fn begin_query(
         &self,

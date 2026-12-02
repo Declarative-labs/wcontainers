@@ -674,6 +674,138 @@ enum Shape {
 }
 
 impl Writer<'_, '_> {
+    /// The heap types the descriptor line's methods of API `api` take (src/api.rs `DescriptorOf`), each once, in order:
+    /// the suite and the driver hold a heap of each (`d{type}`).
+    fn descriptor_heap_types(&self, api: usize) -> Vec<i32> {
+        if self.descriptor_kinds(api).is_none() {
+            return Vec::new();
+        }
+        let types: BTreeSet<i32> = self.g.exceptions().filter_map(|e| match e {
+            Exception::DescriptorOf { heap_type, .. } => Some(*heap_type),
+            _ => None,
+        }).collect();
+        types.into_iter().collect()
+    }
+
+    /// The heap type argument `name` of `place` takes, if it is a descriptor (the descriptor line).
+    fn descriptor_argument_type(&self, place: &str, name: &str) -> Option<i32> {
+        self.g.exceptions().find_map(|e| match e {
+            Exception::DescriptorOf { method, param, heap_type, .. } if *method == place && crate::names::value_name(param) == name => Some(*heap_type),
+            _ => None,
+        })
+    }
+
+    /// The fields of an `Objects` holding a heap of each type the descriptor line's methods of API `api` take, of the type
+    /// `heap_type` names for the heap kind.
+    fn descriptor_heap_fields(&self, api: usize, heap_type: &dyn Fn(usize) -> String) -> (String, String) {
+        let Some((_, heap_kind)) = self.descriptor_kinds(api) else { return (String::new(), String::new()) };
+        let mut fields = String::new();
+        let mut empty = String::new();
+        for t in self.descriptor_heap_types(api) {
+            let _ = writeln!(fields, "    /// A descriptor heap of type {t}, for the descriptors of that type the methods take.\n    pub d{t}: Option<{}>,", heap_type(heap_kind));
+            let _ = writeln!(empty, "            d{t}: None,");
+        }
+        (fields, empty)
+    }
+
+    /// The lines of a `make_all` that make a heap of each type the descriptor line's methods of API `api` take: by the line's
+    /// making method on the device held, a description of two descriptors of that type (src/api.rs `SUITE_HEAP`).
+    fn descriptor_heaps_made(&self, api: usize) -> String {
+        let Some((device_kind, heap_kind)) = self.descriptor_kinds(api) else { return String::new() };
+        let Some(Exception::Descriptors { made_by, device, .. }) = self.g.descriptors_line() else { return String::new() };
+        let Some(device_key) = self.g.interface_api.keys().find(|k| k.1 == *device).cloned() else { return String::new() };
+        let method = crate::names::escaped(snake(made_by.split("::").nth(1).unwrap_or_default()));
+        let heap_iid = self.g.kinds[heap_kind].newest.first().map(|newest| self.iid(newest)).unwrap_or_default();
+        let made = format!("{}::UnknownObject::{}(heap)", alias(self.g.apis[api]), self.g.kinds[heap_kind].name);
+        let mut text = String::from("    // The descriptor line's heaps (src/api.rs): one of each type its methods take.\n");
+        for t in self.descriptor_heap_types(api) {
+            let desc = crate::api::SUITE_HEAP.replace("{}", &t.to_string());
+            let _ = writeln!(text, "    if o.d{t}.is_none()\n        && let Some(device) = o.k{device_kind}.as_ref()\n    {{\n        let made = made(|| {}::{method}(device, {desc}, &{heap_iid}).ok());\n        o.d{t} = match made {{ Some({made}) => Some(heap), _ => None }};\n    }}", self.trait_path(&device_key));
+        }
+        text
+    }
+
+    /// The lines of a `make_all` that make again, by a method of the device held, an object of each kind (but the device's)
+    /// whose methods take descriptors (the descriptor line): only the device that made such an object is the one its
+    /// descriptors' heaps must be of, and an object another way made (an export asked for its interface) has none. The
+    /// first of the device's makers of the kind that answers one; the object held is kept when none does.
+    fn descriptor_users_made(&self, api: usize, makers: &[Maker]) -> String {
+        let Some((device_kind, _)) = self.descriptor_kinds(api) else { return String::new() };
+        let Some(Exception::Descriptors { device, .. }) = self.g.descriptors_line() else { return String::new() };
+        let users: BTreeSet<usize> = self.g.exceptions().filter_map(|e| match e {
+            Exception::DescriptorOf { method, .. } => method.split("::").next().and_then(|interface| self.g.interface_api.keys().find(|k| k.1 == interface)).and_then(|k| self.g.kind_of.get(k)).copied(),
+            _ => None,
+        }).filter(|&kind| kind != device_kind).collect();
+        let mut text = String::new();
+        for kind in users {
+            let of_device: Vec<&Maker> = makers.iter().filter(|maker| maker.place.starts_with(&format!("{device}::")) && matches!(maker.stores.as_slice(), [(k, _)] if *k == kind)).collect();
+            if of_device.is_empty() {
+                continue;
+            }
+            let _ = writeln!(text, "    // A {} made by the device (the descriptor line): the first of the device's makers that answers one.\n    let mut remade = false;", self.g.kinds[kind].name);
+            for maker in of_device {
+                let [(_, var)] = maker.stores.as_slice() else { continue };
+                let answer = if maker.fallible { "answer.ok()" } else { "Some(answer)" };
+                let _ = writeln!(text, "    // {}\n    if !remade {{\n        let answer = {{\n            let o = &*o;\n            made(|| {{\n{}        let answer = {};\n        {answer}\n            }})\n        }};\n        if let Some({}) = answer {{\n            o.k{kind} = Some({var});\n            remade = true;\n        }}\n    }}", maker.place, maker.prelude, maker.call, maker.pattern);
+            }
+            let _ = writeln!(text, "    let _ = remade;");
+        }
+        text
+    }
+
+    /// A descriptor argument the suite or the driver passes: index 1 of the heap of the type the method takes, bound in
+    /// `prelude` (leaving the call with `skip` when none is held); one, an optional one or a list of one, by `ty`.
+    #[allow(clippy::too_many_arguments, reason = "the argument's own parts")]
+    fn descriptor_argument(&self, place: &str, name: &str, ty: &str, prelude: &mut String, counter: &mut usize, skip: &str) -> Option<String> {
+        let heap_type = self.descriptor_argument_type(place, name)?;
+        let path = format!("{}::Descriptor", alias(self.g.apis[self.g.descriptor_api()?]));
+        *counter += 1;
+        let var = format!("v{counter}");
+        if skip == "None" {
+            let _ = writeln!(prelude, "        let {var} = o.d{heap_type}.as_ref()?;");
+        } else {
+            let _ = writeln!(prelude, "        let Some({var}) = o.d{heap_type}.as_ref() else {{ return {skip}; }};");
+        }
+        let one = format!("{path} {{ heap: {var}, index: 1 }}");
+        Some(if ty.starts_with("&[") || ty.starts_with("&'_ [") { format!("&[{one}]") } else if ty.starts_with("Option<") { format!("Some({one})") } else { one })
+    }
+
+    /// A random descriptor argument of the fuzzer, of type `ty` (one, an optional one, or a list of `count`): a heap of any
+    /// type held and a random index; none for a type that is no descriptor.
+    fn descriptor_random(&self, ty: &str, scope: &[usize], prelude: &mut String, counter: &mut usize) -> Option<String> {
+        let api = self.g.descriptor_api()?;
+        let path = format!("{}::Descriptor", alias(self.g.apis[api]));
+        if !ty.contains(&format!("{path}<")) {
+            return None;
+        }
+        let types = self.descriptor_heap_types(api);
+        let heap_kind = self.descriptor_kinds(api).map(|(_, heap)| heap)?;
+        *counter += 1;
+        let var = format!("v{counter}");
+        let mut pushes: String = types.iter().map(|t| format!(" if let Some(x) = o.d{t}.as_ref() {{ choices.push(x); }}")).collect();
+        if scope.contains(&heap_kind) {
+            pushes.push_str(&format!(" if let Some(x) = o.k{heap_kind}.as_ref() {{ choices.push(x); }}"));
+        }
+        let _ = writeln!(prelude, "        let {var} = {{ let mut choices = Vec::new();{pushes} if choices.is_empty() {{ return false; }} let at = r.below(choices.len()); choices.swap_remove(at) }};");
+        let one = format!("{path} {{ heap: {var}, index: r.value::<u32>() }}");
+        if ty.starts_with("&[") || ty.starts_with("&'_ [") {
+            *counter += 1;
+            let list = format!("s{counter}");
+            let _ = writeln!(prelude, "        let {list}: Vec<_> = (0..count).map(|_| {one}).collect();");
+            return Some(format!("{list}.as_slice()"));
+        }
+        if ty.starts_with("Option<") {
+            *counter += 1;
+            let optional = format!("v{counter}");
+            let _ = writeln!(prelude, "        let {optional} = if r.coin() {{ Some({one}) }} else {{ None }};");
+            return Some(optional);
+        }
+        *counter += 1;
+        let single = format!("v{counter}");
+        let _ = writeln!(prelude, "        let {single} = {one};");
+        Some(single)
+    }
+
     /// The kind an `<A as path::Top>::Name` names, among `scope`.
     fn kind_named(&self, top: &str, name: &str, scope: &[usize]) -> Option<usize> {
         scope.iter().copied().find(|&k| {
@@ -756,6 +888,9 @@ impl Writer<'_, '_> {
             return Some((*value).to_string());
         }
         let t = ty.trim();
+        if let Some(descriptor) = self.descriptor_argument(place, name, t, prelude, counter, skip) {
+            return Some(descriptor);
+        }
         if riid.is_some() && t.ends_with("Guid") {
             return riid.map(|iid| format!("&{iid}"));
         }
@@ -877,6 +1012,9 @@ impl Writer<'_, '_> {
     /// when an object is missing); none when the fuzzer cannot make it. Slices of one call share the length `count`.
     fn argument_random(&self, ty: &str, scope: &[usize], codecs: &Codecs, prelude: &mut String, counter: &mut usize) -> Option<String> {
         let t = ty.trim();
+        if let Some(descriptor) = self.descriptor_random(t, scope, prelude, counter) {
+            return Some(descriptor);
+        }
         if t.contains("VolatileBytes") {
             *counter += 1;
             let var = format!("b{counter}");
@@ -1145,10 +1283,13 @@ impl Writer<'_, '_> {
         for &k in &scope {
             let _ = writeln!(text, "    /// `{}`.\n    pub k{k}: Option<{}>,", g.kinds[k].name, system(k));
         }
+        let (heap_fields, heap_empty) = self.descriptor_heap_fields(api, &system);
+        text.push_str(&heap_fields);
         let _ = writeln!(text, "}}\n\nimpl Objects {{\n    /// No object yet, and the API served by the serving glue over the hostile implementation.\n    pub fn new() -> Objects {{\n        Objects {{\n            api: {}::served(HostileLibrary),", direct_alias(spec.folder));
         for &k in &scope {
             let _ = writeln!(text, "            k{k}: None,");
         }
+        text.push_str(&heap_empty);
         let held: Vec<String> = scope.iter().map(|k| format!("self.k{k}.is_some()")).collect();
         let _ = writeln!(text, "        }}\n    }}\n\n    /// How many kinds have an object.\n    pub fn kinds_held(&self) -> usize {{\n        [{}].iter().filter(|held| **held).count()\n    }}\n}}\n", held.join(", "));
         let _ = writeln!(text, "impl Default for Objects {{\n    fn default() -> Objects {{\n        Objects::new()\n    }}\n}}\n");
@@ -1215,7 +1356,7 @@ impl Writer<'_, '_> {
                 let _ = writeln!(text, "            }}\n        }}");
             }
         }
-        let _ = writeln!(text, "        if o.kinds_held() == before {{\n            break;\n        }}\n    }}\n    o.kinds_held()\n}}\n");
+        let _ = writeln!(text, "        if o.kinds_held() == before {{\n            break;\n        }}\n    }}\n{}{}    o.kinds_held()\n}}\n", self.descriptor_users_made(api, &makers), self.descriptor_heaps_made(api));
         let _ = writeln!(text, "/// Calls every method the calling glue carries on every object held, and the library's exports, each with arguments of\n/// defaults and `bytes()` for every caller's bytes; returns what was called.\npub fn drive(o: &Objects, bytes: &dyn Fn() -> LyingBytes) -> Driven {{\n    drive_where(o, bytes, &|_| true)\n}}\n");
         let _ = writeln!(text, "/// `drive`, of the methods of the interfaces (or the exports) `wanted` names only.\npub fn drive_where(o: &Objects, bytes: &dyn Fn() -> LyingBytes, wanted: &dyn Fn(&str) -> bool) -> Driven {{\n    let mut driven = Driven::default();");
         let mut interface_names: BTreeSet<String> = BTreeSet::new();
@@ -1257,6 +1398,9 @@ impl Writer<'_, '_> {
         let _ = writeln!(text, "/// Drops each object but those the library's exports made, one time in `one_in`.\nfn drop_some(o: &mut Objects, r: &mut Rng, one_in: usize) {{");
         for &k in scope.iter().filter(|k| !kept.contains(k)) {
             let _ = writeln!(text, "    if r.below(one_in) == 0 {{\n        o.k{k} = None;\n    }}");
+        }
+        for t in self.descriptor_heap_types(api) {
+            let _ = writeln!(text, "    if r.below(one_in) == 0 {{\n        o.d{t} = None;\n    }}");
         }
         let _ = writeln!(text, "}}\n");
         let listed: Vec<String> = (0..fuzzed.len()).map(|index| format!("fuzz_{index}")).collect();
@@ -1898,10 +2042,13 @@ impl Writer<'_, '_> {
         for &k in &scope {
             let _ = writeln!(text, "    k{k}: Option<{}>,\n    s{k}: Option<{}>,", generic(k), generic(k));
         }
+        let (heap_fields, heap_empty) = self.descriptor_heap_fields(api, &generic);
+        text.push_str(&heap_fields.replace("    pub d", "    d"));
         let _ = writeln!(text, "}}\n\nimpl<A: {top}> Objects<A> {{\n    fn new(api: A) -> Objects<A> {{\n        Objects {{\n            api,");
         for &k in &scope {
             let _ = writeln!(text, "            k{k}: None,\n            s{k}: None,");
         }
+        text.push_str(&heap_empty);
         let held: Vec<String> = scope.iter().map(|k| format!("self.k{k}.is_some()")).collect();
         let _ = writeln!(text, "        }}\n    }}\n\n    fn kinds_held(&self) -> usize {{\n        [{}].iter().filter(|held| **held).count()\n    }}\n}}\n", if held.is_empty() { "false".to_string() } else { held.join(", ") });
         let mut calls: Vec<(String, String, String)> = Vec::new();
@@ -2023,6 +2170,8 @@ impl Writer<'_, '_> {
             let answer = if maker.fallible { "answer.ok()" } else { "Some(answer)" };
             let _ = writeln!(text, "    // {}, a second time\n    if o.s{kind}.is_none() {{\n        let answer = {{\n            let o = &*o;\n            made(|| {{\n{}        let answer = {};\n        {answer}\n            }})\n        }};\n        if let Some({}) = answer {{\n            o.s{kind} = Some({var});\n        }}\n    }}", maker.place, maker.prelude, maker.call, maker.pattern);
         }
+        text.push_str(&self.descriptor_users_made(api, &makers));
+        text.push_str(&self.descriptor_heaps_made(api));
         let _ = writeln!(text, "    o.kinds_held()\n}}\n");
         let _ = writeln!(text, "/// Calls every method on every object held, and the exports, each answer checked, and notes in `answers` what each\n/// method both glues carry to the implementation answered.\nfn drive<A: {top}>(o: &Objects<A>, answers: &Answers) -> Driven {{\n    let mut driven = Driven::default();");
         for (place, prelude, call) in &calls {

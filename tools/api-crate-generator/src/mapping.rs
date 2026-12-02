@@ -36,12 +36,13 @@ pub enum Row {
     ObjectField,
     UnionField,
     LargeInteger,
+    Descriptor,
     ExceptionLine,
     Unmapped,
 }
 
 impl Row {
-    pub const ALL: [Row; 35] = [
+    pub const ALL: [Row; 36] = [
         Row::Scalar,
         Row::Bool,
         Row::Enumeration,
@@ -75,6 +76,7 @@ impl Row {
         Row::ObjectField,
         Row::UnionField,
         Row::LargeInteger,
+        Row::Descriptor,
         Row::ExceptionLine,
         Row::Unmapped,
     ];
@@ -115,6 +117,7 @@ impl Row {
             Row::ObjectField => "interface pointer field -> Option<owned object kind>, the struct generic over the API",
             Row::UnionField => "C union -> a struct of every member, each read from the same bytes",
             Row::LargeInteger => "LARGE_INTEGER -> i64",
+            Row::Descriptor => "CPU descriptor handle (D3D12_CPU_DESCRIPTOR_HANDLE) -> Descriptor { heap, index }: a heap the call holds and an index into it; a list of them -> &[Descriptor], its count and range flag dropped (the descriptor line of src/api.rs)",
             Row::ExceptionLine => "a form the metadata alone does not describe -> as its exception line in src/api.rs says",
             Row::Unmapped => "no row: written as &mut impl VolatileBytesMut (caller bytes) or Vec<u8>, and listed",
         }

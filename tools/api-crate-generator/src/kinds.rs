@@ -367,6 +367,12 @@ impl Classifier<'_, '_> {
             // Bytes the caller lends for the call, of the length the upload's rule gives (an exception line).
             return Kind::Lends { what: Box::new(Kind::Number), out: false };
         }
+        if self.g.descriptor_of(place, &param.name).is_some() {
+            // A descriptor's address, which the calling glue makes from (heap, index) by its exception line and refuses
+            // past the heap it recorded: the system is told no address of the caller's (a pointer to one, or to a list of
+            // them, is the glue's own, read for the call).
+            return if pointee(&param.ty).is_some() { Kind::Lends { what: Box::new(Kind::Number), out: false } } else { Kind::Number };
+        }
         if let Some(Exception::InitialData { bytes, .. }) = self.g.initial_data(place, &param.name) {
             return self.of_pointer(&param.ty, &param.attributes, false, None, &param_place, &Override::InitialBytes((*bytes).to_string()), false);
         }

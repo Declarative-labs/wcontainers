@@ -1,0 +1,146 @@
+//! The (heap, index) descriptor line's records (src/api.rs `Exception::Descriptors`): what each glue keeps of a heap, and
+//! how a descriptor a caller passes is judged against it. The rules of numbers are descriptors.rs's.
+//!
+//! - The calling glue keeps a `HeapRecord` in each heap it made (CreateDescriptorHeap): the system's start, the count and
+//!   type of the description passed, and the device's increment for that type; the heap's device is the object's own (the
+//!   device whose method made it). A descriptor is judged against these only: no map keyed by address, so that no record
+//!   outlives its heap or is found for another.
+//! - The serving glue numbers each heap it serves from CreateDescriptorHeap (`HeapNumber`, held in the heap's record) and
+//!   finds a heap again by its number while the heap lives; the number leaves the numbering when the heap dies and is never
+//!   given again, so that a descriptor of a dead heap finds nothing, not a later heap.
+
+use core::sync::atomic::{AtomicU32, Ordering};
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, PoisonError};
+
+use wcontainers_component_object_model_direct::{Counted, Found, Raw, Recorded, Weak, object, related_of};
+use wcontainers_direct3d_12::structures::DescriptorHeapDesc;
+
+use crate::descriptors::{served_address, served_descriptor, served_fits, served_start, system_address};
+
+// ---- The calling glue.
+
+/// What the calling glue recorded of a heap it made: where the system's descriptors start, how many the description asked
+/// for and of which type, and the device's increment for that type.
+#[derive(Debug)]
+pub struct HeapRecord {
+    start: usize,
+    count: u32,
+    heap_type: i32,
+    increment: u32,
+}
+
+impl HeapRecord {
+    /// The record of a heap made with `desc`, whose descriptors the system says start at `start`, `increment` bytes apart;
+    /// none for a start of zero, where the system answered no heap memory.
+    pub(crate) fn new(desc: &DescriptorHeapDesc, start: usize, increment: u32) -> Option<HeapRecord> {
+        (start != 0).then_some(HeapRecord { start, count: desc.num_descriptors, heap_type: desc.type_.0, increment })
+    }
+}
+
+/// The system's address of descriptor `index` of a heap the calling glue recorded (`record`, made by the device
+/// `heap_device`), for a call of the device `device` that writes or reads a descriptor of a heap of type `heap_type`: none
+/// for a heap with no record or no device, of another device, of another type, or an index at or past its count.
+pub(crate) fn system_descriptor(record: Option<&HeapRecord>, heap_device: Option<Raw>, device: Option<Raw>, heap_type: i32, index: u32) -> Option<usize> {
+    let record = record?;
+    if heap_device? != device? || record.heap_type != heap_type {
+        return None;
+    }
+    system_address(record.start, record.increment, record.count, index)
+}
+
+// ---- The serving glue.
+
+/// The role the device that made an object plays in its record (its kind's name).
+pub(crate) const DEVICE_ROLE: &str = "Device";
+
+/// The number of a heap the serving glue serves, held in the heap's record: the heap leaves the numbering when its record
+/// drops.
+#[derive(Debug, PartialEq, Eq)]
+pub struct HeapNumber(u32);
+
+impl Drop for HeapNumber {
+    fn drop(&mut self) {
+        // A `Weak` holds no reference: nothing of either side runs as it leaves.
+        lock().remove(&self.0);
+    }
+}
+
+/// The next number to give; numbers are never given twice.
+static NEXT: AtomicU32 = AtomicU32::new(0);
+
+/// Each heap served and alive, by its number; no implementation code runs under its lock.
+static SERVED: LazyLock<Mutex<HashMap<u32, Weak>>> = LazyLock::new(Mutex::default);
+
+fn lock() -> std::sync::MutexGuard<'static, HashMap<u32, Weak>> {
+    SERVED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A new heap's number, for its record; none once every number whose span ends below the largest address is given.
+pub(crate) fn number() -> Option<HeapNumber> {
+    let number = NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |next| next.checked_add(1)).ok()?;
+    served_start(number).map(|_| HeapNumber(number))
+}
+
+/// Whether the serving glue serves a heap of this description: one whose descriptors fit the span each heap gets.
+pub(crate) fn served_heap_fits(desc: &DescriptorHeapDesc) -> bool {
+    served_fits(desc.num_descriptors)
+}
+
+/// Enters the heap of type `H` that `served` counts in the numbering, by the number its record holds; nothing for an object
+/// whose record holds none (an equal value served again is the first object, with the first record).
+pub(crate) fn enter<H: Send + Sync + 'static>(served: &Counted) {
+    let Some(found) = object::<H>(crate::KEY, served.address()) else { return };
+    let Some(number) = found.part::<HeapNumber>() else { return };
+    lock().entry(number.0).or_insert_with(|| served.weak());
+}
+
+/// The start the serving glue answers for one of its heaps: its number's; zero for an object whose record holds no number
+/// (a heap no CreateDescriptorHeap of the serving glue made).
+pub(crate) fn served_start_of<H>(found: &Found<H>) -> usize {
+    found.part::<HeapNumber>().and_then(|number| served_start(number.0)).unwrap_or(0)
+}
+
+/// The heap of type `H` holding the descriptor at `address`, which the C side passed to a call of the device `device`
+/// wanting a descriptor of a heap of type `heap_type`, and the descriptor's index: none for an address that is no
+/// descriptor of a served heap, a heap no longer alive or of another type than `H`, a heap of another device or of another
+/// heap type, or an index at or past the count of its description.
+pub(crate) fn served_heap<H: Send + Sync + 'static>(address: usize, heap_type: i32, device: Option<&Counted>) -> Option<(Found<H>, u32)> {
+    let (number, index) = served_descriptor(address)?;
+    let weak = lock().get(&number).copied()?;
+    let counted = weak.upgrade()?;
+    let found = object::<H>(crate::KEY, counted.address())?;
+    let Recorded(desc) = found.part::<Recorded<DescriptorHeapDesc>>()?;
+    if desc.type_.0 != heap_type || index >= desc.num_descriptors {
+        return None;
+    }
+    let heap_device = related_of(&found, DEVICE_ROLE, 0)?;
+    (heap_device.address() == device?.address()).then_some((found, index))
+}
+
+/// The heaps and indices of a list of `count` descriptors the C side passed to a call of the device `device`: the
+/// addresses it gave (`addresses`), or with `range` that many from the one address given, in one heap. None when any is
+/// refused as `served_heap` refuses one, when a range passes the heap's count, or when the addresses are not as many as the
+/// form takes (one for a range, `count` for an array).
+pub(crate) fn served_list<H: Send + Sync + 'static>(addresses: &[usize], range: bool, count: u32, heap_type: i32, device: Option<&Counted>) -> Option<Vec<(Found<H>, u32)>> {
+    if range {
+        let [first] = addresses else { return None };
+        let (number, index) = served_descriptor(*first)?;
+        (0..count).map(|at| served_heap::<H>(served_address(number, index.checked_add(at)?)?, heap_type, device)).collect()
+    } else {
+        if u32::try_from(addresses.len()).ok() != Some(count) {
+            return None;
+        }
+        addresses.iter().map(|address| served_heap::<H>(*address, heap_type, device)).collect()
+    }
+}
+
+/// The first word of an object (the one its identity answers), as a reference the call holds: what `served_heap` compares
+/// devices by.
+pub(crate) fn identity_of<V: Send + Sync + 'static>(found: &Found<V>) -> Option<Counted> {
+    found.weak()?.upgrade()
+}
+
+#[cfg(test)]
+#[path = "heaps_tests.rs"]
+mod tests;

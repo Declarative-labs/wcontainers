@@ -54,8 +54,6 @@ pub trait CommandQueue: Pageable {
 pub trait DescriptorHeap: Pageable {
     /// The header's `GetDesc`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12descriptorheap-getdesc).
     fn get_desc(&self) -> structures::DescriptorHeapDesc;
-    /// The header's `GetCPUDescriptorHandleForHeapStart`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12descriptorheap-getcpudescriptorhandleforheapstart).
-    fn get_cpu_descriptor_handle_for_heap_start(&self) -> structures::CpuDescriptorHandle;
     /// The header's `GetGPUDescriptorHandleForHeapStart`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12descriptorheap-getgpudescriptorhandleforheapstart).
     fn get_gpu_descriptor_handle_for_heap_start(&self) -> structures::GpuDescriptorHandle;
 }
@@ -105,11 +103,6 @@ pub trait Device: Object {
         descriptor_heap_desc: &structures::DescriptorHeapDesc,
         riid: &component_object_model::structures::Guid,
     ) -> Result<UnknownObject<Self::Api>, HResult>;
-    /// The header's `GetDescriptorHandleIncrementSize`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-getdescriptorhandleincrementsize).
-    fn get_descriptor_handle_increment_size(
-        &self,
-        descriptor_heap_type: enumerations::DescriptorHeapType,
-    ) -> u32;
     /// The header's `CreateRootSignature`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createrootsignature).
     fn create_root_signature(
         &self,
@@ -122,14 +115,14 @@ pub trait Device: Object {
         &self,
         resource: Option<&<Self::Api as Direct3D12>::Resource>,
         desc: Option<&structures::ShaderResourceViewDesc>,
-        dest_descriptor: structures::CpuDescriptorHandle,
+        dest_descriptor: Descriptor<'_, Self::Api>,
     );
     /// The header's `CreateRenderTargetView`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createrendertargetview).
     fn create_render_target_view(
         &self,
         resource: Option<&<Self::Api as Direct3D12>::Resource>,
         desc: Option<&structures::RenderTargetViewDesc>,
-        dest_descriptor: structures::CpuDescriptorHandle,
+        dest_descriptor: Descriptor<'_, Self::Api>,
     );
     /// The header's `CreateCommittedResource`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createcommittedresource).
     fn create_committed_resource(
@@ -298,15 +291,13 @@ pub trait GraphicsCommandList: CommandList {
     /// The header's `OMSetRenderTargets`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-omsetrendertargets).
     fn om_set_render_targets(
         &self,
-        num_render_target_descriptors: u32,
-        render_target_descriptors: Option<&structures::CpuDescriptorHandle>,
-        r_ts_single_handle_to_descriptor_range: bool,
-        depth_stencil_descriptor: Option<&structures::CpuDescriptorHandle>,
+        render_target_descriptors: &[Descriptor<'_, Self::Api>],
+        depth_stencil_descriptor: Option<Descriptor<'_, Self::Api>>,
     );
     /// The header's `ClearRenderTargetView`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-clearrendertargetview).
     fn clear_render_target_view(
         &self,
-        render_target_view: structures::CpuDescriptorHandle,
+        render_target_view: Descriptor<'_, Self::Api>,
         color_rgba: &[f32; constants::GRAPHICS_COMMAND_LIST_CLEAR_RENDER_TARGET_VIEW_COLOR_RGBA_LENGTH],
         rects: &[component_object_model::structures::Rect],
     );
@@ -369,6 +360,14 @@ pub trait Resource: Pageable {
 
 /// The header's `ID3D12RootSignature`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nn-d3d12-id3d12rootsignature).
 pub trait RootSignature: DeviceChild {}
+
+/// A descriptor, the header's `D3D12_CPU_DESCRIPTOR_HANDLE`: the one `heap` holds at `index`. The call holds the heap, so that its
+/// memory lives while the descriptor is written or read; a glue refuses a heap it did not record, of another device,
+/// or of a type the method does not take, and an index past the heap's count (the descriptor line, src/api.rs).
+pub struct Descriptor<'a, A: Direct3D12> {
+    pub heap: &'a <A as Direct3D12>::DescriptorHeap,
+    pub index: u32,
+}
 
 /// An `ID3D12CommandList*`: one of the kinds of object that are one.
 pub enum CommandListRef<'a, A: Direct3D12> {

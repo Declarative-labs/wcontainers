@@ -9,7 +9,7 @@ use wcontainers_direct3d_12_direct as direct3d_12_direct;
 use wcontainers_directx_graphics_infrastructure_direct as directx_graphics_infrastructure_direct;
 
 /// What one run counts, in the order the C writes them.
-pub const COUNTED: [&str; 23] = [
+pub const COUNTED: [&str; 26] = [
     "calls",
     "swept",
     "skipped",
@@ -33,6 +33,9 @@ pub const COUNTED: [&str; 23] = [
     "null_out_accepted",
     "checked_calls",
     "checked_accepted",
+    "answered",
+    "answered_wrong",
+    "descriptors_passed",
 ];
 
 /// How many exports the C takes.
@@ -1129,27 +1132,27 @@ pub const GLUED: [bool; 764] = [
     true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
     true, true, true, true, true, true, true, false, true, true, true, true, true, false, false,
     false, false, false, false, false, true, false, false, false, false, true, false, false, false,
-    true, true, false, false, true, false, true, true, true, false, false, false, false, false,
+    true, true, false, false, true, false, true, false, true, false, true, false, true, false,
     false, false, false, false, false, true, false, false, false, false, false, false, false,
     false, true, false, true, true, false, false, false, false, false, true, true, false, true,
     true, false, true, true, true, true, false, false, false, false, true, false, false, false,
     false, true, false, false, true, true, true, false, false, false, false, false, false, false,
-    false, false, false, false, false, false, false, false, false, false, false, false, false,
-    false, true, true, true, false, false, false, false, false, false, false, false, false, false,
-    false, true, true, false, false, false, false, true, true, true, true, true, true, true, true,
+    false, false, false, false, false, false, false, false, true, false, true, false, false, false,
+    true, true, true, false, false, false, false, false, false, false, false, false, false, false,
+    true, true, false, false, false, false, true, true, true, true, true, true, true, true, true,
     true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-    true, true, true, false, true, true, true, true, true, true, true, true, true, true, true,
+    true, true, false, true, true, true, true, true, true, true, true, true, true, true, true,
     true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-    true, true, true, true, true, false, true, true, true, true, true, true, true, true, true,
-    false, true, true, true, true, true, true, false, false, true, true, true, true, false, true,
-    true, false, false, true, true, true, true, false, true, true, true, true, true, true, true,
-    true, true, true, true, true, true, true, true, true, false, true, true, true, true, true,
-    true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
-    true, true, true, true, true, true, true, false, true, true, true, true, true, true, true,
-    false, true, false, true, true, true, true, true, true, true, true, true, true, true, true,
-    true, true, true, true, true, true, false, true, true, true, true, true, true, true, true,
+    true, true, true, true, false, true, true, true, true, true, true, true, true, true, false,
+    true, true, true, true, true, true, false, false, true, true, true, true, false, true, true,
+    false, false, true, true, true, true, false, true, true, true, true, true, true, true, true,
     true, true, true, true, true, true, true, true, false, true, true, true, true, true, true,
-    true, true, true, true, true, true, true, true, true,
+    true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true,
+    true, true, true, true, true, true, false, true, true, true, true, true, true, true, false,
+    true, false, true, true, true, true, true, true, true, true, true, true, true, true, true,
+    true, true, true, true, true, false, true, true, true, true, true, true, true, true, true,
+    true, true, true, true, true, true, true, false, true, true, true, true, true, true, true,
+    true, true, true, true, true, true, true, true,
 ];
 
 /// Per case, then per export: whether it takes a description an exception line has the glues judge (src/api.rs).
@@ -1222,7 +1225,7 @@ pub const CHECKED_BIT: u32 = 32;
 /// saw answered.
 pub struct Counted {
     /// In the order of `COUNTED`.
-    pub counts: [u64; 23],
+    pub counts: [u64; 26],
     /// In the order of `CASES`, then `EXPORT_NAMES`.
     pub reached: Vec<u64>,
     /// In the same order: bit n (n below `CHECKED_BIT`) set when a call with out-pointer n null succeeded, and bit
@@ -1282,7 +1285,7 @@ pub fn run(seed: u64, calls: u64, threads: u32, exports: &[usize]) -> Option<Cou
     if exports.len() != EXPORTS {
         return None;
     }
-    let mut counts = [0_u64; 23];
+    let mut counts = [0_u64; 26];
     let mut reached = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];
     let mut answered = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];
     #[expect(

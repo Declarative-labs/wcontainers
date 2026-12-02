@@ -18,6 +18,52 @@ impl Writer<'_, '_> {
         format!("{}::<{api_type}>", self.system_type(kind, self.current.get()))
     }
 
+    /// The descriptor line's device kind and heap kind, when this API's crate holds the line (src/api.rs
+    /// `Exception::Descriptors`).
+    pub(super) fn descriptor_kinds(&self, api: usize) -> Option<(usize, usize)> {
+        let Some(Exception::Descriptors { heap, device, .. }) = self.g.descriptors_line() else { return None };
+        if self.g.descriptor_api() != Some(api) {
+            return None;
+        }
+        let kind_of = |name: &str| self.g.interface_api.keys().find(|k| k.1 == name).and_then(|k| self.g.kind_of.get(k)).copied();
+        Some((kind_of(device)?, kind_of(heap)?))
+    }
+
+    /// The device a call of the calling glue is of, as a `Raw` of an `Option` (the descriptor line): the object itself for a
+    /// method of the device, else the device that made the object, if any.
+    fn call_device(&self, place: &str) -> String {
+        let interface = place.split("::").next().unwrap_or_default();
+        let device_kind = self.descriptor_kinds(self.current.get()).map(|(device, _)| device);
+        let of_device = self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)).copied() == device_kind && device_kind.is_some();
+        if of_device { "Some(self.object.raw())".to_string() } else { "self.device.as_ref().map(|device| device.raw())".to_string() }
+    }
+
+    /// The table of the descriptor line's device kind (its newest interface's).
+    fn device_table(&self, device_kind: usize) -> String {
+        let k = &self.g.kinds[device_kind];
+        let newest = k.newest.first().cloned().unwrap_or_else(|| k.root.clone());
+        format!("{}Table", self.g.trait_names[&newest])
+    }
+
+    /// The calling glue's own fields of a kind's object type beyond its object, each with its type: the descriptor line's
+    /// device that made the object (every kind of the line's API but the device's), and a heap's record.
+    fn kind_fields(&self, kind: usize) -> Vec<(&'static str, String)> {
+        let Some((device_kind, heap_kind)) = self.descriptor_kinds(self.g.kinds[kind].api) else { return Vec::new() };
+        let mut fields = Vec::new();
+        if kind != device_kind {
+            fields.push(("device", format!("Option<std::sync::Arc<ForeignObject<{}>>>", self.device_table(device_kind))));
+        }
+        if kind == heap_kind {
+            fields.push(("descriptors", "Option<std::sync::Arc<crate::heaps::HeapRecord>>".to_string()));
+        }
+        fields
+    }
+
+    /// A kind's own fields as a new object of the calling glue holds them: none recorded yet.
+    fn new_fields(&self, kind: usize) -> String {
+        self.kind_fields(kind).iter().map(|(field, _)| format!(", {field}: None")).collect()
+    }
+
     /// The trait signature of a method, as the interface writes it, rendered from a direct crate.
     pub(super) fn trait_signature(&self, method: &Method, api: usize, api_type: &str, place: &str) -> (Vec<(String, String)>, String) {
         let rows = self.g.rows.borrow().clone();
@@ -272,7 +318,7 @@ impl Writer<'_, '_> {
                     let users: Vec<(&String, &Part)> = glued
                         .parts
                         .iter()
-                        .filter(|(_, p)| matches!(p, Part::ValuesIn { count, .. } | Part::ObjectsIn { count, .. } | Part::BytesOut { count, .. } if *count == position))
+                        .filter(|(_, p)| matches!(p, Part::ValuesIn { count, .. } | Part::ObjectsIn { count, .. } | Part::BytesOut { count, .. } | Part::Descriptors { count, .. } if *count == position))
                         .map(|(n, p)| (n, p))
                         .collect();
                     let c = self.count_c_type(&param.ty);
@@ -512,6 +558,34 @@ impl Writer<'_, '_> {
                     let _ = writeln!(body, "            {name}_words.extend(bytes.as_chunks::<8>().0.iter().map(|word| u64::from_ne_bytes(*word)));\n        }}");
                     args.push(format!("if {name}_list.is_empty() {{ null() }} else {{ {name}_words.as_ptr().cast::<u8>() }}"));
                 }
+                Part::Descriptor { heap_type, by_pointer, optional } => {
+                    // The descriptor line (src/api.rs): the system's address of (heap, index), only of a heap this glue made
+                    // and recorded, of the call's device and the type the method takes, and an index below its count.
+                    let device = self.call_device(place);
+                    let address = |value: &str| format!("crate::heaps::system_descriptor({value}.heap.descriptors.as_deref(), {value}.heap.device.as_ref().map(|device| device.raw()), {device}, {heap_type}, {value}.index)");
+                    if *by_pointer {
+                        let given = if *optional { name.clone() } else { format!("Some({name})") };
+                        let _ = writeln!(body, "        let {name}_address: Option<usize> = match &{given} {{ None => None, Some(descriptor) => {{ let Some(address) = {} else {{ {fail} }}; Some(address) }} }};", address("descriptor"));
+                        let _ = writeln!(body, "        let {name}_bytes = {name}_address.map(|address| {{ let mut bytes = Aligned::<{{ size_of::<usize>() }}>::default(); put_usize(&mut bytes.0, usize::MIN, address); bytes }});");
+                        args.push(format!("{name}_bytes.as_ref().map_or(null(), |bytes| bytes.0.as_ptr())"));
+                    } else {
+                        let _ = writeln!(body, "        let Some({name}_address) = {} else {{ {fail} }};", address(name));
+                        let _ = writeln!(body, "        let Ok({name}_address) = u64::try_from({name}_address) else {{ {fail} }};");
+                        args.push(format!("{name}_address"));
+                    }
+                }
+                Part::Descriptors { heap_type, most, .. } => {
+                    // A list of descriptors (the descriptor line): at most `most`, each judged as one, passed as an array.
+                    let device = self.call_device(place);
+                    let _ = writeln!(body, "        if {name}.len() > {most} {{ {fail} }}");
+                    let _ = writeln!(body, "        let mut {name}_c: Vec<usize> = Vec::new();");
+                    let _ = writeln!(body, "        for descriptor in {name} {{\n            let Some(address) = crate::heaps::system_descriptor(descriptor.heap.descriptors.as_deref(), descriptor.heap.device.as_ref().map(|device| device.raw()), {device}, {heap_type}, descriptor.index) else {{ {fail} }};\n            {name}_c.push(address);\n        }}");
+                    args.push(format!("if {name}_c.is_empty() {{ null() }} else {{ {name}_c.as_ptr().cast::<u8>() }}"));
+                }
+                Part::RangeFlag => {
+                    // The list is always passed as an array: FALSE.
+                    args.push("0".to_string());
+                }
                 Part::Upload { resource, subresource, region, row_pitch, depth_pitch } => {
                     // The system reads the length the upload's rule gives (an exception line of src/api.rs): no fewer bytes
                     // are passed.
@@ -582,6 +656,20 @@ impl Writer<'_, '_> {
                     let _ = writeln!(after, "        #[expect(unsafe_code, reason = \"{place}: {}, Out and ComOutPtr\")]", param.name);
                     let _ = writeln!(after, "        // SAFETY: the metadata's `{}` is `Out` and `ComOutPtr`: after a success, null or one reference to an object of the interface `{riid_name}` names.", param.name);
                     let _ = writeln!(after, "        let Some({name}) = (unsafe {{ {adopt}::<{api_type}>({riid_name}, {name}) }}) else {{ return Err(E_FAIL); }};");
+                    // The descriptor line: what a method of the device made records the device; a heap the line's making
+                    // method made records where the system's descriptors start, their count, type and increment.
+                    if owner == self.current.get() && let Some((device_kind, _)) = self.descriptor_kinds(owner) {
+                        let interface = place.split("::").next().unwrap_or_default();
+                        let of_device = self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)) == Some(&device_kind);
+                        if of_device && face.is_none() {
+                            let _ = writeln!(after, "        let {name} = made_by_device({name}, &self.object);");
+                            if let Some(Exception::Descriptors { made_by, desc, .. }) = self.g.descriptors_line()
+                                && *made_by == place
+                            {
+                                let _ = writeln!(after, "        let {name} = record_heap({name}, &self.object, {});", crate::names::value_name(desc));
+                            }
+                        }
+                    }
                     outs.push(name.clone());
                 }
                 Part::LentOut { coded, resource, subresource, fields: [data, row, depth] } => {
@@ -809,26 +897,29 @@ impl Writer<'_, '_> {
             let name = format!("System{}", k.name);
             let iid = self.iid(&newest);
             let _ = writeln!(text, "/// An object of the C side's of the kind `{}`, held by one counted reference.", k.name);
-            let _ = writeln!(text, "pub struct {name}<A> {{\n    object: ForeignObject<{table}>,\n    api: PhantomData<fn() -> A>,\n}}\n");
+            let own: String = self.kind_fields(kind).iter().map(|(field, ty)| format!("    {field}: {ty},\n")).collect();
+            let fields = self.new_fields(kind);
+            let _ = writeln!(text, "pub struct {name}<A> {{\n    object: ForeignObject<{table}>,\n    api: PhantomData<fn() -> A>,\n{own}}}\n");
             let _ = writeln!(text, "impl<A> {name}<A> {{");
             let _ = writeln!(text, "    /// The object's pointer, live while this lives.\n    pub fn raw(&self) -> Raw {{\n        self.object.raw()\n    }}\n");
             let _ = writeln!(text, "    /// Takes over a reference to an object of `{}`, or returns none for null.\n    ///\n    /// # Safety\n    /// `raw` is null or a live object of `{0}` whose reference the caller gives up, and which may be called from any\n    /// thread as `Interface` states (a context only under the system's multithread protection, never a deferred one).", newest.1);
             let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"the promise that a pointer is a live object of an interface\")]");
             let _ = writeln!(text, "    pub unsafe fn from_owned(raw: Raw) -> Option<{name}<A>> {{\n        #[deny(unsafe_code)]\n        let body = move || {{");
             let _ = writeln!(text, "            #[expect(unsafe_code, reason = \"the promise of the caller: a live object of {}\")]\n            // SAFETY: the caller's promise.", newest.1);
-            let _ = writeln!(text, "            let object = unsafe {{ ForeignObject::<{table}>::from_owned(raw) }}?;\n            Some({name} {{ object, api: PhantomData }})\n        }};\n        body()\n    }}\n");
+            let _ = writeln!(text, "            let object = unsafe {{ ForeignObject::<{table}>::from_owned(raw) }}?;\n            Some({name} {{ object, api: PhantomData{fields} }})\n        }};\n        body()\n    }}\n");
             let _ = writeln!(text, "    /// Takes over a reference to an object of an older interface of the kind, asking it for `{}`.\n    ///\n    /// # Safety\n    /// `raw` is null or a live COM object whose reference the caller gives up, and which may be called from any thread\n    /// as `Interface` states (a context only under the system's multithread protection, never a deferred one).", newest.1);
             let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"the promise that a pointer is a live COM object\")]");
             let _ = writeln!(text, "    pub unsafe fn from_owned_older(raw: Raw) -> Option<{name}<A>> {{\n        #[deny(unsafe_code)]\n        let body = move || {{");
             let _ = writeln!(text, "            #[expect(unsafe_code, reason = \"the promise of the caller: a live COM object, which is an IUnknown\")]\n            // SAFETY: the caller's promise: any COM object is an IUnknown.");
             let _ = writeln!(text, "            let unknown = unsafe {{ ForeignObject::<UnknownTable>::from_owned(raw) }}?;");
             let _ = writeln!(text, "            #[expect(unsafe_code, reason = \"QueryInterface for the newest interface of the kind\")]\n            // SAFETY: `{iid}` names the interface `{table}` lays out.");
-            let _ = writeln!(text, "            let object = unsafe {{ unknown.query::<{table}>(&{iid}) }}?;\n            Some({name} {{ object, api: PhantomData }})\n        }};\n        body()\n    }}\n}}\n");
+            let _ = writeln!(text, "            let object = unsafe {{ unknown.query::<{table}>(&{iid}) }}?;\n            Some({name} {{ object, api: PhantomData{fields} }})\n        }};\n        body()\n    }}\n}}\n");
             let _ = writeln!(text, "impl<A> Adopt for {name}<A> {{\n    const INTERFACE: Guid = {iid};\n");
             let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"the promise that a pointer is a live object of an interface\")]\n    unsafe fn adopt(raw: Raw) -> Option<{name}<A>> {{\n        #[deny(unsafe_code)]\n        let body = move || {{");
             let _ = writeln!(text, "            #[expect(unsafe_code, reason = \"the promise of the caller: a live object of {}, the newest interface of the kind\")]\n            // SAFETY: the caller's promise, for `INTERFACE`'s interface, the newest of the kind.", newest.1);
             let _ = writeln!(text, "            unsafe {{ {name}::from_owned(raw) }}\n        }};\n        body()\n    }}\n}}\n");
-            let _ = writeln!(text, "impl<A> Clone for {name}<A> {{\n    fn clone(&self) -> {name}<A> {{\n        {name} {{ object: self.object.clone(), api: PhantomData }}\n    }}\n}}\n");
+            let cloned: String = self.kind_fields(kind).iter().map(|(field, _)| format!(", {field}: self.{field}.clone()")).collect();
+            let _ = writeln!(text, "impl<A> Clone for {name}<A> {{\n    fn clone(&self) -> {name}<A> {{\n        {name} {{ object: self.object.clone(), api: PhantomData{cloned} }}\n    }}\n}}\n");
             let _ = writeln!(text, "impl<A> PartialEq for {name}<A> {{\n    fn eq(&self, other: &{name}<A>) -> bool {{\n        self.object == other.object\n    }}\n}}\n\nimpl<A> Eq for {name}<A> {{}}\n");
             let _ = writeln!(text, "impl<A> Hash for {name}<A> {{\n    fn hash<H: Hasher>(&self, state: &mut H) {{\n        self.object.hash(state);\n    }}\n}}\n");
         }
@@ -851,7 +942,7 @@ impl Writer<'_, '_> {
                 let _ = writeln!(text, "        if [{}].contains(riid) {{", iids.join(", "));
                 let _ = writeln!(text, "            #[expect(unsafe_code, reason = \"QueryInterface for the newest interface of the kind\")]\n            // SAFETY: `{}` names the interface `{table}` lays out.", self.iid(&newest));
                 let _ = writeln!(text, "            if let Some(object) = unsafe {{ unknown.query::<{table}>(&{}) }} {{", self.iid(&newest));
-                let _ = writeln!(text, "                let object = System{} {{ object, api: PhantomData }};", k.name);
+                let _ = writeln!(text, "                let object = System{} {{ object, api: PhantomData{} }};", k.name, self.new_fields(kind));
                 if protected {
                     let _ = writeln!(text, "                protect_threads(&object).ok()?;");
                 }
@@ -896,9 +987,64 @@ impl Writer<'_, '_> {
                 let system = if k.api == api { format!("System{}", k.name) } else { format!("{}::System{}", direct_alias(g.apis[k.api].folder), k.name) };
                 let _ = writeln!(text, "        #[expect(unsafe_code, reason = \"QueryInterface for the newest interface of the kind\")]\n        // SAFETY: `{}` names the interface `{table}` lays out.", self.iid(&newest));
                 let _ = writeln!(text, "        if let Some(object) = unsafe {{ unknown.query::<{table}>(&{}) }} {{", self.iid(&newest));
-                let _ = writeln!(text, "            return Some({enum_path}::{}({system} {{ object, api: PhantomData }}));\n        }}", k.name);
+                let _ = writeln!(text, "            return Some({enum_path}::{}({system} {{ object, api: PhantomData{} }}));\n        }}", k.name, self.new_fields(kind));
             }
             let _ = writeln!(text, "        None\n    }};\n    body()\n}}\n");
+        }
+        // The descriptor line (src/api.rs `Exception::Descriptors`): the device that made each object, and a heap's record.
+        if let Some((device_kind, heap_kind)) = self.descriptor_kinds(api)
+            && g.needs_unknown.borrow().contains(&api)
+            && let Some(Exception::Descriptors { start, increment, made_by, desc, .. }) = g.descriptors_line()
+        {
+            let enum_path = format!("{}::UnknownObject", alias(spec));
+            let device_table = self.device_table(device_kind);
+            let _ = writeln!(text, "/// Records the device in each object one of its methods made (the descriptor line, src/api.rs): a descriptor is passed
+/// to the system only for a call of its heap's own device.");
+            let _ = writeln!(text, "fn made_by_device<A: System>(made: {enum_path}<A>, device: &ForeignObject<{device_table}>) -> {enum_path}<A> {{
+    match made {{");
+            for kind in own_kinds.iter().copied().filter(|&kind| kind != device_kind) {
+                let kind_name = &g.kinds[kind].name;
+                let _ = writeln!(text, "        {enum_path}::{kind_name}(mut object) => {{
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            {enum_path}::{kind_name}(object)
+        }}");
+            }
+            let _ = writeln!(text, "        other => other,
+    }}
+}}
+");
+            let slot_of = |place: &str| -> String {
+                let (interface, method) = place.split_once("::").unwrap_or_default();
+                let trait_name = g.trait_names.iter().find(|(k, _)| k.1 == interface).map(|(_, name)| name.clone()).unwrap_or_default();
+                format!("{}_{}", snake(&trait_name), snake(method))
+            };
+            let heap_name = &g.kinds[heap_kind].name;
+            // The description's type: what `desc` of the making method points at.
+            let (maker_interface, maker_method) = made_by.split_once("::").unwrap_or_default();
+            let desc_path = g
+                .read
+                .interfaces
+                .iter()
+                .find(|(k, _)| k.1 == maker_interface)
+                .and_then(|(_, interface)| interface.methods.iter().find(|m| m.name == maker_method))
+                .and_then(|m| m.params.iter().find(|p| p.name == *desc))
+                .and_then(|p| crate::emit::pointee(&p.ty))
+                .and_then(|(inner, _, _)| crate::emit::named(inner))
+                .map(|k| self.record_path(&k))
+                .unwrap_or_default();
+            let _ = writeln!(text, "/// Records in a heap made with `desc` where the system's descriptors start and the device's increment for its type (the
+/// descriptor line, src/api.rs); a heap whose start the system answers as zero gets no record, and no descriptor of it passes.");
+            let _ = writeln!(text, "fn record_heap<A: System>(made: {enum_path}<A>, device: &ForeignObject<{device_table}>, desc: &{desc_path}) -> {enum_path}<A> {{");
+            let _ = writeln!(text, "    let {enum_path}::{heap_name}(mut heap) = made else {{ return made; }};");
+            let _ = writeln!(text, "    let mut start = Aligned::<{{ size_of::<usize>() }}>::default();");
+            let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{start}, called out\")]\n    // SAFETY: a live object whose table holds `{start}` where the metadata orders it; the structure it returns by value (one SIZE_T) is written to our buffer, which it is passed.");
+            let _ = writeln!(text, "    let _ = unsafe {{ (heap.object.entry_points().{})(heap.object.raw(), start.0.as_mut_ptr()) }};", slot_of(start));
+            let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{increment}, called out\")]\n    // SAFETY: a live object whose table holds `{increment}` where the metadata orders it; a heap type by value.");
+            let _ = writeln!(text, "    let increment = unsafe {{ (device.entry_points().{})(device.raw(), desc.type_.0) }};", slot_of(increment));
+            let _ = writeln!(text, "    heap.descriptors = crate::heaps::HeapRecord::new(desc, get_usize(&start.0, usize::MIN), increment).map(std::sync::Arc::new);
+    {enum_path}::{heap_name}(heap)
+}}
+");
         }
         // The trait every API value of the calling glue meets: its kinds are this crate's object types.
         let mut bindings: Vec<String> = own_kinds.iter().map(|&k| format!("{} = System{}<Self>", g.kinds[k].name, g.kinds[k].name)).collect();

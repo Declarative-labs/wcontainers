@@ -283,6 +283,24 @@ pub enum Exception {
     /// other method that hands out an object asks the implementation at each call, because what it hands out may
     /// change (a context's bound state, the state a swap hands back).
     Kept { getter: &'static str },
+    /// Direct3D 12's (heap, index) descriptor line: a CPU descriptor handle (`handle`, whose one field is the address the
+    /// system writes or reads descriptors at) crosses only as the trait's `Descriptor { heap, index }`: a heap of the kind
+    /// `heap` that the call holds, and an index into it. The heap's description is what `made_by`'s `desc` passed; the
+    /// device a heap or any other object belongs to is the object of the kind `device` whose method made it.
+    ///
+    /// - The calling glue records, in each heap `made_by` makes, the system's start (`start`), the description's count and
+    ///   type, the device's increment for that type (`increment`) and the device; a descriptor becomes start + index x
+    ///   increment only for a heap so recorded, of the call's device and of the type the parameter's line names, and an
+    ///   index below the count. Every object a method of `device` makes records that device.
+    /// - The serving glue numbers each heap `made_by` serves and answers `start` and `increment` itself, never asking the
+    ///   implementation (both are left out of the trait): its own addresses, decoded back to (heap, index) and refused for
+    ///   an address that is no descriptor, a heap no longer alive, of another device or type, or an index past its count.
+    Descriptors { handle: &'static str, heap: &'static str, device: &'static str, made_by: &'static str, desc: &'static str, start: &'static str, increment: &'static str },
+    /// `method`'s `param` is a descriptor (or, with `list`, the first of a list of them) of a heap of type `heap_type`
+    /// (D3D12_DESCRIPTOR_HEAP_TYPE), as the method's documentation states. With `list` = (count, range, most): the list's
+    /// length is the parameter `count`, at most `most`; the BOOL `range` says the list is that many descriptors from the
+    /// one given (else an array of that many). The trait takes `&[Descriptor]`; the calling glue always passes an array.
+    DescriptorOf { method: &'static str, param: &'static str, heap_type: i32, list: Option<(&'static str, &'static str, u32)> },
 }
 
 pub const COMPONENT_OBJECT_MODEL: Api = Api {
@@ -792,12 +810,39 @@ pub const DIRECT3D_12: Api = Api {
     faces: &[],
     every_kind: &[],
     only: DIRECT3D_12_SUBSET,
-    exceptions: &[],
+    exceptions: DIRECT3D_12_EXCEPTIONS,
     pins: &[],
     judged: DIRECT3D_12_JUDGED,
     specials: &[],
     effects: DIRECT3D_12_EFFECTS,
 };
+
+/// Direct3D 12's exception lines: the (heap, index) descriptor line, and the heap type each descriptor parameter writes or
+/// reads (d3d12.h's documentation of each method).
+const DIRECT3D_12_EXCEPTIONS: &[Exception] = &[
+    Exception::Descriptors {
+        handle: "D3D12_CPU_DESCRIPTOR_HANDLE",
+        heap: "ID3D12DescriptorHeap",
+        device: "ID3D12Device",
+        made_by: "ID3D12Device::CreateDescriptorHeap",
+        desc: "pDescriptorHeapDesc",
+        start: "ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart",
+        increment: "ID3D12Device::GetDescriptorHandleIncrementSize",
+    },
+    // https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createshaderresourceview: a descriptor of a
+    // CBV_SRV_UAV heap (D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 0).
+    Exception::DescriptorOf { method: "ID3D12Device::CreateShaderResourceView", param: "DestDescriptor", heap_type: 0, list: None },
+    // ...-createrendertargetview: a descriptor of an RTV heap (D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 2).
+    Exception::DescriptorOf { method: "ID3D12Device::CreateRenderTargetView", param: "DestDescriptor", heap_type: 2, list: None },
+    // ...-id3d12graphicscommandlist-clearrendertargetview: the render target view's descriptor, of an RTV heap.
+    Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::ClearRenderTargetView", param: "RenderTargetView", heap_type: 2, list: None },
+    // ...-id3d12graphicscommandlist-omsetrendertargets: NumRenderTargetDescriptors (at most
+    // D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT, 8) descriptors of an RTV heap, an array or (RTsSingleHandleToDescriptorRange)
+    // that many from the one given; the depth stencil view's descriptor of a DSV heap (D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 3),
+    // or none.
+    Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::OMSetRenderTargets", param: "pRenderTargetDescriptors", heap_type: 2, list: Some(("NumRenderTargetDescriptors", "RTsSingleHandleToDescriptorRange", 8)) },
+    Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::OMSetRenderTargets", param: "pDepthStencilDescriptor", heap_type: 3, list: None },
+];
 
 /// The judgments of the enumerations Direct3D 12's subset meets, and of its numbers named as masks that the metadata
 /// links to none.
@@ -879,12 +924,12 @@ const DIRECT3D_12_SUBSET: &[&str] = &[
     "ID3D12Device::CreateCommandAllocator",
     "ID3D12Device::CreateCommandList",
     "ID3D12Device::CreateDescriptorHeap",
-    "ID3D12Device::GetDescriptorHandleIncrementSize",
+    // (GetDescriptorHandleIncrementSize and GetCPUDescriptorHandleForHeapStart are the descriptor line's: the serving glue
+    // answers them itself, and the calling glue asks them only to record a heap it made; neither is a trait method.)
     "ID3D12Device::CreateRootSignature",
     "ID3D12Device::CreateCommittedResource",
     "ID3D12Device::CreateFence",
     "ID3D12DescriptorHeap::GetDesc",
-    "ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart",
     "ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart",
     "ID3D12CommandAllocator::Reset",
     "ID3D12GraphicsCommandList::Close",
@@ -1078,6 +1123,11 @@ pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
     ("ID3D11DeviceContext::Unmap", "resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"),
     ("ID3D11DeviceContext::Unmap", "subresource", "1_u32"),
 ];
+
+/// The description of the heap the conformance suite and the hostile driver make of each type the descriptor line's methods
+/// take (`{}` is the type): two descriptors, so that the suite's index 1 is the second, not the first; not shader visible;
+/// node mask 1, a value other than zero, so that a glue zeroing it is seen.
+pub const SUITE_HEAP: &str = "&direct3d_12::structures::DescriptorHeapDesc { type_: direct3d_12::enumerations::DescriptorHeapType({}), num_descriptors: 2_u32, flags: direct3d_12::enumerations::DescriptorHeapFlags(0), node_mask: 1_u32 }";
 
 /// Calls the calling glue makes of its own during a method, which the implementation receives through both glues and not
 /// directly (method, the line the recorder logs, the reason): taken out before the conformance suite compares what the

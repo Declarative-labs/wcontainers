@@ -302,10 +302,10 @@ pub(super) fn split_types(list: &str) -> Vec<String> {
     parts
 }
 
-/// Whether the recorder of the API in `folder` carries the tests written beside it (src/emit.rs RECORDER_TESTS), which
-/// name the objects it answers (`answer_next`, RECORDER_ANSWERS): only that recorder keeps them.
+/// Whether the recorder of the API in `folder` names the objects it answers (`answer_next`, RECORDER_ANSWERS), as the
+/// tests written beside Direct3D 11's recorder (src/emit.rs RECORDER_TESTS) and Direct3D 12's descriptor test do.
 fn answers_named(folder: &str) -> bool {
-    folder == "direct3d-11"
+    folder == "direct3d-11" || folder == "direct3d-12"
 }
 
 /// The objects a test names for the recorder's next makings to answer, in the recorder `answers_named` names.
@@ -399,6 +399,10 @@ impl Writer<'_, '_> {
         }
         if let Some(element) = ty.strip_prefix("&[").or_else(|| ty.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']')) {
             let element = element.trim();
+            // A list of descriptors: each by its heap's identity and its index.
+            if let Some(one) = self.descriptor_identity("object", element) {
+                return Some(format!("{name}.iter().map(|object| {one}).collect::<Vec<_>>()"));
+            }
             let inner = element.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>'))?;
             let one = self.identity_of("object", inner)?;
             return Some(format!("{name}.iter().map(|item| item.as_ref().map_or_else(|| \"none\".to_string(), |object| {one})).collect::<Vec<_>>()"));
@@ -407,6 +411,9 @@ impl Writer<'_, '_> {
             // The kind by its API's alias and name (two APIs may each have a kind of one name).
             let api = top.split("::").next().unwrap_or(top);
             return Some(format!("named(\"{api}::{kind}\", {name}.identity())"));
+        }
+        if let Some(one) = self.descriptor_identity(name, ty) {
+            return Some(one);
         }
         // (Every reference enum of the traits is `<Name>Ref<'_, Self::Api>` or `<Name>Ref<'_, Self>`.)
         let (path, _) = ty.split_once('<')?;
@@ -427,6 +434,19 @@ impl Writer<'_, '_> {
         }
         arms.dedup();
         Some(format!("match &{name} {{ {} }}", arms.join(", ")))
+    }
+
+    /// A descriptor (the descriptor line's `Descriptor<'_, ...>`) named by its heap's identity and its index (`#n@i`); none
+    /// for any other type.
+    fn descriptor_identity(&self, name: &str, ty: &str) -> Option<String> {
+        let (path, _) = ty.trim().split_once('<')?;
+        let api = self.g.descriptor_api()?;
+        if path != format!("{}::Descriptor", alias(self.g.apis[api])) {
+            return None;
+        }
+        let Some(crate::api::Exception::Descriptors { heap, .. }) = self.g.descriptors_line() else { return None };
+        let kind = self.g.interface_api.keys().find(|k| k.1 == *heap).and_then(|k| self.g.kind_of.get(k)).copied()?;
+        Some(format!("format!(\"{{}} at {{}}\", named(\"{}::{}\", {name}.heap.identity()), {name}.index)", alias(self.g.apis[api]), self.g.kinds[kind].name))
     }
 
     /// The recorder's type of a kind, named from the recorder crate of API `from`.
