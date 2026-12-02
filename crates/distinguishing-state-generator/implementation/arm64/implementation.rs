@@ -336,7 +336,8 @@ struct Facts {
     /// Whether every register operand names a register of its own, the one choice of register numbers under which the
     /// other operands take every combination.
     register_representative: bool,
-    /// Whether some predicate the state holds leaves an element of the instruction inactive.
+    /// Whether some predicate leaves an element of the instruction inactive. One the state does not hold is named
+    /// again by a later operand, a register choice under which every value is taken once anyway.
     partial_predicate: bool,
 }
 
@@ -736,8 +737,6 @@ impl Cut {
                     };
                 }
                 Group::Data => {
-                    facts.nonfinite_source = false;
-                    facts.subnormal_source = false;
                     for (index, operand_type) in self.types.iter().enumerate() {
                         let (OperandType::FloatingPointValue { precision, .. }
                         | OperandType::ConvertedFloatingPoint { precision, .. }) = *operand_type
@@ -779,7 +778,6 @@ impl Cut {
                     facts.partial_predicate =
                         self.types.iter().enumerate().any(|(index, operand_type)| {
                             matches!(operand_type, OperandType::ScalablePredicateValue(_))
-                                && facts.held & (1 << index) != 0
                                 && self.values[index][chosen[index]]
                                     != OperandValue::Bits(u64::from(u16::MAX))
                         });
@@ -797,8 +795,8 @@ impl Cut {
         facts
     }
 
-    /// The operands whose value reaches the state once the register numbers are chosen: changing the value of one
-    /// that does not leaves the state as it was.
+    /// The operands whose value reaches the state once the register numbers are chosen: changing the value of a source
+    /// that does not leaves the state as it was. Every other operand counts as held.
     fn find_held(&self, chosen: &[usize]) -> u64 {
         let base: Vec<usize> = self
             .groups
@@ -815,16 +813,16 @@ impl Cut {
             self.domain.build_state(self.instruction, &operands)
         };
         let unchanged = build(&base);
-        let mut held = 0;
+        let mut held = u64::MAX;
         for index in 0..self.types.len() {
-            if self.groups[index] != Group::Data || self.values[index].len() < 2 {
-                held |= 1 << index;
+            // A source with a second value to change it to.
+            if self.groups[index] != Group::Data || self.values[index].get(1).is_none() {
                 continue;
             }
             let mut changed = base.clone();
             changed[index] = 1;
-            if build(&changed) != unchanged {
-                held |= 1 << index;
+            if build(&changed) == unchanged {
+                held &= !(1 << index);
             }
         }
         held
