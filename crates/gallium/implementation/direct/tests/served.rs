@@ -5,7 +5,9 @@
 #![cfg(all(mesa, feature = "hostile"))]
 
 use std::ffi::{CString, c_char};
-use std::process::Command;
+use std::io::Read as _;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -208,6 +210,48 @@ fn holds(which: i32) -> Result<(), String> {
     Ok(())
 }
 
+/// How long one process of this test binary may run before it is ended and its test fails (a hang, as a lock never let
+/// go of, told by the test's name).
+const PROCESS_LIMIT: Duration = Duration::from_secs(60);
+
+/// How often a running process is looked at.
+const PROCESS_POLL: Duration = Duration::from_millis(10);
+
+/// Runs this test binary again with `arguments` and the variable `variable` set to `value`: whether it ended with
+/// success, and what it printed; a process still running at PROCESS_LIMIT is ended and told as a hang.
+fn again(arguments: &[&str], variable: &str, value: &str) -> Result<(bool, String), String> {
+    let binary = std::env::current_exe().map_err(|error| error.to_string())?;
+    let mut child = Command::new(&binary).args(arguments).env(variable, value).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|error| error.to_string())?;
+    let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut text = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut text);
+            }
+            String::from_utf8_lossy(&text).to_string()
+        })
+    };
+    let out = drain(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>));
+    let err = drain(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn std::io::Read + Send>));
+    let start = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
+            break Some(status);
+        }
+        if start.elapsed() > PROCESS_LIMIT {
+            let _ = child.kill();
+            let _ = child.wait();
+            break None;
+        }
+        std::thread::sleep(PROCESS_POLL);
+    };
+    let text = out.join().unwrap_or_default() + &err.join().unwrap_or_default();
+    match status {
+        Some(status) => Ok((status.success(), format!("{status:?} {text}"))),
+        None => Ok((false, format!("no end within {PROCESS_LIMIT:?}, ended: {text}"))),
+    }
+}
+
 /// The environment variable naming the test a child process runs alone (`alone`).
 const ALONE_VARIABLE: &str = "WCONTAINERS_GALLIUM_ALONE";
 
@@ -219,10 +263,8 @@ fn alone(name: &str, body: impl FnOnce()) {
         println!("ALONE {name} HELD");
         return;
     }
-    let binary = std::env::current_exe().expect("the test binary");
-    let output = Command::new(&binary).args(["--exact", name, "--nocapture", "--test-threads=1"]).env(ALONE_VARIABLE, name).output().expect("the test's process runs");
-    let text = String::from_utf8_lossy(&output.stdout).to_string() + &String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success() && text.contains(&format!("ALONE {name} HELD")), "{name}, alone: {:?} {text}", output.status);
+    let (ended_well, text) = again(&["--exact", name, "--nocapture", "--test-threads=1"], ALONE_VARIABLE, name).expect("the test's process runs");
+    assert!(ended_well && text.contains(&format!("ALONE {name} HELD")), "{name}, alone: {text}");
 }
 
 /// The capabilities serve.c writes into the screen are Mesa's own: a screen of the recording implementation (which
@@ -1780,12 +1822,11 @@ fn every_case_alone() {
     // SAFETY: a plain call of our own C function.
     let cases = unsafe { wc_caller_cases() };
     assert_eq!(usize::try_from(cases).ok(), Some(EXPECTED.len()), "a log expected for every case of caller.c");
-    let binary = std::env::current_exe().expect("the test binary");
     for which in 0..cases {
-        let output = Command::new(&binary).args(["--exact", "one_case", "--nocapture", "--test-threads=1"]).env(CASE_VARIABLE, which.to_string()).output().expect("the case's process runs");
-        let text = String::from_utf8_lossy(&output.stdout).to_string() + &String::from_utf8_lossy(&output.stderr);
-        println!("SERVED CASE {which}: {}", if output.status.success() && text.contains(&format!("CASE {which} HELD")) { "held".to_string() } else { format!("FAILED {:?} {text}", output.status) });
-        assert!(output.status.success() && text.contains(&format!("CASE {which} HELD")), "case {which}: {text}");
+        let (ended_well, text) = again(&["--exact", "one_case", "--nocapture", "--test-threads=1"], CASE_VARIABLE, &which.to_string()).expect("the case's process runs");
+        let held = ended_well && text.contains(&format!("CASE {which} HELD"));
+        println!("SERVED CASE {which}: {}", if held { "held".to_string() } else { format!("FAILED {text}") });
+        assert!(held, "case {which}: {text}");
     }
 }
 
@@ -1978,16 +2019,16 @@ fn panicking_run(run: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Runs hostile runs, each alone in a process of its own (this test binary run again for one run): each process must
-/// live and its run hold.
+/// Runs hostile runs, each alone in a process of its own (this test binary run again for one run), up to the first that
+/// fails: each process must live and its run hold.
 fn panicking_runs(runs: &[String]) -> Result<(), String> {
-    let binary = std::env::current_exe().map_err(|error| error.to_string())?;
     let mut failed = Vec::new();
     for run in runs {
-        let output = Command::new(&binary).args(["--exact", "one_panicking_run", "--nocapture", "--test-threads=1"]).env(PANIC_VARIABLE, run).output().map_err(|error| error.to_string())?;
-        let text = String::from_utf8_lossy(&output.stdout).to_string() + &String::from_utf8_lossy(&output.stderr);
-        if !(output.status.success() && text.contains(&format!("RUN {run} HELD"))) {
-            failed.push(format!("{run}: {:?} {text}", output.status));
+        let (ended_well, text) = again(&["--exact", "one_panicking_run", "--nocapture", "--test-threads=1"], PANIC_VARIABLE, run)?;
+        if !(ended_well && text.contains(&format!("RUN {run} HELD"))) {
+            // (The first run that fails is enough; the rest are not run, so a hang ends the test after one limit.)
+            failed.push(format!("{run}: {text}"));
+            break;
         }
     }
     if failed.is_empty() { Ok(()) } else { Err(failed.join("\n")) }
