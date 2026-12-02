@@ -25,8 +25,8 @@ use wcontainers_processor_architecture::{
 use wcontainers_processor_architecture_arm64::memory::report_changed_bytes;
 use wcontainers_processor_architecture_arm64::system_register::PROCESS_STATE_CONTROLS;
 use wcontainers_processor_architecture_arm64::{
-    Arm64, ConditionFlags, DataAccess, ExclusiveMonitor, INSTRUCTION_SIZE, InstructionFetch, Nzcv,
-    PagePermission, Processor, User,
+    Arm64, ConditionFlags, DataAccess, Exception, ExclusiveMonitor, INSTRUCTION_SIZE,
+    InstructionFetch, Nzcv, PagePermission, Processor, User,
 };
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use zerocopy::{FromZeros, IntoBytes};
@@ -159,7 +159,20 @@ const BREAKPOINT_ON_A64_INSTRUCTION: u64 = 0b1111 << 5;
 
 /// The words after which this chip takes no software step, each as the bits that decide it and their value: CPP RCTX
 /// with any register (MEASURED on a Neoverse V2: the next word runs, with no exit to KVM).
-const STEP_SKIPPING_WORDS: [(u32, u32); 1] = [(0xFFFF_FFE0, 0xD50B_73E0)];
+const STEP_SKIPPING_WORDS: &[(u32, u32)] = &[(0xFFFF_FFE0, 0xD50B_73E0)];
+
+/// The branches, each as the bits that decide it and their value, from Arm's
+/// [index by encoding](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding/Branches--Exception-Generating-and-System-instructions):
+/// a conditional or miscellaneous branch (bits 31:25 0101010), an unconditional branch by an immediate (30:26 00101),
+/// a compare or test and branch (30:26 01101), a compare and branch of FEAT_CMPBR (30:25 111010) and an unconditional
+/// branch by a register (31:25 1101011). Only these may leave the program counter elsewhere than at the next word.
+const BRANCHES: [(u32, u32); 5] = [
+    (0xFE00_0000, 0x5400_0000),
+    (0x7C00_0000, 0x1400_0000),
+    (0x7C00_0000, 0x3400_0000),
+    (0x7E00_0000, 0x7400_0000),
+    (0xFE00_0000, 0xD600_0000),
+];
 
 /// A slot loaded for the next run, and the pages of it that EL0 may write.
 struct LoadedSlot {
@@ -230,6 +243,13 @@ pub enum Refusal {
     SlotNotRun,
     /// A predicate or FFR holds a set bit on a chip without SVE, which has neither.
     PredicatesWithoutScalableVectors,
+    /// The run went past the state's one instruction, which is no branch: it ended at the program counter, with the
+    /// exception, that only a second instruction gives, as where the chip skips the step after a word it is not known
+    /// to skip it after.
+    MoreThanOneInstruction {
+        program_counter: u64,
+        exception: Option<Exception>,
+    },
 }
 
 /// One KVM virtual machine with one virtual CPU, bound to the thread that made it, that runs one instruction a state.
@@ -269,6 +289,11 @@ pub struct KvmSingleStepMachine {
     /// The address the first breakpoint is on, set only while the state run is one whose word skips the step; with it
     /// MDSCR_EL1.MDE is set, which also lets EL0 read the debug communications registers, so it is off otherwise.
     next_word_breakpoint: Option<u64>,
+    /// The words after which this chip takes no step, as [`STEP_SKIPPING_WORDS`] gives them.
+    step_skipping_words: &'static [(u32, u32)],
+    /// Whether a run is one instruction, the software step on: so for every machine but one a test turns the step off
+    /// on, to run a sequence until an exception.
+    stepped: bool,
 }
 
 /// What the guest holds between states when loading incrementally.
@@ -345,6 +370,8 @@ impl KvmSingleStepMachine {
             },
             renew_machine: false,
             next_word_breakpoint: None,
+            step_skipping_words: STEP_SKIPPING_WORDS,
+            stepped: true,
         };
         source.set_up()?;
         Ok(source)
@@ -355,6 +382,8 @@ impl KvmSingleStepMachine {
         let mut renewed = Self::with_loading(self.loading)
             .map_err(|MachineError(error)| Refusal::KvmFailed(error))?;
         renewed.entry_path = self.entry_path;
+        renewed.step_skipping_words = self.step_skipping_words;
+        renewed.stepped = self.stepped;
         *self = renewed;
         Ok(())
     }
@@ -854,11 +883,27 @@ impl KvmSingleStepMachine {
                 Refusal::SlotNotRun
             });
         }
-        *processor = to_processor(
+        let after = to_processor(
             &slot.after,
             slot.before.program_counter,
             self.next_word_breakpoint.is_some(),
         );
+        let mut word = [0; INSTRUCTION_SIZE as usize];
+        compose_bytes(slot.before.program_counter, values, memory, &mut word);
+        if self.stepped
+            && !is_one_step(
+                u32::from_le_bytes(word),
+                slot.before.program_counter,
+                &after,
+            )
+        {
+            self.renew_machine = true;
+            return Err(Refusal::MoreThanOneInstruction {
+                program_counter: after.program_counter,
+                exception: after.exception,
+            });
+        }
+        *processor = after;
         let mut before = mem::take(&mut self.bytes_before);
         let mut after = mem::take(&mut self.bytes_after);
         for run in &self.writable_runs[loaded.writable.clone()] {
@@ -987,10 +1032,13 @@ impl KvmSingleStepMachine {
         mutation_hook: &mut impl MemorySink<Arm64<User>>,
     ) -> Result<(), Refusal> {
         resolve_memory(memory, resolved)?;
-        let breakpoint =
-            find_step_skipping_word(processor.program_counter, memory, resolved).then(|| {
-                to_canonical_address(processor.program_counter.wrapping_add(INSTRUCTION_SIZE))
-            });
+        let breakpoint = find_step_skipping_word(
+            self.step_skipping_words,
+            processor.program_counter,
+            memory,
+            resolved,
+        )
+        .then(|| to_canonical_address(processor.program_counter.wrapping_add(INSTRUCTION_SIZE)));
         self.place_breakpoint(breakpoint)?;
         self.start_batch();
         let resident_pages = match self.loading {
@@ -1497,8 +1545,10 @@ fn to_registers(processor: &Processor<()>) -> Registers {
     }
 }
 
-/// Whether the word at the address is one after which this chip takes no step, where a program can execute it.
+/// Whether the word at the address is one of the words after which this chip takes no step, where a program can
+/// execute it.
 fn find_step_skipping_word(
+    words: &[(u32, u32)],
     address: u64,
     memory: &[MemoryDelta<'_, Arm64<User>>],
     resolved: &Resolved,
@@ -1512,9 +1562,24 @@ fn find_step_skipping_word(
     let mut word = [0; INSTRUCTION_SIZE as usize];
     compose_bytes(address, &resolved.values, memory, &mut word);
     let word = u32::from_le_bytes(word);
-    STEP_SKIPPING_WORDS
+    words
         .iter()
         .any(|(decided, value)| word & decided == *value)
+}
+
+/// Whether the processor after a run is one the word's one instruction at the address can leave: a branch may leave
+/// the program counter anywhere; any other instruction completes at the next word, or raises its own exception there
+/// (SVC) or at its own address (every other). An exception at another address, or a completed step elsewhere, needs a
+/// second instruction.
+fn is_one_step(word: u32, address: u64, after: &Processor<()>) -> bool {
+    let next = address.wrapping_add(INSTRUCTION_SIZE);
+    BRANCHES
+        .iter()
+        .any(|(decided, value)| word & decided == *value)
+        || match after.exception {
+            None | Some(Exception::SupervisorCall { .. }) => after.program_counter == next,
+            Some(_) => after.program_counter == address,
+        }
 }
 
 /// The address with the bits above a program's sign-extended from its top bit, as a breakpoint register holds it.

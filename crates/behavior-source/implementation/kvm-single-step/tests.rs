@@ -662,3 +662,86 @@ fn a_run_ends_before_the_next_word_where_the_chip_skips_the_step() {
         }
     }
 }
+
+/// [B](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/B--Branch-) 8 bytes on.
+const BRANCH_ON: u32 = 0x1400_0002;
+/// [B.AL](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/B-cond--Branch-conditionally-) 8 bytes on.
+const BRANCH_ALWAYS_ON: u32 = 0x5400_004E;
+/// [CBZ X0](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/CBZ--Compare-and-branch-on-zero-) 8 bytes on.
+const BRANCH_IF_ZERO_ON: u32 = 0xB400_0040;
+/// [TBZ X0, #0](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/TBZ--Test-bit-and-branch-if-zero-) 8 bytes on.
+const BRANCH_IF_BIT_CLEAR_ON: u32 = 0x3600_0040;
+/// [BR X1](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/BR--Branch-to-register-).
+const BRANCH_TO_X1: u32 = 0xD61F_0020;
+
+/// A run is one instruction: a branch of each of Arm's kinds lands where it branches to, while on a machine that does
+/// not know the chip skips the step after CPP RCTX, the ADD after it runs too, or the fetch of the word after it faults
+/// at its page's end, and either run is refused with where the second instruction left it.
+#[test]
+#[ignore = "needs KVM"]
+fn a_run_past_its_one_instruction_is_refused_and_a_branch_is_not() {
+    let at_page_end = CODE + PAGE_SIZE - INSTRUCTION_SIZE;
+    for (loading, entry_path) in LOADINGS.into_iter().flat_map(|loading| {
+        [EntryPath::Plain, EntryPath::Incremental].map(|entry| (loading, entry))
+    }) {
+        let mut chip = to_machine(loading);
+        chip.entry_path = entry_path;
+        let landing = CODE + 2 * INSTRUCTION_SIZE;
+        for word in [
+            BRANCH_ON,
+            BRANCH_ALWAYS_ON,
+            BRANCH_IF_ZERO_ON,
+            BRANCH_IF_BIT_CLEAR_ON,
+            BRANCH_TO_X1,
+        ] {
+            let after = to_after(&mut chip, to_state(word, landing, ConditionFlags::empty()));
+            assert_eq!(
+                (after.processor.exception, after.processor.program_counter),
+                (None, landing),
+                "{loading:?} {entry_path:?} {word:#x}"
+            );
+        }
+        chip.step_skipping_words = &[];
+        let mut followed = to_state(
+            PREFETCH_PREDICTION_RESTRICTION,
+            DATA,
+            ConditionFlags::empty(),
+        );
+        followed
+            .memory_mutations
+            .push(MemoryDelta::ValueAssignment {
+                start: CODE + INSTRUCTION_SIZE,
+                bytes: Cow::Owned([ADD_ONE.to_le_bytes(), BREAKPOINT.to_le_bytes()].concat()),
+            });
+        let mut before_data = to_state(
+            PREFETCH_PREDICTION_RESTRICTION,
+            DATA,
+            ConditionFlags::empty(),
+        );
+        before_data.processor.program_counter = at_page_end;
+        before_data.memory_mutations[1] = MemoryDelta::ValueAssignment {
+            start: at_page_end,
+            bytes: Cow::Owned(PREFETCH_PREDICTION_RESTRICTION.to_le_bytes().to_vec()),
+        };
+        for (before, second) in [
+            (followed, CODE + 2 * INSTRUCTION_SIZE),
+            (before_data, at_page_end + INSTRUCTION_SIZE),
+        ] {
+            match chip.execute_single_instruction(before) {
+                Err(Refusal::MoreThanOneInstruction {
+                    program_counter, ..
+                }) if program_counter == second => {}
+                Err(other) => panic!("{loading:?} {entry_path:?}: {other:?}"),
+                Ok(after) => panic!(
+                    "{loading:?} {entry_path:?}: recorded {:?} at {:#x}",
+                    after.processor.exception, after.processor.program_counter
+                ),
+            }
+        }
+        // The machine made after a refusal keeps the list it was given.
+        assert!(
+            chip.step_skipping_words.is_empty(),
+            "{loading:?} {entry_path:?}"
+        );
+    }
+}

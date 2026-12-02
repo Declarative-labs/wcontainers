@@ -57,6 +57,7 @@ fn to_sequence(words: &[u32], loaded: u64, stored: u64) -> ExecutionState<'stati
 /// A machine on which a run goes on until an exception, with neither the step nor the breakpoint on.
 fn to_unstepped_machine() -> KvmSingleStepMachine {
     let mut chip = to_machine(MemoryLoading::Incremental);
+    chip.stepped = false;
     for register in [Register::DebugControl, Register::BreakpointControl] {
         if let Err(error) = chip.machine.set(register, 0) {
             panic!("turning off {register:?}: {error:?}");
