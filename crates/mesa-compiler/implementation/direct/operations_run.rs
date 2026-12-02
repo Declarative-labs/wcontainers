@@ -852,9 +852,10 @@ OpReturn
 OpFunctionEnd
 ";
 
-/// A vertex program (SPIR-V assembly) of a vec4[2] output at location 0 decorated Invariant, and a plain vec4 output
-/// at location 2: a vertex program's outputs are not arrayed by stage, so the array is the output's own and covers
-/// locations 0 and 1.
+/// A vertex program (SPIR-V assembly) of a vec4[2] output at location 0 decorated Invariant beside a plain one.
+///
+/// The plain vec4 output is at location 2. A vertex program's outputs are not arrayed by stage, so the array is the
+/// output's own and covers locations 0 and 1.
 const ARRAY_INVARIANT_SPIRV: &str = "
 OpCapability Shader
 OpMemoryModel Logical GLSL450
@@ -892,7 +893,9 @@ OpReturn
 OpFunctionEnd
 ";
 
-/// Invariance is an output's alone and covers only its own slots (flat.h's `invariant`): of a vertex program, both
+/// Invariance is an output's alone and covers only its own slots (flat.h's `invariant`).
+///
+/// Of a vertex program, both
 /// slots of the vec4[2] output at location 0 decorated Invariant are invariant (locations 0 and 1: 1 each) and the output
 /// at location 2 is not (0): an array that is not arrayed by stage is the output's own type, and an Invariant decoration
 /// covers the whole variable (SPIR-V 1.6 §3.20 Invariant; GLSL 4.50 §4.8.1); of a tessellation control

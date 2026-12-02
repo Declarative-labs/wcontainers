@@ -14,8 +14,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// Runs `body`, answering `failed` for a panic. The panic's payload is dropped under a guard of its own, since its drop
-/// may panic too; so is the payload of that panic, until one drops without panicking.
+/// Runs `body`, answering `failed` for a panic.
+///
+/// The panic's payload is dropped under a guard of its own, since its drop may panic too; so is the payload of that
+/// panic, until one drops without panicking.
 pub fn guarded<R>(failed: R, body: impl FnOnce() -> R) -> R {
     match catch_unwind(AssertUnwindSafe(body)) {
         Ok(answer) => answer,
@@ -97,14 +99,16 @@ impl<T> Map<T> {
         self.objects.lock().unwrap_or_else(PoisonError::into_inner).get(&key).cloned()
     }
 
-    /// The object of a key taken out whoever else holds it at this moment (a counted object's glue handle let go: the
-    /// object ends with its last handle, outside the lock); None for a key not held.
+    /// Takes the object of a key out whoever else holds it at this moment; None for a key not held.
+    ///
+    /// A counted object's glue handle let go: the object ends with its last handle, outside the lock.
     pub fn remove(&self, key: usize) -> Option<Arc<Shield<T>>> {
         self.objects.lock().unwrap_or_else(PoisonError::into_inner).remove(&key)
     }
 
-    /// The object of a key taken out, to be given back to the implementation by value or ended; None for a key not
-    /// held, and for an object another call holds at this moment (it stays, and the call is refused).
+    /// Takes the object of a key out, to be given back to the implementation by value or ended.
+    ///
+    /// None for a key not held, and for an object another call holds at this moment (it stays, and the call is refused).
     pub fn take(&self, key: usize) -> Option<Shield<T>> {
         let taken = self.objects.lock().unwrap_or_else(PoisonError::into_inner).remove(&key)?;
         match Arc::try_unwrap(taken) {

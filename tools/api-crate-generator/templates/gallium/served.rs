@@ -175,15 +175,18 @@ fn holds(which: i32) -> Result<(), String> {
     Ok(())
 }
 
-/// How long one process of this test binary may run before it is ended and its test fails (a hang, as a lock never let
-/// go of, told by the test's name).
+/// How long one process of this test binary may run before it is ended and its test fails.
+///
+/// A hang, as a lock never let go of, is told by the test's name.
 const PROCESS_LIMIT: Duration = Duration::from_secs(60);
 
 /// How often a running process is looked at.
 const PROCESS_POLL: Duration = Duration::from_millis(10);
 
-/// Runs this test binary again with `arguments` and the variable `variable` set to `value`: whether it ended with
-/// success, and what it printed; a process still running at PROCESS_LIMIT is ended and told as a hang.
+/// Runs this test binary again with `arguments` and the variable `variable` set to `value`.
+///
+/// Whether it ended with success, and what it printed; a process still running at PROCESS_LIMIT is ended and told
+/// as a hang.
 fn again(arguments: &[&str], variable: &str, value: &str) -> Result<(bool, String), String> {
     let binary = std::env::current_exe().map_err(|error| error.to_string())?;
     let mut child = Command::new(&binary).args(arguments).env(variable, value).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|error| error.to_string())?;
@@ -220,8 +223,9 @@ fn again(arguments: &[&str], variable: &str, value: &str) -> Result<(bool, Strin
 /// The environment variable naming the test a child process runs alone (`alone`).
 const ALONE_VARIABLE: &str = "WCONTAINERS_GALLIUM_ALONE";
 
-/// Runs `body` as the test `name` in a process of its own (this test binary run again for that test alone), so that a
-/// crash in C fails the test by its own name; in that process, runs `body`.
+/// Runs `body` as the test `name` in a process of its own, so that a crash in C fails the test by its own name.
+///
+/// This test binary is run again for that test alone, and in that process runs `body`.
 fn alone(name: &str, body: impl FnOnce()) {
     if std::env::var(ALONE_VARIABLE).as_deref() == Ok(name) {
         body();
@@ -321,6 +325,8 @@ fn a_refused_context_is_none() {
     });
 }
 
+/// A resource made from caller.c's template reaches the implementation and Mesa as templated, and ends at its release.
+///
 /// A resource made from caller.c's template of every field its own reaches the implementation as that template
 /// (`RESOURCE_FILLED`), and Mesa's object holds what Mesa reads back of it (caller.c's checks: every field of the
 /// template, Mesa's count at one reference, this screen, no next plane or client heap); a second is its own object; no
@@ -332,24 +338,29 @@ fn resources_made_as_templated_and_let_go() {
     panicking_runs(&["resources".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// Threads of their own making and letting go of resources on one screen at once (as Mesa's threads may): every resource
-/// is made and ends at its release, the screen's list of what serve.c holds stays whole (no crash, nothing freed twice,
-/// under AddressSanitizer) and ends empty, and nothing is left once the screen is destroyed. A process of its own.
+/// Threads of their own making and letting go of resources on one screen at once (as Mesa's threads may).
+///
+/// Every resource is made and ends at its release, the screen's list of what serve.c holds stays whole (no crash,
+/// nothing freed twice, under AddressSanitizer) and ends empty, and nothing is left once the screen is destroyed. A
+/// process of its own.
 #[test]
 fn resources_made_and_let_go_on_many_threads() {
     panicking_runs(&["many threads".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// A resource let go of through a screen that never made it is refused there (it lives on, still held by its own
-/// screen's serve.c, and C frees nothing), and ends when let go of through its own screen: the second screen's
-/// implementation receives nothing but its destroy. A process of its own.
+/// A resource let go of through a screen that never made it is refused there and lives on.
+///
+/// It is still held by its own screen's serve.c and C frees nothing; it ends when let go of through its own screen. The
+/// second screen's implementation receives nothing but its destroy. A process of its own.
 #[test]
 fn a_resource_let_go_of_elsewhere_lives_on() {
     panicking_runs(&["elsewhere".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// serve.c's allocations refused: a screen not served (serve answers None and the implementation, never asked, ends);
-/// a context and a resource not given, the implementation never asked; nothing left. A process of its own.
+/// Allocations of serve.c refused give Mesa nothing.
+///
+/// A screen not served (serve answers None and the implementation, never asked, ends); a context and a resource not
+/// given, the implementation never asked; nothing left. A process of its own.
 #[test]
 fn a_refused_allocation_gives_mesa_nothing() {
     panicking_runs(&["refused allocations".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
@@ -360,8 +371,9 @@ fn same<T: PartialEq + std::fmt::Debug>(got: T, expected: T, what: &str) -> Resu
     if got == expected { Ok(()) } else { Err(format!("{what}: {got:?}, expected {expected:?}")) }
 }
 
-/// The resources' runs (`resources`, `many threads`, `elsewhere`, `refused allocations`), each in the process
-/// `one_panicking_run` makes for it; None for a run of another name.
+/// Runs one of the resources' runs in the process `one_panicking_run` makes for it; None for a run of another name.
+///
+/// The runs are `resources`, `many threads`, `elsewhere` and `refused allocations`.
 fn resource_run(run: &str) -> Option<Result<(), String>> {
     let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
     let destroyed = || vec!["destroy".to_string()];
@@ -449,15 +461,19 @@ fn resource_run(run: &str) -> Option<Result<(), String>> {
     Some(result)
 }
 
-/// A resource the implementation refuses, or whose call panics: Mesa is given none, the implementation received the
-/// template, and nothing is left (each run a process of its own).
+/// A resource the implementation refuses, or whose call panics.
+///
+/// Mesa is given none, the implementation received the template, and nothing is left (each run a process of its
+/// own).
 #[test]
 fn a_refused_resource_is_none() {
     panicking_runs(&["refused resource".to_string(), "panicking resource".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// What wc_caller_answers must see: the screen's three names (get_name, get_vendor, get_device_vendor), whether the
-/// format is supported, the context's timestamp and its reset status.
+/// What wc_caller_answers must see.
+///
+/// The screen's three names (get_name, get_vendor, get_device_vendor), whether the format is supported, the
+/// context's timestamp and its reset status.
 struct Answered {
     names: [Vec<u8>; NAMES],
     supported: bool,
@@ -465,8 +481,9 @@ struct Answered {
     status: wcontainers_gallium::values::ResetStatus,
 }
 
-/// Serves `recording` and runs wc_caller_answers on it expecting `expected`: the number of the first answer that differs
-/// (0 when none does).
+/// Serves `recording` and runs wc_caller_answers on it expecting `expected`.
+///
+/// The number of the first answer that differs (0 when none does).
 fn answered(recording: Recording, expected: &Answered) -> Result<i32, String> {
     let [name, vendor, device_vendor] = expected.names.clone().map(|text| CString::new(text).map_err(|error| error.to_string()));
     let (name, vendor, device_vendor) = (name?, vendor?, device_vendor?);
@@ -478,19 +495,21 @@ fn answered(recording: Recording, expected: &Answered) -> Result<i32, String> {
     Ok(answer)
 }
 
-/// The log of a wc_caller_answers run after the screen's capabilities: the names asked once while the screen was made
-/// (Mesa's later reads are C's), the context made with no private pointer, is_format_supported as caller.c asked it
-/// (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_TEXTURE_2D_ARRAY, 4 and 2 samples, render target and sampler view), the
-/// timestamp, the reset status, both destroys.
+/// The log of a wc_caller_answers run after the screen's capabilities.
+///
+/// The names asked once while the screen was made (Mesa's later reads are C's), the context made with no private
+/// pointer, is_format_supported as caller.c asked it (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_TEXTURE_2D_ARRAY, 4 and 2
+/// samples, render target and sampler view), the timestamp, the reset status, both destroys.
 fn answers_log() -> Vec<String> {
     use wcontainers_gallium::values::{Format, PIPE_BIND_RENDER_TARGET, PIPE_BIND_SAMPLER_VIEW, TextureTarget};
     let supported = format!("is_format_supported format {:?} target {:?} sample_count 4 storage_sample_count 2 bindings {}", Format::PIPE_FORMAT_R8G8B8A8_UNORM, TextureTarget::PIPE_TEXTURE_2D_ARRAY, PIPE_BIND_RENDER_TARGET | PIPE_BIND_SAMPLER_VIEW);
     ["get_name", "get_vendor", "get_device_vendor", "context_create priv_ 0 flags 0", &supported, "get_timestamp", "get_device_reset_status", "destroy", "destroy"].map(str::to_string).to_vec()
 }
 
-/// The answer runs: what the recording answers, and what C must see. Each name as given up to its first zero byte (C's
-/// end of text) and at most 256 bytes (serve.rs BYTES); the flag; the timestamp, all 64 bits; a reset status Mesa
-/// declares as itself, any other as a reset of unknown cause.
+/// The answer runs: what the recording answers, and what C must see.
+///
+/// Each name as given up to its first zero byte (C's end of text) and at most 256 bytes (serve.rs BYTES); the flag;
+/// the timestamp, all 64 bits; a reset status Mesa declares as itself, any other as a reset of unknown cause.
 fn answer_runs() -> Vec<(Answers, Answered)> {
     use wcontainers_gallium::values::ResetStatus;
     let own = |name: &str| name.as_bytes().to_vec();
@@ -506,8 +525,9 @@ fn answer_runs() -> Vec<(Answers, Answered)> {
     ]
 }
 
-/// Every answer of the implementation reaches Mesa as it gave it, within what C can hold (`answer_runs`), each run alone
-/// in a process of its own.
+/// Every answer of the implementation reaches Mesa as it gave it, within what C can hold (`answer_runs`).
+///
+/// Each run is alone in a process of its own.
 #[test]
 fn every_answer_reaches_mesa() {
     let runs: Vec<String> = (0..answer_runs().len()).map(|k| format!("answers {k}")).collect();
@@ -563,10 +583,11 @@ fn planted(info: &std::panic::PanicHookInfo<'_>) -> bool {
     payload.is::<Exploding>() || ["the recording's call", "a drop of the recording", "a panic payload's drop"].iter().any(|start| text.starts_with(start))
 }
 
-/// What case 0 must give with the implementation's call `k` (in the order received) panicking: the status C sees and the
-/// log. A panicking call is answered as a refusal: a context or a state not made, which ends the case (states() returns
-/// 10 to 14 by kind; both samplers are made in one statement before either is looked at), and C destroys what it holds;
-/// any other call's answer changes nothing C sees, so the log is the whole one.
+/// What case 0 must give with the implementation's call `k` (in the order received) panicking.
+///
+/// The status C sees and the log. A panicking call is answered as a refusal: a context or a state not made, which ends
+/// the case (states() returns 10 to 14 by kind; both samplers are made in one statement before either is looked at), and
+/// C destroys what it holds; any other call's answer changes nothing C sees, so the log is the whole one.
 fn panicking_case(k: usize) -> (i32, Vec<String>) {
     let whole = first_case();
     let name = whole.get(k).and_then(|call| call.split(' ').next()).unwrap_or_default();
@@ -585,11 +606,11 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
     (status, log)
 }
 
-/// One hostile run in the process `one_panicking_run` is for: `payload` (a panic whose payload's drop panics, under the
-/// glue's guard), `every` (every call and drop of the implementation panics), `left` (states never given back, each drop
-/// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or
-/// `readers` (those calls panicking) or `answers k` (answer run k, no panic). What C sees and what reached the implementation must be as stated, every value of the implementation
-/// must have died, and no memory may be left.
+/// One hostile run in the process `one_panicking_run` is for.
+///
+/// `payload` (a panic whose payload's drop panics, under the glue's guard), `every` (every call and drop of the implementation panics), `left` (states never given back, each drop
+/// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
+/// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
     if let Some(result) = resource_run(run) {
         return result;
@@ -718,8 +739,9 @@ fn panicking_run(run: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Runs hostile runs, each alone in a process of its own (this test binary run again for one run), up to the first that
-/// fails: each process must live and its run hold.
+/// Runs hostile runs, each alone in a process of its own (this test binary run again for one run), up to the first that fails.
+///
+/// Each process must live and its run hold.
 fn panicking_runs(runs: &[String]) -> Result<(), String> {
     let mut failed = Vec::new();
     for run in runs {
@@ -733,8 +755,9 @@ fn panicking_runs(runs: &[String]) -> Result<(), String> {
     if failed.is_empty() { Ok(()) } else { Err(failed.join("\n")) }
 }
 
-/// A panic whose payload's own drop panics stays in Rust: `guarded` answers its failure, the payload is dropped once and
-/// the panic of its drop is caught too.
+/// A panic whose payload's own drop panics stays in Rust.
+///
+/// `guarded` answers its failure, the payload is dropped once and the panic of its drop is caught too.
 #[test]
 fn a_panic_payload_whose_drop_panics_stays_in_rust() {
     panicking_runs(&["payload".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
@@ -746,30 +769,36 @@ fn panicking_answers_stay_in_rust() {
     panicking_runs(&["names".to_string(), "readers".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// An implementation of which every call and every drop panics: the process lives, C is given no context (status 2)
-/// and Mesa's defaults for every capability, the screen is destroyed, and the screen and everything of it dies.
+/// An implementation of which every call and every drop panics.
+///
+/// The process lives, C is given no context (status 2) and Mesa's defaults for every capability, the screen is
+/// destroyed, and the screen and everything of it dies.
 #[test]
 fn every_call_and_drop_panicking_stays_in_rust() {
     panicking_runs(&["every".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// States of every kind, a resource and a context never given back, whose drops all panic: they die with the screen, each alone (a drop of one
-/// while another's panic unwinds would abort the process), before the screen, and the process lives.
+/// States of every kind, a resource and a context never given back, whose drops all panic.
+///
+/// They die with the screen, each alone (a drop of one while another's panic unwinds would abort the process), before the screen, and the
+/// process lives.
 #[test]
 fn values_left_behind_die_alone_with_the_screen() {
     panicking_runs(&["left".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// Case 0 with each call of the implementation panicking in turn (and each drop panicking): the process lives, C sees
-/// what `panicking_case` states, and every value of the implementation dies.
+/// Case 0 with each call of the implementation panicking in turn (and each drop panicking).
+///
+/// The process lives, C sees what `panicking_case` states, and every value of the implementation dies.
 #[test]
 fn each_call_panicking_stays_in_rust() {
     let runs: Vec<String> = (0..first_case().len()).map(|k| format!("call {k}")).collect();
     panicking_runs(&runs).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// The run PANIC_VARIABLE names, in the process `panicking_runs` makes for it; where it names none, nothing. The planted
-/// panics' messages are not printed.
+/// The run PANIC_VARIABLE names, in the process `panicking_runs` makes for it; where it names none, nothing.
+///
+/// The planted panics' messages are not printed.
 #[test]
 fn one_panicking_run() {
     let Ok(run) = std::env::var(PANIC_VARIABLE) else { return };

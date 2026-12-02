@@ -44,8 +44,9 @@ const NEGATIVE_FOUND: &str = "negative-found";
 const SAME_HANDLE: &str = "same-handle";
 /// The stand-in's way of giving null for the client extensions (eglQueryString of no display).
 const NO_CLIENT_EXTENSIONS: &str = "no-client-extensions";
-/// The stand-in's ways of naming client extensions that hold EGL_KHR_client_get_all_proc_addresses as a part but not
-/// it, and of naming it between others.
+/// The stand-in's ways of naming client extensions that hold EGL_KHR_client_get_all_proc_addresses only in part.
+///
+/// It also names the extension itself between others.
 const OTHER_CLIENT_EXTENSIONS: &str = "other-client-extensions";
 const AMONG_CLIENT_EXTENSIONS: &str = "among-client-extensions";
 /// The stand-in's way of holding eglMakeCurrent: it makes INSIDE, then waits for RELEASE before it answers.
