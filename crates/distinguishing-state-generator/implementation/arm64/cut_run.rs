@@ -1,17 +1,22 @@
 //! What the module documentation promises of the states, checked on every listed instruction's states: the FPCR bits a
 //! chip holds, register numbers chosen together, an access that only moves, FPSR beside FPCR, a system register
-//! encoding that decides the outcome alone, and a condition that only chooses a path.
+//! encoding that decides the outcome alone, a condition that only chooses a path, a source that rounds nothing, and
+//! a predicate that leaves an element inactive.
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 
 use wcontainers_distinguishing_state_generator_arm64::CriticalValueCut;
 use wcontainers_instruction_input_domain::InstructionInputDomain;
+use wcontainers_instruction_input_domain_arm64::advanced_simd::{
+    LaneKind, LaneWidth, SimdOperand, SimdRole,
+};
+use wcontainers_instruction_input_domain_arm64::sve_remaining::{ElementValues, RemainingOperand};
 use wcontainers_instruction_input_domain_arm64::{
     AccessPlacement, Arm64InputDomain, CodePlacement, DataPage, OperandType, OperandValue,
-    advanced_simd, sve_remaining,
 };
-use wcontainers_processor_architecture::{MemoryDelta, ProcessorArchitecture};
+use wcontainers_processor_architecture::{ExecutionState, MemoryDelta, ProcessorArchitecture};
+use wcontainers_processor_architecture_arm64::encoding::Field;
 use wcontainers_processor_architecture_arm64::floating_point::Precision;
 use wcontainers_processor_architecture_arm64::load_store::Transfer;
 use wcontainers_processor_architecture_arm64::operand::{Operand, RegisterThirtyOne};
@@ -35,31 +40,32 @@ fn to_cases(instruction: Instruction<Infallible>) -> (Vec<OperandType>, Vec<Vec<
     (types, operands)
 }
 
-/// The word each state of the instruction holds at its program counter, little-endian, keyed by its operands; none
-/// where memory does not hold all four bytes.
+/// The word the state holds at its program counter, little-endian; none where memory does not hold all four bytes.
+fn to_word(state: &ExecutionState<'static, Arm64<User>>) -> Option<u32> {
+    let byte = |address: u64| {
+        state
+            .memory_mutations
+            .iter()
+            .rev()
+            .find_map(|mutation| match mutation {
+                MemoryDelta::ValueAssignment { start, bytes } => {
+                    let offset = usize::try_from(address.checked_sub(*start)?).ok()?;
+                    bytes.get(offset).copied()
+                }
+                MemoryDelta::PermissionAssignment { .. } => None,
+            })
+    };
+    let program_counter = state.processor.program_counter;
+    (0..4).try_fold(0, |word, offset: u64| {
+        Some(word | u32::from(byte(program_counter.wrapping_add(offset))?) << (8 * offset))
+    })
+}
+
+/// The word each state of the instruction holds at its program counter, keyed by its operands.
 fn to_words(instruction: Instruction<Infallible>) -> BTreeMap<String, Option<u32>> {
     CriticalValueCut::default()
         .generate_states_with_operands(instruction)
-        .map(|(operands, state)| {
-            let byte = |address: u64| {
-                state
-                    .memory_mutations
-                    .iter()
-                    .rev()
-                    .find_map(|mutation| match mutation {
-                        MemoryDelta::ValueAssignment { start, bytes } => {
-                            let offset = usize::try_from(address.checked_sub(*start)?).ok()?;
-                            bytes.get(offset).copied()
-                        }
-                        MemoryDelta::PermissionAssignment { .. } => None,
-                    })
-            };
-            let program_counter = state.processor.program_counter;
-            let word = (0..4).try_fold(0, |word, offset: u64| {
-                Some(word | u32::from(byte(program_counter.wrapping_add(offset))?) << (8 * offset))
-            });
-            (format!("{operands:?}"), word)
-        })
+        .map(|(operands, state)| (format!("{operands:?}"), to_word(&state)))
         .collect()
 }
 
@@ -92,30 +98,35 @@ fn count_values(states: &[&Vec<OperandValue>], operand: usize) -> usize {
     values.len()
 }
 
+/// The kind of register a register number operand names, each with numbers of its own: the general-purpose, the
+/// SIMD and floating-point (and SVE vector) and the SVE predicate registers; none for any other operand.
+const fn to_register_kind(operand_type: OperandType) -> Option<u8> {
+    match operand_type {
+        OperandType::RegisterNumber(_) => Some(0),
+        OperandType::VectorRegisterNumber(_)
+        | OperandType::ScalableVectorNumber { .. }
+        | OperandType::VectorListNumber(_) => Some(1),
+        OperandType::PredicateRegisterNumber(_) | OperandType::PredicateNumber(_) => Some(2),
+        _ => None,
+    }
+}
+
 /// Whether every register number operand of the state names a register of its own: an ordinary one, another than any
-/// other field's. Only under this first choice do the other operands take every combination.
+/// other field's of its kind. Only under this first choice do the other operands take every combination.
 fn is_first_register_choice(types: &[OperandType], state: &[OperandValue]) -> bool {
     let numbers: Vec<usize> = (0..types.len())
-        .filter(|index| {
-            matches!(
-                types[*index],
-                OperandType::RegisterNumber(_)
-                    | OperandType::VectorRegisterNumber(_)
-                    | OperandType::PredicateRegisterNumber(_)
-                    | OperandType::ScalableVectorNumber { .. }
-                    | OperandType::PredicateNumber(_)
-                    | OperandType::VectorListNumber(_)
-            )
-        })
+        .filter(|index| to_register_kind(types[*index]).is_some())
         .collect();
     numbers.iter().all(|index| {
         Arm64InputDomain
             .generate_distinct_register_numbers(types[*index])
             .any(|number| number == state[*index])
     }) && numbers.iter().all(|first| {
-        numbers
-            .iter()
-            .all(|second| types[*first] == types[*second] || state[*first] != state[*second])
+        numbers.iter().all(|second| {
+            types[*first] == types[*second]
+                || to_register_kind(types[*first]) != to_register_kind(types[*second])
+                || state[*first] != state[*second]
+        })
     })
 }
 
@@ -312,7 +323,7 @@ fn fpsr_takes_each_flag_alone_only_with_fpcr_s_first_value() {
     let status: Vec<OperandValue> = domain
         .generate_critical_values(OperandType::StatusFlags)
         .collect();
-    let (mut other_control, mut alone) = (0, 0);
+    let (mut other_control, mut alone, mut every) = (0, 0, 0);
     for instruction in Arm64::<User>::list_instructions() {
         let (types, operands) = to_cases(instruction);
         let Some(flags) = types.iter().position(|t| *t == OperandType::StatusFlags) else {
@@ -361,8 +372,45 @@ fn fpsr_takes_each_flag_alone_only_with_fpcr_s_first_value() {
                 alone += 1;
             }
         }
+        // With FPCR's first value, FPSR takes every value beside each choice of the rest, in a defined word with no
+        // access or code placement, which could move the instruction.
+        let placed = types.iter().any(|t| {
+            matches!(
+                t,
+                OperandType::AccessPlacement
+                    | OperandType::ScalableStructurePlacement
+                    | OperandType::ElementPlacement
+                    | OperandType::CodePlacement
+            )
+        });
+        if placed {
+            continue;
+        }
+        let words = to_words(instruction);
+        let reserved = instruction
+            .to_record()
+            .map_or(&[][..], |record| record.reserved);
+        for states in group(&operands, |index| index != flags).values() {
+            let state = states[0];
+            let defined = words[&format!("{state:?}")].is_some_and(|word| {
+                !reserved.iter().any(|pattern| pattern.is_matching(word))
+                    && !is_unallocated(instruction, word)
+            });
+            if defined
+                && is_first_register_choice(&types, state)
+                && controls
+                    .iter()
+                    .all(|(index, first)| Some(state[*index]) == *first)
+            {
+                every += 1;
+                assert_eq!(count_values(states, flags), status.len(), "{instruction:?}");
+            }
+        }
     }
-    assert!(other_control > 0 && alone > 0, "{other_control} {alone}");
+    assert!(
+        other_control > 0 && alone > 0 && every > 0,
+        "{other_control} {alone} {every}"
+    );
 }
 
 /// An MRS, MSR, SYS or SYSL whose encoding is undefined or trapped at EL0 (or an MSR of a register it may only read,
@@ -426,11 +474,13 @@ fn a_system_encoding_that_decides_the_outcome_alone_is_in_one_state() {
 
 /// A conditional select or compare: the condition and the flags only choose which sources it reads, so only the first
 /// condition with the first flags where it holds, and with the first where it fails, take every value of the
-/// sources; every other condition and flags take one value of each source.
+/// sources; every other condition and flags take one value of each source. On each path's first condition and flags,
+/// under the first register choice, a source the path reads takes every value, a register the path does not read
+/// takes each of its values, and an immediate it does not read takes one.
 #[test]
 fn only_the_first_condition_and_flags_of_each_path_vary_the_sources() {
     let domain = Arm64InputDomain;
-    let (mut first, mut other) = (0, 0);
+    let (mut first, mut other, mut reached) = (0, 0, [0; 2]);
     for instruction in Arm64::<User>::list_instructions() {
         let Some(record) = instruction.to_record() else {
             continue;
@@ -442,6 +492,7 @@ fn only_the_first_condition_and_flags_of_each_path_vary_the_sources() {
         {
             continue;
         }
+        let compares = record.mnemonic.contains("cm");
         let Some(condition_field) = record.operands.iter().find_map(|operand| match *operand {
             Operand::Condition(field) => Some(field),
             _ => None,
@@ -496,6 +547,34 @@ fn only_the_first_condition_and_flags_of_each_path_vary_the_sources() {
                 if sources.iter().any(|index| count_values(states, *index) > 1) {
                     first += 1;
                 }
+                if !is_first_register_choice(&types, state) {
+                    continue;
+                }
+                // Arm's operations: a select reads its first source where the condition holds and its second where it
+                // fails; a compare compares its first two where it holds and sets the flags its third gives where it
+                // fails. A source read takes every value; one not read takes each of its values where it is a
+                // register's, and one value where it is an immediate's.
+                let holds = CONDITIONS[code as usize].holds(now);
+                for (rank, index) in sources.iter().enumerate() {
+                    let read = if compares {
+                        (rank < 2) == holds
+                    } else {
+                        rank == usize::from(!holds)
+                    };
+                    let register = matches!(
+                        types[*index],
+                        OperandType::RegisterValue { .. } | OperandType::FloatingPointValue { .. }
+                    );
+                    let values = domain.generate_critical_values(types[*index]).count();
+                    let expected = if read || register { values } else { 1 };
+                    reached[usize::from(read)] += 1;
+                    assert_eq!(
+                        count_values(states, *index),
+                        expected,
+                        "{instruction:?}: {:?}, read {read}",
+                        types[*index]
+                    );
+                }
             } else {
                 other += 1;
                 for index in &sources {
@@ -509,7 +588,10 @@ fn only_the_first_condition_and_flags_of_each_path_vary_the_sources() {
             }
         }
     }
-    assert!(first > 0 && other > 0, "{first} {other}");
+    assert!(
+        first > 0 && other > 0 && reached[0] > 0 && reached[1] > 0,
+        "{first} {other} {reached:?}"
+    );
 }
 
 /// A register's value the state does not hold takes one value: one given to the zero register, or to a register a later
@@ -587,16 +669,151 @@ fn to_exponent_and_fraction(bits: u64, precision: Precision) -> (u64, u64) {
 const ROUNDING: u64 = 0b11 << 22;
 const FLUSH: u64 = (1 << 24) | (1 << 19);
 
-/// A floating-point source that is a NaN or an infinity (every lane of it, at the lanes the word gives) rounds no
-/// result, so the rounding mode takes one value; with no subnormal source nothing is flushed, so the flush controls
-/// take one value too; otherwise each takes every value the domain gives it. Under the first register choice, with
-/// every element active and no condition, where the values take every combination, in a word the list does not mark
-/// unallocated. Only the scalar floating-point instructions: the register numbers of the others are fields of their
-/// own operands, which this test does not read as a register choice.
+/// A floating-point value of the precision is a NaN or an infinity: its biased exponent is all ones.
+fn is_nonfinite(bits: u64, precision: Precision) -> bool {
+    let (exponent, _) = to_exponent_and_fraction(bits, precision);
+    exponent == (1 << precision.to_exponent_bits()) - 1
+}
+
+/// A floating-point value of the precision is subnormal: its biased exponent is zero and its fraction is not.
+fn is_subnormal(bits: u64, precision: Precision) -> bool {
+    let (exponent, fraction) = to_exponent_and_fraction(bits, precision);
+    exponent == 0 && fraction != 0
+}
+
+/// The precision of a floating-point lane this many bits wide.
+fn to_lane_precision(bits: u32) -> Option<Precision> {
+    match bits {
+        16 => Some(Precision::Half),
+        32 => Some(Precision::Single),
+        64 => Some(Precision::Double),
+        _ => None,
+    }
+}
+
+/// The bits of the word from `lowest` on, `width` of them.
+const fn read(word: u32, lowest: u32, width: u32) -> u32 {
+    (word >> lowest) & ((1 << width) - 1)
+}
+
+/// The width of an Advanced SIMD operand's lanes, as Arm's encodings give it: `size` (bits 23:22) for 8 << size bits,
+/// `sz` (bit 22) for 32 << sz (or 16 << sz for FCVTL's source), and the highest set bit of `immh` (bits 22:19) for a
+/// shift by immediate.
+fn to_lane_bits(width: LaneWidth, word: u32) -> u32 {
+    match width {
+        LaneWidth::Size { doubled } => (8 << read(word, 22, 2)) << u32::from(doubled),
+        LaneWidth::FloatSize => 32 << read(word, 22, 1),
+        LaneWidth::FloatSizeHalved => 16 << read(word, 22, 1),
+        LaneWidth::ShiftImmediate { doubled } => {
+            let immh = read(word, 19, 4);
+            let highest = immh.checked_ilog2().unwrap_or(0);
+            ((8 << highest) << u32::from(doubled)).min(64)
+        }
+        LaneWidth::Fixed(bits) => bits,
+    }
+}
+
+/// The register and the lane of a by-element operand, as Arm's encodings place them: Rm (bits 19:16), with M (bit 20)
+/// above it for an element of a word or more, and the index in H (bit 11), L (bit 21) and M, as many as the element
+/// size reads.
+fn to_element_place(word: u32, bits: u32) -> (usize, u32) {
+    let (h, l, m) = (read(word, 11, 1), read(word, 21, 1), read(word, 20, 1));
+    let rm = read(word, 16, 4) as usize;
+    match bits {
+        8 | 16 => (rm, (h << 2) | (l << 1) | m),
+        32 => (rm | ((m as usize) << 4), (h << 1) | l),
+        _ => (rm | ((m as usize) << 4), h),
+    }
+}
+
+/// The lanes of a register this many bits wide each, from the lowest.
+fn to_lanes(register: u128, bits: u32) -> Vec<u64> {
+    (0..u128::BITS / bits)
+        .map(|lane| ((register >> (lane * bits)) & ((1 << bits) - 1)) as u64)
+        .collect()
+}
+
+/// The lane kinds of an Advanced SIMD floating-point source whose lanes each give a result of their own: a pairwise
+/// source's lanes give results beside the other source's, so it decides no rounding; the cut leaves BFloat16
+/// lanes out of this rule, and so does this test.
+const fn is_rounded_source(kind: LaneKind) -> bool {
+    matches!(
+        kind,
+        LaneKind::FloatingPoint
+            | LaneKind::FloatingPointGrouped
+            | LaneKind::FloatingPointAddend
+            | LaneKind::ConvertedFloatingPoint
+            | LaneKind::FloatingPointEstimate
+    )
+}
+
+/// The lanes the state holds of a floating-point source the operand names in the word, and their precision, read from
+/// the state's registers; none for any other operand.
+fn to_source_lanes(
+    operand_type: OperandType,
+    word: u32,
+    state: &ExecutionState<'static, Arm64<User>>,
+) -> Option<(Vec<u64>, Precision)> {
+    let vectors = &state.processor.vector_registers;
+    match operand_type {
+        OperandType::FloatingPointValue { field, precision }
+        | OperandType::ConvertedFloatingPoint {
+            field, precision, ..
+        } => {
+            let register = vectors[field.read(word) as usize];
+            Some((vec![to_lanes(register, precision.to_bits())[0]], precision))
+        }
+        OperandType::AdvancedSimd(SimdOperand::Lanes {
+            field,
+            offset,
+            kind,
+            width,
+        }) if is_rounded_source(kind) => {
+            let bits = to_lane_bits(width, word);
+            let register = vectors[((field.read(word) + offset) % 32) as usize];
+            Some((to_lanes(register, bits), to_lane_precision(bits)?))
+        }
+        OperandType::AdvancedSimd(SimdOperand::Element { kind, width })
+            if is_rounded_source(kind) =>
+        {
+            let bits = to_lane_bits(width, word);
+            let (register, index) = to_element_place(word, bits);
+            let lane = to_lanes(vectors[register], bits)[index as usize];
+            Some((vec![lane], to_lane_precision(bits)?))
+        }
+        // Arm's size field of an SVE floating-point operation: 01 half, 10 single and 11 double precision.
+        OperandType::Remaining(RemainingOperand::SizedFloatingPoint { field, size }) => {
+            let precision = match size.read(word) {
+                0b01 => Precision::Half,
+                0b10 => Precision::Single,
+                0b11 => Precision::Double,
+                _ => return None,
+            };
+            let register = vectors[field.read(word) as usize];
+            Some((to_lanes(register, precision.to_bits()), precision))
+        }
+        _ => None,
+    }
+}
+
+/// Which family of instructions a floating-point operation is in, by its operands: each must show the cut.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Family {
+    Scalar,
+    AdvancedSimd,
+    Scalable,
+}
+
+/// A floating-point source that is a NaN or an infinity (every lane of it the state holds, at the lanes the word gives)
+/// rounds no result, so the rounding mode takes one value; with no subnormal lane in any source nothing is flushed, so
+/// the flush controls take one value too; otherwise each takes every value the domain gives it. The sources are read
+/// from the state's registers, where the word names them. Under the first register choice, with every element of each
+/// SVE predicate active and no condition, where the values take every combination, in a word the list does not mark
+/// unallocated; in each family, the scalar, the Advanced SIMD and the SVE operations.
 #[test]
 fn a_nonfinite_source_leaves_the_rounding_mode_one_value() {
     let domain = Arm64InputDomain;
-    let (mut nonfinite, mut finite) = (0, 0);
+    let mut seen: BTreeMap<(Family, bool), usize> = BTreeMap::new();
     for instruction in Arm64::<User>::list_instructions() {
         let Some(record) = instruction.to_record() else {
             continue;
@@ -605,106 +822,143 @@ fn a_nonfinite_source_leaves_the_rounding_mode_one_value() {
             .operands
             .iter()
             .any(|operand| matches!(operand, Operand::Condition(_)));
-        let (types, operands) = to_cases(instruction);
+        let types: Vec<OperandType> = Arm64InputDomain.list_operand_types(instruction).collect();
         let Some(control) = types
             .iter()
             .position(|t| matches!(t, OperandType::FloatingPointControl(_)))
         else {
             continue;
         };
-        let scalable = types.iter().any(|t| {
-            matches!(
-                t,
-                OperandType::ScalablePredicateValue(_)
-                    | OperandType::SystemRegister(_)
-                    | OperandType::ScalableVectorValue { .. }
-            )
-        });
-        if conditional || scalable || record.class != InstructionClass::FloatingPoint {
+        // An SVE indexed element is a source whose lane this test does not read.
+        if conditional
+            || types.iter().any(|t| {
+                matches!(
+                    t,
+                    OperandType::SystemRegister(_)
+                        | OperandType::ScalableVectorValue { .. }
+                        | OperandType::Remaining(RemainingOperand::IndexedElement {
+                            values: ElementValues::FloatingPoint,
+                            ..
+                        })
+                )
+            })
+        {
             continue;
         }
-        let words = to_words(instruction);
+        let family = if types.iter().any(|t| matches!(t, OperandType::Remaining(_))) {
+            Family::Scalable
+        } else if types
+            .iter()
+            .any(|t| matches!(t, OperandType::AdvancedSimd(_)))
+        {
+            Family::AdvancedSimd
+        } else {
+            Family::Scalar
+        };
         let reserved = record.reserved;
         // The values of FPCR's bits under the mask that the domain gives the word's FPCR operand.
         let distinct = |mask: u64, word: u32| {
-            let mut seen: Vec<u64> = Vec::new();
+            let mut values: Vec<u64> = Vec::new();
             for value in domain.generate_critical_values(types[control]) {
                 if let OperandValue::Bits(bits) = value
                     && domain.is_value_of_word(instruction, types[control], value, word)
-                    && !seen.contains(&(bits & mask))
+                    && !values.contains(&(bits & mask))
                 {
-                    seen.push(bits & mask);
+                    values.push(bits & mask);
                 }
             }
-            seen.len()
+            values.len()
         };
         // FPSR takes each flag alone only beside FPCR's first value, so the groups leave it out too.
-        for states in group(&operands, |index| {
-            index != control && types[index] != OperandType::StatusFlags
-        })
-        .values()
+        let key = |operands: &[OperandValue]| {
+            let kept: Vec<_> = operands
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| *index != control && types[*index] != OperandType::StatusFlags)
+                .map(|(_, value)| value)
+                .collect();
+            format!("{kept:?}")
+        };
+        // Each group: its word, whether some source is a NaN or an infinity and whether one has a subnormal lane, and
+        // its controls.
+        let mut groups: BTreeMap<String, (u32, bool, bool, Vec<u64>)> = BTreeMap::new();
+        for (operands, state) in
+            CriticalValueCut::default().generate_states_with_operands(instruction)
         {
-            let state = states[0];
-            let Some(word) = words[&format!("{state:?}")] else {
+            let Some(word) = to_word(&state) else {
                 continue;
             };
-            if !is_first_register_choice(&types, state)
+            let all_active = types.iter().all(|t| match t {
+                OperandType::ScalablePredicateValue(field) => {
+                    state.processor.predicate_registers[field.read(word) as usize] == u16::MAX
+                }
+                _ => true,
+            });
+            if !all_active
+                || !is_first_register_choice(&types, &operands)
                 || reserved.iter().any(|pattern| pattern.is_matching(word))
                 || is_unallocated(instruction, word)
             {
                 continue;
             }
-            let (mut any_nonfinite, mut any_subnormal) = (false, false);
-            for (index, operand_type) in types.iter().enumerate() {
-                let value = state[index];
-                match (*operand_type, value) {
-                    (
-                        OperandType::FloatingPointValue { precision, .. }
-                        | OperandType::ConvertedFloatingPoint { precision, .. },
-                        OperandValue::Bits(bits),
-                    ) => {
-                        let (exponent, fraction) = to_exponent_and_fraction(bits, precision);
-                        any_nonfinite |= exponent == (1 << precision.to_exponent_bits()) - 1;
-                        any_subnormal |= exponent == 0 && fraction != 0;
-                    }
-                    (OperandType::AdvancedSimd(operand), _) => {
-                        any_nonfinite |= advanced_simd::is_nonfinite(operand, value, word);
-                        any_subnormal |= advanced_simd::is_subnormal(operand, value, word);
-                    }
-                    (OperandType::Remaining(operand), _) => {
-                        any_nonfinite |= sve_remaining::is_nonfinite(operand, value, word);
-                        any_subnormal |= sve_remaining::is_subnormal(operand, value, word);
-                    }
-                    _ => {}
+            let (mut nonfinite, mut subnormal) = (false, false);
+            for operand_type in &types {
+                if let Some((lanes, precision)) = to_source_lanes(*operand_type, word, &state) {
+                    nonfinite |= lanes.iter().all(|lane| is_nonfinite(*lane, precision));
+                    subnormal |= lanes.iter().any(|lane| is_subnormal(*lane, precision));
                 }
             }
+            let OperandValue::Bits(bits) = operands[control] else {
+                panic!("{instruction:?}: {:?}", operands[control]);
+            };
+            let group =
+                groups
+                    .entry(key(&operands))
+                    .or_insert((word, nonfinite, subnormal, Vec::new()));
+            assert_eq!(
+                (group.0, group.1, group.2),
+                (word, nonfinite, subnormal),
+                "{instruction:?}: one group, one word and one set of sources"
+            );
+            group.3.push(bits);
+        }
+        for (word, nonfinite, subnormal, controls) in groups.values() {
             let count = |mask: u64| {
-                let mut seen: Vec<u64> = Vec::new();
-                for state in states {
-                    if let OperandValue::Bits(bits) = state[control]
-                        && !seen.contains(&(bits & mask))
-                    {
-                        seen.push(bits & mask);
+                let mut values: Vec<u64> = Vec::new();
+                for bits in controls {
+                    if !values.contains(&(bits & mask)) {
+                        values.push(bits & mask);
                     }
                 }
-                seen.len()
+                values.len()
             };
-            if any_nonfinite {
-                nonfinite += 1;
-                assert_eq!(count(ROUNDING), 1, "{instruction:?}");
-                let flush = if any_subnormal {
-                    distinct(FLUSH, word)
+            *seen.entry((family, *nonfinite)).or_default() += 1;
+            if *nonfinite {
+                assert_eq!(count(ROUNDING), 1, "{instruction:?} {word:#010x}");
+                let flush = if *subnormal {
+                    distinct(FLUSH, *word)
                 } else {
                     1
                 };
-                assert_eq!(count(FLUSH), flush, "{instruction:?}");
+                assert_eq!(count(FLUSH), flush, "{instruction:?} {word:#010x}");
             } else {
-                finite += 1;
-                assert_eq!(count(ROUNDING), distinct(ROUNDING, word), "{instruction:?}");
+                assert_eq!(
+                    count(ROUNDING),
+                    distinct(ROUNDING, *word),
+                    "{instruction:?} {word:#010x}"
+                );
             }
         }
     }
-    assert!(nonfinite > 0 && finite > 0, "{nonfinite} {finite}");
+    for family in [Family::Scalar, Family::AdvancedSimd, Family::Scalable] {
+        for nonfinite in [false, true] {
+            assert!(
+                seen.get(&(family, nonfinite))
+                    .is_some_and(|groups| *groups > 0),
+                "{seen:?}"
+            );
+        }
+    }
 }
 
 /// Where the top byte of an address starts: bits 48 to 55 lie past the 48 a program can use but inside what
@@ -804,4 +1058,134 @@ fn an_instruction_at_its_page_s_end_takes_one_value_of_each_operand() {
         }
     }
     assert!(end > 0 && start > 0, "{end} {start}");
+}
+
+/// Whether the word, not the state, holds the operand: a register number, an immediate or another field.
+const fn is_in_word(operand_type: OperandType) -> bool {
+    match operand_type {
+        OperandType::RegisterNumber(_)
+        | OperandType::VectorRegisterNumber(_)
+        | OperandType::PredicateRegisterNumber(_)
+        | OperandType::ScalableVectorNumber { .. }
+        | OperandType::PredicateNumber(_)
+        | OperandType::VectorListNumber(_)
+        | OperandType::UnsignedImmediate(_)
+        | OperandType::SignedImmediate(_)
+        | OperandType::ShiftAmount { .. }
+        | OperandType::BitmaskImmediate(_)
+        | OperandType::ProgramCounterOffset(_)
+        | OperandType::SplitImmediate(_)
+        | OperandType::Pattern(_)
+        | OperandType::EveryValue(_)
+        | OperandType::Word(_)
+        | OperandType::SystemRegister(_) => true,
+        OperandType::AdvancedSimd(operand) => matches!(operand.to_role(), SimdRole::Field),
+        OperandType::Remaining(operand) => matches!(operand.to_role(), SimdRole::Field),
+        _ => false,
+    }
+}
+
+/// A predicate of an SVE instruction that leaves some element inactive only chooses which elements it computes: only
+/// where every element of each predicate the state holds is active, under the first register choice, do the values the
+/// state holds and the written state take every combination; under any other predicate each takes each of its values
+/// once, beside the others. In a defined word of an instruction with no access, no FPCR (whose values the sources
+/// decide) and no list of registers.
+#[test]
+fn only_every_element_active_takes_every_combination_of_the_values() {
+    let (mut active, mut partial) = (0, 0);
+    for instruction in Arm64::<User>::list_instructions() {
+        let types: Vec<OperandType> = Arm64InputDomain.list_operand_types(instruction).collect();
+        let predicates: Vec<Field> = types
+            .iter()
+            .filter_map(|t| match t {
+                OperandType::ScalablePredicateValue(field) => Some(*field),
+                _ => None,
+            })
+            .collect();
+        if predicates.is_empty()
+            || types.iter().any(|t| {
+                matches!(
+                    t,
+                    OperandType::AccessPlacement
+                        | OperandType::ScalableStructurePlacement
+                        | OperandType::ElementPlacement
+                        | OperandType::CodePlacement
+                        | OperandType::FloatingPointControl(_)
+                        | OperandType::ListedVectorValue { .. }
+                )
+            })
+        {
+            continue;
+        }
+        let reserved = instruction
+            .to_record()
+            .map_or(&[][..], |record| record.reserved);
+        let values: Vec<usize> = (0..types.len())
+            .filter(|index| {
+                !is_in_word(types[*index])
+                    && !matches!(types[*index], OperandType::ScalablePredicateValue(_))
+            })
+            .collect();
+        // Each group of states that differ only in the values: its word, whether some predicate leaves an element
+        // inactive, and its states.
+        let mut groups: BTreeMap<String, (Option<u32>, bool, Vec<Vec<OperandValue>>)> =
+            BTreeMap::new();
+        for (operands, state) in
+            CriticalValueCut::default().generate_states_with_operands(instruction)
+        {
+            let word = to_word(&state);
+            let inactive = word.is_some_and(|word| {
+                predicates.iter().any(|field| {
+                    state.processor.predicate_registers[field.read(word) as usize] != u16::MAX
+                })
+            });
+            let kept: Vec<_> = operands
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| !values.contains(index))
+                .map(|(_, value)| value)
+                .collect();
+            groups
+                .entry(format!("{kept:?}"))
+                .or_insert((word, inactive, Vec::new()))
+                .2
+                .push(operands);
+        }
+        for (word, inactive, states) in groups.values() {
+            let Some(word) = *word else {
+                continue;
+            };
+            if reserved.iter().any(|pattern| pattern.is_matching(word))
+                || is_unallocated(instruction, word)
+            {
+                continue;
+            }
+            let states: Vec<&Vec<OperandValue>> = states.iter().collect();
+            let counts: Vec<usize> = values
+                .iter()
+                .map(|index| count_values(&states, *index))
+                .collect();
+            let product: usize = counts.iter().product();
+            let longest = counts.iter().copied().max().unwrap_or(1);
+            if product == longest {
+                continue;
+            }
+            if !inactive && is_first_register_choice(&types, states[0]) {
+                active += 1;
+                assert_eq!(
+                    states.len(),
+                    product,
+                    "{instruction:?} {word:#010x}: {counts:?}"
+                );
+            } else if *inactive {
+                partial += 1;
+                assert_eq!(
+                    states.len(),
+                    longest,
+                    "{instruction:?} {word:#010x}: {counts:?}"
+                );
+            }
+        }
+    }
+    assert!(active > 0 && partial > 0, "{active} {partial}");
 }
