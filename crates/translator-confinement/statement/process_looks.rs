@@ -350,6 +350,49 @@ pub proof fn process_guest_instructions_between_looks(step: spec_fn(Machine, u32
     }
 }
 
+/// `b .`, which goes to itself; any other word ends the run.
+pub open spec fn self_branch_step(m: Machine, w: u32) -> Stepped {
+    if w == 0x1400_0000u32 {
+        Stepped { after: m, accesses: Seq::empty(), system_call: false }
+    } else {
+        Stepped { after: Machine { ended: true, ..m }, accesses: Seq::empty(), system_call: false }
+    }
+}
+
+/// A piece of `b .` alone, translating one guest instruction, with no look in the code.
+pub open spec fn self_branch_piece() -> Piece {
+    Piece {
+        instructions: seq![0x1400_0000u32],
+        a: Allowed { length: 4, ..super::plants::place() },
+        guest: 1,
+        begins: seq![false],
+        looks: seq![false],
+    }
+}
+
+/// THE COUNT CARRIES WEIGHT: a loop that passes no look begins its one guest instruction again at its second step,
+/// so the bound of one does not hold of it.
+proof fn a_loop_with_no_look_begins_again_in_process()
+    ensures
+        !process_looks_within(|m: Machine, w: u32| self_branch_step(m, w), self_branch_piece(), 1),
+{
+    let step = |m: Machine, w: u32| self_branch_step(m, w);
+    let p = self_branch_piece();
+    let start = super::plants::start();
+    assert(entered_process(p.a, start));
+    assert(run(step, p.instructions, p.a, start, 0) == start);
+    assert(word_at(p.instructions, p.a, start.pc) == 0x1400_0000u32);
+    assert(run(step, p.instructions, p.a, start, 1) == start);
+    assert(runs(p.a, start));
+    assert(step(start, 0x1400_0000u32).after == start);
+    assert((start.pc as int - p.a.code) / 4 == 0);
+    assert(!looks_at(p, 0));
+    assert(begins_at(p, 0));
+    assert(process_since_look(step, p, start, 0) == 1);
+    assert(process_since_look(step, p, start, 1) == process_since_look(step, p, start, 0) + 1);
+    assert(process_since_look(step, p, start, 1) == 2);
+}
+
 /// THE RANK PINS: the ranks `tests/process_compose.rs` finds for the pins of process_compose.rs, each one
 /// `process_ranked_looking` accepts.
 proof fn pin_ranked_add() { assert(process_ranked_looking(seq![ProcessDesc::Straight { j: 0 }, ProcessDesc::Exit { j: 1, slot: 0x400001004010 }], seq![0, 1, 2, 3, 4], 5)) by (compute); }
