@@ -1113,13 +1113,6 @@ fn access_in_process(out: &mut Out, route: Route, i: &I, word: u32) {
         } => Some(n),
         _ => None,
     };
-    // One register loaded twice gets the first element, as the meaning has it.
-    let word = match *i {
-        I::LoadPair { rt, rt2, .. } if rt == rt2 => {
-            encode::replace(word, field::RT2, ZERO.into()).expect("a register fits")
-        }
-        _ => word,
-    };
     let rebuilt = |t: Register| -> (Vec<u32>, u32) {
         let w = encode::replace(word, field::RN, t.into()).expect("a register fits");
         match m.address {
@@ -1136,23 +1129,12 @@ fn access_in_process(out: &mut Out, route: Route, i: &I, word: u32) {
             | Address::PreIndex { base: Reg::Sp, .. }
             | Address::PostIndex { base: Reg::Sp, .. }
     );
-    match *i {
-        I::LoadVectorPair {
-            bytes,
-            rt,
-            rt2,
-            address,
-            ..
-        } if rt == rt2 => {
-            if base_of(&address) == Some(Reg::Sp) && stack_kept {
-                return vector_pair_into_one(out, &m, bytes, rt);
-            }
-            let name = match bytes {
-                Q_BYTES => form::LDR_Q,
-                X_BYTES => form::LDR_D,
-                _ => form::LDR_S,
-            };
-            let at = match address {
+    let through_kept_stack = base_of(&m.address) == Some(Reg::Sp) && stack_kept;
+    if let Some((name, rt)) = into_one(i) {
+        if through_kept_stack {
+            pair_into_one(out, &m, name, rt);
+        } else {
+            let at = match m.address {
                 Address::Offset { offset, .. } | Address::PreIndex { offset, .. } => offset,
                 _ => 0,
             };
@@ -1162,21 +1144,48 @@ fn access_in_process(out: &mut Out, route: Route, i: &I, word: u32) {
                 (vec![first], load)
             });
         }
-        _ if stack_immediate && post.is_none() && stack_kept => {
-            access(out, &m, one_element(i), align, &[], word);
-        }
-        _ if base_of(&m.address) == Some(Reg::Sp) && post.is_some() && stack_kept => {
-            stack_post_register(out, &m, post.expect("a register"), word);
-        }
-        _ => {
-            let cuttable = match m.address {
-                Address::Indexed { .. } => Some(word),
-                // A form with no register offset of its own (a pair, a structure) is not cut: see below.
-                Address::Offset { offset: 0, .. } => Some(word),
-                _ => None,
+    } else if stack_immediate && post.is_none() && stack_kept {
+        access(out, &m, one_element(i), align, &[], word);
+    } else if through_kept_stack && post.is_some() {
+        stack_post_register(out, &m, post.expect("a register"), word);
+    } else {
+        let cuttable = match m.address {
+            Address::Indexed { .. } => Some(word),
+            // A form with no register offset of its own (a pair, a structure) is not cut: see below.
+            Address::Offset { offset: 0, .. } => Some(word),
+            _ => None,
+        };
+        access_in_window(out, &m, one_element(i), align, post, cuttable, rebuilt);
+    }
+}
+
+/// A pair loaded into one register, which Arm leaves open (CONSTRAINED UNPREDICTABLE) and the meaning gives the
+/// first element: the single load of the first element that writes it, and the register, else none.
+fn into_one(i: &I) -> Option<(encode::Form, Register)> {
+    match *i {
+        I::LoadPair {
+            bytes,
+            signed,
+            rt,
+            rt2,
+            ..
+        } if rt == rt2 => {
+            let name = match (bytes, signed) {
+                (X_BYTES, _) => form::LDR,
+                (_, true) => form::LDRSW,
+                _ => form::LDR_32,
             };
-            access_in_window(out, &m, one_element(i), align, post, cuttable, rebuilt);
+            Some((name, number(rt)))
         }
+        I::LoadVectorPair { bytes, rt, rt2, .. } if rt == rt2 => {
+            let name = match bytes {
+                Q_BYTES => form::LDR_Q,
+                X_BYTES => form::LDR_D,
+                _ => form::LDR_S,
+            };
+            Some((name, rt))
+        }
+        _ => None,
     }
 }
 
@@ -1493,6 +1502,9 @@ fn collision(out: &mut Out, i: &I, word: u32) {
     let replace = |w: u32, f: encode::FieldName, r: Register| {
         encode::replace(w, f, r.into()).expect("a register fits")
     };
+    if let Some((name, rt)) = into_one(i) {
+        return pair_into_one(out, &m, name, rt);
+    }
     match *i {
         I::Load { .. } => access(out, &m, true, None, &[], replace(word, field::RT, SCRATCH)),
         I::Store { rt, .. } => {
@@ -1506,24 +1518,12 @@ fn collision(out: &mut Out, i: &I, word: u32) {
                 replace(word, field::RT, SCRATCH),
             );
         }
-        // The meaning writes rt2, then rt, then the base: into one register the first word lands.
+        // The meaning writes rt2, then rt, then the base: the base wins, so the one register it shares goes to t.
         I::LoadPair { rt, rt2, .. } => {
-            let first = if base == Some(rt) || (rt == rt2 && rt == Reg::Zero) {
-                SCRATCH
-            } else {
-                number(rt)
-            };
-            let second = if rt == rt2 {
-                ZERO
-            } else if base == Some(rt2) {
-                SCRATCH
-            } else {
-                number(rt2)
-            };
-            let changed = replace(replace(word, field::RT, first), field::RT2, second);
+            let pick = |r: Reg| if base == Some(r) { SCRATCH } else { number(r) };
+            let changed = replace(replace(word, field::RT, pick(rt)), field::RT2, pick(rt2));
             access(out, &m, false, None, &[], changed);
         }
-        I::LoadVectorPair { bytes, rt, .. } => vector_pair_into_one(out, &m, bytes, rt),
         I::StorePair { rt, rt2, .. } => {
             let base = base.expect("a store pair collides only with its written back base");
             let save = encode::move_register(SCRATCH, number(base));
@@ -1535,9 +1535,10 @@ fn collision(out: &mut Out, i: &I, word: u32) {
     }
 }
 
-/// A vector load pair into one register, which no host instruction does: the first element alone is loaded
-/// from t, after the pair's page test, and a written back base gets its new value from t after it (a fix-up).
-fn vector_pair_into_one(out: &mut Out, m: &MemoryAccess, bytes: u8, rt: u8) {
+/// A load pair into one register ([`into_one`]), which no host instruction does without naming one register twice:
+/// the first element alone is loaded into `rt` by the load `name`, from t, after the pair's page test, and a written
+/// back base gets its new value from t after it (a fix-up).
+fn pair_into_one(out: &mut Out, m: &MemoryAccess, name: encode::Form, rt: Register) {
     let (base, offset, post) = match m.address {
         Address::Offset { base, offset } => (base, offset, None),
         Address::PreIndex { base, offset } => (base, offset, Some(false)),
@@ -1558,11 +1559,6 @@ fn vector_pair_into_one(out: &mut Out, m: &MemoryAccess, bytes: u8, rt: u8) {
         ]);
     }
     prefix.extend(first_byte(&Address::Offset { base, offset }, SCRATCH));
-    let name = match bytes {
-        Q_BYTES => form::LDR_Q,
-        X_BYTES => form::LDR_D,
-        _ => form::LDR_S,
-    };
     let from = if post == Some(true) {
         number(base)
     } else {
