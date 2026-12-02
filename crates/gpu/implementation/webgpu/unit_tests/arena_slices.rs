@@ -14,8 +14,8 @@
 use super::draw;
 
 use wcontainers_gpu::{
-    Gpu, error::DeviceStatus, resource::BufferDesc, resource::BufferUsage, resource::MapIntent,
-    resource::ReadSource, resource::WriteMode,
+    Gpu, Object, error::DeviceStatus, resource::BufferDesc, resource::BufferUsage,
+    resource::MapIntent, resource::ReadSource, resource::WriteMode,
 };
 use wcontainers_gpu_webgpu::WebGpu;
 
@@ -129,7 +129,8 @@ fn arena_buffers_never_share_a_byte() {
                 live.push((buffer, bytes));
             }
             35..50 if !live.is_empty() => {
-                live.swap_remove(rng.usize(..live.len()));
+                let (buffer, _) = live.swap_remove(rng.usize(..live.len()));
+                b.destroy(Object::Buffer(buffer));
             }
             50..75 if !live.is_empty() => {
                 // A copy out of the buffer recorded, then a discard of the whole of it: the buffer
@@ -219,4 +220,25 @@ fn full_arenas_are_replaced_by_larger_ones() {
         "an arena of {} bytes for slices of {large}",
         size_of(&b, &big)
     );
+}
+
+/// The slices of dropped buffers are taken again once their work is submitted.
+///
+/// A buffer dropped gives its slice back after the submit that ends the work recorded with it; the
+/// next buffers of that size take those slices before any new one.
+#[test]
+fn dropped_buffers_slices_are_taken_again() {
+    let mut b = device();
+    let base = |b: &WebGpu, buffer: &Buf| crate::buffer_of(b, buffer).unwrap().base.get();
+    let first: Vec<Buf> = (0..8).map(|k| uniform(&mut b, &[k; 100])).collect();
+    let mut bases: Vec<u64> = first.iter().map(|x| base(&b, x)).collect();
+    for buffer in first {
+        b.destroy(Object::Buffer(buffer));
+    }
+    b.submit();
+    let again: Vec<Buf> = (0..8).map(|k| uniform(&mut b, &[k; 100])).collect();
+    let mut taken: Vec<u64> = again.iter().map(|x| base(&b, x)).collect();
+    bases.sort_unstable();
+    taken.sort_unstable();
+    assert_eq!(taken, bases);
 }

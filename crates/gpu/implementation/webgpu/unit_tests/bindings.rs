@@ -1029,3 +1029,83 @@ fn step_rates_and_texel_buffers_are_reported_absent() {
     assert_eq!(typed.err(), Some(GpuError::Absent(Features::TEXEL_BUFFERS)));
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// A uniform buffer bound in a set and moved into a newer arena by a discard is read from there.
+///
+/// Its set named the older arena's API buffer; after the move the next draw takes a bind group of
+/// the newer one, and never reads the older arena at the buffer's new offset, where other buffers
+/// may live.
+#[test]
+fn a_bound_uniform_moved_into_a_newer_arena_is_read_from_there() {
+    let mut b = device();
+    let k = Kit {
+        program: draw::program(&mut b, HELPERS_WGSL).unwrap(),
+        ..kit(&mut b, Format::Rgba8Unorm, 2, &draw::opaque())
+    };
+    let vertex = constants(&mut b, 16, MapIntent::Often);
+    let fragment = constants(&mut b, 16, MapIntent::Often);
+    b.write_buffer(&vertex, 0, &unorm([0; 4]), WriteMode::Discard);
+    b.write_buffer(&fragment, 0, &unorm([10, 20, 30, 255]), WriteMode::Discard);
+    let block = |buffer| BufferRange {
+        buffer,
+        offset: 0,
+        size: 16,
+    };
+    let helpers = b
+        .create_binding_set(&[
+            BindingEntry {
+                binding: 0,
+                stages: StageSet::VERTEX,
+                resource: BindingResource::UniformBuffer(block(&vertex)),
+            },
+            BindingEntry {
+                binding: 12,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::UniformBuffer(block(&fragment)),
+            },
+        ])
+        .unwrap();
+    let storage = |b: &WebGpu, buffer: &<WebGpu as Gpu>::Buffer| {
+        crate::buffer_of(b, buffer).unwrap().storage.get()
+    };
+    let first = storage(&b, &fragment);
+    // Uniform buffers made until the arena fills and a newer one takes them, each holding a
+    // colour the draw must never show.
+    let mut others = Vec::new();
+    loop {
+        let other = constants(&mut b, 16, MapIntent::Often);
+        b.write_buffer(&other, 0, &unorm([1, 2, 3, 4]), WriteMode::Ordered);
+        let newer = storage(&b, &other) != first;
+        others.push(other);
+        if newer {
+            break;
+        }
+    }
+    begin(&mut b, &k, [0.0; 4]);
+    b.draw(&draw_call(
+        &k,
+        [None, None, None, Some(&helpers)],
+        &whole(2),
+    ));
+    // Recorded work reads it, so the discard moves it, into the newer arena.
+    b.write_buffer(
+        &fragment,
+        0,
+        &unorm([200, 100, 50, 255]),
+        WriteMode::Discard,
+    );
+    let newest = storage(&b, others.last().unwrap());
+    assert_eq!(
+        storage(&b, &fragment),
+        newest,
+        "the buffer moved into the newer arena"
+    );
+    b.draw(&draw_call(
+        &k,
+        [None, None, None, Some(&helpers)],
+        &whole(2),
+    ));
+    let got = finish(&mut b, &k, 4);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    assert_eq!(got, [200, 100, 50, 255, 200, 100, 50, 255]);
+}
