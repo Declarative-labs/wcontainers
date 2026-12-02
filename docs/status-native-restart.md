@@ -2265,3 +2265,63 @@ His main is still c92aa9f65 and is in the branch (MEASURED: `merge-base --is-anc
 - CPP RCTX's lost step (above): the source needs a way to see that a step ran more than one instruction.
 - The SCTLR bits no test on Graviton4 under KVM can see by running (C, I, SA, SPAN, EIS, EOS, nTLSMD, LSMAOE, SED, IESB, ITFSB, EPAN, nTWE, TSCXT, TIDCP) are now pinned by the whole-value tests; their EL0 effect waits on a host where each has one.
 - linux-process's SA_SIGINFO guard and Hypervisor.framework's crate: as in the eleventh run.
+
+## A step that moves exactly one instruction, whatever the instruction (run of 2026-12-02, thirteenth)
+
+His main is still c92aa9f65 and is in the branch (MEASURED: `merge-base --is-ancestor` 0). No interface file changed: 90 files beside the 34 `crates/X/interface.rs`, 104 counting the 35 interface folders at any depth, 0 differ from his main (MEASURED; the twelfth run's "104" was the second count). Nothing of the old kernel, runtime, system or crates/executor changed.
+
+### (1) Why CPP RCTX ran two instructions in one step (MEASURED, Graviton4, Linux 7.0.0-1018-aws, the only kernel at hand)
+
+- It is the chip, not KVM. On the host, with no virtual machine, ptrace's single step over CPP RCTX ends with PC + 8 and X0 = 5: the `mov` after it ran too. Every other word stepped the same way ends at PC + 4, a branch at its target, a trapped one at itself: NOP, SB, ISB, DSB, DMB, CLREX, YIELD, CSDB, BTI, WFE, SEV, SEVL, DGH, XPACLRI, HINT #0x7F, SSBB, PSSBB, DC CVAU, DC CVAC, DC CIVAC, IC IVAU, PRFM, MRS of CTR_EL0, CNTVCT_EL0, DCZID_EL0, and of MIDR_EL1 and ID_AA64ISAR1_EL1, which Linux emulates, and MSR NZCV. CFP, DVP, COSP and SYS #3, C7, C3, #0 to #3 give SIGILL.
+- CPP does not reach the kernel. Over 4096 copies the instruction counter counts 0 user instructions for them (a NOP counts 1 each) and 17 to 98 kernel instructions a copy, against about 410 for the emulated MRS MIDR_EL1; each takes about 1.5 microseconds. So the chip runs CPP without retiring it: neither the step nor the counter sees it. Linux's SCTLR_EL2.EnRCTX is clear, so by the Arm manual it should trap; it does not (INFERRED: a property of Neoverse V2).
+- Under KVM, the same with SCTLR_EL1.EnRCTX clear and set: CPP gives no exception, PC CODE + 8, X0 = 5. CFP and DVP trap with it clear and run, stepped correctly, with it set. COSP and SYS #3, C7, C3, #3 are undefined.
+- A hardware breakpoint at CODE + 4 stops CPP's run-on before the `mov` (syndrome 0xC2000022, EC 0x30, PC CODE + 4, X0 = 0). Over a NOP the step is taken first, at CODE + 4.
+
+### (2) The fix, in the general form (a93f91f85, then d462b78aa and 457022278)
+
+- Every state runs twice. The first finds where the instruction leads, with nothing after it the CPU can fetch: every page EL0 may fetch from but the instruction's own becomes not fetchable, and the instruction's own page holds zeros (UDF #0) but for the instruction's four bytes; data access is kept. A step, an undefined word, or a faulting fetch at another address gives that address; an exception at the instruction itself, or one taken after it (SVC), gives none.
+- The second runs the state as given, with breakpoint 0 (DBGBVR0_EL1, DBGBCR0_EL1: EL0 only, all four bytes, an address match; MDSCR_EL1.MDE now set) at that address, unless it is the instruction's own or off a word. It must end there, after the step or at the breakpoint or a faulting fetch, and then reports no exception; or with the same exception as the first. Anything else is `Refusal::NotOneInstruction`. The processor and the hook are written only after both runs.
+- No decoding: nothing in the source knows which instructions branch. Its cost: two runs a state, and an incremental load pairs the first run's changes with the guest's and then the second's, so a state pairs only while it and the one before have at most 64 changes together counted twice (INFERRED: about twice the time a state; optimizing is later).
+- Siblings: the recorder (`behavior-source/implementation/recording`) runs states through this source, so it gets the check. The old monitor's `single_step.rs` and HVF step are to be removed: not touched. The kvm crate's conformance test steps one store through KVM's own debug step and checks only the API.
+
+### (3) Tests (each states the right value; MEASURED at a93f91f85 and d462b78aa)
+
+- `a_step_moves_exactly_one_instruction_whatever_the_instruction` (KVM, every loading and both entry paths): CPP, CPP then BL to itself, CPP twice, CPP at a page's last word: no exception, PC the next word, X0 and X30 0 (or CPP trapped at itself, as the Arm manual has it); NOP, also starting where the last state's breakpoint was; B to its target; LDR literal reads the state's bytes after it; SVC after itself; BRK at itself; BL to itself, BR past the addressable addresses, into the handler's half and off a word: no exception at the target. Before the fix it fails (plant F00 below, the old one-run path: CAUGHT).
+- `the_next_address_is_where_the_cpu_went_on_to_unless_the_instruction_took_its_own_exception`, `a_run_is_one_instruction_only_where_it_ends_as_the_run_that_found_its_next_address_says`, `the_run_that_finds_the_next_address_can_fetch_nothing_after_the_instruction`: each rule with literal processors and changes, no KVM.
+- `an_incremental_load_reuses_the_resident_pages_only_while_it_pairs_the_changes`: its last state now has 31 changes, not 33, for the two loads.
+- `the_cpu_holds_each_system_register_its_set_up_writes`: MDSCR_EL1 is 0x8001 (SS and MDE).
+
+### (4) The check's non-blocking items
+
+1. Hanging plants: every KVM test now runs within `within_deadline` (60 s; the slowest took 1.46 s). The check's C03 (nTWI added) against the whole library: CAUGHT in 34 s with "Full wfi: no outcome within 30 s". C26 (VBAR moved): CAUGHT in 603 s with every failing test named, under the 900 s limit (31 KVM tests at 60 s each on 3 test threads).
+2. Bits with no EL0 effect here (SED, EPAN, TIDCP, TSCXT and the rest): pinned by the whole-value tests only; waits on a host where each shows.
+3. SME: waits on a chip with SME.
+4. CPP: fixed above.
+5. X34: settled by the check.
+6. The interface count: stated at the top of this section.
+7. The `conformance/suite.rs` folders (18 crates; his main has `conformance.rs`): older than this track's last runs and not his interface files; left as they are (READ).
+8. Mutants and the linter: rerun this run, below.
+
+### (5) Plants (MEASURED, each alone, release, the library with the ignored tests)
+
+- Job nr13p 20261202-164222-1804275 at d462b78aa: 46 plants, 44 CAUGHT, the control passes, 1 survives: F03, BAS 0b0000. The Arm manual permits only 0b1111 for an A64 breakpoint, and Neoverse V2 matches the word with either, so no test here can tell them apart; the value stays as the manual gives it. (At a93f91f85, job nr13p 20261202-154654-3150222, the 44 then planted gave the same.)
+- Caught: F00 the old one-run path; F01 control written off; F01b E clear; F02 PMC EL1; F04 BT linked; F05 MDE off (also with the read-back test left out); F06 each of the five encoding fields of DBGBVR0_EL1 and of DBGBCR0_EL1; F07 the two swapped; F08 a breakpoint on the instruction itself; F09 one off a word; F10 none; F11 no clearing before the first run; F12 the second run given the first's memory; F13 the first run reported; F14 the first run given the state's memory; F15 and F16 each guard of `to_next`; F17 to F20 each guard of `to_one_instruction`; F21 to F30 each part of `to_fetch_bounded` (no parts, either part alone, parts left fetchable, parts made writable, a fill of 0x1F bytes, no fill, a fill without the instruction, the own page's test inverted, the fetch guard dropped); F31 the cleared control left on; S01 and S02 above.
+
+### (6) The mutation bar (MEASURED, cargo-mutants 27.1.0 in a target folder on the machine, never in a lock file)
+
+- implementation.rs and machine.rs whole, the two hand-written source files this run changes (tests.rs is the tests), job nr13 20261202-170025-2995795 at 457022278: "502 mutants tested in 38m: 1 missed, 406 caught, 95 unviable", 0 timeouts.
+- The one missed is BAS again (`0b1111 << 5` made `>> 5`, so 0), as plant F03.
+- The first pass at a93f91f85 (job nr13m 20261202-160546-288657: 505 tested, 5 missed, 389 caught, 93 unviable, 18 timeouts) also missed two `|` made `^` and a `-` made `+` in the breakpoint constants, all with the same value, and `op2 << 0` made `>> 0` in `to_system_id`. The constants are now sums of fields and the cleared control is 0; op2 goes in unshifted, with a compile-time check that its shift is 0.
+
+### The bar (MEASURED, job nr13 20261202-170025-2995795 at 457022278, release, Graviton4)
+
+- fmt 0, clippy -D warnings 0 over kvm-single-step, kvm and kvm direct.
+- Their tests with the ignored ones: 9 binaries, 100 passed, 0 failed; `execute_agrees_with_execute_in_place`, `execution_is_deterministic` and the four new tests ok.
+- kvm-single-step's library tests with the ignored ones: 51 passed, 0 failed (3 more rounds at a93f91f85 and at d462b78aa: 51 passed each).
+- The linter (reviewable-rust da55b9d7, no model key): 0 findings on the 837 lines this run adds since de0340ed1.
+
+### Next
+
+- BAS: a chip that does not match an A64 breakpoint whose BAS is not 0b1111 would show F03; none at hand.
+- The SCTLR bits no test here can see by running, SME, linux-process's SA_SIGINFO guard and Hypervisor.framework's crate: as in the twelfth run.
+- The cost of the second run a state (about twice the time, INFERRED): a later optimizing phase.
