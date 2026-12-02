@@ -69,6 +69,8 @@ const LAST_TARGET: u16 = 7;
 /// `svc #0`, and the result the inside gives every system call here.
 const SVC: u32 = 0xd400_0001;
 const SYSTEM_CALL_RESULT: u64 = 0x05ca_11ed;
+/// The bits of FPCR the CPU we present has (thread_state.rs `FPCR_BITS`): a write of every bit keeps these.
+const FPCR_BITS: u64 = 0x07c0_0000;
 /// The value of CTR_EL0 the CPU we present has (arm64 lib.rs `CACHE_TYPE`).
 const CACHE_TYPE: u64 = 0x8444_c004;
 
@@ -1260,7 +1262,7 @@ fn a_stop_anywhere_around_a_stand_in_or_a_call_goes_on_as_the_guest_s_code() {
         ),
         (
             Program {
-                answered: vec![(GUEST + 4, 2, u64::MAX & 0x07c0_0000)],
+                answered: vec![(GUEST + 4, 2, FPCR_BITS)],
                 ..program(
                     "msr fpcr, every bit",
                     &[
