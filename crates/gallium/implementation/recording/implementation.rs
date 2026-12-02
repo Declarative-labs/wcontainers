@@ -22,8 +22,9 @@ pub enum Drops {
     PanicAlone,
 }
 
-/// What the implementation received, in order, and the numbers of the objects it made; how a hostile recording
-/// misbehaves (its calls' and its drops' panics) and how many of its values live.
+/// The record of what the implementation received, in order, and of the objects it made.
+///
+/// It also holds how a hostile recording misbehaves (its calls' and its drops' panics) and how many of its values live.
 #[derive(Debug, Default)]
 pub struct Log {
     calls: Mutex<Vec<String>>,
@@ -42,8 +43,9 @@ pub struct Log {
     answers: Answers,
 }
 
-/// What the recording's methods answer: every number and declared value one number, every flag one flag, and the bytes of
-/// every method answering bytes.
+/// What the recording's methods answer.
+///
+/// Every number and declared value one number, every flag one flag, and the bytes of every method answering bytes.
 #[derive(Clone, Debug)]
 pub struct Answers {
     /// The number (0 by default): a number or a declared value of a type it does not fit is 0.
@@ -63,8 +65,9 @@ impl Default for Answers {
 }
 
 impl Log {
-    /// A log whose calls numbered from `first` to before `past` panic once recorded, and whose values' drops behave as
-    /// `drops` says.
+    /// Makes a log whose calls numbered from `first` to before `past` panic once recorded.
+    ///
+    /// Its values' drops behave as `drops` says.
     pub fn panicking(first: usize, past: usize, drops: Drops) -> Log {
         Log { calls: Mutex::default(), made: AtomicUsize::default(), panicking_calls: (first, past), drops, alive: AtomicIsize::default(), panicked_drops: AtomicUsize::default(), deaths: Mutex::default(), answers: Answers::default() }
     }
@@ -132,8 +135,9 @@ impl Log {
         self.alive.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// One value of this log died (`what`: `screen`, `context`, or an object's kind); its drop panics where the log's
-    /// drops panic.
+    /// Records that one value of this log died (`what`: `screen`, `context`, or an object's kind).
+    ///
+    /// Its drop panics where the log's drops panic.
     fn died(&self, what: &'static str) {
         self.deaths.lock().unwrap_or_else(PoisonError::into_inner).push(what);
         self.alive.fetch_sub(1, Ordering::SeqCst);
@@ -234,8 +238,10 @@ impl Recording {
         Recording::with(Log::default(), None, true)
     }
 
-    /// A hostile screen (`Log::panicking`): its calls numbered from `first` to before `past` panic once recorded, and
-    /// its values' drops behave as `drops` says.
+    /// A hostile screen (`Log::panicking`).
+    ///
+    /// Its calls numbered from `first` to before `past` panic once recorded, and its values' drops behave as `drops`
+    /// says.
     pub fn panicking(first: usize, past: usize, drops: Drops) -> Recording {
         Recording::with(Log::panicking(first, past, drops), None, false)
     }

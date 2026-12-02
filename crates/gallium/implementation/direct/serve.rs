@@ -40,12 +40,14 @@ pub struct VertexElementsList {
     pub elements: [FlatVertexElement; 32],
 }
 
-/// The most bytes of a name the glue gives Mesa (serve.c's WC_BYTES): Mesa's own drivers keep their names in buffers of
-/// fixed size too.
+/// The most bytes of a name the glue gives Mesa (serve.c's WC_BYTES).
+///
+/// Mesa's own drivers keep their names in buffers of fixed size too.
 pub const BYTES: usize = 256;
 
-/// Bytes the implementation gives Mesa (a name), as serve.c's `struct wc_bytes`: C keeps all BYTES and reads them as text,
-/// which ends at the first zero byte.
+/// Bytes the implementation gives Mesa (a name), as serve.c's `struct wc_bytes`.
+///
+/// C keeps all BYTES and reads them as text, which ends at the first zero byte.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Bytes {
@@ -171,9 +173,11 @@ pub struct Table {
     compute_caps: extern "C" fn(usize, usize) -> FlatComputeCaps,
 }
 
-/// A screen being served: the objects Mesa holds by key, the implementation, and the table its trampolines call. Its
-/// fields drop in this order (Rust drops them as declared): what Mesa left behind ends as Mesa ends it, each state
-/// before the contexts, the contexts before the objects they may use, and those before the screen that made them.
+/// A screen being served.
+///
+/// The objects Mesa holds by key, the implementation, and the table its trampolines call. Its fields drop in this
+/// order (Rust drops them as declared): what Mesa left behind ends as Mesa ends it, each state before the contexts,
+/// the contexts before the objects they may use, and those before the screen that made them.
 pub struct Served<G: Servable> {
     /// Each Blend Mesa holds, by key.
     pub blend: Map<G::Blend>,
@@ -685,8 +689,9 @@ extern "C" fn caps<G: Servable>(screen: usize, _context: usize, constant_buffer0
     })
 }
 
-/// Mesa's `pipe_screen.compute_caps`, asked once by serve.c: zero (Mesa sets no default) as the implementation changes
-/// it; zero where the implementation panics.
+/// Mesa's `pipe_screen.compute_caps`, asked once by serve.c.
+///
+/// Zero (Mesa sets no default) as the implementation changes it; zero where the implementation panics.
 extern "C" fn compute_caps<G: Servable>(screen: usize, _context: usize) -> FlatComputeCaps {
     registry::guarded(FlatComputeCaps::of(&wcontainers_gallium::ComputeCaps::default()), || {
         let mut caps = wcontainers_gallium::ComputeCaps::default();
@@ -711,8 +716,9 @@ mod tests {
     /// A key no call handed out.
     const NEVER_HANDED_OUT: usize = usize::MAX;
 
-    /// The bytes C keeps of a name: all of a short one (a zero byte in it too), at most BYTES of a long one; zero after
-    /// them.
+    /// The bytes C keeps of a name.
+    ///
+    /// All of a short one (a zero byte in it too), at most BYTES of a long one; zero after them.
     #[test]
     fn bytes_kept_within_their_room() {
         let mut short = [0; super::BYTES];
@@ -722,8 +728,10 @@ mod tests {
         assert_eq!(super::Bytes::of(&[]).bytes, [0; super::BYTES]);
     }
 
-    /// A destroy of a key not held answers 0 (nothing live; C frees nothing) and reaches no implementation: a context's on
-    /// a screen being served, a screen's; the screen's own destroy then answers 1 and reaches its implementation once.
+    /// A destroy of a key not held answers 0 (nothing live; C frees nothing) and reaches no implementation.
+    ///
+    /// A context's on a screen being served, a screen's; the screen's own destroy then answers 1 and reaches its
+    /// implementation once.
     #[test]
     fn a_destroy_of_a_key_not_held_answers_nothing_live() {
         let recording = Recording::new();
@@ -736,9 +744,11 @@ mod tests {
         assert_eq!(log.alive(), 0, "the screen died with its destroy");
     }
 
-    /// An implementation whose every capability call panics leaves Mesa's defaults: each stage's and the compute
-    /// capabilities zero (Mesa sets none), the screen's the trait's defaults (u_init_pipe_screen_caps's, which
-    /// `caps_are_mesas_defaults` holds them to) with the two Mesa computes from the stages' as serve.c passed them.
+    /// An implementation whose every capability call panics leaves Mesa's defaults.
+    ///
+    /// Each stage's and the compute capabilities zero (Mesa sets none), the screen's the trait's defaults
+    /// (u_init_pipe_screen_caps's, which `caps_are_mesas_defaults` holds them to) with the two Mesa computes from
+    /// the stages' as serve.c passed them.
     #[test]
     fn capabilities_of_a_panicking_implementation_are_mesas_defaults() {
         let recording = Recording::panicking(0, usize::MAX, Drops::Quiet);
@@ -754,8 +764,10 @@ mod tests {
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
     }
 
-    /// A reader given a key not held answers its failure and reaches no implementation: the names of a screen not served
-    /// are empty, a format of one unsupported; a context not held has timestamp 0 and a reset of unknown cause.
+    /// A reader given a key not held answers its failure and reaches no implementation.
+    ///
+    /// The names of a screen not served are empty, a format of one unsupported; a context not held has timestamp 0 and a
+    /// reset of unknown cause.
     #[test]
     fn readers_of_keys_not_held_answer_their_failures() {
         let recording = Recording::new();
@@ -773,9 +785,11 @@ mod tests {
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
     }
 
+    /// A resource is let go of once, and a resource of a key not held, or not made, reaches no implementation.
+    ///
     /// A resource let go of by a key not held answers 0 (nothing live; C frees nothing), and one asked of a screen not
-    /// served, or from a template with a bit-field past its width (as C cannot pass it), is none (0); none reaches the implementation. A resource made is let go of once: its key answers 1, then
-    /// 0, and the resource ends with the glue's handle.
+    /// served, or from a template with a bit-field past its width (as C cannot pass it), is none (0). A resource made is
+    /// let go of once: its key answers 1, then 0, and the resource ends with the glue's handle.
     #[test]
     fn resources_let_go_once() {
         let recording = Recording::new();
@@ -800,8 +814,10 @@ mod tests {
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
     }
 
-    /// What Mesa left behind ends with the screen served as Mesa ends it: each state (in the order `Served` declares
-    /// their maps), then the contexts, then the resources they may use, then the screen.
+    /// What Mesa left behind ends with the screen served as Mesa ends it.
+    ///
+    /// Each state (in the order `Served` declares their maps), then the contexts, then the resources they may use,
+    /// then the screen.
     #[test]
     fn a_served_screen_ends_its_states_then_its_contexts_then_itself() {
         let recording = Recording::new();
