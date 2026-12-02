@@ -1411,15 +1411,15 @@ pub fn run(seed: u64, calls: u64, threads: u32, exports: &[usize]) -> Option<Cou
 }
 
 /// The sweeps' judgment over C's own stand-in entries (caller.c `hostile_c_self_test`, in its order): answered for the
-/// honest entry, the skipping one and the failing one; compared for the honest one, dropped for the zeroing one, compared or
-/// dropped for the odd one.
-pub fn self_test() -> Option<[u64; 6]> {
-    let mut results = [0_u64; 6];
+/// honest entry, the skipping one and the failing one; then compared and dropped for the honest, the zeroing, the odd, the
+/// lone and the late entry.
+pub fn self_test() -> Option<[u64; 13]> {
+    let mut results = [0_u64; 13];
     #[expect(
         unsafe_code,
-        reason = "the hostile C caller's self-test, given room for its six results"
+        reason = "the hostile C caller's self-test, given room for its thirteen results"
     )]
-    // SAFETY: `hostile_c_self_test` writes six words at `results` and reads nothing of ours.
+    // SAFETY: `hostile_c_self_test` writes thirteen words at `results` and reads nothing of ours.
     let status = unsafe { hostile_c_self_test(results.as_mut_ptr()) };
     (status == 0).then_some(results)
 }

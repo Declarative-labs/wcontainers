@@ -675,11 +675,14 @@ struct State {
 #define SELF_FAILS (CASES + EXPORTS + 3)
 #define SELF_ZEROES (CASES + EXPORTS + 4)
 #define SELF_ODD (CASES + EXPORTS + 5)
+#define SELF_ALONE (CASES + EXPORTS + 6)
+#define SELF_LATE (CASES + EXPORTS + 7)
 static uint64_t SELF_ASKED;
 static uint64_t self_asked(void) { return SELF_ASKED; }
 
 /* A fixed out a call wrote: kept (keep_mode 1), or compared with the one kept (keep_mode 2), but the out passed null. */
 static void note_out(State *s, int position, const uint8_t *bytes, uint64_t size) {
+    /* (The out passed null has no bytes: it is never compared.) */
     if (!bytes || position >= 32 || size > sizeof s->kept[0]) return;
     if (s->keep_mode == 1) {
         memcpy(s->kept[position], bytes, size);
@@ -687,7 +690,7 @@ static void note_out(State *s, int position, const uint8_t *bytes, uint64_t size
         s->kept_valid |= 1u << position;
         return;
     }
-    if (position == s->null_out || !(s->kept_valid >> position & 1) || s->kept_size[position] != size) return;
+    if (!(s->kept_valid >> position & 1) || s->kept_size[position] != size) return;
     s->counted[OUTS_COMPARED]++;
     s->compared_now++;
     if (memcmp(s->kept[position], bytes, size) != 0) {
@@ -13024,18 +13027,20 @@ static void call_slot(State *s, uint64_t which, void *right) {
     case SELF_SKIPS:
     case SELF_FAILS:
     case SELF_ZEROES:
-    case SELF_ODD: {
+    case SELF_ODD:
+    case SELF_ALONE:
+    case SELF_LATE: {
         (void)right;
         uint32_t first = 0x11111111u;
         uint32_t *out0 = s->null_out == 0 ? NULL : &first;
         int asks = which == SELF_SKIPS ? out0 != NULL : which == SELF_ODD ? out0 == NULL : 1;
         if (asks) SELF_ASKED++;
         if (out0) *out0 = 7;
-        uint32_t second = which == SELF_ZEROES && !out0 ? 0 : 9;
+        uint32_t second = which == SELF_ZEROES && !out0 ? 0 : which == SELF_LATE ? 5 : 9;
         s->last_ok = !(which == SELF_FAILS && !out0);
         if (s->keep_mode && s->last_ok) {
             if (out0) note_out(s, 0, (const uint8_t *)out0, 4);
-            note_out(s, 1, (const uint8_t *)&second, 4);
+            if (which != SELF_ALONE && !(which == SELF_LATE && out0)) note_out(s, 1, (const uint8_t *)&second, 4);
         }
         break;
     }
@@ -13261,10 +13266,10 @@ static void query_every_interface(State *s) {
 }
 
 /* The comparing sweep's first call: the case (or, with `exports`, the export) called with every out given and its fixed
-   outs kept, the random numbers put back after it, so that the call with one out null that follows makes the same choices;
-   whether it succeeded having asked the implementation as the case asks it (`wants`). The out to be passed null is
-   restored too; the call after it compares (keep_mode 2). */
-static int keep_outs(State *s, uint64_t which, void *right, const uintptr_t *exports, uint64_t wants) {
+   outs kept, the random numbers put back after it, so that the call with one out null that follows makes the same choices.
+   The out to be passed null is restored too; the call after it compares (keep_mode 2) only when this one asked the
+   implementation as the case asks it (`wants`). */
+static void keep_outs(State *s, uint64_t which, void *right, const uintptr_t *exports, uint64_t wants) {
     uint64_t rng = s->rng;
     int null_out = s->null_out;
     s->null_out = -1;
@@ -13273,24 +13278,22 @@ static int keep_outs(State *s, uint64_t which, void *right, const uintptr_t *exp
     uint64_t asked_before = s->asked();
     if (exports) call_export(s, exports, which);
     else call_slot(s, which, right);
-    int kept = s->last_ok && s->asked() - asked_before == wants;
+    /* (A call that failed wrote nothing the case's code keeps: its outs are kept only when it succeeds.) */
+    int kept = s->asked() - asked_before == wants;
     s->rng = rng;
     s->null_out = null_out;
     s->keep_mode = kept ? 2 : 0;
     s->compared_now = 0;
     s->dropped_now = 0;
-    return kept;
 }
 
-/* After the call with out `position` null: whether the pair of calls is done (both succeeded, each having asked the
-   implementation as the case asks it), noting in `bits` that every
-   other fixed out it compared was as the call with every out given wrote it, or in `dropped` that one was not. */
-static int compared_with_kept(State *s, int kept, int asked_as_wanted, uint64_t *bits, uint64_t *dropped, int position) {
+/* After the call with out `position` null: noted in `bits` when it compared some other fixed out and each was as the call
+   with every out given wrote it, in `dropped` when one was not. (A pair whose first call did not ask the implementation as
+   the case asks it compares nothing: `keep_outs` left the comparing off; a call that failed notes no out.) */
+static void compared_with_kept(State *s, uint64_t *bits, uint64_t *dropped, int position) {
     s->keep_mode = 0;
-    if (!kept || !s->last_ok || !asked_as_wanted) return 0;
     if (s->compared_now && !s->dropped_now) *bits |= 1ull << position;
     if (s->dropped_now) *dropped |= 1ull << position;
-    return 1;
 }
 
 /* One out-pointer of a case (or, with `exports`, of an export) passed null: the call tried until it succeeds having asked
@@ -13298,22 +13301,23 @@ static int compared_with_kept(State *s, int kept, int asked_as_wanted, uint64_t 
    to NULL_TRIES times, its other arguments drawn anew each time, every other try politely (so that its objects and
    descriptions are sometimes ones it takes), a case asking an interface by id (`riid`) asking each id in turn. Such a call
    is noted in `answered` (bit `position`); which out-pointers must be is the Rust side's (`NULL_ANSWERED`). In the comparing
-   sweep each try is a pair (`keep_outs`, `compared_with_kept`), noted in `compared` or `dropped` instead. */
+   sweep each try is a pair (`keep_outs`, `compared_with_kept`), every try made, noted in `compared` or `dropped` instead. */
 static void try_null_out(State *s, uint64_t which, void *right, const uintptr_t *exports, int position, int riid, uint64_t wants,
                          uint64_t *answered, uint64_t *compared, uint64_t *dropped) {
     s->null_out = position;
     for (int again = 0; again < NULL_TRIES; again++) {
         if (riid) s->forced_riid = again % INTERFACES;
         s->polite = again % 2;
-        int kept = s->compare_outs && keep_outs(s, which, right, exports, wants);
+        if (s->compare_outs) keep_outs(s, which, right, exports, wants);
         uint64_t asked_before = s->asked();
         if (exports) call_export(s, exports, which);
         else call_slot(s, which, right);
         uint64_t asked = s->asked() - asked_before;
         s->polite = 0;
         s->counted[NULL_OUTS]++;
+        /* The comparing sweep tries every pair: one that differs on any try is seen. */
         if (s->compare_outs) {
-            if (compared_with_kept(s, kept, asked == wants, compared, dropped, position)) break;
+            compared_with_kept(s, compared, dropped, position);
             continue;
         }
         if (s->last_ok && asked == wants) { *answered |= 1ull << position; break; }
@@ -13459,9 +13463,8 @@ static void *run_thread(void *argument) {
 }
 
 /* The self-test of the sweeps' judgment, over the stand-in entries (SELF_CASES). `results` gets whether the null sweep
-   noted out-pointer 0 answered for the honest entry (it must), the skipping one and the failing one (they must not); and
-   whether the comparing sweep found it compared for the honest entry (it must), dropped for the zeroing one (it must) and
-   compared for the odd one (it must not: its call with every out given does not ask as the entry asks). */
+   noted out-pointer 0 answered for the honest entry, the skipping one and the failing one; then, for the honest, the
+   zeroing, the odd, the lone and the late entry in turn, whether the comparing sweep noted it compared and dropped. */
 int hostile_c_self_test(uint64_t *results) {
     State *s = calloc(1, sizeof(State));
     if (!s) return 2;
@@ -13470,17 +13473,20 @@ int hostile_c_self_test(uint64_t *results) {
     s->null_out = -1;
     s->exact = 1;
     static const uint64_t SWEPT[3] = {SELF_HONEST, SELF_SKIPS, SELF_FAILS};
-    static const uint64_t COMPARED_ONES[3] = {SELF_HONEST, SELF_ZEROES, SELF_ODD};
-    uint64_t answered[3] = {0}, compared[3] = {0}, dropped[3] = {0}, unused = 0;
-    for (int at = 0; at < 3; at++) try_null_out(s, SWEPT[at], NULL, NULL, 0, 0, 1, &answered[at], &unused, &unused);
+    static const uint64_t COMPARED_ONES[5] = {SELF_HONEST, SELF_ZEROES, SELF_ODD, SELF_ALONE, SELF_LATE};
+    uint64_t unused = 0;
+    for (int at = 0; at < 3; at++) {
+        uint64_t answered = 0;
+        try_null_out(s, SWEPT[at], NULL, NULL, 0, 0, 1, &answered, &unused, &unused);
+        results[at] = answered & 1;
+    }
     s->compare_outs = 1;
-    for (int at = 0; at < 3; at++) try_null_out(s, COMPARED_ONES[at], NULL, NULL, 0, 0, 1, &unused, &compared[at], &dropped[at]);
-    results[0] = answered[0] & 1;
-    results[1] = answered[1] & 1;
-    results[2] = answered[2] & 1;
-    results[3] = compared[0] & 1;
-    results[4] = dropped[1] & 1;
-    results[5] = (compared[2] | dropped[2]) & 1;
+    for (int at = 0; at < 5; at++) {
+        uint64_t compared = 0, dropped = 0;
+        try_null_out(s, COMPARED_ONES[at], NULL, NULL, 0, 0, 1, &unused, &compared, &dropped);
+        results[3 + 2 * at] = compared & 1;
+        results[4 + 2 * at] = dropped & 1;
+    }
     free(s);
     return 0;
 }

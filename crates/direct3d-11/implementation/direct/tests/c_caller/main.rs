@@ -204,16 +204,14 @@ fn every_optional_out_of_the_header_is_swept_whatever_its_kind() {
 }
 
 /// The sweeps' judgment, over the C caller's own stand-in entries: an entry that skips its implementation or fails when an
-/// out is null is not noted answered, one that asks it and succeeds is; an entry that zeroes another out when one is null is
-/// noted dropped, one that writes it the same is noted compared, and one whose call with every out given asks otherwise than
-/// it asks is noted neither.
+/// out is null is not noted answered, one that asks it and succeeds is; an entry that writes another out the same when one
+/// is null is noted compared, one that zeroes it is noted dropped (not compared); and noted neither are one whose call with
+/// every out given asks otherwise than it asks, one with no other out, and one whose call with every out given does not
+/// write the other out.
 #[test]
 fn the_sweeps_notice_an_entry_that_skips_fails_or_zeroes_on_a_null_out() {
-    assert_eq!(
-        self_test(),
-        Some([1, 0, 0, 1, 1, 0]),
-        "answered: honest, skipping, failing; compared: honest; dropped: zeroing; compared or dropped: odd"
-    );
+    // Answered: honest, skipping, failing; then (compared, dropped): honest, zeroing, odd, lone, late.
+    assert_eq!(self_test(), Some([1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]));
 }
 
 /// A null optional out-pointer drops only its own answer: over the recorders (whose answers are known values, the same for
