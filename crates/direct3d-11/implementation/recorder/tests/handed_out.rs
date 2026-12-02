@@ -3,6 +3,11 @@
 //! the implementation at every call: the serving glue keeps no earlier answer of theirs. Only the getters whose object
 //! stays the same for the object's life (src/api.rs `Exception::Kept`: GetDevice, GetImmediateContext and
 //! GetClassLinkage) are answered again from what the serving glue holds.
+//!
+//! An object the implementation answers is handed out as the object the caller holds for it, as COM's identity has it
+//! (real Direct3D 11 answers RSGetState with the pointer RSSetState set): the serving glue serves an answer equal to an
+//! object it already served as that object. The recorder answers the object a test names (`answer_next`) where the
+//! system would answer the one that was set.
 
 #![forbid(unsafe_code)]
 
@@ -14,7 +19,9 @@ use wcontainers_direct3d_11::{
     DeviceChild as _, DeviceContext as _, DeviceContext1 as _, Direct3D11 as _,
 };
 use wcontainers_direct3d_11_direct::{SystemDevice, SystemDeviceContext, SystemDirect3D11, served};
-use wcontainers_direct3d_11_recorder::{self as recorder, Recorder};
+use wcontainers_direct3d_11_recorder::{
+    self as recorder, RecordedDeviceContextState, RecordedRasterizerState, Recorder,
+};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
 
 /// D3D11_SDK_VERSION.
@@ -210,4 +217,87 @@ fn every_get_immediate_context_answers_the_devices_context_without_asking_the_im
         });
         assert_eq!(gets, 0, "{place} never asks the implementation");
     }
+}
+
+/// A rasterizer state of cull mode `cull`.
+fn rasterizer(cull: i32) -> RasterizerDesc {
+    RasterizerDesc {
+        fill_mode: FillMode(3),
+        cull_mode: CullMode(cull),
+        front_counter_clockwise: false,
+        depth_bias: 0,
+        depth_bias_clamp: 0.0,
+        slope_scaled_depth_bias: 0.0,
+        depth_clip_enable: true,
+        scissor_enable: false,
+        multisample_enable: false,
+        antialiased_line_enable: false,
+    }
+}
+
+/// RSGetState answers the very object RSSetState set, as real Direct3D 11 does: the implementation answers its own
+/// object that was set, and the caller gets the pointer it set (its `==` compares pointers), not a new one. An answer
+/// the glue never served before is a new object, the same one at each later answer of it.
+#[test]
+fn a_get_of_the_rasterizer_state_answers_the_object_set() {
+    let (device, context) = device();
+    let made = RecordedRasterizerState::<Recorder>::new();
+    made.answer_next();
+    let one = device
+        .create_rasterizer_state(&rasterizer(1))
+        .expect("state one");
+    let two = device
+        .create_rasterizer_state(&rasterizer(3))
+        .expect("state two");
+    context.rs_set_state(Some(&one));
+    made.answer_next();
+    assert!(
+        context.rs_get_state() == Some(one.clone()),
+        "RSGetState answers the state set"
+    );
+    made.answer_next();
+    assert!(context.rs_get_state() == Some(one.clone()), "and again");
+    let unseen = RecordedRasterizerState::<Recorder>::new();
+    unseen.answer_next();
+    let served = wcontainers_component_object_model_direct::alive();
+    let first = context
+        .rs_get_state()
+        .expect("an answer never served before");
+    assert_eq!(
+        wcontainers_component_object_model_direct::alive(),
+        served + 1,
+        "is served as a new object"
+    );
+    unseen.answer_next();
+    assert!(
+        context.rs_get_state() == Some(first.clone()),
+        "the same object at its next answer"
+    );
+    assert_eq!(
+        wcontainers_component_object_model_direct::alive(),
+        served + 1,
+        "served once"
+    );
+    drop((first, two));
+}
+
+/// SwapDeviceContextState hands back the state it swapped out as the object the caller holds for it.
+#[test]
+fn a_swap_hands_back_the_state_swapped_out() {
+    let (device, context) = device();
+    let made = RecordedDeviceContextState::<Recorder>::new();
+    made.answer_next();
+    let (_, one) = device
+        .create_device_context_state(0, &[LEVEL_11_0], SDK_VERSION, &IID_DEVICE)
+        .expect("a context state");
+    let one = one.expect("state one made");
+    let (_, two) = device
+        .create_device_context_state(0, &[LEVEL_11_0], SDK_VERSION, &IID_DEVICE)
+        .expect("a context state");
+    let two = two.expect("state two made");
+    made.answer_next();
+    assert!(
+        context.swap_device_context_state(&two) == Some(one),
+        "the state swapped out is state one"
+    );
 }

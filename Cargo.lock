@@ -4334,6 +4334,7 @@ dependencies = [
  "wcontainers-direct3d-common-direct",
  "wcontainers-directx-graphics-infrastructure",
  "wcontainers-directx-graphics-infrastructure-direct",
+ "wcontainers-directx-graphics-infrastructure-hostile",
  "wcontainers-directx-graphics-infrastructure-recorder",
  "wcontainers-volatile-bytes",
 ]

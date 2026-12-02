@@ -40,6 +40,7 @@ required-features = ["c-caller"]
 wcontainers-direct3d-12-direct = { path = "../../../direct3d-12/implementation/direct" }
 wcontainers-direct3d-11-hostile = { path = "../hostile" }
 wcontainers-direct3d-12-hostile = { path = "../../../direct3d-12/implementation/hostile" }
+wcontainers-directx-graphics-infrastructure-hostile = { path = "../../../directx-graphics-infrastructure/implementation/hostile" }
 wcontainers-direct3d-12 = { path = "../../../direct3d-12" }
 wcontainers-direct3d-11-recorder = { path = "../recorder" }
 wcontainers-directx-graphics-infrastructure-recorder = { path = "../../../directx-graphics-infrastructure/implementation/recorder" }

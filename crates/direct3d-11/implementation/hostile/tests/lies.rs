@@ -1,7 +1,9 @@
 //! The hostile implementation set (src/glue_hostile.rs) through both glues, for every safe trait src/trust.rs lists:
 //! the caller's bytes (lengths that change, panics, re-entry, calls that never return), the implementation's methods,
 //! its objects' `Drop` and the bytes its Map lends (panics, re-entry, calls that never return, and for the bytes, lying
-//! lengths and contents), and its `Clone`, `PartialEq` and `Hash`, which panic and must never be asked. The generated
+//! lengths and contents), its objects' `PartialEq` and `Hash`, which the glue asks to find the object served for an
+//! equal value (panics, re-entry, calls that never return, and answers equal always, never, or one hash for all), and
+//! their `Clone`, which panics and must never be asked. The generated
 //! driver calls every method the calling glue carries on every object it could make. Each test prints `LIE <what>: ...`.
 //! A report of AddressSanitizer, a hang (`LIE HANG`, or the run's time limit) or a crash other than a caught panic is a
 //! failure. Run one test per process.
@@ -127,10 +129,7 @@ fn settle(what: &str, before: i64) {
         "LIE {what}: objects of the implementation alive {} (before {before}), never-asked calls {never}",
         hostile::live()
     );
-    assert_eq!(
-        never, 0,
-        "the glue asked an implementation's Clone, PartialEq or Hash"
-    );
+    assert_eq!(never, 0, "the glue asked an implementation's Clone");
 }
 
 fn show(what: &str, driven: Driven) {
@@ -402,6 +401,116 @@ fn the_implementations_methods_never_return() {
         samples.len()
     );
     settle("implementation's methods, never return", before);
+}
+
+/// The objects' `PartialEq` and `Hash`, which the serving glue asks each time it serves an implementation's value: each
+/// panics, re-enters the glue and never returns (other drives go on) while every object hashes alike (so that `PartialEq`
+/// is asked too), and they answer equal always or hash every object alike. Every lie is told at its own site; drives
+/// end, nothing is left alive, and no lie reaches C. Two devices made one after the other are two objects unless both
+/// lie at once (equal always, one hash for all): then the second is served as the first.
+#[test]
+fn the_implementations_identity_lies() {
+    quiet();
+    let before = hostile::live();
+    for (site, what) in [(Site::Equal, "PartialEq"), (Site::Hash, "Hash")] {
+        hostile::identity_lies(false, true);
+        let mut told = 0;
+        for every in [1, 2, 3] {
+            plan(site, Way::Panic, When::Every(every));
+            let objects = world();
+            let _ = within("a drive with a panicking identity", OTHERS_WITHIN, || {
+                drive(&objects, &honest)
+            });
+            drop(objects);
+            told += hostile::lies_told();
+        }
+        println!("LIE implementation's {what}, panic: {told} panics told");
+        assert!(told > 0, "{what}: the panics were told");
+        told = 0;
+        for every in [1, 3] {
+            plan(site, Way::Reenter, When::Every(every));
+            // A device made, served while the glue serves another value (a whole drive at each of the many asks of
+            // `PartialEq` while every object hashes alike would not end in any time limit).
+            hostile::on_reentry(Some(Arc::new(|| {
+                let objects = Objects::new();
+                let _ = objects.api.create_device(
+                    None,
+                    DriverType(1),
+                    Hmodule(0),
+                    CreateDeviceFlag(0),
+                    &LEVELS,
+                    SDK_VERSION,
+                );
+            })));
+            let objects = world();
+            let _ = within(
+                "a drive with a re-entering identity",
+                OTHERS_WITHIN * 10,
+                || drive(&objects, &honest),
+            );
+            drop(objects);
+            told += hostile::lies_told();
+        }
+        hostile::on_reentry(None);
+        println!("LIE implementation's {what}, re-enter: {told} re-entries");
+        assert!(told > 0, "{what}: the re-entries were told");
+        let mut met = 0;
+        for at in 0..20 {
+            plan(site, Way::Block, When::At(at * 7));
+            let (blocked, _) = while_blocked(
+                1,
+                || {
+                    let objects = world();
+                    let _ = drive(&objects, &honest);
+                    drop(objects);
+                },
+                || {
+                    let objects = world();
+                    let _ = drive(&objects, &honest);
+                },
+            );
+            met += blocked;
+        }
+        println!(
+            "LIE implementation's {what}, never return: blocked {met} times, every other drive ended"
+        );
+        assert!(met > 0, "{what}: a call was blocked");
+    }
+    for (equal_always, hash_alike) in [(false, false), (true, false), (false, true), (true, true)] {
+        hostile::plan(None);
+        hostile::identity_lies(equal_always, hash_alike);
+        let objects = world();
+        let driven = within("a drive with lying identity", OTHERS_WITHIN, || {
+            drive(&objects, &honest)
+        });
+        show(
+            &format!("PartialEq equal always {equal_always}, one hash for all {hash_alike}"),
+            driven,
+        );
+        let device = || {
+            objects
+                .api
+                .create_device(
+                    None,
+                    DriverType(1),
+                    Hmodule(0),
+                    CreateDeviceFlag(0),
+                    &LEVELS,
+                    SDK_VERSION,
+                )
+                .expect("a device")
+                .0
+        };
+        let (first, second) = (device(), device());
+        assert_eq!(
+            first == second,
+            equal_always && hash_alike,
+            "two devices are one only when both lie (equal always {equal_always}, one hash {hash_alike})"
+        );
+        drop((first, second, objects));
+    }
+    hostile::identity_lies(false, false);
+    settle("implementation's PartialEq and Hash", before);
 }
 
 #[test]
@@ -811,7 +920,13 @@ fn fuzz_every_method() {
         } else if lies.below(3) == 0 {
             hostile::plan(None);
         } else {
-            let site = [Site::Method, Site::Drop, Site::Mapped][lies.below(3)];
+            let site = [
+                Site::Method,
+                Site::Drop,
+                Site::Mapped,
+                Site::Equal,
+                Site::Hash,
+            ][lies.below(5)];
             let way = [Way::Panic, Way::Reenter][lies.below(2)];
             plan(site, way, When::Every(7 + lies.step() % 500));
         }

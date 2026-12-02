@@ -39,12 +39,14 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
 
 /// Where a lie is told: a method of the API's traits, the `Drop` of a value of the implementation's (an object, or the
-/// bytes a Map lends), or a method of the bytes a Map lends.
+/// bytes a Map lends), a method of the bytes a Map lends, an object's `PartialEq`, or an object's `Hash`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Site {
     Method,
     Drop,
     Mapped,
+    Equal,
+    Hash,
 }
 
 /// How: a panic, a call back into the glue (the function `on_reentry` set), or a call that never returns until the
@@ -74,7 +76,13 @@ pub struct Lie {
 /// The plan's lies, at most one per site: two tell two lies at once (a method panics while the value the glue holds
 /// panics in its drop).
 static PLAN: Mutex<Vec<Lie>> = Mutex::new(Vec::new());
-static COUNTS: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+static COUNTS: [AtomicU64; 5] = [
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+];
 static TOLD: AtomicU64 = AtomicU64::new(0);
 /// Whether a blocking lie blocks; the gate's epoch, which each release moves on.
 static BLOCKING: AtomicBool = AtomicBool::new(false);
@@ -102,6 +110,8 @@ fn site_index(site: Site) -> usize {
         Site::Method => 0,
         Site::Drop => 1,
         Site::Mapped => 2,
+        Site::Equal => 3,
+        Site::Hash => 4,
     }
 }
 
@@ -234,10 +244,8 @@ fn lie(site: Site, what: &str) {
     }
 }
 
-/// The standard traits of an implementation's objects the glue never calls (src/trust.rs), by name.
+/// The standard trait of an implementation's objects the glue never calls (src/trust.rs), by name.
 const CLONE_NAME: &str = "Clone";
-const PARTIAL_EQ_NAME: &str = "PartialEq";
-const HASH_NAME: &str = "Hash";
 
 /// A method the glue never calls: a call is a defect the tests see.
 fn never_asked(what: &str) -> ! {
@@ -295,6 +303,7 @@ fn record(call: String) {
             .entry(place.clone())
             .or_default() += 1;
     }
+    count_asked();
     *REACHED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -462,6 +471,22 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
     }
 }
 
+std::thread_local! {
+    /// How many calls of the API's methods reached the implementation on this thread.
+    static ASKED_HERE: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Counts one call of the API's methods on this thread.
+fn count_asked() {
+    ASKED_HERE.with(|asked| asked.set(asked.get().wrapping_add(1)));
+}
+
+/// Returns how many calls of the API's methods reached this crate's implementation on this thread: a caller on one
+/// thread tells by it whether one call of its own reached the implementation, whatever other threads call.
+pub fn asked_here() -> u64 {
+    ASKED_HERE.with(Cell::get)
+}
+
 /// A recorded object of the kind `Adapter`.
 pub struct HostileAdapter<A> {
     live: Arc<Live>,
@@ -491,7 +516,7 @@ impl<A> Clone for HostileAdapter<A> {
 
 impl<A> PartialEq for HostileAdapter<A> {
     fn eq(&self, other: &HostileAdapter<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -499,7 +524,7 @@ impl<A> Eq for HostileAdapter<A> {}
 
 impl<A> Hash for HostileAdapter<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 
@@ -541,7 +566,7 @@ impl<A> Clone for HostileDebug<A> {
 
 impl<A> PartialEq for HostileDebug<A> {
     fn eq(&self, other: &HostileDebug<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -549,7 +574,7 @@ impl<A> Eq for HostileDebug<A> {}
 
 impl<A> Hash for HostileDebug<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 
@@ -591,7 +616,7 @@ impl<A> Clone for HostileDecodeSwapChain<A> {
 
 impl<A> PartialEq for HostileDecodeSwapChain<A> {
     fn eq(&self, other: &HostileDecodeSwapChain<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -599,7 +624,7 @@ impl<A> Eq for HostileDecodeSwapChain<A> {}
 
 impl<A> Hash for HostileDecodeSwapChain<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 
@@ -641,7 +666,7 @@ impl<A> Clone for HostileDevice<A> {
 
 impl<A> PartialEq for HostileDevice<A> {
     fn eq(&self, other: &HostileDevice<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -649,7 +674,7 @@ impl<A> Eq for HostileDevice<A> {}
 
 impl<A> Hash for HostileDevice<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 
@@ -691,7 +716,7 @@ impl<A> Clone for HostileDisplayControl<A> {
 
 impl<A> PartialEq for HostileDisplayControl<A> {
     fn eq(&self, other: &HostileDisplayControl<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -699,7 +724,7 @@ impl<A> Eq for HostileDisplayControl<A> {}
 
 impl<A> Hash for HostileDisplayControl<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 
@@ -741,7 +766,7 @@ impl<A> Clone for HostileFactory<A> {
 
 impl<A> PartialEq for HostileFactory<A> {
     fn eq(&self, other: &HostileFactory<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -749,7 +774,7 @@ impl<A> Eq for HostileFactory<A> {}
 
 impl<A> Hash for HostileFactory<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 
@@ -791,7 +816,7 @@ impl<A> Clone for HostileFactoryMedia<A> {
 
 impl<A> PartialEq for HostileFactoryMedia<A> {
     fn eq(&self, other: &HostileFactoryMedia<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -799,7 +824,7 @@ impl<A> Eq for HostileFactoryMedia<A> {}
 
 impl<A> Hash for HostileFactoryMedia<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 
@@ -841,7 +866,7 @@ impl<A> Clone for HostileInfoQueue<A> {
 
 impl<A> PartialEq for HostileInfoQueue<A> {
     fn eq(&self, other: &HostileInfoQueue<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -849,7 +874,7 @@ impl<A> Eq for HostileInfoQueue<A> {}
 
 impl<A> Hash for HostileInfoQueue<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 
@@ -891,7 +916,7 @@ impl<A> Clone for HostileKeyedMutex<A> {
 
 impl<A> PartialEq for HostileKeyedMutex<A> {
     fn eq(&self, other: &HostileKeyedMutex<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -899,7 +924,7 @@ impl<A> Eq for HostileKeyedMutex<A> {}
 
 impl<A> Hash for HostileKeyedMutex<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 
@@ -941,7 +966,7 @@ impl<A> Clone for HostileOutput<A> {
 
 impl<A> PartialEq for HostileOutput<A> {
     fn eq(&self, other: &HostileOutput<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -949,7 +974,7 @@ impl<A> Eq for HostileOutput<A> {}
 
 impl<A> Hash for HostileOutput<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 
@@ -991,7 +1016,7 @@ impl<A> Clone for HostileOutputDuplication<A> {
 
 impl<A> PartialEq for HostileOutputDuplication<A> {
     fn eq(&self, other: &HostileOutputDuplication<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -999,7 +1024,7 @@ impl<A> Eq for HostileOutputDuplication<A> {}
 
 impl<A> Hash for HostileOutputDuplication<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 
@@ -1041,7 +1066,7 @@ impl<A> Clone for HostileResource<A> {
 
 impl<A> PartialEq for HostileResource<A> {
     fn eq(&self, other: &HostileResource<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -1049,7 +1074,7 @@ impl<A> Eq for HostileResource<A> {}
 
 impl<A> Hash for HostileResource<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 
@@ -1091,7 +1116,7 @@ impl<A> Clone for HostileSurface<A> {
 
 impl<A> PartialEq for HostileSurface<A> {
     fn eq(&self, other: &HostileSurface<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -1099,7 +1124,7 @@ impl<A> Eq for HostileSurface<A> {}
 
 impl<A> Hash for HostileSurface<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 
@@ -1141,7 +1166,7 @@ impl<A> Clone for HostileSwapChain<A> {
 
 impl<A> PartialEq for HostileSwapChain<A> {
     fn eq(&self, other: &HostileSwapChain<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -1149,7 +1174,7 @@ impl<A> Eq for HostileSwapChain<A> {}
 
 impl<A> Hash for HostileSwapChain<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 
@@ -1191,7 +1216,7 @@ impl<A> Clone for HostileSwapChainMedia<A> {
 
 impl<A> PartialEq for HostileSwapChainMedia<A> {
     fn eq(&self, other: &HostileSwapChainMedia<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -1199,7 +1224,7 @@ impl<A> Eq for HostileSwapChainMedia<A> {}
 
 impl<A> Hash for HostileSwapChainMedia<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 
@@ -1241,7 +1266,7 @@ impl<A> Clone for HostileGraphicsAnalysis<A> {
 
 impl<A> PartialEq for HostileGraphicsAnalysis<A> {
     fn eq(&self, other: &HostileGraphicsAnalysis<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        self.live.0 == other.live.0
     }
 }
 
@@ -1249,7 +1274,7 @@ impl<A> Eq for HostileGraphicsAnalysis<A> {}
 
 impl<A> Hash for HostileGraphicsAnalysis<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        self.live.0.hash(state);
     }
 }
 

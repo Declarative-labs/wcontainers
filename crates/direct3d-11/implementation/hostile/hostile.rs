@@ -45,12 +45,14 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use wcontainers_component_object_model::constants::{E_NOINTERFACE, E_NOTIMPL};
 
 /// Where a lie is told: a method of the API's traits, the `Drop` of a value of the implementation's (an object, or the
-/// bytes a Map lends), or a method of the bytes a Map lends.
+/// bytes a Map lends), a method of the bytes a Map lends, an object's `PartialEq`, or an object's `Hash`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Site {
     Method,
     Drop,
     Mapped,
+    Equal,
+    Hash,
 }
 
 /// How: a panic, a call back into the glue (the function `on_reentry` set), or a call that never returns until the
@@ -80,7 +82,13 @@ pub struct Lie {
 /// The plan's lies, at most one per site: two tell two lies at once (a method panics while the value the glue holds
 /// panics in its drop).
 static PLAN: Mutex<Vec<Lie>> = Mutex::new(Vec::new());
-static COUNTS: [AtomicU64; 3] = [AtomicU64::new(0), AtomicU64::new(0), AtomicU64::new(0)];
+static COUNTS: [AtomicU64; 5] = [
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+];
 static TOLD: AtomicU64 = AtomicU64::new(0);
 /// Whether a blocking lie blocks; the gate's epoch, which each release moves on.
 static BLOCKING: AtomicBool = AtomicBool::new(false);
@@ -108,6 +116,8 @@ fn site_index(site: Site) -> usize {
         Site::Method => 0,
         Site::Drop => 1,
         Site::Mapped => 2,
+        Site::Equal => 3,
+        Site::Hash => 4,
     }
 }
 
@@ -240,10 +250,8 @@ fn lie(site: Site, what: &str) {
     }
 }
 
-/// The standard traits of an implementation's objects the glue never calls (src/trust.rs), by name.
+/// The standard trait of an implementation's objects the glue never calls (src/trust.rs), by name.
 const CLONE_NAME: &str = "Clone";
-const PARTIAL_EQ_NAME: &str = "PartialEq";
-const HASH_NAME: &str = "Hash";
 
 /// A method the glue never calls: a call is a defect the tests see.
 fn never_asked(what: &str) -> ! {
@@ -301,6 +309,7 @@ fn record(call: String) {
             .entry(place.clone())
             .or_default() += 1;
     }
+    count_asked();
     *REACHED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -468,6 +477,48 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
     }
 }
 
+/// Whether an object's `PartialEq` answers equal always (else the truth), and whether its `Hash` hashes every object
+/// alike.
+static EQUAL_ALWAYS: AtomicBool = AtomicBool::new(false);
+static HASH_ALIKE: AtomicBool = AtomicBool::new(false);
+
+/// Sets whether an object's `PartialEq` answers equal always (else the truth) and whether its `Hash` hashes every object
+/// alike.
+pub fn identity_lies(equal_always: bool, hash_alike: bool) {
+    EQUAL_ALWAYS.store(equal_always, Ordering::SeqCst);
+    HASH_ALIKE.store(hash_alike, Ordering::SeqCst);
+}
+
+/// An object's `PartialEq`, as the plan and `identity_lies` say: `same` is the truth.
+fn identity_eq(same: bool) -> bool {
+    lie(Site::Equal, "PartialEq::eq");
+    EQUAL_ALWAYS.load(Ordering::SeqCst) || same
+}
+
+/// An object's `Hash`, as the plan and `identity_lies` say: `identity` is the object's own.
+fn identity_hash<H: Hasher>(identity: u64, state: &mut H) {
+    lie(Site::Hash, "Hash::hash");
+    if !HASH_ALIKE.load(Ordering::SeqCst) {
+        identity.hash(state);
+    }
+}
+
+std::thread_local! {
+    /// How many calls of the API's methods reached the implementation on this thread.
+    static ASKED_HERE: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Counts one call of the API's methods on this thread.
+fn count_asked() {
+    ASKED_HERE.with(|asked| asked.set(asked.get().wrapping_add(1)));
+}
+
+/// Returns how many calls of the API's methods reached this crate's implementation on this thread: a caller on one
+/// thread tells by it whether one call of its own reached the implementation, whatever other threads call.
+pub fn asked_here() -> u64 {
+    ASKED_HERE.with(Cell::get)
+}
+
 /// The bytes every Map lends, and the pitches it answers.
 const MAPPED_LENGTH: usize = 65536;
 const MAPPED_ROW_PITCH: u32 = 4096;
@@ -559,7 +610,7 @@ impl<A> Clone for HostileAuthenticatedChannel<A> {
 
 impl<A> PartialEq for HostileAuthenticatedChannel<A> {
     fn eq(&self, other: &HostileAuthenticatedChannel<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -567,7 +618,7 @@ impl<A> Eq for HostileAuthenticatedChannel<A> {}
 
 impl<A> Hash for HostileAuthenticatedChannel<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -609,7 +660,7 @@ impl<A> Clone for HostileBlendState<A> {
 
 impl<A> PartialEq for HostileBlendState<A> {
     fn eq(&self, other: &HostileBlendState<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -617,7 +668,7 @@ impl<A> Eq for HostileBlendState<A> {}
 
 impl<A> Hash for HostileBlendState<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -659,7 +710,7 @@ impl<A> Clone for HostileBuffer<A> {
 
 impl<A> PartialEq for HostileBuffer<A> {
     fn eq(&self, other: &HostileBuffer<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -667,7 +718,7 @@ impl<A> Eq for HostileBuffer<A> {}
 
 impl<A> Hash for HostileBuffer<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -709,7 +760,7 @@ impl<A> Clone for HostileClassInstance<A> {
 
 impl<A> PartialEq for HostileClassInstance<A> {
     fn eq(&self, other: &HostileClassInstance<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -717,7 +768,7 @@ impl<A> Eq for HostileClassInstance<A> {}
 
 impl<A> Hash for HostileClassInstance<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -759,7 +810,7 @@ impl<A> Clone for HostileClassLinkage<A> {
 
 impl<A> PartialEq for HostileClassLinkage<A> {
     fn eq(&self, other: &HostileClassLinkage<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -767,7 +818,7 @@ impl<A> Eq for HostileClassLinkage<A> {}
 
 impl<A> Hash for HostileClassLinkage<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -809,7 +860,7 @@ impl<A> Clone for HostileCommandList<A> {
 
 impl<A> PartialEq for HostileCommandList<A> {
     fn eq(&self, other: &HostileCommandList<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -817,7 +868,7 @@ impl<A> Eq for HostileCommandList<A> {}
 
 impl<A> Hash for HostileCommandList<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -859,7 +910,7 @@ impl<A> Clone for HostileComputeShader<A> {
 
 impl<A> PartialEq for HostileComputeShader<A> {
     fn eq(&self, other: &HostileComputeShader<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -867,7 +918,7 @@ impl<A> Eq for HostileComputeShader<A> {}
 
 impl<A> Hash for HostileComputeShader<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -909,7 +960,7 @@ impl<A> Clone for HostileCounter<A> {
 
 impl<A> PartialEq for HostileCounter<A> {
     fn eq(&self, other: &HostileCounter<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -917,7 +968,7 @@ impl<A> Eq for HostileCounter<A> {}
 
 impl<A> Hash for HostileCounter<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -959,7 +1010,7 @@ impl<A> Clone for HostileCryptoSession<A> {
 
 impl<A> PartialEq for HostileCryptoSession<A> {
     fn eq(&self, other: &HostileCryptoSession<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -967,7 +1018,7 @@ impl<A> Eq for HostileCryptoSession<A> {}
 
 impl<A> Hash for HostileCryptoSession<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1009,7 +1060,7 @@ impl<A> Clone for HostileDebug<A> {
 
 impl<A> PartialEq for HostileDebug<A> {
     fn eq(&self, other: &HostileDebug<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1017,7 +1068,7 @@ impl<A> Eq for HostileDebug<A> {}
 
 impl<A> Hash for HostileDebug<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1059,7 +1110,7 @@ impl<A> Clone for HostileDepthStencilState<A> {
 
 impl<A> PartialEq for HostileDepthStencilState<A> {
     fn eq(&self, other: &HostileDepthStencilState<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1067,7 +1118,7 @@ impl<A> Eq for HostileDepthStencilState<A> {}
 
 impl<A> Hash for HostileDepthStencilState<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1109,7 +1160,7 @@ impl<A> Clone for HostileDepthStencilView<A> {
 
 impl<A> PartialEq for HostileDepthStencilView<A> {
     fn eq(&self, other: &HostileDepthStencilView<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1117,7 +1168,7 @@ impl<A> Eq for HostileDepthStencilView<A> {}
 
 impl<A> Hash for HostileDepthStencilView<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1159,7 +1210,7 @@ impl<A> Clone for HostileDevice<A> {
 
 impl<A> PartialEq for HostileDevice<A> {
     fn eq(&self, other: &HostileDevice<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1167,7 +1218,7 @@ impl<A> Eq for HostileDevice<A> {}
 
 impl<A> Hash for HostileDevice<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1209,7 +1260,7 @@ impl<A> Clone for HostileDeviceContext<A> {
 
 impl<A> PartialEq for HostileDeviceContext<A> {
     fn eq(&self, other: &HostileDeviceContext<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1217,7 +1268,7 @@ impl<A> Eq for HostileDeviceContext<A> {}
 
 impl<A> Hash for HostileDeviceContext<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1259,7 +1310,7 @@ impl<A> Clone for HostileDomainShader<A> {
 
 impl<A> PartialEq for HostileDomainShader<A> {
     fn eq(&self, other: &HostileDomainShader<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1267,7 +1318,7 @@ impl<A> Eq for HostileDomainShader<A> {}
 
 impl<A> Hash for HostileDomainShader<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1309,7 +1360,7 @@ impl<A> Clone for HostileFence<A> {
 
 impl<A> PartialEq for HostileFence<A> {
     fn eq(&self, other: &HostileFence<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1317,7 +1368,7 @@ impl<A> Eq for HostileFence<A> {}
 
 impl<A> Hash for HostileFence<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1359,7 +1410,7 @@ impl<A> Clone for HostileGeometryShader<A> {
 
 impl<A> PartialEq for HostileGeometryShader<A> {
     fn eq(&self, other: &HostileGeometryShader<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1367,7 +1418,7 @@ impl<A> Eq for HostileGeometryShader<A> {}
 
 impl<A> Hash for HostileGeometryShader<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1409,7 +1460,7 @@ impl<A> Clone for HostileHullShader<A> {
 
 impl<A> PartialEq for HostileHullShader<A> {
     fn eq(&self, other: &HostileHullShader<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1417,7 +1468,7 @@ impl<A> Eq for HostileHullShader<A> {}
 
 impl<A> Hash for HostileHullShader<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1459,7 +1510,7 @@ impl<A> Clone for HostileInfoQueue<A> {
 
 impl<A> PartialEq for HostileInfoQueue<A> {
     fn eq(&self, other: &HostileInfoQueue<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1467,7 +1518,7 @@ impl<A> Eq for HostileInfoQueue<A> {}
 
 impl<A> Hash for HostileInfoQueue<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1509,7 +1560,7 @@ impl<A> Clone for HostileInputLayout<A> {
 
 impl<A> PartialEq for HostileInputLayout<A> {
     fn eq(&self, other: &HostileInputLayout<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1517,7 +1568,7 @@ impl<A> Eq for HostileInputLayout<A> {}
 
 impl<A> Hash for HostileInputLayout<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1559,7 +1610,7 @@ impl<A> Clone for HostileMultithread<A> {
 
 impl<A> PartialEq for HostileMultithread<A> {
     fn eq(&self, other: &HostileMultithread<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1567,7 +1618,7 @@ impl<A> Eq for HostileMultithread<A> {}
 
 impl<A> Hash for HostileMultithread<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1609,7 +1660,7 @@ impl<A> Clone for HostilePixelShader<A> {
 
 impl<A> PartialEq for HostilePixelShader<A> {
     fn eq(&self, other: &HostilePixelShader<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1617,7 +1668,7 @@ impl<A> Eq for HostilePixelShader<A> {}
 
 impl<A> Hash for HostilePixelShader<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1659,7 +1710,7 @@ impl<A> Clone for HostilePredicate<A> {
 
 impl<A> PartialEq for HostilePredicate<A> {
     fn eq(&self, other: &HostilePredicate<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1667,7 +1718,7 @@ impl<A> Eq for HostilePredicate<A> {}
 
 impl<A> Hash for HostilePredicate<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1709,7 +1760,7 @@ impl<A> Clone for HostileQuery<A> {
 
 impl<A> PartialEq for HostileQuery<A> {
     fn eq(&self, other: &HostileQuery<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1717,7 +1768,7 @@ impl<A> Eq for HostileQuery<A> {}
 
 impl<A> Hash for HostileQuery<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1759,7 +1810,7 @@ impl<A> Clone for HostileRasterizerState<A> {
 
 impl<A> PartialEq for HostileRasterizerState<A> {
     fn eq(&self, other: &HostileRasterizerState<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1767,7 +1818,7 @@ impl<A> Eq for HostileRasterizerState<A> {}
 
 impl<A> Hash for HostileRasterizerState<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1809,7 +1860,7 @@ impl<A> Clone for HostileRefDefaultTrackingOptions<A> {
 
 impl<A> PartialEq for HostileRefDefaultTrackingOptions<A> {
     fn eq(&self, other: &HostileRefDefaultTrackingOptions<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1817,7 +1868,7 @@ impl<A> Eq for HostileRefDefaultTrackingOptions<A> {}
 
 impl<A> Hash for HostileRefDefaultTrackingOptions<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1859,7 +1910,7 @@ impl<A> Clone for HostileRefTrackingOptions<A> {
 
 impl<A> PartialEq for HostileRefTrackingOptions<A> {
     fn eq(&self, other: &HostileRefTrackingOptions<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1867,7 +1918,7 @@ impl<A> Eq for HostileRefTrackingOptions<A> {}
 
 impl<A> Hash for HostileRefTrackingOptions<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1909,7 +1960,7 @@ impl<A> Clone for HostileRenderTargetView<A> {
 
 impl<A> PartialEq for HostileRenderTargetView<A> {
     fn eq(&self, other: &HostileRenderTargetView<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1917,7 +1968,7 @@ impl<A> Eq for HostileRenderTargetView<A> {}
 
 impl<A> Hash for HostileRenderTargetView<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -1959,7 +2010,7 @@ impl<A> Clone for HostileSamplerState<A> {
 
 impl<A> PartialEq for HostileSamplerState<A> {
     fn eq(&self, other: &HostileSamplerState<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -1967,7 +2018,7 @@ impl<A> Eq for HostileSamplerState<A> {}
 
 impl<A> Hash for HostileSamplerState<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2009,7 +2060,7 @@ impl<A> Clone for HostileShaderResourceView<A> {
 
 impl<A> PartialEq for HostileShaderResourceView<A> {
     fn eq(&self, other: &HostileShaderResourceView<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2017,7 +2068,7 @@ impl<A> Eq for HostileShaderResourceView<A> {}
 
 impl<A> Hash for HostileShaderResourceView<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2059,7 +2110,7 @@ impl<A> Clone for HostileShaderTrace<A> {
 
 impl<A> PartialEq for HostileShaderTrace<A> {
     fn eq(&self, other: &HostileShaderTrace<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2067,7 +2118,7 @@ impl<A> Eq for HostileShaderTrace<A> {}
 
 impl<A> Hash for HostileShaderTrace<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2109,7 +2160,7 @@ impl<A> Clone for HostileShaderTraceFactory<A> {
 
 impl<A> PartialEq for HostileShaderTraceFactory<A> {
     fn eq(&self, other: &HostileShaderTraceFactory<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2117,7 +2168,7 @@ impl<A> Eq for HostileShaderTraceFactory<A> {}
 
 impl<A> Hash for HostileShaderTraceFactory<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2159,7 +2210,7 @@ impl<A> Clone for HostileSwitchToRef<A> {
 
 impl<A> PartialEq for HostileSwitchToRef<A> {
     fn eq(&self, other: &HostileSwitchToRef<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2167,7 +2218,7 @@ impl<A> Eq for HostileSwitchToRef<A> {}
 
 impl<A> Hash for HostileSwitchToRef<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2209,7 +2260,7 @@ impl<A> Clone for HostileTexture1D<A> {
 
 impl<A> PartialEq for HostileTexture1D<A> {
     fn eq(&self, other: &HostileTexture1D<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2217,7 +2268,7 @@ impl<A> Eq for HostileTexture1D<A> {}
 
 impl<A> Hash for HostileTexture1D<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2259,7 +2310,7 @@ impl<A> Clone for HostileTexture2D<A> {
 
 impl<A> PartialEq for HostileTexture2D<A> {
     fn eq(&self, other: &HostileTexture2D<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2267,7 +2318,7 @@ impl<A> Eq for HostileTexture2D<A> {}
 
 impl<A> Hash for HostileTexture2D<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2309,7 +2360,7 @@ impl<A> Clone for HostileTexture3D<A> {
 
 impl<A> PartialEq for HostileTexture3D<A> {
     fn eq(&self, other: &HostileTexture3D<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2317,7 +2368,7 @@ impl<A> Eq for HostileTexture3D<A> {}
 
 impl<A> Hash for HostileTexture3D<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2359,7 +2410,7 @@ impl<A> Clone for HostileTracingDevice<A> {
 
 impl<A> PartialEq for HostileTracingDevice<A> {
     fn eq(&self, other: &HostileTracingDevice<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2367,7 +2418,7 @@ impl<A> Eq for HostileTracingDevice<A> {}
 
 impl<A> Hash for HostileTracingDevice<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2409,7 +2460,7 @@ impl<A> Clone for HostileUnorderedAccessView<A> {
 
 impl<A> PartialEq for HostileUnorderedAccessView<A> {
     fn eq(&self, other: &HostileUnorderedAccessView<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2417,7 +2468,7 @@ impl<A> Eq for HostileUnorderedAccessView<A> {}
 
 impl<A> Hash for HostileUnorderedAccessView<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2459,7 +2510,7 @@ impl<A> Clone for HostileVertexShader<A> {
 
 impl<A> PartialEq for HostileVertexShader<A> {
     fn eq(&self, other: &HostileVertexShader<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2467,7 +2518,7 @@ impl<A> Eq for HostileVertexShader<A> {}
 
 impl<A> Hash for HostileVertexShader<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2509,7 +2560,7 @@ impl<A> Clone for HostileVideoContext<A> {
 
 impl<A> PartialEq for HostileVideoContext<A> {
     fn eq(&self, other: &HostileVideoContext<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2517,7 +2568,7 @@ impl<A> Eq for HostileVideoContext<A> {}
 
 impl<A> Hash for HostileVideoContext<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2559,7 +2610,7 @@ impl<A> Clone for HostileVideoDecoder<A> {
 
 impl<A> PartialEq for HostileVideoDecoder<A> {
     fn eq(&self, other: &HostileVideoDecoder<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2567,7 +2618,7 @@ impl<A> Eq for HostileVideoDecoder<A> {}
 
 impl<A> Hash for HostileVideoDecoder<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2609,7 +2660,7 @@ impl<A> Clone for HostileVideoDecoderOutputView<A> {
 
 impl<A> PartialEq for HostileVideoDecoderOutputView<A> {
     fn eq(&self, other: &HostileVideoDecoderOutputView<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2617,7 +2668,7 @@ impl<A> Eq for HostileVideoDecoderOutputView<A> {}
 
 impl<A> Hash for HostileVideoDecoderOutputView<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2659,7 +2710,7 @@ impl<A> Clone for HostileVideoDevice<A> {
 
 impl<A> PartialEq for HostileVideoDevice<A> {
     fn eq(&self, other: &HostileVideoDevice<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2667,7 +2718,7 @@ impl<A> Eq for HostileVideoDevice<A> {}
 
 impl<A> Hash for HostileVideoDevice<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2709,7 +2760,7 @@ impl<A> Clone for HostileVideoProcessor<A> {
 
 impl<A> PartialEq for HostileVideoProcessor<A> {
     fn eq(&self, other: &HostileVideoProcessor<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2717,7 +2768,7 @@ impl<A> Eq for HostileVideoProcessor<A> {}
 
 impl<A> Hash for HostileVideoProcessor<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2759,7 +2810,7 @@ impl<A> Clone for HostileVideoProcessorEnumerator<A> {
 
 impl<A> PartialEq for HostileVideoProcessorEnumerator<A> {
     fn eq(&self, other: &HostileVideoProcessorEnumerator<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2767,7 +2818,7 @@ impl<A> Eq for HostileVideoProcessorEnumerator<A> {}
 
 impl<A> Hash for HostileVideoProcessorEnumerator<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2809,7 +2860,7 @@ impl<A> Clone for HostileVideoProcessorInputView<A> {
 
 impl<A> PartialEq for HostileVideoProcessorInputView<A> {
     fn eq(&self, other: &HostileVideoProcessorInputView<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2817,7 +2868,7 @@ impl<A> Eq for HostileVideoProcessorInputView<A> {}
 
 impl<A> Hash for HostileVideoProcessorInputView<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2859,7 +2910,7 @@ impl<A> Clone for HostileVideoProcessorOutputView<A> {
 
 impl<A> PartialEq for HostileVideoProcessorOutputView<A> {
     fn eq(&self, other: &HostileVideoProcessorOutputView<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2867,7 +2918,7 @@ impl<A> Eq for HostileVideoProcessorOutputView<A> {}
 
 impl<A> Hash for HostileVideoProcessorOutputView<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2909,7 +2960,7 @@ impl<A> Clone for HostileDeviceContextState<A> {
 
 impl<A> PartialEq for HostileDeviceContextState<A> {
     fn eq(&self, other: &HostileDeviceContextState<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2917,7 +2968,7 @@ impl<A> Eq for HostileDeviceContextState<A> {}
 
 impl<A> Hash for HostileDeviceContextState<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 
@@ -2959,7 +3010,7 @@ impl<A> Clone for HostileUserDefinedAnnotation<A> {
 
 impl<A> PartialEq for HostileUserDefinedAnnotation<A> {
     fn eq(&self, other: &HostileUserDefinedAnnotation<A>) -> bool {
-        never_asked(PARTIAL_EQ_NAME)
+        identity_eq(self.live.0 == other.live.0)
     }
 }
 
@@ -2967,7 +3018,7 @@ impl<A> Eq for HostileUserDefinedAnnotation<A> {}
 
 impl<A> Hash for HostileUserDefinedAnnotation<A> {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        never_asked(HASH_NAME)
+        identity_hash(self.live.0, state);
     }
 }
 

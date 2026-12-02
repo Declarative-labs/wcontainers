@@ -965,6 +965,7 @@ unsafe extern "C" {
         reached: *mut u64,
         answered: *mut u64,
         reached_count: usize,
+        asked: extern "C" fn() -> u64,
     ) -> i32;
 }
 
@@ -986,6 +987,15 @@ pub fn hostile_exports() -> Vec<usize> {
     ]
 }
 
+/// How many calls of the APIs' methods reached the hostile implementations on this thread, which C reads before and
+/// after a call of its own.
+extern "C" fn asked_here() -> u64 {
+    wcontainers_directx_graphics_infrastructure_hostile::asked_here().wrapping_add(
+        wcontainers_direct3d_11_hostile::asked_here()
+            .wrapping_add(wcontainers_direct3d_12_hostile::asked_here()),
+    )
+}
+
 /// Runs `calls` calls on each of `threads` threads of C, from `seed`, over `exports` (C's order); returns what C counted,
 /// or none when C refused the arguments.
 pub fn run(seed: u64, calls: u64, threads: u32, exports: &[usize]) -> Option<Counted> {
@@ -1001,7 +1011,8 @@ pub fn run(seed: u64, calls: u64, threads: u32, exports: &[usize]) -> Option<Cou
     )]
     // SAFETY: `hostile_c_run` reads `count` words at `exports`, each the address of an export of the serving glue in the
     // order caller.c's EXPORTS names them (`hostile_exports`), writes COUNTED's length of words at `report`, and writes
-    // `reached_count` words at `reached` and at `answered`, which it first checks to be its cases and exports.
+    // `reached_count` words at `reached` and at `answered`, which it first checks to be its cases and exports, and calls
+    // `asked_here`, a function of ours, from its threads.
     let status = unsafe {
         hostile_c_run(
             seed,
@@ -1013,6 +1024,7 @@ pub fn run(seed: u64, calls: u64, threads: u32, exports: &[usize]) -> Option<Cou
             reached.as_mut_ptr(),
             answered.as_mut_ptr(),
             reached.len(),
+            asked_here,
         )
     };
     (status == 0).then_some(Counted {
