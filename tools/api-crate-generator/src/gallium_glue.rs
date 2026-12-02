@@ -255,11 +255,7 @@ impl Writer<'_> {
         let (lifetime, lent) = if borrows { ("'a, ", "&'a ") } else { ("", "&") };
         let mut body = String::new();
         let header = self.header;
-        for (structure, count, array) in COUNTS.iter().filter(|(structure, ..)| *structure == name) {
-            if ![count, array].iter().all(|wanted| fields.iter().any(|field| field.c == **wanted)) {
-                self.failures.push(format!("COUNTS: {structure} has no field {count} or {array}"));
-            }
-        }
+        self.failures.extend(counts_missing(name, &fields, COUNTS));
         for field in &fields {
             let (mut value, _) = owned_value(field, &format!("self.{}", field.rust), &fields, 0, &|inner| refuses(inner, header));
             if let Some((_, _, array)) = COUNTS.iter().find(|(structure, count, _)| *structure == name && *count == field.c) {
@@ -513,6 +509,12 @@ const COUNTS: &[(&str, &str, &str)] = &[
     // ("multiple color buffers for multiple render targets", p_state.h:442: nr_cbufs of the PIPE_MAX_COLOR_BUFS cbufs.)
     ("pipe_framebuffer_state", "nr_cbufs", "cbufs"),
 ];
+
+/// The rows of `rows` (as COUNTS) for structure `name` that name a count or an array it has not, each as a failure.
+fn counts_missing(name: &str, fields: &[Field], rows: &[(&str, &str, &str)]) -> Vec<String> {
+    let has = |wanted: &str| fields.iter().any(|field| field.c == wanted);
+    rows.iter().filter(|(structure, count, array)| *structure == name && !(has(count) && has(array))).map(|(structure, count, array)| format!("COUNTS: {structure} has no field {count} or {array}")).collect()
+}
 
 /// Writes flat.h, flat.c (the flattening functions) and flat.rs for the structures the trait layer wrote.
 pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gallium_values::Values, crate_folder: &Path) -> Result<String, String> {
@@ -955,7 +957,7 @@ fn flag_plants(flat_c: &str, flat_rs: &str, copies: &[(String, Vec<String>)]) ->
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Field, Kind, MemoryLength, c_copy, calls_in, field_layouts, fields, flag_plants, flat_value, keys_of, names_keys, owned_value, refuses};
+    use super::{Field, Kind, MemoryLength, c_copy, calls_in, counts_missing, field_layouts, fields, flag_plants, flat_value, keys_of, names_keys, owned_value, refuses};
     use crate::cheader::read;
 
     fn field(kind: Kind, dims: &[usize]) -> Field {
@@ -972,6 +974,16 @@ mod tests {
         let mut keys = String::new();
         keys_of(&field(Kind::Object("Resource"), &[2]), "self.x", &[], 0, &mut keys);
         assert_eq!(keys, "        for element0 in &self.x {\n            keys.object(ObjectKind::Resource, *element0);\n        }\n");
+    }
+
+    /// A count row naming a field the structure has not is a failure; one naming both, or another structure, is none.
+    #[test]
+    fn counts_name_fields_their_structure_has() {
+        let header = read(&["struct s { unsigned n; unsigned a[4]; unsigned b; };".to_string()]);
+        let fields = fields("s", &header).expect("s read");
+        assert_eq!(counts_missing("s", &fields, &[("s", "n", "a"), ("t", "x", "y")]), Vec::<String>::new());
+        assert_eq!(counts_missing("s", &fields, &[("s", "x", "a")]), ["COUNTS: s has no field x or a"]);
+        assert_eq!(counts_missing("s", &fields, &[("s", "n", "x")]), ["COUNTS: s has no field n or x"]);
     }
 
     /// A union is copied as the one member the structure around it selects.
