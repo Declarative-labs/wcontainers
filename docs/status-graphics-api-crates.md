@@ -2103,6 +2103,27 @@ ARM64, Mesa 26.3.1, at 4150454ef.
   288 findings added, 259 are magic_literal and public_outside_interface (test values in templates, the recording's and
   the keys' public items); 8 summary findings of the framebuffer's new text are left, the views' were fixed.
 
+## Run 29: the check of b7303b04d did not hold; its three survivors and their class fixed (2026-12-02, logs wcontainers-scratch/orchestrator/cloud/logs/gac-z*/, evidence graphics-api-crates/r29/)
+
+His main 27a4e47dc merged (two small commits: an extendable volatile-bytes subtrait, two error enums); no owner interface
+file differs from it (34). MEASURED on ARM64, Mesa 26.3.1, at a4e4dedb1.
+- **Every bound of serve.c over guest values is tested term by term.** A new served run (`slot bounds`) gives 100 lists
+  through `wc_caller_slots`: for samplers, scissors, viewports, sampler views (start + count + unbind) and vertex
+  elements (count), each term in turn at 0, at the bound, one past it and where a 32-bit sum wraps, the others 1 then 0.
+  Each list must be refused, or reach the implementation exactly as given, as the unwrapped sum says.
+- **bind_sampler_states now bounds its first slot** (start_slot + count at most PIPE_MAX_SAMPLERS), as the other lists
+  at slots do; before, a first slot of any value reached the implementation.
+- **A view let go of while a call holds it** answers 1 and ends with the call's handle (`remove`, not `take`).
+- **The union's rule order**: a view flagged `tex2d_from_buf` whose target is a buffer carries `tex2d_from_buf`
+  (p_state.h:510), stated by a new served run.
+- **Counts of a structure's own array** (a rule table, COUNTS): a framebuffer counting more than its 8 color buffers is
+  refused.
+- **Tests.** Served 26, lib 12, also under AddressSanitizer and 3 more times. Plants, each alone, all caught by a named
+  test: run 29's 47 (the check's V01, V02 and V03 among them), views 189, framebuffer 93, resources 122, cleanup 3,
+  flags 22. cargo-mutants: the generator lines changed since b7303b04d 23 of 23 caught; `counting` 2 caught, 1 unviable.
+- **Linter** (against b7303b04d): gallium direct 2,321 -> 2,322; 75 findings added, 66 of them magic literals of the
+  new test values; one long comment, two restated literals and two constants defined twice (template and copy) left.
+
 This track owns every outside graphics API crate, including the OpenGL ES and EGL calls of the WebGL native route
 (glow over ANGLE, crates/gpu-webgl) and the Mesa compiler calls of the shader path (crates/nir's bridge). They are
 milestones AC10 (OpenGL ES and EGL) and AC11 (the Mesa compiler), after Direct3D 12. The implementations track uses
