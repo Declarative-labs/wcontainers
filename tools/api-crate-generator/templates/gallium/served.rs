@@ -32,6 +32,15 @@ unsafe extern "C" {
     fn wc_caller_resource_churn(address: usize, rounds: i32) -> i32;
     fn wc_caller_screen_destroy(address: usize);
     fn wc_gallium_held(address: usize) -> usize;
+    fn wc_caller_views(address: usize) -> i32;
+    fn wc_caller_view_elsewhere(first: usize, second: usize) -> i32;
+    fn wc_caller_refused_view(address: usize) -> i32;
+    fn wc_caller_refused_view_allocation(address: usize) -> i32;
+    fn wc_caller_resource(address: usize) -> usize;
+    fn wc_caller_resource_count(resource: usize) -> i32;
+    fn wc_caller_resource_let_go(address: usize, resource: usize);
+    fn wc_caller_view_churn(address: usize, resource: usize, rounds: i32) -> i32;
+    fn wc_caller_views_kept(address: usize) -> i32;
 }
 
 /// Whether memory nothing reaches is left now (LeakSanitizer's check, in a build with it; never in one without).
@@ -461,6 +470,260 @@ fn resource_run(run: &str) -> Option<Result<(), String>> {
     Some(result)
 }
 
+/// The member of the union each of caller.c's view templates fills (`filled_view`): `tex`, `buf` (a view of a buffer),
+/// `tex2d_from_buf`.
+const VIEW_MEMBERS: usize = 3;
+
+/// caller.c's `filled_view`'s `tex` member.
+const VIEW_TEX: wcontainers_gallium::SamplerViewUTex = wcontainers_gallium::SamplerViewUTex { first_layer: 1002, last_layer: 1003, first_level: 14, last_level: 15, min_lod_clamp: 1.25 };
+
+/// caller.c's `filled_view`'s `buf` member.
+const VIEW_BUF: wcontainers_gallium::SamplerViewUBuf = wcontainers_gallium::SamplerViewUBuf { offset: 1004, size: 1005 };
+
+/// caller.c's `filled_view`'s `tex2d_from_buf` member.
+const VIEW_TEX2D: wcontainers_gallium::Tex2dFromBuf = wcontainers_gallium::Tex2dFromBuf { offset: 1006, row_stride: 1007, width: 1008, height: 1009 };
+
+/// The call a view made from caller.c's `filled_view(member)` of the first resource the recording made must reach the
+/// implementation as.
+///
+/// Every field as caller.c set it, the union's other members zero (as the trait says), and neither Mesa's count, the
+/// texture nor the context of the template (the resource viewed is the call's own argument).
+fn view_filled(member: usize) -> String {
+    use wcontainers_gallium::values::{Format, Swizzle, TextureTarget};
+    use wcontainers_gallium::{SamplerViewTemplate, SamplerViewU, SamplerViewUBuf, SamplerViewUTex, Tex2dFromBuf};
+    let zero = SamplerViewU { tex: SamplerViewUTex { first_layer: 0, last_layer: 0, first_level: 0, last_level: 0, min_lod_clamp: 0.0 }, buf: SamplerViewUBuf { offset: 0, size: 0 }, tex2d_from_buf: Tex2dFromBuf { offset: 0, row_stride: 0, width: 0, height: 0 } };
+    let u = match member {
+        0 => SamplerViewU { tex: VIEW_TEX, ..zero },
+        1 => SamplerViewU { buf: VIEW_BUF, ..zero },
+        _ => SamplerViewU { tex2d_from_buf: VIEW_TEX2D, ..zero },
+    };
+    let templat = SamplerViewTemplate {
+        format: Format::PIPE_FORMAT_R8G8B8A8_UNORM,
+        astc_decode_format: 2,
+        is_tex2d_from_buf: member == 2,
+        target: if member == 1 { TextureTarget::PIPE_BUFFER } else { TextureTarget::PIPE_TEXTURE_2D_ARRAY },
+        swizzle_r: Swizzle::PIPE_SWIZZLE_0,
+        swizzle_g: Swizzle::PIPE_SWIZZLE_W,
+        swizzle_b: Swizzle::PIPE_SWIZZLE_1,
+        swizzle_a: Swizzle::PIPE_SWIZZLE_NONE,
+        u,
+    };
+    format!("create_sampler_view texture {:?} templat {templat:?}", wcontainers_gallium_recording::Object::new("Resource", 0))
+}
+
+/// The debug text of the recording's object `number` of kind `kind`, as a call's argument shows it.
+fn object(kind: &'static str, number: usize) -> String {
+    format!("{:?}", wcontainers_gallium_recording::Object::new(kind, number))
+}
+
+/// Mesa's bound of the views at slots, PIPE_MAX_SHADER_SAMPLER_VIEWS (p_state.h:71).
+const SHADER_SAMPLER_VIEWS: u32 = 128;
+
+/// A context made as caller.c's view runs make it: no private pointer, no flags.
+const PLAIN_CONTEXT: &str = "context_create priv_ 0 flags 0";
+
+/// Sampler views made as templated, bound and let go of (caller.c's `wc_caller_views`).
+///
+/// Three views of one resource, one of each member of the union, each reaching the implementation as its template
+/// (`view_filled`), and Mesa's view holding what Mesa reads back (each field, Mesa's count at one, the resource, the
+/// context); the resource counted once more per view; no resource or no template refused; the bindings as given (the
+/// slot of none given as none, no list as none) and those past the bound reaching nothing; each view ending when Mesa's
+/// last reference lets it go, through either pointer, and the resource when the last view of it does, after Mesa let go
+/// of its own; nothing left. A process of its own.
+#[test]
+fn views_made_as_templated_bound_and_let_go() {
+    panicking_runs(&["views".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Threads of their own, each with a context of its own, making and letting go of views of one resource at once.
+///
+/// Every view is made and ends, the resource's count (atomic in Mesa, kept by C) is back to Mesa's own reference, and the
+/// resource ends with it; nothing is left. A process of its own.
+#[test]
+fn views_made_and_let_go_on_many_threads() {
+    panicking_runs(&["views many threads".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// A view asked through a screen of a resource it never made is none; a view let go of or bound through such a screen is
+/// refused there and lives on.
+///
+/// The implementations receive nothing of either; the view and the resource end through their own screen. A process of
+/// its own.
+#[test]
+fn views_kept_to_their_screen() {
+    panicking_runs(&["views elsewhere".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// A view the implementation refuses, whose call panics, or whose allocation in C is refused: none given.
+///
+/// The resource keeps its count, the implementation received the template (none where C's allocation was refused), and
+/// nothing is left. Each run a process of its own.
+#[test]
+fn a_refused_view_is_none() {
+    panicking_runs(&["refused view".to_string(), "panicking view".to_string(), "refused view allocation".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// A view and its resource the implementation keeps handles of outlive Mesa's last references.
+///
+/// Mesa lets go of both and C frees its part of each; the implementation's handles keep both alive until it lets go of
+/// them, the resource first (as it kept it first); nothing is left. A process of its own.
+#[test]
+fn views_kept_by_the_implementation_outlive_mesa() {
+    panicking_runs(&["views kept".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Runs one of the views' runs in the process `one_panicking_run` makes for it; None for a run of another name.
+///
+/// The runs are `views`, `views many threads`, `views elsewhere`, `refused view`, `panicking view`, `refused view
+/// allocation` and `views kept`.
+fn view_run(run: &str) -> Option<Result<(), String>> {
+    use wcontainers_gallium::values::MesaShaderStage;
+    let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
+    let destroys = || vec!["destroy".to_string(), "destroy".to_string()];
+    let fragment = MesaShaderStage::MESA_SHADER_FRAGMENT;
+    let result = match run {
+        "views" => (|| -> Result<(), String> {
+            let recording = Recording::new();
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_views takes the address serve returned (serve.c's live struct pipe_screen), makes, binds and lets go of views of a resource and destroys the screen")]
+            // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
+            let status = unsafe { wc_caller_views(address) };
+            same(status, 0, "C's status (wc_caller_views's numbers)")?;
+            // The views are the recording's objects 1 to 3, the resource 0; slot 2's list holds the first and the third.
+            let list = format!("Some([Some({}), None, Some({})])", object("SamplerView", 1), object("SamplerView", 3));
+            let most = SHADER_SAMPLER_VIEWS;
+            let mut expected = vec![PLAIN_CONTEXT.to_string(), RESOURCE_FILLED.to_string()];
+            expected.extend((0..VIEW_MEMBERS).map(view_filled));
+            expected.extend([
+                format!("set_sampler_views shader {fragment:?} start_slot 2 num_views 3 unbind_num_trailing_slots 1 views {list}"),
+                format!("set_sampler_views shader {:?} start_slot 0 num_views 2 unbind_num_trailing_slots 0 views None", MesaShaderStage::MESA_SHADER_VERTEX),
+                format!("set_sampler_views shader {fragment:?} start_slot {} num_views 3 unbind_num_trailing_slots 0 views {list}", most - 3),
+                format!("set_sampler_views shader {fragment:?} start_slot 0 num_views 3 unbind_num_trailing_slots {} views {list}", most - 3),
+                format!("set_sampler_views shader {fragment:?} start_slot 0 num_views {most} unbind_num_trailing_slots 0 views None"),
+            ]);
+            expected.extend(destroys());
+            same(after(&log), Some(expected), "after the screen was made")?;
+            same(log.deaths(), vec!["SamplerView", "SamplerView", "SamplerView", "Resource", "context", "screen"], "each view ended at Mesa's last reference, the resource with the last view of it")?;
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        "views many threads" => (|| -> Result<(), String> {
+            const THREADS: usize = 8;
+            const ROUNDS: i32 = 1000;
+            let recording = Recording::new();
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_resource takes the address serve returned (serve.c's live struct pipe_screen) and makes a resource of it")]
+            // SAFETY: the address is the screen serve made just now, not yet destroyed.
+            let resource = unsafe { wc_caller_resource(address) };
+            same(resource != 0, true, "the resource made")?;
+            let statuses: Vec<i32> = std::thread::scope(|scope| {
+                let threads: Vec<_> = (0..THREADS)
+                    .map(|_| {
+                        scope.spawn(move || {
+                            #[expect(unsafe_code, reason = "caller.c: wc_caller_view_churn takes the address serve returned (serve.c's live struct pipe_screen) and a resource of it, both alive until every thread has ended, and makes a context of its own and views of the resource")]
+                            // SAFETY: the screen and the resource live until the threads are joined.
+                            let status = unsafe { wc_caller_view_churn(address, resource, ROUNDS) };
+                            status
+                        })
+                    })
+                    .collect();
+                threads.into_iter().map(|thread| thread.join().unwrap_or(-1)).collect()
+            });
+            same(statuses, vec![0; THREADS], "every view made")?;
+            let deaths = log.deaths();
+            same(deaths.iter().filter(|death| **death == "SamplerView").count(), THREADS * usize::try_from(ROUNDS).unwrap_or(usize::MAX), "every view ended at its release")?;
+            same(deaths.iter().filter(|death| **death == "context").count(), THREADS, "every thread's context ended")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_resource_count reads Mesa's count of the resource serve.c made, not yet let go of")]
+            // SAFETY: the resource lives (Mesa's own reference is not let go of yet), used by no thread now.
+            let count = unsafe { wc_caller_resource_count(resource) };
+            same(count, 1, "Mesa's count of the resource: its own reference alone, every view's let go of")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_resource_let_go lets go of Mesa's reference of the resource serve.c made through its screen")]
+            // SAFETY: the screen and the resource live, used by no thread now; the resource is not used after.
+            unsafe { wc_caller_resource_let_go(address, resource) };
+            same(log.deaths().last().copied(), Some("Resource"), "the resource ended with Mesa's last reference")?;
+            same(log.alive(), 1, "the screen alone lives")?;
+            #[expect(unsafe_code, reason = "serve.c: wc_gallium_held takes the address serve returned (serve.c's live struct pipe_screen) and counts what it holds")]
+            // SAFETY: the screen serve made, not yet destroyed, used by no thread now.
+            let held = unsafe { wc_gallium_held(address) };
+            same(held, 0, "what serve.c holds once every view, context and the resource were let go of")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_screen_destroy takes the address serve returned (serve.c's live struct pipe_screen) and destroys it")]
+            // SAFETY: the screen serve made, not yet destroyed, used by no thread now.
+            unsafe { wc_caller_screen_destroy(address) };
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        "views elsewhere" => (|| -> Result<(), String> {
+            let (first, second) = (Recording::new(), Recording::new());
+            let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
+            let one = wcontainers_gallium_direct::serve::serve(first).ok_or("the first screen is not served")?;
+            let two = wcontainers_gallium_direct::serve::serve(second).ok_or("the second screen is not served")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_view_elsewhere takes the two addresses serve returned (serve.c's live struct pipe_screen), makes a resource and a view of the first, asks, lets go of and binds them through the second, and destroys both")]
+            // SAFETY: both addresses are screens serve made just now, not yet destroyed; the call destroys both.
+            let status = unsafe { wc_caller_view_elsewhere(one, two) };
+            same(status, 0, "C's status")?;
+            let mut first_expected = vec![PLAIN_CONTEXT.to_string(), RESOURCE_FILLED.to_string(), view_filled(0)];
+            first_expected.extend(destroys());
+            same(after(&first_log), Some(first_expected), "the first screen's implementation")?;
+            let mut second_expected = vec![PLAIN_CONTEXT.to_string()];
+            second_expected.extend(destroys());
+            same(after(&second_log), Some(second_expected), "the second screen's implementation")?;
+            same(first_log.deaths(), vec!["SamplerView", "Resource", "context", "screen"], "the view and the resource ended through their own screen")?;
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        "refused view" | "panicking view" | "refused view allocation" => (|| -> Result<(), String> {
+            // (The calls after the screen is made: the context (0), the resource (1), the view (2).)
+            let recording = match run {
+                "refused view" => Recording::answering(Answers { refused: vec!["SamplerView"], ..Answers::default() }),
+                "panicking view" => Recording::panicking(SCREEN_MADE.len() + 2, SCREEN_MADE.len() + 3, Drops::Quiet),
+                _ => Recording::new(),
+            };
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+            let status = if run == "refused view allocation" {
+                #[expect(unsafe_code, reason = "caller.c: wc_caller_refused_view_allocation takes the address serve returned (serve.c's live struct pipe_screen), asks a view with serve.c's allocation refused and destroys the screen")]
+                // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
+                let status = unsafe { wc_caller_refused_view_allocation(address) };
+                status
+            } else {
+                #[expect(unsafe_code, reason = "caller.c: wc_caller_refused_view takes the address serve returned (serve.c's live struct pipe_screen), asks a view of it and destroys the screen")]
+                // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
+                let status = unsafe { wc_caller_refused_view(address) };
+                status
+            };
+            same(status, 0, "C's status")?;
+            let mut expected = vec![PLAIN_CONTEXT.to_string(), RESOURCE_FILLED.to_string()];
+            if run != "refused view allocation" {
+                expected.push(view_filled(0));
+            }
+            expected.extend(destroys());
+            same(after(&log), Some(expected), "after the screen was made")?;
+            same(log.alive(), 0, "values of the implementation alive")?;
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        "views kept" => (|| -> Result<(), String> {
+            let recording = Recording::answering(Answers { keeps: true, ..Answers::default() });
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_views_kept takes the address serve returned (serve.c's live struct pipe_screen), makes, binds and lets go of a view and a resource and destroys the context, not the screen")]
+            // SAFETY: the address is the screen serve made just now, not yet destroyed; it is destroyed below.
+            let status = unsafe { wc_caller_views_kept(address) };
+            same(status, 0, "C's status")?;
+            let expected = vec![PLAIN_CONTEXT.to_string(), RESOURCE_FILLED.to_string(), view_filled(0), format!("set_sampler_views shader {fragment:?} start_slot 0 num_views 1 unbind_num_trailing_slots 0 views Some([Some({})])", object("SamplerView", 1)), "destroy".to_string()];
+            same(after(&log), Some(expected), "after the screen was made")?;
+            same(log.deaths(), vec!["context"], "the view and the resource live on in the implementation's hands")?;
+            log.let_go_kept();
+            same(log.deaths(), vec!["context", "Resource", "SamplerView"], "each ended where the implementation let go of it")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_screen_destroy takes the address serve returned (serve.c's live struct pipe_screen) and destroys it")]
+            // SAFETY: the screen serve made, not yet destroyed.
+            unsafe { wc_caller_screen_destroy(address) };
+            same(log.alive(), 0, "values of the implementation alive")?;
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        _ => return None,
+    };
+    Some(result)
+}
+
 /// A resource the implementation refuses, or whose call panics.
 ///
 /// Mesa is given none, the implementation received the template, and nothing is left (each run a process of its
@@ -515,13 +778,13 @@ fn answer_runs() -> Vec<(Answers, Answered)> {
     let own = |name: &str| name.as_bytes().to_vec();
     vec![
         // Each name the method's own; the flag false; an innocent context's reset.
-        (Answers { number: 2, truth: false, bytes: None , objects: true }, Answered { names: [own("get_name"), own("get_vendor"), own("get_device_vendor")], supported: false, timestamp: 2, status: ResetStatus::PIPE_INNOCENT_CONTEXT_RESET }),
+        (Answers { number: 2, truth: false, bytes: None , ..Answers::default() }, Answered { names: [own("get_name"), own("get_vendor"), own("get_device_vendor")], supported: false, timestamp: 2, status: ResetStatus::PIPE_INNOCENT_CONTEXT_RESET }),
         // The bytes after a zero byte are not C's; 77 is no status Mesa declares.
-        (Answers { number: 77, truth: true, bytes: Some(b"name\0after".to_vec()) , objects: true }, Answered { names: [own("name"), own("name"), own("name")], supported: true, timestamp: 77, status: ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET }),
+        (Answers { number: 77, truth: true, bytes: Some(b"name\0after".to_vec()) , ..Answers::default() }, Answered { names: [own("name"), own("name"), own("name")], supported: true, timestamp: 77, status: ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET }),
         // A name longer than C keeps, cut; a guilty context's reset.
-        (Answers { number: 1, truth: true, bytes: Some(vec![b'x'; 300]) , objects: true }, Answered { names: [vec![b'x'; 256], vec![b'x'; 256], vec![b'x'; 256]], supported: true, timestamp: 1, status: ResetStatus::PIPE_GUILTY_CONTEXT_RESET }),
+        (Answers { number: 1, truth: true, bytes: Some(vec![b'x'; 300]) , ..Answers::default() }, Answered { names: [vec![b'x'; 256], vec![b'x'; 256], vec![b'x'; 256]], supported: true, timestamp: 1, status: ResetStatus::PIPE_GUILTY_CONTEXT_RESET }),
         // A timestamp past 32 bits; a status of 32 bits does not hold that number, so the recording answers 0, no reset.
-        (Answers { number: 0x1_0000_0003, truth: true, bytes: Some(Vec::new()) , objects: true }, Answered { names: [Vec::new(), Vec::new(), Vec::new()], supported: true, timestamp: 0x1_0000_0003, status: ResetStatus::PIPE_NO_RESET }),
+        (Answers { number: 0x1_0000_0003, truth: true, bytes: Some(Vec::new()) , ..Answers::default() }, Answered { names: [Vec::new(), Vec::new(), Vec::new()], supported: true, timestamp: 0x1_0000_0003, status: ResetStatus::PIPE_NO_RESET }),
     ]
 }
 
@@ -612,7 +875,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)) {
         return result;
     }
     let refused = match run {
@@ -705,19 +968,19 @@ fn panicking_run(run: &str) -> Result<(), String> {
         }
         ("left", _) => {
             let names: Vec<&str> = calls.iter().map(|call| call.split(' ').next().unwrap_or_default()).collect();
-            let expected: Vec<&str> = SCREEN_MADE.iter().copied().chain(["context_create", "create_blend_state", "create_rasterizer_state", "create_sampler_state", "create_sampler_state", "create_depth_stencil_alpha_state", "create_vertex_elements_state", "resource_create", "destroy", "context_create", "destroy"]).collect();
+            let expected: Vec<&str> = SCREEN_MADE.iter().copied().chain(["context_create", "create_blend_state", "create_rasterizer_state", "create_sampler_state", "create_sampler_state", "create_depth_stencil_alpha_state", "create_vertex_elements_state", "resource_create", "create_sampler_view", "destroy", "context_create", "destroy"]).collect();
             if (status, &names) != (0, &expected) {
                 return Err(format!("left: status {status} (0 expected), calls {names:?}, expected {expected:?}"));
             }
-            // The screen's, the two contexts', the six states' and the resource's drops, each of which panicked.
-            if log.panicked_drops() != 10 {
-                return Err(format!("left: {} drops panicked (10 expected: the screen, two contexts, six states, the resource)", log.panicked_drops()));
+            // The screen's, the two contexts', the six states', the resource's and the view's drops, each of which panicked.
+            if log.panicked_drops() != 11 {
+                return Err(format!("left: {} drops panicked (11 expected: the screen, two contexts, six states, the resource, the view)", log.panicked_drops()));
             }
             // The first context at its destroy; then, with the screen's, the states Mesa left behind (in the order Served
-            // declares their maps; the two samplers in either order), the context left behind, the resource, and the
-            // screen last.
+            // declares their maps; the two samplers in either order), the view, the context left behind, the resource,
+            // and the screen last.
             let deaths = log.deaths();
-            let expected = ["context", "Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "Sampler", "VertexElements", "context", "Resource", "screen"];
+            let expected = ["context", "Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "Sampler", "VertexElements", "SamplerView", "context", "Resource", "screen"];
             if deaths != expected {
                 return Err(format!("left: deaths {deaths:?}, expected {expected:?}"));
             }
@@ -778,7 +1041,7 @@ fn every_call_and_drop_panicking_stays_in_rust() {
     panicking_runs(&["every".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// States of every kind, a resource and a context never given back, whose drops all panic.
+/// States of every kind, a resource, a view of it and a context never given back, whose drops all panic.
 ///
 /// They die with the screen, each alone (a drop of one while another's panic unwinds would abort the process), before the screen, and the
 /// process lives.

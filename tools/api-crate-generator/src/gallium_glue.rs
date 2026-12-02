@@ -443,6 +443,21 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
         Kind::Color => {
             let _ = writeln!(out, "{pad}memcpy({to}, &{from}, sizeof {to});");
         }
+        Kind::Nested(inner) if header.unions.contains(inner) => {
+            // A union: the one member the structure around it selects, the others left zero.
+            let UnionSelected { conditions, otherwise, .. } = UNION_SELECTED.iter().find(|rule| rule.union == inner).ok_or_else(|| format!("{inner}: a union no rule of UNION_SELECTED says the member of"))?;
+            let around = from.strip_suffix(field.c.as_str()).ok_or_else(|| format!("{from}: not the field {}", field.c))?;
+            let members = fields(inner, header)?;
+            let member = |name: &str| members.iter().find(|member| member.c == name).ok_or_else(|| format!("{inner}: no member {name}"));
+            for (at, (condition, name)) in conditions.iter().enumerate() {
+                let opening = if at == 0 { "if" } else { "} else if" };
+                let _ = writeln!(out, "{pad}{opening} ({around}{condition}) {{");
+                c_copy(member(name)?, &format!("{from}.{name}"), &format!("{to}.{name}"), header, indent + 1, out, flags)?;
+            }
+            let _ = writeln!(out, "{pad}}} else {{");
+            c_copy(member(otherwise)?, &format!("{from}.{otherwise}"), &format!("{to}.{otherwise}"), header, indent + 1, out, flags)?;
+            let _ = writeln!(out, "{pad}}}");
+        }
         Kind::Nested(inner) => {
             for nested in fields(inner, header)? {
                 c_copy(&nested, &format!("{from}.{}", nested.c), &format!("{to}.{}", nested.c), header, indent, out, flags)?;
@@ -451,6 +466,24 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
     }
     Ok(())
 }
+
+/// The member of a union a served structure holds that the structure around it selects, as Mesa's header says. The
+/// glue copies that member alone; the others stay zero, as the trait says.
+struct UnionSelected {
+    /// The union.
+    union: &'static str,
+    /// Each condition on the structure around it (C, of its fields) with the member it selects, in order.
+    conditions: &'static [(&'static str, &'static str)],
+    /// The member selected where no condition holds.
+    otherwise: &'static str,
+}
+
+/// Each union a served structure holds, with the member selected.
+const UNION_SELECTED: &[UnionSelected] = &[
+    // ("true if union is tex2d_from_buf", p_state.h:510; a view of a buffer reads `buf`, llvmpipe_create_sampler_view
+    // and st_sampler_view.c alike; any other view `tex`.)
+    UnionSelected { union: "pipe_sampler_view.u", conditions: &[("is_tex2d_from_buf", "tex2d_from_buf"), ("target == PIPE_BUFFER", "buf")], otherwise: "tex" },
+];
 
 /// Writes flat.h, flat.c (the flattening functions) and flat.rs for the structures the trait layer wrote.
 pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gallium_values::Values, crate_folder: &Path) -> Result<String, String> {
@@ -893,7 +926,7 @@ fn flag_plants(flat_c: &str, flat_rs: &str, copies: &[(String, Vec<String>)]) ->
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Field, Kind, MemoryLength, calls_in, field_layouts, flag_plants, flat_value, keys_of, names_keys, owned_value, refuses};
+    use super::{Field, Kind, MemoryLength, c_copy, calls_in, field_layouts, fields, flag_plants, flat_value, keys_of, names_keys, owned_value, refuses};
     use crate::cheader::read;
 
     fn field(kind: Kind, dims: &[usize]) -> Field {
@@ -910,6 +943,24 @@ mod tests {
         let mut keys = String::new();
         keys_of(&field(Kind::Object("Resource"), &[2]), "self.x", &[], 0, &mut keys);
         assert_eq!(keys, "        for element0 in &self.x {\n            keys.object(ObjectKind::Resource, *element0);\n        }\n");
+    }
+
+    /// A union is copied as the one member the structure around it selects (pipe_sampler_view's `u`: tex2d_from_buf where
+    /// is_tex2d_from_buf, buf for a buffer, else tex), each member's fields as any structure's; a union no rule names is
+    /// refused.
+    #[test]
+    fn a_union_copied_as_the_member_selected() {
+        let header = read(&["enum pipe_texture_target { PIPE_BUFFER, PIPE_TEXTURE_2D };\nstruct pipe_tex2d_from_buf { unsigned offset; };\nstruct pipe_sampler_view { bool is_tex2d_from_buf:1; enum pipe_texture_target target:5; union { struct { unsigned first_layer:16; } tex; struct { unsigned size; } buf; struct pipe_tex2d_from_buf tex2d_from_buf; } u; };\nstruct other { union { unsigned a; float b; } u; };".to_string()]);
+        let copied = |name: &str| -> Result<String, String> {
+            let mut out = String::new();
+            for field in fields(name, &header)? {
+                c_copy(&field, &format!("in->{}", field.c), &format!("out->{}", field.c), &header, 0, &mut out, &mut Vec::new())?;
+            }
+            Ok(out)
+        };
+        let union = "    if (in->is_tex2d_from_buf) {\n        out->u.tex2d_from_buf.offset = in->u.tex2d_from_buf.offset;\n    } else if (in->target == PIPE_BUFFER) {\n        out->u.buf.size = in->u.buf.size;\n    } else {\n        out->u.tex.first_layer = in->u.tex.first_layer;\n    }\n";
+        assert_eq!(copied("pipe_sampler_view"), Ok(format!("    out->is_tex2d_from_buf = in->is_tex2d_from_buf;\n    out->target = in->target;\n{union}")));
+        assert!(copied("other").is_err_and(|problem| problem.contains("other.u: a union no rule")), "a union with no rule");
     }
 
     /// Each call of a function in a line is found with its argument, nested parentheses kept inside it.

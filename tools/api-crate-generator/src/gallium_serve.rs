@@ -55,9 +55,21 @@ enum Served {
     /// A counted object the screen makes from one plain structure Mesa points at (its template): (kind, structure). C
     /// makes Mesa's object from the template, with Mesa's count at one reference, and keeps the object's key in it.
     ScreenMake(&'static str, &'static str),
-    /// A counted object Mesa lets go of (its count reached zero): (kind, structure). The glue's handle is let go; the
-    /// object ends with its last handle.
+    /// A counted object Mesa lets go of (its count reached zero), through the screen or a context as the pointer's
+    /// structure says: (kind, structure). The glue's handle is let go; the object ends with its last handle. C then frees
+    /// its own part and lets go of the references that part held.
     Release(&'static str, &'static str),
+    /// A counted object a context makes from one plain structure Mesa points at (its template) and a counted object it
+    /// reads: (kind, structure, the kind read). C makes Mesa's object from the template, with Mesa's count at one
+    /// reference, a reference of the object read and this context, and keeps the object's key in it.
+    ContextMake(&'static str, &'static str, &'static str),
+    /// Mesa's frontend lets go of its reference of a counted object (Mesa's own default, u_default_*_release): (kind).
+    /// Served by C alone: Mesa's count, which Rust never sees, one less; at zero the object is let go of as the kind's
+    /// `Release` does.
+    Unreference(&'static str),
+    /// Counted objects bound at slots, a bounded list (or none given: the slots unbound), and the slots after them
+    /// unbound: (kind, bound).
+    BindCounted(&'static str, &'static str),
 }
 
 /// The slice, in the table's order: (structure, pointer, how).
@@ -101,6 +113,12 @@ const SLICE: &[(&str, &str, Served)] = &[
     ("pipe_context", "get_timestamp", Served::ContextAnswer("uint64_t", "u64", "0", None)),
     // (A reset of unknown cause where the implementation fails: Mesa then treats the context as lost, st_cb_flush.c:162.)
     ("pipe_context", "get_device_reset_status", Served::ContextAnswer("enum pipe_reset_status", "u32", "values::ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET.0", Some(("ResetStatus", "PIPE_UNKNOWN_CONTEXT_RESET")))),
+    ("pipe_context", "create_sampler_view", Served::ContextMake("SamplerView", "pipe_sampler_view", "Resource")),
+    // (Mesa's last reference let go: pipe_sampler_view_reference, u_inlines.h:248.)
+    ("pipe_context", "sampler_view_destroy", Served::Release("SamplerView", "pipe_sampler_view")),
+    // (Mesa's frontend's reference let go: u_default_sampler_view_release, u_inlines.h:279.)
+    ("pipe_context", "sampler_view_release", Served::Unreference("SamplerView")),
+    ("pipe_context", "set_sampler_views", Served::BindCounted("SamplerView", "PIPE_MAX_SHADER_SAMPLER_VIEWS")),
 ];
 
 /// The structures a served pointer takes from Mesa (each copied by serve.c through its `_from`), in the slice's order.
@@ -108,8 +126,20 @@ pub fn served_structures() -> Vec<&'static str> {
     SLICE
         .iter()
         .filter_map(|(_, _, how)| match how {
-            Served::Make(_, structure) | Served::MakeList(_, structure, _) | Served::Set(structure) | Served::SetValue(structure) | Served::SetSlots(structure, _, _) | Served::ScreenMake(_, structure) => Some(*structure),
-            Served::ContextCreate | Served::ScreenDestroy | Served::ContextDestroy | Served::Bind(_) | Served::BindSlots(..) | Served::Delete(_) | Served::SetNumber(..) | Served::ScreenBytes | Served::FormatSupported | Served::ContextAnswer(..) | Served::Release(..) => None,
+            Served::Make(_, structure) | Served::MakeList(_, structure, _) | Served::Set(structure) | Served::SetValue(structure) | Served::SetSlots(structure, _, _) | Served::ScreenMake(_, structure) | Served::ContextMake(_, structure, _) => Some(*structure),
+            Served::ContextCreate
+            | Served::ScreenDestroy
+            | Served::ContextDestroy
+            | Served::Bind(_)
+            | Served::BindSlots(..)
+            | Served::Delete(_)
+            | Served::SetNumber(..)
+            | Served::ScreenBytes
+            | Served::FormatSupported
+            | Served::ContextAnswer(..)
+            | Served::Release(..)
+            | Served::Unreference(_)
+            | Served::BindCounted(..) => None,
         })
         .collect()
 }
@@ -131,13 +161,43 @@ const HELD: &[(&str, &str)] = &[
     ("VertexElements", "vertex_elements"),
 ];
 
-/// The counted kinds the slice holds (Mesa counts its references to them; the glue holds one handle for all of them),
-/// each a map of the registry holding the glue's handle: (kind, field, Mesa's structure). They end after the contexts,
-/// which may use them, and before the screen that made them.
-const COUNTED_HELD: &[(&str, &str, &str)] = &[("Resource", "resources", "pipe_resource")];
+/// A counted kind the slice holds (Mesa counts its references to it; the glue holds one handle for all of them), a map
+/// of the registry holding the glue's handle.
+struct Counted {
+    /// The trait's kind.
+    kind: &'static str,
+    /// Its map in `Served`.
+    field: &'static str,
+    /// Mesa's structure of it.
+    structure: &'static str,
+    /// Whether a context makes it (it ends before the contexts, as Mesa ends it while its context lives); else the
+    /// screen (it ends after the contexts, which may use it).
+    by_context: bool,
+    /// The counted objects Mesa's structure of it holds a reference of: (field, kind).
+    holds: &'static [(&'static str, &'static str)],
+    /// Whether Mesa counts its references atomically (p_state.h says which).
+    atomic: bool,
+}
+
+const COUNTED_HELD: &[Counted] = &[
+    Counted { kind: "Resource", field: "resources", structure: "pipe_resource", by_context: false, holds: &[], atomic: true },
+    // ("this refcount is non-atomic", p_state.h:505.)
+    Counted { kind: "SamplerView", field: "sampler_views", structure: "pipe_sampler_view", by_context: true, holds: &[("texture", "Resource")], atomic: false },
+];
+
+/// The counted kind `kind`, which the slice holds.
+fn counted(kind: &str) -> Result<&'static Counted, String> {
+    COUNTED_HELD.iter().find(|counted| counted.kind == kind).ok_or_else(|| format!("{kind}: not a counted kind the slice holds"))
+}
 
 fn field_of(kind: &str) -> &'static str {
-    HELD.iter().map(|(held, field)| (*held, *field)).chain(COUNTED_HELD.iter().map(|(held, field, _)| (*held, *field))).find(|(held, _)| *held == kind).map_or("contexts", |(_, field)| field)
+    HELD.iter().map(|(held, field)| (*held, *field)).chain(COUNTED_HELD.iter().map(|counted| (counted.kind, counted.field))).find(|(held, _)| *held == kind).map_or("contexts", |(_, field)| field)
+}
+
+/// serve.c's and serve.rs's names of the keys of counted objects at slots (`SamplerView`: `struct wc_sampler_view_keys`,
+/// `SamplerViewKeys`).
+fn keys_types(kind: &str) -> (String, String) {
+    (format!("wc_{}_keys", crate::names::snake_case(kind)), format!("{kind}Keys"))
 }
 
 /// serve.c's structure of a counted object of `kind`: Mesa's structure, then its key (`Resource` is `wc_resource`).
@@ -156,9 +216,10 @@ fn entry_name(structure: &str, pointer: &str) -> String {
 
 /// The C and Rust types of one table entry: (C return, C parameters after the two keys, Rust parameters after the two
 /// keys, Rust return). An entry whose answer C reads returns it: a key made, or whether the object destroyed was live
-/// (C frees its own part only then); every other returns nothing, as the pointer Mesa calls does.
-fn entry_types(how: Served) -> (String, String, String, &'static str) {
-    match how {
+/// (C frees its own part only then); every other returns nothing, as the pointer Mesa calls does. None for a pointer C
+/// serves alone (no entry).
+fn entry_types(how: Served) -> Option<(String, String, String, &'static str)> {
+    Some(match how {
         Served::ContextCreate => ("uintptr_t".into(), "uintptr_t priv, uint32_t flags".into(), "private: usize, flags: u32".into(), "usize"),
         Served::ScreenDestroy | Served::ContextDestroy => ("uint8_t".into(), String::new(), String::new(), "u8"),
         Served::Make(_, structure) => ("uintptr_t".into(), format!("struct {} state", c_flat(structure)), format!("state: {}", rust_flat(structure)), "usize"),
@@ -178,7 +239,13 @@ fn entry_types(how: Served) -> (String, String, String, &'static str) {
         Served::ContextAnswer(_, rust, _, _) => (c_carried(rust).into(), String::new(), String::new(), rust),
         Served::ScreenMake(_, structure) => ("uintptr_t".into(), format!("struct {} state", c_flat(structure)), format!("state: {}", rust_flat(structure)), "usize"),
         Served::Release(..) => ("uint8_t".into(), "uintptr_t object".into(), "object: usize".into(), "u8"),
-    }
+        Served::ContextMake(_, structure, _) => ("uintptr_t".into(), format!("uintptr_t read, struct {} state", c_flat(structure)), format!("read: usize, state: {}", rust_flat(structure)), "usize"),
+        Served::BindCounted(kind, _) => {
+            let (c_keys, rust_keys) = keys_types(kind);
+            ("void".into(), format!("int32_t shader, uint32_t start_slot, uint32_t unbind, struct {c_keys} slots"), format!("shader: i32, start_slot: u32, unbind: u32, slots: {rust_keys}"), "")
+        }
+        Served::Unreference(_) => return None,
+    })
 }
 
 /// ` -> {ret}`, or nothing for an entry that returns nothing.
@@ -233,14 +300,28 @@ fn failed(how: Served, ret: &str) -> String {
 }
 
 /// The Rust function one entry points at, generic over the implementation; `refusing` says whether a structure's owned
-/// value can be refused; `declared` gives the C names of a declared value type's values.
-fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(&str) -> bool, declared: &dyn Fn(&str) -> Vec<String>) -> String {
+/// value can be refused; `declared` gives the C names of a declared value type's values. None for a pointer C serves
+/// alone.
+fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(&str) -> bool, declared: &dyn Fn(&str) -> Vec<String>) -> Option<String> {
     let name = entry_name(structure, pointer);
-    let (_, _, params, ret) = entry_types(how);
+    let (_, _, params, ret) = entry_types(how)?;
     let params = if params.is_empty() { String::new() } else { format!(", {params}") };
     let (key_params, find_context) = match how {
         Served::ContextCreate | Served::ScreenDestroy | Served::ScreenBytes | Served::FormatSupported | Served::ScreenMake(..) | Served::Release(..) => ("screen: usize, _context: usize", ""),
-        _ => ("screen: usize, context: usize", "    let Some(context) = served.contexts.get(context) else { return 0 };\n"),
+        Served::ContextDestroy
+        | Served::Make(..)
+        | Served::MakeList(..)
+        | Served::Bind(_)
+        | Served::BindSlots(..)
+        | Served::Delete(_)
+        | Served::Set(_)
+        | Served::SetValue(_)
+        | Served::SetSlots(..)
+        | Served::SetNumber(..)
+        | Served::ContextAnswer(..)
+        | Served::ContextMake(..)
+        | Served::Unreference(_)
+        | Served::BindCounted(..) => ("screen: usize, context: usize", "    let Some(context) = served.contexts.get(context) else { return 0 };\n"),
     };
     let find_screen = "    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };\n";
     let body = match how {
@@ -293,6 +374,18 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
         // (The glue's handle is let go whoever else holds one: the object ends with the last, its drop under the shield's
         // guard. C frees its own part when the key was held.)
         Served::Release(kind, _) => format!("{find_screen}    u8::from(served.{}.remove(object).is_some())\n", field_of(kind)),
+        // (The object read is lent for the call by the handle the glue holds; one the screen does not hold refuses.)
+        Served::ContextMake(kind, taken, read) => format!(
+            "{find_screen}{find_context}    let Some(read) = served.{}.get(read) else {{ return 0 }};\n    let held = Held::<G>::new();\n{}    context.{pointer}(read.get(), &owned).map_or(0, |made| served.{}.insert(Arc::new(made)))\n",
+            field_of(read),
+            owned_one(refusing(taken)),
+            field_of(kind)
+        ),
+        Served::BindCounted(kind, _) => format!(
+            "{find_screen}{find_context}    let Some(keys) = slots.keys.get(..usize::try_from(slots.count).unwrap_or(usize::MAX)) else {{ return 0 }};\n    let mut objects = Vec::with_capacity(keys.len());\n    for &key in keys {{\n        if key == 0 {{\n            objects.push(None);\n        }} else {{\n            let Some(object) = served.{}.get(key) else {{ return 0 }};\n            objects.push(Some(object));\n        }}\n    }}\n    let lent: Vec<_> = objects.iter().map(|object| object.as_deref().map(Shield::get)).collect();\n    let Some(given) = flag(slots.given) else {{ return 0 }};\n    context.{pointer}(values::MesaShaderStage(shader), start_slot, slots.count, unbind, given.then_some(lent.as_slice()));\n    1\n",
+            field_of(kind)
+        ),
+        Served::Unreference(_) => return None,
     };
     // (An entry that returns nothing refuses by returning, and ends with the call; one that answers refuses with its
     // failure.)
@@ -305,13 +398,13 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
         Served::ScreenDestroy | Served::ContextDestroy | Served::Release(..) => body,
         _ => format!("    registry::guarded({failed}, || {{\n{}    }})\n", body.lines().map(|line| format!("    {line}\n")).collect::<String>()),
     };
-    format!("/// Mesa's `{structure}.{pointer}`, from its trampoline in serve.c.\nextern \"C\" fn {name}<G: Servable>({key_params}{params}){} {{\n{body}}}\n", returning(ret))
+    Some(format!("/// Mesa's `{structure}.{pointer}`, from its trampoline in serve.c.\nextern \"C\" fn {name}<G: Servable>({key_params}{params}){} {{\n{body}}}\n", returning(ret)))
 }
 
 /// The C trampoline of one pointer.
-fn c_trampoline(structure: &str, pointer: &str, how: Served) -> String {
+fn c_trampoline(structure: &str, pointer: &str, how: Served) -> Result<String, String> {
     let name = entry_name(structure, pointer);
-    match how {
+    Ok(match how {
         Served::ContextCreate => format!(
             "static struct pipe_context *wc_{name}(struct pipe_screen *screen, void *priv, unsigned flags)\n{{\n    struct wc_screen *s = (struct wc_screen *)screen;\n    /* C's context first: once the implementation has made one, nothing can fail before C holds it. */\n    struct wc_context *c = wc_calloc(1, sizeof *c);\n    if (!c)\n        return NULL;\n    const uintptr_t key = s->table->context_create(s->key, 0, (uintptr_t)priv, flags);\n    if (!key) {{\n        free(c);\n        return NULL;\n    }}\n    c->key = key;\n    c->screen = s;\n    c->base.screen = screen;\n    c->base.priv = priv;\n    wc_context_pointers(&c->base);\n    wc_hold(s, &c->link, c);\n    return &c->base;\n}}\n"
         ),
@@ -356,16 +449,60 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> String {
             counted = c_counted(kind),
             flat = c_flat(structure)
         ),
-        Served::Release(kind, structure) => format!(
-            "static void wc_{name}(struct pipe_screen *screen, struct {structure} *object)\n{{\n    struct wc_screen *s = (struct wc_screen *)screen;\n    if (!object)\n        return;\n    struct {counted} *held = (struct {counted} *)object;\n    if (s->table->{name}(s->key, 0, held->key))\n        wc_let_go(s, &held->link);\n}}\n",
-            counted = c_counted(kind)
+        // (Through a context, the screen is the context's. The references C's part held are let go of after it is freed:
+        // the last may end the object it names, through that object's own release.)
+        Served::Release(kind, structure) => {
+            let this = counted(kind)?;
+            let (owner, screen) = if this.by_context { ("struct pipe_context *pipe", "((struct wc_context *)pipe)->screen") } else { ("struct pipe_screen *screen", "(struct wc_screen *)screen") };
+            let mut kept = String::new();
+            let mut let_go = String::new();
+            for (field, held_kind) in this.holds {
+                let held_counted = counted(held_kind)?;
+                let _ = writeln!(kept, "        struct {} *{field} = held->base.{field};", held_counted.structure);
+                let _ = writeln!(let_go, "        wc_{}_unreference(&s->base, {field});", crate::names::snake_case(held_kind));
+            }
+            let freed = if kept.is_empty() { "\n        wc_let_go(s, &held->link);\n".to_string() } else { format!(" {{\n{kept}        wc_let_go(s, &held->link);\n{let_go}    }}\n") };
+            format!(
+                "static void wc_{name}({owner}, struct {structure} *object)\n{{\n    struct wc_screen *s = {screen};\n    if (!object)\n        return;\n    struct {counted} *held = (struct {counted} *)object;\n    if (s->table->{name}(s->key, 0, held->key)){freed}}}\n",
+                counted = c_counted(kind)
+            )
+        }
+        // (The object read is named by its key, which C keeps beside Mesa's object of it; Mesa's object made holds a
+        // reference of it, as a driver's does (llvmpipe_create_sampler_view), taken only once the implementation made
+        // the object.)
+        Served::ContextMake(kind, structure, read) => {
+            let read_counted = counted(read)?;
+            let read_c = c_counted(read);
+            let read_snake = crate::names::snake_case(read);
+            format!(
+                "static struct {structure} *wc_{name}(struct pipe_context *pipe, struct {read_structure} *read, const struct {structure} *templat)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (!read || !templat)\n        return NULL;\n    /* C's object first: once the implementation has made one, nothing can fail before C holds it. */\n    struct {counted} *made = wc_calloc(1, sizeof *made);\n    if (!made)\n        return NULL;\n    struct {flat} flat;\n    {flat}_from(templat, &flat);\n    const uintptr_t key = c->screen->table->{name}(c->screen->key, c->key, ((struct {read_c} *)read)->key, flat);\n    if (!key) {{\n        free(made);\n        return NULL;\n    }}\n    made->base = *templat;\n    made->base.reference.count = 1;\n    wc_{read_snake}_reference(read);\n    made->base.{read_field} = read;\n    made->base.context = pipe;\n    made->key = key;\n    wc_hold(c->screen, &made->link, made);\n    return &made->base;\n}}\n",
+                read_structure = read_counted.structure,
+                read_field = counted(kind)?.holds.iter().find(|(_, held)| *held == read).map(|(field, _)| *field).ok_or_else(|| format!("{kind}: holds no {read}"))?,
+                counted = c_counted(kind),
+                flat = c_flat(structure)
+            )
+        }
+        Served::Unreference(kind) => format!(
+            "static void wc_{name}(struct pipe_context *pipe, struct {} *object)\n{{\n    if (object)\n        wc_{}_unreference(pipe, object);\n}}\n",
+            counted(kind)?.structure,
+            crate::names::snake_case(kind)
         ),
+        // (The slots past the bound are refused as the count past it, and the slots unbound after them too: start_slot +
+        // count + unbind at most the bound. No list given unbinds the slots; a slot of none given is key 0.)
+        Served::BindCounted(kind, bound) => {
+            let (c_keys, _) = keys_types(kind);
+            format!(
+                "static void wc_{name}(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot, unsigned count, unsigned unbind, struct {structure} **objects)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (count > {bound} || start_slot > {bound} - count || unbind > {bound} - count - start_slot)\n        return;\n    struct {c_keys} slots;\n    memset(&slots, 0, sizeof slots);\n    slots.count = count;\n    slots.given = objects != NULL;\n    for (unsigned i = 0; objects && i < count; i++)\n        slots.keys[i] = objects[i] ? ((struct {counted} *)objects[i])->key : 0;\n    c->screen->table->{name}(c->screen->key, c->key, (int32_t)shader, start_slot, unbind, slots);\n}}\n",
+                structure = counted(kind)?.structure,
+                counted = c_counted(kind)
+            )
+        }
         // (The slots past the bound are refused as the count past it: start_slot + count at most the bound.)
         Served::SetSlots(structure, bound, list) => format!(
             "static void wc_{name}(struct pipe_context *pipe, unsigned start_slot, unsigned count, const struct {structure} *states)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (count > {bound} || start_slot > {bound} - count || (count && !states))\n        return;\n    struct wc_{list}_list list;\n    memset(&list, 0, sizeof list);\n    list.count = count;\n    for (unsigned i = 0; i < count; i++)\n        {flat}_from(&states[i], &list.elements[i]);\n    c->screen->table->{name}(c->screen->key, c->key, start_slot, list);\n}}\n",
             flat = c_flat(structure)
         ),
-    }
+    })
 }
 
 /// serve.c's allocations, each through `wc_calloc`, which a test can ask to refuse as if the system had no memory
@@ -375,6 +512,34 @@ const ALLOCATION_C: &str = "/* The allocation a test asked refused (wc_gallium_r
 /// serve.c's list of what a screen holds of C's: each context and resource made is put in it, taken out and freed when
 /// let go of, and those Mesa left behind are freed at the screen's end (after Rust has ended their objects).
 const HELD_C: &str = "static void wc_held_lock(struct wc_screen *s)\n{\n    while (atomic_flag_test_and_set_explicit(&s->held_lock, memory_order_acquire))\n        ;\n}\n\nstatic void wc_held_unlock(struct wc_screen *s)\n{\n    atomic_flag_clear_explicit(&s->held_lock, memory_order_release);\n}\n\n/* Puts `link`, of the allocation `whole`, in the screen's list. */\nstatic void wc_hold(struct wc_screen *s, struct wc_link *link, void *whole)\n{\n    link->whole = whole;\n    wc_held_lock(s);\n    link->prev = &s->held;\n    link->next = s->held.next;\n    s->held.next->prev = link;\n    s->held.next = link;\n    wc_held_unlock(s);\n}\n\n/* Takes `link` out of the screen's list and frees its allocation. */\nstatic void wc_let_go(struct wc_screen *s, struct wc_link *link)\n{\n    wc_held_lock(s);\n    link->prev->next = link->next;\n    link->next->prev = link->prev;\n    wc_held_unlock(s);\n    free(link->whole);\n}\n\n/* How many objects of C's the screen at `address` holds (for the tests: one let go of is held no longer). */\nsize_t wc_gallium_held(uintptr_t address);\n\nsize_t wc_gallium_held(uintptr_t address)\n{\n    struct wc_screen *s = (struct wc_screen *)address;\n    size_t count = 0;\n    wc_held_lock(s);\n    for (const struct wc_link *link = s->held.next; link != &s->held; link = link->next)\n        count++;\n    wc_held_unlock(s);\n    return count;\n}\n\n/* Frees everything the screen still holds (what Mesa left behind), at its end. */\nstatic void wc_let_go_all(struct wc_screen *s)\n{\n    while (s->held.next != &s->held)\n        wc_let_go(s, s->held.next);\n}\n";
+
+/// serve.c's part of Mesa's counts: for each counted kind another holds a reference of, one more (`wc_*_reference`);
+/// for those and for each kind a pointer lets go of a reference of (`Unreference`), one less (`wc_*_unreference`, given
+/// what the kind's release is given: the screen or a context), where the last lets the object go through the kind's
+/// own release. Atomic where Mesa counts the kind atomically (p_atomic, as pipe_reference_described), else as
+/// pipe_reference_described_nonatomic.
+fn counts_c() -> Result<String, String> {
+    let mut out = String::new();
+    for counted in COUNTED_HELD {
+        let held = COUNTED_HELD.iter().any(|other| other.holds.iter().any(|(_, kind)| *kind == counted.kind));
+        let unreferenced = held || SLICE.iter().any(|(_, _, how)| matches!(how, Served::Unreference(kind) if *kind == counted.kind));
+        let (kind, structure, snake) = (counted.kind, counted.structure, crate::names::snake_case(counted.kind));
+        let (more, less) = if counted.atomic {
+            ("__atomic_add_fetch(&object->reference.count, 1, __ATOMIC_ACQ_REL)", "__atomic_sub_fetch(&object->reference.count, 1, __ATOMIC_ACQ_REL) == 0")
+        } else {
+            ("object->reference.count++", "--object->reference.count == 0")
+        };
+        if held {
+            let _ = writeln!(out, "/* Mesa's count of a {kind} one more: a reference an object of C's holds. */\nstatic void wc_{snake}_reference(struct {structure} *object)\n{{\n    {more};\n}}\n");
+        }
+        if unreferenced {
+            let release = SLICE.iter().find(|(_, _, how)| matches!(how, Served::Release(released, _) if *released == kind)).map(|(structure, pointer, _)| entry_name(structure, pointer)).ok_or_else(|| format!("{kind}: let go of, but no release served"))?;
+            let owner = if counted.by_context { "struct pipe_context *owner" } else { "struct pipe_screen *owner" };
+            let _ = writeln!(out, "/* Mesa's count of a {kind} one less; at zero it is let go of as Mesa's last reference does. */\nstatic void wc_{snake}_unreference({owner}, struct {structure} *object)\n{{\n    if ({less})\n        wc_{release}(owner, object);\n}}\n");
+        }
+    }
+    Ok(out)
+}
 
 /// The table's entries for the screen's capabilities (G5): Rust's, then C's.
 const CAPS_TABLE_RUST: &str = "    /// `pipe_screen.shader_caps`, by stage.\n    shader_caps: extern \"C\" fn(usize, usize, i32) -> FlatShaderCaps,\n    /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.\n    caps: extern \"C\" fn(usize, usize, u32, u8) -> FlatCaps,\n    /// `pipe_screen.compute_caps`.\n    compute_caps: extern \"C\" fn(usize, usize) -> FlatComputeCaps,\n";
@@ -391,7 +556,7 @@ const CAPS_C: &str = "    for (int32_t stage = 0; stage < MESA_SHADER_MESH_STAGE
 /// serve.rs's own tests, calling the entries directly: a destroy of a key not held (which serve.c's trampolines pass only after a destroy of the same
 /// object, or one racing it) answers that nothing was live, so C frees nothing; the capabilities of an implementation
 /// whose calls panic are Mesa's defaults; a served screen ends what Mesa left behind in Mesa's order.
-const UNIT_TESTS: &str = "\n#[cfg(test)]\nmod tests {\n    use std::sync::Arc;\n\n    use wcontainers_gallium_recording::{Drops, Recording, RecordingContext};\n\n    use super::{Served, caps, compute_caps, context_destroy, get_device_reset_status, get_device_vendor, get_name, get_timestamp, get_vendor, is_format_supported, resource_create, resource_destroy, screen_destroy, shader_caps};\n    use crate::flat::{FlatCaps, FlatComputeCaps, FlatShaderCaps};\n    use crate::registry;\n\n    /// A key no call handed out.\n    const NEVER_HANDED_OUT: usize = usize::MAX;\n\n    /// The bytes C keeps of a name.\n    ///\n    /// All of a short one (a zero byte in it too), at most BYTES of a long one; zero after them.\n    #[test]\n    fn bytes_kept_within_their_room() {\n        let mut short = [0; super::BYTES];\n        short[..6].copy_from_slice(b\"na\\0me!\");\n        assert_eq!(super::Bytes::of(b\"na\\0me!\").bytes, short);\n        assert_eq!(super::Bytes::of(&[b'x'; super::BYTES + 1]).bytes, [b'x'; super::BYTES]);\n        assert_eq!(super::Bytes::of(&[]).bytes, [0; super::BYTES]);\n    }\n\n    /// A destroy of a key not held answers 0 (nothing live; C frees nothing) and reaches no implementation.\n    ///\n    /// A context's on a screen being served, a screen's; the screen's own destroy then answers 1 and reaches its\n    /// implementation once.\n    #[test]\n    fn a_destroy_of_a_key_not_held_answers_nothing_live() {\n        let recording = Recording::new();\n        let log = Arc::clone(&recording.log);\n        let key = registry::keep_screen(Arc::new(Served::new(recording)));\n        assert_eq!(context_destroy::<Recording>(key, NEVER_HANDED_OUT), 0, \"a context's destroy of a key not held\");\n        assert_eq!(screen_destroy::<Recording>(NEVER_HANDED_OUT, 0), 0, \"a screen's destroy of a key not held\");\n        assert_eq!(screen_destroy::<Recording>(key, 0), 1, \"the screen's own destroy\");\n        assert_eq!(log.calls(), [\"destroy\"], \"the implementation received the screen's destroy alone\");\n        assert_eq!(log.alive(), 0, \"the screen died with its destroy\");\n    }\n\n    /// An implementation whose every capability call panics leaves Mesa's defaults.\n    ///\n    /// Each stage's and the compute capabilities zero (Mesa sets none), the screen's the trait's defaults\n    /// (u_init_pipe_screen_caps's, which `caps_are_mesas_defaults` holds them to) with the two Mesa computes from\n    /// the stages' as serve.c passed them.\n    #[test]\n    fn capabilities_of_a_panicking_implementation_are_mesas_defaults() {\n        let recording = Recording::panicking(0, usize::MAX, Drops::Quiet);\n        let log = Arc::clone(&recording.log);\n        let key = registry::keep_screen(Arc::new(Served::new(recording)));\n        let zero_stage = FlatShaderCaps::of(&wcontainers_gallium::ShaderCaps::default());\n        assert_eq!(format!(\"{:?}\", shader_caps::<Recording>(key, 0, 1)), format!(\"{zero_stage:?}\"), \"a stage's capabilities\");\n        let defaults = FlatCaps::of(&wcontainers_gallium::Caps { max_constant_buffer_size: 4096, hardware_gl_select: true, ..wcontainers_gallium::Caps::default() });\n        assert_eq!(format!(\"{:?}\", caps::<Recording>(key, 0, 4096, 1)), format!(\"{defaults:?}\"), \"the screen's capabilities\");\n        let zero_compute = FlatComputeCaps::of(&wcontainers_gallium::ComputeCaps::default());\n        assert_eq!(format!(\"{:?}\", compute_caps::<Recording>(key, 0)), format!(\"{zero_compute:?}\"), \"the compute capabilities\");\n        assert_eq!(log.calls().len(), 3, \"each capability call reached the implementation (and panicked)\");\n        assert_eq!(screen_destroy::<Recording>(key, 0), 1, \"the screen's own destroy\");\n    }\n\n    /// A reader given a key not held answers its failure and reaches no implementation.\n    ///\n    /// The names of a screen not served are empty, a format of one unsupported; a context not held has timestamp 0 and a\n    /// reset of unknown cause.\n    #[test]\n    fn readers_of_keys_not_held_answer_their_failures() {\n        let recording = Recording::new();\n        let log = Arc::clone(&recording.log);\n        let key = registry::keep_screen(Arc::new(Served::new(recording)));\n        for (which, named) in [get_name::<Recording>, get_vendor::<Recording>, get_device_vendor::<Recording>].into_iter().enumerate() {\n            assert_eq!(named(NEVER_HANDED_OUT, 0).bytes, [0; super::BYTES], \"name {which} of a screen not served\");\n        }\n        assert_eq!(is_format_supported::<Recording>(NEVER_HANDED_OUT, 0, 1, 2, 3, 4, 5), 0, \"a format of a screen not served\");\n        assert_eq!(get_timestamp::<Recording>(key, NEVER_HANDED_OUT), 0, \"the timestamp of a context not held\");\n        assert_eq!(get_device_reset_status::<Recording>(key, NEVER_HANDED_OUT), wcontainers_gallium::values::ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET.0, \"the reset status of a context not held\");\n        assert_eq!(get_timestamp::<Recording>(NEVER_HANDED_OUT, NEVER_HANDED_OUT), 0, \"the timestamp on a screen not served\");\n        assert_eq!(get_device_reset_status::<Recording>(NEVER_HANDED_OUT, NEVER_HANDED_OUT), wcontainers_gallium::values::ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET.0, \"the reset status on a screen not served\");\n        assert!(log.calls().is_empty(), \"no implementation reached: {:?}\", log.calls());\n        assert_eq!(screen_destroy::<Recording>(key, 0), 1, \"the screen's own destroy\");\n    }\n\n    /// Each way a resource's entry refuses, and its one release, as C relies on them.\n    ///\n    /// A resource let go of by a key not held answers 0 (nothing live; C frees nothing), and one asked of a screen not\n    /// served, or from a template with a bit-field past its width (as C cannot pass it), is none (0). A resource made is\n    /// let go of once: its key answers 1, then 0, and the resource ends with the glue's handle.\n    #[test]\n    fn resources_let_go_once() {\n        let recording = Recording::new();\n        let log = Arc::clone(&recording.log);\n        let key = registry::keep_screen(Arc::new(Served::new(recording)));\n        assert_eq!(resource_destroy::<Recording>(key, 0, NEVER_HANDED_OUT), 0, \"a resource of a key not held\");\n        assert_eq!(resource_destroy::<Recording>(NEVER_HANDED_OUT, 0, NEVER_HANDED_OUT), 0, \"a resource on a screen not served\");\n        let template = crate::flat::FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 };\n        assert_eq!(resource_create::<Recording>(NEVER_HANDED_OUT, 0, template), 0, \"a resource asked of a screen not served\");\n        let past = [crate::flat::FlatResourceTemplate { format: 1 << 16, ..template }, crate::flat::FlatResourceTemplate { target: 1 << 8, ..template }, crate::flat::FlatResourceTemplate { compression_rate: 1 << 4, ..template }, crate::flat::FlatResourceTemplate { usage: 1 << 4, ..template }];\n        for (which, refused) in past.into_iter().enumerate() {\n            assert_eq!(resource_create::<Recording>(key, 0, refused), 0, \"template {which}: a bit-field past its width (format 16 bits, target 8, compression_rate 4, usage 4)\");\n        }\n        assert!(log.calls().is_empty(), \"no implementation reached: {:?}\", log.calls());\n        let made = resource_create::<Recording>(key, 0, template);\n        let expected = wcontainers_gallium::ResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: wcontainers_gallium::values::Format(0), target: wcontainers_gallium::values::TextureTarget(0), last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: wcontainers_gallium::values::ResourceUsage(0), bind: 0, flags: 0 };\n        assert_eq!(log.calls(), [format!(\"resource_create templat {expected:?}\")], \"the template as given\");\n        assert_eq!(log.alive(), 2, \"the screen and the resource live\");\n        assert_eq!(resource_destroy::<Recording>(key, 0, made), 1, \"the resource let go\");\n        assert_eq!(log.deaths(), [\"Resource\"], \"the resource ended with the glue's handle\");\n        assert_eq!(resource_destroy::<Recording>(key, 0, made), 0, \"the resource let go again\");\n        assert_eq!(screen_destroy::<Recording>(key, 0), 1, \"the screen's own destroy\");\n    }\n\n    /// What Mesa left behind ends with the screen served as Mesa ends it.\n    ///\n    /// Each state (in the order `Served` declares their maps), then the contexts, then the resources they may use,\n    /// then the screen.\n    #[test]\n    fn a_served_screen_ends_its_states_then_its_contexts_then_itself() {\n        let recording = Recording::new();\n        let log = Arc::clone(&recording.log);\n        let served = Served::new(recording);\n        served.contexts.insert(RecordingContext::new(&log));\n        served.vertex_elements.insert(log.made(\"VertexElements\"));\n        served.sampler.insert(log.made(\"Sampler\"));\n        served.rasterizer.insert(log.made(\"Rasterizer\"));\n        served.depth_stencil_alpha.insert(log.made(\"DepthStencilAlpha\"));\n        served.blend.insert(log.made(\"Blend\"));\n        served.resources.insert(Arc::new(log.made(\"Resource\")));\n        drop(served);\n        assert_eq!(log.deaths(), [\"Blend\", \"DepthStencilAlpha\", \"Rasterizer\", \"Sampler\", \"VertexElements\", \"context\", \"Resource\", \"screen\"]);\n        assert_eq!(log.alive(), 0, \"everything of the screen died\");\n    }\n}\n";
+const UNIT_TESTS: &str = "\n#[cfg(test)]\nmod tests {\n    use std::sync::Arc;\n\n    use wcontainers_gallium_recording::{Drops, Recording, RecordingContext};\n\n    use super::{SamplerViewKeys, Served, caps, compute_caps, context_create, context_destroy, create_sampler_view, get_device_reset_status, get_device_vendor, get_name, get_timestamp, get_vendor, is_format_supported, resource_create, resource_destroy, sampler_view_destroy, screen_destroy, set_sampler_views, shader_caps};\n    use crate::flat::{FlatCaps, FlatComputeCaps, FlatSamplerViewTemplate, FlatSamplerViewU, FlatSamplerViewUBuf, FlatSamplerViewUTex, FlatShaderCaps, FlatTex2dFromBuf};\n    use crate::registry;\n\n    /// A key no call handed out.\n    const NEVER_HANDED_OUT: usize = usize::MAX;\n\n    /// The bytes C keeps of a name.\n    ///\n    /// All of a short one (a zero byte in it too), at most BYTES of a long one; zero after them.\n    #[test]\n    fn bytes_kept_within_their_room() {\n        let mut short = [0; super::BYTES];\n        short[..6].copy_from_slice(b\"na\\0me!\");\n        assert_eq!(super::Bytes::of(b\"na\\0me!\").bytes, short);\n        assert_eq!(super::Bytes::of(&[b'x'; super::BYTES + 1]).bytes, [b'x'; super::BYTES]);\n        assert_eq!(super::Bytes::of(&[]).bytes, [0; super::BYTES]);\n    }\n\n    /// A destroy of a key not held answers 0 (nothing live; C frees nothing) and reaches no implementation.\n    ///\n    /// A context's on a screen being served, a screen's; the screen's own destroy then answers 1 and reaches its\n    /// implementation once.\n    #[test]\n    fn a_destroy_of_a_key_not_held_answers_nothing_live() {\n        let recording = Recording::new();\n        let log = Arc::clone(&recording.log);\n        let key = registry::keep_screen(Arc::new(Served::new(recording)));\n        assert_eq!(context_destroy::<Recording>(key, NEVER_HANDED_OUT), 0, \"a context's destroy of a key not held\");\n        assert_eq!(screen_destroy::<Recording>(NEVER_HANDED_OUT, 0), 0, \"a screen's destroy of a key not held\");\n        assert_eq!(screen_destroy::<Recording>(key, 0), 1, \"the screen's own destroy\");\n        assert_eq!(log.calls(), [\"destroy\"], \"the implementation received the screen's destroy alone\");\n        assert_eq!(log.alive(), 0, \"the screen died with its destroy\");\n    }\n\n    /// An implementation whose every capability call panics leaves Mesa's defaults.\n    ///\n    /// Each stage's and the compute capabilities zero (Mesa sets none), the screen's the trait's defaults\n    /// (u_init_pipe_screen_caps's, which `caps_are_mesas_defaults` holds them to) with the two Mesa computes from\n    /// the stages' as serve.c passed them.\n    #[test]\n    fn capabilities_of_a_panicking_implementation_are_mesas_defaults() {\n        let recording = Recording::panicking(0, usize::MAX, Drops::Quiet);\n        let log = Arc::clone(&recording.log);\n        let key = registry::keep_screen(Arc::new(Served::new(recording)));\n        let zero_stage = FlatShaderCaps::of(&wcontainers_gallium::ShaderCaps::default());\n        assert_eq!(format!(\"{:?}\", shader_caps::<Recording>(key, 0, 1)), format!(\"{zero_stage:?}\"), \"a stage's capabilities\");\n        let defaults = FlatCaps::of(&wcontainers_gallium::Caps { max_constant_buffer_size: 4096, hardware_gl_select: true, ..wcontainers_gallium::Caps::default() });\n        assert_eq!(format!(\"{:?}\", caps::<Recording>(key, 0, 4096, 1)), format!(\"{defaults:?}\"), \"the screen's capabilities\");\n        let zero_compute = FlatComputeCaps::of(&wcontainers_gallium::ComputeCaps::default());\n        assert_eq!(format!(\"{:?}\", compute_caps::<Recording>(key, 0)), format!(\"{zero_compute:?}\"), \"the compute capabilities\");\n        assert_eq!(log.calls().len(), 3, \"each capability call reached the implementation (and panicked)\");\n        assert_eq!(screen_destroy::<Recording>(key, 0), 1, \"the screen's own destroy\");\n    }\n\n    /// A reader given a key not held answers its failure and reaches no implementation.\n    ///\n    /// The names of a screen not served are empty, a format of one unsupported; a context not held has timestamp 0 and a\n    /// reset of unknown cause.\n    #[test]\n    fn readers_of_keys_not_held_answer_their_failures() {\n        let recording = Recording::new();\n        let log = Arc::clone(&recording.log);\n        let key = registry::keep_screen(Arc::new(Served::new(recording)));\n        for (which, named) in [get_name::<Recording>, get_vendor::<Recording>, get_device_vendor::<Recording>].into_iter().enumerate() {\n            assert_eq!(named(NEVER_HANDED_OUT, 0).bytes, [0; super::BYTES], \"name {which} of a screen not served\");\n        }\n        assert_eq!(is_format_supported::<Recording>(NEVER_HANDED_OUT, 0, 1, 2, 3, 4, 5), 0, \"a format of a screen not served\");\n        assert_eq!(get_timestamp::<Recording>(key, NEVER_HANDED_OUT), 0, \"the timestamp of a context not held\");\n        assert_eq!(get_device_reset_status::<Recording>(key, NEVER_HANDED_OUT), wcontainers_gallium::values::ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET.0, \"the reset status of a context not held\");\n        assert_eq!(get_timestamp::<Recording>(NEVER_HANDED_OUT, NEVER_HANDED_OUT), 0, \"the timestamp on a screen not served\");\n        assert_eq!(get_device_reset_status::<Recording>(NEVER_HANDED_OUT, NEVER_HANDED_OUT), wcontainers_gallium::values::ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET.0, \"the reset status on a screen not served\");\n        assert!(log.calls().is_empty(), \"no implementation reached: {:?}\", log.calls());\n        assert_eq!(screen_destroy::<Recording>(key, 0), 1, \"the screen's own destroy\");\n    }\n\n    /// Each way a resource's entry refuses, and its one release, as C relies on them.\n    ///\n    /// A resource let go of by a key not held answers 0 (nothing live; C frees nothing), and one asked of a screen not\n    /// served, or from a template with a bit-field past its width (as C cannot pass it), is none (0). A resource made is\n    /// let go of once: its key answers 1, then 0, and the resource ends with the glue's handle.\n    #[test]\n    fn resources_let_go_once() {\n        let recording = Recording::new();\n        let log = Arc::clone(&recording.log);\n        let key = registry::keep_screen(Arc::new(Served::new(recording)));\n        assert_eq!(resource_destroy::<Recording>(key, 0, NEVER_HANDED_OUT), 0, \"a resource of a key not held\");\n        assert_eq!(resource_destroy::<Recording>(NEVER_HANDED_OUT, 0, NEVER_HANDED_OUT), 0, \"a resource on a screen not served\");\n        let template = crate::flat::FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 };\n        assert_eq!(resource_create::<Recording>(NEVER_HANDED_OUT, 0, template), 0, \"a resource asked of a screen not served\");\n        let past = [crate::flat::FlatResourceTemplate { format: 1 << 16, ..template }, crate::flat::FlatResourceTemplate { target: 1 << 8, ..template }, crate::flat::FlatResourceTemplate { compression_rate: 1 << 4, ..template }, crate::flat::FlatResourceTemplate { usage: 1 << 4, ..template }];\n        for (which, refused) in past.into_iter().enumerate() {\n            assert_eq!(resource_create::<Recording>(key, 0, refused), 0, \"template {which}: a bit-field past its width (format 16 bits, target 8, compression_rate 4, usage 4)\");\n        }\n        assert!(log.calls().is_empty(), \"no implementation reached: {:?}\", log.calls());\n        let made = resource_create::<Recording>(key, 0, template);\n        let expected = wcontainers_gallium::ResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: wcontainers_gallium::values::Format(0), target: wcontainers_gallium::values::TextureTarget(0), last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: wcontainers_gallium::values::ResourceUsage(0), bind: 0, flags: 0 };\n        assert_eq!(log.calls(), [format!(\"resource_create templat {expected:?}\")], \"the template as given\");\n        assert_eq!(log.alive(), 2, \"the screen and the resource live\");\n        assert_eq!(resource_destroy::<Recording>(key, 0, made), 1, \"the resource let go\");\n        assert_eq!(log.deaths(), [\"Resource\"], \"the resource ended with the glue's handle\");\n        assert_eq!(resource_destroy::<Recording>(key, 0, made), 0, \"the resource let go again\");\n        assert_eq!(screen_destroy::<Recording>(key, 0), 1, \"the screen's own destroy\");\n    }\n\n    /// Each way a sampler view's entries refuse, as C relies on them, and a counted object let go of while a call holds it.\n    ///\n    /// A view of a resource the screen does not hold, on a context not held, on a screen not served, or from a template\n    /// with a value past its width (as C cannot pass it) is none (0) and reaches no implementation; one let go of by a key\n    /// not held answers 0. Views bound at slots: a key not held, a context not held, or a flag of the list given other\n    /// than 0 or 1 refuses the call; no list given reaches the implementation as none, with its count. A resource let go\n    /// of while a call holds the glue's handle of it (as a view being made of it does) answers 1, Mesa's count having\n    /// reached zero, and ends with the call's handle.\n    #[test]\n    fn views_refused_and_counted_objects_let_go_while_held() {\n        use wcontainers_gallium::values::{Format, Swizzle, TextureTarget};\n        let recording = Recording::new();\n        let log = Arc::clone(&recording.log);\n        let served = Arc::new(Served::new(recording));\n        let key = registry::keep_screen(Arc::clone(&served));\n        let context = context_create::<Recording>(key, 0, 0, 0);\n        let resource = resource_create::<Recording>(key, 0, crate::flat::FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 });\n        assert!(context != 0 && resource != 0, \"a context and a resource made\");\n        let tex = FlatSamplerViewUTex { first_layer: 0, last_layer: 0, first_level: 0, last_level: 0, min_lod_clamp: 0.0 };\n        let template = FlatSamplerViewTemplate { format: 0, astc_decode_format: 0, is_tex2d_from_buf: 0, target: 0, swizzle_r: 0, swizzle_g: 0, swizzle_b: 0, swizzle_a: 0, u: FlatSamplerViewU { tex, buf: FlatSamplerViewUBuf { offset: 0, size: 0 }, tex2d_from_buf: FlatTex2dFromBuf { offset: 0, row_stride: 0, width: 0, height: 0 } } };\n        assert_eq!(create_sampler_view::<Recording>(key, context, NEVER_HANDED_OUT, template), 0, \"a view of a resource not held\");\n        assert_eq!(create_sampler_view::<Recording>(key, NEVER_HANDED_OUT, resource, template), 0, \"a view on a context not held\");\n        assert_eq!(create_sampler_view::<Recording>(NEVER_HANDED_OUT, context, resource, template), 0, \"a view on a screen not served\");\n        let with_tex = |tex| FlatSamplerViewTemplate { u: FlatSamplerViewU { tex, ..template.u }, ..template };\n        let past = [\n            FlatSamplerViewTemplate { format: 1 << 12, ..template },\n            FlatSamplerViewTemplate { astc_decode_format: 1 << 2, ..template },\n            FlatSamplerViewTemplate { is_tex2d_from_buf: 2, ..template },\n            FlatSamplerViewTemplate { target: 1 << 5, ..template },\n            FlatSamplerViewTemplate { swizzle_r: 1 << 3, ..template },\n            FlatSamplerViewTemplate { swizzle_g: 1 << 3, ..template },\n            FlatSamplerViewTemplate { swizzle_b: 1 << 3, ..template },\n            FlatSamplerViewTemplate { swizzle_a: 1 << 3, ..template },\n            with_tex(FlatSamplerViewUTex { first_layer: 1 << 16, ..tex }),\n            with_tex(FlatSamplerViewUTex { last_layer: 1 << 16, ..tex }),\n            with_tex(FlatSamplerViewUTex { first_level: 1 << 8, ..tex }),\n            with_tex(FlatSamplerViewUTex { last_level: 1 << 8, ..tex }),\n        ];\n        for (which, refused) in past.into_iter().enumerate() {\n            assert_eq!(create_sampler_view::<Recording>(key, context, resource, refused), 0, \"template {which}: a value past its width (format 12 bits, astc_decode_format 2, the flag 1, target 5, each swizzle 3, the layers 16, the levels 8)\");\n        }\n        assert_eq!(log.calls().len(), 2, \"no implementation reached after the context and the resource: {:?}\", log.calls());\n        let view = create_sampler_view::<Recording>(key, context, resource, template);\n        let zero = wcontainers_gallium::SamplerViewTemplate {\n            format: Format(0),\n            astc_decode_format: 0,\n            is_tex2d_from_buf: false,\n            target: TextureTarget(0),\n            swizzle_r: Swizzle(0),\n            swizzle_g: Swizzle(0),\n            swizzle_b: Swizzle(0),\n            swizzle_a: Swizzle(0),\n            u: wcontainers_gallium::SamplerViewU {\n                tex: wcontainers_gallium::SamplerViewUTex { first_layer: 0, last_layer: 0, first_level: 0, last_level: 0, min_lod_clamp: 0.0 },\n                buf: wcontainers_gallium::SamplerViewUBuf { offset: 0, size: 0 },\n                tex2d_from_buf: wcontainers_gallium::Tex2dFromBuf { offset: 0, row_stride: 0, width: 0, height: 0 },\n            },\n        };\n        let (made_resource, made_view) = (wcontainers_gallium_recording::Object::new(\"Resource\", 0), wcontainers_gallium_recording::Object::new(\"SamplerView\", 1));\n        assert_eq!(log.calls().last(), Some(&format!(\"create_sampler_view texture {made_resource:?} templat {zero:?}\")), \"the view made of the resource as templated\");\n        let slots = |keys: &[usize], given: u8| {\n            let mut list = SamplerViewKeys { count: u32::try_from(keys.len()).unwrap_or(u32::MAX), given, keys: std::array::from_fn(|_| 0) };\n            list.keys[..keys.len()].copy_from_slice(keys);\n            list\n        };\n        let before = log.calls().len();\n        set_sampler_views::<Recording>(key, context, 1, 2, 3, slots(&[view, NEVER_HANDED_OUT], 1));\n        set_sampler_views::<Recording>(key, context, 1, 2, 3, slots(&[view], 2));\n        set_sampler_views::<Recording>(key, NEVER_HANDED_OUT, 1, 2, 3, slots(&[view], 1));\n        assert_eq!(log.calls().len(), before, \"refused bindings reach nothing: {:?}\", log.calls());\n        set_sampler_views::<Recording>(key, context, 1, 2, 3, slots(&[view, 0], 1));\n        set_sampler_views::<Recording>(key, context, 4, 5, 6, slots(&[0, 0, 0], 0));\n        let bound = [format!(\"set_sampler_views shader MesaShaderStage(1) start_slot 2 num_views 2 unbind_num_trailing_slots 3 views Some([Some({made_view:?}), None])\"), \"set_sampler_views shader MesaShaderStage(4) start_slot 5 num_views 3 unbind_num_trailing_slots 6 views None\".to_string()];\n        assert_eq!(log.calls().get(before..), Some(&bound[..]), \"the bindings as given\");\n        assert_eq!(sampler_view_destroy::<Recording>(key, context, NEVER_HANDED_OUT), 0, \"a view of a key not held\");\n        assert_eq!(sampler_view_destroy::<Recording>(NEVER_HANDED_OUT, context, view), 0, \"a view on a screen not served\");\n        let in_call = served.resources.get(resource).expect(\"the resource is held\");\n        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, \"a resource let go of while a call holds it\");\n        assert!(log.deaths().is_empty(), \"the resource lives while the call holds it\");\n        drop(in_call);\n        assert_eq!(log.deaths(), [\"Resource\"], \"the resource ended with the call's handle\");\n        assert_eq!(sampler_view_destroy::<Recording>(key, context, view), 1, \"the view let go\");\n        assert_eq!(sampler_view_destroy::<Recording>(key, context, view), 0, \"the view let go again\");\n        assert_eq!(log.deaths(), [\"Resource\", \"SamplerView\"], \"the view ended with the glue's handle\");\n        assert_eq!(context_destroy::<Recording>(key, context), 1, \"the context's destroy\");\n        assert_eq!(screen_destroy::<Recording>(key, 0), 1, \"the screen's own destroy\");\n    }\n\n    /// What Mesa left behind ends with the screen served as Mesa ends it.\n    ///\n    /// Each state (in the order `Served` declares their maps), then the contexts' sampler views, then the contexts, then\n    /// the resources they may use, then the screen.\n    #[test]\n    fn a_served_screen_ends_its_states_then_its_contexts_then_itself() {\n        let recording = Recording::new();\n        let log = Arc::clone(&recording.log);\n        let served = Served::new(recording);\n        served.contexts.insert(RecordingContext::new(&log));\n        served.vertex_elements.insert(log.made(\"VertexElements\"));\n        served.sampler.insert(log.made(\"Sampler\"));\n        served.rasterizer.insert(log.made(\"Rasterizer\"));\n        served.depth_stencil_alpha.insert(log.made(\"DepthStencilAlpha\"));\n        served.blend.insert(log.made(\"Blend\"));\n        served.resources.insert(Arc::new(log.made(\"Resource\")));\n        served.sampler_views.insert(Arc::new(log.made(\"SamplerView\")));\n        drop(served);\n        assert_eq!(log.deaths(), [\"Blend\", \"DepthStencilAlpha\", \"Rasterizer\", \"Sampler\", \"VertexElements\", \"SamplerView\", \"context\", \"Resource\", \"screen\"]);\n        assert_eq!(log.alive(), 0, \"everything of the screen died\");\n    }\n}\n";
 
 pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Result<(String, String, String), String> {
     let declared = |ty: &str| values.enumerations.iter().find(|enumeration| enumeration.rust == ty).map(|enumeration| enumeration.values.iter().map(|(name, _)| name.clone()).collect()).unwrap_or_default();
@@ -408,6 +573,12 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
             let _ = writeln!(lists_rust, "/// A bounded list of `{structure}` for `{pointer}`, as serve.c's `struct wc_{list}_list`: `count` of them, at most\n/// {most} ({bound_name}).\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct {} {{\n    /// How many are given.\n    pub count: u32,\n    /// The structures.\n    pub elements: [{}; {most}],\n}}\n", list_type(list), rust_flat(structure));
             let _ = writeln!(lists_c, "struct wc_{list}_list {{\n    uint32_t count;\n    struct {} elements[{bound_name}];\n}};\n", c_flat(structure));
         }
+        if let Served::BindCounted(kind, bound_name) = how {
+            let most = bound(bound_name)?;
+            let (c_keys, rust_keys) = keys_types(kind);
+            let _ = writeln!(lists_rust, "/// A bounded list of keys of {kind}s for `{pointer}`, as serve.c's `struct {c_keys}`: `count` of them, at most {most}\n/// ({bound_name}), and whether Mesa gave a list at all (`given`, 0 or 1; none unbinds the slots).\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct {rust_keys} {{\n    /// How many slots are given.\n    pub count: u32,\n    /// Whether a list was given (else no key is).\n    pub given: u8,\n    /// The keys (zero names none).\n    pub keys: [usize; {most}],\n}}\n");
+            let _ = writeln!(lists_c, "struct {c_keys} {{\n    uint32_t count;\n    uint8_t given;\n    uintptr_t keys[{bound_name}];\n}};\n");
+        }
     }
     // Rust.
     let mut rust = String::new();
@@ -415,25 +586,28 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
     let mut filled = String::new();
     for (structure, pointer, how) in SLICE {
         let name = entry_name(structure, pointer);
-        let (_, _, params, ret) = entry_types(*how);
+        let (Some((_, _, params, ret)), Some(function)) = (entry_types(*how), rust_function(structure, pointer, *how, &|taken| crate::gallium_glue::refuses(taken, header), &declared)) else { continue };
         let params = if params.is_empty() { String::new() } else { format!(", {}", params.split(", ").map(|param| param.split(": ").nth(1).unwrap_or_default()).collect::<Vec<_>>().join(", ")) };
         let _ = writeln!(table, "    /// `{structure}.{pointer}`.\n    {name}: extern \"C\" fn(usize, usize{params}){},", returning(ret));
         let _ = writeln!(filled, "            {name}: {name}::<G>,");
-        rust.push_str(&rust_function(structure, pointer, *how, &|taken| crate::gallium_glue::refuses(taken, header), &declared));
+        rust.push_str(&function);
         rust.push('\n');
     }
     // The screen's capabilities (G5), asked once while serve.c makes the screen.
     table.push_str(CAPS_TABLE_RUST);
     filled.push_str("            shader_caps: shader_caps::<G>,\n            caps: caps::<G>,\n            compute_caps: compute_caps::<G>,\n");
     rust.push_str(CAPS_RUST);
-    let kinds_bound: Vec<String> = HELD.iter().map(|(kind, _)| *kind).chain(COUNTED_HELD.iter().map(|(kind, _, _)| *kind)).map(|kind| format!("{kind}: Send + Sync")).collect();
-    let counted_maps: String = COUNTED_HELD.iter().map(|(kind, field, _)| format!("    /// The glue's handle of each {kind} Mesa holds (one for all of Mesa's references), by key.\n    pub {field}: Map<Arc<G::{kind}>>,\n")).collect();
-    let new_counted: String = COUNTED_HELD.iter().map(|(_, field, _)| format!("            {field}: Map::default(),\n")).collect();
+    let kinds_bound: Vec<String> = HELD.iter().map(|(kind, _)| *kind).chain(COUNTED_HELD.iter().map(|counted| counted.kind)).map(|kind| format!("{kind}: Send + Sync")).collect();
+    // (A context's counted objects end before the contexts, the screen's after them.)
+    let counted_maps = |by_context: bool| -> String { COUNTED_HELD.iter().filter(|counted| counted.by_context == by_context).map(|counted| format!("    /// The glue's handle of each {} Mesa holds (one for all of Mesa's references), by key.\n    pub {}: Map<Arc<G::{}>>,\n", counted.kind, counted.field, counted.kind)).collect() };
+    let new_counted = |by_context: bool| -> String { COUNTED_HELD.iter().filter(|counted| counted.by_context == by_context).map(|counted| format!("            {}: Map::default(),\n", counted.field)).collect() };
+    let (context_counted, screen_counted) = (counted_maps(true), counted_maps(false));
+    let (new_context_counted, new_screen_counted) = (new_counted(true), new_counted(false));
     let maps: String = HELD.iter().skip(1).map(|(kind, field)| format!("    /// Each {kind} Mesa holds, by key.\n    pub {field}: Map<G::{kind}>,\n")).collect();
     let new_maps: String = HELD.iter().skip(1).map(|(_, field)| format!("            {field}: Map::default(),\n")).collect();
     let header_rust = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.\n";
     let rust_file = format!(
-        "{header_rust}//! The serving glue's first slice: the screen's and the context's life, the five states, the setters of plain values and of numbers, the\n//! screen's names, the readers of plain answers, and the resources made and let go. Each entry of\n//! `Table` is called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,\n//! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.\n//! Every entry runs under `registry::guarded` (a destroy, which answers that it took its key out, guards the\n//! implementation's call alone), and every value of the implementation is dropped under a guard: a panic of the\n//! implementation is answered as a refusal and never reaches C.\n\nuse std::sync::Arc;\n\nuse wcontainers_gallium::{{Gallium, GalliumContext, values}};\n\nuse crate::flat::*;\nuse crate::held::Held;\nuse crate::registry::{{self, Map, Shield}};\n\n/// An implementation the glue can serve: its objects may be used from Mesa's threads.\npub trait Servable: Gallium<{}> + Send + Sync + 'static {{}}\n\nimpl<G: Gallium<{}> + Send + Sync + 'static> Servable for G {{}}\n\n/// A bounded list of keys (states at slots), as serve.c's `struct wc_keys`: `count` of them, at most {samplers}.\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct KeysList {{\n    /// How many keys are given.\n    pub count: u32,\n    /// The keys (zero names none).\n    pub keys: [usize; {samplers}],\n}}\n\n/// A bounded list of vertex elements, as serve.c's `struct wc_vertex_elements`: `count` of them, at most {attributes}.\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct VertexElementsList {{\n    /// How many elements are given.\n    pub count: u32,\n    /// The elements.\n    pub elements: [{}; {attributes}],\n}}\n\n/// The most bytes of a name the glue gives Mesa (serve.c's WC_BYTES).\n///\n/// Mesa's own drivers keep their names in buffers of fixed size too.\npub const BYTES: usize = 256;\n\n/// The bytes the implementation gives Mesa (a name), as serve.c's `struct wc_bytes`.\n///\n/// C keeps all BYTES and reads them as text, which ends at the first zero byte.\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct Bytes {{\n    /// The bytes, zero after those given.\n    pub bytes: [u8; BYTES],\n}}\n\nimpl Bytes {{\n    /// The first BYTES of `given`, zero after them.\n    pub fn of(given: &[u8]) -> Bytes {{\n        let mut bytes = [0; BYTES];\n        for (to, from) in bytes.iter_mut().zip(given) {{\n            *to = *from;\n        }}\n        Bytes {{ bytes }}\n    }}\n}}\n\n{lists_rust}/// The Rust functions serve.c's trampolines call, as serve.c's `struct wc_table` (the same order).\n#[repr(C)]\npub struct Table {{\n{table}}}\n\n/// A screen being served.\n///\n/// The objects Mesa holds by key, the implementation, and the table its trampolines call. Its fields drop in this\n/// order (Rust drops them as declared): what Mesa left behind ends as Mesa ends it, each state before the contexts,\n/// the contexts before the objects they may use, and those before the screen that made them.\npub struct Served<G: Servable> {{\n{maps}    /// Each context Mesa holds, by key.\n    pub contexts: Map<G::Context>,\n{counted_maps}    /// The implementation (dropped under a guard).\n    pub screen: Shield<G>,\n    /// The table serve.c's trampolines call; it lives as long as the screen is served.\n    pub table: Table,\n}}\n\nimpl<G: Servable> Served<G> {{\n    /// A screen of the implementation, with nothing held yet.\n    pub fn new(screen: G) -> Served<G> {{\n        Served {{\n{new_maps}            contexts: Map::default(),\n{new_counted}            screen: Shield::new(screen),\n            table: Table {{\n{filled}            }},\n        }}\n    }}\n}}\n\n#[cfg(mesa)]\n#[expect(unsafe_code, reason = \"serve.c defines wc_screen_create as declared here\")]\nunsafe extern \"C\" {{\n    fn wc_screen_create(key: usize, table: *const Table) -> usize;\n}}\n\n/// Serves an implementation: the address of the `struct pipe_screen` Mesa calls (a number Rust never follows), or None\n/// where C could not allocate it.\n#[cfg(mesa)]\npub fn serve<G: Servable>(screen: G) -> Option<usize> {{\n    let served = Arc::new(Served::new(screen));\n    let key = registry::keep_screen(Arc::clone(&served));\n    #[expect(unsafe_code, reason = \"serve.c: wc_screen_create takes the screen's key and a pointer to its table, which lives as long as the screen is served (the Arc kept in the registry until the screen's destroy), reads only the table's address and allocates the C screen\")]\n    // SAFETY: our own C function, given a number and a pointer to our own table, kept alive by the registry.\n    let address = unsafe {{ wc_screen_create(key, &raw const served.table) }};\n    if address == 0 {{\n        let _ = registry::take_screen::<Served<G>>(key);\n        return None;\n    }}\n    Some(address)\n}}\n\n{rust}",
+        "{header_rust}//! The serving glue's first slice: the screen's and the context's life, the five states, the setters of plain values and of numbers, the\n//! screen's names, the readers of plain answers, and the resources and sampler views made, bound and let go. Each entry of\n//! `Table` is called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,\n//! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.\n//! Every entry runs under `registry::guarded` (a destroy, which answers that it took its key out, guards the\n//! implementation's call alone), and every value of the implementation is dropped under a guard: a panic of the\n//! implementation is answered as a refusal and never reaches C.\n\nuse std::sync::Arc;\n\nuse wcontainers_gallium::{{Gallium, GalliumContext, values}};\n\nuse crate::flat::*;\nuse crate::held::{{Held, flag}};\nuse crate::registry::{{self, Map, Shield}};\n\n/// An implementation the glue can serve: its objects may be used from Mesa's threads.\npub trait Servable: Gallium<{}> + Send + Sync + 'static {{}}\n\nimpl<G: Gallium<{}> + Send + Sync + 'static> Servable for G {{}}\n\n/// A bounded list of keys (states at slots), as serve.c's `struct wc_keys`: `count` of them, at most {samplers}.\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct KeysList {{\n    /// How many keys are given.\n    pub count: u32,\n    /// The keys (zero names none).\n    pub keys: [usize; {samplers}],\n}}\n\n/// A bounded list of vertex elements, as serve.c's `struct wc_vertex_elements`: `count` of them, at most {attributes}.\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct VertexElementsList {{\n    /// How many elements are given.\n    pub count: u32,\n    /// The elements.\n    pub elements: [{}; {attributes}],\n}}\n\n/// The most bytes of a name the glue gives Mesa (serve.c's WC_BYTES).\n///\n/// Mesa's own drivers keep their names in buffers of fixed size too.\npub const BYTES: usize = 256;\n\n/// The bytes the implementation gives Mesa (a name), as serve.c's `struct wc_bytes`.\n///\n/// C keeps all BYTES and reads them as text, which ends at the first zero byte.\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct Bytes {{\n    /// The bytes, zero after those given.\n    pub bytes: [u8; BYTES],\n}}\n\nimpl Bytes {{\n    /// The first BYTES of `given`, zero after them.\n    pub fn of(given: &[u8]) -> Bytes {{\n        let mut bytes = [0; BYTES];\n        for (to, from) in bytes.iter_mut().zip(given) {{\n            *to = *from;\n        }}\n        Bytes {{ bytes }}\n    }}\n}}\n\n{lists_rust}/// The Rust functions serve.c's trampolines call, as serve.c's `struct wc_table` (the same order).\n#[repr(C)]\npub struct Table {{\n{table}}}\n\n/// A screen being served.\n///\n/// The objects Mesa holds by key, the implementation, and the table its trampolines call. Its fields drop in this\n/// order (Rust drops them as declared): what Mesa left behind ends as Mesa ends it, each state before the contexts,\n/// the contexts' counted objects before the contexts (Mesa ends each while its context lives), the contexts before the objects\n/// of the screen they may use, and those before the screen that made them.\npub struct Served<G: Servable> {{\n{maps}{context_counted}    /// Each context Mesa holds, by key.\n    pub contexts: Map<G::Context>,\n{screen_counted}    /// The implementation (dropped under a guard).\n    pub screen: Shield<G>,\n    /// The table serve.c's trampolines call; it lives as long as the screen is served.\n    pub table: Table,\n}}\n\nimpl<G: Servable> Served<G> {{\n    /// A screen of the implementation, with nothing held yet.\n    pub fn new(screen: G) -> Served<G> {{\n        Served {{\n{new_maps}{new_context_counted}            contexts: Map::default(),\n{new_screen_counted}            screen: Shield::new(screen),\n            table: Table {{\n{filled}            }},\n        }}\n    }}\n}}\n\n#[cfg(mesa)]\n#[expect(unsafe_code, reason = \"serve.c defines wc_screen_create as declared here\")]\nunsafe extern \"C\" {{\n    fn wc_screen_create(key: usize, table: *const Table) -> usize;\n}}\n\n/// Serves an implementation: the address of the `struct pipe_screen` Mesa calls (a number Rust never follows), or None\n/// where C could not allocate it.\n#[cfg(mesa)]\npub fn serve<G: Servable>(screen: G) -> Option<usize> {{\n    let served = Arc::new(Served::new(screen));\n    let key = registry::keep_screen(Arc::clone(&served));\n    #[expect(unsafe_code, reason = \"serve.c: wc_screen_create takes the screen's key and a pointer to its table, which lives as long as the screen is served (the Arc kept in the registry until the screen's destroy), reads only the table's address and allocates the C screen\")]\n    // SAFETY: our own C function, given a number and a pointer to our own table, kept alive by the registry.\n    let address = unsafe {{ wc_screen_create(key, &raw const served.table) }};\n    if address == 0 {{\n        let _ = registry::take_screen::<Served<G>>(key);\n        return None;\n    }}\n    Some(address)\n}}\n\n{rust}",
         kinds_bound.join(", "),
         kinds_bound.join(", "),
         rust_flat("pipe_vertex_element"),
@@ -444,7 +618,7 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
     let _ = writeln!(c, "/* The most bytes of a name kept (serve.rs BYTES), and the bytes Rust gives (serve.rs `Bytes`). */\n#define WC_BYTES 256\n\nstruct wc_bytes {{\n    uint8_t bytes[WC_BYTES];\n}};\n");
     let _ = writeln!(c, "{ALLOCATION_C}");
     let _ = writeln!(c, "/* One object of C's that a screen holds (a context, a resource): in the screen's list until let go of, and freed at the\n * screen's end if Mesa left it behind. `whole` is the allocation it is in. */\nstruct wc_link {{\n    struct wc_link *prev;\n    struct wc_link *next;\n    void *whole;\n}};\n");
-    let counted: String = COUNTED_HELD.iter().map(|(kind, _, structure)| format!("/* Mesa's `{structure}` as serve.c makes it, and the key of the implementation's object. */\nstruct {} {{\n    struct {structure} base;\n    uintptr_t key;\n    struct wc_link link;\n}};\n\n", c_counted(kind))).collect();
+    let counted: String = COUNTED_HELD.iter().map(|counted| format!("/* Mesa's `{}` as serve.c makes it, and the key of the implementation's object. */\nstruct {} {{\n    struct {} base;\n    uintptr_t key;\n    struct wc_link link;\n}};\n\n", counted.structure, c_counted(counted.kind), counted.structure)).collect();
     c.push_str(&counted);
     let _ = writeln!(c, "struct wc_keys {{\n    uint32_t count;\n    uintptr_t keys[PIPE_MAX_SAMPLERS];\n}};\n\nstruct wc_vertex_elements {{\n    uint32_t count;\n    struct {} elements[PIPE_MAX_ATTRIBS];\n}};\n", c_flat("pipe_vertex_element"));
     c.push_str(&lists_c);
@@ -459,17 +633,24 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
     let mut c_table = String::new();
     for (structure, pointer, how) in SLICE {
         let name = entry_name(structure, pointer);
-        let (ret, params, _, _) = entry_types(*how);
+        let Some((ret, params, _, _)) = entry_types(*how) else { continue };
         let params = if params.is_empty() { String::new() } else { format!(", {params}") };
         let _ = writeln!(c_table, "    {ret} (*{name})(uintptr_t screen, uintptr_t context{params});");
     }
     c_table.push_str(CAPS_TABLE_C);
     let _ = writeln!(c, "/* Rust's table (serve.rs `Table`, the same order). */\nstruct wc_table {{\n{c_table}}};\n\nstruct wc_screen {{\n    struct pipe_screen base;\n    uintptr_t key;\n    const struct wc_table *table;\n    /* What the screen holds of C's (its list's first and last), and the lock of that list alone, held while a link is\n     * put in or taken out, never while code of either side runs. */\n    struct wc_link held;\n    atomic_flag held_lock;\n{kept_fields}}};\n\nstruct wc_context {{\n    struct pipe_context base;\n    uintptr_t key;\n    struct wc_screen *screen;\n    struct wc_link link;\n}};\n\nstatic void wc_context_pointers(struct pipe_context *pipe);\nuintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table);\nsize_t wc_table_size(void);\n\n/* Bytes Rust gave, copied into `kept` (WC_BYTES + 1 bytes, zero, so the text ends there at the latest). */\nstatic void wc_bytes_kept(const struct wc_bytes given, char *kept)\n{{\n    memcpy(kept, given.bytes, WC_BYTES);\n}}\n");
     let _ = writeln!(c, "{HELD_C}");
+    let trampolines: Vec<(&str, &str, String)> = SLICE.iter().map(|(structure, pointer, how)| Ok((*structure, *pointer, c_trampoline(structure, pointer, *how)?))).collect::<Result<_, String>>()?;
+    // (Every trampoline declared first: a counted object's references are let go of through its kind's own release.)
+    for (_, _, trampoline) in &trampolines {
+        let _ = writeln!(c, "{};", trampoline.split_once("\n{").map_or(trampoline.as_str(), |(declared, _)| declared));
+    }
+    c.push('\n');
+    c.push_str(&counts_c()?);
     let mut context_pointers = String::new();
     let mut screen_pointers = String::new();
-    for (structure, pointer, how) in SLICE {
-        c.push_str(&c_trampoline(structure, pointer, *how));
+    for (structure, pointer, trampoline) in &trampolines {
+        c.push_str(trampoline);
         c.push('\n');
         let line = format!("    pipe->{pointer} = wc_{};\n", entry_name(structure, pointer));
         if *structure == "pipe_screen" { screen_pointers.push_str(&line.replace("pipe->", "screen->")) } else { context_pointers.push_str(&line) }
@@ -480,14 +661,14 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
 
 #[cfg(test)]
 mod tests {
-    use super::{SLICE, Served, rust_function};
+    use super::{SLICE, Served, c_trampoline, counts_c, entry_types, rust_function};
     use crate::gallium::{PLAN, Role};
 
     /// An entry refuses a structure exactly where its owned value can be refused: answering 0 where the entry answers,
     /// returning where it answers nothing, one structure or a list of them; where none can be, it has no refusal.
     #[test]
     fn refused_only_where_a_structure_can_be() {
-        let one = |how, refusing: bool| rust_function("pipe_context", "p", how, &|_| refusing, &|_| Vec::new());
+        let one = |how, refusing: bool| rust_function("pipe_context", "p", how, &|_| refusing, &|_| Vec::new()).unwrap_or_default();
         assert!(one(Served::Set("s"), true).contains("        let Some(owned) = state.owned(&held) else { return };\n        context.p(&owned);\n"));
         assert!(one(Served::Set("s"), false).contains("        let owned = state.owned(&held);\n        context.p(&owned);\n"));
         assert!(one(Served::SetValue("s"), false).contains("        let owned = state.owned(&held);\n        context.p(owned);\n"));
@@ -509,15 +690,15 @@ mod tests {
     #[test]
     fn readers_answer_or_fail() {
         let none = |_: &str| Vec::new();
-        let named = rust_function("pipe_screen", "get_name", Served::ScreenBytes, &|_| false, &none);
+        let named = rust_function("pipe_screen", "get_name", Served::ScreenBytes, &|_| false, &none).unwrap_or_default();
         assert!(named.contains("extern \"C\" fn get_name<G: Servable>(screen: usize, _context: usize) -> Bytes {\n    registry::guarded(Bytes::of(&[]), || {\n        let Some(served) = registry::screen::<Served<G>>(screen) else { return Bytes::of(&[]) };\n        Bytes::of(&served.screen.get_name())\n"), "{named}");
-        let supported = rust_function("pipe_screen", "is_format_supported", Served::FormatSupported, &|_| false, &none);
+        let supported = rust_function("pipe_screen", "is_format_supported", Served::FormatSupported, &|_| false, &none).unwrap_or_default();
         assert!(supported.contains("format: u32, target: u32, sample_count: u32, storage_sample_count: u32, bindings: u32) -> u8 {\n    registry::guarded(0, || {"), "{supported}");
         assert!(supported.contains("u8::from(served.screen.is_format_supported(values::Format(format), values::TextureTarget(target), sample_count, storage_sample_count, bindings))"), "{supported}");
-        let timestamp = rust_function("pipe_context", "get_timestamp", Served::ContextAnswer("uint64_t", "u64", "0", None), &|_| false, &none);
+        let timestamp = rust_function("pipe_context", "get_timestamp", Served::ContextAnswer("uint64_t", "u64", "0", None), &|_| false, &none).unwrap_or_default();
         assert!(timestamp.contains("-> u64 {\n    registry::guarded(0, || {") && timestamp.contains("else { return 0 };\n        context.get_timestamp()\n"), "{timestamp}");
         let declared = |ty: &str| if ty == "S" { vec!["A".to_string(), "B".to_string(), "F".to_string()] } else { Vec::new() };
-        let status = rust_function("pipe_context", "s", Served::ContextAnswer("enum s", "u32", "values::S::F.0", Some(("S", "F"))), &|_| false, &declared);
+        let status = rust_function("pipe_context", "s", Served::ContextAnswer("enum s", "u32", "values::S::F.0", Some(("S", "F"))), &|_| false, &declared).unwrap_or_default();
         assert!(status.contains("-> u32 {\n    registry::guarded(values::S::F.0, || {"), "{status}");
         assert_eq!(status.matches("else { return values::S::F.0 };").count(), 2, "{status}");
         assert!(status.contains("        let answer = context.s();\n        if [values::S::A, values::S::B].contains(&answer) { answer.0 } else { values::S::F.0 }\n"), "{status}");
@@ -530,14 +711,61 @@ mod tests {
     #[test]
     fn counted_objects_made_and_let_go() {
         let flat = crate::gallium_glue::rust_flat("pipe_resource");
-        let made = rust_function("pipe_screen", "resource_create", Served::ScreenMake("Resource", "pipe_resource"), &|_| true, &|_| Vec::new());
+        let made = rust_function("pipe_screen", "resource_create", Served::ScreenMake("Resource", "pipe_resource"), &|_| true, &|_| Vec::new()).unwrap_or_default();
         let expected = format!("extern \"C\" fn resource_create<G: Servable>(screen: usize, _context: usize, state: {flat}) -> usize {{\n    registry::guarded(0, || {{\n        let Some(served) = registry::screen::<Served<G>>(screen) else {{ return 0 }};\n        let held = Held::<G>::new();\n        let Some(owned) = state.owned(&held) else {{ return 0 }};\n        served.screen.resource_create(&owned).map_or(0, |made| served.resources.insert(Arc::new(made)))\n    }})\n}}\n");
         assert!(made.ends_with(&expected), "{made}");
-        let released = rust_function("pipe_screen", "resource_destroy", Served::Release("Resource", "pipe_resource"), &|_| true, &|_| Vec::new());
+        let released = rust_function("pipe_screen", "resource_destroy", Served::Release("Resource", "pipe_resource"), &|_| true, &|_| Vec::new()).unwrap_or_default();
         assert!(released.ends_with("extern \"C\" fn resource_destroy<G: Servable>(screen: usize, _context: usize, object: usize) -> u8 {\n    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };\n    u8::from(served.resources.remove(object).is_some())\n}\n"), "{released}");
         assert_eq!(super::c_counted("Resource"), "wc_resource");
         assert_eq!(super::field_of("Resource"), "resources");
         assert_eq!(super::field_of("Blend"), "blend");
+    }
+
+    /// A counted object a context makes: the object read lent by the glue's handle of it (none held refuses), the
+    /// template refused only where it can be, the object made kept by the glue's one handle; C makes Mesa's object with
+    /// one reference of its own and one of the object read, this context, and lets go of that reference once Rust
+    /// answers that the object was live, after freeing its own part. Mesa's frontend letting go of its reference is C's
+    /// alone (no entry); a screen's object let go of holds nothing more.
+    #[test]
+    fn counted_objects_of_a_context() {
+        let made = rust_function("pipe_context", "create_sampler_view", Served::ContextMake("SamplerView", "pipe_sampler_view", "Resource"), &|_| true, &|_| Vec::new()).unwrap_or_default();
+        assert!(made.contains("(screen: usize, context: usize, read: usize, state: FlatSamplerViewTemplate) -> usize {\n    registry::guarded(0, || {\n"), "{made}");
+        assert!(made.contains("        let Some(read) = served.resources.get(read) else { return 0 };\n        let held = Held::<G>::new();\n        let Some(owned) = state.owned(&held) else { return 0 };\n        context.create_sampler_view(read.get(), &owned).map_or(0, |made| served.sampler_views.insert(Arc::new(made)))\n"), "{made}");
+        let c = c_trampoline("pipe_context", "create_sampler_view", Served::ContextMake("SamplerView", "pipe_sampler_view", "Resource")).unwrap_or_default();
+        assert!(c.starts_with("static struct pipe_sampler_view *wc_create_sampler_view(struct pipe_context *pipe, struct pipe_resource *read, const struct pipe_sampler_view *templat)\n{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (!read || !templat)\n        return NULL;\n"), "{c}");
+        assert!(c.contains("    const uintptr_t key = c->screen->table->create_sampler_view(c->screen->key, c->key, ((struct wc_resource *)read)->key, flat);\n    if (!key) {\n        free(made);\n        return NULL;\n    }\n    made->base = *templat;\n    made->base.reference.count = 1;\n    wc_resource_reference(read);\n    made->base.texture = read;\n    made->base.context = pipe;\n    made->key = key;\n    wc_hold(c->screen, &made->link, made);\n    return &made->base;\n}\n"), "{c}");
+        let released = c_trampoline("pipe_context", "sampler_view_destroy", Served::Release("SamplerView", "pipe_sampler_view")).unwrap_or_default();
+        assert_eq!(released, "static void wc_sampler_view_destroy(struct pipe_context *pipe, struct pipe_sampler_view *object)\n{\n    struct wc_screen *s = ((struct wc_context *)pipe)->screen;\n    if (!object)\n        return;\n    struct wc_sampler_view *held = (struct wc_sampler_view *)object;\n    if (s->table->sampler_view_destroy(s->key, 0, held->key)) {\n        struct pipe_resource *texture = held->base.texture;\n        wc_let_go(s, &held->link);\n        wc_resource_unreference(&s->base, texture);\n    }\n}\n");
+        let screens = c_trampoline("pipe_screen", "resource_destroy", Served::Release("Resource", "pipe_resource")).unwrap_or_default();
+        assert!(screens.ends_with("    struct wc_screen *s = (struct wc_screen *)screen;\n    if (!object)\n        return;\n    struct wc_resource *held = (struct wc_resource *)object;\n    if (s->table->resource_destroy(s->key, 0, held->key))\n        wc_let_go(s, &held->link);\n}\n"), "{screens}");
+        let let_go = Served::Unreference("SamplerView");
+        assert_eq!(c_trampoline("pipe_context", "sampler_view_release", let_go), Ok("static void wc_sampler_view_release(struct pipe_context *pipe, struct pipe_sampler_view *object)\n{\n    if (object)\n        wc_sampler_view_unreference(pipe, object);\n}\n".to_string()));
+        assert!(entry_types(let_go).is_none() && rust_function("pipe_context", "sampler_view_release", let_go, &|_| true, &|_| Vec::new()).is_none(), "C's alone");
+        assert!(c_trampoline("pipe_context", "p", Served::Unreference("Blend")).is_err(), "a kind not counted");
+    }
+
+    /// Mesa's counts as C keeps them: a resource (counted atomically, held by a view) one more and one less, let go of
+    /// through the screen at zero; a sampler view (counted as Mesa's frontend counts it, not atomically, and held by
+    /// nothing) one less, let go of through a context at zero.
+    #[test]
+    fn counts_kept_as_mesa_keeps_them() {
+        let counts = counts_c().unwrap_or_default();
+        assert_eq!(counts, "/* Mesa's count of a Resource one more: a reference an object of C's holds. */\nstatic void wc_resource_reference(struct pipe_resource *object)\n{\n    __atomic_add_fetch(&object->reference.count, 1, __ATOMIC_ACQ_REL);\n}\n\n/* Mesa's count of a Resource one less; at zero it is let go of as Mesa's last reference does. */\nstatic void wc_resource_unreference(struct pipe_screen *owner, struct pipe_resource *object)\n{\n    if (__atomic_sub_fetch(&object->reference.count, 1, __ATOMIC_ACQ_REL) == 0)\n        wc_resource_destroy(owner, object);\n}\n\n/* Mesa's count of a SamplerView one less; at zero it is let go of as Mesa's last reference does. */\nstatic void wc_sampler_view_unreference(struct pipe_context *owner, struct pipe_sampler_view *object)\n{\n    if (--object->reference.count == 0)\n        wc_sampler_view_destroy(owner, object);\n}\n\n");
+    }
+
+    /// Counted objects bound at slots: a list past the bound refused in C, counting the slots unbound after it; each key
+    /// found in the kind's map (0 none, one not held refusing the whole call); no list given passed as none, with its
+    /// count; a flag of the list given other than 0 or 1 refused.
+    #[test]
+    fn counted_objects_bound_at_slots() {
+        let how = Served::BindCounted("SamplerView", "B");
+        let bound = rust_function("pipe_context", "set_sampler_views", how, &|_| true, &|_| Vec::new()).unwrap_or_default();
+        assert!(bound.contains("(screen: usize, context: usize, shader: i32, start_slot: u32, unbind: u32, slots: SamplerViewKeys) {\n    registry::guarded((), || {\n"), "{bound}");
+        assert!(bound.contains("            let Some(object) = served.sampler_views.get(key) else { return };\n"), "{bound}");
+        assert!(bound.contains("        let Some(given) = flag(slots.given) else { return };\n        context.set_sampler_views(values::MesaShaderStage(shader), start_slot, slots.count, unbind, given.then_some(lent.as_slice()));\n    })\n}\n"), "{bound}");
+        let c = c_trampoline("pipe_context", "set_sampler_views", how).unwrap_or_default();
+        assert!(c.starts_with("static void wc_set_sampler_views(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot, unsigned count, unsigned unbind, struct pipe_sampler_view **objects)\n{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (count > B || start_slot > B - count || unbind > B - count - start_slot)\n        return;\n    struct wc_sampler_view_keys slots;\n"), "{c}");
+        assert!(c.ends_with("    slots.count = count;\n    slots.given = objects != NULL;\n    for (unsigned i = 0; objects && i < count; i++)\n        slots.keys[i] = objects[i] ? ((struct wc_sampler_view *)objects[i])->key : 0;\n    c->screen->table->set_sampler_views(c->screen->key, c->key, (int32_t)shader, start_slot, unbind, slots);\n}\n"), "{c}");
     }
 
     /// Every pointer the slice serves is planned, and is the implementation's (not Mesa's own function, not the same as
