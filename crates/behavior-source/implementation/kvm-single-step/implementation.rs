@@ -393,16 +393,13 @@ impl KvmSingleStepMachine {
         Ok(())
     }
 
-    /// Turns the software step and the breakpoint off, so that a run goes on until an exception: on the one machine a
-    /// test makes so.
+    /// Turns the software step off on a new machine, which has no breakpoint on, so that a run goes on until an
+    /// exception: on the one machine a test makes so.
     fn turn_off_stepping(&mut self) -> Result<(), Refusal> {
         self.stepped = false;
-        for register in [Register::DebugControl, Register::BreakpointControl] {
-            self.machine
-                .set(register, 0)
-                .map_err(|MachineError(error)| Refusal::KvmFailed(error))?;
-        }
-        Ok(())
+        self.machine
+            .set(Register::DebugControl, 0)
+            .map_err(|MachineError(error)| Refusal::KvmFailed(error))
     }
 
     /// Writes the handler, its stack and translation tables, and the system registers that stay.

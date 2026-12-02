@@ -702,7 +702,9 @@ fn a_run_past_its_one_instruction_is_refused_and_a_branch_is_not() {
                 "{loading:?} {entry_path:?} {word:#x}"
             );
         }
+        // The machine is made new before the first run past one instruction: the new one knows no word either.
         chip.step_skipping_words = &[];
+        chip.renew_machine = true;
         let mut followed = to_state(
             PREFETCH_PREDICTION_RESTRICTION,
             DATA,
@@ -739,10 +741,16 @@ fn a_run_past_its_one_instruction_is_refused_and_a_branch_is_not() {
                 ),
             }
         }
-        // The machine made after a refusal keeps the list it was given.
-        assert!(
-            chip.step_skipping_words.is_empty(),
-            "{loading:?} {entry_path:?}"
+        // The machine made new loads, enters and steps as the one it replaced, and a run past one instruction leaves
+        // the machine as it is.
+        assert_eq!(
+            (
+                chip.loading,
+                chip.entry_path,
+                chip.step_skipping_words.is_empty(),
+                chip.renew_machine
+            ),
+            (loading, entry_path, true, false)
         );
     }
 }
