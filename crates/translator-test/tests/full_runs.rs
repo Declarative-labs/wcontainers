@@ -2163,6 +2163,7 @@ fn counted_on_one_way_back() -> Vec<u8> {
 fn a_counter_one_way_back_skips_bounds_no_turns() {
     assert_eq!(
         proven(&counted_on_one_way_back(), -40, &[page(-1)]),
-        (read_fault(STACK), 0)
+        (read_fault(STACK), 0),
+        "the stop and the times the proof failed"
     );
 }
