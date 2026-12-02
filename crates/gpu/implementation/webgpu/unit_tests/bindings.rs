@@ -1169,7 +1169,10 @@ fn a_vertex_buffer_renamed_between_draws_is_read_from_its_new_storage() {
         &corners([-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]),
         WriteMode::Discard,
     );
-    assert_eq!(b.bind_epoch, epoch, "a buffer in no set had sets checked again");
+    assert_eq!(
+        b.bind_epoch, epoch,
+        "a buffer in no set had sets checked again"
+    );
     call(&mut b);
     let got = finish(&mut b, &k, 4);
     assert_eq!(b.status(), DeviceStatus::Ok);
