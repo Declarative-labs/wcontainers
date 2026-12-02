@@ -4202,6 +4202,7 @@ dependencies = [
 name = "wcontainers-byte-sink"
 version = "0.1.0"
 dependencies = [
+ "thiserror",
  "vstd",
  "wcontainers-volatile-bytes",
 ]
@@ -4217,6 +4218,7 @@ dependencies = [
 name = "wcontainers-byte-source"
 version = "0.1.0"
 dependencies = [
+ "thiserror",
  "vstd",
  "wcontainers-volatile-bytes",
 ]
