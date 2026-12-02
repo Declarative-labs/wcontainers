@@ -23,8 +23,8 @@ use wcontainers_processor_architecture::{
 };
 use wcontainers_processor_architecture_arm64::memory::report_changed_bytes;
 use wcontainers_processor_architecture_arm64::{
-    Arm64, ConditionFlags, DataAccess, ExclusiveMonitor, InstructionFetch, PagePermission,
-    Processor, User,
+    Arm64, ConditionFlags, DataAccess, Exception, ExclusiveMonitor, InstructionFetch,
+    PagePermission, Processor, User,
 };
 use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 use zerocopy::{FromZeros, IntoBytes};
@@ -155,6 +155,24 @@ fn untrapping_sme(cpacr: u64, features1: u64) -> u64 {
     }
 }
 
+/// DBGBCR0_EL1 for a breakpoint at EL0 alone on the instruction at DBGBVR0_EL1's address.
+///
+/// [DBGBCR0_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/DBGBCR-n--EL1--Debug-Breakpoint-Control-Registers)
+/// has E (bit 0) set, PMC (bits 2:1) 0b10, BAS (bits 8:5) 0b1111, and BT (bits 23:20, an unlinked address match) and
+/// every other field 0.
+const BREAKPOINT_AT_EL0: u64 = 1 | (0b10 << 1) | (0b1111 << 5);
+/// The same with E clear, which matches nothing.
+const NO_BREAKPOINT: u64 = BREAKPOINT_AT_EL0 - 1;
+
+/// What an instruction's page holds around it while the source finds where the instruction leads.
+///
+/// Zeros make each word [UDF #0](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/UDF--Permanently-undefined-),
+/// which stops the CPU at the first fetch after the instruction.
+const STOP: u8 = 0;
+
+/// Bytes of an [A64 instruction](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding).
+const INSTRUCTION_BYTES: u64 = 4;
+
 /// [E0PD1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/TCR-EL1--Translation-Control-Register--EL1-#:~:text=E0PD1%2C%20bit%20%5B56%5D), which makes every EL0 access to the handler's half fault at level 0, as Linux sets it on a chip with FEAT_E0PD.
 const E0PD1: FieldValue<u64, TCR_EL1::Register> =
     FieldValue::<u64, TCR_EL1::Register>::new(1, 56, 1);
@@ -201,7 +219,8 @@ struct Resolved {
 
 /// Why this source did not run a state, found before the processor or the hook is written.
 ///
-/// The first three are found before the guest is written; after any other, the next state runs on a new machine.
+/// The first three are found before the guest is written; after the last, both runs ended at the doorbell and the
+/// machine runs on; after any other, the next state runs on a new machine.
 #[derive(Debug)]
 pub enum Refusal {
     /// The exclusive monitor holds an address, which no state single-stepping reaches can give: stepping opens it.
@@ -222,6 +241,126 @@ pub enum Refusal {
     SlotNotRun,
     /// A predicate or FFR holds a set bit on a chip without SVE, which has neither.
     PredicatesWithoutScalableVectors,
+    /// The run as given did not end as the run that found the instruction's next address says one instruction ends.
+    ///
+    /// That is at `next`, or with the instruction's own exception where `next` is `None`.
+    NotOneInstruction {
+        next: Option<u64>,
+        program_counter: u64,
+        exception: Option<Exception>,
+    },
+}
+
+/// Gives where a run that can fetch nothing after its instruction says the instruction leads.
+///
+/// That is the address the CPU went on to, or `None` where the instruction took an exception of its own, whose return
+/// address is its own or, for one taken after it, the next.
+fn to_next(start: u64, found: &Processor<()>) -> Option<u64> {
+    match found.exception {
+        Some(exception)
+            if exception.is_taken_after_instruction() || found.program_counter == start =>
+        {
+            None
+        }
+        _ => Some(found.program_counter),
+    }
+}
+
+/// Gives the processor after exactly one instruction, from the run as given with a breakpoint at `next`.
+///
+/// It refuses where that run did not end as `found`, the run that found `next`, says one instruction ends. Where `next`
+/// is an address, the run ends there after the step, or at the breakpoint or a faulting fetch once the CPU went on.
+fn to_one_instruction(
+    start: u64,
+    next: Option<u64>,
+    found: &Processor<()>,
+    after: Processor<()>,
+) -> Result<Processor<()>, Refusal> {
+    let ends_at_next = next == Some(after.program_counter)
+        && after.exception.is_none_or(|exception| {
+            after.program_counter != start && !exception.is_taken_after_instruction()
+        });
+    if ends_at_next {
+        return Ok(Processor {
+            exception: None,
+            ..after
+        });
+    }
+    if next.is_none()
+        && (after.exception, after.program_counter) == (found.exception, found.program_counter)
+    {
+        return Ok(after);
+    }
+    Err(Refusal::NotOneInstruction {
+        next,
+        program_counter: after.program_counter,
+        exception: after.exception,
+    })
+}
+
+/// Returns the state's changes, then those that keep the CPU from fetching anything after the instruction at `start`.
+///
+/// Every page it may fetch from but the instruction's own becomes one it may not, and the instruction's own page holds
+/// [`STOP`] but for the instruction's bytes.
+fn to_fetch_bounded<'memory>(
+    start: u64,
+    memory: &'memory [MemoryDelta<'_, Arm64<User>>],
+    resolved: &Resolved,
+) -> Vec<MemoryDelta<'memory, Arm64<User>>> {
+    let own_page = start & !(PAGE_SIZE - 1);
+    let own = own_page..own_page.saturating_add(PAGE_SIZE);
+    let mut bounded: Vec<MemoryDelta<'memory, Arm64<User>>> = memory
+        .iter()
+        .map(|delta| match delta {
+            MemoryDelta::ValueAssignment { start, bytes } => MemoryDelta::ValueAssignment {
+                start: *start,
+                bytes: Cow::Borrowed(bytes.as_ref()),
+            },
+            MemoryDelta::PermissionAssignment {
+                addresses,
+                permission,
+            } => MemoryDelta::PermissionAssignment {
+                addresses: addresses.clone(),
+                permission: *permission,
+            },
+        })
+        .collect();
+    let mut fetches_own = false;
+    for range in &resolved.mapped {
+        if range.instruction_fetch != InstructionFetch::Allowed {
+            continue;
+        }
+        fetches_own |= range.addresses.contains(&start);
+        for part in [
+            range.addresses.start..range.addresses.end.min(own.start),
+            range.addresses.start.max(own.end)..range.addresses.end,
+        ] {
+            if !part.is_empty() {
+                bounded.push(MemoryDelta::PermissionAssignment {
+                    addresses: part,
+                    permission: PagePermission::Mapped {
+                        data_access: range.data_access,
+                        instruction_fetch: InstructionFetch::Forbidden,
+                    },
+                });
+            }
+        }
+    }
+    if fetches_own {
+        let mut held = ZERO_PAGE.to_vec();
+        compose_bytes(own.start, &resolved.values, memory, &mut held);
+        let mut page = vec![STOP; PAGE_SIZE as usize];
+        let instruction = (start - own.start) as usize
+            ..held
+                .len()
+                .min((start - own.start + INSTRUCTION_BYTES) as usize);
+        page[instruction.clone()].copy_from_slice(&held[instruction]);
+        bounded.push(MemoryDelta::ValueAssignment {
+            start: own.start,
+            bytes: Cow::Owned(page),
+        });
+    }
+    bounded
 }
 
 /// One KVM virtual machine with one virtual CPU, bound to the thread that made it, that runs one instruction a state.
@@ -393,7 +532,11 @@ impl KvmSingleStepMachine {
             (Register::Sctlr, sctlr),
             (Register::Vectors, linear(HANDLER)),
             (Register::StackEl1, linear(HANDLER_STACK + PAGE_SIZE)),
-            (Register::DebugControl, MDSCR_EL1::SS::SET.value),
+            // Software step, and breakpoints at EL0.
+            (
+                Register::DebugControl,
+                (MDSCR_EL1::SS::SET + MDSCR_EL1::MDE::SET).value,
+            ),
         ] {
             self.machine.set(register, value)?;
         }
@@ -934,6 +1077,52 @@ impl KvmSingleStepMachine {
             }
         }
     }
+
+    /// Runs one state twice, writing the processor only once both have run, and gives the changes the instruction made.
+    ///
+    /// A step can let the CPU run on, as CPP RCTX does on Neoverse V2. So the first run finds where the instruction
+    /// leads with nothing after it the CPU can fetch, and the second runs the state as given with a breakpoint there.
+    fn execute_one_instruction(
+        &mut self,
+        processor: &mut Processor<()>,
+        memory: &[MemoryDelta<'_, Arm64<User>>],
+        resolved: &mut Resolved,
+    ) -> Result<Vec<MemoryDelta<'static, Arm64<User>>>, Refusal> {
+        let start = processor.program_counter;
+        resolve_memory(memory, resolved)?;
+        let bounded = to_fetch_bounded(start, memory, resolved);
+        self.set_breakpoint(None)?;
+        let mut found = processor.clone();
+        let mut discarded: Vec<MemoryDelta<'static, Arm64<User>>> = Vec::new();
+        self.execute_resolved(&mut found, &bounded, resolved, &mut discarded)?;
+        let next = to_next(start, &found);
+        // Nothing runs at an address off a word, and a breakpoint at the instruction's own stops it before it runs.
+        self.set_breakpoint(
+            next.filter(|&next| next != start && next.is_multiple_of(INSTRUCTION_BYTES)),
+        )?;
+        let mut changes: Vec<MemoryDelta<'static, Arm64<User>>> = Vec::new();
+        let mut after = processor.clone();
+        self.execute_resolved(&mut after, memory, resolved, &mut changes)?;
+        *processor = to_one_instruction(start, next, &found, after)?;
+        Ok(changes)
+    }
+
+    /// Puts breakpoint 0 on the instruction at the address, at EL0, or takes it off.
+    fn set_breakpoint(&mut self, address: Option<u64>) -> Result<(), Refusal> {
+        let writes = match address {
+            Some(address) => vec![
+                (Register::BreakpointAddress, address),
+                (Register::BreakpointControl, BREAKPOINT_AT_EL0),
+            ],
+            None => vec![(Register::BreakpointControl, NO_BREAKPOINT)],
+        };
+        for (register, value) in writes {
+            self.machine
+                .set(register, value)
+                .map_err(|MachineError(error)| Refusal::KvmFailed(error))?;
+        }
+        Ok(())
+    }
 }
 
 impl BehaviorSource for KvmSingleStepMachine {
@@ -961,10 +1150,13 @@ impl BehaviorSource for KvmSingleStepMachine {
             self.renew()?;
         }
         let mut resolved = mem::take(&mut self.resolved);
-        let executed = self.execute_resolved(processor, memory, &mut resolved, mutation_hook);
+        let executed = self.execute_one_instruction(processor, memory, &mut resolved);
         release_excess_room(&mut resolved);
         self.resolved = resolved;
-        executed
+        for change in executed? {
+            mutation_hook.on_memory_mutated(change);
+        }
+        Ok(())
     }
 }
 

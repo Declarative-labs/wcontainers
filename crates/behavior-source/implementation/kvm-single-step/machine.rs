@@ -61,6 +61,10 @@ pub(crate) enum Register {
     HandlerThread,
     /// ZCR_EL1: the SVE vector length of EL1 and EL0.
     SveControl,
+    /// DBGBVR0_EL1: the address breakpoint 0 matches.
+    BreakpointAddress,
+    /// DBGBCR0_EL1: whether breakpoint 0 is on, and where it matches.
+    BreakpointControl,
 }
 
 /// The SMCCC filter that forwards the doorbell's function, alone, to this program.
@@ -244,6 +248,10 @@ const VBAR_EL1: SystemRegister = system(3, 0, 12, 0, 0);
 const MDSCR_EL1: SystemRegister = system(2, 0, 0, 2, 2);
 const TPIDR_EL1: SystemRegister = system(3, 0, 13, 0, 4);
 const ZCR_EL1: SystemRegister = system(3, 0, 1, 2, 0);
+/// Breakpoint 0's address, [DBGBVR0_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/DBGBVR-n--EL1--Debug-Breakpoint-Value-Registers).
+const DBGBVR0_EL1: SystemRegister = system(2, 0, 0, 0, 4);
+/// Breakpoint 0's control, [DBGBCR0_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/DBGBCR-n--EL1--Debug-Breakpoint-Control-Registers).
+const DBGBCR0_EL1: SystemRegister = system(2, 0, 0, 0, 5);
 
 /// Returns KVM's number of a core register by its offset in `kvm_regs`, or of a system register by its encoding.
 fn to_id(register: Register) -> u64 {
@@ -271,6 +279,8 @@ fn to_id(register: Register) -> u64 {
         Register::DebugControl => MDSCR_EL1,
         Register::HandlerThread => TPIDR_EL1,
         Register::SveControl => ZCR_EL1,
+        Register::BreakpointAddress => DBGBVR0_EL1,
+        Register::BreakpointControl => DBGBCR0_EL1,
     };
     to_system_id(system_register)
 }
