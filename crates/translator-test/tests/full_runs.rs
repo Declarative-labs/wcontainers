@@ -1323,18 +1323,17 @@ struct Arm64Bound {
 fn every_frame_and_group_bound_holds_on_both_sides_of_its_byte_arm64() {
     let fine = Stopped::Finished(0);
     let bounds = [
-        // Two meeting rows first: a frame on the one way out of a branch is met with itself at every pass, so a meeting
-        // that moves a bound by a byte settles there, while two ways that meet (the last row) never settle.
+        // Two meeting rows first: a frame on the one way out of a branch (the other returns, so nothing joins it) is met
+        // with itself at every pass, so a meeting that moves a bound by a byte settles there, while two ways that meet
+        // (the last row) never settle.
         Arm64Bound {
             place: "a frame on the one way out of a branch, met with itself: its bottom",
             code: |at| {
                 assembled(|ops| {
-                    let away = ops.new_dynamic_label();
+                    let way = ops.new_dynamic_label();
                     stack_down(ops, 32);
-                    dynasm!(ops ; .arch aarch64 ; cbnz x0, =>away);
+                    dynasm!(ops ; .arch aarch64 ; cbz x0, =>way ; ret ; =>way);
                     load_byte_at_sp(ops, at);
-                    exit(ops);
-                    dynasm!(ops ; .arch aarch64 ; =>away);
                 })
             },
             start: |_| from_stack(32, &[page(0)]),
@@ -1347,12 +1346,10 @@ fn every_frame_and_group_bound_holds_on_both_sides_of_its_byte_arm64() {
             place: "a frame on the one way out of a branch, met with itself: its top",
             code: |at| {
                 assembled(|ops| {
-                    let away = ops.new_dynamic_label();
+                    let way = ops.new_dynamic_label();
                     stack_down(ops, 32);
-                    dynasm!(ops ; .arch aarch64 ; cbnz x0, =>away);
+                    dynasm!(ops ; .arch aarch64 ; cbz x0, =>way ; ret ; =>way);
                     load_byte_at_sp(ops, at);
-                    exit(ops);
-                    dynasm!(ops ; .arch aarch64 ; =>away);
                 })
             },
             start: |_| from_stack(0, &[page(-1)]),
