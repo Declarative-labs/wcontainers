@@ -8,7 +8,34 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-02: the bound generator covers ARM64 and the loop proof (newest)
+## X2, 2026-12-02: the loop proof's steps rule over several blocks (newest)
+
+The check found the steps rule's two arms for a register moved in another block (`full/proof.rs`, `steps`) pinned by
+nothing. `full_runs.rs` now has `every_steps_bound_of_a_loop_of_several_blocks_tests_exactly_its_bytes`: the smallest
+ARM64 loops of two and of three blocks with the base moved before its access, after it, and on another way of the turn
+(a loop of four blocks), and with the counter moved before its comparison and after it, each with the stop and the
+times the proof failed stated at the last and first byte the proof covers and a byte past each. Every value was worked
+by hand before the first run, and all held on it. `a_counter_one_way_back_skips_bounds_no_turns` states that a counter
+one way back skips gives no proof, so the sixth load faults at `STACK`.
+
+Plants (evidence `run54/plants.py`, 22, each alone, built and run at `6f9231cfa`, jobs `xw54-p0` to `xw54-p2`, the
+unplanted generators passing first in each): every value and guard of the rule's four arms, and every value and the
+latch guard of the counting exit's arms. 22 of 22 fail a generator at a stated value (MEASURED). The swap of the two
+arms (D01) runs the last turn's load unchecked: a load a byte past the proof finishes where a read fault is stated.
+
+The group-start plants u02 (a byte up or down on every group access's start) are equivalent, as a reader can check in
+`checks` in `full.rs`: `start` is made in one expression for every access, `after` and so `moved` do not read it, so
+every start and `end` move by the same byte; they are used only in `hi.max(end) - lo.min(start)` and in `from: lo -
+first_start` and `len: hi - lo`, all differences in which the byte cancels, and nothing else leaves the function. Run
+over the benchmark set and busybox, musl, ripgrep and git at every look-ahead (727 modules), u02 up, u02 down and P14x
+emit byte-identical modules, while a control plant (u04, a group's after a byte up) changes 166 (MEASURED, job
+`xw54-o2` at `c09c7cdad`).
+
+The bar at `c09c7cdad` holds: fmt 0 in all 6 packages, clippy 0, the translator, the random and the executor suites
+0, `full_runs` 21 passed; 14.95 ns per call and return (MEASURED, job `xw54-b`). Only test code changed, so cargo-mutants
+has no file to mutate.
+
+## X2, 2026-12-02: the bound generator covers ARM64 and the loop proof
 
 The check found the stack pointer access's write-back term pinned by nothing on ARM64: placing a post-index access after
 its move (C01) or doubling a pre-index move (C04) passed every suite, and an ARM64 pair store then wrote a page that
