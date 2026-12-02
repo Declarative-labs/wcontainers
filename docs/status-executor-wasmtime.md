@@ -8,7 +8,35 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-02: every frame and group bound generated at its byte (newest)
+## X2, 2026-12-02: the bound generator covers ARM64 and the loop proof (newest)
+
+The check found the stack pointer access's write-back term pinned by nothing on ARM64: placing a post-index access after
+its move (C01) or doubling a pre-index move (C04) passed every suite, and an ARM64 pair store then wrote a page that
+allows nothing. The cause was that the generator was x86-64 only. `full_runs.rs` now has
+`every_frame_and_group_bound_holds_on_both_sides_of_its_byte_arm64`: for every place a frame or group bound is made,
+joined, shifted or compared on ARM64, and every way an access through the stack pointer or a group's base is placed
+against one (pre and post index, moving down and up, accesses wider than their move, the check's two probes), the
+smallest ARM64 function at that bound, with the site counts, the stop and the leave count stated on both sides. The
+emitted generator gains ARM64's frame and group check bytes, and `every_proven_region_bound_tests_exactly_its_bytes`
+states where a loop proof's region starts and ends for post-index, pre-index and moved-first bases. ARM64 has no red zone
+and keeps its return address in a register, so the arms for those stay x86-64's (`shape.rs`).
+
+The plant list (evidence `run52/plants.py`, 112 plants) adds the check's C01 to C04, a one-byte move each way and a swap
+of `ahead` and `behind` at every use, and the loop proof's region bounds in `full/proof.rs`. Equivalent plants, with
+the reason no value can exist: a constant added to every group access's start (`+ ahead ± 1` in the group's start)
+moves all of a group's bounds together, and groups are compared only as spans and as offsets from their first access;
+P14x (a skip that also needs `hi >= 1`) holds whenever the skip's bottom test does, since a frame reaching below the red
+zone was made by a check over that move, whose top is above the stack pointer; M11 (the span from the group's old
+bottom) differs only for a group longer than a page, which the emitter refuses (`permission_exact` asserts it), so no
+translation exists to compare.
+
+Result at `83f116bb2` (MEASURED, jobs `xw-p520` to `xw-p523`, the unplanted generators passing first in each): 108 of
+112 plants fail a generator at a stated value; the meeting frame's bottom a byte down and top a byte up (w02, w03), which
+never settle where two ways meet, fail the ARM64 generator alone at a stated value (a load a byte past the frame runs
+unchecked where a fault is stated); the two group-start plants above survive every suite, as equivalent. The check's
+C01 and C04 are caught by the post-index and pre-index pair rows (the probe's store finishes where a write fault at the
+frame's top is stated). The bar at `83f116bb2` holds: fmt, clippy, the translator, random and executor suites 0; 14.98 ns
+per call and return (MEASURED, job `xw-b52`). Only test code changed, so cargo-mutants has no file to mutate.
 
 The check's plant P03 (the join's bottom a byte low) survived. One generator now covers every place in `full.rs` where a
 frame or group bound is made, joined, shifted or compared: `shape.rs`
