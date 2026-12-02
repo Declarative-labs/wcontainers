@@ -14,6 +14,7 @@ mod caller;
 use caller::{
     CALLED, CASES, CHECKED, CHECKED_BIT, COMPARED, COUNTED, EXPORT_NAMES, GLUED, NULL_ANSWERED,
     OPTIONAL_OUTS, OUT_KINDS, UNREACHABLE, compare, hostile_exports, recorder_exports, run,
+    self_test,
 };
 use wcontainers_direct3d_11_hostile::{self as hostile, Lie, Objects, Site, Way, When};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
@@ -199,6 +200,19 @@ fn every_optional_out_of_the_header_is_swept_whatever_its_kind() {
         differing,
         Vec::<String>::new(),
         "the sweep's out-pointers are not the header's optional ones"
+    );
+}
+
+/// The sweeps' judgment, over the C caller's own stand-in entries: an entry that skips its implementation or fails when an
+/// out is null is not noted answered, one that asks it and succeeds is; an entry that zeroes another out when one is null is
+/// noted dropped, one that writes it the same is noted compared, and one whose call with every out given asks otherwise than
+/// it asks is noted neither.
+#[test]
+fn the_sweeps_notice_an_entry_that_skips_fails_or_zeroes_on_a_null_out() {
+    assert_eq!(
+        self_test(),
+        Some([1, 0, 0, 1, 1, 0]),
+        "answered: honest, skipping, failing; compared: honest; dropped: zeroing; compared or dropped: odd"
     );
 }
 

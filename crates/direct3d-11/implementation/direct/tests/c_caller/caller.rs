@@ -1309,6 +1309,7 @@ unsafe extern "C" {
         compared_count: usize,
         asked: extern "C" fn() -> u64,
     ) -> i32;
+    fn hostile_c_self_test(results: *mut u64) -> i32;
 }
 
 /// The hostile implementation served as the libraries' exports, each as the address C calls, in C's order.
@@ -1407,6 +1408,20 @@ pub fn run(seed: u64, calls: u64, threads: u32, exports: &[usize]) -> Option<Cou
         reached,
         answered,
     })
+}
+
+/// The sweeps' judgment over C's own stand-in entries (caller.c `hostile_c_self_test`, in its order): answered for the
+/// honest entry, the skipping one and the failing one; compared for the honest one, dropped for the zeroing one, compared or
+/// dropped for the odd one.
+pub fn self_test() -> Option<[u64; 6]> {
+    let mut results = [0_u64; 6];
+    #[expect(
+        unsafe_code,
+        reason = "the hostile C caller's self-test, given room for its six results"
+    )]
+    // SAFETY: `hostile_c_self_test` writes six words at `results` and reads nothing of ours.
+    let status = unsafe { hostile_c_self_test(results.as_mut_ptr()) };
+    (status == 0).then_some(results)
 }
 
 /// What the comparing sweep counted, and per case then per export the out-pointers whose null call wrote every other

@@ -668,9 +668,19 @@ struct State {
     uint64_t compared[CASES + EXPORTS + 1], dropped[CASES + EXPORTS + 1];
 };
 
+/* The self-test's stand-in entries (SELF_CASES), numbered past every case and export, and the count of the calls they ask
+   their implementation, which the self-test reads as the sweeps read the implementations'. */
+#define SELF_HONEST (CASES + EXPORTS + 1)
+#define SELF_SKIPS (CASES + EXPORTS + 2)
+#define SELF_FAILS (CASES + EXPORTS + 3)
+#define SELF_ZEROES (CASES + EXPORTS + 4)
+#define SELF_ODD (CASES + EXPORTS + 5)
+static uint64_t SELF_ASKED;
+static uint64_t self_asked(void) { return SELF_ASKED; }
+
 /* A fixed out a call wrote: kept (keep_mode 1), or compared with the one kept (keep_mode 2), but the out passed null. */
 static void note_out(State *s, int position, const uint8_t *bytes, uint64_t size) {
-    if (!bytes || size > sizeof s->kept[0]) return;
+    if (!bytes || position >= 32 || size > sizeof s->kept[0]) return;
     if (s->keep_mode == 1) {
         memcpy(s->kept[position], bytes, size);
         s->kept_size[position] = (uint32_t)size;
@@ -13010,6 +13020,25 @@ static void call_slot(State *s, uint64_t which, void *right) {
         s->last_ok = ok;
         break;
     }
+    case SELF_HONEST:
+    case SELF_SKIPS:
+    case SELF_FAILS:
+    case SELF_ZEROES:
+    case SELF_ODD: {
+        (void)right;
+        uint32_t first = 0x11111111u;
+        uint32_t *out0 = s->null_out == 0 ? NULL : &first;
+        int asks = which == SELF_SKIPS ? out0 != NULL : which == SELF_ODD ? out0 == NULL : 1;
+        if (asks) SELF_ASKED++;
+        if (out0) *out0 = 7;
+        uint32_t second = which == SELF_ZEROES && !out0 ? 0 : 9;
+        s->last_ok = !(which == SELF_FAILS && !out0);
+        if (s->keep_mode && s->last_ok) {
+            if (out0) note_out(s, 0, (const uint8_t *)out0, 4);
+            note_out(s, 1, (const uint8_t *)&second, 4);
+        }
+        break;
+    }
     default: break;
     }
 }
@@ -13264,6 +13293,35 @@ static int compared_with_kept(State *s, int kept, int asked_as_wanted, uint64_t 
     return 1;
 }
 
+/* One out-pointer of a case (or, with `exports`, of an export) passed null: the call tried until it succeeds having asked
+   the implementation exactly as the case asks it (`wants`: the null out-pointer drops only the answer, never the call), up
+   to NULL_TRIES times, its other arguments drawn anew each time, every other try politely (so that its objects and
+   descriptions are sometimes ones it takes), a case asking an interface by id (`riid`) asking each id in turn. Such a call
+   is noted in `answered` (bit `position`); which out-pointers must be is the Rust side's (`NULL_ANSWERED`). In the comparing
+   sweep each try is a pair (`keep_outs`, `compared_with_kept`), noted in `compared` or `dropped` instead. */
+static void try_null_out(State *s, uint64_t which, void *right, const uintptr_t *exports, int position, int riid, uint64_t wants,
+                         uint64_t *answered, uint64_t *compared, uint64_t *dropped) {
+    s->null_out = position;
+    for (int again = 0; again < NULL_TRIES; again++) {
+        if (riid) s->forced_riid = again % INTERFACES;
+        s->polite = again % 2;
+        int kept = s->compare_outs && keep_outs(s, which, right, exports, wants);
+        uint64_t asked_before = s->asked();
+        if (exports) call_export(s, exports, which);
+        else call_slot(s, which, right);
+        uint64_t asked = s->asked() - asked_before;
+        s->polite = 0;
+        s->counted[NULL_OUTS]++;
+        if (s->compare_outs) {
+            if (compared_with_kept(s, kept, asked == wants, compared, dropped, position)) break;
+            continue;
+        }
+        if (s->last_ok && asked == wants) { *answered |= 1ull << position; break; }
+    }
+    s->forced_riid = -1;
+    s->null_out = -1;
+}
+
 static void sweep(State *s, const uintptr_t *exports) {
     s->exact = 1;
     int quiet = 0;
@@ -13325,29 +13383,7 @@ static void sweep(State *s, const uintptr_t *exports) {
         if (!right) continue;
         for (int position = 0; position < 32; position++) {
             if (!(CASE_OUTS[which] >> position & 1)) continue;
-            /* Each case is tried until a call with the out-pointer null succeeds having asked the implementation exactly
-               as the case asks it (the null out-pointer drops only the answer, never the call), up to NULL_TRIES times (its other
-               arguments drawn anew each time, every other try politely, so that its objects and descriptions are sometimes
-               ones it takes; a case asking an interface by id asks each id in turn). Such a call is noted (`answered`);
-               which out-pointers must be is the Rust side's (`NULL_ANSWERED`, the header's optional ones). */
-            s->null_out = position;
-            for (int again = 0; again < NULL_TRIES; again++) {
-                if (CASE_RIID[which]) s->forced_riid = again % INTERFACES;
-                s->polite = again % 2;
-                int kept = s->compare_outs && keep_outs(s, which, right, NULL, CASE_ASKS[which]);
-                uint64_t asked_before = s->asked();
-                call_slot(s, which, right);
-                uint64_t asked = s->asked() - asked_before;
-                s->polite = 0;
-                s->counted[NULL_OUTS]++;
-                if (s->compare_outs) {
-                    if (compared_with_kept(s, kept, asked == CASE_ASKS[which], &s->compared[which], &s->dropped[which], position)) break;
-                    continue;
-                }
-                if (s->last_ok && asked == CASE_ASKS[which]) { s->answered[which] |= 1ull << position; break; }
-            }
-            s->forced_riid = -1;
-            s->null_out = -1;
+            try_null_out(s, which, right, NULL, position, CASE_RIID[which], CASE_ASKS[which], &s->answered[which], &s->compared[which], &s->dropped[which]);
         }
     }
     /* The exports too, each out-pointer null in turn, every other try politely, until a call succeeds having asked the
@@ -13355,24 +13391,7 @@ static void sweep(State *s, const uintptr_t *exports) {
     for (uint64_t which = 0; which < EXPORTS; which++) {
         for (int position = 0; position < 32; position++) {
             if (!(EXPORT_OUTS[which] >> position & 1)) continue;
-            s->null_out = position;
-            for (int again = 0; again < NULL_TRIES; again++) {
-                if (EXPORT_RIID[which]) s->forced_riid = again % INTERFACES;
-                s->polite = again % 2;
-                int kept = s->compare_outs && keep_outs(s, which, NULL, exports, 1);
-                uint64_t asked_before = s->asked();
-                call_export(s, exports, which);
-                uint64_t asked = s->asked() - asked_before;
-                s->polite = 0;
-                s->counted[NULL_OUTS]++;
-                if (s->compare_outs) {
-                    if (compared_with_kept(s, kept, asked == 1, &s->compared[CASES + which], &s->dropped[CASES + which], position)) break;
-                    continue;
-                }
-                if (s->last_ok && asked == 1) { s->answered[CASES + which] |= 1ull << position; break; }
-            }
-            s->forced_riid = -1;
-            s->null_out = -1;
+            try_null_out(s, which, NULL, exports, position, EXPORT_RIID[which], 1, &s->answered[CASES + which], &s->compared[CASES + which], &s->dropped[CASES + which]);
         }
     }
     /* Each case and export taking a description the header's ranges judge, called politely with that description
@@ -13437,6 +13456,33 @@ static void *run_thread(void *argument) {
     random_calls(s, job->exports, job->calls);
     for (int at = 0; at < INTERFACES; at++) while (s->count[at]) release(s, s->held[at][--s->count[at]]);
     return NULL;
+}
+
+/* The self-test of the sweeps' judgment, over the stand-in entries (SELF_CASES). `results` gets whether the null sweep
+   noted out-pointer 0 answered for the honest entry (it must), the skipping one and the failing one (they must not); and
+   whether the comparing sweep found it compared for the honest entry (it must), dropped for the zeroing one (it must) and
+   compared for the odd one (it must not: its call with every out given does not ask as the entry asks). */
+int hostile_c_self_test(uint64_t *results) {
+    State *s = calloc(1, sizeof(State));
+    if (!s) return 2;
+    s->asked = self_asked;
+    s->forced_riid = -1;
+    s->null_out = -1;
+    s->exact = 1;
+    static const uint64_t SWEPT[3] = {SELF_HONEST, SELF_SKIPS, SELF_FAILS};
+    static const uint64_t COMPARED_ONES[3] = {SELF_HONEST, SELF_ZEROES, SELF_ODD};
+    uint64_t answered[3] = {0}, compared[3] = {0}, dropped[3] = {0}, unused = 0;
+    for (int at = 0; at < 3; at++) try_null_out(s, SWEPT[at], NULL, NULL, 0, 0, 1, &answered[at], &unused, &unused);
+    s->compare_outs = 1;
+    for (int at = 0; at < 3; at++) try_null_out(s, COMPARED_ONES[at], NULL, NULL, 0, 0, 1, &unused, &compared[at], &dropped[at]);
+    results[0] = answered[0] & 1;
+    results[1] = answered[1] & 1;
+    results[2] = answered[2] & 1;
+    results[3] = compared[0] & 1;
+    results[4] = dropped[1] & 1;
+    results[5] = (compared[2] | dropped[2]) & 1;
+    free(s);
+    return 0;
 }
 
 /* The comparing sweep, on one thread: the exports until some object is held, `calls` calls at random to hold objects of
