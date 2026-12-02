@@ -254,7 +254,7 @@ fn layers_copied_through_a_buffer_land_whole() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// Depth texels of a 4 by 4 level as 32-bit floats, k / 64 at texel k.
+/// The 32-bit float texels of a 4 by 4 level of depth, k / 64 at texel k.
 fn depth_texels() -> Vec<u8> {
     (0..16u32)
         .flat_map(|k| (k as f32 / 64.0).to_le_bytes())
@@ -341,7 +341,7 @@ fn copies_between_other_groups_are_refused() {
     }
 }
 
-/// Depth and stencil copies by a draw are refused when they cannot be drawn.
+/// A draw writes depth or stencil only from and into textures it can use.
 ///
 /// A draw needs a single-sampled source and destination, the source made to be copied from and
 /// the destination to be copied into: each one breaking that alone is refused before anything is
@@ -390,7 +390,7 @@ fn depth_and_stencil_copies_by_a_draw_are_refused_when_they_cannot_be_drawn() {
     }
 }
 
-/// Depth read backs by a draw are refused when they cannot be drawn.
+/// A draw reads part of a depth level only from a texture it can use.
 ///
 /// Part of a depth level is read back by a draw only from a single-sampled texture made to be
 /// copied from; otherwise the read back is refused before anything is drawn.

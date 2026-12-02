@@ -390,7 +390,7 @@ fn a_destroyed_textures_spares_are_destroyed_when_its_work_completes() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// A destroyed buffer's free spares are destroyed at once.
+/// Storage a destroyed buffer's renames made and that is free goes at once.
 ///
 /// The buffer is renamed twice and its old storage is free when it is destroyed: the pool
 /// destroys both at once, counted as dropped before any submit.

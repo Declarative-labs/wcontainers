@@ -152,7 +152,7 @@ fn clears_take_the_interfaces_patterns_whole() {
     }
 }
 
-/// 16-bit depth words for `n` texels, each its place over `n`.
+/// The 16-bit depth words of `n` texels, each its place over `n`.
 fn depth16(n: u32) -> Vec<u8> {
     (0..n)
         .flat_map(|i| ((i * 0xffff / n) as u16).to_le_bytes())
@@ -486,8 +486,9 @@ fn whole_word_copies_in_the_arena_and_clears_stay_native() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// A depth write into a texture no recorded work uses goes ahead of the open pass, which it does
-/// not split (`WriteSplitPass`).
+/// A depth write into a texture no recorded work uses goes ahead of the open pass.
+///
+/// It does not split the pass (`WriteSplitPass`).
 #[test]
 fn a_depth_write_nothing_recorded_uses_leaves_the_pass_whole() {
     let mut b = device();

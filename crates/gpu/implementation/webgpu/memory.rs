@@ -1933,10 +1933,8 @@ pub(crate) fn read_back_impl(
 
 /// Where the results of queries `first..first + count` lie in a resolve region, page by page.
 ///
-/// One part for each own page of WebGPU's `max` queries the range touches, as (first result,
-/// first place, results): the results of a part lie in order from its first place, and each part
-/// starts at the next multiple of `PAGE_ALIGN` places after the one before (WebGPU's 256-byte
-/// resolve alignment).
+/// Each part is (first result, first place, results) for one own page of `max` queries; its
+/// results lie in order, from the next multiple of `PAGE_ALIGN` places after the part before.
 pub(crate) fn query_parts(first: u32, count: u32, max: u32) -> Vec<(u32, u32, u32)> {
     let mut parts = Vec::new();
     let (mut i, mut place) = (first, 0);
