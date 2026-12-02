@@ -484,9 +484,15 @@ pub fn object<V: Send + Sync + 'static>(_key: GlueKey, address: usize) -> Option
 /// (IUnknown's), and the value's hash.
 type KnownKey = (TypeId, Table, u64);
 
+/// The most objects entered under one key (type, kind and hash): a value is compared with the newest this many objects
+/// whose values hash as its does, so that serving asks `PartialEq` at most this many times whatever the implementation's
+/// `Hash` answers (one hash for every value is legal); an older one leaves the index and is not found again (an equal
+/// value is then a new object).
+const MOST_ALIKE: usize = 16;
+
 /// Every object entered as found for an equal value, by the key of its value, each with the number it was entered as
-/// (from a count of every entry, so that a later entry's number is larger), oldest first; an object leaves when its last
-/// reference is given back. No implementation code runs under its lock.
+/// (from a count of every entry, so that a later entry's number is larger), oldest first, at most `MOST_ALIKE` a key;
+/// an object leaves when its last reference is given back. No implementation code runs under its lock.
 #[derive(Default)]
 struct Known {
     entries: u64,
@@ -585,11 +591,11 @@ pub fn serve<V: Eq + Hash + Send + Sync + 'static>(
             if now == newest {
                 known.entries += 1;
                 let number = known.entries;
-                known
-                    .by_key
-                    .entry(known_key)
-                    .or_default()
-                    .push((number, made.weak()));
+                let objects = known.by_key.entry(known_key).or_default();
+                objects.push((number, made.weak()));
+                if objects.len() > MOST_ALIKE {
+                    objects.remove(0);
+                }
                 return Some(made);
             }
             newest = now;

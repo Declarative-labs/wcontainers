@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use wcontainers_component_object_model::structures::Guid;
 
 use super::{
-    CHUNKS, Counted, Entry, FIRST_CHUNK, OBJECTS, ObjectTable, Record, Served, Table, add, add_reference, alive, counted,
-    guarded, known, locate, lock, object, query, release, serve,
+    CHUNKS, Counted, Entry, FIRST_CHUNK, MOST_ALIKE, OBJECTS, ObjectTable, Record, Served, Table, add, add_reference, alive,
+    counted, guarded, known, locate, lock, object, query, release, serve,
 };
 use wcontainers_component_object_model::constants::E_POINTER;
 use crate::IID_IUNKNOWN;
@@ -643,6 +643,53 @@ fn a_panicking_hash_or_eq_serves_a_new_object() {
     assert_eq!(same_state(compared), (Some(PANICS), 1), "a PartialEq that panics is not equal: a new object");
     for address in [unhashed, second, refusing, compared] {
         assert_eq!(release::<Same>(key, address), 0);
+    }
+    assert_eq!((alive(), known()), (living, entered));
+}
+
+/// Values whose `Hash` answers alike (legal, however slow): each is compared with the newest `MOST_ALIKE` objects of its
+/// hash only, so that serving asks at most that many `PartialEq`s; the newest are found again, an older one is not.
+#[test]
+fn values_hashing_alike_are_compared_with_the_newest_few_only() {
+    let _serial = serial();
+    let key = GlueKey::OWN;
+    let (living, entered) = (alive(), known());
+    let served_count = 3 * MOST_ALIKE;
+    let eqs = SAME_EQ.load(Ordering::SeqCst);
+    let served: Vec<usize> = (0..served_count).map(|object| same(u32::try_from(object).expect("small"), 20)).collect();
+    // The i-th value (from 0) is compared with min(i, MOST_ALIKE) objects before it, none equal.
+    let compared: usize = (0..served_count).map(|at| at.min(MOST_ALIKE)).sum();
+    assert_eq!(compared, 632, "the sum worked out by hand: 0 + 1 + ... + 15 = 120, then 32 x 16 = 512 more");
+    assert_eq!(usize::try_from(SAME_EQ.load(Ordering::SeqCst) - eqs).expect("small"), compared, "each value asked against the newest objects of its hash only");
+    assert_eq!((alive(), known()), (living + served_count, entered + MOST_ALIKE), "every value a new object, the newest entered");
+    let newest = u32::try_from(served_count - 1).expect("small");
+    assert_eq!(same(newest, 20), served[served_count - 1], "the newest is found again");
+    let oldest = same(0, 20);
+    assert_eq!(alive(), living + served_count + 1, "the oldest left the index: an equal value is a new object");
+    assert_eq!(same_state(oldest), (Some(0), 1), "of one reference, the first served keeping its own");
+    assert_eq!(same_state(served[0]), (Some(0), 1));
+    for address in served.iter().copied().chain([served[served_count - 1], oldest]) {
+        release::<Same>(key, address);
+    }
+    assert_eq!((alive(), known()), (living, entered));
+}
+
+/// Values of distinct hashes are each found again however many are served: the cap is per hash.
+#[test]
+fn values_of_distinct_hashes_are_each_found_again() {
+    let _serial = serial();
+    let key = GlueKey::OWN;
+    let (living, entered) = (alive(), known());
+    let served_count = 3 * MOST_ALIKE;
+    let served: Vec<usize> = (0..served_count).map(|object| {
+        let number = u32::try_from(object).expect("small");
+        same(number, 100 + number)
+    }).collect();
+    assert_eq!((alive(), known()), (living + served_count, entered + served_count), "every value entered under its own hash");
+    assert_eq!(same(0, 100), served[0], "the first served is found again after all the others");
+    assert_eq!(same_state(served[0]), (Some(0), 2));
+    for address in served.iter().copied().chain([served[0]]) {
+        release::<Same>(key, address);
     }
     assert_eq!((alive(), known()), (living, entered));
 }
