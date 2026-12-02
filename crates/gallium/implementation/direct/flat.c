@@ -16,6 +16,7 @@ void wc_flat_pipe_blend_color_from(const struct pipe_blend_color *in, struct wc_
 void wc_flat_pipe_blend_state_from(const struct pipe_blend_state *in, struct wc_flat_pipe_blend_state *out);
 void wc_flat_pipe_clip_state_from(const struct pipe_clip_state *in, struct wc_flat_pipe_clip_state *out);
 void wc_flat_pipe_depth_stencil_alpha_state_from(const struct pipe_depth_stencil_alpha_state *in, struct wc_flat_pipe_depth_stencil_alpha_state *out);
+void wc_flat_pipe_framebuffer_state_from(const struct pipe_framebuffer_state *in, struct wc_flat_pipe_framebuffer_state *out);
 void wc_flat_pipe_poly_stipple_from(const struct pipe_poly_stipple *in, struct wc_flat_pipe_poly_stipple *out);
 void wc_flat_pipe_rasterizer_state_from(const struct pipe_rasterizer_state *in, struct wc_flat_pipe_rasterizer_state *out);
 void wc_flat_pipe_resource_from(const struct pipe_resource *in, struct wc_flat_pipe_resource *out);
@@ -474,6 +475,37 @@ void wc_flat_pipe_depth_stencil_alpha_state_from(const struct pipe_depth_stencil
     out->alpha_ref_value = in->alpha_ref_value;
     out->depth_bounds_min = in->depth_bounds_min;
     out->depth_bounds_max = in->depth_bounds_max;
+}
+
+void wc_flat_pipe_framebuffer_state_from(const struct pipe_framebuffer_state *in, struct wc_flat_pipe_framebuffer_state *out)
+{
+    memset(out, 0, sizeof *out);
+    out->width = in->width;
+    out->height = in->height;
+    out->layers = in->layers;
+    out->samples = in->samples;
+    out->nr_cbufs = in->nr_cbufs;
+    out->pls_enabled = in->pls_enabled;
+    out->downscale_cbufs = in->downscale_cbufs;
+    out->_pad = in->_pad;
+    out->viewmask = in->viewmask;
+    for (unsigned i0 = 0; i0 < 8; i0++) {
+        out->cbufs[i0].reference.count = in->cbufs[i0].reference.count;
+        out->cbufs[i0].format = in->cbufs[i0].format;
+        out->cbufs[i0].nr_samples = in->cbufs[i0].nr_samples;
+        out->cbufs[i0].first_layer = in->cbufs[i0].first_layer;
+        out->cbufs[i0].last_layer = in->cbufs[i0].last_layer;
+        out->cbufs[i0].level = in->cbufs[i0].level;
+        out->cbufs[i0].texture = wc_key_of_resource(in->cbufs[i0].texture);
+    }
+    out->zsbuf.reference.count = in->zsbuf.reference.count;
+    out->zsbuf.format = in->zsbuf.format;
+    out->zsbuf.nr_samples = in->zsbuf.nr_samples;
+    out->zsbuf.first_layer = in->zsbuf.first_layer;
+    out->zsbuf.last_layer = in->zsbuf.last_layer;
+    out->zsbuf.level = in->zsbuf.level;
+    out->zsbuf.texture = wc_key_of_resource(in->zsbuf.texture);
+    out->resolve = wc_key_of_resource(in->resolve);
 }
 
 void wc_flat_pipe_poly_stipple_from(const struct pipe_poly_stipple *in, struct wc_flat_pipe_poly_stipple *out)

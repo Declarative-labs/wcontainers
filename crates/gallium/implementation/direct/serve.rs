@@ -1,6 +1,6 @@
 // Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.
 //! The serving glue's first slice: the screen's and the context's life, the five states, the setters of plain values and of numbers, the
-//! screen's names, the readers of plain answers, and the resources and sampler views made, bound and let go. Each entry of
+//! screen's names, the readers of plain answers, the resources and sampler views made, bound and let go, and the framebuffer. Each entry of
 //! `Table` is called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,
 //! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.
 //! Every entry runs under `registry::guarded` (a destroy, which answers that it took its key out, guards the
@@ -12,7 +12,7 @@ use std::sync::Arc;
 use wcontainers_gallium::{Gallium, GalliumContext, values};
 
 use crate::flat::*;
-use crate::held::{Held, flag};
+use crate::held::{Held, Keys, ObjectKind, flag};
 use crate::registry::{self, Map, Shield};
 
 /// An implementation the glue can serve: its objects may be used from Mesa's threads.
@@ -186,6 +186,8 @@ pub struct Table {
     sampler_view_destroy: extern "C" fn(usize, usize, usize) -> u8,
     /// `pipe_context.set_sampler_views`.
     set_sampler_views: extern "C" fn(usize, usize, i32, u32, u32, SamplerViewKeys),
+    /// `pipe_context.set_framebuffer_state`.
+    set_framebuffer_state: extern "C" fn(usize, usize, FlatFramebufferState),
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -276,11 +278,36 @@ impl<G: Servable> Served<G> {
             create_sampler_view: create_sampler_view::<G>,
             sampler_view_destroy: sampler_view_destroy::<G>,
             set_sampler_views: set_sampler_views::<G>,
+            set_framebuffer_state: set_framebuffer_state::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
             },
         }
+    }
+
+    /// The objects a call's plain data names (`keys`) that the glue holds, each by its handle.
+    ///
+    /// An object not held here, of a kind the glue holds no map of, and client memory (which no served structure names
+    /// yet) are not: the owned value naming one is refused.
+    pub fn held(&self, keys: &Keys) -> Held<G> {
+        let mut held = Held::new();
+        for &(kind, key) in &keys.objects {
+            match kind {
+                ObjectKind::Resource => {
+                    if let Some(object) = self.resources.get(key) {
+                        held.resources.push((key, Arc::clone(object.get())));
+                    }
+                }
+                ObjectKind::SamplerView => {
+                    if let Some(object) = self.sampler_views.get(key) {
+                        held.sampler_views.push((key, Arc::clone(object.get())));
+                    }
+                }
+                ObjectKind::StreamOutputTarget | ObjectKind::Context => {}
+            }
+        }
+        held
     }
 }
 
@@ -727,6 +754,19 @@ extern "C" fn set_sampler_views<G: Servable>(screen: usize, context: usize, shad
     })
 }
 
+/// Mesa's `pipe_context.set_framebuffer_state`, from its trampoline in serve.c.
+extern "C" fn set_framebuffer_state<G: Servable>(screen: usize, context: usize, state: FlatFramebufferState) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let mut keys = Keys::default();
+        state.keys(&mut keys);
+        let held = served.held(&keys);
+        let Some(owned) = state.owned(&held) else { return };
+        context.set_framebuffer_state(&owned);
+    })
+}
+
 /// Mesa's `pipe_screen.shader_caps[stage]`, asked once by serve.c while it makes the screen: zero (Mesa sets no default)
 /// as the implementation changes it; zero where the implementation panics.
 extern "C" fn shader_caps<G: Servable>(screen: usize, _context: usize, stage: i32) -> FlatShaderCaps {
@@ -775,8 +815,9 @@ mod tests {
 
     use wcontainers_gallium_recording::{Drops, Recording, RecordingContext};
 
-    use super::{SamplerViewKeys, Served, caps, compute_caps, context_create, context_destroy, create_sampler_view, get_device_reset_status, get_device_vendor, get_name, get_timestamp, get_vendor, is_format_supported, resource_create, resource_destroy, sampler_view_destroy, screen_destroy, set_sampler_views, shader_caps};
-    use crate::flat::{FlatCaps, FlatComputeCaps, FlatSamplerViewTemplate, FlatSamplerViewU, FlatSamplerViewUBuf, FlatSamplerViewUTex, FlatShaderCaps, FlatTex2dFromBuf};
+    use super::{SamplerViewKeys, Served, caps, compute_caps, context_create, context_destroy, create_sampler_view, get_device_reset_status, get_device_vendor, get_name, get_timestamp, get_vendor, is_format_supported, resource_create, resource_destroy, sampler_view_destroy, screen_destroy, set_framebuffer_state, set_sampler_views, shader_caps};
+    use crate::flat::{FlatCaps, FlatComputeCaps, FlatFramebufferState, FlatReference, FlatSamplerViewTemplate, FlatSamplerViewU, FlatSamplerViewUBuf, FlatSamplerViewUTex, FlatShaderCaps, FlatSurface, FlatTex2dFromBuf};
+    use crate::held::{Keys, ObjectKind};
     use crate::registry;
 
     /// A key no call handed out.
@@ -964,6 +1005,63 @@ mod tests {
         assert_eq!(sampler_view_destroy::<Recording>(key, context, view), 1, "the view let go");
         assert_eq!(sampler_view_destroy::<Recording>(key, context, view), 0, "the view let go again");
         assert_eq!(log.deaths(), ["Resource", "SamplerView"], "the view ended with the glue's handle");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context's destroy");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+    }
+
+    /// What the glue holds for a call's plain data: each object it names that the glue holds, by its handle; no key not
+    /// held here, no kind the glue holds no map of, no client memory.
+    #[test]
+    fn objects_named_are_held_only_where_the_glue_holds_them() {
+        let recording = Recording::new();
+        let served = Served::new(recording);
+        let resource = served.resources.insert(Arc::new(served.screen.log.made("Resource")));
+        let view = served.sampler_views.insert(Arc::new(served.screen.log.made("SamplerView")));
+        let mut keys = Keys::default();
+        keys.object(ObjectKind::Resource, resource);
+        keys.object(ObjectKind::SamplerView, view);
+        keys.object(ObjectKind::Resource, NEVER_HANDED_OUT);
+        keys.object(ObjectKind::SamplerView, resource);
+        keys.object(ObjectKind::StreamOutputTarget, resource);
+        keys.object(ObjectKind::Context, resource);
+        keys.memory(1, 0, 1);
+        let held = served.held(&keys);
+        assert_eq!(held.resources.iter().map(|(key, object)| (*key, object.number)).collect::<Vec<_>>(), [(resource, 0)], "the resource held, alone");
+        assert_eq!(held.sampler_views.iter().map(|(key, object)| (*key, object.number)).collect::<Vec<_>>(), [(view, 1)], "the view held, alone");
+        assert!(held.stream_output_targets.is_empty() && held.contexts.is_empty() && held.memory.is_empty(), "nothing else held");
+    }
+
+    /// A framebuffer naming a resource not held, or with a value past its width (as C cannot pass it), is refused and
+    /// reaches no implementation; one naming none reaches it with no texture.
+    #[test]
+    fn framebuffers_refused_where_they_name_what_is_not_held() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        let surface = FlatSurface { reference: FlatReference { count: 0 }, format: 0, nr_samples: 0, first_layer: 0, last_layer: 0, level: 0, texture: 0 };
+        let none = FlatFramebufferState { width: 0, height: 0, layers: 0, samples: 0, nr_cbufs: 0, pls_enabled: 0, downscale_cbufs: 0, _pad: 0, viewmask: 0, cbufs: [surface; 8], zsbuf: surface, resolve: 0 };
+        let with_zsbuf = |zsbuf| FlatFramebufferState { zsbuf, ..none };
+        let refused = [
+            FlatFramebufferState { resolve: NEVER_HANDED_OUT, ..none },
+            with_zsbuf(FlatSurface { texture: NEVER_HANDED_OUT, ..surface }),
+            with_zsbuf(FlatSurface { format: 1 << 16, ..surface }),
+            with_zsbuf(FlatSurface { nr_samples: 1 << 16, ..surface }),
+            with_zsbuf(FlatSurface { first_layer: 1 << 16, ..surface }),
+            with_zsbuf(FlatSurface { last_layer: 1 << 16, ..surface }),
+            FlatFramebufferState { pls_enabled: 2, ..none },
+            FlatFramebufferState { downscale_cbufs: 2, ..none },
+            FlatFramebufferState { _pad: 1 << 6, ..none },
+        ];
+        for (which, state) in refused.into_iter().enumerate() {
+            set_framebuffer_state::<Recording>(key, context, state);
+            assert_eq!(log.calls().len(), 1, "framebuffer {which}: refused (a key not held, a value past its width) but reached {:?}", log.calls());
+        }
+        set_framebuffer_state::<Recording>(NEVER_HANDED_OUT, context, none);
+        set_framebuffer_state::<Recording>(key, NEVER_HANDED_OUT, none);
+        assert_eq!(log.calls().len(), 1, "a screen or a context not held");
+        set_framebuffer_state::<Recording>(key, context, none);
+        assert!(log.calls().last().is_some_and(|call| call.starts_with("set_framebuffer_state ") && call.contains("texture: None") && !call.contains("Some(")), "{:?}", log.calls());
         assert_eq!(context_destroy::<Recording>(key, context), 1, "the context's destroy");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
     }

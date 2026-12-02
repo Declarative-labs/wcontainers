@@ -1215,6 +1215,12 @@ impl FlatReference {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::Reference {
+        wcontainers_gallium::Reference {
+            count: self.count,
+        }
+    }
 }
 
 /// Mesa's `pipe_surface` as the glue's C copies it (`struct wc_flat_pipe_surface` of flat.h).
@@ -1236,6 +1242,20 @@ impl FlatSurface {
         keys.object(ObjectKind::Resource, self.texture);
     }
 
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
+    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::Surface<'a, G::Resource>> {
+        Some(wcontainers_gallium::Surface {
+            reference: self.reference.owned(held),
+            format: wcontainers_gallium::values::Format(within(self.format, 16)?),
+            nr_samples: within(self.nr_samples, 16)?,
+            first_layer: within(self.first_layer, 16)?,
+            last_layer: within(self.last_layer, 16)?,
+            level: self.level,
+            texture: held.resource(self.texture)?,
+        })
+    }
 }
 
 /// Mesa's `pipe_framebuffer_state` as the glue's C copies it (`struct wc_flat_pipe_framebuffer_state` of flat.h).
@@ -1266,6 +1286,25 @@ impl FlatFramebufferState {
         keys.object(ObjectKind::Resource, self.resolve);
     }
 
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
+    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::FramebufferState<'a, G::Resource>> {
+        Some(wcontainers_gallium::FramebufferState {
+            width: self.width,
+            height: self.height,
+            layers: self.layers,
+            samples: self.samples,
+            nr_cbufs: self.nr_cbufs,
+            pls_enabled: flag(self.pls_enabled)?,
+            downscale_cbufs: flag(self.downscale_cbufs)?,
+            _pad: within(self._pad, 6)?,
+            viewmask: self.viewmask,
+            cbufs: each(&self.cbufs, |element0| element0.owned(held))?,
+            zsbuf: self.zsbuf.owned(held)?,
+            resolve: held.resource(self.resolve)?,
+        })
+    }
 }
 
 /// Mesa's `pipe_grid_info` as the glue's C copies it (`struct wc_flat_pipe_grid_info` of flat.h).

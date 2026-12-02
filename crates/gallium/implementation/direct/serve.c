@@ -55,6 +55,12 @@ struct wc_resource {
     struct wc_link link;
 };
 
+/* The key C keeps beside Mesa's `pipe_resource` (flat.c names the object by it); 0 for none. */
+uintptr_t wc_key_of_resource(const struct pipe_resource *object)
+{
+    return object ? ((const struct wc_resource *)object)->key : 0;
+}
+
 /* Mesa's `pipe_sampler_view` as serve.c makes it, and the key of the implementation's object. */
 struct wc_sampler_view {
     struct pipe_sampler_view base;
@@ -130,6 +136,7 @@ struct wc_table {
     uintptr_t (*create_sampler_view)(uintptr_t screen, uintptr_t context, uintptr_t read, struct wc_flat_pipe_sampler_view state);
     uint8_t (*sampler_view_destroy)(uintptr_t screen, uintptr_t context, uintptr_t object);
     void (*set_sampler_views)(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t start_slot, uint32_t unbind, struct wc_sampler_view_keys slots);
+    void (*set_framebuffer_state)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_framebuffer_state state);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
     struct wc_flat_pipe_compute_caps (*compute_caps)(uintptr_t screen, uintptr_t context);
@@ -259,6 +266,7 @@ static struct pipe_sampler_view *wc_create_sampler_view(struct pipe_context *pip
 static void wc_sampler_view_destroy(struct pipe_context *pipe, struct pipe_sampler_view *object);
 static void wc_sampler_view_release(struct pipe_context *pipe, struct pipe_sampler_view *object);
 static void wc_set_sampler_views(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot, unsigned count, unsigned unbind, struct pipe_sampler_view **objects);
+static void wc_set_framebuffer_state(struct pipe_context *pipe, const struct pipe_framebuffer_state *state);
 
 /* Mesa's count of a Resource one more: a reference an object of C's holds. */
 static void wc_resource_reference(struct pipe_resource *object)
@@ -660,6 +668,16 @@ static void wc_set_sampler_views(struct pipe_context *pipe, mesa_shader_stage sh
     c->screen->table->set_sampler_views(c->screen->key, c->key, (int32_t)shader, start_slot, unbind, slots);
 }
 
+static void wc_set_framebuffer_state(struct pipe_context *pipe, const struct pipe_framebuffer_state *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!state)
+        return;
+    struct wc_flat_pipe_framebuffer_state flat;
+    wc_flat_pipe_framebuffer_state_from(state, &flat);
+    c->screen->table->set_framebuffer_state(c->screen->key, c->key, flat);
+}
+
 static void wc_context_pointers(struct pipe_context *pipe)
 {
     pipe->destroy = wc_context_destroy;
@@ -695,6 +713,7 @@ static void wc_context_pointers(struct pipe_context *pipe)
     pipe->sampler_view_destroy = wc_sampler_view_destroy;
     pipe->sampler_view_release = wc_sampler_view_release;
     pipe->set_sampler_views = wc_set_sampler_views;
+    pipe->set_framebuffer_state = wc_set_framebuffer_state;
 }
 
 uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)

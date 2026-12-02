@@ -37,6 +37,7 @@ int wc_caller_resource_count(uintptr_t resource);
 void wc_caller_resource_let_go(uintptr_t address, uintptr_t resource);
 int wc_caller_view_churn(uintptr_t address, uintptr_t resource, int rounds);
 int wc_caller_views_kept(uintptr_t address);
+int wc_caller_framebuffer(uintptr_t first, uintptr_t second);
 /* serve.c's: how many objects of C's (contexts, resources, sampler views) the screen at `address` holds. */
 size_t wc_gallium_held(uintptr_t address);
 /* serve.c's: asks for its allocation `count` from now on this thread to be refused (negative: none). */
@@ -1198,6 +1199,78 @@ int wc_caller_views_kept(uintptr_t address)
         status = 3;
     if (ctx)
         ctx->destroy(ctx);
+    return status;
+}
+
+/* A framebuffer naming the resources `a` (the first color buffer, the resolve) and `b` (the second color buffer, the
+ * depth and stencil buffer), every other field a value of its own, the flags as given (tests/served.rs's
+ * `framebuffer_set` states what the implementation must receive). */
+static void filled_framebuffer(struct pipe_framebuffer_state *framebuffer, struct pipe_resource *a, struct pipe_resource *b, bool pls, bool downscale)
+{
+    memset(framebuffer, 0, sizeof *framebuffer);
+    framebuffer->width = 1001;
+    framebuffer->height = 1002;
+    framebuffer->layers = 1003;
+    framebuffer->samples = 4;
+    framebuffer->nr_cbufs = 2;
+    framebuffer->pls_enabled = pls;
+    framebuffer->downscale_cbufs = downscale;
+    framebuffer->_pad = 5;
+    framebuffer->viewmask = 7;
+    for (unsigned i = 0; i < PIPE_MAX_COLOR_BUFS; i++) {
+        struct pipe_surface *surface = &framebuffer->cbufs[i];
+        surface->reference.count = 10 + i;
+        surface->format = 20 + i;
+        surface->nr_samples = 30 + i;
+        surface->first_layer = 40 + i;
+        surface->last_layer = 50 + i;
+        surface->level = 60 + i;
+        surface->texture = i == 0 ? a : i == 1 ? b : NULL;
+    }
+    framebuffer->zsbuf.reference.count = 70;
+    framebuffer->zsbuf.format = 71;
+    framebuffer->zsbuf.nr_samples = 72;
+    framebuffer->zsbuf.first_layer = 73;
+    framebuffer->zsbuf.last_layer = 74;
+    framebuffer->zsbuf.level = 75;
+    framebuffer->zsbuf.texture = b;
+    framebuffer->resolve = a;
+}
+
+/* A framebuffer of two resources of the first screen set twice (each flag both ways); then as Mesa never would: none,
+ * and one naming a resource of the second screen, which the first never made (refused: neither reaches anything). 0
+ * when every object was made, else 2; the resources are let go of and both screens destroyed. */
+int wc_caller_framebuffer(uintptr_t first, uintptr_t second)
+{
+    struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
+    struct pipe_context *ctx = one->context_create(one, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *a = one->resource_create(one, &templat), *b = one->resource_create(one, &templat);
+    struct pipe_resource *other = two->resource_create(two, &templat);
+    int status = 0;
+    if (!ctx || !a || !b || !other) {
+        status = 2;
+    } else {
+        struct pipe_framebuffer_state framebuffer;
+        filled_framebuffer(&framebuffer, a, b, true, false);
+        ctx->set_framebuffer_state(ctx, &framebuffer);
+        filled_framebuffer(&framebuffer, a, b, false, true);
+        ctx->set_framebuffer_state(ctx, &framebuffer);
+        ctx->set_framebuffer_state(ctx, NULL);
+        framebuffer.cbufs[3].texture = other;
+        ctx->set_framebuffer_state(ctx, &framebuffer);
+    }
+    if (other)
+        resource_let_go(two, other);
+    if (b)
+        resource_let_go(one, b);
+    if (a)
+        resource_let_go(one, a);
+    if (ctx)
+        ctx->destroy(ctx);
+    two->destroy(two);
+    one->destroy(one);
     return status;
 }
 
