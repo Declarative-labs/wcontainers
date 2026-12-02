@@ -2190,18 +2190,18 @@ fn at_both_bounds(last: i64, first: i64, failed: u64) -> Vec<(i64, i64, (Stopped
     ]
 }
 
-/// Runs every loop of `loops` as its runs state.
+/// Runs every loop of `loops` as its runs state, all of them before one comparison, so that a failure lists every run
+/// that differs: each as its place, its x4, and its stop with the times the proof failed.
 fn runs_as_stated(loops: Vec<StatedRuns>) {
-    for stated in loops {
-        for (x4, at, end) in stated.runs {
-            assert_eq!(
-                proven(&stated.code, x4, &[page(at)]),
-                end,
-                "{} from x4 at {x4}: the stop and the times the proof failed",
-                stated.place
-            );
+    let mut got = Vec::new();
+    let mut stated = Vec::new();
+    for laid_out in loops {
+        for (x4, at, end) in laid_out.runs {
+            got.push((laid_out.place, x4, proven(&laid_out.code, x4, &[page(at)])));
+            stated.push((laid_out.place, x4, end));
         }
     }
+    assert_eq!(got, stated, "the stop and the times the proof failed");
 }
 
 /// `movz x5, #4` and a jump to a block placed last that moves x4 up by 8 and jumps back to a block placed before it,
