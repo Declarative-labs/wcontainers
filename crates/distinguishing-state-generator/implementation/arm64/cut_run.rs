@@ -1,7 +1,8 @@
 //! What the module documentation promises of the states, checked on every listed instruction's states: the FPCR bits a
 //! chip holds, register numbers chosen together, an access that only moves, FPSR beside FPCR, a system register
 //! encoding that decides the outcome alone, a condition that only chooses a path, a source that rounds nothing, a
-//! predicate that leaves an element inactive, the one PSTATE control an MSR (immediate) writes, and a moved SVE load.
+//! predicate that leaves an element inactive, the one PSTATE control an MSR (immediate) writes, a moved SVE load, and
+//! a page an access does not reach.
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
@@ -478,13 +479,14 @@ fn a_system_encoding_that_decides_the_outcome_alone_is_in_one_state() {
 
 /// A conditional select or compare: the condition and the flags only choose which sources it reads, so only the first
 /// condition with the first flags where it holds, and with the first where it fails, take every value of the
-/// sources; every other condition and flags take one value of each source. On each path's first condition and flags,
+/// sources; every other condition and flags take one value of each source, the source of rank r the value r + 1. On each path's first condition and flags,
 /// under the first register choice, a source the path reads takes every value, a register the path does not read
-/// takes each of its values, and an immediate it does not read takes one.
+/// takes each of its values, and an immediate it does not read takes one; where a compare's condition fails, the two
+/// it would compare and FPCR take theirs once beside each other.
 #[test]
 fn only_the_first_condition_and_flags_of_each_path_vary_the_sources() {
     let domain = Arm64InputDomain;
-    let (mut first, mut other, mut reached) = (0, 0, [0; 2]);
+    let (mut first, mut other, mut reached, mut failing, mut unrounded) = (0, 0, [0; 2], 0, 0);
     for instruction in Arm64::<User>::list_instructions() {
         let Some(record) = instruction.to_record() else {
             continue;
@@ -579,13 +581,74 @@ fn only_the_first_condition_and_flags_of_each_path_vary_the_sources() {
                         types[*index]
                     );
                 }
+                // A compare whose condition holds rounds nothing: with a NaN or an infinity among the two it compares
+                // and no subnormal, FPCR takes its first rounding mode and flush controls.
+                let control = types
+                    .iter()
+                    .position(|t| matches!(t, OperandType::FloatingPointControl(_)));
+                if compares
+                    && holds
+                    && let Some(control) = control
+                {
+                    for state in states {
+                        let (mut nonfinite, mut subnormal) = (false, false);
+                        for index in &sources[..2] {
+                            if let (
+                                OperandType::FloatingPointValue { precision, .. },
+                                OperandValue::Bits(bits),
+                            ) = (types[*index], state[*index])
+                            {
+                                nonfinite |= is_nonfinite(bits, precision);
+                                subnormal |= is_subnormal(bits, precision);
+                            }
+                        }
+                        if nonfinite && !subnormal {
+                            unrounded += 1;
+                            assert!(
+                                matches!(state[control], OperandValue::Bits(bits) if bits & (ROUNDING | FLUSH) == 0),
+                                "{instruction:?}: {:?}",
+                                state[control]
+                            );
+                        }
+                    }
+                }
+                // A compare whose condition fails compares nothing: the two it would compare and FPCR take each of
+                // their values once beside each other, and every other operand every value with them.
+                if compares && !holds {
+                    let once = |index: usize| {
+                        sources[..2].contains(&index)
+                            || matches!(types[index], OperandType::FloatingPointControl(_))
+                    };
+                    let rest = (0..types.len()).filter(|index| !key(*index));
+                    let every: usize = rest
+                        .clone()
+                        .filter(|index| !once(*index))
+                        .map(|index| count_values(states, index))
+                        .product();
+                    let longest = rest
+                        .filter(|index| once(*index))
+                        .map(|index| count_values(states, index))
+                        .max()
+                        .unwrap_or(1);
+                    failing += 1;
+                    assert_eq!(states.len(), every * longest, "{instruction:?}");
+                }
             } else {
                 other += 1;
-                for index in &sources {
+                // The source of rank r takes the domain's value r + 1: so no two take one value, and none the first.
+                for (rank, index) in sources.iter().enumerate() {
+                    let values: Vec<OperandValue> =
+                        domain.generate_critical_values(types[*index]).collect();
                     assert_eq!(
                         count_values(states, *index),
                         1,
                         "{instruction:?}: {:?}",
+                        types[*index]
+                    );
+                    assert_eq!(
+                        state[*index],
+                        values[rank + 1],
+                        "{instruction:?}: {:?} of rank {rank}",
                         types[*index]
                     );
                 }
@@ -593,8 +656,8 @@ fn only_the_first_condition_and_flags_of_each_path_vary_the_sources() {
         }
     }
     assert!(
-        first > 0 && other > 0 && reached[0] > 0 && reached[1] > 0,
-        "{first} {other} {reached:?}"
+        first > 0 && other > 0 && reached[0] > 0 && reached[1] > 0 && failing > 0 && unrounded > 0,
+        "{first} {other} {reached:?} {failing} {unrounded}"
     );
 }
 
@@ -886,9 +949,11 @@ fn a_nonfinite_source_leaves_the_rounding_mode_one_value() {
         // Each group: its word, whether some source is a NaN or an infinity and whether one has a subnormal lane, and
         // its controls.
         let mut groups: BTreeMap<String, (u32, bool, bool, Vec<u64>)> = BTreeMap::new();
+        let mut every: Vec<Vec<OperandValue>> = Vec::new();
         for (operands, state) in
             CriticalValueCut::default().generate_states_with_operands(instruction)
         {
+            every.push(operands.clone());
             let Some(word) = to_word(&state) else {
                 continue;
             };
@@ -925,6 +990,17 @@ fn a_nonfinite_source_leaves_the_rounding_mode_one_value() {
                 "{instruction:?}: one group, one word and one set of sources"
             );
             group.3.push(bits);
+        }
+        // Every value of each scalar floating-point source is in some state: none is cut away with all its states.
+        for (index, operand_type) in types.iter().enumerate() {
+            if let OperandType::FloatingPointValue { .. } = operand_type {
+                let all: Vec<&Vec<OperandValue>> = every.iter().collect();
+                assert_eq!(
+                    count_values(&all, index),
+                    domain.generate_critical_values(*operand_type).count(),
+                    "{instruction:?}: {operand_type:?}"
+                );
+            }
         }
         for (word, nonfinite, subnormal, controls) in groups.values() {
             let count = |mask: u64| {
@@ -1267,10 +1343,11 @@ fn an_msr_immediate_varies_only_the_control_it_writes() {
 /// Where an SVE load is moved (any access but the one at the lower page's start, untagged, on a page it may read and
 /// write, or code at its page's end), its predicate and its offset take each of their values once beside each other,
 /// and every other value one: each group of states that differ only in what the state holds and the immediates is as
-/// long as the longest list of values in it.
+/// long as the longest list of values in it; FFR before a first-fault or non-fault load, an offset too, keeps every
+/// value.
 #[test]
 fn a_moved_sve_load_takes_its_predicate_and_offset_each_once() {
-    let (mut moved, mut beside) = (0, 0);
+    let (mut moved, mut beside, mut offset_kept) = (0, 0, 0);
     for instruction in Arm64::<User>::list_instructions() {
         let load = match (
             to_scalable_access(instruction),
@@ -1311,6 +1388,9 @@ fn a_moved_sve_load_takes_its_predicate_and_offset_each_once() {
             continue;
         };
         let key = |index: usize| to_register_kind(types[index]).is_some() || is_place(types[index]);
+        let first_fault = find(|t| t == OperandType::FirstFaultValue).filter(|_| {
+            to_element_access(instruction).is_some_and(|access| access.suppresses_faults())
+        });
         for states in group(&operands, key).values() {
             let state = states[0];
             let plain = state[placement]
@@ -1333,7 +1413,166 @@ fn a_moved_sve_load_takes_its_predicate_and_offset_each_once() {
                 beside += 1;
             }
             assert_eq!(states.len(), longest, "{instruction:?}: {counts:?}");
+            // FFR before a first-fault or non-fault load is its offset too: it keeps every value.
+            if let Some(first_fault) = first_fault {
+                offset_kept += 1;
+                assert_eq!(
+                    count_values(states, first_fault),
+                    Arm64InputDomain
+                        .generate_critical_values(OperandType::FirstFaultValue)
+                        .count(),
+                    "{instruction:?}"
+                );
+            }
         }
     }
-    assert!(moved > 0 && beside > 0, "{moved} {beside}");
+    assert!(
+        moved > 0 && beside > 0 && offset_kept > 0,
+        "{moved} {beside} {offset_kept}"
+    );
+}
+
+/// A page the access does not reach takes one permission: the lower page where the access starts at the upper page's
+/// start, and the upper page where it does not cross into it; each page takes every permission the domain gives where
+/// the access reaches it, somewhere. Of the loads and stores that are not SVE's, whose elements each choose their own
+/// pages.
+#[test]
+fn a_page_the_access_does_not_reach_takes_one_permission() {
+    let domain = Arm64InputDomain;
+    let (mut unreached, mut reached) = (0, [0; 2]);
+    for instruction in Arm64::<User>::list_instructions() {
+        if LoadStoreInstruction::new(instruction).is_none()
+            || to_scalable_access(instruction).is_some()
+            || to_element_access(instruction).is_some()
+        {
+            continue;
+        }
+        let (types, operands) = to_cases(instruction);
+        let find = |wanted: OperandType| types.iter().position(|t| *t == wanted);
+        let (Some(placement), Some(lower), Some(upper)) = (
+            find(OperandType::AccessPlacement),
+            find(OperandType::DataPagePermission(DataPage::Lower)),
+            find(OperandType::DataPagePermission(DataPage::Upper)),
+        ) else {
+            continue;
+        };
+        let permissions = domain
+            .generate_critical_values(OperandType::DataPagePermission(DataPage::Lower))
+            .count();
+        for states in group(&operands, |index| index != lower && index != upper).values() {
+            let state = states[0];
+            let OperandValue::AccessPlacement(place) = state[placement] else {
+                panic!("{instruction:?}: {:?}", state[placement]);
+            };
+            let reaches_upper = matches!(
+                place,
+                AccessPlacement::StraddlesBoundary
+                    | AccessPlacement::StraddlesInsideVector
+                    | AccessPlacement::StraddlesInsideElement
+                    | AccessPlacement::UpperPageStart
+            );
+            let reaches_lower = place != AccessPlacement::UpperPageStart;
+            for (number, (page, reaches)) in [(lower, reaches_lower), (upper, reaches_upper)]
+                .into_iter()
+                .enumerate()
+            {
+                if !reaches {
+                    unreached += 1;
+                    assert_eq!(count_values(states, page), 1, "{instruction:?} {place:?}");
+                } else if count_values(states, page) == permissions {
+                    reached[number] += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        unreached > 0 && reached[0] > 0 && reached[1] > 0,
+        "{unreached} {reached:?}"
+    );
+}
+
+/// The fields of the offset a load or store adds to its base, as its record lists them: an immediate's, a split
+/// immediate's, or a register's with its extension.
+fn to_offset_fields(instruction: Instruction<Infallible>) -> Vec<Field> {
+    instruction.to_record().map_or(Vec::new(), |record| {
+        record
+            .operands
+            .iter()
+            .flat_map(|operand| match *operand {
+                Operand::AddressOffset { field, .. } => vec![field],
+                Operand::SplitAddressOffset { fields, .. } => fields.to_vec(),
+                Operand::RegisterOffset { number, .. } => vec![number],
+                _ => Vec::new(),
+            })
+            .collect()
+    })
+}
+
+/// An access that only moves keeps every value of the offset it adds to its base, which is where it lies: under the
+/// first register choice, in a defined word, the offset of a load or store that is not SVE's and not a prefetch takes
+/// every value the domain gives.
+#[test]
+fn an_access_that_only_moves_keeps_every_value_of_its_offset() {
+    let domain = Arm64InputDomain;
+    let mut kept = 0;
+    for instruction in Arm64::<User>::list_instructions() {
+        // A prefetch changes nothing a state shows, wherever it lies.
+        let moves_data = LoadStoreInstruction::new(instruction)
+            .is_some_and(|load_store| load_store.to_operation().transfer != Transfer::Prefetch);
+        if !moves_data
+            || to_scalable_access(instruction).is_some()
+            || to_element_access(instruction).is_some()
+        {
+            continue;
+        }
+        let fields = to_offset_fields(instruction);
+        let (types, operands) = to_cases(instruction);
+        let offsets: Vec<usize> = (0..types.len())
+            .filter(|index| match types[*index] {
+                OperandType::UnsignedImmediate(field)
+                | OperandType::SignedImmediate(field)
+                | OperandType::RegisterValue { field, .. } => fields.contains(&field),
+                OperandType::SplitImmediate(split) => {
+                    split.iter().all(|field| fields.contains(field))
+                }
+                _ => false,
+            })
+            .collect();
+        let find = |wanted: OperandType| types.iter().position(|t| *t == wanted);
+        let (Some(placement), Some(lower)) = (
+            find(OperandType::AccessPlacement),
+            find(OperandType::DataPagePermission(DataPage::Lower)),
+        ) else {
+            continue;
+        };
+        let tag = find(OperandType::AddressTag);
+        let words = to_words(instruction);
+        let reserved = instruction
+            .to_record()
+            .map_or(&[][..], |record| record.reserved);
+        for states in group(&operands, |index| !offsets.contains(&index)).values() {
+            let state = states[0];
+            let plain = state[placement]
+                == OperandValue::AccessPlacement(AccessPlacement::LowerPageStart)
+                && tag.is_none_or(|index| state[index] == OperandValue::Bits(0))
+                && state[lower] == READ_WRITE;
+            let defined = words[&format!("{state:?}")].is_some_and(|word| {
+                !reserved.iter().any(|pattern| pattern.is_matching(word))
+                    && !is_unallocated(instruction, word)
+            });
+            if plain || !defined || !is_first_register_choice(&types, state) {
+                continue;
+            }
+            for index in &offsets {
+                kept += 1;
+                assert_eq!(
+                    count_values(states, *index),
+                    domain.generate_critical_values(types[*index]).count(),
+                    "{instruction:?}: {:?}",
+                    types[*index]
+                );
+            }
+        }
+    }
+    assert!(kept > 0);
 }
