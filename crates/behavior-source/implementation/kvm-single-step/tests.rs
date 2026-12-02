@@ -779,11 +779,11 @@ fn only_a_branch_may_end_past_its_next_word() {
         assert!(is_one_step(word, CODE, &at(past, None)), "{word:#x}");
         assert!(is_one_step(word, CODE, &at(past, fault)), "{word:#x}");
     }
-    // The bits each word's encoding decides, from Arm's index: 31:25 (B.cond), 30:26 (B), 30:26 (CBZ), 30:26 (TBZ),
+    // The bits each word's encoding decides, from Arm's index: 30:26 (B), 31:25 (B.cond), 30:26 (CBZ), 30:26 (TBZ),
     // 30:25 (FEAT_CMPBR) and 31:25 (BR).
     let decided = [
-        0xFE00_0000_u32,
-        0x7C00_0000,
+        0x7C00_0000_u32,
+        0xFE00_0000,
         0x7C00_0000,
         0x7C00_0000,
         0x7E00_0000,
