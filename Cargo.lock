@@ -5549,6 +5549,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-volatile-bytes-reservation"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-volatile-bytes",
+ "wcontainers-volatile-bytes-conformance",
+ "wcontainers-volatile-bytes-shared-mapping",
+]
+
+[[package]]
 name = "wcontainers-volatile-bytes-shared-mapping"
 version = "0.1.0"
 dependencies = [
