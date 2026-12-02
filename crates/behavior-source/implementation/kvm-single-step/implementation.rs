@@ -159,7 +159,9 @@ fn untrapping_sme(cpacr: u64, features1: u64) -> u64 {
 ///
 /// [DBGBCR0_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/DBGBCR-n--EL1--Debug-Breakpoint-Control-Registers)
 /// has E (bit 0) set, PMC (bits 2:1) 0b10, BAS (bits 8:5) 0b1111, and BT (bits 23:20, an unlinked address match) and
-/// every other field 0. The fields lie apart, so each sum is of bits that do not meet.
+/// every other field 0. The fields lie apart, so each sum is of bits that do not meet. No run here tells PMC 0b10 from
+/// 0b11, which adds EL1, where MDSCR_EL1.KDE clear keeps a breakpoint from being taken; nor BAS 0b1111, the only value
+/// the Arm manual gives an A64 breakpoint, from 0b0000, which a Neoverse V2 matches alike.
 const BREAKPOINT_AT_EL0: u64 = 1 + (0b10 << 1) + (0b1111 << 5);
 /// DBGBCR0_EL1 with every field 0, E among them, so that breakpoint 0 matches nothing.
 ///
@@ -270,12 +272,13 @@ fn to_next(start: u64, found: &Processor<()>) -> Option<u64> {
 
 /// Gives the processor after exactly one instruction, from the run as given with a breakpoint at `next`.
 ///
-/// It refuses where that run did not end as `found`, the run that found `next`, says one instruction ends. Where `next`
-/// is an address, the run ends there after the step, or at the breakpoint or a faulting fetch once the CPU went on.
+/// It refuses where that run did not end as `found`, the exception and program counter the run that found `next` ended
+/// with, says one instruction ends. Where `next` is an address, the run ends there after the step, or at the breakpoint
+/// or a faulting fetch once the CPU went on.
 fn to_one_instruction(
     start: u64,
     next: Option<u64>,
-    found: &Processor<()>,
+    found: (Option<Exception>, u64),
     after: Processor<()>,
 ) -> Result<Processor<()>, Refusal> {
     let ends_at_next = next == Some(after.program_counter)
@@ -288,9 +291,7 @@ fn to_one_instruction(
             ..after
         });
     }
-    if next.is_none()
-        && (after.exception, after.program_counter) == (found.exception, found.program_counter)
-    {
+    if next.is_none() && (after.exception, after.program_counter) == found {
         return Ok(after);
     }
     Err(Refusal::NotOneInstruction {
@@ -1098,6 +1099,9 @@ impl KvmSingleStepMachine {
         let mut discarded: Vec<MemoryDelta<'static, Arm64<User>>> = Vec::new();
         self.execute_resolved(&mut found, &bounded, resolved, &mut discarded)?;
         let next = to_next(start, &found);
+        // Only where the first run ended decides anything: every other value it leaves comes from a page that is not
+        // the state's.
+        let found = (found.exception, found.program_counter);
         // Nothing runs at an address off a word, and a breakpoint at the instruction's own stops it before it runs.
         self.set_breakpoint(
             next.filter(|&next| next != start && next.is_multiple_of(INSTRUCTION_BYTES)),
@@ -1105,7 +1109,7 @@ impl KvmSingleStepMachine {
         let mut changes: Vec<MemoryDelta<'static, Arm64<User>>> = Vec::new();
         let mut after = processor.clone();
         self.execute_resolved(&mut after, memory, resolved, &mut changes)?;
-        *processor = to_one_instruction(start, next, &found, after)?;
+        *processor = to_one_instruction(start, next, found, after)?;
         Ok(changes)
     }
 

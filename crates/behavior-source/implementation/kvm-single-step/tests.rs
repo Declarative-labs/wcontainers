@@ -2583,6 +2583,119 @@ fn a_step_moves_exactly_one_instruction_whatever_the_instruction() {
     });
 }
 
+/// [STR WZR, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/STR--immediate---Store-register--immediate--).
+const STORE_ZERO_WORD: u32 = 0xB900_005F;
+/// [STP XZR, XZR, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/STP--Store-pair-of-registers-).
+const STORE_ZERO_PAIR: u32 = 0xA900_7C5F;
+/// [LDADD W3, W4, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDADD--LDADDA--LDADDAL--LDADDL--Atomic-add-on-word-or-doubleword-in-memory-).
+const ATOMIC_ADD_WORD: u32 = 0xB823_0044;
+/// [LDR Q0, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/LDR--immediate--SIMD-FP---Load-SIMD-FP-register--immediate-offset--).
+const LOAD_VECTOR: u32 = 0x3DC0_0040;
+/// [LDR P0, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/SVE-Instructions/LDR--predicate---Load-predicate-register-).
+const LOAD_PREDICATE: u32 = 0x8580_0040;
+
+/// The four words after the instruction in the states that read or write their own page.
+const OWN_PAGE_WORDS: [u32; 4] = [0x1111_1111, 0, 0x2222_2222, 0];
+
+/// An instruction that reads or writes its own page, which EL0 may write and fetch from, reads the bytes the state gives
+/// there and reports the bytes it changed from those, as the Arm manual gives each.
+///
+/// X2 holds the address after the instruction, where the words are 0x1111_1111, 0, 0x2222_2222 and 0, and X3 holds 1.
+/// STR WZR changes the first word to 0; STP XZR, XZR the first and third, each its own run; LDADD W3, W4 loads
+/// 0x1111_1111 into W4 and stores 0x1111_1112, a change of its lowest byte only; LDR Q0 loads the sixteen bytes, and
+/// LDR P0, at the shortest vector length where the chip has SVE, the first two. Each leads to the next word.
+#[test]
+#[ignore = "needs KVM"]
+fn an_instruction_that_reads_or_writes_its_own_page_reports_what_the_state_gives_there() {
+    within_deadline(|| {
+        let after_instruction = CODE + 4;
+        let third_word = CODE + 12;
+        let first_word = u64::from(OWN_PAGE_WORDS[0]);
+        let first_four = u128::from(OWN_PAGE_WORDS[0]) | u128::from(OWN_PAGE_WORDS[2]) << 64;
+        let first_two = OWN_PAGE_WORDS[0] as u16;
+        let cases = [
+            (
+                "str wzr",
+                STORE_ZERO_WORD,
+                vec![(after_instruction, vec![0; 4])],
+                0,
+                0,
+                0,
+            ),
+            (
+                "stp xzr, xzr",
+                STORE_ZERO_PAIR,
+                vec![(after_instruction, vec![0; 4]), (third_word, vec![0; 4])],
+                0,
+                0,
+                0,
+            ),
+            (
+                "ldadd",
+                ATOMIC_ADD_WORD,
+                vec![(after_instruction, vec![0x12])],
+                first_word,
+                0,
+                0,
+            ),
+            ("ldr q0", LOAD_VECTOR, Vec::new(), 0, first_four, 0),
+            ("ldr p0", LOAD_PREDICATE, Vec::new(), 0, 0, first_two),
+        ];
+        for loading in LOADINGS {
+            for entry_path in ENTRY_PATHS {
+                let mut chip = to_machine(loading);
+                chip.entry_path = entry_path;
+                for (name, word, changed, x4, v0, p0) in &cases {
+                    if *word == LOAD_PREDICATE && !chip.scalable_vectors {
+                        continue;
+                    }
+                    let words: Vec<u32> = [*word].into_iter().chain(OWN_PAGE_WORDS).collect();
+                    let mut state = to_program(CODE, &words, CODE..CODE + PAGE_SIZE);
+                    state.memory_mutations[0] = to_permission(
+                        CODE..CODE + PAGE_SIZE,
+                        PagePermission::Mapped {
+                            data_access: DataAccess::ReadWrite,
+                            instruction_fetch: InstructionFetch::Allowed,
+                        },
+                    );
+                    state.processor.general_purpose_registers[2] = after_instruction;
+                    state.processor.general_purpose_registers[3] = 1;
+                    let own = state.memory_mutations.len();
+                    let after = to_after(&mut chip, state);
+                    let mut changes: Vec<(u64, Vec<u8>)> = after.memory_mutations[own..]
+                        .iter()
+                        .map(|mutation| match mutation {
+                            MemoryDelta::ValueAssignment { start, bytes } => {
+                                (*start, bytes.to_vec())
+                            }
+                            MemoryDelta::PermissionAssignment { .. } => {
+                                panic!("the chip changed a permission")
+                            }
+                        })
+                        .collect();
+                    // Runs that do not meet may be reported in any order.
+                    changes.sort();
+                    let after = after.processor;
+                    let observed = (
+                        after.exception,
+                        after.program_counter,
+                        changes,
+                        after.general_purpose_registers[4],
+                        after.vector_registers[0],
+                        after.predicate_registers[0],
+                    );
+                    println!("{loading:?} {entry_path:?} {name}: {observed:x?}");
+                    assert_eq!(
+                        observed,
+                        (None, after_instruction, changed.clone(), *x4, *v0, *p0),
+                        "{loading:?} {entry_path:?} {name}"
+                    );
+                }
+            }
+        }
+    });
+}
+
 /// A processor that ended at the address with the exception, X0 holding 7.
 fn to_ended(
     exception: Option<Exception>,
@@ -2637,7 +2750,8 @@ fn the_next_address_is_where_the_cpu_went_on_to_unless_the_instruction_took_its_
 /// The run as given counts as one instruction only where it ends as the run that found its next address says.
 ///
 /// That is at the next address, with no exception or one the CPU took there before running anything, or with the
-/// exception the instruction took in the run that found it; any other end is refused.
+/// exception the instruction took in the run that found it; any other end is refused, also one that ends as the run
+/// that found an address did.
 #[test]
 fn a_run_is_one_instruction_only_where_it_ends_as_the_run_that_found_its_next_address_says() {
     let start = CODE + 8;
@@ -2652,7 +2766,7 @@ fn a_run_is_one_instruction_only_where_it_ends_as_the_run_that_found_its_next_ad
     let one = |found: &wcontainers_processor_architecture_arm64::Processor<()>,
                next,
                after: wcontainers_processor_architecture_arm64::Processor<()>| {
-        crate::to_one_instruction(start, next, found, after)
+        crate::to_one_instruction(start, next, (found.exception, found.program_counter), after)
             .map(|after| {
                 (
                     after.exception,
@@ -2720,6 +2834,12 @@ fn a_run_is_one_instruction_only_where_it_ends_as_the_run_that_found_its_next_ad
             Some(start),
             to_ended(undefined, start),
             refused(Some(start), start, undefined),
+        ),
+        (
+            anything.clone(),
+            Some(next),
+            anything.clone(),
+            refused(Some(next), 0, None),
         ),
         (
             to_ended(undefined, start),
