@@ -2594,3 +2594,26 @@ fn aesimc_undoes_the_fips_197_mix_columns() {
         FIPS_197_SHIFTED_ROWS
     );
 }
+
+/// Every known behavior of a listed instruction takes the step relation's own step as that instruction, so that the
+/// relation and the Simulator have one meaning; a behavior of a chip without the instruction takes none, since the
+/// relation states every listed instruction as implemented.
+#[test]
+fn every_known_behavior_takes_the_step_relations_own_step_as_its_instruction() {
+    let mut behaviors = 0;
+    for instruction in Arm64::<User>::list_instructions() {
+        for precise in Arm64::<User>::list_known_behaviors(instruction) {
+            behaviors += 1;
+            let expected = match precise {
+                PreciseInstruction::Unimplemented(_) | PreciseInstruction::MrsCtrEl0 { .. } => None,
+                _ => Some(instruction),
+            };
+            assert_eq!(
+                precise.to_implemented_instruction(),
+                expected,
+                "{precise:?}"
+            );
+        }
+    }
+    assert!(behaviors > 0);
+}

@@ -244,7 +244,7 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
     /// The listed instruction this behavior is of, where the chip implements it; none for an instruction the chip
     /// lacks, whose words the step relation, which states every listed instruction as implemented, does not describe,
     /// and for MRS of CTR_EL0 and the level's own instructions, which the list does not hold.
-    fn to_implemented_instruction(&self) -> Option<Instruction<Infallible>> {
+    pub(crate) fn to_implemented_instruction(&self) -> Option<Instruction<Infallible>> {
         match *self {
             Self::Documented(documented) | Self::WithoutOptionalEncodings(documented) => {
                 Some(documented.instruction())
