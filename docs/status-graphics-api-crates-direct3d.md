@@ -11,6 +11,66 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## IX. Run of 2026-12-02: a null out-pointer reaches the implementation; COM identity (logs d3d/evidence/run-1203/)
+
+His main is still c92aa9f65, inside this branch (nothing to merge); all 36 interface.rs files of his main are
+byte-identical here. Every job ran on the ARM64 machine.
+
+### IX.1 The null ppPreviousState defect, stated through the serving glue (the check's blocking 1)
+- exact tests `a_swap_with_a_null_previous_state_still_swaps_in_the_state_passed`: C calls SwapDeviceContextState through
+  the serving glue over the recorder, each state once with an out-pointer and once with null: four swaps reach the
+  implementation, each once, and the null one passes the same state as the one with an out (the recorder's argument
+  line, the reference).
+- The sibling rule for every entry with an optional out-pointer: the C caller's null sweep reads, before and after each
+  call, how many calls the hostile implementations were asked on its own thread (`asked_here`, counted in each hostile
+  crate whose API has such an entry). A call with the out-pointer null counts as answered only when it succeeded and
+  asked the implementation exactly once (never, for the six getters `Exception::Kept` answers from the record). The
+  honest test states that every one of the 57 entries (60 out-pointers) did: 0 missed.
+- Plants (one per out-pointer: the entry returns before the implementation is asked when it is null, S_OK or nothing):
+  60 of 60 CAUGHT, and the check's y1 and z10 CAUGHT by the C caller and by the exact tests alone.
+
+### IX.2 A getter hands out the object the caller holds (the open point; COM's identity)
+COM's bookkeeping serves an implementation's value as the object already served for an equal value of the same type and
+kind while that one lives, else as a new object: real Direct3D 11 answers RSGetState with the pointer RSSetState set.
+- objects.rs `serve`: the value's `Hash` once, then its `PartialEq` against each object entered under the same type,
+  kind (IUnknown's table) and hash, each under no lock and caught (a panicking Hash serves a new object, never entered;
+  a panicking PartialEq is not equal). A server that missed enters its object only if nothing was entered under the key
+  since its look; else it compares the newer ones first, so two servers of equal values at once serve one object.
+  An object leaves the index at its last Release, before its word is given back. Whatever the implementation answers,
+  the object handed out is one of ours of the value's type and of the kind asked for.
+- src/trust.rs: the glue now asks Hash and PartialEq (never Clone), with what it holds whatever they answer.
+- The hostile set: Hash and PartialEq answer by identity, and in Direct3D 11's hostile crate lie at their own sites
+  (`Site::Equal`, `Site::Hash`: panic, re-enter, never return) and answer equal always or hash all alike.
+- The recorder answers an object a test names (`recorder::answer_next(identity)`, Direct3D 11's recorder only, whose
+  tests use it), as a system answers the object that was set.
+- Tests: COM `a_value_equal_to_a_living_objects_is_served_as_that_object`, `a_panicking_hash_or_eq_serves_a_new_object`,
+  `of_two_equal_values_served_at_once_the_one_entered_first_is_the_object` (exactly three PartialEq asks);
+  handed_out `a_get_of_the_rasterizer_state_answers_the_object_set` (RSGetState answers the very state set, twice; an
+  answer never served is one new object, the same at its next answer; every recorder object dies) and
+  `a_swap_hands_back_the_state_swapped_out`; lies `the_implementations_identity_lies`.
+- Removed: `Counted::again` (reached by nothing).
+
+### IX.3 Results (MEASURED; evidence d3d/evidence/run-1203/)
+| What | At | Result |
+|---|---|---|
+| Gate gacd98 | 4d8e0c78d | generated twice IDENTICAL, SAME AS WRITTEN; check, clippy -D warnings, windows-gnu, windows-msvc 0; tests 0; tests under AddressSanitizer 0 (0 reports); C caller honest default and AddressSanitizer 0 ("cases 753 of 755, exports 9 of 9", "0 of the sweeps' calls missed"); exact 0 and AddressSanitizer 0 (0 reports); lengths 0 |
+| Generation and C tests gacd99, gacd100 | d460c8e7f, fd24bc0ed | IDENTICAL, SAME AS WRITTEN; C caller honest 0 and AddressSanitizer 0; exact 0 and AddressSanitizer 0 (0 reports) |
+| Plants gacd97: one per optional out-pointer (60, null_plants.py), the check's y1 and z10, this run's generated additions | 4d8fafb32 | cx 66 CAUGHT (60 null rows, y1, z10, 4 ask counts), 3 NOT FOUND (a row form, run again below); ho 4 of 4; lies 8 CAUGHT, 2 SURVIVED (the site table's two new rows: the table was replaced by the site's place, `site as usize`); every baseline 0 before and after |
+| Plants gacd98 (the NOT FOUND rows, y1 and z10 under the exact tests alone, every ho and lies row again) | 4d8e0c78d | 17 of 17 CAUGHT; baselines 0 before and after |
+| cargo-mutants 27.1.0, COM objects.rs, COM's own tests | 4d8e0c78d | 166: 111 caught, 38 unviable, 8 timeouts (the suite does not end: 600 s), 9 missed |
+| The 9 missed again with the Direct3D 11 recorder's tests, and the missed of a second round | 4d8e0c78d, d460c8e7f | `Address::get`, `Shield` drop, `Served::part`, `ObjectTable::take`, `query` caught; `Known::since` caught once COM's race test states its three asks; `Counted::again` reached by nothing: removed; the quarantine constants caught each in its own build (default, small-table); `FIRST_CHUNK << chunk` caught in the default build (the small-table suite never reaches the second chunk) |
+| cargo-mutants, the generator's lines changed this run | fd24bc0ed | 21 listed: 20 caught, 1 unviable, 0 missed (an equivalent guard and a second working-out of the counted crates removed on the way) |
+| AddressSanitizer fuzzing, seeds 31, 32, 33 x 10M: the hostile set; the C caller over every table | d460c8e7f | 3 of 3 status 0 (2182 to 2537 s, 0 reports, 0 panics back); 3 of 3 status 0 (224 to 297 s, 0 reports) |
+
+Unsafe lines (whole word, comment lines left out, .rs/.c/.h, exports of f11cc7563 and 4d8fafb32): COM direct 53/53,
+d3dcommon direct 29/29, DXGI direct 1,536/1,536, Direct3D 11 direct 4,222/4,227 (+5: the new exact test's five marked
+blocks, C calls over the serving glue), Direct3D 12 direct 455/455, the Direct3D 11 front 10/10, the Direct3D 12 front
+503/503; every interface, recorder, hostile and conformance crate 0.
+
+### IX.4 Next
+D3 step 1 (the (heap, index) line through both glues, the recorder, the hostile set, the suite, the C caller and plants):
+not started this run; it waits on nothing.
+
 ## VIII. Run of 2026-12-01: the null-out survivors, kept getters, the check's three plants (logs d3d/evidence/run-1202/)
 
 His main c92aa9f65 merged first (1a4f6fdd6, a normal merge, no conflict); its 34 interface.rs files are byte-identical
