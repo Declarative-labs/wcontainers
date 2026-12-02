@@ -1,7 +1,7 @@
 //! What the module documentation promises of the states, checked on every listed instruction's states: the FPCR bits a
 //! chip holds, register numbers chosen together, an access that only moves, FPSR beside FPCR, a system register
-//! encoding that decides the outcome alone, a condition that only chooses a path, a source that rounds nothing, and
-//! a predicate that leaves an element inactive.
+//! encoding that decides the outcome alone, a condition that only chooses a path, a source that rounds nothing, a
+//! predicate that leaves an element inactive, the one PSTATE control an MSR (immediate) writes, and a moved SVE load.
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
@@ -19,11 +19,15 @@ use wcontainers_processor_architecture::{ExecutionState, MemoryDelta, ProcessorA
 use wcontainers_processor_architecture_arm64::encoding::Field;
 use wcontainers_processor_architecture_arm64::floating_point::Precision;
 use wcontainers_processor_architecture_arm64::load_store::Transfer;
+use wcontainers_processor_architecture_arm64::load_store::scalable_access::{
+    AccessKind, to_scalable_access,
+};
+use wcontainers_processor_architecture_arm64::load_store::scalable_element_access::to_element_access;
 use wcontainers_processor_architecture_arm64::operand::{Operand, RegisterThirtyOne};
 use wcontainers_processor_architecture_arm64::scalable::is_unallocated;
 use wcontainers_processor_architecture_arm64::system_instruction::to_system_instruction_bytes;
 use wcontainers_processor_architecture_arm64::system_register::{
-    SystemRegisterAccess, to_system_register_access,
+    HeldRegister, SystemRegisterAccess, to_system_register_access,
 };
 use wcontainers_processor_architecture_arm64::{
     Arm64, CONDITIONS, DataAccess, Instruction, InstructionClass, InstructionFetch,
@@ -1188,4 +1192,148 @@ fn only_every_element_active_takes_every_combination_of_the_values() {
         }
     }
     assert!(active > 0 && partial > 0, "{active} {partial}");
+}
+
+/// The PSTATE control an [MSR (immediate)](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/MSR--immediate---Move-immediate-value-to-special-register-)
+/// word writes, by op1 (bits 18:16) and op2 (bits 7:5): op1 3 with op2 1 SSBS, 2 DIT and 4 TCO; none for any other.
+const fn to_written_control(word: u32) -> Option<HeldRegister> {
+    match ((word >> 16) & 0b111, (word >> 5) & 0b111) {
+        (3, 1) => Some(HeldRegister::SpeculativeStoreBypassSafe),
+        (3, 2) => Some(HeldRegister::DataIndependentTiming),
+        (3, 4) => Some(HeldRegister::TagCheckOverride),
+        _ => None,
+    }
+}
+
+/// An MSR (immediate) writes at most one PSTATE control: in a defined word, the one it writes takes every value with
+/// each of the others' rows, and the others take each of their values once, beside each other.
+#[test]
+fn an_msr_immediate_varies_only_the_control_it_writes() {
+    let instruction = Instruction::MsrImmediate;
+    let reserved = instruction
+        .to_record()
+        .map_or(&[][..], |record| record.reserved);
+    let (types, operands) = to_cases(instruction);
+    let words = to_words(instruction);
+    let controls: Vec<(usize, HeldRegister)> = (0..types.len())
+        .filter_map(|index| match types[index] {
+            OperandType::ProcessStateControl(held) => Some((index, held)),
+            _ => None,
+        })
+        .collect();
+    let (mut written, mut none) = (0, 0);
+    for states in group(&operands, |index| {
+        !controls.iter().any(|(control, _)| *control == index)
+    })
+    .values()
+    {
+        let Some(word) = words[&format!("{:?}", states[0])] else {
+            continue;
+        };
+        if reserved.iter().any(|pattern| pattern.is_matching(word)) {
+            continue;
+        }
+        let count = |index: usize| count_values(states, index);
+        let longest = |except: Option<HeldRegister>| {
+            controls
+                .iter()
+                .filter(|(_, held)| Some(*held) != except)
+                .map(|(index, _)| count(*index))
+                .max()
+                .unwrap_or(1)
+        };
+        match to_written_control(word) {
+            Some(held) => {
+                written += 1;
+                let Some((index, _)) = controls.iter().find(|(_, control)| *control == held) else {
+                    panic!("{word:#010x} writes {held:?}, which no operand holds");
+                };
+                assert_eq!(
+                    states.len(),
+                    count(*index) * longest(Some(held)),
+                    "{word:#010x}"
+                );
+                assert!(count(*index) > 1, "{word:#010x}");
+            }
+            None => {
+                none += 1;
+                assert_eq!(states.len(), longest(None), "{word:#010x}");
+            }
+        }
+    }
+    assert!(written > 0 && none > 0, "{written} {none}");
+}
+
+/// Where an SVE load is moved (any access but the one at the lower page's start, untagged, on a page it may read and
+/// write, or code at its page's end), its predicate and its offset take each of their values once beside each other,
+/// and every other value one: each group of states that differ only in what the state holds and the immediates is as
+/// long as the longest list of values in it.
+#[test]
+fn a_moved_sve_load_takes_its_predicate_and_offset_each_once() {
+    let (mut moved, mut beside) = (0, 0);
+    for instruction in Arm64::<User>::list_instructions() {
+        let load = match (
+            to_scalable_access(instruction),
+            to_element_access(instruction),
+        ) {
+            (Some(access), _) => access.kind != AccessKind::Store,
+            (None, Some(access)) => access.kind != AccessKind::Store,
+            (None, None) => false,
+        };
+        if !load {
+            continue;
+        }
+        let (types, operands) = to_cases(instruction);
+        let is_place = |operand_type: OperandType| {
+            matches!(
+                operand_type,
+                OperandType::AccessPlacement
+                    | OperandType::ScalableStructurePlacement
+                    | OperandType::ElementPlacement
+                    | OperandType::AddressTag
+                    | OperandType::DataPagePermission(_)
+                    | OperandType::CodePlacement
+            )
+        };
+        let find = |wanted: fn(OperandType) -> bool| types.iter().position(|t| wanted(*t));
+        let placement = find(|t| {
+            matches!(
+                t,
+                OperandType::AccessPlacement
+                    | OperandType::ScalableStructurePlacement
+                    | OperandType::ElementPlacement
+            )
+        });
+        let tag = find(|t| t == OperandType::AddressTag);
+        let lower = find(|t| t == OperandType::DataPagePermission(DataPage::Lower));
+        let code = find(|t| t == OperandType::CodePlacement);
+        let Some(placement) = placement else {
+            continue;
+        };
+        let key = |index: usize| to_register_kind(types[index]).is_some() || is_place(types[index]);
+        for states in group(&operands, key).values() {
+            let state = states[0];
+            let plain = state[placement]
+                == OperandValue::AccessPlacement(AccessPlacement::LowerPageStart)
+                && tag.is_none_or(|index| state[index] == OperandValue::Bits(0))
+                && lower.is_some_and(|index| state[index] == READ_WRITE);
+            let at_page_end = code.is_some_and(|index| {
+                state[index] == OperandValue::CodePlacement(CodePlacement::PageEnd)
+            });
+            if plain && !at_page_end {
+                continue;
+            }
+            moved += 1;
+            let counts: Vec<usize> = (0..types.len())
+                .filter(|index| !key(*index))
+                .map(|index| count_values(states, index))
+                .collect();
+            let longest = counts.iter().copied().max().unwrap_or(1);
+            if counts.iter().filter(|count| **count > 1).count() > 1 {
+                beside += 1;
+            }
+            assert_eq!(states.len(), longest, "{instruction:?}: {counts:?}");
+        }
+    }
+    assert!(moved > 0 && beside > 0, "{moved} {beside}");
 }
