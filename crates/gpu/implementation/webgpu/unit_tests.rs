@@ -51,6 +51,7 @@ mod pulled;
 mod queries;
 
 mod arena_ranges;
+mod arena_slices;
 mod bindings;
 mod bounds;
 mod copies;
