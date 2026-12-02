@@ -2325,3 +2325,59 @@ His main is still c92aa9f65 and is in the branch (MEASURED: `merge-base --is-anc
 - BAS: a chip that does not match an A64 breakpoint whose BAS is not 0b1111 would show F03; none at hand.
 - The SCTLR bits no test here can see by running, SME, linux-process's SA_SIGINFO guard and Hypervisor.framework's crate: as in the twelfth run.
 - The cost of the second run a state (about twice the time, INFERRED): a later optimizing phase.
+
+## The changes of the run that counts (run of 2026-12-02, fourteenth)
+
+His main moved twice during this run: 27a4e47dc (the volatile bytes subtrait, the byte sink and source errors), merged as 4fc31050a, and 2cdee58f9 (the capability table's constructor and errors), merged as 05b2b9bb6. Neither touches this track. 90 files beside the 34 `crates/X/interface.rs` of his main, 0 differ (MEASURED).
+
+### (1) The check's blocking item: the hook could get the first run's changes
+
+- The first run's own page holds zeros but for the instruction, so an instruction that reads or writes its own page changes other bytes there than the run that counts. No test stated those bytes, so the check's plant K08 (`Ok(discarded)`) survived.
+- New KVM test `an_instruction_that_reads_or_writes_its_own_page_reports_what_the_state_gives_there`, every loading, both entry paths. The code page is writable and fetchable; after the instruction are 0x1111_1111, 0, 0x2222_2222, 0; X2 points there, X3 = 1. Values from the Arm manual: STR WZR reports [(CODE+4, [0; 4])]; STP XZR, XZR reports [(CODE+4, [0; 4]), (CODE+12, [0; 4])]; LDADD W3, W4 reports [(CODE+4, [0x12])] and X4 = 0x1111_1111; LDR Q0 gives V0 = 0x2222_2222_0000_0000_1111_1111; LDR P0 gives P0 = 0x1111 (SVE only). Each ends at CODE+4 with no exception. Runs that do not meet may come in any order, so the test sorts them.
+- `to_one_instruction` now takes only the first run's exception and program counter. Every other value of that run comes from a page that is not the state's, so the code can no longer hand one out.
+- `a_run_is_one_instruction_only_where...` gains a case: with a next address, a run that ends as the first run did is still refused. It catches the check's K30.
+
+### (2) Plants (MEASURED; job nr14f 20261202-221035-2870837 at 9edafa1c9, each alone, release, the library with the ignored tests; the same 65 at e29c0f012, job nr14p 20261202-214635-1749332)
+
+- 65 entries: 61 CAUGHT, the control passes, 3 survive (F03 and K20, BAS 0b0000; K03, PMC 0b11).
+- K08 is CAUGHT, by the new test alone.
+- Each value `execute_one_instruction` returns or hands to the hook, all CAUGHT: R01 both runs' changes, R02 cut to one, R03 none, R04 the hook skips the first, R05 the hook gets the first only, R06 general purpose, vector and predicate registers each as before the run, R07 the first run's exception, R08 the run's own exception kept, R09 to R11 each field of the refusal, R12 the fetch bound from the last state's resolving.
+- The program counter gets no plant: the run counts only where it equals the first run's (or the next address), so the two are one value.
+- Registers no instruction can load from memory (SP, NZCV, FPCR, FPSR, TPIDR_EL0, FFR, the monitor) get none either: the two runs differ only in the own page's bytes and in which pages can be fetched.
+- Siblings, each hook that passes a run's changes on, all CAUGHT: H01 held memory misses the changes, H02 changes not passed on, H03 the resident run's hook given directly, H04 the window joiner drops a change. The F group of the thirteenth run is CAUGHT again but F03; F13 cannot be written any more.
+- The order of changes that do not meet is not promised, so no plant reverses it.
+- PMC 0b11 adds EL1, where MDSCR_EL1.KDE is clear, so no breakpoint is ever taken there; BAS 0b0000 matches alike on Neoverse V2. Both are noted in the source.
+
+### (3) The mutation bar (MEASURED, cargo-mutants 27.1.0 in a target folder on the machine, never in a lock file)
+
+- implementation.rs whole, the hand-written source file this run changes, job nr14 20261202-214658-1776932 at e29c0f012: "502 mutants tested in 38m: 1 missed, 406 caught, 95 unviable", 0 timeouts. implementation.rs is the same at 9edafa1c9.
+- The one missed is BAS again (`0b1111 << 5` made `>> 5`).
+
+### (4) The self-comparing suite cases
+
+- The order allowed giving `execute_agrees_with_execute_in_place`, `execution_is_deterministic` and `measured_behavior_agrees_with_the_source` an independent reference or removing them.
+- Removing them breaks the linter's `conformance_not_run` (rule A7, his ruling of 2026-11-19: one `tests!` invocation runs the whole suite). A reference needs a change to `behavior-source/conformance/suite.rs`, not this track's. So conformance_run.rs is as it was (e29c0f012 tried it, 9edafa1c9 restores it). Brought up as one line.
+- `measured_behavior_agrees_with_the_source` still fails at suite.rs:90 ("an instruction shows no one known behavior"), as before this run. The bar runs it alone and names the failure.
+
+### (5) The check's other non-blocking items
+
+1. K03: equivalent, noted in the source.
+2. K30: CAUGHT now.
+3. K20 (BAS): as before; waits on a chip that tells BAS values apart.
+4. C14d: caught by the whole suite, as the check found.
+5. The known failure: named in the bar above.
+6. The second run's cost: 1.63 times over all 25,783,210 generated states (the check's measurement), not "about twice".
+7. step.c: the duplicate COSP word is gone from the probe copy in the scratch folder.
+
+### The bar (MEASURED, job nr14f 20261202-221035-2870837 at 9edafa1c9, release, Graviton4, Linux 7.0.0-1018-aws)
+
+- fmt 0, clippy -D warnings 0 over kvm-single-step, kvm and kvm direct.
+- Their tests with the ignored ones, but the known failure: 9 binaries, 101 passed, 0 failed; the new test, `execute_agrees_with_execute_in_place` and `execution_is_deterministic` ok. The known failure alone: "panicked at crates/behavior-source/conformance/suite.rs:90:9".
+- kvm-single-step's library tests with the ignored ones, 3 rounds: 52 passed, 0 failed each.
+- The linter (reviewable-rust da55b9d7, no model key): "ADDED-LINES 134 FINDINGS-ON-ADDED 0" since 4fc31050a.
+
+### Next
+
+- BAS and PMC: no chip at hand tells them apart.
+- The self-comparing suite cases: his word on a reference in the suite.
+- SCTLR bits with no EL0 effect here, SME, linux-process's SA_SIGINFO guard, Hypervisor.framework's crate: as in the twelfth run.
