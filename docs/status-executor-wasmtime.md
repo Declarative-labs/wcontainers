@@ -8,7 +8,28 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-01: the frame and group checks stated at their edge bytes (newest)
+## X2, 2026-12-02: every frame and group bound generated at its byte (newest)
+
+The check's plant P03 (the join's bottom a byte low) survived. One generator now covers every place in `full.rs` where a
+frame or group bound is made, joined, shifted or compared: `shape.rs`
+`every_frame_and_group_bound_holds_on_both_sides_of_its_byte_x86_64` (23 bounds, the sites on both sides of each byte)
+and `full_runs.rs` `every_emitted_frame_and_group_bound_tests_exactly_its_bytes` (6 bounds of the emitted checks, run
+with the byte past them on a page that allows nothing). 86 plants, a one-byte move each way of each place, are all
+caught by the generators at `662be0d19` (MEASURED, jobs `xw-r500` to `xw-r503`); two of them (the meeting frames'
+bottom down, top up) never reach a fixpoint and are stopped at 900 s.
+
+The generator found a real bug: a stack pointer access of an instruction that moves the stack pointer before its access
+was measured from the moved stack pointer, but x86-64's push and call give their addresses from the one before. A push of
+`[rsp+33]` under a frame ending at 40, and a call's return address under a frame ending a byte below the stack pointer,
+went unchecked. `53bfceb73` measures every stack access from the stack pointer before the instruction, with its write
+back before it (ARM64 pre-index gives the same answer). The skip of a move down the frame already reaches compares only
+the frame's bottom now: its top was never decisive (the check's P14), and a skip keeps the frame as it is.
+
+cargo-mutants 27.1.0 over this run's diff of `full.rs`: 22 mutants, 19 caught, 2 timeouts, 1 unviable, 0 missed
+(MEASURED, job `xw-m50/20261201-235431-493437`, unplanted pass 0 first). The bar at `662be0d19` holds: fmt, clippy, the
+translator, random and executor suites 0; 14.96 ns per call and return (MEASURED, job `xw-c50`).
+
+## X2, 2026-12-01: the frame and group checks stated at their edge bytes
 
 The check's plant F1 (the frame guard `lo <= high + 16`) survived: a known frame a few bytes above a check joined it
 across bytes nothing tested. `shape.rs` `a_frame_a_gap_above_a_check_stays_apart_from_it_x86_64` states the sites for
