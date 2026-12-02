@@ -29,8 +29,8 @@ const MOST: u64 = 1 << 16;
 const NULL_TRIES: u32 = 1024;
 
 /// What one run counts, in the order the C writes them.
-const COUNTED: [&str; 26] = [
-    "calls", "swept", "skipped", "succeeded", "failed", "adopted", "released", "stale_this", "wrong_this", "null_this", "garbage_this", "big_counts", "past_limit", "null_pointers", "exports_called", "query_interfaces", "query_left_pointer", "refused", "refused_wrong", "null_outs", "null_out_accepted", "checked_calls", "checked_accepted", "answered", "answered_wrong", "descriptors_passed",
+const COUNTED: [&str; 28] = [
+    "calls", "swept", "skipped", "succeeded", "failed", "adopted", "released", "stale_this", "wrong_this", "null_this", "garbage_this", "big_counts", "past_limit", "null_pointers", "exports_called", "query_interfaces", "query_left_pointer", "refused", "refused_wrong", "null_outs", "null_out_accepted", "checked_calls", "checked_accepted", "answered", "answered_wrong", "descriptors_passed", "outs_compared", "outs_dropped",
 ];
 
 /// The bit of a case's word in `answered` (caller.c) that says the case was called with its checked description zeroed;
@@ -96,6 +96,9 @@ struct Caller {
     optional_outs: Vec<Vec<(u32, OutKind)>>,
     /// Per case, then per export: whether the glues serve it (else it is refused, E_NOTIMPL, and asks nothing).
     glued: Vec<bool>,
+    /// Per case, then per export: the optional out-pointers the comparing sweep passes null while another out of a fixed
+    /// size is written (`compared_outs`).
+    compared: Vec<u32>,
 }
 
 /// The C caller's view of the set: every interface, its id, base and table, and the exports.
@@ -269,7 +272,7 @@ impl Writer<'_, '_> {
                     // metadata types an interface in as the interface itself (its pointer is implied).
                     let param = &method.params[position];
                     let interface = crate::emit::named(&param.ty).or_else(|| self.out_interface(param)).and_then(|key| plan.index.get(&key).copied()).map_or("-1".to_string(), |index| index.to_string());
-                    let _ = writeln!(text, "        void *{a} = s->polite ? held_kind_polite(s, {interface}, {}) : s->null_out >= 0 ? held_kind(s, {interface}) : pick_object(s, 1);", i32::from(*optional));
+                    let _ = writeln!(text, "        void *{a} = s->polite ? held_kind_polite(s, {interface}, {}) : s->null_out >= 0 || s->keep_mode ? held_kind(s, {interface}) : pick_object(s, 1);", i32::from(*optional));
                 }
                 Part::UnknownIn { .. } => {
                     // A foreign IUnknown is called by the glue: only a live COM object, ours, a released one of ours, or
@@ -328,6 +331,12 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "        (void){call};\n        int ok = 1;");
         }
         let _ = writeln!(text, "        s->counted[ok ? SUCCEEDED : FAILED]++;\n        s->last_ok = ok;");
+        // Every value out of a fixed size the call wrote, which the comparing sweep keeps or compares (`note_out`).
+        for (position, (_, part)) in glued.parts.iter().enumerate().filter(|(position, _)| *position < 32) {
+            if let Some(size) = fixed_out_size(part) {
+                let _ = writeln!(text, "        if (ok && s->keep_mode) note_out(s, {position}, a{position}, {size});");
+            }
+        }
         text.push_str(&after);
         for a in frees {
             let _ = writeln!(text, "        free((void *){a});");
@@ -380,6 +389,8 @@ impl Writer<'_, '_> {
         // Per case, then per export: every optional out-pointer by its annotation, and whether the case is glued.
         let mut case_optional_outs: Vec<Vec<(u32, OutKind)>> = Vec::new();
         let mut case_glued: Vec<bool> = Vec::new();
+        let mut case_compared: Vec<u32> = Vec::new();
+        let mut export_compared: Vec<u32> = Vec::new();
         let mut export_optional_outs: Vec<Vec<(u32, OutKind)>> = Vec::new();
         let mut export_checked: Vec<bool> = Vec::new();
         let mut export_outs: Vec<u32> = Vec::new();
@@ -412,6 +423,7 @@ impl Writer<'_, '_> {
                 });
                 case_optional_outs.push(optional_outs(slot.method));
                 case_glued.push(slot.glued.is_some());
+                case_compared.push(slot.glued.as_ref().map_or(0, |glued| compared_outs(glued, slot.method)));
                 case_checked.push(slot.glued.as_ref().is_some_and(|glued| self.has_checked(glued, slot.method, &format!("{}::{}", key.1, slot.method.name))));
                 case_outs.push(slot.glued.as_ref().map_or(0, |glued| glued.parts.iter().enumerate().filter(|(position, (_, part))| *position < 32 && is_out_pointer(part)).fold(0_u32, |mask, (position, _)| mask | (1 << position))));
                 match &slot.glued {
@@ -447,6 +459,7 @@ impl Writer<'_, '_> {
                 export_makes.extend(self.kinds_made(&glued, api));
                 export_riid.push(takes_riid(&glued));
                 export_null_answered.push(null_answered(&glued, function, &function.name)?);
+                export_compared.push(compared_outs(&glued, function));
                 export_optional_outs.push(optional_outs(function));
                 export_checked.push(self.has_checked(&glued, function, &function.name));
                 export_outs.push(glued.parts.iter().enumerate().filter(|(position, (_, part))| *position < 32 && is_out_pointer(part)).fold(0_u32, |mask, (position, _)| mask | (1 << position)));
@@ -505,6 +518,7 @@ impl Writer<'_, '_> {
             checked: case_checked.into_iter().chain(export_checked).collect(),
             optional_outs: case_optional_outs.into_iter().chain(export_optional_outs).collect(),
             glued: case_glued.into_iter().chain(export_glued).collect(),
+            compared: case_compared.into_iter().chain(export_compared).collect(),
         })
     }
 
@@ -714,6 +728,31 @@ fn optional_outs(method: &Method) -> Vec<(u32, OutKind)> {
         .collect()
 }
 
+/// The bytes a value out of a fixed size writes (a value, a structure, a fixed array), which the comparing sweep compares;
+/// none for any other part.
+fn fixed_out_size(part: &Part) -> Option<u64> {
+    match part {
+        Part::ValueOut { size, .. } => Some(*size),
+        Part::StructOut { coded } => Some(coded.size),
+        Part::FixedOut { length, size, .. } => Some(length * size),
+        _ => None,
+    }
+}
+
+/// The optional out-pointers of an entry the glues serve that the comparing sweep passes null while another out of a
+/// fixed size is written (bit n: parameter n): a call with it null must write every other out as a call with it given
+/// does, the header's promise that a null optional out drops only its own answer.
+fn compared_outs(glued: &Glued, method: &Method) -> u32 {
+    let fixed: Vec<usize> = glued.parts.iter().enumerate().filter(|(position, (_, part))| *position < 32 && fixed_out_size(part).is_some()).map(|(position, _)| position).collect();
+    glued
+        .parts
+        .iter()
+        .zip(&method.params)
+        .enumerate()
+        .filter(|(position, ((_, part), param))| *position < 32 && param.is_optional && is_out_pointer(part) && fixed.iter().any(|other| other != position))
+        .fold(0, |mask, (position, _)| mask | (1 << position))
+}
+
 /// Whether a part is a pointer the callee writes through (an out-pointer, which the sweep passes null).
 fn is_out_pointer(part: &Part) -> bool {
     matches!(part, Part::ObjectOut { .. } | Part::BoundOut { .. } | Part::InterfaceOut { .. } | Part::ValueOut { .. } | Part::StructOut { .. } | Part::LentOut { .. } | Part::FixedOut { .. } | Part::BytesOut { .. } | Part::ValuesOut { .. } | Part::ObjectsOut { .. } | Part::CountByPointer)
@@ -798,7 +837,7 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let interfaces: Vec<Key> = g.interface_api.keys().filter(|key| g.read.interfaces.contains_key(*key)).cloned().collect();
     let index: BTreeMap<Key, usize> = interfaces.iter().enumerate().map(|(at, key)| (key.clone(), at)).collect();
     let plan = Plan { interfaces, index };
-    let Caller { c, exports, called, case_names, reach, null_answered, checked, optional_outs, glued, .. } = writer.c_caller(&plan)?;
+    let Caller { c, exports, called, case_names, reach, null_answered, checked, optional_outs, glued, compared, .. } = writer.c_caller(&plan)?;
     // The interfaces no object the caller can hold answers must be exactly those src/api.rs names, each with its reason.
     // The spike's slice is Direct3D 11 cut down; Direct3D 12 is cut to what its users call, a set of its own kind.
     let sliced = g.apis.iter().any(|api| api.folder == "direct3d-11" && !api.only.is_empty());
@@ -898,7 +937,13 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     );
     let _ = writeln!(lib, "/// The bit of a word of `Counted::answered` set when the case was called with its checked description zeroed.\npub const CHECKED_BIT: u32 = {CHECKED_BIT};\n");
     let _ = writeln!(lib, "/// What one run counted, how many times it called each case (then each export) on its own object, and what its sweeps\n/// saw answered.\npub struct Counted {{\n    /// In the order of `COUNTED`.\n    pub counts: [u64; {}],\n    /// In the order of `CASES`, then `EXPORT_NAMES`.\n    pub reached: Vec<u64>,\n    /// In the same order: bit n (n below `CHECKED_BIT`) set when a call with out-pointer n null succeeded, and bit\n    /// `CHECKED_BIT` when the case was called with its checked description zeroed.\n    pub answered: Vec<u64>,\n}}\n", COUNTED.len());
-    let _ = writeln!(lib, "#[expect(unsafe_code, reason = \"the hostile C caller's one entry, which build.rs compiles\")]\nunsafe extern \"C\" {{\n    fn hostile_c_run(seed: u64, calls: u64, threads: u32, exports: *const usize, count: usize, report: *mut u64, reached: *mut u64, answered: *mut u64, reached_count: usize, asked: extern \"C\" fn() -> u64) -> i32;\n}}\n");
+    let _ = writeln!(
+        lib,
+        "/// Per case, then per export: the optional out-pointers the comparing sweep passes null while another out of a fixed size\n/// is written (bit n: parameter n), each of which must leave every other out as a call with it given writes it.\npub const COMPARED: [u32; {}] = [\n{}\n];\n",
+        compared.len(),
+        words(compared.iter().map(|mask| format!("{mask:#x}")).collect())
+    );
+    let _ = writeln!(lib, "#[expect(unsafe_code, reason = \"the hostile C caller's entries, which build.rs compiles\")]\nunsafe extern \"C\" {{\n    fn hostile_c_run(seed: u64, calls: u64, threads: u32, exports: *const usize, count: usize, report: *mut u64, reached: *mut u64, answered: *mut u64, reached_count: usize, asked: extern \"C\" fn() -> u64) -> i32;\n    fn hostile_c_compare(seed: u64, calls: u64, exports: *const usize, count: usize, report: *mut u64, compared: *mut u64, dropped: *mut u64, compared_count: usize, asked: extern \"C\" fn() -> u64) -> i32;\n}}\n");
     let _ = writeln!(lib, "/// The hostile implementation served as the libraries' exports, each as the address C calls, in C's order.\npub fn hostile_exports() -> Vec<usize> {{");
     let mut served: Vec<usize> = exports.iter().map(|(api, _)| *api).collect();
     served.dedup();
@@ -911,6 +956,17 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     }
     let fields: Vec<String> = exports.iter().map(|(api, name)| format!("library_{api}.{name} as usize")).collect();
     let _ = writeln!(lib, "    vec![{}]\n}}\n", fields.join(", "));
+    // The recorders, whose answers are known values, the same for the same call: the comparing sweep's implementations,
+    // whose own logs count the calls they are asked (the sweep runs on one thread).
+    // (Each API's objects are its own recorder crate's types, each crate with a log of its own.)
+    let recorders: Vec<String> = g.apis.iter().filter(|spec| spec.top_trait.is_some()).map(|spec| format!("{}_recorder::logged()", package(spec).replace('-', "_"))).collect();
+    let _ = writeln!(lib, "/// How many calls the recorders logged so far, which the comparing sweep reads before and after a call of its own.\nextern \"C\" fn recorders_asked() -> u64 {{\n    let logged = [{}];\n    logged.iter().map(|count| u64::try_from(*count).unwrap_or(u64::MAX)).fold(0, u64::wrapping_add)\n}}\n", recorders.join(", "));
+    let recorder_of = |api: usize| format!("{}_recorder::Recorder", package(g.apis[if own_library(api) { api } else { d3d11 }]).replace('-', "_"));
+    let _ = writeln!(lib, "/// The recorders served as the libraries' exports, each as the address C calls, in C's order.\npub fn recorder_exports() -> Vec<usize> {{");
+    for api in &served {
+        let _ = writeln!(lib, "    let library_{api} = {}::exports({});", direct_alias(g.apis[*api].folder), recorder_of(*api));
+    }
+    let _ = writeln!(lib, "    vec![{}]\n}}\n", fields.join(", "));
     // Every hostile crate whose objects answer an entry or export the null sweep calls with an out-pointer null that is
     // answered by handing out nothing: each counts the calls it is asked on each thread.
     let hostiles: Vec<usize> = writer.asked_apis()?.into_iter().collect();
@@ -919,7 +975,12 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     let _ = writeln!(lib, "/// Runs `calls` calls on each of `threads` threads of C, from `seed`, over `exports` (C's order); returns what C counted,\n/// or none when C refused the arguments.\npub fn run(seed: u64, calls: u64, threads: u32, exports: &[usize]) -> Option<Counted> {{");
     let _ = writeln!(lib, "    if exports.len() != EXPORTS {{\n        return None;\n    }}\n    let mut counts = [0_u64; {}];\n    let mut reached = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];\n    let mut answered = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];", COUNTED.len());
     let _ = writeln!(lib, "    #[expect(unsafe_code, reason = \"the hostile C caller's entry, given our own serving glue's exports and room for its counts\")]\n    // SAFETY: `hostile_c_run` reads `count` words at `exports`, each the address of an export of the serving glue in the\n    // order caller.c's EXPORTS names them (`hostile_exports`), writes COUNTED's length of words at `report`, and writes\n    // `reached_count` words at `reached` and at `answered`, which it first checks to be its cases and exports, and calls\n    // `asked_here`, a function of ours, from its threads.");
-    let _ = writeln!(lib, "    let status = unsafe {{ hostile_c_run(seed, calls, threads, exports.as_ptr(), exports.len(), counts.as_mut_ptr(), reached.as_mut_ptr(), answered.as_mut_ptr(), reached.len(), asked_here) }};\n    (status == 0).then_some(Counted {{ counts, reached, answered }})\n}}");
+    let _ = writeln!(lib, "    let status = unsafe {{ hostile_c_run(seed, calls, threads, exports.as_ptr(), exports.len(), counts.as_mut_ptr(), reached.as_mut_ptr(), answered.as_mut_ptr(), reached.len(), asked_here) }};\n    (status == 0).then_some(Counted {{ counts, reached, answered }})\n}}\n");
+    let _ = writeln!(lib, "/// What the comparing sweep counted, and per case then per export the out-pointers whose null call wrote every other\n/// fixed out as the call with every out given did.\n#[derive(Clone)]\npub struct Compared {{\n    /// In the order of `COUNTED`.\n    pub counts: [u64; {}],\n    /// In the order of `CASES`, then `EXPORT_NAMES`.\n    pub compared: Vec<u64>,\n    /// In the same order: bit n set when a call with out-pointer n null wrote another fixed out differently.\n    pub dropped: Vec<u64>,\n}}\n", COUNTED.len());
+    let _ = writeln!(lib, "/// Runs the comparing sweep from `seed` over `exports` (C's order) on one thread of C, after `calls` calls at random; none\n/// when C refused the arguments.\npub fn compare(seed: u64, calls: u64, exports: &[usize]) -> Option<Compared> {{");
+    let _ = writeln!(lib, "    if exports.len() != EXPORTS {{\n        return None;\n    }}\n    let mut counts = [0_u64; {}];\n    let mut compared = vec![0_u64; CASES.len() + EXPORT_NAMES.len()];\n    let mut dropped = vec![0_u64; compared.len()];", COUNTED.len());
+    let _ = writeln!(lib, "    #[expect(unsafe_code, reason = \"the hostile C caller's comparing entry, given our own serving glue's exports and room for its counts\")]\n    // SAFETY: `hostile_c_compare` reads `count` words at `exports`, each the address of an export of the serving glue in\n    // the order caller.c's EXPORTS names them, writes COUNTED's length of words at `report` and `compared_count` words at\n    // `compared` and at `dropped`, which it first checks to be its cases and exports, and calls `recorders_asked`, a\n    // function of ours.");
+    let _ = writeln!(lib, "    let status = unsafe {{ hostile_c_compare(seed, calls, exports.as_ptr(), exports.len(), counts.as_mut_ptr(), compared.as_mut_ptr(), dropped.as_mut_ptr(), compared.len(), recorders_asked) }};\n    (status == 0).then_some(Compared {{ counts, compared, dropped }})\n}}");
     std::fs::write(folder.join("caller.rs"), lib).map_err(|error| error.to_string())?;
     // The direct crate's manifest: the feature, cc only under it, the tests' own crates, and the two tests needing it.
     let manifest_path = direct.join("Cargo.toml");
@@ -943,6 +1004,10 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
         if spec.folder != "direct3d-11" {
             dev.push(format!("{} = {{ path = \"../../../{}\" }}", package(spec), spec.folder));
         }
+    }
+    // The recorders the comparing sweep serves (`recorder_exports`) and whose logs it reads (`recorders_asked`).
+    for spec in g.apis.iter().filter(|spec| spec.top_trait.is_some()) {
+        dev.push(format!("{}-recorder = {{ path = \"../../../{}/implementation/recorder\" }}", package(spec), spec.folder));
     }
     if !sliced_here {
         dev.push(format!("{}-recorder = {{ path = \"../recorder\" }}", package(g.apis[d3d11])));
@@ -983,7 +1048,7 @@ const C_PRELUDE: &str = r#"#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, COUNTED };
+enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, OUTS_COMPARED, OUTS_DROPPED, COUNTED };
 
 typedef struct GuidAbi { uint32_t data1; uint16_t data2, data3; uint8_t data4[8]; } GuidAbi;
 
@@ -1037,7 +1102,32 @@ struct State {
     /* The heaps' starts the serving glue answered (the descriptor line), the newest last, of which a descriptor is made. */
     uint64_t starts[16];
     uint32_t starts_count, starts_at;
+    /* The comparing sweep (`compare_outs`): `keep_mode` 1 while a call with every out given keeps the fixed outs it wrote,
+       2 while a call with one out null is compared with them; how many outs the call compared and found different; and,
+       per case then per export, bit n set when a call with out-pointer n null wrote every other fixed out as given. */
+    int compare_outs, keep_mode;
+    uint8_t kept[32][256];
+    uint32_t kept_size[32], kept_valid, compared_now, dropped_now;
+    uint64_t compared[CASES + EXPORTS + 1], dropped[CASES + EXPORTS + 1];
 };
+
+/* A fixed out a call wrote: kept (keep_mode 1), or compared with the one kept (keep_mode 2), but the out passed null. */
+static void note_out(State *s, int position, const uint8_t *bytes, uint64_t size) {
+    if (!bytes || size > sizeof s->kept[0]) return;
+    if (s->keep_mode == 1) {
+        memcpy(s->kept[position], bytes, size);
+        s->kept_size[position] = (uint32_t)size;
+        s->kept_valid |= 1u << position;
+        return;
+    }
+    if (position == s->null_out || !(s->kept_valid >> position & 1) || s->kept_size[position] != size) return;
+    s->counted[OUTS_COMPARED]++;
+    s->compared_now++;
+    if (memcmp(s->kept[position], bytes, size) != 0) {
+        s->counted[OUTS_DROPPED]++;
+        s->dropped_now++;
+    }
+}
 
 static uint64_t next(State *s) {
     uint64_t z = (s->rng += 0x9e3779b97f4a7c15ull);
@@ -1186,7 +1276,8 @@ static uint32_t *count_cell(State *s, uint64_t count) {
 }
 
 static uint8_t *out_bytes_fixed(State *s, uint64_t size) {
-    if (!s->polite && below(s, 16) == 0) { s->counted[NULL_POINTERS]++; return NULL; }
+    /* (The comparing sweep's pair of calls writes every out but the one passed null, so that each is compared.) */
+    if (!s->polite && !s->keep_mode && below(s, 16) == 0) { s->counted[NULL_POINTERS]++; return NULL; }
     uint8_t *bytes = malloc(size);
     if (bytes) memset(bytes, 0xa5, size);
     return bytes;
@@ -1400,6 +1491,39 @@ static void query_every_interface(State *s) {
     }
 }
 
+/* The comparing sweep's first call: the case (or, with `exports`, the export) called with every out given and its fixed
+   outs kept, the random numbers put back after it, so that the call with one out null that follows makes the same choices;
+   whether it succeeded having asked the implementation as the case asks it (`wants`). The out to be passed null is
+   restored too; the call after it compares (keep_mode 2). */
+static int keep_outs(State *s, uint64_t which, void *right, const uintptr_t *exports, uint64_t wants) {
+    uint64_t rng = s->rng;
+    int null_out = s->null_out;
+    s->null_out = -1;
+    s->keep_mode = 1;
+    s->kept_valid = 0;
+    uint64_t asked_before = s->asked();
+    if (exports) call_export(s, exports, which);
+    else call_slot(s, which, right);
+    int kept = s->last_ok && s->asked() - asked_before == wants;
+    s->rng = rng;
+    s->null_out = null_out;
+    s->keep_mode = kept ? 2 : 0;
+    s->compared_now = 0;
+    s->dropped_now = 0;
+    return kept;
+}
+
+/* After the call with out `position` null: whether the pair of calls is done (both succeeded, each having asked the
+   implementation as the case asks it), noting in `bits` that every
+   other fixed out it compared was as the call with every out given wrote it, or in `dropped` that one was not. */
+static int compared_with_kept(State *s, int kept, int asked_as_wanted, uint64_t *bits, uint64_t *dropped, int position) {
+    s->keep_mode = 0;
+    if (!kept || !s->last_ok || !asked_as_wanted) return 0;
+    if (s->compared_now && !s->dropped_now) *bits |= 1ull << position;
+    if (s->dropped_now) *dropped |= 1ull << position;
+    return 1;
+}
+
 static void sweep(State *s, const uintptr_t *exports) {
     s->exact = 1;
     int quiet = 0;
@@ -1470,11 +1594,16 @@ static void sweep(State *s, const uintptr_t *exports) {
             for (int again = 0; again < NULL_TRIES; again++) {
                 if (CASE_RIID[which]) s->forced_riid = again % INTERFACES;
                 s->polite = again % 2;
+                int kept = s->compare_outs && keep_outs(s, which, right, NULL, CASE_ASKS[which]);
                 uint64_t asked_before = s->asked();
                 call_slot(s, which, right);
                 uint64_t asked = s->asked() - asked_before;
                 s->polite = 0;
                 s->counted[NULL_OUTS]++;
+                if (s->compare_outs) {
+                    if (compared_with_kept(s, kept, asked == CASE_ASKS[which], &s->compared[which], &s->dropped[which], position)) break;
+                    continue;
+                }
                 if (s->last_ok && asked == CASE_ASKS[which]) { s->answered[which] |= 1ull << position; break; }
             }
             s->forced_riid = -1;
@@ -1490,11 +1619,16 @@ static void sweep(State *s, const uintptr_t *exports) {
             for (int again = 0; again < NULL_TRIES; again++) {
                 if (EXPORT_RIID[which]) s->forced_riid = again % INTERFACES;
                 s->polite = again % 2;
+                int kept = s->compare_outs && keep_outs(s, which, NULL, exports, 1);
                 uint64_t asked_before = s->asked();
                 call_export(s, exports, which);
                 uint64_t asked = s->asked() - asked_before;
                 s->polite = 0;
                 s->counted[NULL_OUTS]++;
+                if (s->compare_outs) {
+                    if (compared_with_kept(s, kept, asked == 1, &s->compared[CASES + which], &s->dropped[CASES + which], position)) break;
+                    continue;
+                }
                 if (s->last_ok && asked == 1) { s->answered[CASES + which] |= 1ull << position; break; }
             }
             s->forced_riid = -1;
@@ -1524,6 +1658,26 @@ static void sweep(State *s, const uintptr_t *exports) {
     s->exact = 0;
 }
 
+/* `calls` calls picked at random: mostly an entry of an object held, now and then an export, a release, a query or an
+   added reference. */
+static void random_calls(State *s, const uintptr_t *exports, uint64_t calls) {
+    for (uint64_t at = 0; at < calls; at++) {
+        s->counted[CALLS]++;
+        uint64_t roll = below(s, 256);
+        if (roll == 0 && EXPORTS) { call_export(s, exports, below(s, EXPORTS)); s->counted[EXPORTS_CALLED]++; }
+        else if (roll < 6) release_one(s);
+        else if (roll < 14) query_one(s);
+        else if (roll < 16) add_ref_one(s);
+        else {
+            int interface = -1;
+            void *right = held_as(s, &interface);
+            if (!right) s->counted[SKIPPED]++;
+            else if (CASE_COUNT[interface]) call_slot(s, CASES_OF[interface][below(s, CASE_COUNT[interface])], right);
+            else s->counted[SKIPPED]++;
+        }
+    }
+}
+
 typedef struct Job { uint64_t seed, calls; const uintptr_t *exports; State *state; uint64_t (*asked)(void); } Job;
 
 static void *run_thread(void *argument) {
@@ -1540,23 +1694,38 @@ static void *run_thread(void *argument) {
         if (any_held(s) && tries > 64) break;
     }
     sweep(s, job->exports);
-    for (uint64_t at = 0; at < job->calls; at++) {
-        s->counted[CALLS]++;
-        uint64_t roll = below(s, 256);
-        if (roll == 0 && EXPORTS) { call_export(s, job->exports, below(s, EXPORTS)); s->counted[EXPORTS_CALLED]++; }
-        else if (roll < 6) release_one(s);
-        else if (roll < 14) query_one(s);
-        else if (roll < 16) add_ref_one(s);
-        else {
-            int interface = -1;
-            void *right = held_as(s, &interface);
-            if (!right) s->counted[SKIPPED]++;
-            else if (CASE_COUNT[interface]) call_slot(s, CASES_OF[interface][below(s, CASE_COUNT[interface])], right);
-            else s->counted[SKIPPED]++;
-        }
-    }
+    random_calls(s, job->exports, job->calls);
     for (int at = 0; at < INTERFACES; at++) while (s->count[at]) release(s, s->held[at][--s->count[at]]);
     return NULL;
+}
+
+/* The comparing sweep, on one thread: the exports until some object is held, `calls` calls at random to hold objects of
+   more kinds, then the sweeps, each null out-pointer's call paired with a call with every out given (`keep_outs`); writes
+   what it counted and, per case then per export, the out-pointers whose null call wrote every other fixed out as the given
+   call did, and those whose did not. */
+int hostile_c_compare(uint64_t seed, uint64_t calls, const uintptr_t *exports, size_t count, uint64_t *report, uint64_t *compared, uint64_t *dropped, size_t compared_count, uint64_t (*asked)(void)) {
+    if (count != EXPORTS || compared_count != CASES + EXPORTS || !asked) return 1;
+    State *s = calloc(1, sizeof(State));
+    if (!s) return 2;
+    s->rng = seed * 0x9e3779b97f4a7c15ull + 1;
+    s->asked = asked;
+    s->forced_riid = -1;
+    s->null_out = -1;
+    s->compare_outs = 1;
+    for (int tries = 0; tries < 4096; tries++) {
+        call_export(s, exports, below(s, EXPORTS ? EXPORTS : 1));
+        if (any_held(s) && tries > 64) break;
+    }
+    random_calls(s, exports, calls);
+    sweep(s, exports);
+    for (int at = 0; at < INTERFACES; at++) while (s->count[at]) release(s, s->held[at][--s->count[at]]);
+    for (int counted = 0; counted < COUNTED; counted++) report[counted] = s->counted[counted];
+    for (size_t which = 0; which < compared_count; which++) {
+        compared[which] = s->compared[which];
+        dropped[which] = s->dropped[which];
+    }
+    free(s);
+    return 0;
 }
 
 int hostile_c_run(uint64_t seed, uint64_t calls, uint32_t threads, const uintptr_t *exports, size_t count, uint64_t *report, uint64_t *reached, uint64_t *answered, size_t reached_count, uint64_t (*asked)(void)) {

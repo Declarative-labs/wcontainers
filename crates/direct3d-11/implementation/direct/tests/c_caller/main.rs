@@ -12,8 +12,8 @@ use wcontainers_direct3d_11::enumerations::CreateDeviceFlag;
 mod caller;
 
 use caller::{
-    CALLED, CASES, CHECKED, CHECKED_BIT, COUNTED, EXPORT_NAMES, GLUED, NULL_ANSWERED,
-    OPTIONAL_OUTS, OUT_KINDS, UNREACHABLE, hostile_exports, run,
+    CALLED, CASES, CHECKED, CHECKED_BIT, COMPARED, COUNTED, EXPORT_NAMES, GLUED, NULL_ANSWERED,
+    OPTIONAL_OUTS, OUT_KINDS, UNREACHABLE, compare, hostile_exports, recorder_exports, run,
 };
 use wcontainers_direct3d_11_hostile::{self as hostile, Lie, Objects, Site, Way, When};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
@@ -199,6 +199,71 @@ fn every_optional_out_of_the_header_is_swept_whatever_its_kind() {
         differing,
         Vec::<String>::new(),
         "the sweep's out-pointers are not the header's optional ones"
+    );
+}
+
+/// A null optional out-pointer drops only its own answer: over the recorders (whose answers are known values, the same for
+/// the same call), each case and export the comparing sweep reaches is called once with every out given and once with the
+/// optional out null, with the same arguments, and every other out of a fixed size the second call wrote must be what the
+/// first wrote. Every out-pointer `COMPARED` names, of a case some object the caller can hold answers, must be compared.
+#[test]
+fn a_null_optional_out_drops_only_its_own_answer() {
+    quiet();
+    // Four sweeps of their own seeds, each on one thread after 20,000 calls at random (which make objects of the kinds the
+    // sweep's own calls seldom make, a swap chain): what one sweep's random choices never reach, another's does.
+    let exports = recorder_exports();
+    let runs: Vec<_> = (5..9)
+        .map(|seed| compare(seed, 20_000, &exports).expect("the C caller took its arguments"))
+        .collect();
+    let mut result = runs[0].clone();
+    for run in &runs[1..] {
+        for (total, counted) in result.counts.iter_mut().zip(&run.counts) {
+            *total += counted;
+        }
+        for (into, from) in result
+            .compared
+            .iter_mut()
+            .zip(&run.compared)
+            .chain(result.dropped.iter_mut().zip(&run.dropped))
+        {
+            *into |= from;
+        }
+    }
+    let names: Vec<&str> = CASES.iter().chain(EXPORT_NAMES.iter()).copied().collect();
+    let unreachable: Vec<&str> = UNREACHABLE.iter().map(|(name, _)| *name).collect();
+    let missing: Vec<String> = names
+        .iter()
+        .zip(COMPARED.iter().zip(&result.compared))
+        .filter(|(name, (want, _))| **want != 0 && !unreachable.contains(name))
+        .filter_map(|(name, (want, have))| {
+            let left = u64::from(*want) & !*have;
+            (left != 0).then(|| format!("{name}: {left:#x}"))
+        })
+        .collect();
+    let expected: u32 = COMPARED.iter().map(|mask| mask.count_ones()).sum();
+    println!(
+        "C CALLER COMPARED: {} fixed outs compared, {} different; out-pointers named {expected}, of which never compared {}",
+        count(&result.counts, "outs_compared"),
+        count(&result.counts, "outs_dropped"),
+        missing.len()
+    );
+    let differing: Vec<String> = names
+        .iter()
+        .zip(&result.dropped)
+        .filter(|(_, bits)| **bits != 0)
+        .map(|(name, bits)| format!("{name}: {bits:#x}"))
+        .collect();
+    // (The hostile tests' quiet panic hook prints no assertion: what fails is printed first.)
+    println!("C CALLER COMPARED DIFFERING: {differing:?}; NEVER COMPARED: {missing:?}");
+    assert_eq!(
+        differing,
+        Vec::<String>::new(),
+        "a call with an optional out-pointer null (bit n: parameter n) wrote another out differently from the call with it given"
+    );
+    assert_eq!(
+        missing,
+        Vec::<String>::new(),
+        "out-pointers the comparing sweep never compared"
     );
 }
 

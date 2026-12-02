@@ -42,8 +42,10 @@ wcontainers-direct3d-11-hostile = { path = "../hostile" }
 wcontainers-direct3d-12-hostile = { path = "../../../direct3d-12/implementation/hostile" }
 wcontainers-directx-graphics-infrastructure-hostile = { path = "../../../directx-graphics-infrastructure/implementation/hostile" }
 wcontainers-direct3d-12 = { path = "../../../direct3d-12" }
-wcontainers-direct3d-11-recorder = { path = "../recorder" }
+wcontainers-direct3d-common-recorder = { path = "../../../direct3d-common/implementation/recorder" }
 wcontainers-directx-graphics-infrastructure-recorder = { path = "../../../directx-graphics-infrastructure/implementation/recorder" }
+wcontainers-direct3d-11-recorder = { path = "../../../direct3d-11/implementation/recorder" }
+wcontainers-direct3d-12-recorder = { path = "../../../direct3d-12/implementation/recorder" }
 
 # A C boundary: its own table only so that unsafe code is denied, not forbidden, each use marked with its reason;
 # every other line is the workspace's ([workspace.lints] of the root manifest).

@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, COUNTED };
+enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, OUTS_COMPARED, OUTS_DROPPED, COUNTED };
 
 typedef struct GuidAbi { uint32_t data1; uint16_t data2, data3; uint8_t data4[8]; } GuidAbi;
 
@@ -659,7 +659,32 @@ struct State {
     /* The heaps' starts the serving glue answered (the descriptor line), the newest last, of which a descriptor is made. */
     uint64_t starts[16];
     uint32_t starts_count, starts_at;
+    /* The comparing sweep (`compare_outs`): `keep_mode` 1 while a call with every out given keeps the fixed outs it wrote,
+       2 while a call with one out null is compared with them; how many outs the call compared and found different; and,
+       per case then per export, bit n set when a call with out-pointer n null wrote every other fixed out as given. */
+    int compare_outs, keep_mode;
+    uint8_t kept[32][256];
+    uint32_t kept_size[32], kept_valid, compared_now, dropped_now;
+    uint64_t compared[CASES + EXPORTS + 1], dropped[CASES + EXPORTS + 1];
 };
+
+/* A fixed out a call wrote: kept (keep_mode 1), or compared with the one kept (keep_mode 2), but the out passed null. */
+static void note_out(State *s, int position, const uint8_t *bytes, uint64_t size) {
+    if (!bytes || size > sizeof s->kept[0]) return;
+    if (s->keep_mode == 1) {
+        memcpy(s->kept[position], bytes, size);
+        s->kept_size[position] = (uint32_t)size;
+        s->kept_valid |= 1u << position;
+        return;
+    }
+    if (position == s->null_out || !(s->kept_valid >> position & 1) || s->kept_size[position] != size) return;
+    s->counted[OUTS_COMPARED]++;
+    s->compared_now++;
+    if (memcmp(s->kept[position], bytes, size) != 0) {
+        s->counted[OUTS_DROPPED]++;
+        s->dropped_now++;
+    }
+}
 
 static uint64_t next(State *s) {
     uint64_t z = (s->rng += 0x9e3779b97f4a7c15ull);
@@ -808,7 +833,8 @@ static uint32_t *count_cell(State *s, uint64_t count) {
 }
 
 static uint8_t *out_bytes_fixed(State *s, uint64_t size) {
-    if (!s->polite && below(s, 16) == 0) { s->counted[NULL_POINTERS]++; return NULL; }
+    /* (The comparing sweep's pair of calls writes every out but the one passed null, so that each is compared.) */
+    if (!s->polite && !s->keep_mode && below(s, 16) == 0) { s->counted[NULL_POINTERS]++; return NULL; }
     uint8_t *bytes = malloc(size);
     if (bytes) memset(bytes, 0xa5, size);
     return bytes;
@@ -1065,6 +1091,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
     }
@@ -1097,6 +1124,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 8);
         free((void *)a0);
         break;
     }
@@ -1112,6 +1140,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 264);
         free((void *)a0);
         break;
     }
@@ -1127,6 +1156,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 328);
         free((void *)a0);
         break;
     }
@@ -1142,6 +1172,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 24);
         free((void *)a0);
         break;
     }
@@ -1173,6 +1204,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 32);
         free((void *)a0);
         break;
     }
@@ -1263,6 +1295,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 8);
         free((void *)a0);
         break;
     }
@@ -1278,6 +1311,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 16);
         free((void *)a0);
         break;
     }
@@ -1293,6 +1327,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 16);
         free((void *)a0);
         break;
     }
@@ -1309,6 +1344,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
     }
@@ -1341,6 +1377,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 8);
         free((void *)a0);
         break;
     }
@@ -1400,7 +1437,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *);
         F f = (F)((*(void ***)right)[7]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 133, 1) : s->null_out >= 0 ? held_kind(s, 133) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 133, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 133) : pick_object(s, 1);
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -1430,7 +1467,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *);
         F f = (F)((*(void ***)right)[9]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 23, 0) : s->null_out >= 0 ? held_kind(s, 23) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 23, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 23) : pick_object(s, 1);
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -1456,7 +1493,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *);
         F f = (F)((*(void ***)right)[11]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 23, 0) : s->null_out >= 0 ? held_kind(s, 23) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 23, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 23) : pick_object(s, 1);
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -1475,6 +1512,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 52);
         free((void *)a0);
         break;
     }
@@ -1490,6 +1528,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 24);
         free((void *)a0);
         break;
     }
@@ -1579,7 +1618,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, const uint8_t *, void **);
         F f = (F)((*(void ***)right)[7]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 24);
         void **a2 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
@@ -1598,7 +1637,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, const uint8_t *, void **);
         F f = (F)((*(void ***)right)[8]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 20);
         void **a2 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
@@ -1617,7 +1656,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, const uint8_t *, void **);
         F f = (F)((*(void ***)right)[9]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 20);
         void **a2 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
@@ -1636,7 +1675,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, const uint8_t *, void **);
         F f = (F)((*(void ***)right)[10]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 24);
         void **a2 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
@@ -1683,7 +1722,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         uint64_t n1 = pick_count(s);
         uint8_t *a0 = elements(s, n1, 1);
         uintptr_t a1 = (uintptr_t)n1;
-        void *a2 = s->polite ? held_kind_polite(s, 8, 1) : s->null_out >= 0 ? held_kind(s, 8) : pick_object(s, 1);
+        void *a2 = s->polite ? held_kind_polite(s, 8, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 8) : pick_object(s, 1);
         void **a3 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 3) { free((void *)a3); a3 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3);
@@ -1704,7 +1743,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         uint64_t n1 = pick_count(s);
         uint8_t *a0 = elements(s, n1, 1);
         uintptr_t a1 = (uintptr_t)n1;
-        void *a2 = s->polite ? held_kind_polite(s, 8, 1) : s->null_out >= 0 ? held_kind(s, 8) : pick_object(s, 1);
+        void *a2 = s->polite ? held_kind_polite(s, 8, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 8) : pick_object(s, 1);
         void **a3 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 3) { free((void *)a3); a3 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3);
@@ -1733,7 +1772,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         uint8_t *a4 = elements(s, n5, 4);
         uint32_t a5 = (uint32_t)n5;
         uint32_t a6 = (uint32_t)pick_value(s);
-        void *a7 = s->polite ? held_kind_polite(s, 8, 1) : s->null_out >= 0 ? held_kind(s, 8) : pick_object(s, 1);
+        void *a7 = s->polite ? held_kind_polite(s, 8, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 8) : pick_object(s, 1);
         void **a8 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 8) { free((void *)a8); a8 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3, a4, a5, a6, a7, a8);
@@ -1756,7 +1795,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         uint64_t n1 = pick_count(s);
         uint8_t *a0 = elements(s, n1, 1);
         uintptr_t a1 = (uintptr_t)n1;
-        void *a2 = s->polite ? held_kind_polite(s, 8, 1) : s->null_out >= 0 ? held_kind(s, 8) : pick_object(s, 1);
+        void *a2 = s->polite ? held_kind_polite(s, 8, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 8) : pick_object(s, 1);
         void **a3 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 3) { free((void *)a3); a3 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3);
@@ -1777,7 +1816,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         uint64_t n1 = pick_count(s);
         uint8_t *a0 = elements(s, n1, 1);
         uintptr_t a1 = (uintptr_t)n1;
-        void *a2 = s->polite ? held_kind_polite(s, 8, 1) : s->null_out >= 0 ? held_kind(s, 8) : pick_object(s, 1);
+        void *a2 = s->polite ? held_kind_polite(s, 8, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 8) : pick_object(s, 1);
         void **a3 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 3) { free((void *)a3); a3 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3);
@@ -1798,7 +1837,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         uint64_t n1 = pick_count(s);
         uint8_t *a0 = elements(s, n1, 1);
         uintptr_t a1 = (uintptr_t)n1;
-        void *a2 = s->polite ? held_kind_polite(s, 8, 1) : s->null_out >= 0 ? held_kind(s, 8) : pick_object(s, 1);
+        void *a2 = s->polite ? held_kind_polite(s, 8, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 8) : pick_object(s, 1);
         void **a3 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 3) { free((void *)a3); a3 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3);
@@ -1819,7 +1858,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         uint64_t n1 = pick_count(s);
         uint8_t *a0 = elements(s, n1, 1);
         uintptr_t a1 = (uintptr_t)n1;
-        void *a2 = s->polite ? held_kind_polite(s, 8, 1) : s->null_out >= 0 ? held_kind(s, 8) : pick_object(s, 1);
+        void *a2 = s->polite ? held_kind_polite(s, 8, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 8) : pick_object(s, 1);
         void **a3 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 3) { free((void *)a3); a3 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3);
@@ -2025,6 +2064,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
     }
@@ -2043,6 +2083,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a2);
         break;
     }
@@ -2058,6 +2099,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 12);
         free((void *)a0);
         break;
     }
@@ -2302,6 +2344,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 5, a5, 4);
         if (a6) adopt(s, ok ? *a6 : NULL, 77);
         free((void *)a1);
         free((void *)a4);
@@ -2418,6 +2461,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 3, a3, 4);
         free((void *)a3);
         break;
     }
@@ -2469,7 +2513,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, const uint8_t *, void **);
         F f = (F)((*(void ***)right)[57]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 28);
         void **a2 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
@@ -2488,7 +2532,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, const uint8_t *, void **);
         F f = (F)((*(void ***)right)[58]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 24);
         void **a2 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
@@ -2507,7 +2551,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, const uint8_t *, void **);
         F f = (F)((*(void ***)right)[59]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 24);
         void **a2 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
@@ -2605,6 +2649,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
     }
@@ -2764,7 +2809,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[9]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n2 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 35, 1) : s->null_out >= 0 ? held_kind(s, 35) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 35, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 35) : pick_object(s, 1);
         void **a1 = (void **)elements(s, n2, sizeof(void *));
         if (a1) for (uint64_t i = 0; i < (n2 > MOST ? 1 : n2); i++) a1[i] = pick_object(s, 1);
         uint32_t a2 = (uint32_t)n2;
@@ -2800,7 +2845,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[11]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n2 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 61, 1) : s->null_out >= 0 ? held_kind(s, 61) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 61, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 61) : pick_object(s, 1);
         void **a1 = (void **)elements(s, n2, sizeof(void *));
         if (a1) for (uint64_t i = 0; i < (n2 > MOST ? 1 : n2); i++) a1[i] = pick_object(s, 1);
         uint32_t a2 = (uint32_t)n2;
@@ -2846,7 +2891,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, uint32_t, int32_t, uint32_t, uint8_t *);
         F f = (F)((*(void ***)right)[14]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         int32_t a2 = (int32_t)pick_value(s);
         uint32_t a3 = (uint32_t)pick_value(s);
@@ -2865,7 +2910,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t);
         F f = (F)((*(void ***)right)[15]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         f(this, a0, a1);
         int ok = 1;
@@ -2897,7 +2942,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *);
         F f = (F)((*(void ***)right)[17]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 33, 1) : s->null_out >= 0 ? held_kind(s, 33) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 33, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 33) : pick_object(s, 1);
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -2932,7 +2977,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, int32_t, uint32_t);
         F f = (F)((*(void ***)right)[19]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 6, 1) : s->null_out >= 0 ? held_kind(s, 6) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 6, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 6) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         uint32_t a2 = (uint32_t)pick_value(s);
         f(this, a0, a1, a2);
@@ -2999,7 +3044,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[23]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n2 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 30, 1) : s->null_out >= 0 ? held_kind(s, 30) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 30, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 30) : pick_object(s, 1);
         void **a1 = (void **)elements(s, n2, sizeof(void *));
         if (a1) for (uint64_t i = 0; i < (n2 > MOST ? 1 : n2); i++) a1[i] = pick_object(s, 1);
         uint32_t a2 = (uint32_t)n2;
@@ -3065,7 +3110,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *);
         F f = (F)((*(void ***)right)[27]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 2, 0) : s->null_out >= 0 ? held_kind(s, 2) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 2, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 2) : pick_object(s, 1);
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -3078,7 +3123,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *);
         F f = (F)((*(void ***)right)[28]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 2, 0) : s->null_out >= 0 ? held_kind(s, 2) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 2, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 2) : pick_object(s, 1);
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -3092,7 +3137,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[29]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n2 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 2, 0) : s->null_out >= 0 ? held_kind(s, 2) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 2, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 2) : pick_object(s, 1);
         uint8_t *a1 = out_bytes(s, n2);
         uint32_t a2 = (uint32_t)n2;
         uint32_t a3 = (uint32_t)pick_value(s);
@@ -3110,7 +3155,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, int32_t);
         F f = (F)((*(void ***)right)[30]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 36, 1) : s->null_out >= 0 ? held_kind(s, 36) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 36, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 36) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         f(this, a0, a1);
         int ok = 1;
@@ -3164,7 +3209,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         uint32_t a0 = (uint32_t)n0;
         void **a1 = (void **)elements(s, n0, sizeof(void *));
         if (a1) for (uint64_t i = 0; i < (n0 > MOST ? 1 : n0); i++) a1[i] = pick_object(s, 1);
-        void *a2 = s->polite ? held_kind_polite(s, 15, 1) : s->null_out >= 0 ? held_kind(s, 15) : pick_object(s, 1);
+        void *a2 = s->polite ? held_kind_polite(s, 15, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 15) : pick_object(s, 1);
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -3183,7 +3228,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         uint32_t a0 = (uint32_t)n0;
         void **a1 = (void **)elements(s, n0, sizeof(void *));
         if (a1) for (uint64_t i = 0; i < (n0 > MOST ? 1 : n0); i++) a1[i] = pick_object(s, 1);
-        void *a2 = s->polite ? held_kind_polite(s, 15, 1) : s->null_out >= 0 ? held_kind(s, 15) : pick_object(s, 1);
+        void *a2 = s->polite ? held_kind_polite(s, 15, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 15) : pick_object(s, 1);
         uint32_t a3 = (uint32_t)pick_value(s);
         uint32_t a4 = (uint32_t)n4;
         void **a5 = (void **)elements(s, n4, sizeof(void *));
@@ -3204,7 +3249,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, const uint8_t *, uint32_t);
         F f = (F)((*(void ***)right)[35]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 4, 1) : s->null_out >= 0 ? held_kind(s, 4) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 4, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 4) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 16);
         uint32_t a2 = (uint32_t)pick_value(s);
         f(this, a0, a1, a2);
@@ -3220,7 +3265,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t);
         F f = (F)((*(void ***)right)[36]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 14, 1) : s->null_out >= 0 ? held_kind(s, 14) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 14, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 14) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         f(this, a0, a1);
         int ok = 1;
@@ -3265,7 +3310,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t);
         F f = (F)((*(void ***)right)[39]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 6, 0) : s->null_out >= 0 ? held_kind(s, 6) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 6, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 6) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         f(this, a0, a1);
         int ok = 1;
@@ -3279,7 +3324,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t);
         F f = (F)((*(void ***)right)[40]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 6, 0) : s->null_out >= 0 ? held_kind(s, 6) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 6, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 6) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         f(this, a0, a1);
         int ok = 1;
@@ -3308,7 +3353,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t);
         F f = (F)((*(void ***)right)[42]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 6, 0) : s->null_out >= 0 ? held_kind(s, 6) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 6, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 6) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         f(this, a0, a1);
         int ok = 1;
@@ -3322,7 +3367,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *);
         F f = (F)((*(void ***)right)[43]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 39, 1) : s->null_out >= 0 ? held_kind(s, 39) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 39, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 39) : pick_object(s, 1);
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -3367,12 +3412,12 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, uint32_t, uint32_t, uint32_t, void *, uint32_t, const uint8_t *);
         F f = (F)((*(void ***)right)[46]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint32_t a2 = (uint32_t)pick_value(s);
         uint32_t a3 = (uint32_t)pick_value(s);
         uint32_t a4 = (uint32_t)pick_value(s);
-        void *a5 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a5 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint32_t a6 = (uint32_t)pick_value(s);
         uint8_t *a7 = maybe_bytes(s, 24);
         f(this, a0, a1, a2, a3, a4, a5, a6, a7);
@@ -3388,8 +3433,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, void *);
         F f = (F)((*(void ***)right)[47]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
-        void *a1 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
+        void *a1 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -3402,7 +3447,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, const uint8_t *, const uint8_t *, uint32_t, uint32_t);
         F f = (F)((*(void ***)right)[48]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = maybe_bytes(s, 24);
         const uint8_t *a3 = NULL;
@@ -3421,9 +3466,9 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, void *);
         F f = (F)((*(void ***)right)[49]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 6, 0) : s->null_out >= 0 ? held_kind(s, 6) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 6, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 6) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
-        void *a2 = s->polite ? held_kind_polite(s, 59, 0) : s->null_out >= 0 ? held_kind(s, 59) : pick_object(s, 1);
+        void *a2 = s->polite ? held_kind_polite(s, 59, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 59) : pick_object(s, 1);
         f(this, a0, a1, a2);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -3436,7 +3481,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, const uint8_t *);
         F f = (F)((*(void ***)right)[50]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 44, 0) : s->null_out >= 0 ? held_kind(s, 44) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 44, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 44) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 16);
         f(this, a0, a1);
         int ok = 1;
@@ -3451,7 +3496,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, const uint8_t *);
         F f = (F)((*(void ***)right)[51]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 59, 0) : s->null_out >= 0 ? held_kind(s, 59) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 59, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 59) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 16);
         f(this, a0, a1);
         int ok = 1;
@@ -3466,7 +3511,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, const uint8_t *);
         F f = (F)((*(void ***)right)[52]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 59, 0) : s->null_out >= 0 ? held_kind(s, 59) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 59, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 59) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 16);
         f(this, a0, a1);
         int ok = 1;
@@ -3481,7 +3526,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, float, uint8_t);
         F f = (F)((*(void ***)right)[53]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 15, 0) : s->null_out >= 0 ? held_kind(s, 15) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 15, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 15) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         float a2 = (float)pick_float(s);
         uint8_t a3 = (uint8_t)pick_value(s);
@@ -3497,7 +3542,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *);
         F f = (F)((*(void ***)right)[54]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 48, 0) : s->null_out >= 0 ? held_kind(s, 48) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 48, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 48) : pick_object(s, 1);
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -3510,7 +3555,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, float);
         F f = (F)((*(void ***)right)[55]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         float a1 = (float)pick_float(s);
         f(this, a0, a1);
         int ok = 1;
@@ -3524,7 +3569,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef float (*F)(void *, void *);
         F f = (F)((*(void ***)right)[56]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         (void)f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -3537,9 +3582,9 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, void *, uint32_t, int32_t);
         F f = (F)((*(void ***)right)[57]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
-        void *a2 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a2 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint32_t a3 = (uint32_t)pick_value(s);
         int32_t a4 = (int32_t)pick_value(s);
         f(this, a0, a1, a2, a3, a4);
@@ -3554,7 +3599,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, int32_t);
         F f = (F)((*(void ***)right)[58]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 9, 0) : s->null_out >= 0 ? held_kind(s, 9) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 9, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 9) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         f(this, a0, a1);
         int ok = 1;
@@ -3587,7 +3632,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[60]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n2 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 31, 1) : s->null_out >= 0 ? held_kind(s, 31) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 31, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 31) : pick_object(s, 1);
         void **a1 = (void **)elements(s, n2, sizeof(void *));
         if (a1) for (uint64_t i = 0; i < (n2 > MOST ? 1 : n2); i++) a1[i] = pick_object(s, 1);
         uint32_t a2 = (uint32_t)n2;
@@ -3659,7 +3704,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[64]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n2 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 28, 1) : s->null_out >= 0 ? held_kind(s, 28) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 28, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 28) : pick_object(s, 1);
         void **a1 = (void **)elements(s, n2, sizeof(void *));
         if (a1) for (uint64_t i = 0; i < (n2 > MOST ? 1 : n2); i++) a1[i] = pick_object(s, 1);
         uint32_t a2 = (uint32_t)n2;
@@ -3751,7 +3796,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[69]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n2 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 10, 1) : s->null_out >= 0 ? held_kind(s, 10) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 10, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 10) : pick_object(s, 1);
         void **a1 = (void **)elements(s, n2, sizeof(void *));
         if (a1) for (uint64_t i = 0; i < (n2 > MOST ? 1 : n2); i++) a1[i] = pick_object(s, 1);
         uint32_t a2 = (uint32_t)n2;
@@ -3955,6 +4000,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         if (a0) adopt(s, ok ? *a0 : NULL, 6);
         free((void *)a0);
         free((void *)a1);
@@ -4004,6 +4051,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
     }
@@ -4059,6 +4107,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         if (a0) adopt(s, ok ? *a0 : NULL, 36);
         free((void *)a0);
         free((void *)a1);
@@ -4169,6 +4218,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 16);
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         if (a0) adopt(s, ok ? *a0 : NULL, 4);
         free((void *)a0);
         free((void *)a1);
@@ -4189,6 +4240,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         if (a0) adopt(s, ok ? *a0 : NULL, 14);
         free((void *)a0);
         free((void *)a1);
@@ -4563,12 +4615,12 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, uint32_t, uint32_t, uint32_t, void *, uint32_t, const uint8_t *, uint32_t);
         F f = (F)((*(void ***)right)[115]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint32_t a2 = (uint32_t)pick_value(s);
         uint32_t a3 = (uint32_t)pick_value(s);
         uint32_t a4 = (uint32_t)pick_value(s);
-        void *a5 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a5 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint32_t a6 = (uint32_t)pick_value(s);
         uint8_t *a7 = maybe_bytes(s, 24);
         uint32_t a8 = (uint32_t)pick_value(s);
@@ -4585,7 +4637,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, const uint8_t *, const uint8_t *, uint32_t, uint32_t, uint32_t);
         F f = (F)((*(void ***)right)[116]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = maybe_bytes(s, 24);
         const uint8_t *a3 = NULL;
@@ -4605,7 +4657,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *);
         F f = (F)((*(void ***)right)[117]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -4618,7 +4670,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *);
         F f = (F)((*(void ***)right)[118]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 76, 0) : s->null_out >= 0 ? held_kind(s, 76) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 76, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 76) : pick_object(s, 1);
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -4913,7 +4965,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, void **);
         F f = (F)((*(void ***)right)[131]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 77, 0) : s->null_out >= 0 ? held_kind(s, 77) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 77, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 77) : pick_object(s, 1);
         void **a1 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 1) { free((void *)a1); a1 = NULL; }
         f(this, a0, a1);
@@ -4931,7 +4983,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[132]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n3 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 76, 0) : s->null_out >= 0 ? held_kind(s, 76) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 76, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 76) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 16);
         uint8_t *a2 = elements(s, n3, 16);
         uint32_t a3 = (uint32_t)n3;
@@ -4950,7 +5002,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[133]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n2 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 76, 0) : s->null_out >= 0 ? held_kind(s, 76) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 76, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 76) : pick_object(s, 1);
         uint8_t *a1 = elements(s, n2, 16);
         uint32_t a2 = (uint32_t)n2;
         f(this, a0, a1, a2);
@@ -4968,11 +5020,11 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n1 = pick_count(s);
         uint64_t n5 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)n1;
         uint8_t *a2 = elements(s, n1, 16);
         uint8_t *a3 = elements(s, n1, 16);
-        void *a4 = s->polite ? held_kind_polite(s, 6, 1) : s->null_out >= 0 ? held_kind(s, 6) : pick_object(s, 1);
+        void *a4 = s->polite ? held_kind_polite(s, 6, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 6) : pick_object(s, 1);
         uint32_t a5 = (uint32_t)n5;
         uint8_t *a6 = elements(s, n5, 4);
         uint8_t *a7 = elements(s, n5, 4);
@@ -4995,9 +5047,9 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, const uint8_t *, void *, const uint8_t *, const uint8_t *, uint32_t);
         F f = (F)((*(void ***)right)[135]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 16);
-        void *a2 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a2 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint8_t *a3 = maybe_bytes(s, 16);
         uint8_t *a4 = maybe_bytes(s, 16);
         uint32_t a5 = (uint32_t)pick_value(s);
@@ -5016,10 +5068,10 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, const uint8_t *, const uint8_t *, void *, uint64_t, uint32_t);
         F f = (F)((*(void ***)right)[136]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 16);
         uint8_t *a2 = maybe_bytes(s, 16);
-        void *a3 = s->polite ? held_kind_polite(s, 6, 0) : s->null_out >= 0 ? held_kind(s, 6) : pick_object(s, 1);
+        void *a3 = s->polite ? held_kind_polite(s, 6, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 6) : pick_object(s, 1);
         uint64_t a4 = (uint64_t)pick_value(s);
         uint32_t a5 = (uint32_t)pick_value(s);
         f(this, a0, a1, a2, a3, a4, a5);
@@ -5046,7 +5098,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, uint64_t);
         F f = (F)((*(void ***)right)[138]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 6, 0) : s->null_out >= 0 ? held_kind(s, 6) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 6, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 6) : pick_object(s, 1);
         uint64_t a1 = (uint64_t)pick_value(s);
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
@@ -5060,8 +5112,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, void *);
         F f = (F)((*(void ***)right)[139]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 22, 1) : s->null_out >= 0 ? held_kind(s, 22) : pick_object(s, 1);
-        void *a1 = s->polite ? held_kind_polite(s, 22, 1) : s->null_out >= 0 ? held_kind(s, 22) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 22, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 22) : pick_object(s, 1);
+        void *a1 = s->polite ? held_kind_polite(s, 22, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 22) : pick_object(s, 1);
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -5161,6 +5213,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
     }
@@ -5170,7 +5223,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, uint64_t);
         F f = (F)((*(void ***)right)[147]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 29, 0) : s->null_out >= 0 ? held_kind(s, 29) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 29, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 29) : pick_object(s, 1);
         uint64_t a1 = (uint64_t)pick_value(s);
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
@@ -5184,7 +5237,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, uint64_t);
         F f = (F)((*(void ***)right)[148]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 29, 0) : s->null_out >= 0 ? held_kind(s, 29) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 29, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 29) : pick_object(s, 1);
         uint64_t a1 = (uint64_t)pick_value(s);
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
@@ -5716,6 +5769,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 8);
         free((void *)a0);
         break;
     }
@@ -5731,6 +5785,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 12);
         free((void *)a0);
         break;
     }
@@ -5746,6 +5801,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 40);
         free((void *)a0);
         break;
     }
@@ -5761,6 +5817,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 44);
         free((void *)a0);
         break;
     }
@@ -5776,6 +5833,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 48);
         free((void *)a0);
         break;
     }
@@ -5818,6 +5876,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 20);
         free((void *)a0);
         break;
     }
@@ -5833,6 +5892,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 24);
         free((void *)a0);
         break;
     }
@@ -5848,6 +5908,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
     }
@@ -5888,6 +5949,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 52);
         free((void *)a0);
         break;
     }
@@ -5903,6 +5965,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 24);
         free((void *)a0);
         break;
     }
@@ -5918,6 +5981,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 28);
         free((void *)a0);
         break;
     }
@@ -5933,6 +5997,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 8);
         free((void *)a0);
         break;
     }
@@ -5961,6 +6026,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 8616);
         free((void *)a0);
         break;
     }
@@ -5991,6 +6057,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 20);
         free((void *)a0);
         free((void *)a1);
         break;
@@ -6009,6 +6076,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 24);
         free((void *)a1);
         break;
     }
@@ -6030,6 +6098,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 12);
+        if (ok && s->keep_mode) note_out(s, 3, a3, 20);
         free((void *)a2);
         free((void *)a3);
         break;
@@ -6052,6 +6122,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 12);
+        if (ok && s->keep_mode) note_out(s, 3, a3, 20);
         free((void *)a2);
         free((void *)a3);
         break;
@@ -6113,6 +6185,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 32);
         free((void *)a0);
         break;
     }
@@ -6128,6 +6201,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 44);
         free((void *)a0);
         break;
     }
@@ -6143,6 +6217,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 48);
         free((void *)a0);
         break;
     }
@@ -6158,6 +6233,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 36);
         free((void *)a0);
         break;
     }
@@ -6173,6 +6249,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 40);
         free((void *)a0);
         break;
     }
@@ -6216,6 +6293,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 20);
         free((void *)a0);
         break;
     }
@@ -6231,6 +6309,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 24);
         free((void *)a0);
         break;
     }
@@ -6254,7 +6333,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, int32_t);
         F f = (F)((*(void ***)right)[8]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 66, 0) : s->null_out >= 0 ? held_kind(s, 66) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 66, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 66) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
@@ -6269,8 +6348,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[9]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n2 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 66, 0) : s->null_out >= 0 ? held_kind(s, 66) : pick_object(s, 1);
-        void *a1 = s->polite ? held_kind_polite(s, 67, 0) : s->null_out >= 0 ? held_kind(s, 67) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 66, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 66) : pick_object(s, 1);
+        void *a1 = s->polite ? held_kind_polite(s, 67, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 67) : pick_object(s, 1);
         uint32_t a2 = (uint32_t)n2;
         uint8_t *a3 = elements(s, n2, 1);
         int32_t st = f(this, a0, a1, a2, a3);
@@ -6286,7 +6365,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *);
         F f = (F)((*(void ***)right)[10]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 66, 0) : s->null_out >= 0 ? held_kind(s, 66) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 66, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 66) : pick_object(s, 1);
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -6319,7 +6398,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, int32_t, const uint8_t *);
         F f = (F)((*(void ***)right)[13]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         uint8_t *a2 = maybe_bytes(s, 16);
         f(this, a0, a1, a2);
@@ -6335,7 +6414,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, int32_t, const uint8_t *);
         F f = (F)((*(void ***)right)[14]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         uint8_t *a2 = maybe_bytes(s, 16);
         f(this, a0, a1, a2);
@@ -6351,7 +6430,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, const uint8_t *);
         F f = (F)((*(void ***)right)[15]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 4);
         f(this, a0, a1);
         int ok = 1;
@@ -6366,7 +6445,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, int32_t, uint32_t);
         F f = (F)((*(void ***)right)[16]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         uint32_t a2 = (uint32_t)pick_value(s);
         f(this, a0, a1, a2);
@@ -6391,7 +6470,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, int32_t);
         F f = (F)((*(void ***)right)[18]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         f(this, a0, a1);
         int ok = 1;
@@ -6415,7 +6494,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint8_t *, uint8_t *);
         F f = (F)((*(void ***)right)[20]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint8_t *a1 = out_bytes_fixed(s, 4);
         uint8_t *a2 = out_bytes_fixed(s, 16);
         if (s->null_out == 1) { free((void *)a1); a1 = NULL; }
@@ -6424,6 +6503,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
+        if (ok && s->keep_mode) note_out(s, 2, a2, 16);
         free((void *)a1);
         free((void *)a2);
         break;
@@ -6434,7 +6515,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint8_t *, uint8_t *);
         F f = (F)((*(void ***)right)[21]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint8_t *a1 = out_bytes_fixed(s, 4);
         uint8_t *a2 = out_bytes_fixed(s, 16);
         if (s->null_out == 1) { free((void *)a1); a1 = NULL; }
@@ -6443,6 +6524,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
+        if (ok && s->keep_mode) note_out(s, 2, a2, 16);
         free((void *)a1);
         free((void *)a2);
         break;
@@ -6453,13 +6536,14 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint8_t *);
         F f = (F)((*(void ***)right)[22]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint8_t *a1 = out_bytes_fixed(s, 4);
         if (s->null_out == 1) { free((void *)a1); a1 = NULL; }
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
     }
@@ -6469,7 +6553,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint8_t *, uint8_t *);
         F f = (F)((*(void ***)right)[23]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint8_t *a1 = out_bytes_fixed(s, 4);
         uint8_t *a2 = out_bytes_fixed(s, 4);
         if (s->null_out == 1) { free((void *)a1); a1 = NULL; }
@@ -6478,6 +6562,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a1);
         free((void *)a2);
         break;
@@ -6488,7 +6574,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint8_t *, uint8_t *);
         F f = (F)((*(void ***)right)[24]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint8_t *a1 = out_bytes_fixed(s, 4);
         uint8_t *a2 = out_bytes_fixed(s, 8);
         if (s->null_out == 1) { free((void *)a1); a1 = NULL; }
@@ -6497,6 +6583,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
+        if (ok && s->keep_mode) note_out(s, 2, a2, 8);
         free((void *)a1);
         free((void *)a2);
         break;
@@ -6507,13 +6595,14 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint8_t *);
         F f = (F)((*(void ***)right)[25]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint8_t *a1 = out_bytes_fixed(s, 4);
         if (s->null_out == 1) { free((void *)a1); a1 = NULL; }
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
     }
@@ -6524,7 +6613,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[26]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n2 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 16);
         uint32_t a2 = (uint32_t)n2;
         uint8_t *a3 = out_bytes(s, n2);
@@ -6543,7 +6632,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, int32_t);
         F f = (F)((*(void ***)right)[27]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         int32_t a2 = (int32_t)pick_value(s);
         f(this, a0, a1, a2);
@@ -6558,7 +6647,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, const uint8_t *);
         F f = (F)((*(void ***)right)[28]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = maybe_bytes(s, 4);
         f(this, a0, a1, a2);
@@ -6574,7 +6663,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, int32_t, int32_t, const uint8_t *);
         F f = (F)((*(void ***)right)[29]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         int32_t a2 = (int32_t)pick_value(s);
         int32_t a3 = (int32_t)pick_value(s);
@@ -6592,7 +6681,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, int32_t, const uint8_t *);
         F f = (F)((*(void ***)right)[30]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         int32_t a2 = (int32_t)pick_value(s);
         uint8_t *a3 = maybe_bytes(s, 16);
@@ -6609,7 +6698,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, int32_t, const uint8_t *);
         F f = (F)((*(void ***)right)[31]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         int32_t a2 = (int32_t)pick_value(s);
         uint8_t *a3 = maybe_bytes(s, 16);
@@ -6626,7 +6715,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, int32_t, float);
         F f = (F)((*(void ***)right)[32]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         int32_t a2 = (int32_t)pick_value(s);
         float a3 = (float)pick_float(s);
@@ -6643,7 +6732,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[33]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n2 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint32_t a2 = (uint32_t)n2;
         uint8_t *a3 = elements(s, n2, 4);
@@ -6660,7 +6749,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, int32_t, const uint8_t *, const uint8_t *);
         F f = (F)((*(void ***)right)[34]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         int32_t a2 = (int32_t)pick_value(s);
         uint8_t *a3 = maybe_bytes(s, 8);
@@ -6679,7 +6768,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, int32_t, float, float);
         F f = (F)((*(void ***)right)[35]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         int32_t a2 = (int32_t)pick_value(s);
         float a3 = (float)pick_float(s);
@@ -6696,7 +6785,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t);
         F f = (F)((*(void ***)right)[36]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         int32_t a2 = (int32_t)pick_value(s);
         int32_t a3 = (int32_t)pick_value(s);
@@ -6716,7 +6805,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, int32_t);
         F f = (F)((*(void ***)right)[37]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         int32_t a2 = (int32_t)pick_value(s);
         f(this, a0, a1, a2);
@@ -6731,7 +6820,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, int32_t, int32_t, int32_t);
         F f = (F)((*(void ***)right)[38]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         int32_t a2 = (int32_t)pick_value(s);
         int32_t a3 = (int32_t)pick_value(s);
@@ -6758,7 +6847,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, uint8_t *);
         F f = (F)((*(void ***)right)[40]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = out_bytes_fixed(s, 4);
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
@@ -6766,6 +6855,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a2);
         break;
     }
@@ -6775,7 +6865,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, uint8_t *);
         F f = (F)((*(void ***)right)[41]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = out_bytes_fixed(s, 4);
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
@@ -6783,6 +6873,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a2);
         break;
     }
@@ -6792,7 +6883,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, uint8_t *, uint8_t *, uint8_t *);
         F f = (F)((*(void ***)right)[42]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = out_bytes_fixed(s, 4);
         uint8_t *a3 = out_bytes_fixed(s, 4);
@@ -6804,6 +6895,9 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
+        if (ok && s->keep_mode) note_out(s, 3, a3, 4);
+        if (ok && s->keep_mode) note_out(s, 4, a4, 8);
         free((void *)a2);
         free((void *)a3);
         free((void *)a4);
@@ -6815,7 +6909,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, uint8_t *, uint8_t *);
         F f = (F)((*(void ***)right)[43]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = out_bytes_fixed(s, 4);
         uint8_t *a3 = out_bytes_fixed(s, 16);
@@ -6825,6 +6919,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
+        if (ok && s->keep_mode) note_out(s, 3, a3, 16);
         free((void *)a2);
         free((void *)a3);
         break;
@@ -6835,7 +6931,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, uint8_t *, uint8_t *);
         F f = (F)((*(void ***)right)[44]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = out_bytes_fixed(s, 4);
         uint8_t *a3 = out_bytes_fixed(s, 16);
@@ -6845,6 +6941,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
+        if (ok && s->keep_mode) note_out(s, 3, a3, 16);
         free((void *)a2);
         free((void *)a3);
         break;
@@ -6855,7 +6953,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, uint8_t *, uint8_t *);
         F f = (F)((*(void ***)right)[45]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = out_bytes_fixed(s, 4);
         uint8_t *a3 = out_bytes_fixed(s, 4);
@@ -6865,6 +6963,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
+        if (ok && s->keep_mode) note_out(s, 3, a3, 4);
         free((void *)a2);
         free((void *)a3);
         break;
@@ -6876,7 +6976,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[46]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n2 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint32_t a2 = (uint32_t)n2;
         uint8_t *a3 = out_elements(s, n2, 4);
@@ -6894,7 +6994,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, uint8_t *, uint8_t *, uint8_t *);
         F f = (F)((*(void ***)right)[47]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = out_bytes_fixed(s, 4);
         uint8_t *a3 = out_bytes_fixed(s, 8);
@@ -6906,6 +7006,9 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
+        if (ok && s->keep_mode) note_out(s, 3, a3, 8);
+        if (ok && s->keep_mode) note_out(s, 4, a4, 8);
         free((void *)a2);
         free((void *)a3);
         free((void *)a4);
@@ -6917,7 +7020,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, uint8_t *, uint8_t *, uint8_t *);
         F f = (F)((*(void ***)right)[48]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = out_bytes_fixed(s, 4);
         uint8_t *a3 = out_bytes_fixed(s, 4);
@@ -6929,6 +7032,9 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
+        if (ok && s->keep_mode) note_out(s, 3, a3, 4);
+        if (ok && s->keep_mode) note_out(s, 4, a4, 4);
         free((void *)a2);
         free((void *)a3);
         free((void *)a4);
@@ -6940,7 +7046,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, uint8_t *, uint8_t *, uint8_t *, uint8_t *, uint8_t *, uint8_t *);
         F f = (F)((*(void ***)right)[49]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = out_bytes_fixed(s, 4);
         uint8_t *a3 = out_bytes_fixed(s, 4);
@@ -6958,6 +7064,12 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
+        if (ok && s->keep_mode) note_out(s, 3, a3, 4);
+        if (ok && s->keep_mode) note_out(s, 4, a4, 4);
+        if (ok && s->keep_mode) note_out(s, 5, a5, 4);
+        if (ok && s->keep_mode) note_out(s, 6, a6, 4);
+        if (ok && s->keep_mode) note_out(s, 7, a7, 4);
         free((void *)a2);
         free((void *)a3);
         free((void *)a4);
@@ -6972,7 +7084,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, uint8_t *);
         F f = (F)((*(void ***)right)[50]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = out_bytes_fixed(s, 4);
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
@@ -6980,6 +7092,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a2);
         break;
     }
@@ -6989,7 +7102,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, int32_t, uint8_t *, uint8_t *);
         F f = (F)((*(void ***)right)[51]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         int32_t a2 = (int32_t)pick_value(s);
         uint8_t *a3 = out_bytes_fixed(s, 4);
@@ -7000,6 +7113,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 3, a3, 4);
+        if (ok && s->keep_mode) note_out(s, 4, a4, 4);
         free((void *)a3);
         free((void *)a4);
         break;
@@ -7011,7 +7126,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[52]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n3 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = maybe_bytes(s, 16);
         uint32_t a3 = (uint32_t)n3;
@@ -7042,7 +7157,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[54]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n1 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 ? held_kind(s, 12) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 12) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)n1;
         uint8_t *a2 = out_bytes(s, n1);
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
@@ -7060,9 +7175,9 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[55]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n3 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 ? held_kind(s, 12) : pick_object(s, 1);
-        void *a1 = s->polite ? held_kind_polite(s, 54, 0) : s->null_out >= 0 ? held_kind(s, 54) : pick_object(s, 1);
-        void *a2 = s->polite ? held_kind_polite(s, 54, 0) : s->null_out >= 0 ? held_kind(s, 54) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 12) : pick_object(s, 1);
+        void *a1 = s->polite ? held_kind_polite(s, 54, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 54) : pick_object(s, 1);
+        void *a2 = s->polite ? held_kind_polite(s, 54, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 54) : pick_object(s, 1);
         uint32_t a3 = (uint32_t)n3;
         uint8_t *a4 = out_bytes(s, n3);
         if (s->null_out == 4) { free((void *)a4); a4 = NULL; }
@@ -7081,9 +7196,9 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n4 = pick_count(s);
         uint64_t n6 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 ? held_kind(s, 12) : pick_object(s, 1);
-        void *a1 = s->polite ? held_kind_polite(s, 54, 0) : s->null_out >= 0 ? held_kind(s, 54) : pick_object(s, 1);
-        void *a2 = s->polite ? held_kind_polite(s, 54, 0) : s->null_out >= 0 ? held_kind(s, 54) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 12) : pick_object(s, 1);
+        void *a1 = s->polite ? held_kind_polite(s, 54, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 54) : pick_object(s, 1);
+        void *a2 = s->polite ? held_kind_polite(s, 54, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 54) : pick_object(s, 1);
         uint8_t *a3 = maybe_bytes(s, 12);
         uint32_t a4 = (uint32_t)n4;
         uint8_t *a5 = elements(s, n4, 1);
@@ -7106,7 +7221,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[57]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n1 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 ? held_kind(s, 12) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 12) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)n1;
         uint8_t *a2 = out_bytes(s, n1);
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
@@ -7123,7 +7238,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *);
         F f = (F)((*(void ***)right)[58]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 ? held_kind(s, 12) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 12) : pick_object(s, 1);
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -7137,7 +7252,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[59]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n1 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 ? held_kind(s, 12) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 12) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)n1;
         uint8_t *a2 = out_bytes(s, n1);
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
@@ -7155,7 +7270,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[60]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n1 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 3, 0) : s->null_out >= 0 ? held_kind(s, 3) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 3, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 3) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)n1;
         uint8_t *a2 = out_bytes(s, n1);
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
@@ -7174,7 +7289,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n1 = pick_count(s);
         uint64_t n3 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 3, 0) : s->null_out >= 0 ? held_kind(s, 3) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 3, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 3) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)n1;
         uint8_t *a2 = elements(s, n1, 1);
         uint32_t a3 = (uint32_t)n3;
@@ -7195,7 +7310,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[62]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n1 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 3, 0) : s->null_out >= 0 ? held_kind(s, 3) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 3, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 3) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)n1;
         uint8_t *a2 = elements(s, n1, 1);
         uint8_t *a3 = out_bytes_fixed(s, 48);
@@ -7205,6 +7320,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 3, a3, 48);
         free((void *)a2);
         free((void *)a3);
         break;
@@ -7215,7 +7331,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, int32_t, int32_t);
         F f = (F)((*(void ***)right)[63]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         int32_t a2 = (int32_t)pick_value(s);
         int32_t a3 = (int32_t)pick_value(s);
@@ -7231,7 +7347,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, uint8_t *, uint8_t *);
         F f = (F)((*(void ***)right)[64]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = out_bytes_fixed(s, 4);
         uint8_t *a3 = out_bytes_fixed(s, 4);
@@ -7241,6 +7357,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
+        if (ok && s->keep_mode) note_out(s, 3, a3, 4);
         free((void *)a2);
         free((void *)a3);
         break;
@@ -7262,7 +7380,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[66]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n1 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 ? held_kind(s, 12) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 12) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)n1;
         uint8_t *a2 = elements(s, n1, 1);
         uint8_t *a3 = out_bytes_fixed(s, 8);
@@ -7272,6 +7390,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 3, a3, 8);
         free((void *)a2);
         free((void *)a3);
         break;
@@ -7282,7 +7401,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, uint8_t *);
         F f = (F)((*(void ***)right)[67]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 ? held_kind(s, 12) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 12) : pick_object(s, 1);
         uint8_t *a1 = out_bytes_fixed(s, 4);
         if (s->null_out == 1) { free((void *)a1); a1 = NULL; }
         int32_t st = f(this, a0, a1);
@@ -7290,6 +7409,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
     }
@@ -7299,7 +7419,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, int32_t, const uint8_t *, uint32_t);
         F f = (F)((*(void ***)right)[68]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 66, 0) : s->null_out >= 0 ? held_kind(s, 66) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 66, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 66) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         uint8_t *a2 = maybe_bytes(s, 16);
         uint32_t a3 = (uint32_t)pick_value(s);
@@ -7316,7 +7436,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, const uint8_t *);
         F f = (F)((*(void ***)right)[69]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 66, 0) : s->null_out >= 0 ? held_kind(s, 66) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 66, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 66) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 16);
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
@@ -7331,7 +7451,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, int32_t);
         F f = (F)((*(void ***)right)[70]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         f(this, a0, a1);
         int ok = 1;
@@ -7345,7 +7465,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, int32_t);
         F f = (F)((*(void ***)right)[71]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         f(this, a0, a1);
         int ok = 1;
@@ -7359,13 +7479,14 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint8_t *);
         F f = (F)((*(void ***)right)[72]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint8_t *a1 = out_bytes_fixed(s, 4);
         if (s->null_out == 1) { free((void *)a1); a1 = NULL; }
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
     }
@@ -7375,13 +7496,14 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint8_t *);
         F f = (F)((*(void ***)right)[73]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint8_t *a1 = out_bytes_fixed(s, 4);
         if (s->null_out == 1) { free((void *)a1); a1 = NULL; }
         f(this, a0, a1);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
     }
@@ -7391,7 +7513,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, int32_t);
         F f = (F)((*(void ***)right)[74]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         int32_t a2 = (int32_t)pick_value(s);
         f(this, a0, a1, a2);
@@ -7406,7 +7528,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, int32_t, int32_t, int32_t);
         F f = (F)((*(void ***)right)[75]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         int32_t a2 = (int32_t)pick_value(s);
         int32_t a3 = (int32_t)pick_value(s);
@@ -7423,7 +7545,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, uint8_t *);
         F f = (F)((*(void ***)right)[76]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = out_bytes_fixed(s, 4);
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
@@ -7431,6 +7553,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a2);
         break;
     }
@@ -7440,7 +7563,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint32_t, uint8_t *, uint8_t *, uint8_t *);
         F f = (F)((*(void ***)right)[77]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = out_bytes_fixed(s, 4);
         uint8_t *a3 = out_bytes_fixed(s, 4);
@@ -7452,6 +7575,9 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
+        if (ok && s->keep_mode) note_out(s, 3, a3, 4);
+        if (ok && s->keep_mode) note_out(s, 4, a4, 4);
         free((void *)a2);
         free((void *)a3);
         free((void *)a4);
@@ -7464,7 +7590,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[78]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n4 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint32_t a2 = (uint32_t)pick_value(s);
         int32_t a3 = (int32_t)pick_value(s);
@@ -7477,6 +7603,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 6 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 6, a6, 4);
         free((void *)a5);
         free((void *)a6);
         break;
@@ -7488,7 +7615,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[79]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n2 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         uint32_t a2 = (uint32_t)n2;
         uint8_t *a3 = elements(s, n2, 1);
@@ -7506,7 +7633,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[80]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n2 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint8_t *a1 = out_bytes_fixed(s, 4);
         uint32_t a2 = (uint32_t)n2;
         uint8_t *a3 = out_bytes(s, n2);
@@ -7516,6 +7643,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         free((void *)a3);
         break;
@@ -7527,7 +7655,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[81]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n3 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         int32_t a2 = (int32_t)pick_value(s);
         uint32_t a3 = (uint32_t)n3;
@@ -7546,7 +7674,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[82]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n3 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 ? held_kind(s, 71) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 71, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 71) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         uint8_t *a2 = out_bytes_fixed(s, 4);
         uint32_t a3 = (uint32_t)n3;
@@ -7557,6 +7685,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a2);
         free((void *)a4);
         break;
@@ -7569,8 +7698,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n2 = pick_count(s);
         uint64_t n4 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 66, 0) : s->null_out >= 0 ? held_kind(s, 66) : pick_object(s, 1);
-        void *a1 = s->polite ? held_kind_polite(s, 67, 0) : s->null_out >= 0 ? held_kind(s, 67) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 66, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 66) : pick_object(s, 1);
+        void *a1 = s->polite ? held_kind_polite(s, 67, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 67) : pick_object(s, 1);
         uint32_t a2 = (uint32_t)n2;
         uint8_t *a3 = elements(s, n2, 1);
         uint32_t a4 = (uint32_t)n4;
@@ -7612,6 +7741,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 28);
+        if (ok && s->keep_mode) note_out(s, 1, a1, 100);
         free((void *)a0);
         free((void *)a1);
         break;
@@ -7629,6 +7760,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 8);
         free((void *)a0);
         break;
     }
@@ -7644,6 +7776,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 24);
         free((void *)a0);
         break;
     }
@@ -7674,7 +7807,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, uint32_t, void **);
         F f = (F)((*(void ***)right)[4]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 72, 0) : s->null_out >= 0 ? held_kind(s, 72) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 72, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 72) : pick_object(s, 1);
         uint32_t a1 = (uint32_t)pick_value(s);
         void **a2 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
@@ -7734,7 +7867,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, const uint8_t *, void **);
         F f = (F)((*(void ***)right)[7]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 24);
         void **a2 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 2) { free((void *)a2); a2 = NULL; }
@@ -7753,8 +7886,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, void *, const uint8_t *, void **);
         F f = (F)((*(void ***)right)[8]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
-        void *a1 = s->polite ? held_kind_polite(s, 72, 0) : s->null_out >= 0 ? held_kind(s, 72) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
+        void *a1 = s->polite ? held_kind_polite(s, 72, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 72) : pick_object(s, 1);
         uint8_t *a2 = maybe_bytes(s, 16);
         void **a3 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 3) { free((void *)a3); a3 = NULL; }
@@ -7773,8 +7906,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, void *, const uint8_t *, void **);
         F f = (F)((*(void ***)right)[9]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 ? held_kind(s, 46) : pick_object(s, 1);
-        void *a1 = s->polite ? held_kind_polite(s, 72, 0) : s->null_out >= 0 ? held_kind(s, 72) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 46, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 46) : pick_object(s, 1);
+        void *a1 = s->polite ? held_kind_polite(s, 72, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 72) : pick_object(s, 1);
         uint8_t *a2 = maybe_bytes(s, 16);
         void **a3 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 3) { free((void *)a3); a3 = NULL; }
@@ -7832,6 +7965,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 16);
         free((void *)a1);
         break;
     }
@@ -7850,6 +7984,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a0);
         free((void *)a2);
         break;
@@ -7868,6 +8003,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a0);
         free((void *)a1);
         break;
@@ -7887,6 +8023,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 100);
         free((void *)a0);
         free((void *)a2);
         break;
@@ -7906,6 +8043,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 24);
         free((void *)a0);
         free((void *)a1);
         free((void *)a2);
@@ -7927,6 +8065,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 3, a3, 16);
         free((void *)a0);
         free((void *)a1);
         free((void *)a3);
@@ -7984,6 +8123,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 3, a3, 4);
+        if (ok && s->keep_mode) note_out(s, 4, a4, 4);
         free((void *)a0);
         free((void *)a1);
         free((void *)a2);
@@ -8010,6 +8151,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 6 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 6, a6, 4);
         free((void *)a0);
         free((void *)a3);
         free((void *)a5);
@@ -8037,6 +8179,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 6 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 5, a5, 4);
+        if (ok && s->keep_mode) note_out(s, 6, a6, 4);
         free((void *)a0);
         free((void *)a2);
         free((void *)a3);
@@ -8062,6 +8206,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 4, a4, 16);
         free((void *)a0);
         free((void *)a2);
         free((void *)a3);
@@ -8093,7 +8238,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[25]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n2 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 ? held_kind(s, 12) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 12, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 12) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         uint32_t a2 = (uint32_t)n2;
         uint8_t *a3 = out_bytes(s, n2);
@@ -8117,6 +8262,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 40);
         free((void *)a0);
         break;
     }
@@ -8132,6 +8278,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 20);
         free((void *)a0);
         break;
     }
@@ -8148,6 +8295,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 40);
         free((void *)a0);
         break;
     }
@@ -8165,6 +8313,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
     }
@@ -8181,6 +8330,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 36);
         free((void *)a0);
         break;
     }
@@ -8198,6 +8348,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 20);
         free((void *)a1);
         break;
     }
@@ -8216,6 +8367,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 20);
         free((void *)a2);
         break;
     }
@@ -8233,6 +8385,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 16);
         free((void *)a1);
         break;
     }
@@ -8253,6 +8406,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 4 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 4, a4, 4);
         free((void *)a4);
         break;
     }
@@ -8268,6 +8422,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 16);
         free((void *)a0);
         break;
     }
@@ -8283,6 +8438,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 16);
         free((void *)a0);
         break;
     }
@@ -8438,7 +8594,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, uint64_t);
         F f = (F)((*(void ***)right)[14]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 85, 0) : s->null_out >= 0 ? held_kind(s, 85) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 85, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 85) : pick_object(s, 1);
         uint64_t a1 = (uint64_t)pick_value(s);
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
@@ -8506,6 +8662,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 16);
         free((void *)a0);
         break;
     }
@@ -8625,8 +8782,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint32_t a0 = (uint32_t)pick_value(s);
         int32_t a1 = (int32_t)pick_value(s);
-        void *a2 = s->polite ? held_kind_polite(s, 79, 0) : s->null_out >= 0 ? held_kind(s, 79) : pick_object(s, 1);
-        void *a3 = s->polite ? held_kind_polite(s, 89, 1) : s->null_out >= 0 ? held_kind(s, 89) : pick_object(s, 1);
+        void *a2 = s->polite ? held_kind_polite(s, 79, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 79) : pick_object(s, 1);
+        void *a3 = s->polite ? held_kind_polite(s, 89, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 89) : pick_object(s, 1);
         int a4_interface = -1;
         uint8_t *a4 = pick_riid(s, &a4_interface);
         void **a5 = (void **)out_bytes_fixed(s, sizeof(void *));
@@ -8726,7 +8883,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, const uint8_t *, uint64_t);
         F f = (F)((*(void ***)right)[18]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 91, 1) : s->null_out >= 0 ? held_kind(s, 91) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 91, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 91) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 40);
         uint64_t a2 = (uint64_t)pick_descriptor(s);
         f(this, a0, a1, a2);
@@ -8752,7 +8909,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, const uint8_t *, uint64_t);
         F f = (F)((*(void ***)right)[20]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 91, 1) : s->null_out >= 0 ? held_kind(s, 91) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 91, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 91) : pick_object(s, 1);
         uint8_t *a1 = maybe_bytes(s, 24);
         uint64_t a2 = (uint64_t)pick_descriptor(s);
         f(this, a0, a1, a2);
@@ -9000,6 +9157,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 7, a7, 8);
         free((void *)a0);
         free((void *)a4);
         free((void *)a5);
@@ -9144,8 +9302,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *, void *);
         F f = (F)((*(void ***)right)[10]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 79, 0) : s->null_out >= 0 ? held_kind(s, 79) : pick_object(s, 1);
-        void *a1 = s->polite ? held_kind_polite(s, 89, 1) : s->null_out >= 0 ? held_kind(s, 89) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 79, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 79) : pick_object(s, 1);
+        void *a1 = s->polite ? held_kind_polite(s, 89, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 89) : pick_object(s, 1);
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -9216,9 +9374,9 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, uint64_t, void *, uint64_t, uint64_t);
         F f = (F)((*(void ***)right)[15]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 91, 0) : s->null_out >= 0 ? held_kind(s, 91) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 91, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 91) : pick_object(s, 1);
         uint64_t a1 = (uint64_t)pick_value(s);
-        void *a2 = s->polite ? held_kind_polite(s, 91, 0) : s->null_out >= 0 ? held_kind(s, 91) : pick_object(s, 1);
+        void *a2 = s->polite ? held_kind_polite(s, 91, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 91) : pick_object(s, 1);
         uint64_t a3 = (uint64_t)pick_value(s);
         uint64_t a4 = (uint64_t)pick_value(s);
         f(this, a0, a1, a2, a3, a4);
@@ -9326,7 +9484,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *);
         F f = (F)((*(void ***)right)[25]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 89, 0) : s->null_out >= 0 ? held_kind(s, 89) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 89, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 89) : pick_object(s, 1);
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -9376,7 +9534,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *);
         F f = (F)((*(void ***)right)[29]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 92, 1) : s->null_out >= 0 ? held_kind(s, 92) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 92, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 92) : pick_object(s, 1);
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -9389,7 +9547,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *);
         F f = (F)((*(void ***)right)[30]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 92, 1) : s->null_out >= 0 ? held_kind(s, 92) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 92, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 92) : pick_object(s, 1);
         f(this, a0);
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -9633,7 +9791,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, int32_t, uint32_t);
         F f = (F)((*(void ***)right)[52]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 90, 0) : s->null_out >= 0 ? held_kind(s, 90) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 90, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 90) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         uint32_t a2 = (uint32_t)pick_value(s);
         f(this, a0, a1, a2);
@@ -9648,7 +9806,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, int32_t, uint32_t);
         F f = (F)((*(void ***)right)[53]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 90, 0) : s->null_out >= 0 ? held_kind(s, 90) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 90, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 90) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         uint32_t a2 = (uint32_t)pick_value(s);
         f(this, a0, a1, a2);
@@ -9663,11 +9821,11 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, void *, int32_t, uint32_t, uint32_t, void *, uint64_t);
         F f = (F)((*(void ***)right)[54]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 90, 0) : s->null_out >= 0 ? held_kind(s, 90) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 90, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 90) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         uint32_t a2 = (uint32_t)pick_value(s);
         uint32_t a3 = (uint32_t)pick_value(s);
-        void *a4 = s->polite ? held_kind_polite(s, 91, 0) : s->null_out >= 0 ? held_kind(s, 91) : pick_object(s, 1);
+        void *a4 = s->polite ? held_kind_polite(s, 91, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 91) : pick_object(s, 1);
         uint64_t a5 = (uint64_t)pick_value(s);
         f(this, a0, a1, a2, a3, a4, a5);
         int ok = 1;
@@ -9816,6 +9974,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 56);
         free((void *)a0);
         break;
     }
@@ -9894,6 +10053,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 304);
         free((void *)a0);
         break;
     }
@@ -9911,6 +10071,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 8);
         free((void *)a0);
         free((void *)a1);
         break;
@@ -9928,6 +10089,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 312);
         free((void *)a0);
         break;
     }
@@ -9944,6 +10106,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 320);
         free((void *)a0);
         break;
     }
@@ -9961,6 +10124,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
     }
@@ -9992,6 +10156,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 32);
         free((void *)a2);
         break;
     }
@@ -10024,6 +10189,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
     }
@@ -10053,6 +10219,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 320);
         free((void *)a0);
         break;
     }
@@ -10176,6 +10343,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 16);
         free((void *)a0);
         break;
     }
@@ -10192,6 +10360,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 16);
         free((void *)a0);
         break;
     }
@@ -10211,6 +10380,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 4);
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a0);
         free((void *)a1);
         break;
@@ -10316,6 +10487,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
     }
@@ -10345,6 +10517,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
     }
@@ -10540,6 +10713,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 8);
         free((void *)a0);
         break;
     }
@@ -10633,7 +10807,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         uintptr_t a1 = (uintptr_t)pick_value(s);
         uint8_t *a2 = maybe_bytes(s, 48);
         uint8_t *a3 = maybe_bytes(s, 20);
-        void *a4 = s->polite ? held_kind_polite(s, 120, 1) : s->null_out >= 0 ? held_kind(s, 120) : pick_object(s, 1);
+        void *a4 = s->polite ? held_kind_polite(s, 120, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 120) : pick_object(s, 1);
         void **a5 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 5) { free((void *)a5); a5 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3, a4, a5);
@@ -10656,7 +10830,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         void *a0 = pick_object(s, 0);
         void *a1 = pick_object(s, 0);
         uint8_t *a2 = maybe_bytes(s, 48);
-        void *a3 = s->polite ? held_kind_polite(s, 120, 1) : s->null_out >= 0 ? held_kind(s, 120) : pick_object(s, 1);
+        void *a3 = s->polite ? held_kind_polite(s, 120, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 120) : pick_object(s, 1);
         void **a4 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 4) { free((void *)a4); a4 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3, a4);
@@ -10683,6 +10857,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 8);
         free((void *)a1);
         break;
     }
@@ -10701,6 +10876,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a2);
         break;
     }
@@ -10718,6 +10894,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
     }
@@ -10749,6 +10926,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a2);
         break;
     }
@@ -10766,6 +10944,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
     }
@@ -10790,7 +10969,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         void *a0 = pick_object(s, 0);
         uint8_t *a1 = maybe_bytes(s, 48);
-        void *a2 = s->polite ? held_kind_polite(s, 120, 1) : s->null_out >= 0 ? held_kind(s, 120) : pick_object(s, 1);
+        void *a2 = s->polite ? held_kind_polite(s, 120, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 120) : pick_object(s, 1);
         void **a3 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 3) { free((void *)a3); a3 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3);
@@ -10901,6 +11080,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
     }
@@ -10926,7 +11106,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         void *a0 = pick_object(s, 0);
         uintptr_t a1 = (uintptr_t)pick_value(s);
         uint8_t *a2 = maybe_bytes(s, 48);
-        void *a3 = s->polite ? held_kind_polite(s, 120, 1) : s->null_out >= 0 ? held_kind(s, 120) : pick_object(s, 1);
+        void *a3 = s->polite ? held_kind_polite(s, 120, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 120) : pick_object(s, 1);
         void **a4 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 4) { free((void *)a4); a4 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3, a4);
@@ -10948,8 +11128,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         void *a0 = pick_object(s, 0);
         uintptr_t a1 = (uintptr_t)pick_value(s);
         uint8_t *a2 = maybe_bytes(s, 4);
-        void *a3 = s->polite ? held_kind_polite(s, 128, 0) : s->null_out >= 0 ? held_kind(s, 128) : pick_object(s, 1);
-        void *a4 = s->polite ? held_kind_polite(s, 120, 1) : s->null_out >= 0 ? held_kind(s, 120) : pick_object(s, 1);
+        void *a3 = s->polite ? held_kind_polite(s, 128, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 128) : pick_object(s, 1);
+        void *a4 = s->polite ? held_kind_polite(s, 120, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 120) : pick_object(s, 1);
         void **a5 = (void **)out_bytes_fixed(s, sizeof(void *));
         if (s->null_out == 5) { free((void *)a5); a5 = NULL; }
         int32_t st = f(this, a0, a1, a2, a3, a4, a5);
@@ -11543,6 +11723,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 96);
         free((void *)a0);
         break;
     }
@@ -11582,6 +11763,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 28);
         free((void *)a0);
         free((void *)a1);
         break;
@@ -11637,6 +11819,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 4116);
         free((void *)a0);
         break;
     }
@@ -11667,6 +11850,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 12324);
         free((void *)a0);
         break;
     }
@@ -11676,7 +11860,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *);
         F f = (F)((*(void ***)right)[16]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 130, 0) : s->null_out >= 0 ? held_kind(s, 130) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 130, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 130) : pick_object(s, 1);
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -11689,7 +11873,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *);
         F f = (F)((*(void ***)right)[17]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 130, 0) : s->null_out >= 0 ? held_kind(s, 130) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 130, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 130) : pick_object(s, 1);
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -11709,6 +11893,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 32);
         free((void *)a0);
         break;
     }
@@ -11748,6 +11933,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 32);
         free((void *)a0);
         free((void *)a1);
         break;
@@ -11758,7 +11944,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef int32_t (*F)(void *, void *);
         F f = (F)((*(void ***)right)[21]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        void *a0 = s->polite ? held_kind_polite(s, 128, 0) : s->null_out >= 0 ? held_kind(s, 128) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 128, 0) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 128) : pick_object(s, 1);
         int32_t st = f(this, a0);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -11810,6 +11996,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a2);
         break;
     }
@@ -11829,6 +12016,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 3, a3, 4);
         free((void *)a3);
         break;
     }
@@ -11868,6 +12056,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 152);
         free((void *)a0);
         break;
     }
@@ -11884,6 +12073,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
     }
@@ -11899,6 +12089,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = 1;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 36);
         free((void *)a0);
         break;
     }
@@ -11919,6 +12110,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 48);
         if (a2) adopt(s, ok ? *a2 : NULL, 128);
         free((void *)a1);
         free((void *)a2);
@@ -11941,6 +12133,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a1);
         free((void *)a2);
         break;
@@ -11962,6 +12155,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a1);
         free((void *)a2);
         break;
@@ -11986,6 +12180,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 3 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
+        if (ok && s->keep_mode) note_out(s, 3, a3, 24);
         free((void *)a1);
         free((void *)a2);
         free((void *)a3);
@@ -12040,6 +12236,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 8);
         free((void *)a0);
         break;
     }
@@ -12056,6 +12253,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
     }
@@ -12085,6 +12283,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
     }
@@ -12131,6 +12330,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 20);
         free((void *)a0);
         break;
     }
@@ -12172,6 +12372,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 8);
         free((void *)a1);
         break;
     }
@@ -12207,6 +12408,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         if (a1) adopt(s, ok ? *a1 : NULL, a0_interface);
         free((void *)a0);
         free((void *)a1);
@@ -12255,7 +12457,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[10]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         int32_t a0 = (int32_t)pick_value(s);
-        void *a1 = s->polite ? held_kind_polite(s, 120, 1) : s->null_out >= 0 ? held_kind(s, 120) : pick_object(s, 1);
+        void *a1 = s->polite ? held_kind_polite(s, 120, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 120) : pick_object(s, 1);
         int32_t st = f(this, a0, a1);
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
@@ -12276,6 +12478,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         if (a1) adopt(s, ok ? *a1 : NULL, 120);
         free((void *)a0);
         free((void *)a1);
@@ -12294,6 +12497,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 72);
         free((void *)a0);
         break;
     }
@@ -12358,6 +12562,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 32);
         free((void *)a0);
         break;
     }
@@ -12374,6 +12579,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
     }
@@ -12390,6 +12596,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 48);
         free((void *)a0);
         break;
     }
@@ -12406,6 +12613,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 20);
         free((void *)a0);
         break;
     }
@@ -12422,6 +12630,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 8);
         free((void *)a0);
         break;
     }
@@ -12511,6 +12720,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 16);
         free((void *)a0);
         break;
     }
@@ -12540,6 +12750,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
     }
@@ -12573,6 +12784,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 4);
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a0);
         free((void *)a1);
         break;
@@ -12603,6 +12816,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 4);
         free((void *)a0);
         break;
     }
@@ -12645,6 +12859,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 24);
         free((void *)a0);
         break;
     }
@@ -12674,6 +12889,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 1 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
         free((void *)a1);
         break;
     }
@@ -12730,6 +12946,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 0 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 0, a0, 40);
         free((void *)a0);
         break;
     }
@@ -12763,6 +12980,8 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (s->null_out == 2 && st != (int32_t)0x80004003u) s->counted[NULL_OUT_ACCEPTED]++;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 1, a1, 4);
+        if (ok && s->keep_mode) note_out(s, 2, a2, 4);
         free((void *)a1);
         free((void *)a2);
         break;
@@ -12897,7 +13116,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         F f = (F)(exports[6]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n5 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 93, 1) : s->null_out >= 0 ? held_kind(s, 93) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 93, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 93) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         uintptr_t a2 = (uintptr_t)pick_value(s);
         uint32_t a3 = (uint32_t)pick_value(s);
@@ -12914,6 +13133,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         int ok = st >= 0;
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 8, a8, 4);
         if (a7) adopt(s, ok ? *a7 : NULL, 16);
         if (a9) adopt(s, ok ? *a9 : NULL, 23);
         free((void *)a4);
@@ -12927,7 +13147,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         F f = (F)(exports[7]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n5 = pick_count(s);
-        void *a0 = s->polite ? held_kind_polite(s, 93, 1) : s->null_out >= 0 ? held_kind(s, 93) : pick_object(s, 1);
+        void *a0 = s->polite ? held_kind_polite(s, 93, 1) : s->null_out >= 0 || s->keep_mode ? held_kind(s, 93) : pick_object(s, 1);
         int32_t a1 = (int32_t)pick_value(s);
         uintptr_t a2 = (uintptr_t)pick_value(s);
         uint32_t a3 = (uint32_t)pick_value(s);
@@ -12948,6 +13168,7 @@ static void call_export(State *s, const uintptr_t *exports, uint64_t which) {
         if (s->zero_checked) { s->counted[CHECKED_CALLS]++; if (st != (int32_t)0x80070057u) s->counted[CHECKED_ACCEPTED]++; }
         s->counted[ok ? SUCCEEDED : FAILED]++;
         s->last_ok = ok;
+        if (ok && s->keep_mode) note_out(s, 10, a10, 4);
         if (a8) adopt(s, ok ? *a8 : NULL, 133);
         if (a9) adopt(s, ok ? *a9 : NULL, 16);
         if (a11) adopt(s, ok ? *a11 : NULL, 23);
@@ -13008,6 +13229,39 @@ static void query_every_interface(State *s) {
             else if (out != NULL) s->counted[QUERY_LEFT_POINTER]++;
         }
     }
+}
+
+/* The comparing sweep's first call: the case (or, with `exports`, the export) called with every out given and its fixed
+   outs kept, the random numbers put back after it, so that the call with one out null that follows makes the same choices;
+   whether it succeeded having asked the implementation as the case asks it (`wants`). The out to be passed null is
+   restored too; the call after it compares (keep_mode 2). */
+static int keep_outs(State *s, uint64_t which, void *right, const uintptr_t *exports, uint64_t wants) {
+    uint64_t rng = s->rng;
+    int null_out = s->null_out;
+    s->null_out = -1;
+    s->keep_mode = 1;
+    s->kept_valid = 0;
+    uint64_t asked_before = s->asked();
+    if (exports) call_export(s, exports, which);
+    else call_slot(s, which, right);
+    int kept = s->last_ok && s->asked() - asked_before == wants;
+    s->rng = rng;
+    s->null_out = null_out;
+    s->keep_mode = kept ? 2 : 0;
+    s->compared_now = 0;
+    s->dropped_now = 0;
+    return kept;
+}
+
+/* After the call with out `position` null: whether the pair of calls is done (both succeeded, each having asked the
+   implementation as the case asks it), noting in `bits` that every
+   other fixed out it compared was as the call with every out given wrote it, or in `dropped` that one was not. */
+static int compared_with_kept(State *s, int kept, int asked_as_wanted, uint64_t *bits, uint64_t *dropped, int position) {
+    s->keep_mode = 0;
+    if (!kept || !s->last_ok || !asked_as_wanted) return 0;
+    if (s->compared_now && !s->dropped_now) *bits |= 1ull << position;
+    if (s->dropped_now) *dropped |= 1ull << position;
+    return 1;
 }
 
 static void sweep(State *s, const uintptr_t *exports) {
@@ -13080,11 +13334,16 @@ static void sweep(State *s, const uintptr_t *exports) {
             for (int again = 0; again < NULL_TRIES; again++) {
                 if (CASE_RIID[which]) s->forced_riid = again % INTERFACES;
                 s->polite = again % 2;
+                int kept = s->compare_outs && keep_outs(s, which, right, NULL, CASE_ASKS[which]);
                 uint64_t asked_before = s->asked();
                 call_slot(s, which, right);
                 uint64_t asked = s->asked() - asked_before;
                 s->polite = 0;
                 s->counted[NULL_OUTS]++;
+                if (s->compare_outs) {
+                    if (compared_with_kept(s, kept, asked == CASE_ASKS[which], &s->compared[which], &s->dropped[which], position)) break;
+                    continue;
+                }
                 if (s->last_ok && asked == CASE_ASKS[which]) { s->answered[which] |= 1ull << position; break; }
             }
             s->forced_riid = -1;
@@ -13100,11 +13359,16 @@ static void sweep(State *s, const uintptr_t *exports) {
             for (int again = 0; again < NULL_TRIES; again++) {
                 if (EXPORT_RIID[which]) s->forced_riid = again % INTERFACES;
                 s->polite = again % 2;
+                int kept = s->compare_outs && keep_outs(s, which, NULL, exports, 1);
                 uint64_t asked_before = s->asked();
                 call_export(s, exports, which);
                 uint64_t asked = s->asked() - asked_before;
                 s->polite = 0;
                 s->counted[NULL_OUTS]++;
+                if (s->compare_outs) {
+                    if (compared_with_kept(s, kept, asked == 1, &s->compared[CASES + which], &s->dropped[CASES + which], position)) break;
+                    continue;
+                }
                 if (s->last_ok && asked == 1) { s->answered[CASES + which] |= 1ull << position; break; }
             }
             s->forced_riid = -1;
@@ -13134,6 +13398,26 @@ static void sweep(State *s, const uintptr_t *exports) {
     s->exact = 0;
 }
 
+/* `calls` calls picked at random: mostly an entry of an object held, now and then an export, a release, a query or an
+   added reference. */
+static void random_calls(State *s, const uintptr_t *exports, uint64_t calls) {
+    for (uint64_t at = 0; at < calls; at++) {
+        s->counted[CALLS]++;
+        uint64_t roll = below(s, 256);
+        if (roll == 0 && EXPORTS) { call_export(s, exports, below(s, EXPORTS)); s->counted[EXPORTS_CALLED]++; }
+        else if (roll < 6) release_one(s);
+        else if (roll < 14) query_one(s);
+        else if (roll < 16) add_ref_one(s);
+        else {
+            int interface = -1;
+            void *right = held_as(s, &interface);
+            if (!right) s->counted[SKIPPED]++;
+            else if (CASE_COUNT[interface]) call_slot(s, CASES_OF[interface][below(s, CASE_COUNT[interface])], right);
+            else s->counted[SKIPPED]++;
+        }
+    }
+}
+
 typedef struct Job { uint64_t seed, calls; const uintptr_t *exports; State *state; uint64_t (*asked)(void); } Job;
 
 static void *run_thread(void *argument) {
@@ -13150,23 +13434,38 @@ static void *run_thread(void *argument) {
         if (any_held(s) && tries > 64) break;
     }
     sweep(s, job->exports);
-    for (uint64_t at = 0; at < job->calls; at++) {
-        s->counted[CALLS]++;
-        uint64_t roll = below(s, 256);
-        if (roll == 0 && EXPORTS) { call_export(s, job->exports, below(s, EXPORTS)); s->counted[EXPORTS_CALLED]++; }
-        else if (roll < 6) release_one(s);
-        else if (roll < 14) query_one(s);
-        else if (roll < 16) add_ref_one(s);
-        else {
-            int interface = -1;
-            void *right = held_as(s, &interface);
-            if (!right) s->counted[SKIPPED]++;
-            else if (CASE_COUNT[interface]) call_slot(s, CASES_OF[interface][below(s, CASE_COUNT[interface])], right);
-            else s->counted[SKIPPED]++;
-        }
-    }
+    random_calls(s, job->exports, job->calls);
     for (int at = 0; at < INTERFACES; at++) while (s->count[at]) release(s, s->held[at][--s->count[at]]);
     return NULL;
+}
+
+/* The comparing sweep, on one thread: the exports until some object is held, `calls` calls at random to hold objects of
+   more kinds, then the sweeps, each null out-pointer's call paired with a call with every out given (`keep_outs`); writes
+   what it counted and, per case then per export, the out-pointers whose null call wrote every other fixed out as the given
+   call did, and those whose did not. */
+int hostile_c_compare(uint64_t seed, uint64_t calls, const uintptr_t *exports, size_t count, uint64_t *report, uint64_t *compared, uint64_t *dropped, size_t compared_count, uint64_t (*asked)(void)) {
+    if (count != EXPORTS || compared_count != CASES + EXPORTS || !asked) return 1;
+    State *s = calloc(1, sizeof(State));
+    if (!s) return 2;
+    s->rng = seed * 0x9e3779b97f4a7c15ull + 1;
+    s->asked = asked;
+    s->forced_riid = -1;
+    s->null_out = -1;
+    s->compare_outs = 1;
+    for (int tries = 0; tries < 4096; tries++) {
+        call_export(s, exports, below(s, EXPORTS ? EXPORTS : 1));
+        if (any_held(s) && tries > 64) break;
+    }
+    random_calls(s, exports, calls);
+    sweep(s, exports);
+    for (int at = 0; at < INTERFACES; at++) while (s->count[at]) release(s, s->held[at][--s->count[at]]);
+    for (int counted = 0; counted < COUNTED; counted++) report[counted] = s->counted[counted];
+    for (size_t which = 0; which < compared_count; which++) {
+        compared[which] = s->compared[which];
+        dropped[which] = s->dropped[which];
+    }
+    free(s);
+    return 0;
 }
 
 int hostile_c_run(uint64_t seed, uint64_t calls, uint32_t threads, const uintptr_t *exports, size_t count, uint64_t *report, uint64_t *reached, uint64_t *answered, size_t reached_count, uint64_t (*asked)(void)) {
