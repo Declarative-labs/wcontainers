@@ -55,6 +55,13 @@ struct wc_resource {
     struct wc_link link;
 };
 
+/* Mesa's `pipe_sampler_view` as serve.c makes it, and the key of the implementation's object. */
+struct wc_sampler_view {
+    struct pipe_sampler_view base;
+    uintptr_t key;
+    struct wc_link link;
+};
+
 struct wc_keys {
     uint32_t count;
     uintptr_t keys[PIPE_MAX_SAMPLERS];
@@ -73,6 +80,12 @@ struct wc_scissor_list {
 struct wc_viewport_list {
     uint32_t count;
     struct wc_flat_pipe_viewport_state elements[PIPE_MAX_VIEWPORTS];
+};
+
+struct wc_sampler_view_keys {
+    uint32_t count;
+    uint8_t given;
+    uintptr_t keys[PIPE_MAX_SHADER_SAMPLER_VIEWS];
 };
 
 /* Rust's table (serve.rs `Table`, the same order). */
@@ -114,6 +127,9 @@ struct wc_table {
     void (*memory_barrier)(uintptr_t screen, uintptr_t context, uint32_t flags);
     uint64_t (*get_timestamp)(uintptr_t screen, uintptr_t context);
     uint32_t (*get_device_reset_status)(uintptr_t screen, uintptr_t context);
+    uintptr_t (*create_sampler_view)(uintptr_t screen, uintptr_t context, uintptr_t read, struct wc_flat_pipe_sampler_view state);
+    uint8_t (*sampler_view_destroy)(uintptr_t screen, uintptr_t context, uintptr_t object);
+    void (*set_sampler_views)(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t start_slot, uint32_t unbind, struct wc_sampler_view_keys slots);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
     struct wc_flat_pipe_compute_caps (*compute_caps)(uintptr_t screen, uintptr_t context);
@@ -200,6 +216,68 @@ static void wc_let_go_all(struct wc_screen *s)
 {
     while (s->held.next != &s->held)
         wc_let_go(s, s->held.next);
+}
+
+static struct pipe_context *wc_context_create(struct pipe_screen *screen, void *priv, unsigned flags);
+static void wc_screen_destroy(struct pipe_screen *screen);
+static void wc_context_destroy(struct pipe_context *pipe);
+static const char *wc_get_name(struct pipe_screen *screen);
+static const char *wc_get_vendor(struct pipe_screen *screen);
+static const char *wc_get_device_vendor(struct pipe_screen *screen);
+static bool wc_is_format_supported(struct pipe_screen *screen, enum pipe_format format, enum pipe_texture_target target, unsigned sample_count, unsigned storage_sample_count, unsigned bindings);
+static struct pipe_resource *wc_resource_create(struct pipe_screen *screen, const struct pipe_resource *templat);
+static void wc_resource_destroy(struct pipe_screen *screen, struct pipe_resource *object);
+static void *wc_create_blend_state(struct pipe_context *pipe, const struct pipe_blend_state *state);
+static void wc_bind_blend_state(struct pipe_context *pipe, void *state);
+static void wc_delete_blend_state(struct pipe_context *pipe, void *state);
+static void *wc_create_depth_stencil_alpha_state(struct pipe_context *pipe, const struct pipe_depth_stencil_alpha_state *state);
+static void wc_bind_depth_stencil_alpha_state(struct pipe_context *pipe, void *state);
+static void wc_delete_depth_stencil_alpha_state(struct pipe_context *pipe, void *state);
+static void *wc_create_rasterizer_state(struct pipe_context *pipe, const struct pipe_rasterizer_state *state);
+static void wc_bind_rasterizer_state(struct pipe_context *pipe, void *state);
+static void wc_delete_rasterizer_state(struct pipe_context *pipe, void *state);
+static void *wc_create_sampler_state(struct pipe_context *pipe, const struct pipe_sampler_state *state);
+static void wc_bind_sampler_states(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot, unsigned count, void **states);
+static void wc_delete_sampler_state(struct pipe_context *pipe, void *state);
+static void *wc_create_vertex_elements_state(struct pipe_context *pipe, unsigned count, const struct pipe_vertex_element *elements);
+static void wc_bind_vertex_elements_state(struct pipe_context *pipe, void *state);
+static void wc_delete_vertex_elements_state(struct pipe_context *pipe, void *state);
+static void wc_set_blend_color(struct pipe_context *pipe, const struct pipe_blend_color *state);
+static void wc_set_stencil_ref(struct pipe_context *pipe, const struct pipe_stencil_ref state);
+static void wc_set_clip_state(struct pipe_context *pipe, const struct pipe_clip_state *state);
+static void wc_set_polygon_stipple(struct pipe_context *pipe, const struct pipe_poly_stipple *state);
+static void wc_set_scissor_states(struct pipe_context *pipe, unsigned start_slot, unsigned count, const struct pipe_scissor_state *states);
+static void wc_set_viewport_states(struct pipe_context *pipe, unsigned start_slot, unsigned count, const struct pipe_viewport_state *states);
+static void wc_set_sample_mask(struct pipe_context *pipe, unsigned sample_mask);
+static void wc_set_patch_vertices(struct pipe_context *pipe, uint8_t patch_vertices);
+static void wc_set_active_query_state(struct pipe_context *pipe, bool enable);
+static void wc_texture_barrier(struct pipe_context *pipe, unsigned flags);
+static void wc_memory_barrier(struct pipe_context *pipe, unsigned flags);
+static uint64_t wc_get_timestamp(struct pipe_context *pipe);
+static enum pipe_reset_status wc_get_device_reset_status(struct pipe_context *pipe);
+static struct pipe_sampler_view *wc_create_sampler_view(struct pipe_context *pipe, struct pipe_resource *read, const struct pipe_sampler_view *templat);
+static void wc_sampler_view_destroy(struct pipe_context *pipe, struct pipe_sampler_view *object);
+static void wc_sampler_view_release(struct pipe_context *pipe, struct pipe_sampler_view *object);
+static void wc_set_sampler_views(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot, unsigned count, unsigned unbind, struct pipe_sampler_view **objects);
+
+/* Mesa's count of a Resource one more: a reference an object of C's holds. */
+static void wc_resource_reference(struct pipe_resource *object)
+{
+    __atomic_add_fetch(&object->reference.count, 1, __ATOMIC_ACQ_REL);
+}
+
+/* Mesa's count of a Resource one less; at zero it is let go of as Mesa's last reference does. */
+static void wc_resource_unreference(struct pipe_screen *owner, struct pipe_resource *object)
+{
+    if (__atomic_sub_fetch(&object->reference.count, 1, __ATOMIC_ACQ_REL) == 0)
+        wc_resource_destroy(owner, object);
+}
+
+/* Mesa's count of a SamplerView one less; at zero it is let go of as Mesa's last reference does. */
+static void wc_sampler_view_unreference(struct pipe_context *owner, struct pipe_sampler_view *object)
+{
+    if (--object->reference.count == 0)
+        wc_sampler_view_destroy(owner, object);
 }
 
 static struct pipe_context *wc_context_create(struct pipe_screen *screen, void *priv, unsigned flags)
@@ -523,6 +601,65 @@ static enum pipe_reset_status wc_get_device_reset_status(struct pipe_context *pi
     return (enum pipe_reset_status)c->screen->table->get_device_reset_status(c->screen->key, c->key);
 }
 
+static struct pipe_sampler_view *wc_create_sampler_view(struct pipe_context *pipe, struct pipe_resource *read, const struct pipe_sampler_view *templat)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!read || !templat)
+        return NULL;
+    /* C's object first: once the implementation has made one, nothing can fail before C holds it. */
+    struct wc_sampler_view *made = wc_calloc(1, sizeof *made);
+    if (!made)
+        return NULL;
+    struct wc_flat_pipe_sampler_view flat;
+    wc_flat_pipe_sampler_view_from(templat, &flat);
+    const uintptr_t key = c->screen->table->create_sampler_view(c->screen->key, c->key, ((struct wc_resource *)read)->key, flat);
+    if (!key) {
+        free(made);
+        return NULL;
+    }
+    made->base = *templat;
+    made->base.reference.count = 1;
+    wc_resource_reference(read);
+    made->base.texture = read;
+    made->base.context = pipe;
+    made->key = key;
+    wc_hold(c->screen, &made->link, made);
+    return &made->base;
+}
+
+static void wc_sampler_view_destroy(struct pipe_context *pipe, struct pipe_sampler_view *object)
+{
+    struct wc_screen *s = ((struct wc_context *)pipe)->screen;
+    if (!object)
+        return;
+    struct wc_sampler_view *held = (struct wc_sampler_view *)object;
+    if (s->table->sampler_view_destroy(s->key, 0, held->key)) {
+        struct pipe_resource *texture = held->base.texture;
+        wc_let_go(s, &held->link);
+        wc_resource_unreference(&s->base, texture);
+    }
+}
+
+static void wc_sampler_view_release(struct pipe_context *pipe, struct pipe_sampler_view *object)
+{
+    if (object)
+        wc_sampler_view_unreference(pipe, object);
+}
+
+static void wc_set_sampler_views(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot, unsigned count, unsigned unbind, struct pipe_sampler_view **objects)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (count > PIPE_MAX_SHADER_SAMPLER_VIEWS || start_slot > PIPE_MAX_SHADER_SAMPLER_VIEWS - count || unbind > PIPE_MAX_SHADER_SAMPLER_VIEWS - count - start_slot)
+        return;
+    struct wc_sampler_view_keys slots;
+    memset(&slots, 0, sizeof slots);
+    slots.count = count;
+    slots.given = objects != NULL;
+    for (unsigned i = 0; objects && i < count; i++)
+        slots.keys[i] = objects[i] ? ((struct wc_sampler_view *)objects[i])->key : 0;
+    c->screen->table->set_sampler_views(c->screen->key, c->key, (int32_t)shader, start_slot, unbind, slots);
+}
+
 static void wc_context_pointers(struct pipe_context *pipe)
 {
     pipe->destroy = wc_context_destroy;
@@ -554,6 +691,10 @@ static void wc_context_pointers(struct pipe_context *pipe)
     pipe->memory_barrier = wc_memory_barrier;
     pipe->get_timestamp = wc_get_timestamp;
     pipe->get_device_reset_status = wc_get_device_reset_status;
+    pipe->create_sampler_view = wc_create_sampler_view;
+    pipe->sampler_view_destroy = wc_sampler_view_destroy;
+    pipe->sampler_view_release = wc_sampler_view_release;
+    pipe->set_sampler_views = wc_set_sampler_views;
 }
 
 uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)

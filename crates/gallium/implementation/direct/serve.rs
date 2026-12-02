@@ -1,6 +1,6 @@
 // Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.
 //! The serving glue's first slice: the screen's and the context's life, the five states, the setters of plain values and of numbers, the
-//! screen's names, the readers of plain answers, and the resources made and let go. Each entry of
+//! screen's names, the readers of plain answers, and the resources and sampler views made, bound and let go. Each entry of
 //! `Table` is called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,
 //! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.
 //! Every entry runs under `registry::guarded` (a destroy, which answers that it took its key out, guards the
@@ -12,13 +12,13 @@ use std::sync::Arc;
 use wcontainers_gallium::{Gallium, GalliumContext, values};
 
 use crate::flat::*;
-use crate::held::Held;
+use crate::held::{Held, flag};
 use crate::registry::{self, Map, Shield};
 
 /// An implementation the glue can serve: its objects may be used from Mesa's threads.
-pub trait Servable: Gallium<Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, Resource: Send + Sync> + Send + Sync + 'static {}
+pub trait Servable: Gallium<Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync> + Send + Sync + 'static {}
 
-impl<G: Gallium<Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, Resource: Send + Sync> + Send + Sync + 'static> Servable for G {}
+impl<G: Gallium<Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync> + Send + Sync + 'static> Servable for G {}
 
 /// A bounded list of keys (states at slots), as serve.c's `struct wc_keys`: `count` of them, at most 32.
 #[repr(C)]
@@ -86,6 +86,19 @@ pub struct ViewportList {
     pub count: u32,
     /// The structures.
     pub elements: [FlatViewportState; 16],
+}
+
+/// A bounded list of keys of SamplerViews for `set_sampler_views`, as serve.c's `struct wc_sampler_view_keys`: `count` of them, at most 128
+/// (PIPE_MAX_SHADER_SAMPLER_VIEWS), and whether Mesa gave a list at all (`given`, 0 or 1; none unbinds the slots).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct SamplerViewKeys {
+    /// How many slots are given.
+    pub count: u32,
+    /// Whether a list was given (else no key is).
+    pub given: u8,
+    /// The keys (zero names none).
+    pub keys: [usize; 128],
 }
 
 /// The Rust functions serve.c's trampolines call, as serve.c's `struct wc_table` (the same order).
@@ -165,6 +178,12 @@ pub struct Table {
     get_timestamp: extern "C" fn(usize, usize) -> u64,
     /// `pipe_context.get_device_reset_status`.
     get_device_reset_status: extern "C" fn(usize, usize) -> u32,
+    /// `pipe_context.create_sampler_view`.
+    create_sampler_view: extern "C" fn(usize, usize, usize, FlatSamplerViewTemplate) -> usize,
+    /// `pipe_context.sampler_view_destroy`.
+    sampler_view_destroy: extern "C" fn(usize, usize, usize) -> u8,
+    /// `pipe_context.set_sampler_views`.
+    set_sampler_views: extern "C" fn(usize, usize, i32, u32, u32, SamplerViewKeys),
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -177,7 +196,8 @@ pub struct Table {
 ///
 /// The objects Mesa holds by key, the implementation, and the table its trampolines call. Its fields drop in this
 /// order (Rust drops them as declared): what Mesa left behind ends as Mesa ends it, each state before the contexts,
-/// the contexts before the objects they may use, and those before the screen that made them.
+/// the contexts' counted objects before the contexts (Mesa ends each while its context lives), the contexts before the objects
+/// of the screen they may use, and those before the screen that made them.
 pub struct Served<G: Servable> {
     /// Each Blend Mesa holds, by key.
     pub blend: Map<G::Blend>,
@@ -189,6 +209,8 @@ pub struct Served<G: Servable> {
     pub sampler: Map<G::Sampler>,
     /// Each VertexElements Mesa holds, by key.
     pub vertex_elements: Map<G::VertexElements>,
+    /// The glue's handle of each SamplerView Mesa holds (one for all of Mesa's references), by key.
+    pub sampler_views: Map<Arc<G::SamplerView>>,
     /// Each context Mesa holds, by key.
     pub contexts: Map<G::Context>,
     /// The glue's handle of each Resource Mesa holds (one for all of Mesa's references), by key.
@@ -208,6 +230,7 @@ impl<G: Servable> Served<G> {
             rasterizer: Map::default(),
             sampler: Map::default(),
             vertex_elements: Map::default(),
+            sampler_views: Map::default(),
             contexts: Map::default(),
             resources: Map::default(),
             screen: Shield::new(screen),
@@ -249,6 +272,9 @@ impl<G: Servable> Served<G> {
             memory_barrier: memory_barrier::<G>,
             get_timestamp: get_timestamp::<G>,
             get_device_reset_status: get_device_reset_status::<G>,
+            create_sampler_view: create_sampler_view::<G>,
+            sampler_view_destroy: sampler_view_destroy::<G>,
+            set_sampler_views: set_sampler_views::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
@@ -661,6 +687,45 @@ extern "C" fn get_device_reset_status<G: Servable>(screen: usize, context: usize
     })
 }
 
+/// Mesa's `pipe_context.create_sampler_view`, from its trampoline in serve.c.
+extern "C" fn create_sampler_view<G: Servable>(screen: usize, context: usize, read: usize, state: FlatSamplerViewTemplate) -> usize {
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let Some(read) = served.resources.get(read) else { return 0 };
+        let held = Held::<G>::new();
+        let Some(owned) = state.owned(&held) else { return 0 };
+        context.create_sampler_view(read.get(), &owned).map_or(0, |made| served.sampler_views.insert(Arc::new(made)))
+    })
+}
+
+/// Mesa's `pipe_context.sampler_view_destroy`, from its trampoline in serve.c.
+extern "C" fn sampler_view_destroy<G: Servable>(screen: usize, _context: usize, object: usize) -> u8 {
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+    u8::from(served.sampler_views.remove(object).is_some())
+}
+
+/// Mesa's `pipe_context.set_sampler_views`, from its trampoline in serve.c.
+extern "C" fn set_sampler_views<G: Servable>(screen: usize, context: usize, shader: i32, start_slot: u32, unbind: u32, slots: SamplerViewKeys) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(keys) = slots.keys.get(..usize::try_from(slots.count).unwrap_or(usize::MAX)) else { return };
+        let mut objects = Vec::with_capacity(keys.len());
+        for &key in keys {
+            if key == 0 {
+                objects.push(None);
+            } else {
+                let Some(object) = served.sampler_views.get(key) else { return };
+                objects.push(Some(object));
+            }
+        }
+        let lent: Vec<_> = objects.iter().map(|object| object.as_deref().map(Shield::get)).collect();
+        let Some(given) = flag(slots.given) else { return };
+        context.set_sampler_views(values::MesaShaderStage(shader), start_slot, slots.count, unbind, given.then_some(lent.as_slice()));
+    })
+}
+
 /// Mesa's `pipe_screen.shader_caps[stage]`, asked once by serve.c while it makes the screen: zero (Mesa sets no default)
 /// as the implementation changes it; zero where the implementation panics.
 extern "C" fn shader_caps<G: Servable>(screen: usize, _context: usize, stage: i32) -> FlatShaderCaps {
@@ -709,8 +774,8 @@ mod tests {
 
     use wcontainers_gallium_recording::{Drops, Recording, RecordingContext};
 
-    use super::{Served, caps, compute_caps, context_destroy, get_device_reset_status, get_device_vendor, get_name, get_timestamp, get_vendor, is_format_supported, resource_create, resource_destroy, screen_destroy, shader_caps};
-    use crate::flat::{FlatCaps, FlatComputeCaps, FlatShaderCaps};
+    use super::{SamplerViewKeys, Served, caps, compute_caps, context_create, context_destroy, create_sampler_view, get_device_reset_status, get_device_vendor, get_name, get_timestamp, get_vendor, is_format_supported, resource_create, resource_destroy, sampler_view_destroy, screen_destroy, set_sampler_views, shader_caps};
+    use crate::flat::{FlatCaps, FlatComputeCaps, FlatSamplerViewTemplate, FlatSamplerViewU, FlatSamplerViewUBuf, FlatSamplerViewUTex, FlatShaderCaps, FlatTex2dFromBuf};
     use crate::registry;
 
     /// A key no call handed out.
@@ -814,10 +879,98 @@ mod tests {
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
     }
 
+    /// Each way a sampler view's entries refuse, as C relies on them, and a counted object let go of while a call holds it.
+    ///
+    /// A view of a resource the screen does not hold, on a context not held, on a screen not served, or from a template
+    /// with a value past its width (as C cannot pass it) is none (0) and reaches no implementation; one let go of by a key
+    /// not held answers 0. Views bound at slots: a key not held, a context not held, or a flag of the list given other
+    /// than 0 or 1 refuses the call; no list given reaches the implementation as none, with its count. A resource let go
+    /// of while a call holds the glue's handle of it (as a view being made of it does) answers 1, Mesa's count having
+    /// reached zero, and ends with the call's handle.
+    #[test]
+    fn views_refused_and_counted_objects_let_go_while_held() {
+        use wcontainers_gallium::values::{Format, Swizzle, TextureTarget};
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let served = Arc::new(Served::new(recording));
+        let key = registry::keep_screen(Arc::clone(&served));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        let resource = resource_create::<Recording>(key, 0, crate::flat::FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 });
+        assert!(context != 0 && resource != 0, "a context and a resource made");
+        let tex = FlatSamplerViewUTex { first_layer: 0, last_layer: 0, first_level: 0, last_level: 0, min_lod_clamp: 0.0 };
+        let template = FlatSamplerViewTemplate { format: 0, astc_decode_format: 0, is_tex2d_from_buf: 0, target: 0, swizzle_r: 0, swizzle_g: 0, swizzle_b: 0, swizzle_a: 0, u: FlatSamplerViewU { tex, buf: FlatSamplerViewUBuf { offset: 0, size: 0 }, tex2d_from_buf: FlatTex2dFromBuf { offset: 0, row_stride: 0, width: 0, height: 0 } } };
+        assert_eq!(create_sampler_view::<Recording>(key, context, NEVER_HANDED_OUT, template), 0, "a view of a resource not held");
+        assert_eq!(create_sampler_view::<Recording>(key, NEVER_HANDED_OUT, resource, template), 0, "a view on a context not held");
+        assert_eq!(create_sampler_view::<Recording>(NEVER_HANDED_OUT, context, resource, template), 0, "a view on a screen not served");
+        let with_tex = |tex| FlatSamplerViewTemplate { u: FlatSamplerViewU { tex, ..template.u }, ..template };
+        let past = [
+            FlatSamplerViewTemplate { format: 1 << 12, ..template },
+            FlatSamplerViewTemplate { astc_decode_format: 1 << 2, ..template },
+            FlatSamplerViewTemplate { is_tex2d_from_buf: 2, ..template },
+            FlatSamplerViewTemplate { target: 1 << 5, ..template },
+            FlatSamplerViewTemplate { swizzle_r: 1 << 3, ..template },
+            FlatSamplerViewTemplate { swizzle_g: 1 << 3, ..template },
+            FlatSamplerViewTemplate { swizzle_b: 1 << 3, ..template },
+            FlatSamplerViewTemplate { swizzle_a: 1 << 3, ..template },
+            with_tex(FlatSamplerViewUTex { first_layer: 1 << 16, ..tex }),
+            with_tex(FlatSamplerViewUTex { last_layer: 1 << 16, ..tex }),
+            with_tex(FlatSamplerViewUTex { first_level: 1 << 8, ..tex }),
+            with_tex(FlatSamplerViewUTex { last_level: 1 << 8, ..tex }),
+        ];
+        for (which, refused) in past.into_iter().enumerate() {
+            assert_eq!(create_sampler_view::<Recording>(key, context, resource, refused), 0, "template {which}: a value past its width (format 12 bits, astc_decode_format 2, the flag 1, target 5, each swizzle 3, the layers 16, the levels 8)");
+        }
+        assert_eq!(log.calls().len(), 2, "no implementation reached after the context and the resource: {:?}", log.calls());
+        let view = create_sampler_view::<Recording>(key, context, resource, template);
+        let zero = wcontainers_gallium::SamplerViewTemplate {
+            format: Format(0),
+            astc_decode_format: 0,
+            is_tex2d_from_buf: false,
+            target: TextureTarget(0),
+            swizzle_r: Swizzle(0),
+            swizzle_g: Swizzle(0),
+            swizzle_b: Swizzle(0),
+            swizzle_a: Swizzle(0),
+            u: wcontainers_gallium::SamplerViewU {
+                tex: wcontainers_gallium::SamplerViewUTex { first_layer: 0, last_layer: 0, first_level: 0, last_level: 0, min_lod_clamp: 0.0 },
+                buf: wcontainers_gallium::SamplerViewUBuf { offset: 0, size: 0 },
+                tex2d_from_buf: wcontainers_gallium::Tex2dFromBuf { offset: 0, row_stride: 0, width: 0, height: 0 },
+            },
+        };
+        let (made_resource, made_view) = (wcontainers_gallium_recording::Object::new("Resource", 0), wcontainers_gallium_recording::Object::new("SamplerView", 1));
+        assert_eq!(log.calls().last(), Some(&format!("create_sampler_view texture {made_resource:?} templat {zero:?}")), "the view made of the resource as templated");
+        let slots = |keys: &[usize], given: u8| {
+            let mut list = SamplerViewKeys { count: u32::try_from(keys.len()).unwrap_or(u32::MAX), given, keys: std::array::from_fn(|_| 0) };
+            list.keys[..keys.len()].copy_from_slice(keys);
+            list
+        };
+        let before = log.calls().len();
+        set_sampler_views::<Recording>(key, context, 1, 2, 3, slots(&[view, NEVER_HANDED_OUT], 1));
+        set_sampler_views::<Recording>(key, context, 1, 2, 3, slots(&[view], 2));
+        set_sampler_views::<Recording>(key, NEVER_HANDED_OUT, 1, 2, 3, slots(&[view], 1));
+        assert_eq!(log.calls().len(), before, "refused bindings reach nothing: {:?}", log.calls());
+        set_sampler_views::<Recording>(key, context, 1, 2, 3, slots(&[view, 0], 1));
+        set_sampler_views::<Recording>(key, context, 4, 5, 6, slots(&[0, 0, 0], 0));
+        let bound = [format!("set_sampler_views shader MesaShaderStage(1) start_slot 2 num_views 2 unbind_num_trailing_slots 3 views Some([Some({made_view:?}), None])"), "set_sampler_views shader MesaShaderStage(4) start_slot 5 num_views 3 unbind_num_trailing_slots 6 views None".to_string()];
+        assert_eq!(log.calls().get(before..), Some(&bound[..]), "the bindings as given");
+        assert_eq!(sampler_view_destroy::<Recording>(key, context, NEVER_HANDED_OUT), 0, "a view of a key not held");
+        assert_eq!(sampler_view_destroy::<Recording>(NEVER_HANDED_OUT, context, view), 0, "a view on a screen not served");
+        let in_call = served.resources.get(resource).expect("the resource is held");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "a resource let go of while a call holds it");
+        assert!(log.deaths().is_empty(), "the resource lives while the call holds it");
+        drop(in_call);
+        assert_eq!(log.deaths(), ["Resource"], "the resource ended with the call's handle");
+        assert_eq!(sampler_view_destroy::<Recording>(key, context, view), 1, "the view let go");
+        assert_eq!(sampler_view_destroy::<Recording>(key, context, view), 0, "the view let go again");
+        assert_eq!(log.deaths(), ["Resource", "SamplerView"], "the view ended with the glue's handle");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context's destroy");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+    }
+
     /// What Mesa left behind ends with the screen served as Mesa ends it.
     ///
-    /// Each state (in the order `Served` declares their maps), then the contexts, then the resources they may use,
-    /// then the screen.
+    /// Each state (in the order `Served` declares their maps), then the contexts' sampler views, then the contexts, then
+    /// the resources they may use, then the screen.
     #[test]
     fn a_served_screen_ends_its_states_then_its_contexts_then_itself() {
         let recording = Recording::new();
@@ -830,8 +983,9 @@ mod tests {
         served.depth_stencil_alpha.insert(log.made("DepthStencilAlpha"));
         served.blend.insert(log.made("Blend"));
         served.resources.insert(Arc::new(log.made("Resource")));
+        served.sampler_views.insert(Arc::new(log.made("SamplerView")));
         drop(served);
-        assert_eq!(log.deaths(), ["Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "VertexElements", "context", "Resource", "screen"]);
+        assert_eq!(log.deaths(), ["Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "VertexElements", "SamplerView", "context", "Resource", "screen"]);
         assert_eq!(log.alive(), 0, "everything of the screen died");
     }
 }

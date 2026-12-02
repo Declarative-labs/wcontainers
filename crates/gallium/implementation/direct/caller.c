@@ -28,7 +28,16 @@ int wc_caller_refused_resource(uintptr_t address);
 int wc_caller_refused_allocations(uintptr_t address);
 int wc_caller_resource_churn(uintptr_t address, int rounds);
 void wc_caller_screen_destroy(uintptr_t address);
-/* serve.c's: how many objects of C's (contexts, resources) the screen at `address` holds. */
+int wc_caller_views(uintptr_t address);
+int wc_caller_view_elsewhere(uintptr_t first, uintptr_t second);
+int wc_caller_refused_view(uintptr_t address);
+int wc_caller_refused_view_allocation(uintptr_t address);
+uintptr_t wc_caller_resource(uintptr_t address);
+int wc_caller_resource_count(uintptr_t resource);
+void wc_caller_resource_let_go(uintptr_t address, uintptr_t resource);
+int wc_caller_view_churn(uintptr_t address, uintptr_t resource, int rounds);
+int wc_caller_views_kept(uintptr_t address);
+/* serve.c's: how many objects of C's (contexts, resources, sampler views) the screen at `address` holds. */
 size_t wc_gallium_held(uintptr_t address);
 /* serve.c's: asks for its allocation `count` from now on this thread to be refused (negative: none). */
 void wc_gallium_refuse_allocation(int64_t count);
@@ -850,9 +859,351 @@ int wc_caller_refused_allocations(uintptr_t address)
     return status;
 }
 
-/* States of every kind and a resource made and never given back, then the context destroyed, a second context never
- * destroyed, and the screen destroyed: the implementation's values, and what serve.c holds for them, end with the
- * screen. 0 when each was made; the screen is destroyed. */
+/* A sampler view's template with every field the trait carries a value of its own, the union's member as `member` selects
+ * it (0 `tex`, 1 `buf`: a view of a buffer, 2 `tex2d_from_buf`; the others zero), and the fields the glue sets whatever
+ * the template holds (Mesa's count, the texture, the context) set to values the glue must not keep. tests/served.rs's
+ * `view_filled` states the template the implementation must receive. */
+static void filled_view(struct pipe_sampler_view *templat, int member)
+{
+    memset(templat, 0, sizeof *templat);
+    templat->reference.count = 7;
+    templat->format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    templat->astc_decode_format = 2;
+    templat->is_tex2d_from_buf = member == 2;
+    templat->target = member == 1 ? PIPE_BUFFER : PIPE_TEXTURE_2D_ARRAY;
+    templat->swizzle_r = PIPE_SWIZZLE_0;
+    templat->swizzle_g = PIPE_SWIZZLE_W;
+    templat->swizzle_b = PIPE_SWIZZLE_1;
+    templat->swizzle_a = PIPE_SWIZZLE_NONE;
+    templat->texture = (struct pipe_resource *)WC_NEVER_HANDED_OUT;
+    templat->context = (struct pipe_context *)WC_NEVER_HANDED_OUT;
+    if (member == 0) {
+        templat->u.tex.first_layer = 1002;
+        templat->u.tex.last_layer = 1003;
+        templat->u.tex.first_level = 14;
+        templat->u.tex.last_level = 15;
+        templat->u.tex.min_lod_clamp = 1.25f;
+    } else if (member == 1) {
+        templat->u.buf.offset = 1004;
+        templat->u.buf.size = 1005;
+    } else {
+        templat->u.tex2d_from_buf.offset = 1006;
+        templat->u.tex2d_from_buf.row_stride = 1007;
+        templat->u.tex2d_from_buf.width = 1008;
+        templat->u.tex2d_from_buf.height = 1009;
+    }
+}
+
+/* 0 when Mesa's view `made` holds what Mesa reads back of a driver's view (llvmpipe_create_sampler_view): every value of
+ * its template, Mesa's count at one reference, the resource viewed and the context that made it; else the number of the
+ * first that does not (1 to 12). */
+static int view_as_templated(const struct pipe_sampler_view *made, const struct pipe_sampler_view *templat, const struct pipe_resource *texture, const struct pipe_context *ctx)
+{
+    if (made->format != templat->format)
+        return 1;
+    if (made->astc_decode_format != templat->astc_decode_format)
+        return 2;
+    if (made->is_tex2d_from_buf != templat->is_tex2d_from_buf)
+        return 3;
+    if (made->target != templat->target)
+        return 4;
+    if (made->swizzle_r != templat->swizzle_r || made->swizzle_g != templat->swizzle_g)
+        return 5;
+    if (made->swizzle_b != templat->swizzle_b || made->swizzle_a != templat->swizzle_a)
+        return 6;
+    if (memcmp(&made->u, &templat->u, sizeof made->u))
+        return 7;
+    if (made->reference.count != 1)
+        return 8;
+    if (made->texture != texture)
+        return 9;
+    if (made->context != ctx)
+        return 10;
+    return 0;
+}
+
+/* Mesa's reference of a resource let go of as pipe_resource_reference does (u_inlines.h:183): its count one less, and at
+ * zero the resource destroyed through its screen. */
+static void resource_let_go(struct pipe_screen *screen, struct pipe_resource *resource)
+{
+    if (__atomic_sub_fetch(&resource->reference.count, 1, __ATOMIC_ACQ_REL) == 0)
+        screen->resource_destroy(screen, resource);
+}
+
+/* Mesa's reference of a view let go of as pipe_sampler_view_reference does (u_inlines.h:248): its count one less (not
+ * atomic), and at zero the view destroyed through the context given. */
+static void view_let_go(struct pipe_context *ctx, struct pipe_sampler_view *view)
+{
+    if (--view->reference.count == 0)
+        ctx->sampler_view_destroy(ctx, view);
+}
+
+/* Three views of one resource, one of each member of the union (`filled_view`), made, bound and let go of as Mesa does,
+ * and as it never would. 0 when all holds, else the first that does not:
+ *  2 a context, a resource or a view not made; 10 * (view + 1) plus a check of view_as_templated;
+ *  3 the resource's count not one more per view (4); 4 serve.c not holding the context, the resource and three views;
+ *  5 a view of no resource, or of no template, given; 6 the resource's count changed by them;
+ *  7 a view let go of by one of two references of Mesa's: not live (its count 1), or the resource's count changed;
+ *  8 a view let go of by its last: the resource's count not one less, or serve.c still holding it;
+ *  9 a view destroyed: the resource's count not one less, or serve.c still holding it;
+ *  11 the resource let go of by Mesa while a view holds it: destroyed (serve.c no longer holding it);
+ *  12 that view let go of: the resource not destroyed with it (serve.c still holding either).
+ * Bindings: views at the fragment stage from slot 2 (the second slot none) with one unbound after them; none given at
+ * the vertex stage; lists at the bound's edge, by the first slot, the slots unbound or the count (accepted), and past it by the count, the first slot or the slots unbound
+ * (refused: they reach nothing). None let go of, through either pointer, is nothing. The context and the screen are
+ * destroyed. */
+int wc_caller_views(uintptr_t address)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *resource = ctx ? screen->resource_create(screen, &templat) : NULL;
+    if (!resource) {
+        if (ctx)
+            ctx->destroy(ctx);
+        screen->destroy(screen);
+        return 2;
+    }
+    struct pipe_sampler_view templates[3];
+    struct pipe_sampler_view *views[3];
+    int status = 0;
+    for (int member = 0; member < 3; member++) {
+        filled_view(&templates[member], member);
+        views[member] = ctx->create_sampler_view(ctx, resource, &templates[member]);
+    }
+    for (int member = 0; member < 3 && status == 0; member++) {
+        if (!views[member])
+            status = 2;
+        else if ((status = view_as_templated(views[member], &templates[member], resource, ctx)) != 0)
+            status += 10 * (member + 1);
+    }
+    if (status == 0 && resource->reference.count != 4)
+        status = 3;
+    else if (status == 0 && wc_gallium_held(address) != 5)
+        status = 4;
+    if (status == 0 && (ctx->create_sampler_view(ctx, NULL, &templates[0]) || ctx->create_sampler_view(ctx, resource, NULL)))
+        status = 5;
+    else if (status == 0 && resource->reference.count != 4)
+        status = 6;
+    if (status == 0) {
+        struct pipe_sampler_view *list[3] = {views[0], NULL, views[2]};
+        ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, 2, 3, 1, list);
+        ctx->set_sampler_views(ctx, MESA_SHADER_VERTEX, 0, 2, 0, NULL);
+        ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, PIPE_MAX_SHADER_SAMPLER_VIEWS - 3, 3, 0, list);
+        ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, 0, 3, PIPE_MAX_SHADER_SAMPLER_VIEWS - 3, list);
+        ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, 0, PIPE_MAX_SHADER_SAMPLER_VIEWS, 0, NULL);
+        ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, 0, PIPE_MAX_SHADER_SAMPLER_VIEWS + 1, 0, list);
+        ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, PIPE_MAX_SHADER_SAMPLER_VIEWS - 2, 3, 0, list);
+        ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, UINT32_MAX, 3, 0, list);
+        ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, 0, 3, PIPE_MAX_SHADER_SAMPLER_VIEWS - 2, list);
+        ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, 1, 3, UINT32_MAX, list);
+        ctx->sampler_view_release(ctx, NULL);
+        ctx->sampler_view_destroy(ctx, NULL);
+        /* The first view: a second reference of Mesa's taken (pipe_sampler_view_reference), the frontend's let go. */
+        views[0]->reference.count++;
+        ctx->sampler_view_release(ctx, views[0]);
+        if (views[0]->reference.count != 1 || resource->reference.count != 4 || wc_gallium_held(address) != 5)
+            status = 7;
+        ctx->sampler_view_release(ctx, views[0]);
+        if (status == 0 && (resource->reference.count != 3 || wc_gallium_held(address) != 4))
+            status = 8;
+        view_let_go(ctx, views[1]);
+        if (status == 0 && (resource->reference.count != 2 || wc_gallium_held(address) != 3))
+            status = 9;
+        resource_let_go(screen, resource);
+        if (status == 0 && wc_gallium_held(address) != 3)
+            status = 11;
+        ctx->sampler_view_release(ctx, views[2]);
+        if (status == 0 && wc_gallium_held(address) != 1)
+            status = 12;
+    }
+    ctx->destroy(ctx);
+    screen->destroy(screen);
+    return status;
+}
+
+/* A view asked through the second screen of a resource of the first, which the second never made: none given, the
+ * resource's count unchanged. A view of the first let go of, or bound, through a context of the second: refused there, so
+ * it lives on, C frees nothing and the resource keeps its count. 0 when all holds, else the first that does not (2 a
+ * context, a resource or the first's view not made, 3 a view given, 4 the resource's count changed, 5 what the first
+ * holds after the view let go of elsewhere, 6 the resource's count then, 7 what the first holds once the view and the
+ * resource are let go of through it); all is destroyed. */
+int wc_caller_view_elsewhere(uintptr_t first, uintptr_t second)
+{
+    struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
+    struct pipe_context *mine = one->context_create(one, NULL, 0), *other = two->context_create(two, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *resource = one->resource_create(one, &templat);
+    struct pipe_sampler_view view_templat;
+    filled_view(&view_templat, 0);
+    int status = 0;
+    struct pipe_sampler_view *view = NULL;
+    if (!mine || !other || !resource)
+        status = 2;
+    else if (other->create_sampler_view(other, resource, &view_templat))
+        status = 3;
+    else if (resource->reference.count != 1)
+        status = 4;
+    else if (!(view = mine->create_sampler_view(mine, resource, &view_templat)))
+        status = 2;
+    if (view) {
+        other->sampler_view_destroy(other, view);
+        other->set_sampler_views(other, MESA_SHADER_FRAGMENT, 0, 1, 0, &view);
+        if (status == 0 && wc_gallium_held(first) != 3)
+            status = 5;
+        else if (status == 0 && resource->reference.count != 2)
+            status = 6;
+        mine->sampler_view_destroy(mine, view);
+    }
+    if (resource)
+        resource_let_go(one, resource);
+    if (status == 0 && wc_gallium_held(first) != 1)
+        status = 7;
+    if (other)
+        other->destroy(other);
+    two->destroy(two);
+    if (mine)
+        mine->destroy(mine);
+    one->destroy(one);
+    return status;
+}
+
+/* A view the implementation refuses (or whose call panics): none given, the resource's count unchanged, nothing of the
+ * view held by serve.c. 0 when all holds (2 nothing to view, 3 a view given, 4 the count, 5 what serve.c holds); all is
+ * destroyed. */
+int wc_caller_refused_view(uintptr_t address)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *resource = screen->resource_create(screen, &templat);
+    struct pipe_sampler_view view_templat;
+    filled_view(&view_templat, 0);
+    int status = 0;
+    if (!ctx || !resource)
+        status = 2;
+    else if (ctx->create_sampler_view(ctx, resource, &view_templat))
+        status = 3;
+    else if (resource->reference.count != 1)
+        status = 4;
+    else if (wc_gallium_held(address) != 2)
+        status = 5;
+    if (resource)
+        resource_let_go(screen, resource);
+    if (ctx)
+        ctx->destroy(ctx);
+    screen->destroy(screen);
+    return status;
+}
+
+/* A view asked while serve.c's allocation is refused: none given, the implementation never asked (C allocates its half
+ * first), the resource's count unchanged. 0 when all holds (2 nothing to view, 3 a view given, 4 the count); all is
+ * destroyed. */
+int wc_caller_refused_view_allocation(uintptr_t address)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *resource = screen->resource_create(screen, &templat);
+    struct pipe_sampler_view view_templat;
+    filled_view(&view_templat, 0);
+    int status = 0;
+    if (!ctx || !resource) {
+        status = 2;
+    } else {
+        wc_gallium_refuse_allocation(0);
+        struct pipe_sampler_view *view = ctx->create_sampler_view(ctx, resource, &view_templat);
+        wc_gallium_refuse_allocation(-1);
+        if (view)
+            status = 3;
+        else if (resource->reference.count != 1)
+            status = 4;
+    }
+    if (resource)
+        resource_let_go(screen, resource);
+    if (ctx)
+        ctx->destroy(ctx);
+    screen->destroy(screen);
+    return status;
+}
+
+/* A resource made from filled_resource's template, as an address (0 for none). */
+uintptr_t wc_caller_resource(uintptr_t address)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    return (uintptr_t)screen->resource_create(screen, &templat);
+}
+
+/* Mesa's count of the resource at `resource`. */
+int wc_caller_resource_count(uintptr_t resource)
+{
+    return ((struct pipe_resource *)resource)->reference.count;
+}
+
+/* Mesa's reference of the resource at `resource` let go of (resource_let_go). */
+void wc_caller_resource_let_go(uintptr_t address, uintptr_t resource)
+{
+    resource_let_go((struct pipe_screen *)address, (struct pipe_resource *)resource);
+}
+
+/* A context of its own and `rounds` views of the one resource at `resource` made and let go of by the frontend, as Mesa's
+ * threads do at once on one screen; the context destroyed. 0 when every view was made (1 no context, 2 a view not). */
+int wc_caller_view_churn(uintptr_t address, uintptr_t resource, int rounds)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
+    if (!ctx)
+        return 1;
+    struct pipe_sampler_view templat;
+    filled_view(&templat, 0);
+    int status = 0;
+    for (int round = 0; round < rounds && status == 0; round++) {
+        struct pipe_sampler_view *view = ctx->create_sampler_view(ctx, (struct pipe_resource *)resource, &templat);
+        if (view)
+            ctx->sampler_view_release(ctx, view);
+        else
+            status = 2;
+    }
+    ctx->destroy(ctx);
+    return status;
+}
+
+/* A view of a resource made and bound, then both let go of by Mesa (the view by the frontend, the resource by its last
+ * reference) while the implementation keeps its own handles of them: C frees its part of each (serve.c then holds the
+ * context alone). 0 when all holds (2 nothing made, 3 what serve.c holds); the context is destroyed, the screen not. */
+int wc_caller_views_kept(uintptr_t address)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *resource = screen->resource_create(screen, &templat);
+    struct pipe_sampler_view view_templat;
+    filled_view(&view_templat, 0);
+    struct pipe_sampler_view *view = ctx && resource ? ctx->create_sampler_view(ctx, resource, &view_templat) : NULL;
+    int status = view ? 0 : 2;
+    if (view) {
+        ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, 0, 1, 0, &view);
+        ctx->sampler_view_release(ctx, view);
+    }
+    if (resource)
+        resource_let_go(screen, resource);
+    if (status == 0 && wc_gallium_held(address) != 1)
+        status = 3;
+    if (ctx)
+        ctx->destroy(ctx);
+    return status;
+}
+
+/* States of every kind, a resource and a view of it made and never given back, then the context destroyed, a second
+ * context never destroyed, and the screen destroyed: the implementation's values, and what serve.c holds for them, end
+ * with the screen. 0 when each was made; the screen is destroyed. */
 int wc_caller_left_behind(uintptr_t address)
 {
     struct pipe_screen *screen = (struct pipe_screen *)address;
@@ -867,10 +1218,13 @@ int wc_caller_left_behind(uintptr_t address)
     memset(&element, 0, sizeof element);
     struct pipe_resource templat;
     filled_resource(&templat);
+    struct pipe_sampler_view view_templat;
+    filled_view(&view_templat, 0);
     int status = 0;
+    struct pipe_resource *resource = NULL;
     if (!made_blend(ctx) || !made_rasterizer(ctx) || !made_sampler(ctx, 0.0f, 1.0f) || !made_sampler(ctx, 1.0f, 2.0f) ||
         !ctx->create_depth_stencil_alpha_state(ctx, &depth) || !ctx->create_vertex_elements_state(ctx, 1, &element) ||
-        !screen->resource_create(screen, &templat))
+        !(resource = screen->resource_create(screen, &templat)) || !ctx->create_sampler_view(ctx, resource, &view_templat))
         status = 2;
     ctx->destroy(ctx);
     if (!screen->context_create(screen, NULL, 0))

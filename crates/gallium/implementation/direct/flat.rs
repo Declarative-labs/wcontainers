@@ -1339,6 +1339,15 @@ impl FlatTex2dFromBuf {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::Tex2dFromBuf {
+        wcontainers_gallium::Tex2dFromBuf {
+            offset: self.offset,
+            row_stride: self.row_stride,
+            width: self.width,
+            height: self.height,
+        }
+    }
 }
 
 /// Mesa's `pipe_image_view.u` as the glue's C copies it (`struct wc_flat_pipe_image_view__u` of flat.h).
@@ -1643,6 +1652,17 @@ impl FlatSamplerViewUTex {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
+    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
+    /// an object not held.
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::SamplerViewUTex> {
+        Some(wcontainers_gallium::SamplerViewUTex {
+            first_layer: within(self.first_layer, 16)?,
+            last_layer: within(self.last_layer, 16)?,
+            first_level: within(self.first_level, 8)?,
+            last_level: within(self.last_level, 8)?,
+            min_lod_clamp: self.min_lod_clamp,
+        })
+    }
 }
 
 /// Mesa's `pipe_sampler_view.u.buf` as the glue's C copies it (`struct wc_flat_pipe_sampler_view__u__buf` of flat.h).
@@ -1658,6 +1678,13 @@ impl FlatSamplerViewUBuf {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::SamplerViewUBuf {
+        wcontainers_gallium::SamplerViewUBuf {
+            offset: self.offset,
+            size: self.size,
+        }
+    }
 }
 
 /// Mesa's `pipe_sampler_view.u` as the glue's C copies it (`struct wc_flat_pipe_sampler_view__u` of flat.h).
@@ -1674,6 +1701,15 @@ impl FlatSamplerViewU {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
+    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
+    /// an object not held.
+    pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::SamplerViewU> {
+        Some(wcontainers_gallium::SamplerViewU {
+            tex: self.tex.owned(held)?,
+            buf: self.buf.owned(held),
+            tex2d_from_buf: self.tex2d_from_buf.owned(held),
+        })
+    }
 }
 
 /// Mesa's `pipe_sampler_view` as the glue's C copies it (`struct wc_flat_pipe_sampler_view` of flat.h).
@@ -1696,6 +1732,21 @@ impl FlatSamplerViewTemplate {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
+    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
+    /// an object not held.
+    pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::SamplerViewTemplate> {
+        Some(wcontainers_gallium::SamplerViewTemplate {
+            format: wcontainers_gallium::values::Format(within(self.format, 12)?),
+            astc_decode_format: within(self.astc_decode_format, 2)?,
+            is_tex2d_from_buf: flag(self.is_tex2d_from_buf)?,
+            target: wcontainers_gallium::values::TextureTarget(within(self.target, 5)?),
+            swizzle_r: wcontainers_gallium::values::Swizzle(within(self.swizzle_r, 3)?),
+            swizzle_g: wcontainers_gallium::values::Swizzle(within(self.swizzle_g, 3)?),
+            swizzle_b: wcontainers_gallium::values::Swizzle(within(self.swizzle_b, 3)?),
+            swizzle_a: wcontainers_gallium::values::Swizzle(within(self.swizzle_a, 3)?),
+            u: self.u.owned(held)?,
+        })
+    }
 }
 
 /// Mesa's `pipe_shader_buffer` as the glue's C copies it (`struct wc_flat_pipe_shader_buffer` of flat.h).

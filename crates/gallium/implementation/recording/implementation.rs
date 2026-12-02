@@ -41,6 +41,8 @@ pub struct Log {
     deaths: Mutex<Vec<&'static str>>,
     /// What the methods answer.
     answers: Answers,
+    /// The handles of counted objects the implementation was given and keeps (where its answers say it keeps them).
+    kept: Mutex<Vec<Arc<Object>>>,
 }
 
 /// What the recording's methods answer.
@@ -56,11 +58,16 @@ pub struct Answers {
     pub bytes: Option<Vec<u8>>,
     /// Whether the objects asked for are made (true by default); else each is refused (None).
     pub objects: bool,
+    /// The kinds of object refused although the others are made (none by default).
+    pub refused: Vec<&'static str>,
+    /// Whether the implementation keeps a handle of every counted object it is given (false by default), as an
+    /// implementation may, until `Log::let_go_kept`.
+    pub keeps: bool,
 }
 
 impl Default for Answers {
     fn default() -> Answers {
-        Answers { number: 0, truth: true, bytes: None, objects: true }
+        Answers { number: 0, truth: true, bytes: None, objects: true, refused: Vec::new(), keeps: false }
     }
 }
 
@@ -69,7 +76,7 @@ impl Log {
     ///
     /// Its values' drops behave as `drops` says.
     pub fn panicking(first: usize, past: usize, drops: Drops) -> Log {
-        Log { calls: Mutex::default(), made: AtomicUsize::default(), panicking_calls: (first, past), drops, alive: AtomicIsize::default(), panicked_drops: AtomicUsize::default(), deaths: Mutex::default(), answers: Answers::default() }
+        Log { calls: Mutex::default(), made: AtomicUsize::default(), panicking_calls: (first, past), drops, alive: AtomicIsize::default(), panicked_drops: AtomicUsize::default(), deaths: Mutex::default(), answers: Answers::default(), kept: Mutex::default() }
     }
 
     /// Records one call; then panics if it is one of the panicking calls.
@@ -95,9 +102,22 @@ impl Log {
         Object { kind, number: self.made.fetch_add(1, Ordering::Relaxed), log: Some(Arc::clone(self)) }
     }
 
-    /// A new object of a kind asked for, or None where the answers refuse objects.
+    /// Keeps a handle of a counted object the implementation was given, where the answers say it keeps them.
+    pub fn keep(&self, handle: &Arc<Object>) {
+        if self.answers.keeps {
+            self.kept.lock().unwrap_or_else(PoisonError::into_inner).push(Arc::clone(handle));
+        }
+    }
+
+    /// Lets go of every handle kept: each object ends where that was its last (outside the lock).
+    pub fn let_go_kept(&self) {
+        let kept = std::mem::take(&mut *self.kept.lock().unwrap_or_else(PoisonError::into_inner));
+        drop(kept);
+    }
+
+    /// A new object of a kind asked for, or None where the answers refuse objects, or objects of that kind.
     pub fn object(self: &Arc<Self>, kind: &'static str) -> Option<Object> {
-        self.answers.objects.then(|| self.made(kind))
+        (self.answers.objects && !self.answers.refused.contains(&kind)).then(|| self.made(kind))
     }
 
     /// How many of the screen, the contexts and the objects of this log live.
@@ -302,11 +322,13 @@ impl Gallium for Recording {
 
     fn fence_finish(&self, ctx: Option<&Self::Context>, fence: &Arc<Self::Fence>, timeout: u64) -> bool {
         self.log.record(format!("fence_finish ctx {ctx:?} fence {fence:?} timeout {timeout:?}"));
+        self.log.keep(fence);
         self.log.truth()
     }
 
     fn flush_frontbuffer(&self, ctx: Option<&Self::Context>, resource: &Arc<Self::Resource>, level: u32, layer: u32, winsys_drawable_handle: u64, subbox: Option<&PipeBox>) {
         self.log.record(format!("flush_frontbuffer ctx {ctx:?} resource {resource:?} level {level:?} layer {layer:?} winsys_drawable_handle {winsys_drawable_handle:?} subbox {subbox:?}"));
+        self.log.keep(resource);
     }
 
     fn get_device_vendor(&self) -> Vec<u8> {
@@ -415,11 +437,13 @@ impl GalliumContext for RecordingContext {
 
     fn buffer_map(&self, resource: &Arc<<Self::Screen as Gallium>::Resource>, level: u32, usage: values::MapFlags, arg4: &PipeBox) -> Option<Mapped<<Self::Screen as Gallium>::Mapping>> {
         self.log.record(format!("buffer_map resource {resource:?} level {level:?} usage {usage:?} arg4 {arg4:?}"));
+        self.log.keep(resource);
         Some(Mapped { mapping: self.log.made("Mapping"), bytes: vec![0; MAPPED_BYTES], stride: 0, layer_stride: 0 })
     }
 
     fn buffer_subdata(&self, arg1: &Arc<<Self::Screen as Gallium>::Resource>, usage: values::MapFlags, offset: u32, data: &[u8]) {
         self.log.record(format!("buffer_subdata arg1 {arg1:?} usage {usage:?} offset {offset:?} data {data:?}"));
+        self.log.keep(arg1);
     }
 
     fn buffer_unmap(&self, transfer: <Self::Screen as Gallium>::Mapping, written: &[u8]) {
@@ -488,11 +512,13 @@ impl GalliumContext for RecordingContext {
 
     fn create_sampler_view(&self, texture: &Arc<<Self::Screen as Gallium>::Resource>, templat: &SamplerViewTemplate) -> Option<<Self::Screen as Gallium>::SamplerView> {
         self.log.record(format!("create_sampler_view texture {texture:?} templat {templat:?}"));
+        self.log.keep(texture);
         self.log.object("SamplerView")
     }
 
     fn create_stream_output_target(&self, arg1: &Arc<<Self::Screen as Gallium>::Resource>, buffer_offset: u32, buffer_size: u32) -> Option<<Self::Screen as Gallium>::StreamOutputTarget> {
         self.log.record(format!("create_stream_output_target arg1 {arg1:?} buffer_offset {buffer_offset:?} buffer_size {buffer_size:?}"));
+        self.log.keep(arg1);
         self.log.object("StreamOutputTarget")
     }
 
@@ -600,10 +626,12 @@ impl GalliumContext for RecordingContext {
 
     fn flush_resource(&self, resource: &Arc<<Self::Screen as Gallium>::Resource>) {
         self.log.record(format!("flush_resource resource {resource:?}"));
+        self.log.keep(resource);
     }
 
     fn generate_mipmap(&self, resource: &Arc<<Self::Screen as Gallium>::Resource>, format: values::Format, base_level: u32, last_level: u32, first_layer: u32, last_layer: u32) -> bool {
         self.log.record(format!("generate_mipmap resource {resource:?} format {format:?} base_level {base_level:?} last_level {last_level:?} first_layer {first_layer:?} last_layer {last_layer:?}"));
+        self.log.keep(resource);
         self.log.truth()
     }
 
@@ -645,6 +673,8 @@ impl GalliumContext for RecordingContext {
 
     fn resource_copy_region(&self, dst: &Arc<<Self::Screen as Gallium>::Resource>, dst_level: u32, dstx: u32, dsty: u32, dstz: u32, src: &Arc<<Self::Screen as Gallium>::Resource>, src_level: u32, src_box: &PipeBox) {
         self.log.record(format!("resource_copy_region dst {dst:?} dst_level {dst_level:?} dstx {dstx:?} dsty {dsty:?} dstz {dstz:?} src {src:?} src_level {src_level:?} src_box {src_box:?}"));
+        self.log.keep(dst);
+        self.log.keep(src);
     }
 
     fn set_active_query_state(&self, enable: bool) {
@@ -681,6 +711,9 @@ impl GalliumContext for RecordingContext {
 
     fn set_sampler_views(&self, shader: values::MesaShaderStage, start_slot: u32, num_views: u32, unbind_num_trailing_slots: u32, views: Option<&[Option<&Arc<<Self::Screen as Gallium>::SamplerView>>]>) {
         self.log.record(format!("set_sampler_views shader {shader:?} start_slot {start_slot:?} num_views {num_views:?} unbind_num_trailing_slots {unbind_num_trailing_slots:?} views {views:?}"));
+        for handle in views.into_iter().flatten().flatten() {
+            self.log.keep(handle);
+        }
     }
 
     fn set_scissor_states(&self, start_slot: u32, arg3: &[ScissorState]) {
@@ -701,6 +734,9 @@ impl GalliumContext for RecordingContext {
 
     fn set_stream_output_targets(&self, targets: &[Option<&Arc<<Self::Screen as Gallium>::StreamOutputTarget>>], offsets: &[u32], output_prim: values::MesaPrim) {
         self.log.record(format!("set_stream_output_targets targets {targets:?} offsets {offsets:?} output_prim {output_prim:?}"));
+        for handle in targets.iter().flatten() {
+            self.log.keep(handle);
+        }
     }
 
     fn set_vertex_buffers(&self, arg2: &[VertexBuffer<'_, <Self::Screen as Gallium>::Resource>]) {
@@ -717,10 +753,12 @@ impl GalliumContext for RecordingContext {
 
     fn texture_subdata(&self, arg1: &Arc<<Self::Screen as Gallium>::Resource>, level: u32, usage: values::MapFlags, arg4: &PipeBox, data: &[u8], stride: u32, layer_stride: u64) {
         self.log.record(format!("texture_subdata arg1 {arg1:?} level {level:?} usage {usage:?} arg4 {arg4:?} data {data:?} stride {stride:?} layer_stride {layer_stride:?}"));
+        self.log.keep(arg1);
     }
 
     fn helper_transfer_map(&self, prsc: &Arc<<Self::Screen as Gallium>::Resource>, level: u32, usage: values::MapFlags, box_: &PipeBox) -> Option<Mapped<<Self::Screen as Gallium>::Mapping>> {
         self.log.record(format!("helper_transfer_map prsc {prsc:?} level {level:?} usage {usage:?} box_ {box_:?}"));
+        self.log.keep(prsc);
         Some(Mapped { mapping: self.log.made("Mapping"), bytes: vec![0; MAPPED_BYTES], stride: 0, layer_stride: 0 })
     }
 

@@ -20,6 +20,7 @@ void wc_flat_pipe_poly_stipple_from(const struct pipe_poly_stipple *in, struct w
 void wc_flat_pipe_rasterizer_state_from(const struct pipe_rasterizer_state *in, struct wc_flat_pipe_rasterizer_state *out);
 void wc_flat_pipe_resource_from(const struct pipe_resource *in, struct wc_flat_pipe_resource *out);
 void wc_flat_pipe_sampler_state_from(const struct pipe_sampler_state *in, struct wc_flat_pipe_sampler_state *out);
+void wc_flat_pipe_sampler_view_from(const struct pipe_sampler_view *in, struct wc_flat_pipe_sampler_view *out);
 void wc_flat_pipe_scissor_state_from(const struct pipe_scissor_state *in, struct wc_flat_pipe_scissor_state *out);
 void wc_flat_pipe_stencil_ref_from(const struct pipe_stencil_ref *in, struct wc_flat_pipe_stencil_ref *out);
 void wc_flat_pipe_vertex_element_from(const struct pipe_vertex_element *in, struct wc_flat_pipe_vertex_element *out);
@@ -583,6 +584,34 @@ void wc_flat_pipe_sampler_state_from(const struct pipe_sampler_state *in, struct
     out->max_lod = in->max_lod;
     memcpy(out->border_color, &in->border_color, sizeof out->border_color);
     out->border_color_format = in->border_color_format;
+}
+
+void wc_flat_pipe_sampler_view_from(const struct pipe_sampler_view *in, struct wc_flat_pipe_sampler_view *out)
+{
+    memset(out, 0, sizeof *out);
+    out->format = in->format;
+    out->astc_decode_format = in->astc_decode_format;
+    out->is_tex2d_from_buf = in->is_tex2d_from_buf;
+    out->target = in->target;
+    out->swizzle_r = in->swizzle_r;
+    out->swizzle_g = in->swizzle_g;
+    out->swizzle_b = in->swizzle_b;
+    out->swizzle_a = in->swizzle_a;
+    if (in->is_tex2d_from_buf) {
+        out->u.tex2d_from_buf.offset = in->u.tex2d_from_buf.offset;
+        out->u.tex2d_from_buf.row_stride = in->u.tex2d_from_buf.row_stride;
+        out->u.tex2d_from_buf.width = in->u.tex2d_from_buf.width;
+        out->u.tex2d_from_buf.height = in->u.tex2d_from_buf.height;
+    } else if (in->target == PIPE_BUFFER) {
+        out->u.buf.offset = in->u.buf.offset;
+        out->u.buf.size = in->u.buf.size;
+    } else {
+        out->u.tex.first_layer = in->u.tex.first_layer;
+        out->u.tex.last_layer = in->u.tex.last_layer;
+        out->u.tex.first_level = in->u.tex.first_level;
+        out->u.tex.last_level = in->u.tex.last_level;
+        out->u.tex.min_lod_clamp = in->u.tex.min_lod_clamp;
+    }
 }
 
 void wc_flat_pipe_scissor_state_from(const struct pipe_scissor_state *in, struct wc_flat_pipe_scissor_state *out)

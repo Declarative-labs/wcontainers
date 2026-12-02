@@ -913,6 +913,7 @@ struct pipe_rt_blend_state;
 struct pipe_sampler_state;
 void wc_flat_pipe_sampler_state_from(const struct pipe_sampler_state *in, struct wc_flat_pipe_sampler_state *out);
 struct pipe_sampler_view;
+void wc_flat_pipe_sampler_view_from(const struct pipe_sampler_view *in, struct wc_flat_pipe_sampler_view *out);
 struct pipe_scissor_state;
 void wc_flat_pipe_scissor_state_from(const struct pipe_scissor_state *in, struct wc_flat_pipe_scissor_state *out);
 struct pipe_shader_buffer;
