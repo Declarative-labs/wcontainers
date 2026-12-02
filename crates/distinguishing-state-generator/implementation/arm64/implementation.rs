@@ -21,7 +21,8 @@
 //!   register a later operand names again;
 //! - the condition and the flags only choose which path the instruction takes: each path takes every value of its
 //!   sources at one condition and flags, the first in order where it holds and the first where it fails, and every
-//!   other condition and flags take one value of each source, a different one for each, and of FPCR and FPSR;
+//!   other condition and flags take one value of each source, a different one for each (the source of rank r its
+//!   value r + 1), and of FPCR and FPSR;
 //! - a source is a NaN or an infinity: no result is rounded, so the rounding mode takes one value, and without a
 //!   subnormal source nothing is flushed, so the flush controls do too;
 //! - a page the access does not reach: its permission takes one value.
@@ -921,16 +922,16 @@ impl Cut {
         let one = vec![to_representative(operand_type, count)];
         let read = self.is_read(index, facts);
         let path_one = vec![self.to_source_representative(index)];
+        // Off the representative path every one of these takes one value (each source a different one); a field that
+        // is no source is in none of the instructions with a condition (MEASURED: every instruction gives the same set
+        // of states either way).
         if !facts.path_representative
             && matches!(
                 self.groups[index],
                 Group::Field | Group::Data | Group::Control | Group::Written
             )
         {
-            return match self.groups[index] {
-                Group::Field if self.sources[index].is_none() => all,
-                _ => path_one,
-            };
+            return path_one;
         }
         let compares = self.compares(facts);
         match self.groups[index] {
@@ -1040,12 +1041,13 @@ impl Cut {
         })
     }
 
-    /// The value an operand takes off the representative path: a source takes one after its rank, so that two
-    /// sources differ.
+    /// The value an operand takes off the representative path: the source of rank r takes value r + 1, so that two
+    /// sources differ and none takes the first; every source has more values than its rank and one (MEASURED: a cap
+    /// at the last value changes no state).
     fn to_source_representative(&self, index: usize) -> usize {
         let count = self.values[index].len();
         match self.sources[index] {
-            Some(rank) => (1 + rank).min(count - 1),
+            Some(rank) => 1 + rank,
             None => to_representative(self.types[index], count),
         }
     }
