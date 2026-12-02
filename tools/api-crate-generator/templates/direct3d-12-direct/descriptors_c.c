@@ -61,6 +61,18 @@ uint32_t desc_increment(void *device, int32_t type) {
     return SLOT(device, 15, uint32_t(*)(void *, int32_t))(device, type);
 }
 
+/* The start entry of `heap`'s table, called with `this` another object (a device, a released heap): what it answers. */
+uint64_t desc_start_as(void *heap, void *this) {
+    uint64_t handle = 0x5a5a5a5a5a5a5a5aull;
+    (void)SLOT(heap, 9, void *(*)(void *, uint64_t *))(this, &handle);
+    return handle;
+}
+
+/* The increment entry of `device`'s table, called with `this` another object (a heap, a released device). */
+uint32_t desc_increment_as(void *device, void *this, int32_t type) {
+    return SLOT(device, 15, uint32_t(*)(void *, int32_t))(this, type);
+}
+
 void desc_create_rtv(void *device, uint64_t handle) {
     SLOT(device, 20, void (*)(void *, void *, const void *, uint64_t))(device, NULL, NULL, handle);
 }

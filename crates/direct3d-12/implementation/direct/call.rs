@@ -39,7 +39,6 @@ use crate::serve::*;
 pub struct SystemCommandAllocator<A> {
     object: ForeignObject<CommandAllocatorTable>,
     api: PhantomData<fn() -> A>,
-    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemCommandAllocator<A> {
@@ -69,7 +68,6 @@ impl<A> SystemCommandAllocator<A> {
             Some(SystemCommandAllocator {
                 object,
                 api: PhantomData,
-                device: None,
             })
         };
         body()
@@ -106,7 +104,6 @@ impl<A> SystemCommandAllocator<A> {
             Some(SystemCommandAllocator {
                 object,
                 api: PhantomData,
-                device: None,
             })
         };
         body()
@@ -141,7 +138,6 @@ impl<A> Clone for SystemCommandAllocator<A> {
         SystemCommandAllocator {
             object: self.object.clone(),
             api: PhantomData,
-            device: self.device.clone(),
         }
     }
 }
@@ -164,7 +160,6 @@ impl<A> Hash for SystemCommandAllocator<A> {
 pub struct SystemCommandQueue<A> {
     object: ForeignObject<CommandQueueTable>,
     api: PhantomData<fn() -> A>,
-    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemCommandQueue<A> {
@@ -194,7 +189,6 @@ impl<A> SystemCommandQueue<A> {
             Some(SystemCommandQueue {
                 object,
                 api: PhantomData,
-                device: None,
             })
         };
         body()
@@ -230,7 +224,6 @@ impl<A> SystemCommandQueue<A> {
             Some(SystemCommandQueue {
                 object,
                 api: PhantomData,
-                device: None,
             })
         };
         body()
@@ -265,7 +258,6 @@ impl<A> Clone for SystemCommandQueue<A> {
         SystemCommandQueue {
             object: self.object.clone(),
             api: PhantomData,
-            device: self.device.clone(),
         }
     }
 }
@@ -536,7 +528,6 @@ impl<A> Hash for SystemDevice<A> {
 pub struct SystemFence<A> {
     object: ForeignObject<FenceTable>,
     api: PhantomData<fn() -> A>,
-    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemFence<A> {
@@ -566,7 +557,6 @@ impl<A> SystemFence<A> {
             Some(SystemFence {
                 object,
                 api: PhantomData,
-                device: None,
             })
         };
         body()
@@ -600,7 +590,6 @@ impl<A> SystemFence<A> {
             Some(SystemFence {
                 object,
                 api: PhantomData,
-                device: None,
             })
         };
         body()
@@ -635,7 +624,6 @@ impl<A> Clone for SystemFence<A> {
         SystemFence {
             object: self.object.clone(),
             api: PhantomData,
-            device: self.device.clone(),
         }
     }
 }
@@ -783,7 +771,6 @@ impl<A> Hash for SystemGraphicsCommandList<A> {
 pub struct SystemPipelineState<A> {
     object: ForeignObject<PipelineStateTable>,
     api: PhantomData<fn() -> A>,
-    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemPipelineState<A> {
@@ -813,7 +800,6 @@ impl<A> SystemPipelineState<A> {
             Some(SystemPipelineState {
                 object,
                 api: PhantomData,
-                device: None,
             })
         };
         body()
@@ -849,7 +835,6 @@ impl<A> SystemPipelineState<A> {
             Some(SystemPipelineState {
                 object,
                 api: PhantomData,
-                device: None,
             })
         };
         body()
@@ -884,7 +869,6 @@ impl<A> Clone for SystemPipelineState<A> {
         SystemPipelineState {
             object: self.object.clone(),
             api: PhantomData,
-            device: self.device.clone(),
         }
     }
 }
@@ -907,7 +891,6 @@ impl<A> Hash for SystemPipelineState<A> {
 pub struct SystemQueryHeap<A> {
     object: ForeignObject<QueryHeapTable>,
     api: PhantomData<fn() -> A>,
-    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemQueryHeap<A> {
@@ -937,7 +920,6 @@ impl<A> SystemQueryHeap<A> {
             Some(SystemQueryHeap {
                 object,
                 api: PhantomData,
-                device: None,
             })
         };
         body()
@@ -972,7 +954,6 @@ impl<A> SystemQueryHeap<A> {
             Some(SystemQueryHeap {
                 object,
                 api: PhantomData,
-                device: None,
             })
         };
         body()
@@ -1007,7 +988,6 @@ impl<A> Clone for SystemQueryHeap<A> {
         SystemQueryHeap {
             object: self.object.clone(),
             api: PhantomData,
-            device: self.device.clone(),
         }
     }
 }
@@ -1030,7 +1010,6 @@ impl<A> Hash for SystemQueryHeap<A> {
 pub struct SystemResource<A> {
     object: ForeignObject<ResourceTable>,
     api: PhantomData<fn() -> A>,
-    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemResource<A> {
@@ -1060,7 +1039,6 @@ impl<A> SystemResource<A> {
             Some(SystemResource {
                 object,
                 api: PhantomData,
-                device: None,
             })
         };
         body()
@@ -1095,7 +1073,6 @@ impl<A> SystemResource<A> {
             Some(SystemResource {
                 object,
                 api: PhantomData,
-                device: None,
             })
         };
         body()
@@ -1130,7 +1107,6 @@ impl<A> Clone for SystemResource<A> {
         SystemResource {
             object: self.object.clone(),
             api: PhantomData,
-            device: self.device.clone(),
         }
     }
 }
@@ -1153,7 +1129,6 @@ impl<A> Hash for SystemResource<A> {
 pub struct SystemRootSignature<A> {
     object: ForeignObject<RootSignatureTable>,
     api: PhantomData<fn() -> A>,
-    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemRootSignature<A> {
@@ -1183,7 +1158,6 @@ impl<A> SystemRootSignature<A> {
             Some(SystemRootSignature {
                 object,
                 api: PhantomData,
-                device: None,
             })
         };
         body()
@@ -1219,7 +1193,6 @@ impl<A> SystemRootSignature<A> {
             Some(SystemRootSignature {
                 object,
                 api: PhantomData,
-                device: None,
             })
         };
         body()
@@ -1254,7 +1227,6 @@ impl<A> Clone for SystemRootSignature<A> {
         SystemRootSignature {
             object: self.object.clone(),
             api: PhantomData,
-            device: self.device.clone(),
         }
     }
 }
@@ -1316,7 +1288,6 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemCommandAllocator {
                     object,
                     api: PhantomData,
-                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::CommandAllocator(object));
             }
@@ -1341,7 +1312,6 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemCommandQueue {
                     object,
                     api: PhantomData,
-                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::CommandQueue(object));
             }
@@ -1413,7 +1383,6 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemFence {
                     object,
                     api: PhantomData,
-                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::Fence(object));
             }
@@ -1464,7 +1433,6 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemPipelineState {
                     object,
                     api: PhantomData,
-                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::PipelineState(object));
             }
@@ -1488,7 +1456,6 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemQueryHeap {
                     object,
                     api: PhantomData,
-                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::QueryHeap(object));
             }
@@ -1512,7 +1479,6 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemResource {
                     object,
                     api: PhantomData,
-                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::Resource(object));
             }
@@ -1536,7 +1502,6 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemRootSignature {
                     object,
                     api: PhantomData,
-                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::RootSignature(object));
             }
@@ -1557,48 +1522,20 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
     body()
 }
 
-/// Records the device in each object one of its methods made (the descriptor line, src/api.rs): a descriptor is passed
-/// to the system only for a call of its heap's own device.
+/// Records the device in a heap, or an object whose methods take descriptors, that one of its methods made (the
+/// descriptor line, src/api.rs): a descriptor is passed to the system only for a call of its heap's own device.
 fn made_by_device<A: System>(
     made: direct3d_12::UnknownObject<A>,
     device: &ForeignObject<DeviceTable>,
 ) -> direct3d_12::UnknownObject<A> {
     match made {
-        direct3d_12::UnknownObject::CommandAllocator(mut object) => {
-            object.device = Some(std::sync::Arc::new(device.clone()));
-            direct3d_12::UnknownObject::CommandAllocator(object)
-        }
-        direct3d_12::UnknownObject::CommandQueue(mut object) => {
-            object.device = Some(std::sync::Arc::new(device.clone()));
-            direct3d_12::UnknownObject::CommandQueue(object)
-        }
         direct3d_12::UnknownObject::DescriptorHeap(mut object) => {
             object.device = Some(std::sync::Arc::new(device.clone()));
             direct3d_12::UnknownObject::DescriptorHeap(object)
         }
-        direct3d_12::UnknownObject::Fence(mut object) => {
-            object.device = Some(std::sync::Arc::new(device.clone()));
-            direct3d_12::UnknownObject::Fence(object)
-        }
         direct3d_12::UnknownObject::GraphicsCommandList(mut object) => {
             object.device = Some(std::sync::Arc::new(device.clone()));
             direct3d_12::UnknownObject::GraphicsCommandList(object)
-        }
-        direct3d_12::UnknownObject::PipelineState(mut object) => {
-            object.device = Some(std::sync::Arc::new(device.clone()));
-            direct3d_12::UnknownObject::PipelineState(object)
-        }
-        direct3d_12::UnknownObject::QueryHeap(mut object) => {
-            object.device = Some(std::sync::Arc::new(device.clone()));
-            direct3d_12::UnknownObject::QueryHeap(object)
-        }
-        direct3d_12::UnknownObject::Resource(mut object) => {
-            object.device = Some(std::sync::Arc::new(device.clone()));
-            direct3d_12::UnknownObject::Resource(object)
-        }
-        direct3d_12::UnknownObject::RootSignature(mut object) => {
-            object.device = Some(std::sync::Arc::new(device.clone()));
-            direct3d_12::UnknownObject::RootSignature(object)
         }
         other => other,
     }

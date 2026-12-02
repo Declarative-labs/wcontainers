@@ -31,6 +31,8 @@ unsafe extern "C" {
     fn desc_create_heap(device: Raw, heap_type: i32, count: u32, riid: *const u8, out: *mut Raw) -> i32;
     fn desc_start(heap: Raw) -> u64;
     fn desc_increment(device: Raw, heap_type: i32) -> u32;
+    fn desc_start_as(heap: Raw, this: Raw) -> u64;
+    fn desc_increment_as(device: Raw, this: Raw, heap_type: i32) -> u32;
     fn desc_create_rtv(device: Raw, handle: u64);
     fn desc_create_srv(device: Raw, handle: u64);
     fn desc_create_list(device: Raw, allocator_riid: *const u8, list_riid: *const u8, allocator: *mut Raw, list: *mut Raw) -> i32;
@@ -161,6 +163,26 @@ fn a_heaps_start_is_its_own_span_and_every_heap_type_has_the_glues_increment() {
     assert_eq!(increments, [32, 32, 32, 32, 0, 0], "32 for each heap type, zero for D3D12_DESCRIPTOR_HEAP_TYPE_NUM_TYPES and -1");
     assert_eq!(calls("ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart"), Vec::<String>::new(), "the implementation is never asked a start");
     assert_eq!(calls("ID3D12Device::GetDescriptorHandleIncrementSize"), Vec::<String>::new(), "nor an increment");
+}
+
+#[test]
+fn a_start_or_an_increment_asked_of_another_object_is_zero() {
+    let served = Served::new();
+    let device = served.device();
+    let gone_device = served.device();
+    let rtv = heap(device, RTV, 2, 7081);
+    let gone_heap = heap(device, RTV, 2, 7082);
+    assert_eq!(release(gone_heap), 0, "the heap's last reference");
+    assert_eq!(release(gone_device), 0, "the device's last reference");
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `rtv` is a heap the serving glue served, whose start entry is called with a pointer of the serving glue's
+    // objects, live or released: the glue finds its objects by address.
+    let starts = unsafe { [desc_start_as(rtv, device), desc_start_as(rtv, gone_heap)] };
+    assert_eq!(starts, [0, 0], "a device, a released heap: no heap's start");
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: as above, the device's increment entry.
+    let increments = unsafe { [desc_increment_as(device, rtv, RTV), desc_increment_as(device, gone_device, RTV), desc_increment_as(device, device, RTV)] };
+    assert_eq!(increments, [0, 0, 32], "a heap, a released device: no increment; the device itself, 32");
 }
 
 #[test]

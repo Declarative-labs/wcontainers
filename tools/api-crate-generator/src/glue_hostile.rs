@@ -732,10 +732,8 @@ impl Writer<'_, '_> {
     fn descriptor_users_made(&self, api: usize, makers: &[Maker]) -> String {
         let Some((device_kind, _)) = self.descriptor_kinds(api) else { return String::new() };
         let Some(Exception::Descriptors { device, .. }) = self.g.descriptors_line() else { return String::new() };
-        let users: BTreeSet<usize> = self.g.exceptions().filter_map(|e| match e {
-            Exception::DescriptorOf { method, .. } => method.split("::").next().and_then(|interface| self.g.interface_api.keys().find(|k| k.1 == interface)).and_then(|k| self.g.kind_of.get(k)).copied(),
-            _ => None,
-        }).filter(|&kind| kind != device_kind).collect();
+        let heap_kind = self.descriptor_kinds(api).map(|(_, heap)| heap);
+        let users: BTreeSet<usize> = self.descriptor_device_kinds(api).into_iter().filter(|&kind| kind != device_kind && Some(kind) != heap_kind).collect();
         let mut text = String::new();
         for kind in users {
             let of_device: Vec<&Maker> = makers.iter().filter(|maker| maker.place.starts_with(&format!("{device}::")) && matches!(maker.stores.as_slice(), [(k, _)] if *k == kind)).collect();

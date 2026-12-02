@@ -45,12 +45,23 @@ impl Writer<'_, '_> {
         format!("{}Table", self.g.trait_names[&newest])
     }
 
+    /// The kinds whose objects the descriptor line judges by the device that made them: the heap's, and each other kind
+    /// but the device's with a method that takes a descriptor (src/api.rs `DescriptorOf`).
+    pub(super) fn descriptor_device_kinds(&self, api: usize) -> BTreeSet<usize> {
+        let Some((device_kind, heap_kind)) = self.descriptor_kinds(api) else { return BTreeSet::new() };
+        let users = self.g.exceptions().filter_map(|e| match e {
+            Exception::DescriptorOf { method, .. } => method.split("::").next().and_then(|interface| self.g.interface_api.keys().find(|k| k.1 == interface)).and_then(|k| self.g.kind_of.get(k)).copied(),
+            _ => None,
+        });
+        std::iter::once(heap_kind).chain(users).filter(|&kind| kind != device_kind).collect()
+    }
+
     /// The calling glue's own fields of a kind's object type beyond its object, each with its type: the descriptor line's
-    /// device that made the object (every kind of the line's API but the device's), and a heap's record.
+    /// device that made the object (`descriptor_device_kinds`), and a heap's record.
     fn kind_fields(&self, kind: usize) -> Vec<(&'static str, String)> {
         let Some((device_kind, heap_kind)) = self.descriptor_kinds(self.g.kinds[kind].api) else { return Vec::new() };
         let mut fields = Vec::new();
-        if kind != device_kind {
+        if self.descriptor_device_kinds(self.g.kinds[kind].api).contains(&kind) {
             fields.push(("device", format!("Option<std::sync::Arc<ForeignObject<{}>>>", self.device_table(device_kind))));
         }
         if kind == heap_kind {
@@ -998,21 +1009,13 @@ impl Writer<'_, '_> {
         {
             let enum_path = format!("{}::UnknownObject", alias(spec));
             let device_table = self.device_table(device_kind);
-            let _ = writeln!(text, "/// Records the device in each object one of its methods made (the descriptor line, src/api.rs): a descriptor is passed
-/// to the system only for a call of its heap's own device.");
-            let _ = writeln!(text, "fn made_by_device<A: System>(made: {enum_path}<A>, device: &ForeignObject<{device_table}>) -> {enum_path}<A> {{
-    match made {{");
-            for kind in own_kinds.iter().copied().filter(|&kind| kind != device_kind) {
+            let _ = writeln!(text, "/// Records the device in a heap, or an object whose methods take descriptors, that one of its methods made (the\n/// descriptor line, src/api.rs): a descriptor is passed to the system only for a call of its heap's own device.");
+            let _ = writeln!(text, "fn made_by_device<A: System>(made: {enum_path}<A>, device: &ForeignObject<{device_table}>) -> {enum_path}<A> {{\n    match made {{");
+            for kind in self.descriptor_device_kinds(api) {
                 let kind_name = &g.kinds[kind].name;
-                let _ = writeln!(text, "        {enum_path}::{kind_name}(mut object) => {{
-            object.device = Some(std::sync::Arc::new(device.clone()));
-            {enum_path}::{kind_name}(object)
-        }}");
+                let _ = writeln!(text, "        {enum_path}::{kind_name}(mut object) => {{\n            object.device = Some(std::sync::Arc::new(device.clone()));\n            {enum_path}::{kind_name}(object)\n        }}");
             }
-            let _ = writeln!(text, "        other => other,
-    }}
-}}
-");
+            let _ = writeln!(text, "        other => other,\n    }}\n}}\n");
             let slot_of = |place: &str| -> String {
                 let (interface, method) = place.split_once("::").unwrap_or_default();
                 let trait_name = g.trait_names.iter().find(|(k, _)| k.1 == interface).map(|(_, name)| name.clone()).unwrap_or_default();
@@ -1032,8 +1035,7 @@ impl Writer<'_, '_> {
                 .and_then(|(inner, _, _)| crate::emit::named(inner))
                 .map(|k| self.record_path(&k))
                 .unwrap_or_default();
-            let _ = writeln!(text, "/// Records in a heap made with `desc` where the system's descriptors start and the device's increment for its type (the
-/// descriptor line, src/api.rs); a heap whose start the system answers as zero gets no record, and no descriptor of it passes.");
+            let _ = writeln!(text, "/// Records in a heap made with `desc` where the system's descriptors start and the device's increment for its type (the\n/// descriptor line, src/api.rs); a heap whose start the system answers as zero gets no record, and no descriptor of it passes.");
             let _ = writeln!(text, "fn record_heap<A: System>(made: {enum_path}<A>, device: &ForeignObject<{device_table}>, desc: &{desc_path}) -> {enum_path}<A> {{");
             let _ = writeln!(text, "    let {enum_path}::{heap_name}(mut heap) = made else {{ return made; }};");
             let _ = writeln!(text, "    let mut start = Aligned::<{{ size_of::<usize>() }}>::default();");
