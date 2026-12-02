@@ -1701,11 +1701,11 @@ const READ_CACHE_TYPE: u32 = 0xD53B_0020;
 /// [MRS X0, SCXTNUM_EL0](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/SCXTNUM-EL0--EL0-Read-Write-Software-Context-Number), op0 3, op1 3, CRn 13, CRm 0, op2 7.
 const READ_CONTEXT_NUMBER: u32 = 0xD53B_D0E0;
 
-/// DCZID_EL0.DZP, bit 4, set when `dc zva` is prohibited.
+/// The prohibit bit of DCZID_EL0, bit 4, set when `dc zva` is not allowed.
 const ZERO_PROHIBITED: u64 = 1 << 4;
-/// DCZID_EL0.BS, bits 3 to 0, the log2 of the zeroed block's size in words.
+/// The block size field of DCZID_EL0, bits 3 to 0, the log2 of the zeroed block's size in words.
 const BLOCK_SIZE_FIELD: u64 = 0b1111;
-/// Bytes of the word DCZID_EL0.BS counts the zeroed block in.
+/// Bytes of the word the block size field of DCZID_EL0 counts in.
 const ZERO_BLOCK_WORD_BYTES: u64 = 4;
 /// Runs the word at CODE with the stack pointer and DATA's bytes, and gives what the instruction does and X0 after.
 fn run_with(
