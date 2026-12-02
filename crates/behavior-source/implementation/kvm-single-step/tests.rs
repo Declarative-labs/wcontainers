@@ -121,7 +121,6 @@ fn words_outside_the_ten_instructions_end_in_a_named_result() {
     let cases = [
         (to_state(SUPERVISOR_CALL, DATA, none), None),
         (to_state(HYPERVISOR_CALL, DATA, none), None),
-        (to_state(WAIT_FOR_INTERRUPT, DATA, none), None),
         (to_state(MASK_INTERRUPTS, DATA, none), None),
         (
             to_state(CLEAN_AND_INVALIDATE, DATA + PAGE_SIZE, none),
@@ -1797,6 +1796,313 @@ fn el0_has_the_controls_linux_gives_a_program() {
             "{case}: {exception:?}"
         );
         assert_eq!((program_counter, changes), (CODE, Vec::new()), "{case}");
+    }
+}
+
+/// SCTLR_EL1 as Linux sets it on a little-endian kernel, every bit.
+///
+/// [INIT_SCTLR_EL1_MMU_ON](https://github.com/torvalds/linux/blob/v7.0/arch/arm64/include/asm/sysreg.h) has it on a
+/// little-endian kernel (ENDIAN_SET_EL1 is 0), each bit at its place in the Arm manual's
+/// [SCTLR_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/SCTLR-EL1--System-Control-Register--EL1-):
+/// M 0, C 2, SA 3, SA0 4, SED 8, EOS 11, I 12, DZE 14, UCT 15, nTWE 18, TSCXT 20, IESB 21, EIS 22, SPAN 23, UCI 26,
+/// nTLSMD 28, LSMAOE 29, ITFSB 37 and EPAN 57; every other bit clear.
+const LINUX_SCTLR_EL1: u64 = 0x0200_0020_34F4_D91D;
+
+/// TCR_EL1 without its physical address size and E0PD1, every bit.
+///
+/// Each field is at its place in the Arm manual's [TCR_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/TCR-EL1--Translation-Control-Register--EL1-):
+/// T0SZ and T1SZ 16 (bits 5:0 and 21:16, 48-bit halves), IRGN0, ORGN0, IRGN1 and ORGN1 0b01 (write-back,
+/// read-allocate, write-allocate; bits 9:8, 11:10, 25:24, 27:26), SH0 and SH1 0b11 (inner shareable; bits 13:12,
+/// 29:28), TG0 0b00 and TG1 0b10 (4 KiB; bits 15:14, 31:30), AS 1 (16-bit ASIDs, bit 36) and TBI0 1 (bit 37), as
+/// Linux sets those two; EPD0, A1 (the ASID is TTBR0's), EPD1, TBI1, HA, HD and every other bit clear.
+const TCR_EL1_BUT_SIZE: u64 = 0x0000_0030_B510_3510;
+/// Where the physical address size of TCR_EL1 starts.
+///
+/// IPS is bits 34:32; it takes PARange, bits 3:0 of ID_AA64MMFR0_EL1, as Linux's `tcr_compute_pa_size` does.
+const PHYSICAL_SIZE_SHIFT: u32 = 32;
+/// E0PD1 of TCR_EL1, bit 56.
+const KERNEL_HALF_FAULTS_AT_EL0: u64 = 1 << 56;
+/// MAIR_EL1 with normal write-back memory at index 0 and Device-nGnRE at index 1.
+///
+/// Attr0 0xFF is write-back non-transient read- and write-allocate, inner and outer; Attr1 0x04 is Device-nGnRE ([MAIR_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/MAIR-EL1--Memory-Attribute-Indirection-Register--EL1-)).
+const BOOT_MAIR_EL1: u64 = 0x04FF;
+/// FPEN of CPACR_EL1 at 0b11, so no floating-point or SIMD instruction traps.
+///
+/// FPEN is bits 21:20 ([CPACR_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/CPACR-EL1--Architectural-Feature-Access-Control-Register)).
+const FLOATING_POINT_UNTRAPPED: u64 = 0b11 << 20;
+/// ZEN of CPACR_EL1, bits 17:16, at 0b11, so no SVE instruction traps.
+const SVE_UNTRAPPED: u64 = 0b11 << 16;
+/// SMEN of CPACR_EL1, bits 25:24, at 0b11, so no SME instruction traps.
+const SME_UNTRAPPED: u64 = 0b11 << 24;
+/// PSTATE at the handler's entry: EL1 on its own stack with every interrupt masked.
+///
+/// M is 0b0101 (EL1h, bits 3:0), and F, I, A and D (bits 6 to 9) are set ([SPSR_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/SPSR-EL1--Saved-Program-Status-Register--EL1-)).
+const HANDLER_PSTATE: u64 = 0x3C5;
+
+/// Each boot register is whole the value its reference gives, for a chip of each physical address size.
+///
+/// Only PARange of ID_AA64MMFR0_EL1 is read, and the root goes to TTBR1_EL1 as it is.
+#[test]
+fn each_boot_register_holds_the_value_its_reference_gives_bit_by_bit() {
+    for (physical_range, root) in [
+        (0b0000, 0x1234_5000),
+        (0b0101, 0x4000_0000),
+        (0b0110, 0x8000_0000_0000),
+    ] {
+        let other_fields = u64::MAX << 4;
+        let registers = crate::boot::to_boot_registers(root, other_fields | physical_range);
+        assert_eq!(
+            (
+                registers.sctlr,
+                registers.tcr,
+                registers.mair,
+                registers.cpacr,
+                registers.ttbr1,
+                registers.pstate
+            ),
+            (
+                LINUX_SCTLR_EL1,
+                TCR_EL1_BUT_SIZE | (physical_range << PHYSICAL_SIZE_SHIFT),
+                BOOT_MAIR_EL1,
+                FLOATING_POINT_UNTRAPPED,
+                root,
+                HANDLER_PSTATE
+            ),
+            "PARange {physical_range:#b}"
+        );
+    }
+}
+
+/// A 4-bit ID register field moved to bit 0; any value but 0 says the feature is there.
+const FIELD: u64 = 0b1111;
+
+/// Before any run, the virtual CPU holds whole each system register the set-up writes.
+///
+/// They are the boot registers with the chip's own IPS, E0PD1 where ID_AA64MMFR2_EL1.E0PD (bits 63:60) says the chip has it, and ZEN and SMEN where
+/// ID_AA64PFR0_EL1.SVE (bits 35:32) and ID_AA64PFR1_EL1.SME (bits 27:24) say so; the handler's vectors and stack at
+/// their linear addresses; software step on (MDSCR_EL1.SS, bit 0); and the shortest vector length where the chip has
+/// SVE (ZCR_EL1 0).
+#[test]
+#[ignore = "needs KVM"]
+fn the_cpu_holds_each_system_register_its_set_up_writes() {
+    for loading in LOADINGS {
+        let chip = to_machine(loading);
+        let read = |register| match chip.machine.get(register) {
+            Ok(value) => value,
+            Err(error) => panic!("{loading:?}: {error:?}"),
+        };
+        let physical_range = read(Register::MemoryModelFeatures) & FIELD;
+        let has_e0pd = (read(Register::MemoryModelFeatures2) >> 60) & FIELD != 0;
+        let has_sve = (read(Register::ProcessorFeatures) >> 32) & FIELD != 0;
+        let has_sme = (read(Register::ProcessorFeatures1) >> 24) & FIELD != 0;
+        let when = |has: bool, bits: u64| if has { bits } else { u64::MIN };
+        let expected = [
+            (Register::Sctlr, LINUX_SCTLR_EL1),
+            (
+                Register::Tcr,
+                TCR_EL1_BUT_SIZE
+                    | (physical_range << PHYSICAL_SIZE_SHIFT)
+                    | when(has_e0pd, KERNEL_HALF_FAULTS_AT_EL0),
+            ),
+            (Register::Mair, BOOT_MAIR_EL1),
+            (
+                Register::Cpacr,
+                FLOATING_POINT_UNTRAPPED
+                    | when(has_sve, SVE_UNTRAPPED)
+                    | when(has_sme, SME_UNTRAPPED),
+            ),
+            // The boot map at the first byte of guest memory, 1 GiB.
+            (Register::Ttbr1, 0x4000_0000),
+            // The handler after the boot map's two pages, and its stack's top two pages after it, in the half from
+            // 0xFFFF_0000_0000_0000.
+            (Register::Vectors, 0xFFFF_0000_4000_2000),
+            (Register::StackEl1, 0xFFFF_0000_4000_4000),
+            (Register::DebugControl, 1),
+        ];
+        println!(
+            "{loading:?}: PARange {physical_range:#b}, E0PD {has_e0pd}, SVE {has_sve}, SME {has_sme}"
+        );
+        for (register, value) in expected {
+            assert_eq!(read(register), value, "{loading:?} {register:?}");
+        }
+        if has_sve {
+            assert_eq!(read(Register::SveControl), u64::MIN, "{loading:?}");
+        }
+    }
+}
+
+/// [WFE](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/WFE--Wait-for-event-).
+const WAIT_FOR_EVENT: u32 = 0xD503_205F;
+/// [CFP RCTX, X0](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/CFP--Control-flow-prediction-restriction-by-context--an-alias-of-SYS-), SYS #3, C7, C3, #4.
+const RESTRICT_FLOW_PREDICTION: u32 = 0xD50B_7380;
+/// [DVP RCTX, X0](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/DVP--Data-value-prediction-restriction-by-context--an-alias-of-SYS-), SYS #3, C7, C3, #5.
+const RESTRICT_VALUE_PREDICTION: u32 = 0xD50B_73A0;
+/// [PACIA X0, X1](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/PACIA--PACIA1716--PACIASP--PACIAZ--PACIZA--Pointer-Authentication-Code-for-instruction-address--using-key-A-).
+const SIGN_POINTER: u32 = 0xDAC1_0020;
+/// PACIB X0, X1, the same with key B.
+const SIGN_POINTER_KEY_B: u32 = 0xDAC1_0420;
+/// [PACDA X0, X1](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/PACDA--PACDZA--Pointer-Authentication-Code-for-data-address--using-key-A-).
+const SIGN_DATA_POINTER: u32 = 0xDAC1_0820;
+/// PACDB X0, X1, the same with key B.
+const SIGN_DATA_POINTER_KEY_B: u32 = 0xDAC1_0C20;
+/// [LDAR X0, \[X1\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDAR--Load-acquire-register-).
+const LOAD_ACQUIRE: u32 = 0xC8DF_FC20;
+/// An offset whose 8 bytes cross the 16-byte boundary after it.
+const ACROSS_16_BYTES: u64 = 12;
+/// MRS X0, S3_3_C15_C0_0: a register of the implementation-defined space, op0 3, op1 3, CRn 15, CRm 0, op2 0.
+const READ_IMPLEMENTATION_DEFINED: u32 = 0xD53B_F000;
+
+/// Seconds within which every case of the EL0 controls ends on every loading.
+///
+/// A CPU left waiting by an untrapped `wfi`, or one whose handler cannot run, fails the test then instead of hanging.
+const CONTROLS_DEADLINE_SECONDS: u64 = 30;
+
+/// Each instruction a bit of Linux's SCTLR_EL1 governs at EL0 runs or traps as that bit says.
+///
+/// This holds in every loading, within [`CONTROLS_DEADLINE_SECONDS`]: `wfi` traps (nTWI clear) and `wfe` runs (nTWE set; an exception return sets the event
+/// register, so it does not wait); `msr daifset` traps (UMA clear), its syndrome as the Arm manual gives an MSR
+/// (immediate): op0 0, CRn 4, CRm the immediate, Rt 31; CFP and DVP RCTX trap (EnRCTX clear); `dc civac` runs on
+/// a mapped page (UCI set); a load one byte off its size runs and reads its bytes little-endian (A and E0E clear);
+/// PACIA, PACIB, PACDA and PACDB give their pointer back unchanged (EnIA, EnIB, EnDA and EnDB clear); a load-acquire
+/// of 8 bytes that crosses a 16-byte boundary takes an alignment fault (nAA clear; the Arm manual's
+/// `AArch64.UnalignedAccessFaults`); and a read of the implementation-defined space is
+/// undefined (TIDCP clear). SA0, DZE, UCT and TSCXT have their own test.
+#[test]
+#[ignore = "needs KVM"]
+fn el0_runs_or_traps_each_instruction_linux_s_sctlr_el1_governs() {
+    let trapped = |crn, crm, op2| {
+        Some(Exception::SystemAccessTrapped(
+            wcontainers_processor_architecture_arm64::SystemAccess {
+                op0: 1,
+                op1: 3,
+                crn,
+                crm,
+                op2,
+                rt: 0,
+                direction: AccessDirection::Write,
+            },
+        ))
+    };
+    let none = ConditionFlags::empty();
+    let mut unaligned = to_state(LOAD, DATA + 1, none);
+    unaligned
+        .memory_mutations
+        .push(MemoryDelta::ValueAssignment {
+            start: DATA,
+            bytes: Cow::Owned((1..=16).collect()),
+        });
+    let signed = |word| {
+        let mut state = to_state(word, DATA, none);
+        state.processor.general_purpose_registers[0] = DATA;
+        state
+    };
+    let mask_trapped = Some(Exception::SystemAccessTrapped(
+        wcontainers_processor_architecture_arm64::SystemAccess {
+            op0: 0,
+            op1: 3,
+            crn: 4,
+            crm: 2,
+            op2: 6,
+            rt: 31,
+            direction: AccessDirection::Write,
+        },
+    ));
+    let ran = |x0| (None, CODE + 4, x0);
+    let cases = [
+        (
+            "wfi",
+            to_state(WAIT_FOR_INTERRUPT, DATA, none),
+            (
+                Some(Exception::WaitTrapped(
+                    wcontainers_processor_architecture_arm64::WaitInstruction::WaitForInterrupt,
+                )),
+                CODE,
+                u64::MIN,
+            ),
+        ),
+        ("wfe", to_state(WAIT_FOR_EVENT, DATA, none), ran(u64::MIN)),
+        (
+            "msr daifset",
+            to_state(MASK_INTERRUPTS, DATA, none),
+            (mask_trapped, CODE, u64::MIN),
+        ),
+        (
+            "cfp",
+            to_state(RESTRICT_FLOW_PREDICTION, DATA, none),
+            (trapped(7, 3, 4), CODE, u64::MIN),
+        ),
+        (
+            "dvp",
+            to_state(RESTRICT_VALUE_PREDICTION, DATA, none),
+            (trapped(7, 3, 5), CODE, u64::MIN),
+        ),
+        (
+            "dc civac",
+            to_state(CLEAN_AND_INVALIDATE, DATA, none),
+            ran(u64::MIN),
+        ),
+        ("unaligned load", unaligned, ran(0x0908_0706_0504_0302)),
+        ("pacia", signed(SIGN_POINTER), ran(DATA)),
+        ("pacib", signed(SIGN_POINTER_KEY_B), ran(DATA)),
+        ("pacda", signed(SIGN_DATA_POINTER), ran(DATA)),
+        ("pacdb", signed(SIGN_DATA_POINTER_KEY_B), ran(DATA)),
+        (
+            "unaligned ldar",
+            to_state(LOAD_ACQUIRE, DATA + ACROSS_16_BYTES, none),
+            (
+                Some(Exception::DataAbort {
+                    status: FaultStatus::AlignmentFault,
+                    access: AccessDirection::Read,
+                    address: DATA + ACROSS_16_BYTES,
+                }),
+                CODE,
+                u64::MIN,
+            ),
+        ),
+        (
+            "implementation-defined read",
+            to_state(READ_IMPLEMENTATION_DEFINED, DATA, none),
+            (Some(Exception::UndefinedInstruction), CODE, u64::MIN),
+        ),
+    ];
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let runs = cases.clone();
+    std::thread::spawn(move || {
+        for loading in LOADINGS {
+            let mut chip = to_machine(loading);
+            for (name, state, _) in &runs {
+                let after = to_after(&mut chip, state.clone());
+                let own = state.memory_mutations.len();
+                let processor = after.processor;
+                let outcome = (
+                    processor.exception,
+                    processor.program_counter,
+                    processor.general_purpose_registers[0],
+                );
+                let changed = after.memory_mutations.len() - own;
+                if sender.send((loading, *name, outcome, changed)).is_err() {
+                    return;
+                }
+            }
+        }
+    });
+    let deadline =
+        std::time::Instant::now() + std::time::Duration::from_secs(CONTROLS_DEADLINE_SECONDS);
+    for loading in LOADINGS {
+        for (name, _, expected) in &cases {
+            let left = deadline.saturating_duration_since(std::time::Instant::now());
+            let observed = match receiver.recv_timeout(left) {
+                Ok(observed) => observed,
+                Err(error) => panic!(
+                    "{loading:?} {name}: no outcome within {CONTROLS_DEADLINE_SECONDS} s ({error})"
+                ),
+            };
+            assert_eq!(
+                observed,
+                (loading, *name, *expected, 0),
+                "{loading:?} {name}"
+            );
+        }
     }
 }
 

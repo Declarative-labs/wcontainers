@@ -103,23 +103,28 @@ pub(crate) fn to_boot_registers(root: u64, memory_model_features: u64) -> BootRe
     let mair = MAIR_EL1::Attr0_Normal_Outer::WriteBack_NonTransient_ReadWriteAlloc
         + MAIR_EL1::Attr0_Normal_Inner::WriteBack_NonTransient_ReadWriteAlloc
         + MAIR_EL1::Attr1_Device::nonGathering_nonReordering_EarlyWriteAck;
-    // EL0 as Linux presents it: cache maintenance, `dc zva` and CTR_EL0 allowed, unaligned plain accesses allowed,
-    // the stack pointer's alignment checked, no pointer authentication or branch targets; `wfi`, `wfe` and
-    // SCXTNUM_EL0 trap. Exception entry and return synchronize context.
+    // Linux's INIT_SCTLR_EL1_MMU_ON of a little-endian kernel, every bit: cache maintenance, `dc zva` and CTR_EL0
+    // allowed at EL0, unaligned plain accesses allowed, the stack pointer's alignment checked, `wfe` left to run;
+    // `wfi`, SCXTNUM_EL0, CFP and DVP RCTX and DAIF writes trap; no pointer authentication or branch targets.
     let sctlr = SctlrEl1::M
         .union(SctlrEl1::C)
-        .union(SctlrEl1::I)
         .union(SctlrEl1::SA)
         .union(SctlrEl1::SA0)
-        .union(SctlrEl1::UCI)
-        .union(SctlrEl1::UCT)
+        .union(SctlrEl1::SED)
+        .union(SctlrEl1::I)
         .union(SctlrEl1::DZE)
-        .union(SctlrEl1::EIS)
-        .union(SctlrEl1::EOS)
+        .union(SctlrEl1::UCT)
+        .union(SctlrEl1::NTWE)
+        .union(SctlrEl1::IESB)
         .union(SctlrEl1::SPAN)
-        .union(SctlrEl1::TSCXT)
+        .union(SctlrEl1::ITFSB)
+        .union(SctlrEl1::UCI)
+        .union(SctlrEl1::EPAN)
+        .union(SctlrEl1::LSMAOE)
         .union(SctlrEl1::NTLSMD)
-        .union(SctlrEl1::LSMAOE);
+        .union(SctlrEl1::EIS)
+        .union(SctlrEl1::TSCXT)
+        .union(SctlrEl1::EOS);
     BootRegisters {
         mair: mair.value,
         tcr: tcr.value,
