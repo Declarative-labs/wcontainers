@@ -8,14 +8,13 @@ use wcontainers_processor_architecture::{
 };
 
 use crate::encoding::{IMM16, RD, RDVL_IMM6, RT};
-use crate::listing::to_listed_encoding;
 use crate::load_store::scalable_access::{simulate_scalable_access, to_scalable_access};
 use crate::load_store::scalable_element_access::{
     simulate_element_access, to_element_access, to_suppressible_load,
 };
 use crate::operand::RegisterThirtyOne;
 use crate::registers::write_register;
-use crate::step::{complete, fetch, matches_any_pattern, raise};
+use crate::step::{apply_listed, complete, fetch, raise};
 use crate::sve::simulate_scalable;
 use crate::system_register::{simulate_system_register_move, to_undecided_registers};
 use crate::{
@@ -99,9 +98,17 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
     ) -> Option<(u32, bool)> {
         let mut branch_target = None;
         let mut undecided = None;
-        let outcome = match fetch(memory, processor.program_counter) {
+        let fetched = fetch(memory, processor.program_counter);
+        // Where the step relation states this instruction's step on the word, its own step is the simulation: it raised
+        // or completed the instruction.
+        if let Ok(word) = fetched
+            && let Some(instruction) = self.to_implemented_instruction()
+            && apply_listed(instruction, processor, word)
+        {
+            return None;
+        }
+        let outcome = match fetched {
             Err(exception) => Err(exception),
-            Ok(word) if self.is_reserved(word) => Err(Exception::UndefinedInstruction),
             Ok(word) => match *self {
                 Self::Documented(documented) => documented
                     .simulate(processor, word)
@@ -234,33 +241,31 @@ impl<LevelSpecific> PreciseInstruction<LevelSpecific> {
         undecided
     }
 
-    /// Whether the word holds an operand value the list marks unallocated for this instruction.
-    fn is_reserved(&self, word: u32) -> bool {
-        let instruction = match *self {
+    /// The listed instruction this behavior is of, where the chip implements it; none for an instruction the chip
+    /// lacks, whose words the step relation, which states every listed instruction as implemented, does not describe,
+    /// and for MRS of CTR_EL0 and the level's own instructions, which the list does not hold.
+    fn to_implemented_instruction(&self) -> Option<Instruction<Infallible>> {
+        match *self {
             Self::Documented(documented) | Self::WithoutOptionalEncodings(documented) => {
-                documented.instruction()
+                Some(documented.instruction())
             }
-            Self::LoadStore { instruction, .. } => instruction.instruction(),
-            Self::Brk => Instruction::Brk,
-            Self::Rdvl(_) => Instruction::Rdvl,
-            Self::WaitForInterrupt(_) => Instruction::Wfi,
+            Self::LoadStore { instruction, .. } => Some(instruction.instruction()),
+            Self::Brk => Some(Instruction::Brk),
+            Self::Rdvl(_) => Some(Instruction::Rdvl),
+            Self::WaitForInterrupt(_) => Some(Instruction::Wfi),
             Self::SystemRegisterMove {
                 direction: AccessDirection::Read,
                 ..
-            } => Instruction::Mrs,
-            Self::SystemRegisterMove { .. } => Instruction::MsrRegister,
+            } => Some(Instruction::Mrs),
+            Self::SystemRegisterMove { .. } => Some(Instruction::MsrRegister),
             Self::Scalable { instruction, .. }
             | Self::ScalableAccess { instruction, .. }
-            | Self::ElementAccess { instruction, .. }
-            | Self::Unimplemented(instruction) => instruction,
-            Self::Structure { instruction, .. } => instruction.instruction(),
-            Self::TagAccess { instruction, .. } => instruction.instruction(),
-            Self::SystemInstruction(behavior) => behavior.to_instruction(),
-            Self::MrsCtrEl0 { .. } | Self::LevelSpecific(_) => return false,
-        };
-        // The same proven test the step relation's reference applies.
-        to_listed_encoding(instruction)
-            .is_some_and(|encoding| matches_any_pattern(encoding.reserved, word))
+            | Self::ElementAccess { instruction, .. } => Some(instruction),
+            Self::Structure { instruction, .. } => Some(instruction.instruction()),
+            Self::TagAccess { instruction, .. } => Some(instruction.instruction()),
+            Self::SystemInstruction(behavior) => Some(behavior.to_instruction()),
+            Self::Unimplemented(_) | Self::MrsCtrEl0 { .. } | Self::LevelSpecific(_) => None,
+        }
     }
 }
 

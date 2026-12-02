@@ -20,7 +20,7 @@ use crate::encoding::{FixedBits, IMM16, RN};
 use crate::integer::simulate_integer;
 #[cfg(verus_keep_ghost)]
 use crate::integer::{effect_applied, integer_effect};
-use crate::listing::{ListedEncoding, to_listed_encoding};
+use crate::listing::to_listed_encoding;
 #[cfg(verus_keep_ghost)]
 use crate::listing::{listed_operands, listed_reserved};
 use crate::memory::{read_byte, read_permission};
@@ -369,6 +369,49 @@ pub open spec fn is_decoded_step<L>(word: u32, before: Processor<L>, after: Proc
     exists|instruction: Instruction<Infallible>| #[trigger] decodes_as(word, instruction) && is_applied(instruction, before, word, after)
 }
 
+/// Whether the relation states the listed instruction's step on the word: where the word holds an operand value the
+/// list marks unallocated, or where the instruction's effect is stated.
+pub open spec fn is_stated<L>(instruction: Instruction<Infallible>, before: Processor<L>, word: u32) -> bool {
+    &&& !(instruction is MrsCtrEl0)
+    &&& !(instruction is LevelSpecific)
+    &&& (matches_any(listed_reserved(instruction), word) || stated_effect(instruction, before, word) is Some)
+}
+
+/// The first instruction of the table from the index on that the word decodes as.
+pub open spec fn first_decoded(table: Seq<Instruction<Infallible>>, word: u32, index: int) -> Option<Instruction<Infallible>>
+    decreases table.len() - index,
+{
+    if index < 0 || index >= table.len() {
+        None
+    } else if decodes_as(word, table[index]) && !(table[index] is LevelSpecific) {
+        Some(table[index])
+    } else {
+        first_decoded(table, word, index + 1)
+    }
+}
+
+/// Whether the relation states the step of the first instruction of the table the word decodes as.
+pub open spec fn is_stated_in<L>(table: Seq<Instruction<Infallible>>, word: u32, before: Processor<L>) -> bool {
+    match first_decoded(table, word, 0) {
+        Some(instruction) => is_stated(instruction, before, word),
+        None => false,
+    }
+}
+
+/// A guest step writes no memory: none of the stated instructions does.
+pub proof fn lemma_guest_step_keeps_memory<L>(
+    before: Processor<L>,
+    memory: Memory<PagePermission>,
+    after: Processor<L>,
+    after_memory: Memory<PagePermission>,
+)
+    requires
+        is_guest_step(before, memory, after, after_memory),
+    ensures
+        after_memory == memory,
+{
+}
+
 /// Whether the word holds an operand value one of the patterns marks unallocated.
 pub fn matches_any_pattern(patterns: &[FixedBits], word: u32) -> (matching: bool)
     ensures
@@ -412,24 +455,23 @@ pub fn complete<LevelSpecific>(processor: &mut Processor<LevelSpecific>, target:
     processor.exception = None;
 }
 
-/// Applies the listed instruction the word decodes as: undefined where the word holds an operand value the list marks
-/// unallocated, else its stated effect; false, changing nothing, where none is stated.
-fn apply_decoded<LevelSpecific>(
+/// Applies the listed instruction to the word: undefined where the word holds an operand value the list marks
+/// unallocated, else its stated effect; false, changing nothing, where the relation states no step. The step reference
+/// and the Simulator both take a listed instruction's step here, so the two have one meaning.
+pub fn apply_listed<LevelSpecific>(
     instruction: Instruction<Infallible>,
-    encoding: ListedEncoding,
     processor: &mut Processor<LevelSpecific>,
     word: u32,
 ) -> (stepped: bool)
-    requires
-        !(instruction is MrsCtrEl0),
-        !(instruction is LevelSpecific),
-        encoding.reserved@ == listed_reserved(instruction),
-        encoding.operands@ == listed_operands(instruction),
     ensures
+        stepped == is_stated(instruction, *old(processor), word),
         stepped ==> is_applied(instruction, *old(processor), word, *final(processor)),
         !stepped ==> *final(processor) == *old(processor),
 {
     reveal(is_applied);
+    let Some(encoding) = to_listed_encoding(instruction) else {
+        return false;
+    };
     if matches_any_pattern(encoding.reserved, word) {
         raise(processor, Exception::UndefinedInstruction);
         return true;
@@ -455,6 +497,10 @@ pub fn step_reference<L, Architecture: ProcessorArchitecture<PagePermission = Pa
     table: &[Instruction<Infallible>],
 ) -> (stepped: bool)
     ensures
+        stepped == match fetched(memory_of(memory@), old(processor).program_counter) {
+            Err(_) => true,
+            Ok(word) => is_stated_in(table@, word, *old(processor)),
+        },
         stepped ==> is_guest_step(*old(processor), memory_of(memory@), *final(processor), memory_of(memory@)),
         !stepped ==> *final(processor) == *old(processor),
 {
@@ -472,6 +518,7 @@ pub fn step_reference<L, Architecture: ProcessorArchitecture<PagePermission = Pa
 /// a guest step here.
 pub fn step_word<L>(processor: &mut Processor<L>, word: u32, table: &[Instruction<Infallible>]) -> (stepped: bool)
     ensures
+        stepped == is_stated_in(table@, word, *old(processor)),
         stepped ==> is_decoded_step(word, *old(processor), *final(processor)),
         !stepped ==> *final(processor) == *old(processor),
 {
@@ -480,6 +527,7 @@ pub fn step_word<L>(processor: &mut Processor<L>, word: u32, table: &[Instructio
         invariant
             index <= table@.len(),
             *processor == *old(processor),
+            first_decoded(table@, word, 0) == first_decoded(table@, word, index as int),
         decreases table@.len() - index,
     {
         let instruction = table[index];
@@ -492,7 +540,7 @@ pub fn step_word<L>(processor: &mut Processor<L>, word: u32, table: &[Instructio
             continue;
         }
         let ghost before = *processor;
-        let stepped = apply_decoded(instruction, encoding, processor, word);
+        let stepped = apply_listed(instruction, processor, word);
         proof {
             if stepped {
                 assert(decodes_as(word, instruction) && is_applied(instruction, before, word, *processor));
