@@ -2051,7 +2051,7 @@ His main is still c92aa9f65 (no merge needed); no owner interface file differs f
   structure.
 - **Linter, the summaries the last runs added.** Every doc comment the summary rules reported in the files runs 25 to 27
   wrote now has a first paragraph of one sentence on one line (a tool in the evidence split 28; 15 were written by
-  hand). gallium direct 2,355 -> 2,2xx (summary_not_one_line 51 at dfc4c6ce2, 45 now), recording 717 -> 710,
+  hand). gallium direct 2,355 -> 2,278 (summary_not_one_line 51 at dfc4c6ce2, 45 now), recording 717 -> 710,
   mesa-compiler 2,009 -> 2,005, opengl-es 1,976 -> 1,975. What is left of the added findings is magic_literal and
   public_outside_interface: the templates' numbers (a template is linted as code; the file it writes, a test, is not)
   and the recording's public items the direct crate's tests use (the owner's question 4 and the crate's shape).
