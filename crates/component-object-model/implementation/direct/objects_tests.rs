@@ -14,9 +14,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use wcontainers_component_object_model::structures::Guid;
 
 use super::{
-    CHUNKS, Counted, Entry, FIRST_CHUNK, OBJECTS, ObjectTable, QUARANTINE, Record, Served, Table,
-    add, add_reference, alive, counted, guarded, known, locate, lock, object, query, release,
-    serve,
+    CHUNKS, Counted, Entry, FIRST_CHUNK, OBJECTS, ObjectTable, Record, Served, Table, add,
+    add_reference, alive, counted, guarded, known, locate, lock, object, query, release, serve,
 };
 use crate::IID_IUNKNOWN;
 use crate::key::GlueKey;
@@ -181,6 +180,13 @@ fn serial() -> MutexGuard<'static, ()> {
     SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// How many later words of a table are given back before a word given back is used again, as the table is built to
+/// hold them: 2^16, or 2^10 in the small-table build (a reference apart from `QUARANTINE`).
+#[cfg(not(feature = "small-table"))]
+const DOCUMENTED_QUARANTINE: usize = 65_536;
+#[cfg(feature = "small-table")]
+const DOCUMENTED_QUARANTINE: usize = 1_024;
+
 /// The bytes of one of our words.
 const WORD: usize = size_of::<AtomicUsize>();
 
@@ -325,7 +331,7 @@ fn a_stale_reference_of_the_glue_never_gives_back_a_later_objects() {
         object::<Probe>(key, address).is_none(),
         "over-released, the first object died"
     );
-    for at in 0..QUARANTINE {
+    for at in 0..DOCUMENTED_QUARANTINE {
         let passing = serve(key, Probe(2), Vec::new(), interfaces).expect("served");
         assert_ne!(
             passing.address(),
@@ -381,7 +387,7 @@ fn a_dead_devices_weak_never_finds_the_later_device_in_its_word() {
         "the C side gives back the one reference: the device dies"
     );
     assert!(weak.upgrade().is_none(), "a dead device is not found");
-    for at in 0..QUARANTINE {
+    for at in 0..DOCUMENTED_QUARANTINE {
         let passing = serve(key, Device(5), Vec::new(), device_interfaces).expect("served");
         assert_ne!(
             passing.address(),
@@ -655,7 +661,7 @@ fn a_dead_objects_found_never_makes_a_weak_of_the_later_object_in_its_word() {
         found.weak().is_none(),
         "a dead object's word holds it no more"
     );
-    for at in 0..QUARANTINE {
+    for at in 0..DOCUMENTED_QUARANTINE {
         let passing = serve(key, Kept(2), Vec::new(), kept_interfaces).expect("served");
         assert_ne!(
             passing.address(),
@@ -942,6 +948,7 @@ fn of_two_equal_values_served_at_once_the_one_entered_first_is_the_object() {
     let neighbor = same(7, 12);
     static INNER: AtomicUsize = AtomicUsize::new(0);
     ON_EQ.with(|first| first.set(Some(|| INNER.store(same(8, 12), Ordering::SeqCst))));
+    let eqs = SAME_EQ.load(Ordering::SeqCst);
     let outer = same(8, 12);
     let inner = INNER.load(Ordering::SeqCst);
     assert_ne!(inner, 0, "the re-entrant server ran");
@@ -950,6 +957,13 @@ fn of_two_equal_values_served_at_once_the_one_entered_first_is_the_object() {
         "the object entered first is the one both hand out"
     );
     assert_eq!(same_state(outer), (Some(8), 2), "with both references");
+    // The outer server asks its value against the neighbor (whose PartialEq serves the inner one, which asks the
+    // neighbor too), then, entering, only against the object entered since its look: three asks in all.
+    assert_eq!(
+        SAME_EQ.load(Ordering::SeqCst) - eqs,
+        3,
+        "each object compared once by each server, the newer ones only after the look"
+    );
     assert_eq!(
         (alive(), known()),
         (living + 2, entered + 2),

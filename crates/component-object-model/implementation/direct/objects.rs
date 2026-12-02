@@ -423,11 +423,6 @@ impl Counted {
         OBJECTS.address(self.index).map_or(0, Address::get)
     }
 
-    /// Returns another reference the glue holds to the same object.
-    pub fn again(&self) -> Option<Counted> {
-        self.weak().upgrade()
-    }
-
     /// Returns a handle that finds the object again while any reference to it lives.
     pub fn weak(&self) -> Weak {
         Weak {
