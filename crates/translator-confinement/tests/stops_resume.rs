@@ -1,0 +1,1329 @@
+//! Stops, run: a piece is run on a chip model that shares no code with the translator (the processor-architecture
+//! crate's ARM64, written from Arm's pseudocode), and before every word it runs the run is stopped there, as an
+//! interrupt of the machine way or a fault stops it, and the stop is resolved by the piece's position map alone
+//! (guest-cpu `position.rs`, written again here from its documentation):
+//!
+//! - the span holding the word gives the guest instruction and its side of the commit point: before it the guest is at
+//!   that instruction, after it the guest goes on where the span's `Resume` says, at an address, at the address held in
+//!   a host register or a word of the register page (untagged as the guest's branches untag it), or at the guest
+//!   address of the entry slot whose address is held there;
+//! - the span's fix-ups are made first (a constant or address built in a host register, a register moved, an
+//!   exclusive store's status), then each guest register is read where the span's relocations say it is, a withheld
+//!   one, not relocated, from its word of the register page (thread_state.rs `RegisterPage`: x18, x23 and x28 at bytes
+//!   0, 8 and 16; in process u's and the base's guest values at 128 and 136, the words after the page);
+//! - the count is the count register (x18) less the span's lead, and the exclusive monitor the register page's (its
+//!   bytes, 0 when nothing is remembered, and address), a remembering or forgetting fix-up made.
+//!
+//! The guest's own words, run on the same model at their guest addresses, give the states the guest goes through, a
+//! reference that shares no code with the translator. Each stop must resolve to one of them, never to an earlier one
+//! than the stop before it resolved to: its program counter, every general register, the stack pointer, the
+//! condition flags, the vector registers, the exclusive monitor's address, the count of the guest's events (each call, return and jump through a register, and each direct
+//! branch to its own address or back, taken or not: guest-cpu `counted`, docs/native.md section 4) and the guest's
+//! data and stack. Where the piece leaves to an exit's slot, the state then must be the guest's at the slot's guest
+//! address. A floor call the inside answers by going on (the float status calls and a jump's last target) goes on at
+//! the word after it.
+
+use std::borrow::Cow;
+use std::cmp::Reverse;
+
+use wcontainers_arm64::way::{Kept, SLOT_BITS};
+use wcontainers_arm64::{Arm64 as Translating, Way};
+use wcontainers_guest_cpu::Translation;
+use wcontainers_guest_cpu::position::{Fixup, Held, Resume, Side, Span};
+use wcontainers_processor_architecture::{
+    MemoryDelta, MemorySnapshot, ProcessorArchitecture, Simulator,
+};
+use wcontainers_processor_architecture_arm64::{
+    Arm64, ConditionFlags, DataAccess, Exception, ExclusiveMonitor, InstructionFetch,
+    PagePermission, Processor, User, ZERO_PROCESSOR,
+};
+use wcontainers_translator::{LookAhead, NativeRequest, translate_instructions};
+
+const GUEST: u64 = 0x40_1000;
+const SLOT: u16 = 3;
+/// The window of slot 3 (way.rs `SLOT_BITS`).
+const WINDOW: u64 = (SLOT as u64) << SLOT_BITS;
+/// Where the model holds the translated words and the register page x28 names.
+const CODE: u64 = 0x7000_0000;
+const PAGE_X28: u64 = 0x7100_0000;
+const PAGE_BYTES: u64 = 4096;
+/// Two pages of guest data, and two of stack, the stack pointer between them.
+const DATA: u64 = 0x3000;
+const STACK: u64 = 0x8000;
+const SP: u64 = 0x9000;
+/// What the count register starts with.
+const COUNT_AT_START: u64 = 1000;
+/// The floor's entries (way.rs `PROCESS_ENTRIES`, `IN_PROCESS_ENTRIES`, `PROCESS_ENTRY_BYTES`).
+const PROCESS_ENTRIES: u64 = (1 << 45) + 16;
+const IN_PROCESS_ENTRIES: u64 = (1 << 45) + (1 << 32) + 16;
+/// The calls into the inside (guest-cpu `InsideCall`, by code).
+const EXIT: u16 = 0;
+const ANSWER: u16 = 1;
+const FLOAT_BEFORE: u16 = 2;
+const FLOAT_AFTER: u16 = 3;
+const TRAP: u16 = 4;
+const MISALIGNED: u16 = 5;
+const UNREACHABLE: u16 = 6;
+const LAST_TARGET: u16 = 7;
+/// `svc #0`, and the result the inside gives every system call here.
+const SVC: u32 = 0xd400_0001;
+const SYSTEM_CALL_RESULT: u64 = 0x05ca_11ed;
+/// The value of CTR_EL0 the CPU we present has (arm64 lib.rs `CACHE_TYPE`).
+const CACHE_TYPE: u64 = 0x8444_c004;
+
+const WINDOW_WAY: Way = Way::InProcess {
+    slot: SLOT,
+    displaced: false,
+    kept: Kept::USUAL,
+};
+const DISPLACED_WAY: Way = Way::InProcess {
+    slot: SLOT,
+    displaced: true,
+    kept: Kept::USUAL,
+};
+const ALL_WAYS: [Way; 4] = [Way::Machine, Way::Process, WINDOW_WAY, DISPLACED_WAY];
+
+/// The slot table each way's exits branch into (way.rs `slot_table`: the mirror above 2^47 in the machine way, 2^46
+/// in the others, with the window's slot above it in process unless displaced).
+fn table(way: &Way) -> u64 {
+    match way {
+        Way::Machine => u64::MAX << 47,
+        Way::InProcess {
+            displaced: false, ..
+        } => (1 << 46) | WINDOW << 2,
+        _ => 1 << 46,
+    }
+}
+
+/// Where a guest address is in memory: its window's in process.
+fn host(way: &Way, guest: u64) -> u64 {
+    match way {
+        Way::InProcess { .. } => WINDOW + guest,
+        _ => guest,
+    }
+}
+
+/// The host stack pointer less the guest's: the window's base in process, unless displaced (way.rs `stack_base`).
+fn stack_base(way: &Way) -> u64 {
+    match way {
+        Way::InProcess {
+            displaced: false, ..
+        } => WINDOW,
+        _ => 0,
+    }
+}
+
+/// The word of the register page that keeps a withheld register's guest value, if the way withholds it.
+fn withheld_at(way: &Way, register: usize) -> Option<u64> {
+    match (register, way) {
+        (18, _) => Some(0),
+        (23, _) => Some(8),
+        (28, _) => Some(16),
+        (15, Way::InProcess { .. }) => Some(128),
+        (24, Way::InProcess { .. }) => Some(136),
+        _ => None,
+    }
+}
+
+/// The register page's exclusive monitor: its bytes (0: nothing remembered), address, low and high words
+/// (thread_state.rs `RegisterPage`).
+const EXCLUSIVE_BYTES: u64 = 96;
+const EXCLUSIVE_ADDRESS: u64 = 104;
+const EXCLUSIVE_LOW: u64 = 112;
+const EXCLUSIVE_HIGH: u64 = 120;
+
+/// A guest address as the guest's branches use it: the top byte cleared unless bit 55 is set (Arm ARM, TBI).
+fn untagged(address: u64) -> u64 {
+    if address >> 55 & 1 == 0 {
+        address & ((1 << 56) - 1)
+    } else {
+        address
+    }
+}
+
+/// A model chip: each listed instruction's fixed bits, those that fix most bits first, and its first known behavior.
+type Chip = Vec<(
+    u32,
+    u32,
+    Option<<Arm64<User> as ProcessorArchitecture>::PreciseInstruction>,
+)>;
+
+fn chip() -> Chip {
+    let mut chip: Chip = Arm64::<User>::list_instructions()
+        .map(|instruction| {
+            let fixed = instruction.to_fixed_bits();
+            let first = Arm64::<User>::list_known_behaviors(instruction).next();
+            (fixed.mask, fixed.value, first)
+        })
+        .collect();
+    chip.sort_by_key(|(mask, ..)| Reverse(mask.count_ones()));
+    chip
+}
+
+type Memory = Vec<MemoryDelta<'static, Arm64<User>>>;
+
+fn page(
+    at: u64,
+    data_access: DataAccess,
+    fetch: InstructionFetch,
+    bytes: Vec<u8>,
+) -> [MemoryDelta<'static, Arm64<User>>; 2] {
+    let first = at & !(PAGE_BYTES - 1);
+    let end = (at + bytes.len() as u64).div_ceil(PAGE_BYTES) * PAGE_BYTES;
+    [
+        MemoryDelta::PermissionAssignment {
+            addresses: first..end,
+            permission: PagePermission::Mapped {
+                data_access,
+                instruction_fetch: fetch,
+            },
+        },
+        MemoryDelta::ValueAssignment {
+            start: at,
+            bytes: Cow::Owned(bytes),
+        },
+    ]
+}
+
+/// The bytes the memory holds at `at`: the last value written to each.
+fn bytes_at<const N: usize>(memory: &[MemoryDelta<'static, Arm64<User>>], at: u64) -> [u8; N] {
+    let mut bytes = [0u8; N];
+    for delta in memory {
+        if let MemoryDelta::ValueAssignment {
+            start,
+            bytes: value,
+        } = delta
+        {
+            let end = *start + value.len() as u64;
+            if end <= at || at + N as u64 <= *start {
+                continue;
+            }
+            for (k, byte) in bytes.iter_mut().enumerate() {
+                let address = at + k as u64;
+                if (*start..end).contains(&address) {
+                    *byte = value[(address - start) as usize];
+                }
+            }
+        }
+    }
+    bytes
+}
+
+fn word_at(memory: &Memory, at: u64) -> u64 {
+    u64::from_le_bytes(bytes_at::<8>(memory, at))
+}
+
+/// Runs the word `word` as its first known behavior simulates it on `processor`; the exception it raised, if any.
+fn simulate(
+    chip: &Chip,
+    word: u32,
+    processor: &mut Processor<()>,
+    memory: &mut Memory,
+) -> Option<Exception> {
+    let at = processor.program_counter;
+    // `dc cvau`, `dc cvac`, `dc civac` (Arm ARM: SYS, op1 3, CRn 7, CRm 11, 10 or 14, op2 1), which the model does not
+    // list: a cache clean changes no register and no byte of memory.
+    if [0xd50b_7b20, 0xd50b_7a20, 0xd50b_7e20].contains(&(word & 0xffff_ffe0)) {
+        processor.program_counter += 4;
+        return None;
+    }
+    let precise = chip
+        .iter()
+        .find(|(mask, value, _)| word & mask == *value)
+        .and_then(|(.., first)| *first)
+        .unwrap_or_else(|| panic!("the model knows a behavior of {word:#010x} at {at:#x}"));
+    let mut changes: Vec<MemoryDelta<'_, Arm64<User>>> = Vec::new();
+    let snapshot = MemorySnapshot {
+        mutations: memory.as_slice(),
+    };
+    let Ok(after) = precise.simulate(processor, snapshot, &mut changes);
+    *processor = after.processor;
+    memory.extend(changes.into_iter().map(MemoryDelta::into_owned));
+    processor.exception.take()
+}
+
+/// What a stop says of the guest, or what the guest's own run is at: everything a guest program can read back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct State {
+    pc: u64,
+    x: [u64; 31],
+    sp: u64,
+    flags: u32,
+    /// The vector registers.
+    v: [u128; 32],
+    /// The address the exclusive monitor holds, if any.
+    monitor: Option<u64>,
+    /// The guest's events completed.
+    events: u64,
+    data: [u8; 64],
+    crossing: [u8; 16],
+    stack: [u8; 64],
+}
+
+/// Whether the guest word at `at` is an event the count counts, from the Arm ARM's encodings: `bl`, `blr`, `br`, `ret`,
+/// and `b`, `b.cond`, `cbz`, `cbnz`, `tbz` and `tbnz` whose target is at or below `at`.
+fn is_event(word: u32, at: u64) -> bool {
+    let signed =
+        |field: u32, bits: u32| i64::from(((field << (32 - bits)) as i32) >> (32 - bits)) * 4;
+    let back = |by: i64| at.wrapping_add_signed(by) <= at;
+    match word {
+        w if w & 0xfc00_0000 == 0x9400_0000 => true,
+        w if w & 0xffff_fc1f == 0xd63f_0000 || w & 0xffff_fc1f == 0xd61f_0000 => true,
+        w if w & 0xffff_fc1f == 0xd65f_0000 => true,
+        w if w & 0xfc00_0000 == 0x1400_0000 => back(signed(w & 0x03ff_ffff, 26)),
+        w if w & 0xff00_0010 == 0x5400_0000 || w & 0x7e00_0000 == 0x3400_0000 => {
+            back(signed(w >> 5 & 0x7_ffff, 19))
+        }
+        w if w & 0x7e00_0000 == 0x3600_0000 => back(signed(w >> 5 & 0x3fff, 14)),
+        _ => false,
+    }
+}
+
+/// One guest program and the state it starts from.
+#[derive(Clone)]
+struct Program {
+    name: &'static str,
+    code: Vec<u32>,
+    /// The guest address of its first word.
+    at: u64,
+    look_ahead: LookAhead,
+    x: [u64; 31],
+    sp: u64,
+    flags: ConditionFlags,
+    /// Bytes of guest data, at guest addresses.
+    data: Vec<(u64, Vec<u8>)>,
+    /// Instructions whose value is the CPU we present's, not the model's: at this guest address, this register gets
+    /// this value.
+    answered: Vec<(u64, usize, u64)>,
+    /// Whether the interrupt flag word (way.rs `LOOK_AT`, byte 248 of the register page) is set from the start.
+    flag: bool,
+    /// Instructions that raise their exception on the CPU we present, where the model's need not: at this guest
+    /// address the guest's run ends.
+    raises: Vec<u64>,
+}
+
+/// The registers a program starts with: each its own value, x1 and x3 naming the data, x30 a return address.
+fn registers() -> [u64; 31] {
+    let mut x: [u64; 31] = core::array::from_fn(|r| 0x5000_0000 + 0x111 * r as u64);
+    x[1] = DATA;
+    x[3] = DATA;
+    x[30] = GUEST + 0x400;
+    x
+}
+
+fn program(name: &'static str, code: &[u32]) -> Program {
+    let mut data: Vec<u8> = (0..128u8).map(|b| b.wrapping_mul(37) ^ 0x5a).collect();
+    data[0] = 7;
+    Program {
+        name,
+        code: code.to_vec(),
+        at: GUEST,
+        look_ahead: LookAhead::Bounded(16),
+        x: registers(),
+        sp: SP,
+        flags: ConditionFlags::empty(),
+        data: vec![(DATA, data)],
+        answered: Vec::new(),
+        flag: false,
+        raises: Vec::new(),
+    }
+}
+
+impl Program {
+    fn with(mut self, r: usize, value: u64) -> Self {
+        self.x[r] = value;
+        self
+    }
+}
+
+/// The states the guest's own words go through, from the first, until they leave their words or raise an exception.
+fn guest_run(chip: &Chip, p: &Program) -> Vec<State> {
+    let bytes: Vec<u8> = p.code.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let end = p.at + bytes.len() as u64;
+    let mut memory: Memory = Vec::new();
+    memory.extend(page(
+        p.at,
+        DataAccess::ReadOnly,
+        InstructionFetch::Allowed,
+        bytes,
+    ));
+    memory.extend(page(
+        DATA,
+        DataAccess::ReadWrite,
+        InstructionFetch::Forbidden,
+        vec![0; 2 * PAGE_BYTES as usize],
+    ));
+    memory.extend(page(
+        STACK,
+        DataAccess::ReadWrite,
+        InstructionFetch::Forbidden,
+        vec![0; 2 * PAGE_BYTES as usize],
+    ));
+    for (at, bytes) in &p.data {
+        memory.push(MemoryDelta::ValueAssignment {
+            start: *at,
+            bytes: Cow::Owned(bytes.clone()),
+        });
+    }
+    let mut processor = Processor {
+        program_counter: p.at,
+        stack_pointer: p.sp,
+        condition_flags: p.flags,
+        ..ZERO_PROCESSOR
+    };
+    processor.general_purpose_registers = p.x;
+    let mut events = 0;
+    let mut states = Vec::new();
+    for _ in 0..20_000 {
+        let state = State {
+            pc: processor.program_counter,
+            x: processor.general_purpose_registers,
+            sp: processor.stack_pointer,
+            flags: processor.condition_flags.bits(),
+            v: processor.vector_registers,
+            monitor: match processor.exclusive_monitor {
+                ExclusiveMonitor::Open => None,
+                ExclusiveMonitor::Exclusive { address } => Some(address),
+            },
+            events,
+            data: bytes_at(&memory, DATA),
+            crossing: bytes_at(&memory, DATA + PAGE_BYTES - 8),
+            stack: bytes_at(&memory, SP - 32),
+        };
+        states.push(state);
+        let at = processor.program_counter;
+        if !(p.at..end).contains(&at) {
+            return states;
+        }
+        let word = u32::from_le_bytes(bytes_at::<4>(&memory, at));
+        if is_event(word, at) {
+            events += 1;
+        }
+        if let Some(&(_, r, value)) = p.answered.iter().find(|(a, ..)| *a == at) {
+            // Register 31 is the zero register here: nothing is written.
+            if let Some(x) = processor.general_purpose_registers.get_mut(r) {
+                *x = value;
+            }
+            processor.program_counter += 4;
+            continue;
+        }
+        if p.raises.contains(&at) {
+            return states;
+        }
+        // A system call, answered as the inside answers it here: x0 gets the result.
+        if word == SVC {
+            processor.general_purpose_registers[0] = SYSTEM_CALL_RESULT;
+            processor.program_counter += 4;
+            continue;
+        }
+        // The state before an instruction that raises an exception is the last.
+        if simulate(chip, word, &mut processor, &mut memory).is_some() {
+            return states;
+        }
+    }
+    panic!(
+        "{}: the guest's words leave within 20000 instructions",
+        p.name
+    );
+}
+
+/// How a run of a piece ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Left {
+    /// At the entry slot of this guest address.
+    Exit(u64),
+    /// At a call into the inside the inside does not go on from, by its code.
+    Call(u16),
+}
+
+/// A run of a piece: how it ended, and each stop taken, by its word's index, its span and the guest state it
+/// resolved to (an index into the guest's states).
+struct Ran {
+    left: Left,
+    stops: Vec<(usize, Span, usize)>,
+    guest: Vec<State>,
+    words: Vec<u32>,
+}
+
+/// The span holding the host byte at `offset`: the last that starts at or before it.
+fn span_at(spans: &[Span], offset: u32) -> &Span {
+    spans
+        .iter()
+        .rev()
+        .find(|s| s.start <= offset)
+        .expect("a span holds every word")
+}
+
+/// The guest state a stop before the word at the program counter means, by its span.
+fn resolve(way: &Way, span: &Span, processor: &Processor<()>, memory: &Memory) -> State {
+    let page = |memory: &Memory, offset: u64| word_at(memory, PAGE_X28 + offset);
+    // Where the guest goes on is read from the registers as the stop found them, before the fix-ups, which give
+    // the guest registers the rest of the sequence would have given them (a call's x30 among them).
+    let found = processor.general_purpose_registers;
+    let held_value = |held: Held| match held {
+        Held::Register(r) => found[usize::from(r)],
+        Held::Page(offset) => page(memory, offset.into()),
+        Held::Rebased(_) => panic!("ARM64 rebases nothing"),
+    };
+    let pc = match (span.side, span.resume) {
+        (Side::Before, _) => span.guest,
+        (Side::After, Resume::At(address)) => address,
+        (Side::After, Resume::Through(held)) => untagged(held_value(held)),
+        (Side::After, Resume::Slot(held)) => (held_value(held) & !table(way)) >> 2,
+    };
+    let mut h = processor.general_purpose_registers;
+    let mut sp = processor.stack_pointer;
+    let mut monitor = (page(memory, EXCLUSIVE_BYTES) != 0).then(|| page(memory, EXCLUSIVE_ADDRESS));
+    for fixup in &span.fixups {
+        match *fixup {
+            Fixup::Constant { register, value } | Fixup::Address { register, value } => {
+                h[usize::from(register)] = value;
+            }
+            Fixup::Move { register: 31, from } => sp = found[usize::from(from)],
+            Fixup::Move { register, from } => h[usize::from(register)] = found[usize::from(from)],
+            Fixup::Forget { status, read } => {
+                let value = |held: Held| match held {
+                    Held::Register(r) => found[usize::from(r)],
+                    Held::Page(offset) => page(memory, offset.into()),
+                    Held::Rebased(_) => panic!("ARM64 rebases nothing"),
+                };
+                let same = match read {
+                    [Some(low), high] => {
+                        value(low) == page(memory, EXCLUSIVE_LOW)
+                            && high.is_none_or(|high| value(high) == page(memory, EXCLUSIVE_HIGH))
+                    }
+                    _ => false,
+                };
+                h[usize::from(status)] = u64::from(!same);
+                monitor = None;
+            }
+            Fixup::Remember { address, .. } => monitor = Some(held_value(address)),
+            // The float status is the inside's, which no general register shows.
+            Fixup::FloatStatus => {}
+            Fixup::X87Pointer(_) | Fixup::Offset { .. } => panic!("an x86 fix-up"),
+        }
+    }
+    let value = |held: Held| match held {
+        Held::Register(r) => h[usize::from(r)],
+        Held::Page(offset) => page(memory, offset.into()),
+        Held::Rebased(_) => panic!("ARM64 rebases nothing"),
+    };
+    let x =
+        core::array::from_fn(
+            |g| match span.relocated.iter().find(|r| usize::from(r.guest) == g) {
+                Some(r) => value(r.held),
+                None => match withheld_at(way, g) {
+                    Some(offset) => page(memory, offset),
+                    None => h[g],
+                },
+            },
+        );
+    State {
+        pc,
+        x,
+        sp: sp.wrapping_sub(stack_base(way)),
+        flags: processor.condition_flags.bits(),
+        v: processor.vector_registers,
+        monitor,
+        events: h[18] - u64::from(span.lead) - COUNT_AT_START,
+        data: bytes_at(memory, host(way, DATA)),
+        crossing: bytes_at(memory, host(way, DATA + PAGE_BYTES - 8)),
+        stack: bytes_at(memory, host(way, SP - 32)),
+    }
+}
+
+/// The guest state where the piece leaves to the slot of `to`: every register where it is between pieces.
+fn between_pieces(way: &Way, to: u64, processor: &Processor<()>, memory: &Memory) -> State {
+    let h = processor.general_purpose_registers;
+    State {
+        pc: to,
+        x: core::array::from_fn(|g| match withheld_at(way, g) {
+            Some(offset) => word_at(memory, PAGE_X28 + offset),
+            None => h[g],
+        }),
+        sp: processor.stack_pointer.wrapping_sub(stack_base(way)),
+        flags: processor.condition_flags.bits(),
+        v: processor.vector_registers,
+        monitor: (word_at(memory, PAGE_X28 + EXCLUSIVE_BYTES) != 0)
+            .then(|| word_at(memory, PAGE_X28 + EXCLUSIVE_ADDRESS)),
+        events: h[18] - COUNT_AT_START,
+        data: bytes_at(memory, host(way, DATA)),
+        crossing: bytes_at(memory, host(way, DATA + PAGE_BYTES - 8)),
+        stack: bytes_at(memory, host(way, SP - 32)),
+    }
+}
+
+fn translation(p: &Program, way: &Way) -> Translation {
+    let request = NativeRequest {
+        look_ahead: p.look_ahead,
+        exact_replay: true,
+        stop: false,
+        step: false,
+    };
+    let bytes: Vec<u8> = p.code.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let out = translate_instructions::<Translating>(&bytes, p.at, &request, way, &())
+        .unwrap_or_else(|| panic!("{} translates", p.name));
+    let code = out.code();
+    Translation {
+        bytes: out.bytes().to_vec(),
+        spans: code.spans.clone(),
+        exits: code.exits.clone(),
+        places: code.places.clone(),
+        sites: code.sites,
+        tables: code.tables.clone(),
+    }
+}
+
+/// Finds the first guest state at or after `from` equal to `state`, and, where `done` names a guest instruction, the
+/// state that instruction has just left: the one before it is at that instruction.
+fn matched(guest: &[State], from: usize, state: &State, done: Option<u64>) -> Option<usize> {
+    (from..guest.len())
+        .find(|&j| guest[j] == *state && done.is_none_or(|at| j > 0 && guest[j - 1].pc == at))
+}
+
+/// Runs the piece `way` makes of `p` on the model, stopping before each word and resolving the stop, as the module
+/// says; panics where a stop resolves to no state of the guest's own run at or after the last one's.
+fn run(p: &Program, way: &Way) -> Ran {
+    run_translated(p, way, &translation(p, way))
+}
+
+/// [`run`] of a piece already translated.
+fn run_translated(p: &Program, way: &Way, translated: &Translation) -> Ran {
+    let chip = chip();
+    let guest = guest_run(&chip, p);
+    let words: Vec<u32> = (translated.bytes.as_chunks::<4>().0.iter())
+        .map(|w| u32::from_le_bytes(*w))
+        .collect();
+    let spans = &translated.spans;
+    let what = |at: usize| {
+        format!(
+            "{} {way:?} word {at} {:#010x}: {:08x?}",
+            p.name, words[at], words
+        )
+    };
+    let code: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    let end = CODE + code.len() as u64;
+    let mut memory: Memory = Vec::new();
+    memory.extend(page(
+        CODE,
+        DataAccess::ReadOnly,
+        InstructionFetch::Allowed,
+        code,
+    ));
+    let mut register_page = vec![0u8; PAGE_BYTES as usize];
+    register_page[248] = u8::from(p.flag);
+    for g in 0..31 {
+        if let Some(offset) = withheld_at(way, g) {
+            let offset = offset as usize;
+            register_page[offset..offset + 8].copy_from_slice(&p.x[g].to_le_bytes());
+        }
+    }
+    memory.extend(page(
+        PAGE_X28,
+        DataAccess::ReadWrite,
+        InstructionFetch::Forbidden,
+        register_page,
+    ));
+    let guest_code: Vec<u8> = p.code.iter().flat_map(|w| w.to_le_bytes()).collect();
+    memory.extend(page(
+        host(way, p.at),
+        DataAccess::ReadOnly,
+        InstructionFetch::Forbidden,
+        guest_code,
+    ));
+    memory.extend(page(
+        host(way, DATA),
+        DataAccess::ReadWrite,
+        InstructionFetch::Forbidden,
+        vec![0; 2 * PAGE_BYTES as usize],
+    ));
+    memory.extend(page(
+        host(way, STACK),
+        DataAccess::ReadWrite,
+        InstructionFetch::Forbidden,
+        vec![0; 2 * PAGE_BYTES as usize],
+    ));
+    for (at, bytes) in &p.data {
+        memory.push(MemoryDelta::ValueAssignment {
+            start: host(way, *at),
+            bytes: Cow::Owned(bytes.clone()),
+        });
+    }
+    let mut processor = Processor {
+        program_counter: CODE,
+        stack_pointer: p.sp + stack_base(way),
+        condition_flags: p.flags,
+        ..ZERO_PROCESSOR
+    };
+    processor.general_purpose_registers = p.x;
+    processor.general_purpose_registers[18] = COUNT_AT_START;
+    processor.general_purpose_registers[23] = 0x2323;
+    processor.general_purpose_registers[28] = PAGE_X28;
+    if let Way::InProcess { .. } = way {
+        processor.general_purpose_registers[15] = 0x1515;
+        processor.general_purpose_registers[24] = WINDOW;
+    }
+    let entries = match way {
+        Way::InProcess { .. } => IN_PROCESS_ENTRIES,
+        _ => PROCESS_ENTRIES,
+    };
+    // The floor goes on after the float status calls and a jump's last target (statement branch.rs `resumes_at`); the
+    // machine way's inside goes on after its answer to a system call too, at the word after the `brk`.
+    let goes_on = |call: u16| {
+        [FLOAT_BEFORE, FLOAT_AFTER, LAST_TARGET].contains(&call)
+            || (call == ANSWER && *way == Way::Machine)
+    };
+    // A call the run ends at is the guest's last state: where the guest's own run raised its exception, or, for an
+    // Exit or an Unreachable call, went where no piece is; an Answer call is at the system call.
+    let ended = |call: u16, stops: &[(usize, Span, usize)]| {
+        let (at, span, j) = stops.last().expect("a stop before a call");
+        let what = format!("{} {way:?}: the call {call} at word {at}, {span:?}", p.name);
+        if call == ANSWER {
+            let word = p.code[((guest[*j].pc - p.at) / 4) as usize];
+            assert_eq!(word, SVC, "{what} is not at the system call");
+        } else {
+            assert_eq!(
+                *j,
+                guest.len() - 1,
+                "{what} is not where the guest's run ends: {:x?}",
+                guest.last()
+            );
+        }
+    };
+    let mut stops = Vec::new();
+    let mut last = 0;
+    for _ in 0..100_000 {
+        let at = processor.program_counter;
+        let word = if (CODE..end).contains(&at) {
+            let index = ((at - CODE) / 4) as usize;
+            let span = span_at(spans, (at - CODE) as u32);
+            let state = resolve(way, span, &processor, &memory);
+            // After its commit point the span's instruction is done: the guest has just left it.
+            let done = (span.side == Side::After).then_some(span.guest);
+            let Some(j) = matched(&guest, last, &state, done) else {
+                let near = guest.iter().position(|s| s.pc == state.pc);
+                panic!(
+                    "{}: a stop there, {span:?}, means\n{state:x?}\nwhich is no state of the guest's run from \
+                     {last} on (one at that address: {:x?})",
+                    what(index),
+                    near.map(|j| &guest[j])
+                );
+            };
+            last = j;
+            stops.push((index, span.clone(), j));
+            words[index]
+        } else {
+            // A fetch outside the words, which the model faults at its first instruction's fetch.
+            0xd420_0000
+        };
+        match simulate(&chip, word, &mut processor, &mut memory) {
+            None => {}
+            Some(Exception::InstructionAbort { address, .. }) => {
+                let call = address
+                    .checked_sub(entries)
+                    .filter(|by| by % 16 == 0 && by / 16 < 16);
+                if let Some(call) = call.map(|by| (by / 16) as u16) {
+                    if goes_on(call) {
+                        processor.program_counter = processor.general_purpose_registers[30];
+                        continue;
+                    }
+                    ended(call, &stops);
+                    return Ran {
+                        left: Left::Call(call),
+                        stops,
+                        guest,
+                        words,
+                    };
+                }
+                let tab = table(way);
+                assert_eq!(
+                    address & tab,
+                    tab,
+                    "{} {way:?}: left at {address:#x}",
+                    p.name
+                );
+                let to = (address & !tab) >> 2;
+                let state = between_pieces(way, to, &processor, &memory);
+                assert!(
+                    matched(&guest, last, &state, None).is_some(),
+                    "{} {way:?}: leaving to the slot of {to:#x} with\n{state:x?}\nwhich is no state of the guest's \
+                     run from {last} on",
+                    p.name
+                );
+                return Ran {
+                    left: Left::Exit(to),
+                    stops,
+                    guest,
+                    words,
+                };
+            }
+            // A call of the machine way, and a `brk` any way writes in line (the Misaligned call of a check SA0
+            // would make): the call its comment names.
+            Some(Exception::Breakpoint { comment }) => {
+                if goes_on(comment) {
+                    if comment == ANSWER {
+                        processor.general_purpose_registers[0] = SYSTEM_CALL_RESULT;
+                    }
+                    processor.program_counter = at + 4;
+                    continue;
+                }
+                ended(comment, &stops);
+                return Ran {
+                    left: Left::Call(comment),
+                    stops,
+                    guest,
+                    words,
+                };
+            }
+            Some(other) => panic!("{}: raised {other:?}", what(((at - CODE) / 4) as usize)),
+        }
+    }
+    panic!("{} {way:?}: the piece leaves within 100000 words", p.name);
+}
+
+/// How a program's run must end: at an exit to the slot of this guest address, at any exit (where the guest goes on
+/// is the run's own check), at this call, or at any exit in the machine way and this call in the others.
+#[derive(Clone, Copy, Debug)]
+enum Ends {
+    At(u64),
+    AnyExit,
+    Call(u16),
+    MachineGoesOn(u16),
+}
+
+type Case = (Program, &'static [Way], fn(&Program) -> Ends);
+
+/// Runs each program in each way, every stop checked; each must end as its case says.
+fn each(programs: &[Case]) {
+    for (p, ways, ends) in programs {
+        for way in *ways {
+            let ran = run(p, way);
+            let what = format!("{} {way:?}: {:08x?}", p.name, ran.words);
+            match (ends(p), ran.left) {
+                (Ends::At(to), left) => assert_eq!(left, Left::Exit(to), "{what}"),
+                (Ends::AnyExit, left) => assert!(matches!(left, Left::Exit(_)), "{what}: {left:?}"),
+                (Ends::Call(call), left) => assert_eq!(left, Left::Call(call), "{what}"),
+                (Ends::MachineGoesOn(_), left) if *way == Way::Machine => {
+                    assert!(matches!(left, Left::Exit(_)), "{what}: {left:?}")
+                }
+                (Ends::MachineGoesOn(call), left) => assert_eq!(left, Left::Call(call), "{what}"),
+            }
+        }
+    }
+}
+
+fn any_exit(_: &Program) -> Ends {
+    Ends::AnyExit
+}
+
+/// The cases, and for each that ends at any exit each of its programs' first instructions alone, so that every
+/// instruction is also the last before the piece's exit, whose words run in its span after its commit point.
+fn with_prefixes(cases: Vec<Case>) -> Vec<Case> {
+    let mut all = Vec::new();
+    for (p, ways, ends) in cases {
+        if matches!(ends(&p), Ends::AnyExit) {
+            for k in 1..p.code.len() {
+                let mut prefix = p.clone();
+                prefix.code.truncate(k);
+                all.push((prefix, ways, ends));
+            }
+        }
+        all.push((p, ways, ends));
+    }
+    all
+}
+
+const fn add_imm(rd: u32, rn: u32, imm: u32) -> u32 {
+    0x9100_0000 | imm << 10 | rn << 5 | rd
+}
+
+/// The jump through a table of known targets of branches_land.rs: `adr x1, .+0x100; ldrb w2, [x3]; add x4, x1, x2,
+/// lsl #2; br x4` (carry.rs `known_jump`), the byte at x3 7, so the guest goes on at `GUEST + 0x100 + 7 * 4`.
+const JUMP_TABLE: [u32; 4] = [0x1000_0801, 0x3940_0062, 0x8b02_0824, 0xd61f_0080];
+
+/// A stop at the word of the jump table the run goes through, past the `br` into the table, the jump's commit point:
+/// the guest has made its jump and is at the target x4 holds, `GUEST + 0x100 + 7 * 4` (x1 the `adr`'s address, x2 the
+/// byte 7, shifted by two), not at the byte's value x2 holds; its registers are the guest's after its `br`. Every
+/// other stop of the run resolves to a state of the guest's run too, and the piece leaves at the target's slot.
+#[test]
+fn a_stop_in_a_jump_table_goes_on_at_the_target_its_register_holds() {
+    let target = GUEST + 0x100 + 7 * 4;
+    for way in [Way::Machine, Way::Process, WINDOW_WAY, DISPLACED_WAY] {
+        let ran = run(&program("jump table", &JUMP_TABLE), &way);
+        let what = format!("{way:?}: {:08x?}", ran.words);
+        assert_eq!(ran.left, Left::Exit(target), "{what}");
+        let after_br = ran.guest.len() - 1;
+        assert_eq!(ran.guest[after_br].pc, target, "{what}");
+        // The `br x23` into the table (Arm ARM: BR, Rn 23), then the stop at the table's entry it went to, a `b`.
+        let into = (ran.stops.iter())
+            .position(|(at, ..)| ran.words[*at] == 0xd61f_02e0)
+            .expect("a stop at the br into the table");
+        let (at, span, j) = &ran.stops[into + 1];
+        assert_eq!(
+            ran.words[*at] & 0xfc00_0000,
+            0x1400_0000,
+            "{what}: word {at} is the table's `b`"
+        );
+        assert_eq!(span.side, Side::After, "{what}: word {at}");
+        assert_eq!(
+            span.resume,
+            Resume::Through(Held::Register(4)),
+            "{what}: word {at}"
+        );
+        assert_eq!(*j, after_br, "{what}: word {at}");
+        assert_eq!(ran.guest[*j].x[4], target, "{what}");
+        assert_eq!(ran.guest[*j].x[2], 7, "{what}");
+        // Every stop from there to the jump's own `br` is at the target too.
+        for (at, _, j) in &ran.stops[into + 1..] {
+            assert_eq!(ran.guest[*j].pc, target, "{what}: word {at}");
+        }
+    }
+}
+
+/// Jumps through a register (carry.rs `jump`, `last_target`): `br`, `blr` and `ret` through an ordinary register,
+/// x30 and a withheld one, to a target with a slot, and to one beyond the way's reach, which goes to the inside's
+/// Unreachable call. Before each, `add x0, x0, #1`.
+#[test]
+fn a_stop_anywhere_in_a_jump_goes_on_as_the_guest_s_jump() {
+    let near = GUEST + 0x200;
+    let far = 1u64 << 50;
+    let jumps: [(&str, u32, usize); 7] = [
+        ("br x5", 0xd61f_00a0, 5),
+        ("blr x5", 0xd63f_00a0, 5),
+        ("ret", 0xd65f_03c0, 30),
+        ("blr x30", 0xd63f_03c0, 30),
+        ("blr x15", 0xd63f_01e0, 15),
+        ("br x18", 0xd61f_0240, 18),
+        ("ret x15", 0xd65f_01e0, 15),
+    ];
+    let mut programs: Vec<Case> = Vec::new();
+    for (name, jump, r) in jumps {
+        // The register the jump names (Arm ARM: Rn, bits 5 to 9) holds its target.
+        programs.push((
+            program(name, &[add_imm(0, 0, 1), jump]).with(r, near),
+            &ALL_WAYS,
+            |p| Ends::At(p.x[(p.code[1] >> 5 & 31) as usize]),
+        ));
+        programs.push((
+            program(name, &[add_imm(0, 0, 1), jump]).with(r, far),
+            &ALL_WAYS,
+            |_| Ends::Call(UNREACHABLE),
+        ));
+    }
+    each(&with_prefixes(programs));
+}
+
+/// Direct branches and calls (carry.rs `transfer`, `exit`): `b` and `bl` to a target with a slot, and in the window way
+/// from just under its top to one beyond its reach, which goes to the inside's Exit call; conditional branches taken
+/// and not, to their own piece's words and out of it, through an ordinary register and a withheld one.
+#[test]
+fn a_stop_anywhere_in_a_branch_goes_on_as_the_guest_s_branch() {
+    let add = add_imm(1, 1, 1);
+    let mut programs: Vec<Case> = vec![
+        (program("b", &[add, 0x1400_0010]), &ALL_WAYS, |p| {
+            Ends::At(p.at + 4 + 0x40)
+        }),
+        (program("bl", &[add, 0x9400_0010]), &ALL_WAYS, |p| {
+            Ends::At(p.at + 4 + 0x40)
+        }),
+    ];
+    let high = |name, code: &[u32]| Program {
+        at: (1 << 32) - 0x100,
+        ..program(name, code)
+    };
+    for (name, code) in [
+        ("b beyond", [add, 0x1400_0080]),
+        ("bl beyond", [add, 0x9400_0080]),
+        ("cbz beyond", [0xb400_1000, add]),
+    ] {
+        programs.push((high(name, &code).with(0, 0), &[WINDOW_WAY], |_| {
+            Ends::Call(EXIT)
+        }));
+    }
+    let after = any_exit;
+    let taken = |p: &Program| Ends::At(p.at + 0x40);
+    for (name, word, r, take, skip) in [
+        ("cbz x0", 0xb400_0200u32, 0, 0u64, 1u64),
+        ("cbnz x0", 0xb500_0200, 0, 1, 0),
+        ("tbz x1, #0", 0x3600_0201, 1, 2, 3),
+        ("tbnz x1, #0", 0x3700_0201, 1, 3, 2),
+        ("cbz x15", 0xb400_020f, 15, 0, 1),
+        ("cbnz x18", 0xb500_0212, 18, 1, 0),
+    ] {
+        programs.push((
+            program(name, &[word, add, add]).with(r, take),
+            &ALL_WAYS,
+            taken,
+        ));
+        programs.push((
+            program(name, &[word, add, add]).with(r, skip),
+            &ALL_WAYS,
+            after,
+        ));
+    }
+    let mut equal = program("b.eq", &[0x5400_0200, add, add]);
+    equal.flags = ConditionFlags::ZERO;
+    programs.push((equal.clone(), &ALL_WAYS, taken));
+    equal.flags = ConditionFlags::empty();
+    programs.push((equal, &ALL_WAYS, after));
+    // A loop: subs x0, x0, #1; b.ne back; add x1, x1, #1, from x0 3.
+    programs.push((
+        program("loop", &[0xf100_0400, 0x54ff_ffe1, add]).with(0, 3),
+        &ALL_WAYS,
+        after,
+    ));
+    // The same loop with the interrupt flag set: it leaves at its look, through the look's exit (carry.rs `look`).
+    programs.push((
+        Program {
+            flag: true,
+            ..program("loop, flag set", &[0xf100_0400, 0x54ff_ffe1, add]).with(0, 3)
+        },
+        &ALL_WAYS,
+        after,
+    ));
+    each(&with_prefixes(programs));
+}
+
+/// Loads and stores (carry.rs `access`, `access_in_window`, `collision`, `page_crossing`, `stack_post_register`,
+/// `vector_pair_into_one`): immediate, pre- and post-indexed, by register, pairs, through the stack pointer, and
+/// across a page, in each way. Forms whose register fields collide where Arm leaves the result open (CONSTRAINED
+/// UNPREDICTABLE) are not here: the model's first behavior need not be the one the meanings choose; a vector pair
+/// into one register is, as no general register of it is open.
+#[test]
+fn a_stop_anywhere_in_an_access_goes_on_as_the_guest_s_access() {
+    let after = any_exit;
+    let programs: Vec<Case> = vec![
+        (
+            program(
+                "loads and stores",
+                &[
+                    0xf940_0420, // ldr x0, [x1, #8]
+                    0xf900_0822, // str x2, [x1, #16]
+                    0xa940_1023, // ldp x3, x4, [x1]
+                    0xa902_1023, // stp x3, x4, [x1, #32]
+                    0xf840_8c25, // ldr x5, [x1, #8]!
+                    0xf840_8426, // ldr x6, [x1], #8
+                    0x3862_6827, // ldrb w7, [x1, x2]
+                    0xf821_6848, // str x8, [x2, x1]
+                ],
+            )
+            .with(2, 4),
+            &ALL_WAYS,
+            after,
+        ),
+        (
+            program(
+                "stack",
+                &[
+                    0xf900_07e0, // str x0, [sp, #8]
+                    0xf841_07e9, // ldr x9, [sp], #16
+                    0xa9bf_7bfd, // stp x29, x30, [sp, #-16]!
+                    0xa8c1_7bfd, // ldp x29, x30, [sp], #16
+                    0xd100_43ff, // sub sp, sp, #16
+                    0x9100_43ff, // add sp, sp, #16
+                    0x9100_03e0, // add x0, sp, #0
+                    0x9100_015f, // add sp, x10, #0
+                    0x8b22_63ff, // add sp, sp, x2
+                    0x4cc2_73e0, // ld1 {v0.16b}, [sp], x2
+                ],
+            )
+            .with(10, SP - 0x40)
+            .with(2, 16),
+            &ALL_WAYS,
+            after,
+        ),
+        (
+            program("across a page", &[0xf85f_c020, 0xf81f_c022]).with(1, DATA + PAGE_BYTES),
+            &ALL_WAYS,
+            after,
+        ),
+        (
+            program(
+                "at its base's alignment, across",
+                &[0xf940_0020, 0xf900_0022],
+            )
+            .with(1, DATA + PAGE_BYTES - 4),
+            &ALL_WAYS,
+            after,
+        ),
+        (
+            program(
+                "a vector pair into one",
+                &[
+                    0xad40_0020, // ldp q0, q0, [x1]
+                    0xacc1_0020, // ldp q0, q0, [x1], #32
+                    0xadff_03e0, // ldp q0, q0, [sp, #-32]!
+                    0xacc1_03e0, // ldp q0, q0, [sp], #32
+                ],
+            ),
+            &ALL_WAYS,
+            after,
+        ),
+    ];
+    each(&with_prefixes(programs));
+}
+
+/// A vector pair loaded into one register through the stack pointer, pre-indexed, where the stack pointer is not a
+/// multiple of 16: the access faults before any byte is touched (Arm ARM, SP alignment checking, SA0), which the
+/// piece makes the inside's Misaligned call, stopped at the instruction. The pair (0x9108 less 32 to 0x9108) is inside
+/// one page, so no page test's probes make the check instead.
+#[test]
+fn a_vector_pair_into_one_through_a_misaligned_stack_pointer_is_misaligned() {
+    let mut p = program("ldp q0, q0, [sp, #-32]!", &[0xadff_03e0]);
+    p.sp = SP + 0x108;
+    for way in ALL_WAYS {
+        let ran = run(&p, &way);
+        assert_eq!(
+            ran.left,
+            Left::Call(MISALIGNED),
+            "{way:?}: {:08x?}",
+            ran.words
+        );
+        let (.., j) = ran.stops.last().expect("a stop");
+        assert_eq!(ran.guest[*j].pc, GUEST, "{way:?}");
+    }
+}
+
+/// pc-relative instructions (carry.rs `rebase`, `Out::build_address`): `adr`, `adrp` and literal loads, into an
+/// ordinary register and a withheld one.
+#[test]
+fn a_stop_anywhere_in_a_pc_relative_instruction_goes_on_as_the_guest_s() {
+    let after = any_exit;
+    let programs: Vec<Case> = vec![(
+        program(
+            "pc-relative",
+            &[
+                0x1000_0040, // adr x0, .+8
+                0xb000_0002, // adrp x2, .+0x1000
+                0x5800_0043, // ldr x3, .+8
+                0x1800_0024, // ldr w4, .+4
+                0x1000_004f, // adr x15, .+8
+                0x5800_0057, // ldr x23, .+8
+                0xd503_201f, // nop
+            ],
+        ),
+        &ALL_WAYS,
+        after,
+    )];
+    each(&with_prefixes(programs));
+}
+
+/// Instructions that name a withheld register (carry.rs `carry`, its stand-ins), the constant route (`Out::build`),
+/// the float status calls (`float_status`), and the calls into the inside that end a run.
+#[test]
+fn a_stop_anywhere_around_a_stand_in_or_a_call_goes_on_as_the_guest_s_code() {
+    let after = any_exit;
+    let mut constant = program(
+        "mrs ctr_el0",
+        &[0xd53b_0020, 0xd53b_002f, 0xd53b_0037], // mrs x0, x15, x23, ctr_el0
+    );
+    constant.answered = vec![
+        (GUEST, 0, CACHE_TYPE),
+        (GUEST + 4, 15, CACHE_TYPE),
+        (GUEST + 8, 23, CACHE_TYPE),
+    ];
+    let mut zero = program(
+        "into the zero register",
+        &[0xd53b_003f, 0x1000_001f], // mrs xzr, ctr_el0; adr xzr, .
+    );
+    zero.answered = vec![(GUEST, 31, CACHE_TYPE)];
+    let programs: Vec<Case> = vec![
+        (zero, &ALL_WAYS, after),
+        (
+            program(
+                "the stack pointer through a stand-in",
+                &[
+                    0x9100_03ef, // add x15, sp, #0
+                    0x9100_41ff, // add sp, x15, #16
+                ],
+            ),
+            &ALL_WAYS,
+            after,
+        ),
+        (
+            program(
+                "dc cvau",
+                &[
+                    0xd50b_7b21, // dc cvau, x1
+                    0xd50b_7b2f, // dc cvau, x15
+                ],
+            )
+            .with(15, DATA),
+            &ALL_WAYS,
+            after,
+        ),
+        (
+            program(
+                "stand-ins",
+                &[
+                    add_imm(18, 18, 1),
+                    0xf940_0037, // ldr x23, [x1]
+                    0xaa1c_03e0, // mov x0, x28
+                    add_imm(15, 15, 1),
+                    0xf900_0438, // str x24, [x1, #8]
+                    0x8b18_01e5, // add x5, x15, x24
+                    0xa940_5c38, // ldp x24, x23, [x1]
+                ],
+            ),
+            &ALL_WAYS,
+            after,
+        ),
+        (constant, &ALL_WAYS, after),
+        (
+            program(
+                "float status",
+                &[
+                    0xd53b_4420, // mrs x0, fpsr
+                    0xd51b_4401, // msr fpcr, x1
+                    0xd53b_4402, // mrs x2, fpcr
+                ],
+            )
+            .with(1, 0),
+            &ALL_WAYS,
+            after,
+        ),
+        (
+            program("svc", &[0xd503_201f, add_imm(0, 0, 1), SVC]),
+            &ALL_WAYS,
+            |_| Ends::MachineGoesOn(ANSWER),
+        ),
+        (
+            program("brk", &[add_imm(0, 0, 1), 0xd420_0020]),
+            &ALL_WAYS,
+            |_| Ends::Call(TRAP),
+        ),
+    ];
+    each(&with_prefixes(programs));
+}
+
+/// `word` through x1 one word off its alignment: on the CPU we present an exclusive, a load-acquire and a
+/// store-release fault on an unaligned address before touching memory (Arm ARM: alignment checking of exclusive and
+/// acquire-release accesses; the CPU has no FEAT_LSE2), where the model's chip may load.
+fn misaligned_at(name: &'static str, word: u32) -> Program {
+    Program {
+        raises: vec![GUEST],
+        ..program(name, &[word]).with(1, DATA + 4)
+    }
+}
+
+/// The exclusive forms (carry.rs `exclusive`): a load and a store of one register and of a pair, the store succeeding
+/// (status 0) after its load and failing (status 1) with nothing remembered, `clrex`, a load-acquire, and each through
+/// a misaligned address, which goes to the inside's Misaligned call.
+#[test]
+fn a_stop_anywhere_in_an_exclusive_goes_on_as_the_guest_s() {
+    let after = any_exit;
+    let misaligned = |_: &Program| Ends::Call(MISALIGNED);
+    let programs: Vec<Case> = vec![
+        (
+            program(
+                "ldxr, stxr",
+                &[
+                    0xc85f_7c20, // ldxr x0, [x1]
+                    add_imm(0, 0, 1),
+                    0xc804_7c20, // stxr w4, x0, [x1]
+                ],
+            ),
+            &ALL_WAYS,
+            after,
+        ),
+        (
+            program(
+                "ldxp, stxp",
+                &[
+                    0xc87f_0c22, // ldxp x2, x3, [x1]
+                    0xc824_0c22, // stxp w4, x2, x3, [x1]
+                    0x887f_0c22, // ldxp w2, w3, [x1]
+                    0x8824_0c22, // stxp w4, w2, w3, [x1]
+                ],
+            ),
+            &ALL_WAYS,
+            after,
+        ),
+        (program("stxr alone", &[0xc804_7c20]), &ALL_WAYS, after),
+        (
+            program("clrex", &[0xc85f_7c20, 0xd503_305f, 0xc804_7c20]),
+            &ALL_WAYS,
+            after,
+        ),
+        (program("ldar", &[0xc8df_fc20]), &ALL_WAYS, after),
+        (
+            program("ldxr through sp", &[0xc85f_7fe0, 0xc804_7fe0]),
+            &ALL_WAYS,
+            after,
+        ),
+        (
+            misaligned_at("ldar misaligned", 0xc8df_fc20),
+            &ALL_WAYS,
+            misaligned,
+        ),
+        (
+            misaligned_at("ldxr misaligned", 0xc85f_7c20),
+            &ALL_WAYS,
+            misaligned,
+        ),
+        (
+            misaligned_at("stxr misaligned", 0xc804_7c20),
+            &ALL_WAYS,
+            misaligned,
+        ),
+    ];
+    each(&with_prefixes(programs));
+}
+
+/// The loops of looks_run.rs whose branches are linked within the piece (translator `translate`, linking within: a
+/// part of the same way entered with the guest's count, and a part of another way entered through words of its own):
+/// `TWO_LOOPS` alone, and behind `cbz x2` and an add of each register from x7 up but x18, x23 and x28, so that the loops
+/// are parts of another way in process.
+fn linked_loops() -> Vec<(&'static str, Vec<u32>)> {
+    let two_loops = vec![
+        add_imm(1, 1, 1), // T
+        add_imm(3, 3, 1),
+        add_imm(4, 4, 1),
+        add_imm(6, 6, 1),
+        0xf100_0400, // P: subs x0, x0, #1
+        0x54ff_ff60, // b.eq T
+        0xf100_04a5, // Q: subs x5, x5, #1
+        0x54ff_ffa1, // b.ne P
+        add_imm(2, 2, 1),
+    ];
+    let named: Vec<u32> = (7..31).filter(|r| ![18, 23, 28].contains(r)).collect();
+    let mut behind = vec![0xb400_0002 | ((1 + named.len() as u32) << 5)]; // cbz x2, T
+    behind.extend(named.iter().map(|&r| add_imm(r, r, 1)));
+    behind.extend(&two_loops);
+    vec![("two loops", two_loops), ("two loops behind", behind)]
+}
+
+/// Code moved to another guest address by its address places alone (guest-cpu `Translation::moved`, which rewrites each
+/// place's word for its new address: "what translating it there gives") still runs as the guest's own words there, and
+/// takes the branches it took before it moved: the branches linking within the piece are no address places, so moving
+/// the code leaves them as they are. From x0 2 and x5 5 (P goes back to T once) and x2 zero and not, every stop of the
+/// moved code's run resolves to a state of the guest's run at the new address, and the run stops before as many words
+/// and leaves where the run before moving left, moved too.
+#[test]
+fn code_moved_with_its_links_runs_as_the_guest_s_words_at_its_new_address() {
+    const BY: u64 = 0x10_0000;
+    for (name, code) in linked_loops() {
+        for x2 in [0, 1] {
+            let p = Program {
+                look_ahead: LookAhead::Full,
+                ..program(name, &code).with(0, 2).with(5, 5).with(2, x2)
+            };
+            let moved = Program {
+                at: GUEST + BY,
+                ..p.clone()
+            };
+            for way in [Way::Machine, Way::Process, WINDOW_WAY] {
+                let mut t = translation(&p, &way);
+                t.moved::<Translating>(BY);
+                let ran = run_translated(&moved, &way, &t);
+                let before = run(&p, &way);
+                let what = format!("{name} x2 {x2} {way:?}");
+                let Left::Exit(left) = before.left else {
+                    panic!("{what}: {:?}", before.left);
+                };
+                assert_eq!(ran.left, Left::Exit(left + BY), "{what}");
+                assert_eq!(ran.stops.len(), before.stops.len(), "{what}");
+            }
+        }
+    }
+}
