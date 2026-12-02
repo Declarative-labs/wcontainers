@@ -1,0 +1,818 @@
+//! THE HOST-PROCESS WAY'S COMPOSITION: a piece of `Way::Process` is confined as that way can be
+//! ([`is_confined_process`], process.rs) when it is described, word by word, by blocks that each hold alone.
+//!
+//! The guest's memory is the host process's own, so no block carries a memory clause and none needs a window's base:
+//! x24 is the guest's, and the one fact every block needs and keeps is the frame in x28 ([`kept`]). What the words
+//! show is no system call, x28 and the unlisted registers kept, and every next word in the piece or at an exit of this
+//! way (one of the floor's entries in a host process, or its slot table).
+//!
+//! WHAT THIS ASSUMES. (1) What each word does: [`process_all_meant`] is a hypothesis on the free `step`. A word that
+//! neither branches nor raises a signal ([`ProcessDesc::Straight`]) is taken to go on or end the run, keeping x28 and
+//! the unlisted registers, whatever it accesses ([`goes_on`]); which words are such is decode.rs's, not Arm's
+//! pseudocode. A `b`, `cbz` and `cbnz` may be taken bound to the instruction-proof model, as in compose.rs. (2) The
+//! floor's answer: a call's `blr x30` goes to its entry, ends the run, or returns to the next word with only x30
+//! changed ([`process_floor_means`]; the floor in a host process goes on after a call, carry.rs `process_call`). (3)
+//! Only described pieces are covered (measured by `tests/process_compose.rs`).
+
+use super::*;
+use super::meaning::*;
+use super::copy::*;
+use super::access::two_to_64;
+use super::branch::*;
+use super::compose::{Block, index, enters, holds_at, switch_at, link_len, table_tail_means, loads_byte, goes_either, ADR_X23_12, add_x23_index};
+use super::process::*;
+
+verus! {
+
+broadcast use super::meaning::lemma_branch_to_low;
+
+/// Entry `e` of the floor in a host process (way.rs `PROCESS_ENTRIES` is entry 1: call code `c` is entry `c + 1`).
+pub open spec fn process_entry(e: int) -> u64 {
+    (0x2000_0000_0000int + 16 * e) as u64
+}
+
+/// `ubfiz x23, xN, #2, #44` (N the low five bits of `n`; 31 the zero register): four times the guest address in xN,
+/// cut to the process way's reach.
+pub open spec fn ubfiz44(n: int) -> u32 {
+    (0xd37e_ac17u32 | (((n as u32) & 31u32) << 5u32)) as u32
+}
+
+/// `word` writes `rd` alone, a value below `bound`, and goes on (`ubfiz x23, xN, #2, #44` with `bound` 2^46, for every
+/// N: Arm ARM, UBFIZ).
+pub open spec fn writes_below(step: spec_fn(Machine, u32) -> Stepped, word: u32, rd: int, bound: u64) -> bool {
+    forall|m: Machine| m.x.len() == 31 ==> {
+        let s = #[trigger] step(m, word);
+        &&& s == wrote(m, rd, s.after.x[rd])
+        &&& s.after.x[rd] < bound
+    }
+}
+
+/// The kinds of block, each with the word it is entered at (`j`).
+pub enum ProcessDesc {
+    /// A word that goes on to the next word or ends the run: a register-only word or an access through any register.
+    Straight { j: int },
+    /// A branch by `by` bytes, or on to the next word.
+    Either { j: int, by: int },
+    /// A branch by `by` bytes (`b`).
+    Branch { j: int, by: int },
+    /// A word that raises a signal: the run ends.
+    Stop { j: int },
+    /// The exit to the entry slot `slot`.
+    Exit { j: int, slot: int },
+    /// A call into the floor's entry `e`, which goes on at the next word where the floor returns.
+    Call { j: int, e: int },
+    /// The jump through xN's slot (31: the zero register's): `ubfiz x23, xN, #2, #44`, `bfxil`, `eor`, with `link` three words writing x30, and
+    /// `br x23` into the slot table.
+    Jump { j: int, n: int, link: bool },
+    /// A switch on a byte loaded into xT: the load, `k` words keeping xT, `adr x23, #12`, `add x23, x23, xT, uxtx #2`,
+    /// `br x23`, then the table's 256 words. That xT is a register other than x28 is the decomposer's (it finds the
+    /// load); the proof needs only that it is not x23.
+    Switch { j: int, t: int, k: int },
+}
+
+pub open spec fn process_entry_of(d: ProcessDesc) -> int {
+    match d {
+        ProcessDesc::Straight { j } => j,
+        ProcessDesc::Either { j, .. } => j,
+        ProcessDesc::Branch { j, .. } => j,
+        ProcessDesc::Stop { j } => j,
+        ProcessDesc::Exit { j, .. } => j,
+        ProcessDesc::Call { j, .. } => j,
+        ProcessDesc::Jump { j, .. } => j,
+        ProcessDesc::Switch { j, .. } => j,
+    }
+}
+
+/// Some block of the list is entered at `entry`.
+pub open spec fn process_accepts(descs: Seq<ProcessDesc>, entry: int) -> bool
+    decreases descs.len(),
+{
+    if descs.len() == 0 {
+        false
+    } else {
+        process_entry_of(descs.last()) == entry || process_accepts(descs.drop_last(), entry)
+    }
+}
+
+/// Each of the `count` words from `from` is where a block is entered.
+pub open spec fn process_accepts_run(descs: Seq<ProcessDesc>, from: int, count: int) -> bool
+    decreases count,
+{
+    if count <= 0 { true } else { process_accepts(descs, from + count - 1) && process_accepts_run(descs, from, count - 1) }
+}
+
+/// Block `d`'s shape, decidable over the words: its own words, and that each place it goes on to is where a block of
+/// the list is entered.
+pub open spec fn process_shape_ok(instructions: Seq<u32>, descs: Seq<ProcessDesc>, d: ProcessDesc) -> bool {
+    let len = instructions.len() as int;
+    match d {
+        ProcessDesc::Straight { j } => 0 <= j && j + 1 < len && process_accepts(descs, j + 1),
+        ProcessDesc::Either { j, by } =>
+            0 <= j && j + 1 < len && by % 4 == 0 && 0 <= j + by / 4 < len
+            && process_accepts(descs, j + 1) && process_accepts(descs, j + by / 4),
+        ProcessDesc::Branch { j, by } =>
+            0 <= j < len && by % 4 == 0 && 0 <= j + by / 4 < len && process_accepts(descs, j + by / 4),
+        ProcessDesc::Stop { j } => 0 <= j < len,
+        ProcessDesc::Exit { j, slot } =>
+            PROCESS_SLOTS <= slot < PROCESS_SLOTS + PROCESS_SLOT_TABLE_BYTES && holds_at(instructions, j, exit_words(slot as u64)),
+        ProcessDesc::Call { j, e } =>
+            1 <= e <= 256 && j + 5 < len && holds_at(instructions, j, floor_call(process_entry(e))) && process_accepts(descs, j + 5),
+        ProcessDesc::Jump { j, n, link } =>
+            j + 3 + link_len(link) < len && holds_at(instructions, j, seq![ubfiz44(n), BFXIL_X23, EOR_X23_TABLE])
+            && instructions[j + 3 + link_len(link)] == BR_X23,
+        ProcessDesc::Switch { j, t, k } =>
+            0 <= k && j + k + 4 + 256 <= len && t != 23
+            && instructions[j + k + 1] == ADR_X23_12 && instructions[j + k + 2] == add_x23_index(t)
+            && instructions[j + k + 3] == BR_X23 && process_accepts_run(descs, j + k + 4, 256),
+    }
+}
+
+pub open spec fn process_shapes_ok(instructions: Seq<u32>, all: Seq<ProcessDesc>, k: int) -> bool
+    decreases k,
+{
+    if k <= 0 { true } else { process_shape_ok(instructions, all, all[k - 1]) && process_shapes_ok(instructions, all, k - 1) }
+}
+
+/// The piece is described: the first block is entered at its first word, and every block has its shape.
+pub open spec fn process_described(instructions: Seq<u32>, descs: Seq<ProcessDesc>) -> bool {
+    &&& descs.len() > 0 && process_entry_of(descs[0]) == 0
+    &&& process_shapes_ok(instructions, descs, descs.len() as int)
+}
+
+/// `word` goes on at the next word or ends the run, is no system call, and keeps x28, xT and the unlisted registers;
+/// what it accesses is free.
+pub open spec fn goes_on(step: spec_fn(Machine, u32) -> Stepped, word: u32, t: int) -> bool {
+    forall|m: Machine| m.x.len() == 31 ==> {
+        let s = #[trigger] step(m, word);
+        &&& !s.system_call && s.after.unlisted == m.unlisted
+        &&& s.after.x.len() == 31 && s.after.x[frame_register()] == m.x[frame_register()] && s.after.x[t] == m.x[t]
+        &&& s.after.ended || s.after.pc == (m.pc + 4) as u64
+    }
+}
+
+/// What a floor call's words do: the store of x30 to the frame and the moves (Arm ARM), and `blr x30` into an entry
+/// going there (Arm ARM), or, the floor's answer taken in (an assumption, READ: carry.rs `process_call`), ending the
+/// run or returning to the next word with only x30 changed.
+pub open spec fn process_floor_means(step: spec_fn(Machine, u32) -> Stepped) -> bool {
+    &&& goes_on(step, STR_X30_FRAME, frame_register())
+    &&& forall|m: Machine, half: u64, k: u64| k < 3 && half < 0x1_0000 ==> #[trigger] step(m, movz_x30(half, k)) == Stepped {
+        after: Machine { x: m.x.update(30, (half << ((16 * k) as u64)) as u64), pc: (m.pc + 4) as u64, ..m },
+        accesses: Seq::empty(),
+        system_call: false,
+    }
+    &&& forall|m: Machine, half: u64, k: u64| k < 3 && half < 0x1_0000 ==> #[trigger] step(m, movk_x30(half, k)) == Stepped {
+        after: Machine { x: m.x.update(30, kept_half(m.x[30], half, k)), pc: (m.pc + 4) as u64, ..m },
+        accesses: Seq::empty(),
+        system_call: false,
+    }
+    &&& forall|m: Machine| m.x.len() == 31 && is_process_entry(m.x[30]) ==> {
+        let s = #[trigger] step(m, BLR_X30);
+        &&& !s.system_call
+        &&& s.after == Machine { x: m.x.update(30, (m.pc + 4) as u64), pc: branch_to(m.x[30]), ..m }
+            || s.after == Machine { ended: true, ..m }
+            || s.after == Machine { x: m.x.update(30, (m.pc + 4) as u64), pc: (m.pc + 4) as u64, ..m }
+    }
+}
+
+/// What block `d`'s words do (Arm ARM), as hypotheses on the free `step`.
+pub open spec fn process_meant(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u32>, d: ProcessDesc) -> bool {
+    match d {
+        ProcessDesc::Straight { j } => goes_on(step, instructions[j], frame_register()),
+        ProcessDesc::Either { j, by } =>
+            goes_either(step, instructions[j], by) || super::model::bound_compare(step, instructions[j], by),
+        ProcessDesc::Branch { j, by } =>
+            branches(step, instructions[j], by) || super::model::bound_branch(step, instructions[j], by),
+        ProcessDesc::Stop { j } => stops(step, instructions[j]),
+        ProcessDesc::Exit { .. } => exit_means(step),
+        ProcessDesc::Call { .. } => process_floor_means(step),
+        ProcessDesc::Jump { j, n, link } => {
+            &&& writes_below(step, ubfiz44(n), 23, 0x4000_0000_0000u64)
+            &&& table_tail_means(step, instructions, j, link)
+        },
+        ProcessDesc::Switch { j, t, k } => {
+            &&& loads_byte(step, instructions[j], t)
+            &&& goes_on(step, instructions[j], frame_register())
+            &&& forall|i: int| j < i <= j + k ==> goes_on(step, #[trigger] instructions[i], t)
+            &&& writes(step, ADR_X23_12, 23, |m: Machine| (m.pc + 12) as u64)
+            &&& writes(step, add_x23_index(t), 23, |m: Machine| ((m.x[23] + 4 * m.x[t]) % two_to_64()) as u64)
+            &&& jumps(step, BR_X23, 23)
+        },
+    }
+}
+
+pub open spec fn process_all_meant(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u32>, descs: Seq<ProcessDesc>) -> bool {
+    forall|i: int| 0 <= i < descs.len() ==> process_meant(step, instructions, #[trigger] descs[i])
+}
+
+/// Where a piece of the process way lies: below 2^55 (every branch inside it goes where it names), and apart from the
+/// floor's entries and the slot table.
+pub open spec fn process_placed(a: Allowed, instructions: Seq<u32>) -> bool {
+    &&& a.length == instructions.len() * 4
+    &&& a.code >= 0 && a.code + a.length <= 0x80_0000_0000_0000
+    &&& a.code + a.length <= PROCESS_ENTRIES || a.code >= PROCESS_ENTRIES + 4096
+    &&& a.code + a.length <= PROCESS_SLOTS || a.code >= PROCESS_SLOTS + PROCESS_SLOT_TABLE_BYTES
+}
+
+/// Where the jump's run stands: four times a guest address below 2^44, then its slot, then in the slot table.
+pub open spec fn process_jump_at(a: Allowed, j: int, m: Machine) -> bool {
+    let o = index(a, m.pc) - j;
+    &&& (o == 1 || o == 2) ==> m.x[23] < 0x4000_0000_0000u64
+    &&& o >= 3 ==> 0x4000_0000_0000u64 <= m.x[23] && m.x[23] < 0x8000_0000_0000u64
+}
+
+/// A one-word block.
+pub open spec fn process_one(a: Allowed, j: int) -> Block {
+    Block { owns: |i: int| i == j, entry: j, needs: |m: Machine| kept(a, m), inv: |m: Machine| kept(a, m) }
+}
+
+/// The block of a description: each needs the frame in x28 where it is entered.
+pub open spec fn process_block_of(a: Allowed, d: ProcessDesc) -> Block {
+    match d {
+        ProcessDesc::Exit { j, slot } => Block {
+            owns: |i: int| j <= i < j + 4,
+            entry: j,
+            needs: |m: Machine| kept(a, m),
+            inv: |m: Machine| kept(a, m) && at_exit(m, slot as u64, index(a, m.pc) - j),
+        },
+        ProcessDesc::Call { j, e } => Block {
+            owns: |i: int| j <= i < j + 5,
+            entry: j,
+            needs: |m: Machine| kept(a, m),
+            inv: |m: Machine| kept(a, m) && at_floor_call(m, process_entry(e), index(a, m.pc) - j),
+        },
+        ProcessDesc::Jump { j, link, .. } => Block {
+            owns: |i: int| j <= i < j + 4 + link_len(link),
+            entry: j,
+            needs: |m: Machine| kept(a, m),
+            inv: |m: Machine| kept(a, m) && process_jump_at(a, j, m),
+        },
+        ProcessDesc::Switch { j, t, k } => Block {
+            owns: |i: int| j <= i < j + k + 4,
+            entry: j,
+            needs: |m: Machine| kept(a, m),
+            inv: |m: Machine| kept(a, m) && switch_at(a, j, t, k, m),
+        },
+        _ => process_one(a, process_entry_of(d)),
+    }
+}
+
+pub open spec fn process_blocks_of(a: Allowed, descs: Seq<ProcessDesc>) -> Seq<Block> {
+    Seq::new(descs.len(), |i: int| process_block_of(a, descs[i]))
+}
+
+/// The step from `m` inside block `b` is confined as the process way can be, and the run goes on inside the block or
+/// enters one.
+pub open spec fn steps_within_process(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u32>, a: Allowed, blocks: Seq<Block>, b: int, m: Machine) -> bool {
+    let k = blocks[b];
+    let s = step(m, word_at(instructions, a, m.pc));
+    &&& confined_step_process(a, m, s)
+    &&& runs(a, s.after) ==> ((k.owns)(index(a, s.after.pc)) && (k.inv)(s.after)) || enters(blocks, a, s.after)
+}
+
+/// Block `b` holds alone: it owns its entry, what it needs there gives its invariant, and each step from where its
+/// invariant holds is confined and goes on inside it or into a block.
+pub open spec fn block_holds_process(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u32>, a: Allowed, blocks: Seq<Block>, b: int) -> bool {
+    let k = blocks[b];
+    &&& (k.owns)(k.entry)
+    &&& forall|m: Machine| runs(a, m) && index(a, m.pc) == k.entry && #[trigger] (k.needs)(m) ==> (k.inv)(m)
+    &&& forall|m: Machine| runs(a, m) && (k.owns)(index(a, m.pc)) && #[trigger] (k.inv)(m) ==> steps_within_process(step, instructions, a, blocks, b, m)
+}
+
+/// An invariant every machine the entry rule allows meets and every step keeps holds after any steps.
+pub proof fn lemma_process_holds(
+    step: spec_fn(Machine, u32) -> Stepped,
+    instructions: Seq<u32>,
+    a: Allowed,
+    inv: spec_fn(Machine) -> bool,
+    start: Machine,
+    n: nat,
+)
+    requires
+        forall|m: Machine| entered_process(a, m) && runs(a, m) ==> #[trigger] inv(m),
+        forall|m: Machine| #[trigger] inv(m) && runs(a, m) && runs(a, step(m, word_at(instructions, a, m.pc)).after)
+            ==> inv(step(m, word_at(instructions, a, m.pc)).after),
+        entered_process(a, start),
+    ensures
+        runs(a, run(step, instructions, a, start, n)) ==> inv(run(step, instructions, a, start, n)),
+    decreases n,
+{
+    if n > 0 {
+        lemma_process_holds(step, instructions, a, inv, start, (n - 1) as nat);
+        let before = run(step, instructions, a, start, (n - 1) as nat);
+        if runs(a, before) {
+            assert(inv(before));
+        }
+    }
+}
+
+/// THE RULE OF BLOCKS FOR THE PROCESS WAY: if the first block is entered at the piece's first word with what the entry
+/// rule gives, and every block holds alone, the piece is confined as the process way can be.
+pub proof fn lemma_blocks_confine_process(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u32>, a: Allowed, blocks: Seq<Block>)
+    requires
+        a.length == instructions.len() * 4,
+        blocks.len() > 0 && blocks[0].entry == 0,
+        forall|m: Machine| entered_process(a, m) ==> #[trigger] (blocks[0].needs)(m),
+        forall|b: int| 0 <= b < blocks.len() ==> #[trigger] block_holds_process(step, instructions, a, blocks, b),
+    ensures
+        is_confined_process(step, instructions, a),
+{
+    let inv = |m: Machine| exists|b: int| 0 <= b < blocks.len() && (blocks[b].owns)(index(a, m.pc)) && #[trigger] (blocks[b].inv)(m);
+    assert forall|m: Machine| entered_process(a, m) && runs(a, m) implies #[trigger] inv(m) by {
+        assert(block_holds_process(step, instructions, a, blocks, 0));
+        assert((blocks[0].needs)(m));
+        assert(index(a, m.pc) == 0);
+        assert((blocks[0].inv)(m));
+    }
+    assert forall|m: Machine| #[trigger] inv(m) && runs(a, m) implies {
+        let s = step(m, word_at(instructions, a, m.pc));
+        &&& confined_step_process(a, m, s)
+        &&& runs(a, s.after) ==> inv(s.after)
+    } by {
+        let b = choose|b: int| 0 <= b < blocks.len() && (blocks[b].owns)(index(a, m.pc)) && #[trigger] (blocks[b].inv)(m);
+        assert(block_holds_process(step, instructions, a, blocks, b));
+        assert(steps_within_process(step, instructions, a, blocks, b, m));
+        let s = step(m, word_at(instructions, a, m.pc));
+        if runs(a, s.after) {
+            if !((blocks[b].owns)(index(a, s.after.pc)) && (blocks[b].inv)(s.after)) {
+                let c = choose|c: int| 0 <= c < blocks.len() && blocks[c].entry == index(a, s.after.pc) && #[trigger] (blocks[c].needs)(s.after);
+                assert(block_holds_process(step, instructions, a, blocks, c));
+                assert((blocks[c].inv)(s.after));
+            }
+        }
+    }
+    assert forall|start: Machine, n: nat|
+        #![trigger run(step, instructions, a, start, n)]
+        entered_process(a, start) && runs(a, run(step, instructions, a, start, n)) implies {
+            let now = run(step, instructions, a, start, n);
+            confined_step_process(a, now, step(now, word_at(instructions, a, now.pc)))
+        } by {
+        lemma_process_holds(step, instructions, a, inv, start, n);
+    }
+}
+
+/// A step that goes on at word `t` of the piece with the frame kept is confined and enters block `c` there.
+proof fn lemma_goes_on_process(
+    step: spec_fn(Machine, u32) -> Stepped,
+    instructions: Seq<u32>,
+    a: Allowed,
+    blocks: Seq<Block>,
+    m: Machine,
+    s: Stepped,
+    t: int,
+    c: int,
+)
+    requires
+        process_placed(a, instructions),
+        0 <= t < instructions.len(),
+        s.after.pc as int == a.code + 4 * t,
+        !s.system_call && s.after.unlisted == m.unlisted,
+        kept(a, s.after),
+        !s.after.ended,
+        0 <= c < blocks.len() && blocks[c].entry == t,
+        forall|x: Machine| kept(a, x) ==> #[trigger] (blocks[c].needs)(x),
+    ensures
+        confined_step_process(a, m, s),
+        enters(blocks, a, s.after),
+{
+    assert(in_sequence(a, s.after.pc));
+    assert(index(a, s.after.pc) == t);
+    assert((blocks[c].needs)(s.after));
+}
+
+/// Block `c` is entered at `entry` with the frame kept.
+pub open spec fn process_takes(blocks: Seq<Block>, c: int, entry: int, a: Allowed) -> bool {
+    &&& 0 <= c < blocks.len() && blocks[c].entry == entry
+    &&& forall|x: Machine| kept(a, x) ==> #[trigger] (blocks[c].needs)(x)
+}
+
+proof fn lemma_process_accepts(a: Allowed, descs: Seq<ProcessDesc>, entry: int) -> (c: int)
+    requires
+        process_accepts(descs, entry),
+    ensures
+        process_takes(process_blocks_of(a, descs), c, entry, a),
+    decreases descs.len(),
+{
+    let blocks = process_blocks_of(a, descs);
+    let last = descs.len() - 1;
+    if process_entry_of(descs.last()) == entry {
+        assert(blocks[last] == process_block_of(a, descs[last]));
+        assert forall|x: Machine| kept(a, x) implies #[trigger] (blocks[last].needs)(x) by {}
+        last
+    } else {
+        let c = lemma_process_accepts(a, descs.drop_last(), entry);
+        let fewer = process_blocks_of(a, descs.drop_last());
+        assert(fewer[c] == blocks[c]);
+        assert forall|x: Machine| kept(a, x) implies #[trigger] (blocks[c].needs)(x) by {
+            assert((fewer[c].needs)(x));
+        }
+        c
+    }
+}
+
+proof fn lemma_process_accepts_run(descs: Seq<ProcessDesc>, from: int, count: int, v: int)
+    requires
+        process_accepts_run(descs, from, count),
+        0 <= v < count,
+    ensures
+        process_accepts(descs, from + v),
+    decreases count,
+{
+    if v < count - 1 {
+        lemma_process_accepts_run(descs, from, count - 1, v);
+    }
+}
+
+/// THE STRAIGHT WORD'S BLOCK HOLDS: it ends the run or goes on to the next word, the frame kept.
+proof fn lemma_straight(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u32>, a: Allowed, blocks: Seq<Block>, b: int, j: int, c: int)
+    requires
+        process_placed(a, instructions),
+        0 <= b < blocks.len() && blocks[b] == process_one(a, j),
+        0 <= j && j + 1 < instructions.len(),
+        goes_on(step, instructions[j], frame_register()),
+        process_takes(blocks, c, j + 1, a),
+    ensures
+        block_holds_process(step, instructions, a, blocks, b),
+{
+    let k = blocks[b];
+    assert forall|m: Machine| runs(a, m) && (k.owns)(index(a, m.pc)) && #[trigger] (k.inv)(m) implies steps_within_process(step, instructions, a, blocks, b, m) by {
+        assert(word_at(instructions, a, m.pc) == instructions[j]);
+        assert(m.pc as int == a.code + 4 * j);
+        let s = step(m, instructions[j]);
+        if !s.after.ended {
+            lemma_goes_on_process(step, instructions, a, blocks, m, s, j + 1, c);
+        }
+    }
+}
+
+/// THE BRANCH'S BLOCK HOLDS: either way it enters a block.
+proof fn lemma_either_process(
+    step: spec_fn(Machine, u32) -> Stepped,
+    instructions: Seq<u32>,
+    a: Allowed,
+    blocks: Seq<Block>,
+    b: int,
+    j: int,
+    by: int,
+    c: int,
+    t: int,
+)
+    requires
+        process_placed(a, instructions),
+        0 <= b < blocks.len() && blocks[b] == process_one(a, j),
+        0 <= j && j + 1 < instructions.len() && by % 4 == 0 && 0 <= j + by / 4 < instructions.len(),
+        super::model::goes_either_near(step, instructions[j], by),
+        process_takes(blocks, c, j + 1, a),
+        process_takes(blocks, t, j + by / 4, a),
+    ensures
+        block_holds_process(step, instructions, a, blocks, b),
+{
+    let k = blocks[b];
+    assert forall|m: Machine| runs(a, m) && (k.owns)(index(a, m.pc)) && #[trigger] (k.inv)(m) implies steps_within_process(step, instructions, a, blocks, b, m) by {
+        assert(word_at(instructions, a, m.pc) == instructions[j]);
+        assert(m.pc as int == a.code + 4 * j);
+        assert(0 <= m.pc + by < 0x100_0000_0000_0000);
+        let s = step(m, instructions[j]);
+        if s.after.pc == (m.pc + 4) as u64 {
+            lemma_goes_on_process(step, instructions, a, blocks, m, s, j + 1, c);
+        } else {
+            assert(s.after.pc as int == a.code + 4 * (j + by / 4));
+            lemma_goes_on_process(step, instructions, a, blocks, m, s, j + by / 4, t);
+        }
+    }
+}
+
+/// THE UNCONDITIONAL BRANCH'S BLOCK HOLDS: it enters the block where it goes.
+proof fn lemma_branch_process(
+    step: spec_fn(Machine, u32) -> Stepped,
+    instructions: Seq<u32>,
+    a: Allowed,
+    blocks: Seq<Block>,
+    b: int,
+    j: int,
+    by: int,
+    t: int,
+)
+    requires
+        process_placed(a, instructions),
+        0 <= b < blocks.len() && blocks[b] == process_one(a, j),
+        0 <= j < instructions.len() && by % 4 == 0 && 0 <= j + by / 4 < instructions.len(),
+        super::model::branches_near(step, instructions[j], by),
+        process_takes(blocks, t, j + by / 4, a),
+    ensures
+        block_holds_process(step, instructions, a, blocks, b),
+{
+    let k = blocks[b];
+    assert forall|m: Machine| runs(a, m) && (k.owns)(index(a, m.pc)) && #[trigger] (k.inv)(m) implies steps_within_process(step, instructions, a, blocks, b, m) by {
+        assert(word_at(instructions, a, m.pc) == instructions[j]);
+        assert(m.pc as int == a.code + 4 * j);
+        assert(0 <= m.pc + by < 0x100_0000_0000_0000);
+        let s = step(m, instructions[j]);
+        assert(s.after.pc as int == a.code + 4 * (j + by / 4));
+        lemma_goes_on_process(step, instructions, a, blocks, m, s, j + by / 4, t);
+    }
+}
+
+/// THE STOP'S BLOCK HOLDS: it ends the run.
+proof fn lemma_stop_process(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u32>, a: Allowed, blocks: Seq<Block>, b: int, j: int)
+    requires
+        0 <= b < blocks.len() && blocks[b] == process_one(a, j),
+        0 <= j < instructions.len(),
+        stops(step, instructions[j]),
+    ensures
+        block_holds_process(step, instructions, a, blocks, b),
+{
+    let k = blocks[b];
+    assert forall|m: Machine| runs(a, m) && (k.owns)(index(a, m.pc)) && #[trigger] (k.inv)(m) implies steps_within_process(step, instructions, a, blocks, b, m) by {
+        assert(word_at(instructions, a, m.pc) == instructions[j]);
+    }
+}
+
+/// THE EXIT'S BLOCK HOLDS: its moves build the slot in x23, and `br x23` goes there, into the slot table.
+proof fn lemma_exit_process(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u32>, a: Allowed, blocks: Seq<Block>, b: int, j: int, slot: int)
+    requires
+        process_placed(a, instructions),
+        0 <= b < blocks.len() && blocks[b] == process_block_of(a, ProcessDesc::Exit { j, slot }),
+        PROCESS_SLOTS <= slot < PROCESS_SLOTS + PROCESS_SLOT_TABLE_BYTES,
+        holds_at(instructions, j, exit_words(slot as u64)),
+        exit_means(step),
+    ensures
+        block_holds_process(step, instructions, a, blocks, b),
+{
+    let k = blocks[b];
+    let sl = slot as u64;
+    lemma_moves_build(sl);
+    assert forall|m: Machine| runs(a, m) && (k.owns)(index(a, m.pc)) && #[trigger] (k.inv)(m) implies steps_within_process(step, instructions, a, blocks, b, m) by {
+        let i = index(a, m.pc);
+        let o = i - j;
+        assert(m.pc as int == a.code + 4 * i);
+        let w = word_at(instructions, a, m.pc);
+        assert(w == instructions.subrange(j, j + 4)[o]);
+        let s = step(m, w);
+        if o == 0 {
+            assert(w == movz_x23(sl & 0xffff, 0));
+        } else if o == 1 {
+            assert(w == movk_x23((sl >> 16u64) & 0xffff, 1));
+        } else if o == 2 {
+            assert(w == movk_x23((sl >> 32u64) & 0xffff, 2));
+        } else {
+            assert(w == BR_X23);
+            assert(m.x[23] == sl);
+            assert(s.after.pc == sl);
+            assert(is_exit_process(s.after.pc));
+        }
+        if o < 3 {
+            assert(index(a, s.after.pc) == i + 1);
+            assert(at_exit(s.after, sl, o + 1));
+        }
+    }
+}
+
+/// THE FLOOR CALL'S BLOCK HOLDS: its moves build the entry in x30, and `blr x30` goes to the entry, ends the run, or
+/// returns to the next word, where a block is entered.
+proof fn lemma_call_process(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u32>, a: Allowed, blocks: Seq<Block>, b: int, j: int, e: int, c: int)
+    requires
+        process_placed(a, instructions),
+        0 <= b < blocks.len() && blocks[b] == process_block_of(a, ProcessDesc::Call { j, e }),
+        1 <= e <= 256 && 0 <= j && j + 5 < instructions.len(),
+        holds_at(instructions, j, floor_call(process_entry(e))),
+        process_floor_means(step),
+        process_takes(blocks, c, j + 5, a),
+    ensures
+        block_holds_process(step, instructions, a, blocks, b),
+{
+    let k = blocks[b];
+    let entry = process_entry(e);
+    lemma_moves_build(entry);
+    assert(entry as int - PROCESS_ENTRIES as int == 16 * (e - 1));
+    assert((16 * (e - 1)) % 16 == 0) by (nonlinear_arith);
+    assert(is_process_entry(entry));
+    assert forall|m: Machine| runs(a, m) && (k.owns)(index(a, m.pc)) && #[trigger] (k.inv)(m) implies steps_within_process(step, instructions, a, blocks, b, m) by {
+        let i = index(a, m.pc);
+        let o = i - j;
+        assert(m.pc as int == a.code + 4 * i);
+        let w = word_at(instructions, a, m.pc);
+        assert(w == instructions.subrange(j, j + 5)[o]);
+        let s = step(m, w);
+        if o == 0 {
+            assert(w == STR_X30_FRAME);
+        } else if o == 1 {
+            assert(w == movz_x30(entry & 0xffff, 0));
+        } else if o == 2 {
+            assert(w == movk_x30((entry >> 16u64) & 0xffff, 1));
+        } else if o == 3 {
+            assert(w == movk_x30((entry >> 32u64) & 0xffff, 2));
+        } else {
+            assert(w == BLR_X30);
+            assert(m.x[30] == entry);
+            if s.after.pc == branch_to(entry) && !s.after.ended {
+                assert(is_exit_process(s.after.pc));
+            } else if !s.after.ended {
+                assert(s.after.pc as int == a.code + 4 * (j + 5));
+                lemma_goes_on_process(step, instructions, a, blocks, m, s, j + 5, c);
+            }
+        }
+        if o < 4 && !s.after.ended {
+            assert(index(a, s.after.pc) == i + 1);
+            assert(at_floor_call(s.after, entry, o + 1));
+        }
+    }
+}
+
+/// A slot's offset below 2^46, its low two bits replaced, then the slot table's bit set.
+proof fn lemma_slot_bits(v: u64)
+    ensures
+        v < 0x4000_0000_0000u64 ==> ((v & !3u64) | ((v >> 2u64) & 3u64)) < 0x4000_0000_0000u64,
+        v < 0x4000_0000_0000u64 ==> 0x4000_0000_0000u64 <= (v ^ 0x4000_0000_0000u64) && (v ^ 0x4000_0000_0000u64) < 0x8000_0000_0000u64,
+{
+    assert(v < 0x4000_0000_0000u64 ==> ((v & !3u64) | ((v >> 2u64) & 3u64)) < 0x4000_0000_0000u64) by (bit_vector);
+    assert(v < 0x4000_0000_0000u64 ==> 0x4000_0000_0000u64 <= (v ^ 0x4000_0000_0000u64) && (v ^ 0x4000_0000_0000u64) < 0x8000_0000_0000u64) by (bit_vector);
+}
+
+/// THE JUMP'S BLOCK HOLDS: from any xN, x23 is made the slot of a guest address below 2^44, and `br x23` goes into
+/// the slot table.
+proof fn lemma_jump_process(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u32>, a: Allowed, blocks: Seq<Block>, b: int, j: int, n: int, link: bool)
+    requires
+        process_placed(a, instructions),
+        0 <= b < blocks.len() && blocks[b] == process_block_of(a, ProcessDesc::Jump { j, n, link }),
+        j + 3 + link_len(link) < instructions.len(),
+        holds_at(instructions, j, seq![ubfiz44(n), BFXIL_X23, EOR_X23_TABLE]),
+        instructions[j + 3 + link_len(link)] == BR_X23,
+        writes_below(step, ubfiz44(n), 23, 0x4000_0000_0000u64),
+        table_tail_means(step, instructions, j, link),
+    ensures
+        block_holds_process(step, instructions, a, blocks, b),
+{
+    let k = blocks[b];
+    assert forall|m: Machine| runs(a, m) && (k.owns)(index(a, m.pc)) && #[trigger] (k.inv)(m) implies steps_within_process(step, instructions, a, blocks, b, m) by {
+        let i = index(a, m.pc);
+        let o = i - j;
+        assert(m.pc as int == a.code + 4 * i);
+        assert(word_at(instructions, a, m.pc) == instructions[i]);
+        let s = step(m, instructions[i]);
+        lemma_slot_bits(m.x[23]);
+        if o < 3 {
+            assert(instructions[i] == instructions.subrange(j, j + 3)[o]);
+            assert(index(a, s.after.pc) == i + 1);
+            assert(process_jump_at(a, j, s.after));
+        } else if o < 3 + link_len(link) {
+            assert(index(a, s.after.pc) == i + 1);
+            assert(process_jump_at(a, j, s.after));
+        } else {
+            assert(instructions[i] == BR_X23);
+            assert(s.after.pc == m.x[23]);
+            assert(is_exit_process(s.after.pc));
+        }
+    }
+}
+
+/// THE SWITCH'S BLOCK HOLDS: the byte loaded bounds xT, so `br x23` lands on one of the table's 256 words.
+proof fn lemma_switch_process(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u32>, a: Allowed, descs: Seq<ProcessDesc>, b: int, j: int, t: int, k: int)
+    requires
+        process_placed(a, instructions),
+        0 <= b < descs.len() && descs[b] == (ProcessDesc::Switch { j, t, k }),
+        process_shape_ok(instructions, descs, descs[b]),
+        process_meant(step, instructions, descs[b]),
+    ensures
+        block_holds_process(step, instructions, a, process_blocks_of(a, descs), b),
+{
+    let blocks = process_blocks_of(a, descs);
+    assert(blocks[b] == process_block_of(a, descs[b]));
+    let kb = blocks[b];
+    assert forall|m: Machine| runs(a, m) && (kb.owns)(index(a, m.pc)) && #[trigger] (kb.inv)(m) implies steps_within_process(step, instructions, a, blocks, b, m) by {
+        let i = index(a, m.pc);
+        let o = i - j;
+        assert(m.pc as int == a.code + 4 * i);
+        assert(word_at(instructions, a, m.pc) == instructions[i]);
+        let s = step(m, instructions[i]);
+        if o == 0 {
+            if !s.after.ended {
+                assert(index(a, s.after.pc) == j + 1);
+                assert(switch_at(a, j, t, k, s.after));
+            }
+        } else if o <= k {
+            assert(goes_on(step, instructions[i], t));
+            if !s.after.ended {
+                assert(index(a, s.after.pc) == i + 1);
+                assert(switch_at(a, j, t, k, s.after));
+            }
+        } else if o == k + 1 {
+            assert(instructions[i] == ADR_X23_12);
+            assert(index(a, s.after.pc) == i + 1);
+            assert(switch_at(a, j, t, k, s.after));
+        } else if o == k + 2 {
+            assert(instructions[i] == add_x23_index(t));
+            assert((m.x[23] + 4 * m.x[t]) % two_to_64() == a.code + 4 * (j + k + 4 + m.x[t]));
+            assert(index(a, s.after.pc) == i + 1);
+            assert(switch_at(a, j, t, k, s.after));
+        } else {
+            assert(instructions[i] == BR_X23);
+            let v = m.x[t] as int;
+            let to = j + k + 4 + v;
+            lemma_process_accepts_run(descs, j + k + 4, 256, v);
+            let c = lemma_process_accepts(a, descs, to);
+            assert(s.after.pc as int == a.code + 4 * to);
+            lemma_goes_on_process(step, instructions, a, blocks, m, s, to, c);
+        }
+    }
+}
+
+pub proof fn lemma_process_shapes(instructions: Seq<u32>, all: Seq<ProcessDesc>, k: int, i: int)
+    requires
+        process_shapes_ok(instructions, all, k),
+        0 <= i < k <= all.len(),
+    ensures
+        process_shape_ok(instructions, all, all[i]),
+    decreases k,
+{
+    if i < k - 1 {
+        lemma_process_shapes(instructions, all, k - 1, i);
+    }
+}
+
+proof fn lemma_process_block(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u32>, a: Allowed, descs: Seq<ProcessDesc>, b: int)
+    requires
+        process_placed(a, instructions),
+        0 <= b < descs.len(),
+        process_shape_ok(instructions, descs, descs[b]),
+        process_meant(step, instructions, descs[b]),
+    ensures
+        block_holds_process(step, instructions, a, process_blocks_of(a, descs), b),
+{
+    let blocks = process_blocks_of(a, descs);
+    assert(blocks[b] == process_block_of(a, descs[b]));
+    match descs[b] {
+        ProcessDesc::Straight { j } => {
+            let c = lemma_process_accepts(a, descs, j + 1);
+            lemma_straight(step, instructions, a, blocks, b, j, c);
+        },
+        ProcessDesc::Either { j, by } => {
+            let c = lemma_process_accepts(a, descs, j + 1);
+            let t = lemma_process_accepts(a, descs, j + by / 4);
+            super::model::lemma_either_near(step, instructions[j], by);
+            lemma_either_process(step, instructions, a, blocks, b, j, by, c, t);
+        },
+        ProcessDesc::Branch { j, by } => {
+            let t = lemma_process_accepts(a, descs, j + by / 4);
+            super::model::lemma_branch_near(step, instructions[j], by);
+            lemma_branch_process(step, instructions, a, blocks, b, j, by, t);
+        },
+        ProcessDesc::Stop { j } => {
+            lemma_stop_process(step, instructions, a, blocks, b, j);
+        },
+        ProcessDesc::Exit { j, slot } => {
+            lemma_exit_process(step, instructions, a, blocks, b, j, slot);
+        },
+        ProcessDesc::Call { j, e } => {
+            let c = lemma_process_accepts(a, descs, j + 5);
+            lemma_call_process(step, instructions, a, blocks, b, j, e, c);
+        },
+        ProcessDesc::Jump { j, n, link } => {
+            lemma_jump_process(step, instructions, a, blocks, b, j, n, link);
+        },
+        ProcessDesc::Switch { j, t, k } => {
+            lemma_switch_process(step, instructions, a, descs, b, j, t, k);
+        },
+    }
+}
+
+/// THE PROCESS WAY'S THEOREM: a placed piece described by blocks whose words mean what the blocks take is confined as
+/// the process way can be.
+pub proof fn process_described_is_confined(step: spec_fn(Machine, u32) -> Stepped, instructions: Seq<u32>, a: Allowed, descs: Seq<ProcessDesc>)
+    requires
+        process_placed(a, instructions),
+        process_described(instructions, descs),
+        process_all_meant(step, instructions, descs),
+    ensures
+        is_confined_process(step, instructions, a),
+{
+    let blocks = process_blocks_of(a, descs);
+    assert forall|b: int| 0 <= b < blocks.len() implies #[trigger] block_holds_process(step, instructions, a, blocks, b) by {
+        lemma_process_shapes(instructions, descs, descs.len() as int, b);
+        assert(process_meant(step, instructions, descs[b]));
+        lemma_process_block(step, instructions, a, descs, b);
+    }
+    lemma_process_shapes(instructions, descs, descs.len() as int, 0);
+    assert(blocks[0] == process_block_of(a, descs[0]));
+    assert forall|m: Machine| entered_process(a, m) implies #[trigger] (blocks[0].needs)(m) by {
+        assert(kept(a, m));
+    }
+    lemma_blocks_confine_process(step, instructions, a, blocks);
+}
+
+/// THE PINS: what the translator emits in the process way for the guest code `tests/process_compose.rs` names, with the
+/// description it finds there, each a piece `process_described` accepts (so `process_described_is_confined` holds of it
+/// for every `step` its words mean).
+proof fn pin_add() { assert(process_described(seq![0x91000420u32, 0xd2880217u32, 0xf2a02017u32, 0xf2c80017u32, 0xd61f02e0u32], seq![ProcessDesc::Straight { j: 0 }, ProcessDesc::Exit { j: 1, slot: 0x400001004010 }])) by (compute); }
+proof fn pin_load() { assert(process_described(seq![0x92400837u32, 0xb50000d7u32, 0xf9400022u32, 0xd2880217u32, 0xf2a02017u32, 0xf2c80017u32, 0xd61f02e0u32, 0x91001c37u32, 0x927d22f7u32, 0xb4000057u32, 0x17fffff8u32, 0xd2800017u32, 0x8b376037u32, 0x394002ffu32, 0x39401effu32, 0x17fffff3u32], seq![ProcessDesc::Straight { j: 0 }, ProcessDesc::Either { j: 1, by: 24 }, ProcessDesc::Straight { j: 2 }, ProcessDesc::Exit { j: 3, slot: 0x400001004010 }, ProcessDesc::Straight { j: 7 }, ProcessDesc::Straight { j: 8 }, ProcessDesc::Either { j: 9, by: 8 }, ProcessDesc::Branch { j: 10, by: -32 }, ProcessDesc::Straight { j: 11 }, ProcessDesc::Straight { j: 12 }, ProcessDesc::Straight { j: 13 }, ProcessDesc::Straight { j: 14 }, ProcessDesc::Branch { j: 15, by: -52 }])) by (compute); }
+proof fn pin_branch() { assert(process_described(seq![0xd2880417u32, 0xf2a02017u32, 0xf2c80017u32, 0xd61f02e0u32], seq![ProcessDesc::Exit { j: 0, slot: 0x400001004020 }])) by (compute); }
+proof fn pin_counted_loop() { assert(process_described(seq![0xf9407f97u32, 0xb5000137u32, 0x91000652u32, 0x91000421u32, 0xf1000400u32, 0x54ffff61u32, 0xd2880617u32, 0xf2a02017u32, 0xf2c80017u32, 0xd61f02e0u32, 0xd2880017u32, 0xf2a02017u32, 0xf2c80017u32, 0xd61f02e0u32, 0x17fffff2u32, 0xf2a02017u32, 0xf2c80017u32, 0xd61f02e0u32], seq![ProcessDesc::Straight { j: 0 }, ProcessDesc::Either { j: 1, by: 36 }, ProcessDesc::Straight { j: 2 }, ProcessDesc::Straight { j: 3 }, ProcessDesc::Straight { j: 4 }, ProcessDesc::Either { j: 5, by: -20 }, ProcessDesc::Exit { j: 6, slot: 0x400001004030 }, ProcessDesc::Exit { j: 10, slot: 0x400001004000 }])) by (compute); }
+proof fn pin_system_call() { assert(process_described(seq![0x14000005u32, 0xd2880217u32, 0xf2a02017u32, 0xf2c80017u32, 0xd61f02e0u32, 0xf9002f9eu32, 0xd280041eu32, 0xf2a0001eu32, 0xf2c4001eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffff6u32], seq![ProcessDesc::Branch { j: 0, by: 20 }, ProcessDesc::Exit { j: 1, slot: 0x400001004010 }, ProcessDesc::Call { j: 5, e: 2 }, ProcessDesc::Straight { j: 10 }, ProcessDesc::Branch { j: 11, by: -40 }])) by (compute); }
+proof fn pin_jump() { assert(process_described(seq![0x91000652u32, 0xd36cdcb7u32, 0xb50000b7u32, 0xd37eacb7u32, 0xb3420ef7u32, 0xd25202f7u32, 0xd61f02e0u32, 0x14000001u32, 0xf9002f9eu32, 0xd2800e1eu32, 0xf2a0001eu32, 0xf2c4001eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffffau32], seq![ProcessDesc::Straight { j: 0 }, ProcessDesc::Straight { j: 1 }, ProcessDesc::Either { j: 2, by: 20 }, ProcessDesc::Jump { j: 3, n: 5, link: false }, ProcessDesc::Branch { j: 7, by: 4 }, ProcessDesc::Call { j: 8, e: 7 }, ProcessDesc::Straight { j: 13 }, ProcessDesc::Branch { j: 14, by: -24 }])) by (compute); }
+proof fn pin_call() { assert(process_described(seq![0x91000652u32, 0xd282009eu32, 0xf2a0081eu32, 0xf2c0001eu32, 0xd2800017u32, 0xf2a00017u32, 0xf2c00017u32, 0xca0502f7u32, 0xb5000057u32, 0x14000002u32, 0x14000007u32, 0xd36cdcb7u32, 0xb5000197u32, 0xd37eacb7u32, 0xb3420ef7u32, 0xd25202f7u32, 0xd61f02e0u32, 0xf9002f9eu32, 0xd280101eu32, 0xf2a0001eu32, 0xf2c4001eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffff4u32, 0x14000001u32, 0xf9002f9eu32, 0xd2800e1eu32, 0xf2a0001eu32, 0xf2c4001eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffffau32], seq![ProcessDesc::Straight { j: 0 }, ProcessDesc::Straight { j: 1 }, ProcessDesc::Straight { j: 2 }, ProcessDesc::Straight { j: 3 }, ProcessDesc::Straight { j: 4 }, ProcessDesc::Straight { j: 5 }, ProcessDesc::Straight { j: 6 }, ProcessDesc::Straight { j: 7 }, ProcessDesc::Either { j: 8, by: 8 }, ProcessDesc::Branch { j: 9, by: 8 }, ProcessDesc::Branch { j: 10, by: 28 }, ProcessDesc::Straight { j: 11 }, ProcessDesc::Either { j: 12, by: 48 }, ProcessDesc::Jump { j: 13, n: 5, link: false }, ProcessDesc::Call { j: 17, e: 8 }, ProcessDesc::Straight { j: 22 }, ProcessDesc::Branch { j: 23, by: -48 }, ProcessDesc::Branch { j: 24, by: 4 }, ProcessDesc::Call { j: 25, e: 7 }, ProcessDesc::Straight { j: 30 }, ProcessDesc::Branch { j: 31, by: -24 }])) by (compute); }
+proof fn pin_return() { assert(process_described(seq![0x91000652u32, 0xd2800017u32, 0xf2a00017u32, 0xf2c00017u32, 0xca1e02f7u32, 0xb5000057u32, 0x14000002u32, 0x14000007u32, 0xd36cdfd7u32, 0xb5000197u32, 0xd37eafd7u32, 0xb3420ef7u32, 0xd25202f7u32, 0xd61f02e0u32, 0xf9002f9eu32, 0xd280101eu32, 0xf2a0001eu32, 0xf2c4001eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffff4u32, 0x14000001u32, 0xf9002f9eu32, 0xd2800e1eu32, 0xf2a0001eu32, 0xf2c4001eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffffau32], seq![ProcessDesc::Straight { j: 0 }, ProcessDesc::Straight { j: 1 }, ProcessDesc::Straight { j: 2 }, ProcessDesc::Straight { j: 3 }, ProcessDesc::Straight { j: 4 }, ProcessDesc::Either { j: 5, by: 8 }, ProcessDesc::Branch { j: 6, by: 8 }, ProcessDesc::Branch { j: 7, by: 28 }, ProcessDesc::Straight { j: 8 }, ProcessDesc::Either { j: 9, by: 48 }, ProcessDesc::Jump { j: 10, n: 30, link: false }, ProcessDesc::Call { j: 14, e: 8 }, ProcessDesc::Straight { j: 19 }, ProcessDesc::Branch { j: 20, by: -48 }, ProcessDesc::Branch { j: 21, by: 4 }, ProcessDesc::Call { j: 22, e: 7 }, ProcessDesc::Straight { j: 27 }, ProcessDesc::Branch { j: 28, by: -24 }])) by (compute); }
+proof fn pin_jump_withheld() { assert(process_described(seq![0x91000652u32, 0xf9400397u32, 0xd36cdef7u32, 0xb50000d7u32, 0xf9400397u32, 0xd37eaef7u32, 0xb3420ef7u32, 0xd25202f7u32, 0xd61f02e0u32, 0x14000001u32, 0xf9002f9eu32, 0xd2800e1eu32, 0xf2a0001eu32, 0xf2c4001eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffffau32], seq![ProcessDesc::Straight { j: 0 }, ProcessDesc::Straight { j: 1 }, ProcessDesc::Straight { j: 2 }, ProcessDesc::Either { j: 3, by: 24 }, ProcessDesc::Straight { j: 4 }, ProcessDesc::Jump { j: 5, n: 23, link: false }, ProcessDesc::Branch { j: 9, by: 4 }, ProcessDesc::Call { j: 10, e: 7 }, ProcessDesc::Straight { j: 15 }, ProcessDesc::Branch { j: 16, by: -24 }])) by (compute); }
+proof fn pin_return_zero() { assert(process_described(seq![0x91000652u32, 0xd2800017u32, 0xf2a00017u32, 0xf2c00017u32, 0xca1f02f7u32, 0xb5000057u32, 0x14000002u32, 0x14000007u32, 0xd36cdff7u32, 0xb5000197u32, 0xd37eaff7u32, 0xb3420ef7u32, 0xd25202f7u32, 0xd61f02e0u32, 0xf9002f9eu32, 0xd280101eu32, 0xf2a0001eu32, 0xf2c4001eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffff4u32, 0x14000001u32, 0xf9002f9eu32, 0xd2800e1eu32, 0xf2a0001eu32, 0xf2c4001eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffffau32], seq![ProcessDesc::Straight { j: 0 }, ProcessDesc::Straight { j: 1 }, ProcessDesc::Straight { j: 2 }, ProcessDesc::Straight { j: 3 }, ProcessDesc::Straight { j: 4 }, ProcessDesc::Either { j: 5, by: 8 }, ProcessDesc::Branch { j: 6, by: 8 }, ProcessDesc::Branch { j: 7, by: 28 }, ProcessDesc::Straight { j: 8 }, ProcessDesc::Either { j: 9, by: 48 }, ProcessDesc::Jump { j: 10, n: 31, link: false }, ProcessDesc::Call { j: 14, e: 8 }, ProcessDesc::Straight { j: 19 }, ProcessDesc::Branch { j: 20, by: -48 }, ProcessDesc::Branch { j: 21, by: 4 }, ProcessDesc::Call { j: 22, e: 7 }, ProcessDesc::Straight { j: 27 }, ProcessDesc::Branch { j: 28, by: -24 }])) by (compute); }
+proof fn pin_stack_alignment() { assert(process_described(seq![0x910003f7u32, 0x92402ef7u32, 0x9100bef7u32, 0x376000d7u32, 0x4c0063f3u32, 0xd2880217u32, 0xf2a02017u32, 0xf2c80017u32, 0xd61f02e0u32, 0x910003f7u32, 0x92400ef7u32, 0xb4000057u32, 0xd42000a0u32, 0xd2800017u32, 0x8b3763f7u32, 0x383f02ffu32, 0x9100bef7u32, 0x383f02ffu32, 0x17fffff2u32], seq![ProcessDesc::Straight { j: 0 }, ProcessDesc::Straight { j: 1 }, ProcessDesc::Straight { j: 2 }, ProcessDesc::Either { j: 3, by: 24 }, ProcessDesc::Straight { j: 4 }, ProcessDesc::Exit { j: 5, slot: 0x400001004010 }, ProcessDesc::Straight { j: 9 }, ProcessDesc::Straight { j: 10 }, ProcessDesc::Either { j: 11, by: 8 }, ProcessDesc::Stop { j: 12 }, ProcessDesc::Straight { j: 13 }, ProcessDesc::Straight { j: 14 }, ProcessDesc::Straight { j: 15 }, ProcessDesc::Straight { j: 16 }, ProcessDesc::Straight { j: 17 }, ProcessDesc::Branch { j: 18, by: -56 }])) by (compute); }
+proof fn pin_switch() { assert(process_described(seq![0x91000652u32, 0xd2820201u32, 0xf2a00801u32, 0xf2c00001u32, 0x39400002u32, 0x8b020821u32, 0x10000077u32, 0x8b226af7u32, 0xd61f02e0u32, 0x14000100u32, 0x140000ffu32, 0x140000feu32, 0x140000fdu32, 0x140000fcu32, 0x140000fbu32, 0x140000fau32, 0x140000f9u32, 0x140000f8u32, 0x140000f7u32, 0x140000f6u32, 0x140000f5u32, 0x140000f4u32, 0x140000f3u32, 0x140000f2u32, 0x140000f1u32, 0x140000f0u32, 0x140000efu32, 0x140000eeu32, 0x140000edu32, 0x140000ecu32, 0x140000ebu32, 0x140000eau32, 0x140000e9u32, 0x140000e8u32, 0x140000e7u32, 0x140000e6u32, 0x140000e5u32, 0x140000e4u32, 0x140000e3u32, 0x140000e2u32, 0x140000e1u32, 0x140000e0u32, 0x140000dfu32, 0x140000deu32, 0x140000ddu32, 0x140000dcu32, 0x140000dbu32, 0x140000dau32, 0x140000d9u32, 0x140000d8u32, 0x140000d7u32, 0x140000d6u32, 0x140000d5u32, 0x140000d4u32, 0x140000d3u32, 0x140000d2u32, 0x140000d1u32, 0x140000d0u32, 0x140000cfu32, 0x140000ceu32, 0x140000cdu32, 0x140000ccu32, 0x140000cbu32, 0x140000cau32, 0x140000c9u32, 0x140000c8u32, 0x140000c7u32, 0x140000c6u32, 0x140000c5u32, 0x140000c4u32, 0x140000c3u32, 0x140000c2u32, 0x140000c1u32, 0x140000c0u32, 0x140000bfu32, 0x140000beu32, 0x140000bdu32, 0x140000bcu32, 0x140000bbu32, 0x140000bau32, 0x140000b9u32, 0x140000b8u32, 0x140000b7u32, 0x140000b6u32, 0x140000b5u32, 0x140000b4u32, 0x140000b3u32, 0x140000b2u32, 0x140000b1u32, 0x140000b0u32, 0x140000afu32, 0x140000aeu32, 0x140000adu32, 0x140000acu32, 0x140000abu32, 0x140000aau32, 0x140000a9u32, 0x140000a8u32, 0x140000a7u32, 0x140000a6u32, 0x140000a5u32, 0x140000a4u32, 0x140000a3u32, 0x140000a2u32, 0x140000a1u32, 0x140000a0u32, 0x1400009fu32, 0x1400009eu32, 0x1400009du32, 0x1400009cu32, 0x1400009bu32, 0x1400009au32, 0x14000099u32, 0x14000098u32, 0x14000097u32, 0x14000096u32, 0x14000095u32, 0x14000094u32, 0x14000093u32, 0x14000092u32, 0x14000091u32, 0x14000090u32, 0x1400008fu32, 0x1400008eu32, 0x1400008du32, 0x1400008cu32, 0x1400008bu32, 0x1400008au32, 0x14000089u32, 0x14000088u32, 0x14000087u32, 0x14000086u32, 0x14000085u32, 0x14000084u32, 0x14000083u32, 0x14000082u32, 0x14000081u32, 0x14000080u32, 0x1400007fu32, 0x1400007eu32, 0x1400007du32, 0x1400007cu32, 0x1400007bu32, 0x1400007au32, 0x14000079u32, 0x14000078u32, 0x14000077u32, 0x14000076u32, 0x14000075u32, 0x14000074u32, 0x14000073u32, 0x14000072u32, 0x14000071u32, 0x14000070u32, 0x1400006fu32, 0x1400006eu32, 0x1400006du32, 0x1400006cu32, 0x1400006bu32, 0x1400006au32, 0x14000069u32, 0x14000068u32, 0x14000067u32, 0x14000066u32, 0x14000065u32, 0x14000064u32, 0x14000063u32, 0x14000062u32, 0x14000061u32, 0x14000060u32, 0x1400005fu32, 0x1400005eu32, 0x1400005du32, 0x1400005cu32, 0x1400005bu32, 0x1400005au32, 0x14000059u32, 0x14000058u32, 0x14000057u32, 0x14000056u32, 0x14000055u32, 0x14000054u32, 0x14000053u32, 0x14000052u32, 0x14000051u32, 0x14000050u32, 0x1400004fu32, 0x1400004eu32, 0x1400004du32, 0x1400004cu32, 0x1400004bu32, 0x1400004au32, 0x14000049u32, 0x14000048u32, 0x14000047u32, 0x14000046u32, 0x14000045u32, 0x14000044u32, 0x14000043u32, 0x14000042u32, 0x14000041u32, 0x14000040u32, 0x1400003fu32, 0x1400003eu32, 0x1400003du32, 0x1400003cu32, 0x1400003bu32, 0x1400003au32, 0x14000039u32, 0x14000038u32, 0x14000037u32, 0x14000036u32, 0x14000035u32, 0x14000034u32, 0x14000033u32, 0x14000032u32, 0x14000031u32, 0x14000030u32, 0x1400002fu32, 0x1400002eu32, 0x1400002du32, 0x1400002cu32, 0x1400002bu32, 0x1400002au32, 0x14000029u32, 0x14000028u32, 0x14000027u32, 0x14000026u32, 0x14000025u32, 0x14000024u32, 0x14000023u32, 0x14000022u32, 0x14000021u32, 0x14000020u32, 0x1400001fu32, 0x1400001eu32, 0x1400001du32, 0x1400001cu32, 0x1400001bu32, 0x1400001au32, 0x14000019u32, 0x14000018u32, 0x14000017u32, 0x14000016u32, 0x14000015u32, 0x14000014u32, 0x14000013u32, 0x14000012u32, 0x14000011u32, 0x14000010u32, 0x1400000fu32, 0x1400000eu32, 0x1400000du32, 0x1400000cu32, 0x1400000bu32, 0x1400000au32, 0x14000009u32, 0x14000008u32, 0x14000007u32, 0x14000006u32, 0x14000005u32, 0x14000004u32, 0x14000003u32, 0x14000002u32, 0x14000001u32, 0xd36cdc37u32, 0xb50000b7u32, 0xd37eac37u32, 0xb3420ef7u32, 0xd25202f7u32, 0xd61f02e0u32, 0x14000001u32, 0xf9002f9eu32, 0xd2800e1eu32, 0xf2a0001eu32, 0xf2c4001eu32, 0xd63f03c0u32, 0xf9402f9eu32, 0x17fffffau32], seq![ProcessDesc::Straight { j: 0 }, ProcessDesc::Straight { j: 1 }, ProcessDesc::Straight { j: 2 }, ProcessDesc::Straight { j: 3 }, ProcessDesc::Switch { j: 4, t: 2, k: 1 }, ProcessDesc::Branch { j: 9, by: 1024 }, ProcessDesc::Branch { j: 10, by: 1020 }, ProcessDesc::Branch { j: 11, by: 1016 }, ProcessDesc::Branch { j: 12, by: 1012 }, ProcessDesc::Branch { j: 13, by: 1008 }, ProcessDesc::Branch { j: 14, by: 1004 }, ProcessDesc::Branch { j: 15, by: 1000 }, ProcessDesc::Branch { j: 16, by: 996 }, ProcessDesc::Branch { j: 17, by: 992 }, ProcessDesc::Branch { j: 18, by: 988 }, ProcessDesc::Branch { j: 19, by: 984 }, ProcessDesc::Branch { j: 20, by: 980 }, ProcessDesc::Branch { j: 21, by: 976 }, ProcessDesc::Branch { j: 22, by: 972 }, ProcessDesc::Branch { j: 23, by: 968 }, ProcessDesc::Branch { j: 24, by: 964 }, ProcessDesc::Branch { j: 25, by: 960 }, ProcessDesc::Branch { j: 26, by: 956 }, ProcessDesc::Branch { j: 27, by: 952 }, ProcessDesc::Branch { j: 28, by: 948 }, ProcessDesc::Branch { j: 29, by: 944 }, ProcessDesc::Branch { j: 30, by: 940 }, ProcessDesc::Branch { j: 31, by: 936 }, ProcessDesc::Branch { j: 32, by: 932 }, ProcessDesc::Branch { j: 33, by: 928 }, ProcessDesc::Branch { j: 34, by: 924 }, ProcessDesc::Branch { j: 35, by: 920 }, ProcessDesc::Branch { j: 36, by: 916 }, ProcessDesc::Branch { j: 37, by: 912 }, ProcessDesc::Branch { j: 38, by: 908 }, ProcessDesc::Branch { j: 39, by: 904 }, ProcessDesc::Branch { j: 40, by: 900 }, ProcessDesc::Branch { j: 41, by: 896 }, ProcessDesc::Branch { j: 42, by: 892 }, ProcessDesc::Branch { j: 43, by: 888 }, ProcessDesc::Branch { j: 44, by: 884 }, ProcessDesc::Branch { j: 45, by: 880 }, ProcessDesc::Branch { j: 46, by: 876 }, ProcessDesc::Branch { j: 47, by: 872 }, ProcessDesc::Branch { j: 48, by: 868 }, ProcessDesc::Branch { j: 49, by: 864 }, ProcessDesc::Branch { j: 50, by: 860 }, ProcessDesc::Branch { j: 51, by: 856 }, ProcessDesc::Branch { j: 52, by: 852 }, ProcessDesc::Branch { j: 53, by: 848 }, ProcessDesc::Branch { j: 54, by: 844 }, ProcessDesc::Branch { j: 55, by: 840 }, ProcessDesc::Branch { j: 56, by: 836 }, ProcessDesc::Branch { j: 57, by: 832 }, ProcessDesc::Branch { j: 58, by: 828 }, ProcessDesc::Branch { j: 59, by: 824 }, ProcessDesc::Branch { j: 60, by: 820 }, ProcessDesc::Branch { j: 61, by: 816 }, ProcessDesc::Branch { j: 62, by: 812 }, ProcessDesc::Branch { j: 63, by: 808 }, ProcessDesc::Branch { j: 64, by: 804 }, ProcessDesc::Branch { j: 65, by: 800 }, ProcessDesc::Branch { j: 66, by: 796 }, ProcessDesc::Branch { j: 67, by: 792 }, ProcessDesc::Branch { j: 68, by: 788 }, ProcessDesc::Branch { j: 69, by: 784 }, ProcessDesc::Branch { j: 70, by: 780 }, ProcessDesc::Branch { j: 71, by: 776 }, ProcessDesc::Branch { j: 72, by: 772 }, ProcessDesc::Branch { j: 73, by: 768 }, ProcessDesc::Branch { j: 74, by: 764 }, ProcessDesc::Branch { j: 75, by: 760 }, ProcessDesc::Branch { j: 76, by: 756 }, ProcessDesc::Branch { j: 77, by: 752 }, ProcessDesc::Branch { j: 78, by: 748 }, ProcessDesc::Branch { j: 79, by: 744 }, ProcessDesc::Branch { j: 80, by: 740 }, ProcessDesc::Branch { j: 81, by: 736 }, ProcessDesc::Branch { j: 82, by: 732 }, ProcessDesc::Branch { j: 83, by: 728 }, ProcessDesc::Branch { j: 84, by: 724 }, ProcessDesc::Branch { j: 85, by: 720 }, ProcessDesc::Branch { j: 86, by: 716 }, ProcessDesc::Branch { j: 87, by: 712 }, ProcessDesc::Branch { j: 88, by: 708 }, ProcessDesc::Branch { j: 89, by: 704 }, ProcessDesc::Branch { j: 90, by: 700 }, ProcessDesc::Branch { j: 91, by: 696 }, ProcessDesc::Branch { j: 92, by: 692 }, ProcessDesc::Branch { j: 93, by: 688 }, ProcessDesc::Branch { j: 94, by: 684 }, ProcessDesc::Branch { j: 95, by: 680 }, ProcessDesc::Branch { j: 96, by: 676 }, ProcessDesc::Branch { j: 97, by: 672 }, ProcessDesc::Branch { j: 98, by: 668 }, ProcessDesc::Branch { j: 99, by: 664 }, ProcessDesc::Branch { j: 100, by: 660 }, ProcessDesc::Branch { j: 101, by: 656 }, ProcessDesc::Branch { j: 102, by: 652 }, ProcessDesc::Branch { j: 103, by: 648 }, ProcessDesc::Branch { j: 104, by: 644 }, ProcessDesc::Branch { j: 105, by: 640 }, ProcessDesc::Branch { j: 106, by: 636 }, ProcessDesc::Branch { j: 107, by: 632 }, ProcessDesc::Branch { j: 108, by: 628 }, ProcessDesc::Branch { j: 109, by: 624 }, ProcessDesc::Branch { j: 110, by: 620 }, ProcessDesc::Branch { j: 111, by: 616 }, ProcessDesc::Branch { j: 112, by: 612 }, ProcessDesc::Branch { j: 113, by: 608 }, ProcessDesc::Branch { j: 114, by: 604 }, ProcessDesc::Branch { j: 115, by: 600 }, ProcessDesc::Branch { j: 116, by: 596 }, ProcessDesc::Branch { j: 117, by: 592 }, ProcessDesc::Branch { j: 118, by: 588 }, ProcessDesc::Branch { j: 119, by: 584 }, ProcessDesc::Branch { j: 120, by: 580 }, ProcessDesc::Branch { j: 121, by: 576 }, ProcessDesc::Branch { j: 122, by: 572 }, ProcessDesc::Branch { j: 123, by: 568 }, ProcessDesc::Branch { j: 124, by: 564 }, ProcessDesc::Branch { j: 125, by: 560 }, ProcessDesc::Branch { j: 126, by: 556 }, ProcessDesc::Branch { j: 127, by: 552 }, ProcessDesc::Branch { j: 128, by: 548 }, ProcessDesc::Branch { j: 129, by: 544 }, ProcessDesc::Branch { j: 130, by: 540 }, ProcessDesc::Branch { j: 131, by: 536 }, ProcessDesc::Branch { j: 132, by: 532 }, ProcessDesc::Branch { j: 133, by: 528 }, ProcessDesc::Branch { j: 134, by: 524 }, ProcessDesc::Branch { j: 135, by: 520 }, ProcessDesc::Branch { j: 136, by: 516 }, ProcessDesc::Branch { j: 137, by: 512 }, ProcessDesc::Branch { j: 138, by: 508 }, ProcessDesc::Branch { j: 139, by: 504 }, ProcessDesc::Branch { j: 140, by: 500 }, ProcessDesc::Branch { j: 141, by: 496 }, ProcessDesc::Branch { j: 142, by: 492 }, ProcessDesc::Branch { j: 143, by: 488 }, ProcessDesc::Branch { j: 144, by: 484 }, ProcessDesc::Branch { j: 145, by: 480 }, ProcessDesc::Branch { j: 146, by: 476 }, ProcessDesc::Branch { j: 147, by: 472 }, ProcessDesc::Branch { j: 148, by: 468 }, ProcessDesc::Branch { j: 149, by: 464 }, ProcessDesc::Branch { j: 150, by: 460 }, ProcessDesc::Branch { j: 151, by: 456 }, ProcessDesc::Branch { j: 152, by: 452 }, ProcessDesc::Branch { j: 153, by: 448 }, ProcessDesc::Branch { j: 154, by: 444 }, ProcessDesc::Branch { j: 155, by: 440 }, ProcessDesc::Branch { j: 156, by: 436 }, ProcessDesc::Branch { j: 157, by: 432 }, ProcessDesc::Branch { j: 158, by: 428 }, ProcessDesc::Branch { j: 159, by: 424 }, ProcessDesc::Branch { j: 160, by: 420 }, ProcessDesc::Branch { j: 161, by: 416 }, ProcessDesc::Branch { j: 162, by: 412 }, ProcessDesc::Branch { j: 163, by: 408 }, ProcessDesc::Branch { j: 164, by: 404 }, ProcessDesc::Branch { j: 165, by: 400 }, ProcessDesc::Branch { j: 166, by: 396 }, ProcessDesc::Branch { j: 167, by: 392 }, ProcessDesc::Branch { j: 168, by: 388 }, ProcessDesc::Branch { j: 169, by: 384 }, ProcessDesc::Branch { j: 170, by: 380 }, ProcessDesc::Branch { j: 171, by: 376 }, ProcessDesc::Branch { j: 172, by: 372 }, ProcessDesc::Branch { j: 173, by: 368 }, ProcessDesc::Branch { j: 174, by: 364 }, ProcessDesc::Branch { j: 175, by: 360 }, ProcessDesc::Branch { j: 176, by: 356 }, ProcessDesc::Branch { j: 177, by: 352 }, ProcessDesc::Branch { j: 178, by: 348 }, ProcessDesc::Branch { j: 179, by: 344 }, ProcessDesc::Branch { j: 180, by: 340 }, ProcessDesc::Branch { j: 181, by: 336 }, ProcessDesc::Branch { j: 182, by: 332 }, ProcessDesc::Branch { j: 183, by: 328 }, ProcessDesc::Branch { j: 184, by: 324 }, ProcessDesc::Branch { j: 185, by: 320 }, ProcessDesc::Branch { j: 186, by: 316 }, ProcessDesc::Branch { j: 187, by: 312 }, ProcessDesc::Branch { j: 188, by: 308 }, ProcessDesc::Branch { j: 189, by: 304 }, ProcessDesc::Branch { j: 190, by: 300 }, ProcessDesc::Branch { j: 191, by: 296 }, ProcessDesc::Branch { j: 192, by: 292 }, ProcessDesc::Branch { j: 193, by: 288 }, ProcessDesc::Branch { j: 194, by: 284 }, ProcessDesc::Branch { j: 195, by: 280 }, ProcessDesc::Branch { j: 196, by: 276 }, ProcessDesc::Branch { j: 197, by: 272 }, ProcessDesc::Branch { j: 198, by: 268 }, ProcessDesc::Branch { j: 199, by: 264 }, ProcessDesc::Branch { j: 200, by: 260 }, ProcessDesc::Branch { j: 201, by: 256 }, ProcessDesc::Branch { j: 202, by: 252 }, ProcessDesc::Branch { j: 203, by: 248 }, ProcessDesc::Branch { j: 204, by: 244 }, ProcessDesc::Branch { j: 205, by: 240 }, ProcessDesc::Branch { j: 206, by: 236 }, ProcessDesc::Branch { j: 207, by: 232 }, ProcessDesc::Branch { j: 208, by: 228 }, ProcessDesc::Branch { j: 209, by: 224 }, ProcessDesc::Branch { j: 210, by: 220 }, ProcessDesc::Branch { j: 211, by: 216 }, ProcessDesc::Branch { j: 212, by: 212 }, ProcessDesc::Branch { j: 213, by: 208 }, ProcessDesc::Branch { j: 214, by: 204 }, ProcessDesc::Branch { j: 215, by: 200 }, ProcessDesc::Branch { j: 216, by: 196 }, ProcessDesc::Branch { j: 217, by: 192 }, ProcessDesc::Branch { j: 218, by: 188 }, ProcessDesc::Branch { j: 219, by: 184 }, ProcessDesc::Branch { j: 220, by: 180 }, ProcessDesc::Branch { j: 221, by: 176 }, ProcessDesc::Branch { j: 222, by: 172 }, ProcessDesc::Branch { j: 223, by: 168 }, ProcessDesc::Branch { j: 224, by: 164 }, ProcessDesc::Branch { j: 225, by: 160 }, ProcessDesc::Branch { j: 226, by: 156 }, ProcessDesc::Branch { j: 227, by: 152 }, ProcessDesc::Branch { j: 228, by: 148 }, ProcessDesc::Branch { j: 229, by: 144 }, ProcessDesc::Branch { j: 230, by: 140 }, ProcessDesc::Branch { j: 231, by: 136 }, ProcessDesc::Branch { j: 232, by: 132 }, ProcessDesc::Branch { j: 233, by: 128 }, ProcessDesc::Branch { j: 234, by: 124 }, ProcessDesc::Branch { j: 235, by: 120 }, ProcessDesc::Branch { j: 236, by: 116 }, ProcessDesc::Branch { j: 237, by: 112 }, ProcessDesc::Branch { j: 238, by: 108 }, ProcessDesc::Branch { j: 239, by: 104 }, ProcessDesc::Branch { j: 240, by: 100 }, ProcessDesc::Branch { j: 241, by: 96 }, ProcessDesc::Branch { j: 242, by: 92 }, ProcessDesc::Branch { j: 243, by: 88 }, ProcessDesc::Branch { j: 244, by: 84 }, ProcessDesc::Branch { j: 245, by: 80 }, ProcessDesc::Branch { j: 246, by: 76 }, ProcessDesc::Branch { j: 247, by: 72 }, ProcessDesc::Branch { j: 248, by: 68 }, ProcessDesc::Branch { j: 249, by: 64 }, ProcessDesc::Branch { j: 250, by: 60 }, ProcessDesc::Branch { j: 251, by: 56 }, ProcessDesc::Branch { j: 252, by: 52 }, ProcessDesc::Branch { j: 253, by: 48 }, ProcessDesc::Branch { j: 254, by: 44 }, ProcessDesc::Branch { j: 255, by: 40 }, ProcessDesc::Branch { j: 256, by: 36 }, ProcessDesc::Branch { j: 257, by: 32 }, ProcessDesc::Branch { j: 258, by: 28 }, ProcessDesc::Branch { j: 259, by: 24 }, ProcessDesc::Branch { j: 260, by: 20 }, ProcessDesc::Branch { j: 261, by: 16 }, ProcessDesc::Branch { j: 262, by: 12 }, ProcessDesc::Branch { j: 263, by: 8 }, ProcessDesc::Branch { j: 264, by: 4 }, ProcessDesc::Straight { j: 265 }, ProcessDesc::Either { j: 266, by: 20 }, ProcessDesc::Jump { j: 267, n: 1, link: false }, ProcessDesc::Branch { j: 271, by: 4 }, ProcessDesc::Call { j: 272, e: 7 }, ProcessDesc::Straight { j: 277 }, ProcessDesc::Branch { j: 278, by: -24 }])) by (compute); }
+
+} // verus!

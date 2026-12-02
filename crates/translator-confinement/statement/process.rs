@@ -1,5 +1,5 @@
-//! THE HOST-PROCESS WAY, STATED (FOR-THE-NATIVE-TRACK.md section 9). It is to be covered (an executor that ships is
-//! covered); no block describes its pieces yet, so nothing here is proven of the translator's output.
+//! THE HOST-PROCESS WAY, STATED (FOR-THE-NATIVE-TRACK.md section 9). Its pieces are proven confined by its own rule of
+//! blocks where they are described (process_compose.rs `process_described_is_confined`).
 //!
 //! `Way::Process` runs each guest process as a host process of its own: its code keeps x18 (the count), x23 (the
 //! scratch) and x28 (the register page) from the guest (way.rs `withheld`), calls the floor's entries at
@@ -24,10 +24,15 @@ pub const PROCESS_ENTRIES: u64 = 0x2000_0000_0010;
 /// The process way's slot table: four bytes for each guest address below 2^44 (way.rs `PROCESS_REACH_BITS`).
 pub const PROCESS_SLOT_TABLE_BYTES: u64 = 0x4000_0000_0000;
 
+/// One of the floor's entries in a host process.
+pub open spec fn is_process_entry(pc: u64) -> bool {
+    PROCESS_ENTRIES <= pc && (pc as int) < PROCESS_ENTRIES as int + 4096
+        && (pc as int - PROCESS_ENTRIES as int) % (FLOOR_ENTRY_BYTES as int) == 0
+}
+
 /// An exit of the process way: one of the floor's entries in a host process, or its slot table.
 pub open spec fn is_exit_process(pc: u64) -> bool {
-    ||| PROCESS_ENTRIES <= pc && (pc as int) < PROCESS_ENTRIES as int + 4096
-        && (pc as int - PROCESS_ENTRIES as int) % (FLOOR_ENTRY_BYTES as int) == 0
+    ||| is_process_entry(pc)
     ||| PROCESS_SLOTS <= pc && (pc as int) < PROCESS_SLOTS as int + PROCESS_SLOT_TABLE_BYTES as int
 }
 
@@ -107,6 +112,23 @@ proof fn a_branch_out_of_the_sequence_is_refused_in_process()
         !is_confined_process(super::plants::toy(), seq![super::plants::BRANCH_PAST, super::plants::UDF], super::plants::place()),
 {
     refused_in_process_at_first_step(super::plants::BRANCH_PAST);
+}
+
+/// The process way's exits are the floor's entries and its slot table and nothing else: the first and last entry and
+/// the table's first and last byte are exits; the entry before the first, the word after the last, a word between two
+/// entries, and the bytes just below and just past the table are not.
+proof fn the_process_way_s_exits_are_its_entries_and_slot_table_alone()
+    ensures
+        is_exit_process(PROCESS_ENTRIES),
+        is_exit_process((PROCESS_ENTRIES + 4096 - 16) as u64),
+        !is_exit_process((PROCESS_ENTRIES - 16) as u64),
+        !is_exit_process((PROCESS_ENTRIES + 4096) as u64),
+        !is_exit_process((PROCESS_ENTRIES + 4) as u64),
+        is_exit_process(PROCESS_SLOTS),
+        is_exit_process((PROCESS_SLOTS + PROCESS_SLOT_TABLE_BYTES - 1) as u64),
+        !is_exit_process((PROCESS_SLOTS - 1) as u64),
+        !is_exit_process((PROCESS_SLOTS + PROCESS_SLOT_TABLE_BYTES) as u64),
+{
 }
 
 } // verus!
