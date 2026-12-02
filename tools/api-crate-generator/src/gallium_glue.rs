@@ -531,7 +531,7 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     std::fs::create_dir_all(direct.join("tests")).map_err(|error| error.to_string())?;
     write(direct.join("held.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/held.rs")))?;
     write(direct.join("registry.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/registry.rs")))?;
-    let (serve_rust, serve_c, served) = crate::gallium_serve::generate(header)?;
+    let (serve_rust, serve_c, served) = crate::gallium_serve::generate(header, values)?;
     write(direct.join("serve.rs"), &serve_rust)?;
     write(direct.join("serve.c"), &serve_c)?;
     let (fills_c, fills_rust) = caller_fills(header)?;
@@ -868,7 +868,7 @@ fn flag_plants(flat_c: &str, flat_rs: &str, copies: &[(String, Vec<String>)]) ->
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{Field, Kind, calls_in, field_layouts, flag_plants, flat_value, keys_of, names_keys, owned_value, refuses};
+    use super::{Field, Kind, MemoryLength, calls_in, field_layouts, flag_plants, flat_value, keys_of, names_keys, owned_value, refuses};
     use crate::cheader::read;
 
     fn field(kind: Kind, dims: &[usize]) -> Field {
@@ -956,6 +956,16 @@ mod tests {
         assert_eq!(owned_value(&declared_width(&[]), "self.x", &[], 0, &|_| false), ("wcontainers_gallium::values::V(within(self.x, 8)?)".to_string(), true));
         assert_eq!(owned_value(&declared_width(&[2]), "self.x", &[], 0, &|_| false), ("each(&self.x, |element0| Some(wcontainers_gallium::values::V(within(*element0, 8)?)))?".to_string(), true));
         assert_eq!(owned_value(&declared, "self.x", &[], 0, &|_| true), ("self.x.each_ref().map(|element0| wcontainers_gallium::values::V(*element0))".to_string(), false));
+    }
+
+    /// Client memory whose length is two fields of its structure is read by those two fields' own names.
+    #[test]
+    fn memory_by_its_siblings() {
+        let named = |c: &str, rust: &str| Field { c: c.to_string(), rust: rust.to_string(), kind: Kind::Number { rust: "u32", bits: None, value: None }, dims: Vec::new() };
+        let siblings = [named("first", "first_rust"), named("offset", "offset_rust"), named("size", "size_rust")];
+        let memory = field(Kind::Memory(MemoryLength::Fields("offset", "size")), &[]);
+        let expected = "held.memory(self.x, usize::try_from(self.offset_rust).unwrap_or(usize::MAX), usize::try_from(self.size_rust).unwrap_or(usize::MAX))?";
+        assert_eq!(owned_value(&memory, "self.x", &siblings, 0, &|_| true), (expected.to_string(), true));
     }
 
     /// A structure can be refused exactly when a field of it can, through structures held by value; a structure holding

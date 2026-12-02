@@ -3,12 +3,13 @@
 //! (the recording's log, in order) are both checked. Built against the pinned Mesa with the `hostile` feature.
 #![cfg(all(mesa, feature = "hostile"))]
 
+use std::ffi::{CString, c_char};
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use wcontainers_gallium_direct::registry;
-use wcontainers_gallium_recording::{Drops, Recording};
+use wcontainers_gallium_recording::{Answers, Drops, Recording};
 
 #[expect(unsafe_code, reason = "caller.c defines wc_caller_cases and wc_caller_case as declared here")]
 unsafe extern "C" {
@@ -19,6 +20,7 @@ unsafe extern "C" {
     fn wc_caller_caps_filled(address: usize, seed: i32) -> i32;
     fn wc_caller_refused_context(address: usize) -> i32;
     fn wc_caller_left_behind(address: usize) -> i32;
+    fn wc_caller_answers(address: usize, name: *const c_char, vendor: *const c_char, device_vendor: *const c_char, supported: i32, timestamp: u64, status: i32) -> i32;
     fn wc_caller_leaks_now() -> i32;
 }
 
@@ -34,8 +36,11 @@ fn leaks_now() -> bool {
 const CASE_VARIABLE: &str = "WCONTAINERS_GALLIUM_CASE";
 
 /// The methods serve.c calls while it makes the screen, before any case: each stage's capabilities (the eight of
-/// MESA_SHADER_MESH_STAGES), the screen's, the compute capabilities.
-const SCREEN_MADE: &[&str] = &["shader_caps", "shader_caps", "shader_caps", "shader_caps", "shader_caps", "shader_caps", "shader_caps", "shader_caps", "caps", "compute_caps"];
+/// MESA_SHADER_MESH_STAGES), the screen's, the compute capabilities, then the three names it keeps.
+const SCREEN_MADE: &[&str] = &["shader_caps", "shader_caps", "shader_caps", "shader_caps", "shader_caps", "shader_caps", "shader_caps", "shader_caps", "caps", "compute_caps", "get_name", "get_vendor", "get_device_vendor"];
+
+/// How many of SCREEN_MADE are the names, last.
+const NAMES: usize = 3;
 
 /// What each case must leave in the log after the screen is made: the methods that reached the implementation, in order.
 const EXPECTED: &[&[&str]] = &[
@@ -96,6 +101,7 @@ fn first_case() -> Vec<String> {
     let mut log: Vec<String> = (0..8).map(|stage| format!("shader_caps stage {:?} caps {:?}", wcontainers_gallium::values::MesaShaderStage(stage), wcontainers_gallium::ShaderCaps::default())).collect();
     log.push(format!("caps caps {:?}", wcontainers_gallium::Caps::default()));
     log.push(format!("compute_caps caps {:?}", wcontainers_gallium::ComputeCaps::default()));
+    log.extend(["get_name", "get_vendor", "get_device_vendor"].map(str::to_string));
     log.push(CONTEXT_CREATED.to_string());
     for (at, kind, call) in [(0, "Blend", "blend"), (1, "DepthStencilAlpha", "depth_stencil_alpha"), (2, "Rasterizer", "rasterizer")] {
         log.push(FILLED[at].to_string());
@@ -217,7 +223,7 @@ fn screens_are_kept_apart() {
     // SAFETY: both addresses are screens serve made just now, not yet destroyed; the call destroys both.
     let status = unsafe { wc_caller_two_screens(one, two) };
     assert_eq!(status, 0, "the first screen still serves a context after the second's destroy");
-    let names = |calls: Vec<String>| calls.into_iter().filter(|call| !call.contains("caps")).map(|call| call.split(' ').next().unwrap_or_default().to_string()).collect::<Vec<_>>();
+    let names = |calls: Vec<String>| calls.into_iter().skip(SCREEN_MADE.len()).map(|call| call.split(' ').next().unwrap_or_default().to_string()).collect::<Vec<_>>();
     assert_eq!(names(second_log.calls()), ["destroy"], "the second screen's implementation: its destroy alone");
     assert_eq!(names(first_log.calls()), ["context_create", "destroy", "destroy"], "the first screen's implementation: the context and both destroys");
 }
@@ -237,6 +243,68 @@ fn a_refused_context_is_none() {
     let calls = log.calls();
     assert_eq!(calls.get(SCREEN_MADE.len()..), Some(&[CONTEXT_CREATED.to_string(), "destroy".to_string()][..]), "after the screen was made: {calls:?}");
     assert!(!leaks_now(), "memory serve.c allocated for the refused context is left");
+}
+
+/// What wc_caller_answers must see: the screen's three names (get_name, get_vendor, get_device_vendor), whether the
+/// format is supported, the context's timestamp and its reset status.
+struct Answered {
+    names: [Vec<u8>; NAMES],
+    supported: bool,
+    timestamp: u64,
+    status: wcontainers_gallium::values::ResetStatus,
+}
+
+/// Serves `recording` and runs wc_caller_answers on it expecting `expected`: the number of the first answer that differs
+/// (0 when none does).
+fn answered(recording: Recording, expected: &Answered) -> Result<i32, String> {
+    let [name, vendor, device_vendor] = expected.names.clone().map(|text| CString::new(text).map_err(|error| error.to_string()));
+    let (name, vendor, device_vendor) = (name?, vendor?, device_vendor?);
+    let status = i32::try_from(expected.status.0).map_err(|error| error.to_string())?;
+    let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+    #[expect(unsafe_code, reason = "caller.c: wc_caller_answers takes the address serve returned (serve.c's live struct pipe_screen), three texts ending in a zero byte that it only reads during the call, and numbers; it destroys the screen")]
+    // SAFETY: the address is the screen serve made just now, not yet destroyed; the texts live across the call.
+    let answer = unsafe { wc_caller_answers(address, name.as_ptr(), vendor.as_ptr(), device_vendor.as_ptr(), i32::from(expected.supported), expected.timestamp, status) };
+    Ok(answer)
+}
+
+/// The log of a wc_caller_answers run after the screen's capabilities: the names asked once while the screen was made
+/// (Mesa's later reads are C's), the context made with no private pointer, is_format_supported as caller.c asked it
+/// (PIPE_FORMAT_R8G8B8A8_UNORM, PIPE_TEXTURE_2D_ARRAY, 4 and 2 samples, render target and sampler view), the
+/// timestamp, the reset status, both destroys.
+fn answers_log() -> Vec<String> {
+    use wcontainers_gallium::values::{Format, PIPE_BIND_RENDER_TARGET, PIPE_BIND_SAMPLER_VIEW, TextureTarget};
+    let supported = format!("is_format_supported format {:?} target {:?} sample_count 4 storage_sample_count 2 bindings {}", Format::PIPE_FORMAT_R8G8B8A8_UNORM, TextureTarget::PIPE_TEXTURE_2D_ARRAY, PIPE_BIND_RENDER_TARGET | PIPE_BIND_SAMPLER_VIEW);
+    ["get_name", "get_vendor", "get_device_vendor", "context_create priv_ 0 flags 0", &supported, "get_timestamp", "get_device_reset_status", "destroy", "destroy"].map(str::to_string).to_vec()
+}
+
+/// Every answer of the implementation reaches Mesa as it gave it, within what C can hold: each name as given up to its
+/// first zero byte (C's end of text) and at most 256 bytes (serve.rs BYTES); the flag; the timestamp, all 64 bits; a
+/// reset status Mesa declares as itself, any other as a reset of unknown cause.
+#[test]
+fn every_answer_reaches_mesa() {
+    use wcontainers_gallium::values::ResetStatus;
+    let own = |name: &str| name.as_bytes().to_vec();
+    let methods = [own("get_name"), own("get_vendor"), own("get_device_vendor")];
+    let runs = [
+        // Each name the method's own; the flag false; an innocent context's reset.
+        (Answers { number: 2, truth: false, bytes: None }, Answered { names: methods.clone(), supported: false, timestamp: 2, status: ResetStatus::PIPE_INNOCENT_CONTEXT_RESET }),
+        // The bytes after a zero byte are not C's; 77 is no status Mesa declares.
+        (Answers { number: 77, truth: true, bytes: Some(b"name\0after".to_vec()) }, Answered { names: [own("name"), own("name"), own("name")], supported: true, timestamp: 77, status: ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET }),
+        // A name longer than C keeps, cut; a guilty context's reset.
+        (Answers { number: 1, truth: true, bytes: Some(vec![b'x'; 300]) }, Answered { names: [vec![b'x'; 256], vec![b'x'; 256], vec![b'x'; 256]], supported: true, timestamp: 1, status: ResetStatus::PIPE_GUILTY_CONTEXT_RESET }),
+        // A timestamp past 32 bits; a status of 32 bits does not hold that number, so the recording answers 0, no reset.
+        (Answers { number: 0x1_0000_0003, truth: true, bytes: Some(Vec::new()) }, Answered { names: [Vec::new(), Vec::new(), Vec::new()], supported: true, timestamp: 0x1_0000_0003, status: ResetStatus::PIPE_NO_RESET }),
+    ];
+    for (at, (answers, expected)) in runs.into_iter().enumerate() {
+        let recording = Recording::answering(answers);
+        let log = Arc::clone(&recording.log);
+        let status = answered(recording, &expected).unwrap_or_else(|problem| panic!("run {at}: {problem}"));
+        assert_eq!(status, 0, "run {at}: C saw answer {status} of wc_caller_answers differ");
+        let calls = log.calls();
+        assert_eq!(calls.get(SCREEN_MADE.len() - NAMES..), Some(&answers_log()[..]), "run {at}: the log after the capabilities");
+        assert_eq!(log.alive(), 0, "run {at}: everything of the screen died");
+    }
+    assert!(!leaks_now(), "memory nothing reaches is left");
 }
 
 /// Every case, each alone in a process of its own (this test binary run again for one case).
@@ -326,6 +394,27 @@ fn panicking_run(run: &str) -> Result<(), String> {
         }
         return if answer == 7 && dropped.load(Ordering::SeqCst) == 1 { Ok(()) } else { Err(format!("payload: answered {answer}, the payload dropped {} times (7 and once expected)", dropped.load(Ordering::SeqCst))) };
     }
+    // The names (asked while the screen is made) or the readers (the three calls after the context is made) panicking: C
+    // is given Mesa's empty name, an unsupported format, timestamp 0 and a reset of unknown cause in their place.
+    let own = |name: &str| name.as_bytes().to_vec();
+    let window = match run {
+        "names" => Some((SCREEN_MADE.len() - NAMES, SCREEN_MADE.len(), Answered { names: [Vec::new(), Vec::new(), Vec::new()], supported: true, timestamp: 0, status: wcontainers_gallium::values::ResetStatus::PIPE_NO_RESET })),
+        "readers" => Some((SCREEN_MADE.len() + 1, SCREEN_MADE.len() + 4, Answered { names: [own("get_name"), own("get_vendor"), own("get_device_vendor")], supported: false, timestamp: 0, status: wcontainers_gallium::values::ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET })),
+        _ => None,
+    };
+    if let Some((first, past, expected)) = window {
+        let recording = Recording::panicking(first, past, Drops::Quiet);
+        let log = Arc::clone(&recording.log);
+        let status = answered(recording, &expected)?;
+        let calls = log.calls();
+        if status != 0 || calls.get(SCREEN_MADE.len() - NAMES..) != Some(&answers_log()[..]) {
+            return Err(format!("{run}: answer {status} differs (0 expected), log after the capabilities {:?}", calls.get(SCREEN_MADE.len() - NAMES..)));
+        }
+        if log.alive() != 0 || leaks_now() {
+            return Err(format!("{run}: {} values of the implementation live, or memory is left", log.alive()));
+        }
+        return Ok(());
+    }
     let call = run.strip_prefix("call ").map(|k| k.parse::<usize>().map_err(|error| format!("{run}: {error}"))).transpose()?;
     let recording = match (run, call) {
         ("every", _) => Recording::panicking(0, usize::MAX, Drops::PanicAlone),
@@ -414,6 +503,12 @@ fn panicking_runs(runs: &[String]) -> Result<(), String> {
 #[test]
 fn a_panic_payload_whose_drop_panics_stays_in_rust() {
     panicking_runs(&["payload".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// The names or the readers panicking: the process lives, and C is given the failures' answers in their place.
+#[test]
+fn panicking_answers_stay_in_rust() {
+    panicking_runs(&["names".to_string(), "readers".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
 /// An implementation of which every call and every drop panics: the process lives, C is given no context (status 2)
