@@ -153,25 +153,6 @@ impl Live {
     }
 }
 
-std::thread_local! {
-    /// The objects the next makings of each kind on this thread answer, by kind, oldest first (`answer_next`).
-    static ANSWER_NEXT: std::cell::RefCell<std::collections::BTreeMap<&'static str, std::collections::VecDeque<Arc<Live>>>> = std::cell::RefCell::default();
-}
-
-/// The object a making of `kind` answers: the oldest set by `answer_next` on this thread, else a new one.
-#[allow(dead_code, reason = "a recorder of no kinds makes none")]
-fn live_for(kind: &'static str) -> Arc<Live> {
-    ANSWER_NEXT
-        .with(|next| next.borrow_mut().get_mut(kind).and_then(std::collections::VecDeque::pop_front))
-        .unwrap_or_else(Live::new)
-}
-
-/// Makes the next making of `kind` on this thread answer `live`'s object.
-#[allow(dead_code, reason = "a recorder of no kinds makes none")]
-fn answer_next_as(kind: &'static str, live: &Arc<Live>) {
-    ANSWER_NEXT.with(|next| next.borrow_mut().entry(kind).or_default().push_back(Arc::clone(live)));
-}
-
 impl Drop for Live {
     fn drop(&mut self) {
         LIVE.fetch_sub(1, Ordering::SeqCst);
@@ -320,6 +301,37 @@ pub(super) fn split_types(list: &str) -> Vec<String> {
     }
     parts
 }
+
+/// Whether the recorder of the API in `folder` carries the tests written beside it (src/emit.rs RECORDER_TESTS), which
+/// name the objects it answers (`answer_next`, RECORDER_ANSWERS): only that recorder keeps them.
+fn answers_named(folder: &str) -> bool {
+    folder == "direct3d-11"
+}
+
+/// The objects a test names for the recorder's next makings to answer, in the recorder `answers_named` names.
+const RECORDER_ANSWERS: &str = r#"
+std::thread_local! {
+    /// The identities the next makings of objects on this thread answer, oldest first (`answer_next`).
+    static ANSWER_NEXT: std::cell::RefCell<std::collections::VecDeque<u64>> = std::cell::RefCell::default();
+}
+
+/// Makes the next making of an object on this thread (a method's answer, as a real system's getter answers the object
+/// that was set) answer the object of identity `identity`, which is then equal to it.
+pub fn answer_next(identity: u64) {
+    ANSWER_NEXT.with(|next| next.borrow_mut().push_back(identity));
+}
+
+/// The object a making answers: of the oldest identity `answer_next` named on this thread, else a new one.
+fn live_for() -> Arc<Live> {
+    match ANSWER_NEXT.with(|next| next.borrow_mut().pop_front()) {
+        Some(identity) => {
+            LIVE.fetch_add(1, Ordering::SeqCst);
+            Arc::new(Live(identity))
+        }
+        None => Live::new(),
+    }
+}
+"#;
 
 impl Writer<'_, '_> {
     /// A value of type `ty` the recorder can answer with: empty, none, false, zero bytes decoded or a default; none
@@ -691,6 +703,10 @@ impl Writer<'_, '_> {
         if hostile {
             text.push_str(if self.answers_null(api) { super::hostile::HOSTILE_ASKED } else { super::hostile::HOSTILE_NOT_ASKED });
         }
+        let named = !hostile && answers_named(spec.folder);
+        if named {
+            text.push_str(RECORDER_ANSWERS);
+        }
         let lends = spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. }));
         if lends {
             let _ = writeln!(text, "\n/// The bytes every Map lends, and the pitches it answers.\nconst MAPPED_LENGTH: usize = {};\nconst MAPPED_ROW_PITCH: u32 = {};\nconst MAPPED_DEPTH_PITCH: u32 = {};", MAPPED.0, MAPPED.1, MAPPED.2);
@@ -700,12 +716,8 @@ impl Writer<'_, '_> {
         for &kind in &own_kinds {
             let name = format!("Recorded{}", g.kinds[kind].name);
             let _ = writeln!(text, "\n/// A recorded object of the kind `{}`.\npub struct {name}<A> {{\n    live: Arc<Live>,\n    api: PhantomData<fn() -> A>,\n}}\n", g.kinds[kind].name);
-            if self.hostile.get() {
-                let _ = writeln!(text, "impl<A> {name}<A> {{\n    /// A new object, of an identity of its own.\n    pub fn new() -> {name}<A> {{\n        {name} {{ live: Live::new(), api: PhantomData }}\n    }}\n\n    /// The object's identity.\n    pub fn identity(&self) -> u64 {{\n        self.live.0\n    }}\n}}\n");
-            } else {
-                let kind_name = &g.kinds[kind].name;
-                let _ = writeln!(text, "impl<A> {name}<A> {{\n    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.\n    pub fn new() -> {name}<A> {{\n        {name} {{ live: live_for(\"{kind_name}\"), api: PhantomData }}\n    }}\n\n    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the\n    /// object that was set) answer this very object.\n    pub fn answer_next(&self) {{\n        answer_next_as(\"{kind_name}\", &self.live);\n    }}\n\n    /// The object's identity.\n    pub fn identity(&self) -> u64 {{\n        self.live.0\n    }}\n}}\n");
-            }
+            let made = if named { "live_for()" } else { "Live::new()" };
+            let _ = writeln!(text, "impl<A> {name}<A> {{\n    /// A new object, of an identity of its own{}.\n    pub fn new() -> {name}<A> {{\n        {name} {{ live: {made}, api: PhantomData }}\n    }}\n\n    /// The object's identity.\n    pub fn identity(&self) -> u64 {{\n        self.live.0\n    }}\n}}\n", if named { ", or the one `answer_next` named" } else { "" });
             if self.hostile.get() {
                 // The glue never asks Clone (src/trust.rs): it panics, so that a call fails the tests. PartialEq and Hash,
                 // which the glue asks to find the object served for an equal value, answer by the object's identity, and

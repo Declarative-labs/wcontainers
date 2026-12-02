@@ -6,8 +6,8 @@
 //!
 //! An object the implementation answers is handed out as the object the caller holds for it, as COM's identity has it
 //! (real Direct3D 11 answers RSGetState with the pointer RSSetState set): the serving glue serves an answer equal to an
-//! object it already served as that object. The recorder answers the object a test names (`answer_next`) where the
-//! system would answer the one that was set.
+//! object it already served as that object. The recorder answers the object a test names (`recorder::answer_next`) where
+//! the system would answer the one that was set.
 
 #![forbid(unsafe_code)]
 
@@ -154,25 +154,27 @@ fn rasterizer(cull: i32) -> RasterizerDesc {
 /// the glue never served before is a new object, the same one at each later answer of it.
 #[test]
 fn a_get_of_the_rasterizer_state_answers_the_object_set() {
+    let alive = recorder::live();
     let (device, context) = device();
     let made = RecordedRasterizerState::<Recorder>::new();
-    made.answer_next();
+    recorder::answer_next(made.identity());
     let one = device.create_rasterizer_state(&rasterizer(1)).expect("state one");
     let two = device.create_rasterizer_state(&rasterizer(3)).expect("state two");
     context.rs_set_state(Some(&one));
-    made.answer_next();
+    recorder::answer_next(made.identity());
     assert!(context.rs_get_state() == Some(one.clone()), "RSGetState answers the state set");
-    made.answer_next();
+    recorder::answer_next(made.identity());
     assert!(context.rs_get_state() == Some(one.clone()), "and again");
     let unseen = RecordedRasterizerState::<Recorder>::new();
-    unseen.answer_next();
+    recorder::answer_next(unseen.identity());
     let served = wcontainers_component_object_model_direct::alive();
     let first = context.rs_get_state().expect("an answer never served before");
     assert_eq!(wcontainers_component_object_model_direct::alive(), served + 1, "is served as a new object");
-    unseen.answer_next();
+    recorder::answer_next(unseen.identity());
     assert!(context.rs_get_state() == Some(first.clone()), "the same object at its next answer");
     assert_eq!(wcontainers_component_object_model_direct::alive(), served + 1, "served once");
-    drop((first, two));
+    drop((first, one, two, made, unseen, context, device));
+    assert_eq!(recorder::live(), alive, "every object the recorder answered, named or new, died");
 }
 
 /// SwapDeviceContextState hands back the state it swapped out as the object the caller holds for it.
@@ -180,11 +182,11 @@ fn a_get_of_the_rasterizer_state_answers_the_object_set() {
 fn a_swap_hands_back_the_state_swapped_out() {
     let (device, context) = device();
     let made = RecordedDeviceContextState::<Recorder>::new();
-    made.answer_next();
+    recorder::answer_next(made.identity());
     let (_, one) = device.create_device_context_state(0, &[LEVEL_11_0], SDK_VERSION, &IID_DEVICE).expect("a context state");
     let one = one.expect("state one made");
     let (_, two) = device.create_device_context_state(0, &[LEVEL_11_0], SDK_VERSION, &IID_DEVICE).expect("a context state");
     let two = two.expect("state two made");
-    made.answer_next();
+    recorder::answer_next(made.identity());
     assert!(context.swap_device_context_state(&two) == Some(one), "the state swapped out is state one");
 }
