@@ -77,16 +77,17 @@ fn process_call(code: &mut HostCode, call: InsideCall, entries: u64) {
         if !link_fixed && !relocated.iter().any(|r| r.guest == LINK) {
             code.relocate(LINK, held_page(LINK_SLOT));
         }
-        for r in relocated.iter().filter(|r| r.held == Held::Register(LINK)) {
-            code.relocate(r.guest, held_page(LINK_SLOT));
-        }
-        // A target the guest goes on at that x30 held is the page's word too.
+        // No other guest value is held in x30 here: a stand-in or a borrowed register is the lowest one free (`free`,
+        // `free_pair`), and a piece keeps u and the base in no x30 (way.rs `NEVER_KEPT`).
+        assert!(
+            relocated.iter().all(|r| r.held != Held::Register(LINK)),
+            "no guest value is held in x30 across a call"
+        );
+        // A target the guest goes on at that x30 held is the page's word too (a slot's address is held in t alone).
         let mut now = code.snapshot();
-        now.0.resume = match now.0.resume {
-            Resume::Through(Held::Register(LINK)) => Resume::Through(held_page(LINK_SLOT)),
-            Resume::Slot(Held::Register(LINK)) => Resume::Slot(held_page(LINK_SLOT)),
-            other => other,
-        };
+        if now.0.resume == Resume::Through(Held::Register(LINK)) {
+            now.0.resume = Resume::Through(held_page(LINK_SLOT));
+        }
         code.restore(now);
         let entry = entries + u64::from(call.code()) * PROCESS_ENTRY_BYTES;
         for word in encode::move_address(LINK, entry) {
@@ -1644,14 +1645,15 @@ fn rebase(out: &mut Out, i: &I) {
 }
 
 /// The exit to the direct guest `target` (section 3.2): its entry slot's address built in t and a jump there,
-/// the first word being the one a loader links. With `commit` that word is the current instruction's commit
-/// point, so that a stop before it is at the instruction. A target beyond the mirror goes to the inside, which
-/// reports it as its jump's would be.
+/// the first word being the one a loader links. With `commit` the current instruction is done from that word on, as
+/// a conditional branch's taken side is (`transfer`), so that a stop anywhere in the exit, or at the branch linked over
+/// its first word, goes on where `commit` says. A target beyond the mirror goes to the inside, which reports it as its
+/// jump's would be.
 pub(crate) fn exit(way: Way, code: &mut HostCode, target: u64, commit: Option<Resume>) {
+    if let Some(resume) = commit {
+        code.after(resume);
+    }
     if target >> way.reach_bits() != 0 {
-        if let Some(resume) = commit {
-            code.after(resume);
-        }
         Arm64::call(&way, code, InsideCall::Exit);
         return;
     }
@@ -1665,14 +1667,14 @@ pub(crate) fn exit(way: Way, code: &mut HostCode, target: u64, commit: Option<Re
     let mut first = true;
     let word = |code: &mut HostCode, first: &mut bool, w: u32| {
         if std::mem::take(first) {
-            code.exit(&w.to_le_bytes(), target, commit);
+            code.exit(&w.to_le_bytes(), target, None);
         } else {
             code.push(&w.to_le_bytes());
         }
     };
     if lead > 0 {
         let settle = encode::add_immediate(COUNT, COUNT, -i64::from(lead)).expect("a lead fits");
-        code.settling_exit(&settle.to_le_bytes(), target, commit);
+        code.settling_exit(&settle.to_le_bytes(), target, None);
         first = false;
     }
     // Leaving a piece that keeps u or the base elsewhere gives them back their usual registers first.
@@ -1879,6 +1881,13 @@ pub const LINK: Register = 30;
 
 /// A jump through a register to the entry slot of its target (section 3.2).
 fn jump(out: &mut Out, op: BranchRegister, rn: Reg) {
+    // A jump through a register ends its straight-line part and goes on to no part of the piece, so no add before it
+    // counted events past it (translator `counted_ahead`): once it is done, the count is the guest's.
+    assert_eq!(
+        out.code.lead_after_commit(),
+        0,
+        "a jump through a register leaves with the guest's count"
+    );
     // Its last target's branch and its slot are entered as from outside a piece.
     if out.way.moves_kept() {
         leave(out);
@@ -1937,20 +1946,16 @@ fn jump(out: &mut Out, op: BranchRegister, rn: Reg) {
         encode::eor_immediate(SCRATCH, SCRATCH, table)
             .expect("the slot table's base is a logical immediate"),
     );
+    // Once t holds the slot, the jump is made: a stop goes on at the slot's guest address, x30 given its return
+    // address by a call. A return goes by `br` too until calls push the return address's slot (the call stub): a
+    // `ret` would be foreseen from a return-address stack that holds none of the guest's.
     let slot = Resume::Slot(Held::Register(SCRATCH));
     match op {
-        // A return goes by `br` too until calls push the return address's slot (the call stub): a `ret` would be
-        // foreseen from a return-address stack that holds none of the guest's.
-        BranchRegister::Br | BranchRegister::Ret => {
-            out.commit(encode::branch_register(form::BR, SCRATCH), slot)
-        }
-        BranchRegister::Blr => {
-            if !linked_first {
-                out.build_address(Reg::X(LINK), return_address, slot);
-            }
-            out.put(encode::branch_register(form::BR, SCRATCH));
-        }
+        BranchRegister::Blr if linked_first => {}
+        BranchRegister::Blr => out.build_address(Reg::X(LINK), return_address, slot),
+        BranchRegister::Br | BranchRegister::Ret => out.code.after(slot),
     }
+    out.put(encode::branch_register(form::BR, SCRATCH));
 }
 
 /// The branch table a `br` goes through when the instructions before it in its straight-line part show its
@@ -2050,9 +2055,9 @@ fn known_jump(out: &mut Out, before: &[(u64, I)], i: &I) -> bool {
     let Some((n, e, table)) = known_targets(way, before, i) else {
         return false;
     };
-    // The table's branches are exits, which leave with the count the guest's and u and the base in their usual
-    // registers.
-    if out.code.lead_after_commit() != 0 || way.moves_kept() {
+    // The table's branches are exits, which leave with u and the base in their usual registers (and, as every jump's,
+    // with the count the guest's: `jump`).
+    if way.moves_kept() {
         return false;
     }
     let code = &mut *out.code;
