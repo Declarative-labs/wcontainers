@@ -10,7 +10,7 @@ use wcontainers_instruction_input_domain::InstructionInputDomain;
 use wcontainers_instruction_input_domain_arm64::{
     AccessPlacement, Arm64InputDomain, CodePlacement, DataPage, OperandType, OperandValue,
 };
-use wcontainers_processor_architecture::ProcessorArchitecture;
+use wcontainers_processor_architecture::{MemoryDelta, ProcessorArchitecture};
 use wcontainers_processor_architecture_arm64::floating_point::Precision;
 use wcontainers_processor_architecture_arm64::load_store::Transfer;
 use wcontainers_processor_architecture_arm64::operand::{Operand, RegisterThirtyOne};
@@ -31,6 +31,34 @@ fn to_cases(instruction: Instruction<Infallible>) -> (Vec<OperandType>, Vec<Vec<
         .map(|(operands, _)| operands)
         .collect();
     (types, operands)
+}
+
+/// The word each state of the instruction holds at its program counter, little-endian, keyed by its operands; none
+/// where memory does not hold all four bytes.
+fn to_words(instruction: Instruction<Infallible>) -> BTreeMap<String, Option<u32>> {
+    CriticalValueCut::default()
+        .generate_states_with_operands(instruction)
+        .map(|(operands, state)| {
+            let byte = |address: u64| {
+                state
+                    .memory_mutations
+                    .iter()
+                    .rev()
+                    .find_map(|mutation| match mutation {
+                        MemoryDelta::ValueAssignment { start, bytes } => {
+                            let offset = usize::try_from(address.checked_sub(*start)?).ok()?;
+                            bytes.get(offset).copied()
+                        }
+                        MemoryDelta::PermissionAssignment { .. } => None,
+                    })
+            };
+            let program_counter = state.processor.program_counter;
+            let word = (0..4).try_fold(0, |word, offset: u64| {
+                Some(word | u32::from(byte(program_counter.wrapping_add(offset))?) << (8 * offset))
+            });
+            (format!("{operands:?}"), word)
+        })
+        .collect()
 }
 
 /// The states grouped by the operands `key` keeps, each group as the operands of its states.
@@ -202,7 +230,8 @@ const fn writes(transfer: Transfer) -> bool {
 
 /// An access that only moves (any but the one at the lower page's start, untagged, on a page it may read and write, or
 /// an instruction at its page's end) leaves what memory holds one value; a store that faults part-way (across the
-/// boundary from a page it may write into one it may not) and an access that does not move keep every value of it.
+/// boundary from a page it may write into one it may not) and an access that does not move keep every value of it,
+/// in a defined word under the first register choice.
 #[test]
 fn memory_takes_one_value_only_under_an_access_that_only_moves() {
     let (mut moved, mut kept) = (0, 0);
@@ -226,6 +255,10 @@ fn memory_takes_one_value_only_under_an_access_that_only_moves() {
             find(OperandType::DataPagePermission(DataPage::Lower)),
             find(OperandType::DataPagePermission(DataPage::Upper)),
         );
+        let words = to_words(instruction);
+        let reserved = instruction
+            .to_record()
+            .map_or(&[][..], |record| record.reserved);
         let fills = Arm64InputDomain
             .generate_critical_values(OperandType::MemoryFill)
             .count();
@@ -252,11 +285,14 @@ fn memory_takes_one_value_only_under_an_access_that_only_moves() {
                 )
                 && page(lower) == Some(READ_WRITE)
                 && page(upper) != Some(READ_WRITE);
+            let undefined = words[&format!("{state:?}")]
+                .is_some_and(|word| reserved.iter().any(|pattern| pattern.is_matching(word)));
             if only_moves && !faults_part_way {
                 moved += 1;
                 assert_eq!(count_values(states, fill), 1, "{instruction:?}");
-            } else if count_values(states, fill) == fills {
+            } else if !undefined && is_first_register_choice(&types, state) {
                 kept += 1;
+                assert_eq!(count_values(states, fill), fills, "{instruction:?}");
             }
         }
     }
@@ -369,6 +405,11 @@ fn a_system_encoding_that_decides_the_outcome_alone_is_in_one_state() {
             if alone {
                 decided += 1;
                 assert_eq!(states.len(), 1, "{instruction:?} {field:#x}");
+            } else if instruction == Instruction::Sys && is_first_register_choice(&types, states[0])
+            {
+                // A SYS that reaches memory reads its address and the pages it reaches.
+                held += 1;
+                assert!(states.len() > 1, "{instruction:?} {field:#x}");
             } else if matches!(
                 to_system_register_access(field),
                 SystemRegisterAccess::Held(_)
@@ -628,4 +669,103 @@ fn a_nonfinite_source_leaves_the_rounding_mode_one_value() {
         }
     }
     assert!(nonfinite > 0 && finite > 0, "{nonfinite} {finite}");
+}
+
+/// Where the top byte of an address starts: bits 48 to 55 lie past the 48 a program can use but inside what
+/// [TBI0](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/TCR-EL1--Translation-Control-Register--EL1-#:~:text=TBI0%2C%20bit%20%5B37%5D)
+/// leaves out of translation.
+const PAST_ADDRESSABLE_BELOW_TAG: u64 = 0x00FF_0000_0000_0000;
+
+/// An address above those a program can use, but for its tag, faults at level 0 whatever its pages allow: each page's
+/// permission takes one value there, and several at an address a program can use.
+#[test]
+fn an_address_past_those_a_program_can_use_leaves_each_page_one_permission() {
+    let (mut past, mut usable) = (0, 0);
+    for instruction in Arm64::<User>::list_instructions() {
+        let (types, operands) = to_cases(instruction);
+        let Some(tag) = types.iter().position(|t| *t == OperandType::AddressTag) else {
+            continue;
+        };
+        let pages: Vec<usize> = (0..types.len())
+            .filter(|index| matches!(types[*index], OperandType::DataPagePermission(_)))
+            .collect();
+        for states in group(&operands, |index| !pages.contains(&index)).values() {
+            let OperandValue::Bits(high) = states[0][tag] else {
+                panic!("{instruction:?}: {:?}", states[0][tag]);
+            };
+            if high & PAST_ADDRESSABLE_BELOW_TAG != 0 {
+                past += 1;
+                for page in &pages {
+                    assert_eq!(count_values(states, *page), 1, "{instruction:?}");
+                }
+            } else if pages.iter().any(|page| count_values(states, *page) > 1) {
+                usable += 1;
+            }
+        }
+    }
+    assert!(past > 0 && usable > 0, "{past} {usable}");
+}
+
+/// An instruction at its page's end only moves where the code lies: every operand but the register numbers, where the
+/// code and the access lie, and a condition (which with the flags decides whether the next instruction is the next
+/// page's) takes one value there, and some takes several at the page's start.
+#[test]
+fn an_instruction_at_its_page_s_end_takes_one_value_of_each_operand() {
+    let (mut end, mut start) = (0, 0);
+    for instruction in Arm64::<User>::list_instructions() {
+        let (types, operands) = to_cases(instruction);
+        let Some(code) = types.iter().position(|t| *t == OperandType::CodePlacement) else {
+            continue;
+        };
+        let condition = instruction.to_record().and_then(|record| {
+            record.operands.iter().find_map(|operand| match *operand {
+                Operand::Condition(field) => types
+                    .iter()
+                    .position(|t| *t == OperandType::UnsignedImmediate(field)),
+                _ => None,
+            })
+        });
+        if types.iter().any(|t| {
+            matches!(
+                t,
+                OperandType::AccessPlacement
+                    | OperandType::ScalableStructurePlacement
+                    | OperandType::ElementPlacement
+            )
+        }) {
+            continue;
+        }
+        let key = |index: usize| {
+            index == code
+                || Some(index) == condition
+                || matches!(
+                    types[index],
+                    OperandType::RegisterNumber(_)
+                        | OperandType::VectorRegisterNumber(_)
+                        | OperandType::PredicateRegisterNumber(_)
+                        | OperandType::ScalableVectorNumber { .. }
+                        | OperandType::PredicateNumber(_)
+                        | OperandType::VectorListNumber(_)
+                        | OperandType::AddressTag
+                        | OperandType::DataPagePermission(_)
+                )
+        };
+        for states in group(&operands, key).values() {
+            let others: Vec<usize> = (0..types.len()).filter(|index| !key(*index)).collect();
+            if states[0][code] == OperandValue::CodePlacement(CodePlacement::PageEnd) {
+                end += 1;
+                for index in &others {
+                    assert_eq!(
+                        count_values(states, *index),
+                        1,
+                        "{instruction:?}: {:?}",
+                        types[*index]
+                    );
+                }
+            } else if others.iter().any(|index| count_values(states, *index) > 1) {
+                start += 1;
+            }
+        }
+    }
+    assert!(end > 0 && start > 0, "{end} {start}");
 }
