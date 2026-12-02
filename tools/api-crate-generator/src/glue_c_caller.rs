@@ -139,6 +139,10 @@ impl Writer<'_, '_> {
                 let _ = writeln!(text, "        uint64_t n{position} = pick_count(s);");
                 counts.insert(position, format!("n{position}"));
             }
+            // A list of descriptors' range flag, which the list's allocation reads (the descriptor line).
+            if matches!(part, Part::RangeFlag) {
+                let _ = writeln!(text, "        int32_t a{position} = (int32_t)below(s, 2);");
+            }
         }
         // A parameter whose GUID names the interface an object out is of: an interface id C chooses, known or not.
         let riids: Vec<usize> = glued.parts.iter().filter_map(|(_, part)| match part {
@@ -249,9 +253,8 @@ impl Writer<'_, '_> {
                     let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ({a}_n > MOST ? 1 : {a}_n); i++) {{ uint64_t value = pick_descriptor(s); memcpy({a} + i * 8, &value, 8); }}");
                     frees.push(a.clone());
                 }
-                Part::RangeFlag => {
-                    let _ = writeln!(text, "        {c} {a} = ({c})below(s, 2);");
-                }
+                // Chosen with the counts, above.
+                Part::RangeFlag => {}
                 Part::InitialData { .. } | Part::Upload { .. } => {
                     // The bytes' length follows from a description C does not hold: none passed, which the glue refuses.
                     let _ = writeln!(text, "        const uint8_t *{a} = NULL;");
@@ -630,7 +633,8 @@ impl Writer<'_, '_> {
 
 /// The four kinds of out-pointer the header's annotation gives, read from the metadata's flags and attributes alone (no
 /// part of the glue): in and out (`_Inout_`); an array whose length another parameter holds (`_Out_writes_(n)`,
-/// `_Out_writes_bytes_(n)`: `NativeArrayInfo`'s `CountParamIndex` or `CountFieldName`, or `MemorySize`); an array of a
+/// `_Out_writes_bytes_(n)`: `NativeArrayInfo`'s `CountParamIndex`, or `MemorySize`; no parameter of the sets is counted by a
+/// field, `CountFieldName`, which only fields are); an array of a
 /// fixed length (`NativeArrayInfo`'s `CountConst`); else a single one (`_Out_`). Checked in that order: the first that
 /// holds is the kind.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -665,7 +669,7 @@ impl OutKind {
         }
         let array = crate::metadata::attribute_named(&param.attributes, "NativeArrayInfo");
         let counted_by = |name: &str| array.is_some_and(|array| array.arguments.iter().any(|(argument, _)| argument == name));
-        if counted_by("CountParamIndex") || counted_by("CountFieldName") || crate::metadata::attribute_named(&param.attributes, "MemorySize").is_some() {
+        if counted_by("CountParamIndex") || crate::metadata::attribute_named(&param.attributes, "MemorySize").is_some() {
             return Some(OutKind::Counted);
         }
         if array.is_some() {
@@ -1582,3 +1586,47 @@ int hostile_c_run(uint64_t seed, uint64_t calls, uint32_t threads, const uintptr
     return 0;
 }
 "#;
+
+#[cfg(test)]
+mod tests {
+    use windows_metadata::Type;
+
+    use super::{Glued, Part, null_answered};
+    use crate::metadata::{Method, Param};
+
+    fn param(name: &str, is_in: bool, is_out: bool, is_optional: bool) -> Param {
+        Param { name: name.to_string(), ty: Type::U32, is_in, is_out, is_optional, attributes: Vec::new() }
+    }
+
+    fn method(params: Vec<Param>) -> Method {
+        Method { name: "Planted".to_string(), return_type: Type::Void, params, library: None, attributes: Vec::new() }
+    }
+
+    fn glued(parts: Vec<Part>) -> Glued {
+        let parts = parts.into_iter().enumerate().map(|(at, part)| (format!("p{at}"), part)).collect();
+        Glued { parts, ranges: Vec::new(), status: true, returned: None, not_yet: None, returns_pointer: false }
+    }
+
+    fn value() -> Part {
+        Part::Value { c: "u32".to_string(), rust: "u32".to_string(), form: super::super::ValueForm::Same }
+    }
+
+    fn value_out() -> Part {
+        Part::ValueOut { size: 4, element: Box::new(value()) }
+    }
+
+    #[test]
+    fn the_annotations_reading_and_the_glues_must_name_the_same_out_pointers() {
+        let out_read_as_in = null_answered(&glued(vec![value()]), &method(vec![param("pOut", false, true, true)]), "I::M");
+        assert_eq!(out_read_as_in, Err("I::M: parameter 0 (pOut) is written by its annotation but not written by the glue's reading".to_string()));
+        let in_read_as_out = null_answered(&glued(vec![value_out()]), &method(vec![param("Value", true, false, false)]), "I::M");
+        assert_eq!(in_read_as_out, Err("I::M: parameter 0 (Value) is not written by its annotation but written by the glue's reading".to_string()));
+    }
+
+    #[test]
+    fn only_optional_out_pointers_are_answered_with_null() {
+        let params = vec![param("Value", true, false, false), param("pOptional", false, true, true), param("pRequired", false, true, false), param("pInOut", true, true, true)];
+        let parts = vec![value(), value_out(), value_out(), Part::CountByPointer];
+        assert_eq!(null_answered(&glued(parts), &method(params), "I::M"), Ok(0b1010), "the optional out (1) and the optional in-out (3)");
+    }
+}

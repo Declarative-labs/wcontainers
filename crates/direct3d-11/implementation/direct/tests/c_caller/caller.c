@@ -9553,11 +9553,11 @@ static void call_slot(State *s, uint64_t which, void *right) {
         F f = (F)((*(void ***)right)[46]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint64_t n0 = pick_count(s);
+        int32_t a2 = (int32_t)below(s, 2);
         uint32_t a0 = (uint32_t)n0;
         uint64_t a1_n = a2 ? 1 : n0;
         uint8_t *a1 = elements(s, a1_n, 8);
         if (a1) for (uint64_t i = 0; i < (a1_n > MOST ? 1 : a1_n); i++) { uint64_t value = pick_descriptor(s); memcpy(a1 + i * 8, &value, 8); }
-        int32_t a2 = (int32_t)below(s, 2);
         uint8_t *a3 = below(s, 4) ? elements(s, 1, 8) : NULL;
         if (a3) { uint64_t value = pick_descriptor(s); memcpy(a3, &value, 8); }
         f(this, a0, a1, a2, a3);

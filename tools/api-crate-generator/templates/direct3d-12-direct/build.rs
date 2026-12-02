@@ -20,11 +20,12 @@ fn c_tests() {
         .opt_level(1)
         .cargo_metadata(false);
     if std::env::var_os("STAND_INS_ASAN").is_some() {
-        // As the Direct3D 11 direct crate's C tests: no section per data item and no dead stripping of the instrumented
-        // globals, which zig's clang otherwise now and then writes as a section symbol of no section.
+        // As the Direct3D 11 direct crate's C tests: no section per data item or function and no dead stripping of the
+        // instrumented globals, which zig's clang otherwise now and then writes as a section symbol of no section.
         build
             .flag("-fsanitize=address")
             .flag("-fno-data-sections")
+            .flag("-fno-function-sections")
             .flag("-fno-sanitize-address-globals-dead-stripping")
             .flag("-fno-omit-frame-pointer")
             .flag("-fno-sanitize=undefined");
