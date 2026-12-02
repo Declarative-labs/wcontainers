@@ -503,8 +503,10 @@ const UNION_SELECTED: &[UnionSelected] = &[
     UnionSelected { union: "pipe_sampler_view.u", conditions: &[("is_tex2d_from_buf", "tex2d_from_buf"), ("target == PIPE_BUFFER", "buf")], otherwise: "tex" },
 ];
 
-/// Each count a served structure holds of an array of its own (structure, count, array): the owned structure is refused
-/// where the count is past the array's length, so no implementation reads entries Mesa does not have.
+/// Each count a served structure holds of an array of its own: structure, count, array.
+///
+/// The owned structure is refused where the count is past the array's length, so no implementation reads entries Mesa
+/// does not have.
 const COUNTS: &[(&str, &str, &str)] = &[
     // ("multiple color buffers for multiple render targets", p_state.h:442: nr_cbufs of the PIPE_MAX_COLOR_BUFS cbufs.)
     ("pipe_framebuffer_state", "nr_cbufs", "cbufs"),
