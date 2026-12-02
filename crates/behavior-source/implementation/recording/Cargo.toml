@@ -19,6 +19,10 @@ path = "conformance_run.rs"
 name = "reserved"
 path = "reserved_run.rs"
 
+[[test]]
+name = "step_relation"
+path = "step_relation_run.rs"
+
 [[example]]
 name = "record"
 path = "record.rs"

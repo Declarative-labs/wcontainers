@@ -3,7 +3,9 @@ use std::sync::LazyLock;
 
 use wcontainers_behavior_source_recording::{Recording, WrittenStates};
 use wcontainers_processor_architecture::ExecutionState;
-use wcontainers_processor_architecture_arm64::{Arm64, User};
+use wcontainers_processor_architecture_arm64::{Arm64, InstructionClass, User};
+
+mod step_relation;
 
 /// What a Neoverse V2 under KVM did with the states that tell apart the known behaviors of every listed instruction,
 /// written by `record -- <folder> deciding`.
@@ -85,3 +87,37 @@ wcontainers_behavior_source_conformance::tests!(
     WrittenStates::new(&recording()),
     to_unrecorded()
 );
+
+/// The deciding states the step relation states the step of, by their instruction's class: those of the integer,
+/// branch and pointer authentication instructions, the hints, barriers and SVC, the instructions undefined at EL0, and
+/// the words of any instruction the list marks unallocated.
+const STEPPED: [(InstructionClass, usize); 5] = [
+    (InstructionClass::DataProcessingImmediate, 32),
+    (InstructionClass::DataProcessingRegister, 100),
+    (InstructionClass::LoadsAndStores, 1),
+    (InstructionClass::BranchesExceptionsAndSystem, 49),
+    (InstructionClass::PointerAuthentication, 43),
+];
+
+/// Of those, the states whose first listed instruction in the list's order is the recorded one, or another whose step
+/// the relation states; and the listed instructions other than its own that a recorded word decodes as and whose step
+/// the relation states.
+const STEPPED_BY_LIST: usize = 220;
+const OTHER_DECODINGS: usize = 3;
+
+#[test]
+fn every_deciding_state_steps_through_the_step_relation_as_the_chip_did() {
+    let stepped = step_relation::check_recording(&recording());
+    eprintln!("{stepped:?}");
+    assert_eq!(stepped.cases, recording().count_cases());
+    assert_eq!(stepped.fetch_faults, 0);
+    assert_eq!(
+        stepped.stepped(),
+        STEPPED.iter().map(|(_, cases)| cases).sum()
+    );
+    assert!(stepped.by_class.into_iter().collect::<Vec<_>>() == STEPPED);
+    assert_eq!(
+        (stepped.by_list, stepped.other_decodings),
+        (STEPPED_BY_LIST, OTHER_DECODINGS)
+    );
+}

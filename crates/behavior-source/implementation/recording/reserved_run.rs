@@ -11,6 +11,8 @@ use wcontainers_processor_architecture::{
 };
 use wcontainers_processor_architecture_arm64::{Arm64, Exception, Processor, User};
 
+mod step_relation;
+
 /// What a Neoverse V2 under KVM did with a word of each reserved pattern, written by `record -- <folder> reserved`.
 const COMMITTED: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -106,6 +108,13 @@ fn every_reserved_pattern_has_a_recorded_word_that_matches_no_other_pattern_it_c
             .filter(|(recorded, _, _)| *recorded == instruction)
             .map(|(_, before, _)| to_word(before))
             .collect();
+        // Every word of the row's is an encoding of it: it holds the row's fixed bits.
+        for word in &words {
+            assert!(
+                record.fixed_bits.is_matching(*word),
+                "{instruction:?}: {word:#010x} is outside its fixed bits"
+            );
+        }
         for (index, pattern) in record.reserved.iter().enumerate() {
             patterns += 1;
             let others: Vec<_> = record
@@ -185,4 +194,20 @@ fn every_known_behavior_of_the_instruction_gives_what_the_chip_gave() {
         }
     }
     assert!(checked >= LISTED_PATTERNS);
+}
+
+/// The listed instructions other than its own that a reserved word decodes as and whose step the relation states.
+const OTHER_DECODINGS: usize = 6;
+
+#[test]
+fn every_reserved_word_steps_through_the_step_relation_as_the_chip_did() {
+    let stepped = step_relation::check_recording(&recording());
+    eprintln!("{stepped:?}");
+    // The list marks every recorded word unallocated for its instruction, so the relation states its step: undefined.
+    assert_eq!(stepped.cases, LISTED_PATTERNS);
+    assert_eq!(stepped.stepped(), LISTED_PATTERNS);
+    assert_eq!(stepped.fetch_faults, 0);
+    // The first listed instruction each word decodes as is one it is reserved for, or one whose step gives the same.
+    assert_eq!(stepped.by_list, LISTED_PATTERNS);
+    assert_eq!(stepped.other_decodings, OTHER_DECODINGS);
 }
