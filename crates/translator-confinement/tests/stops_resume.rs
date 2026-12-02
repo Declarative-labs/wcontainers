@@ -263,8 +263,15 @@ fn outcome(
 /// Whether every behavior a chip running Linux may have for the host word `word` ([`host_choices`]) does the same from
 /// `processor`: where Arm leaves a case open (CONSTRAINED UNPREDICTABLE, IMPLEMENTATION DEFINED), a translated word
 /// must not be in it. The first behavior that differs from the first, by its index, if any.
-fn differs(choices: &Choices, word: u32, processor: &Processor<()>, memory: &Memory) -> Option<usize> {
-    let (.., behaviors) = choices.iter().find(|(mask, value, _)| word & mask == *value)?;
+fn differs(
+    choices: &Choices,
+    word: u32,
+    processor: &Processor<()>,
+    memory: &Memory,
+) -> Option<usize> {
+    let (.., behaviors) = choices
+        .iter()
+        .find(|(mask, value, _)| word & mask == *value)?;
     let first = outcome(behaviors.first()?, processor, memory);
     (1..behaviors.len()).find(|&k| outcome(&behaviors[k], processor, memory) != first)
 }
@@ -1111,9 +1118,15 @@ fn a_stop_at_the_last_word_of_a_jump_or_a_branch_goes_on_at_its_target() {
             let ran = run(p, &way);
             let what = format!("{} {way:?}: {:08x?}", p.name, ran.words);
             let (at, span, j) = ran.stops.last().expect("a stop");
-            assert_eq!(ran.words[*at], 0xd61f_02e0, "{what}: the last word is `br x23`");
+            assert_eq!(
+                ran.words[*at], 0xd61f_02e0,
+                "{what}: the last word is `br x23`"
+            );
             assert_eq!(*j, ran.guest.len() - 1, "{what}: word {at}, {span:?}");
-            assert!(matches!(ran.left, Left::Exit(to) if to == ran.guest[*j].pc), "{what}");
+            assert!(
+                matches!(ran.left, Left::Exit(to) if to == ran.guest[*j].pc),
+                "{what}"
+            );
         }
     }
 }
@@ -1660,7 +1673,8 @@ fn a_load_pair_into_one_register_loads_its_first_element_and_faults_as_the_guest
     let mut add =
         |name: &'static str, word: u32, chosen: &dyn Fn(&Program) -> Vec<(u64, usize, u64)>| {
             let mut p = program(name, &[word]);
-            p.data.push((SP - 16, (0..16u8).map(|b| 0xc0 ^ b).collect()));
+            p.data
+                .push((SP - 16, (0..16u8).map(|b| 0xc0 ^ b).collect()));
             p.chosen = chosen(&p);
             cases.push((p.clone(), &ALL_WAYS, any_exit));
             if name.contains("x1") {
@@ -1705,7 +1719,11 @@ fn a_load_pair_into_one_register_loads_its_first_element_and_faults_as_the_guest
     add("ldp xzr, x5, [x1], #16", 0xa8c1_143f, &none);
     add("ldp x5, xzr, [x1, #16]!", 0xa9c1_7c25, &none);
     add("ldp x29, x29, [sp, #-16]!", 0xa9ff_77fd, &|_| {
-        vec![(GUEST, 29, u64::from_le_bytes(core::array::from_fn(|b| 0xc0 ^ b as u8)))]
+        vec![(
+            GUEST,
+            29,
+            u64::from_le_bytes(core::array::from_fn(|b| 0xc0 ^ b as u8)),
+        )]
     });
     each(&cases);
 }
