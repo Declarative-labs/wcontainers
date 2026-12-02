@@ -22,7 +22,8 @@ pub enum Route {
     Split,
     /// A copy whose register fields collide where the architecture leaves the result open (a load or store
     /// writing back to its own transfer register, a load pair into one register): the colliding transfer
-    /// register is replaced by the scratch register, which gives the meaning's result.
+    /// register is replaced by the scratch register, and a pair into one register loads its first element alone,
+    /// either way the meaning's result.
     Collision,
     /// Nothing: the meaning only goes on to the next instruction.
     Nothing,

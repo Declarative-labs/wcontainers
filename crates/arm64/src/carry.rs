@@ -1492,7 +1492,8 @@ fn page_crossing(out: &mut Out, m: &MemoryAccess, one_element: bool, at: &Addres
 }
 
 /// A load or store whose register fields collide where Arm leaves the result open: the colliding transfer
-/// register becomes t, which gives the meaning's result (section 3.4).
+/// register becomes t, and a pair into one register loads its first element alone, either way the meaning's result
+/// (section 3.4).
 fn collision(out: &mut Out, i: &I, word: u32) {
     let m = i.memory_access().expect("a load or store");
     let base = match m.address {
