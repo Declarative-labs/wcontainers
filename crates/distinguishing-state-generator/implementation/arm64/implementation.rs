@@ -604,12 +604,10 @@ impl Cut {
             return;
         };
         let group = self.groups[index];
-        let facts = match depth
-            .checked_sub(1)
-            .map(|last| self.groups[self.order[last]])
-        {
-            Some(last) if last != group => self.learn(facts, last, group, chosen),
-            _ => facts,
+        // What the groups chosen since the last operand's own decide; nothing where it is of this group.
+        let facts = match depth.checked_sub(1) {
+            Some(last) => self.learn(facts, self.groups[self.order[last]], group, chosen),
+            None => facts,
         };
         match self.allow(index, chosen, facts) {
             Allowed::Every(values) => {
