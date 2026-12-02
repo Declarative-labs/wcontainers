@@ -1744,18 +1744,26 @@ impl Reference {
         let mnemonic = record.map_or("", |record| record.mnemonic);
         let compare = ["ccmp", "ccmn", "fccmp", "fccmpe"].contains(&mnemonic);
         let flags = types.iter().position(|t| *t == OperandType::ConditionFlags);
-        let structure = wcontainers_processor_architecture_arm64::StructureInstruction::new(instruction);
+        let structure =
+            wcontainers_processor_architecture_arm64::StructureInstruction::new(instruction);
         let stores = LoadStoreInstruction::new(instruction)
             .is_some_and(|load_store| writes(load_store.to_operation().transfer))
-            || to_scalable_access(instruction).is_some_and(|access| access.kind == AccessKind::Store)
-            || to_element_access(instruction).is_some_and(|access| access.kind == AccessKind::Store)
+            || to_scalable_access(instruction)
+                .is_some_and(|access| access.kind == AccessKind::Store)
+            || to_element_access(instruction)
+                .is_some_and(|access| access.kind == AccessKind::Store)
             || structure.is_some_and(|structure| structure.is_store())
-            || wcontainers_processor_architecture_arm64::memory_tagging::TagAccessInstruction::new(instruction)
-                .is_some_and(|access| access.writes_data());
+            || wcontainers_processor_architecture_arm64::memory_tagging::TagAccessInstruction::new(
+                instruction,
+            )
+            .is_some_and(|access| access.writes_data());
         // Arm's offsets: an immediate's or a split immediate's fields, a register's with its extension and shift,
         // a structure's register post-index Rm (bits 20:16), an SVE access's Rm or immediate, and an SVE element
         // access's Rm, imm4 (bits 19:16), imm5 (bits 20:16) or the extension of its vector of offsets.
-        let rm = Field { lowest_bit: 16, width: 5 };
+        let rm = Field {
+            lowest_bit: 16,
+            width: 5,
+        };
         let mut offset: Vec<Field> = record.map_or(Vec::new(), |record| {
             record
                 .operands
@@ -1763,9 +1771,15 @@ impl Reference {
                 .flat_map(|operand| match *operand {
                     Operand::AddressOffset { field, .. } => vec![field],
                     Operand::SplitAddressOffset { fields, .. } => fields.to_vec(),
-                    Operand::RegisterOffset { number, signed, doubleword, shift } => {
-                        [Some(number), signed, doubleword, Some(shift)].into_iter().flatten().collect()
-                    }
+                    Operand::RegisterOffset {
+                        number,
+                        signed,
+                        doubleword,
+                        shift,
+                    } => [Some(number), signed, doubleword, Some(shift)]
+                        .into_iter()
+                        .flatten()
+                        .collect(),
                     _ => Vec::new(),
                 })
                 .collect()
@@ -1788,9 +1802,15 @@ impl Reference {
             use wcontainers_processor_architecture_arm64::load_store::scalable_element_access::Addressing;
             match access.addressing {
                 Addressing::ScalarPlusScalar | Addressing::VectorPlusScalar => offset.push(rm),
-                Addressing::ScalarPlusImmediate => offset.push(Field { lowest_bit: 16, width: 4 }),
+                Addressing::ScalarPlusImmediate => offset.push(Field {
+                    lowest_bit: 16,
+                    width: 4,
+                }),
                 Addressing::ScalarPlusVector { extension, .. } => offset.extend(extension),
-                Addressing::VectorPlusImmediate => offset.push(Field { lowest_bit: 16, width: 5 }),
+                Addressing::VectorPlusImmediate => offset.push(Field {
+                    lowest_bit: 16,
+                    width: 5,
+                }),
             }
         }
         let assignments = to_documented_assignments(&types, &values);
@@ -1812,19 +1832,32 @@ impl Reference {
     }
 
     fn witness(&self, fact: &str, kind: impl std::fmt::Display) {
-        self.witnessed.borrow_mut().insert(format!("{fact} | {kind}"));
+        self.witnessed
+            .borrow_mut()
+            .insert(format!("{fact} | {kind}"));
     }
 
     fn operands(&self, chosen: &[usize]) -> Vec<OperandValue> {
-        chosen.iter().zip(&self.values).map(|(value, values)| values[*value]).collect()
+        chosen
+            .iter()
+            .zip(&self.values)
+            .map(|(value, values)| values[*value])
+            .collect()
     }
 
     fn build(&self, chosen: &[usize]) -> ExecutionState<'static, Arm64<User>> {
         Arm64InputDomain.build_state(self.instruction, &self.operands(chosen))
     }
 
-    fn value(&self, chosen: &[usize], wanted: impl Fn(OperandType) -> bool) -> Option<OperandValue> {
-        self.types.iter().position(|t| wanted(*t)).map(|index| self.values[index][chosen[index]])
+    fn value(
+        &self,
+        chosen: &[usize],
+        wanted: impl Fn(OperandType) -> bool,
+    ) -> Option<OperandValue> {
+        self.types
+            .iter()
+            .position(|t| wanted(*t))
+            .map(|index| self.values[index][chosen[index]])
     }
 
     /// Whether the instruction reads the operand on the path its condition and flags chose: a conditional compare
@@ -1873,7 +1906,13 @@ impl Reference {
     fn learn(&self, mut known: Known, stage: Stage, chosen: &[usize], assignment: usize) -> Known {
         let defaults = |chosen: &[usize]| -> Vec<usize> {
             (0..chosen.len())
-                .map(|index| if self.stages[index] == Stage::Register { chosen[index] } else { 0 })
+                .map(|index| {
+                    if self.stages[index] == Stage::Register {
+                        chosen[index]
+                    } else {
+                        0
+                    }
+                })
                 .collect()
         };
         match stage {
@@ -1900,25 +1939,37 @@ impl Reference {
                     }
                 }
                 // A reserved pattern the register numbers alone decide.
-                let registers: Vec<usize> =
-                    (0..self.types.len()).filter(|index| self.stages[*index] == Stage::Register).collect();
+                let registers: Vec<usize> = (0..self.types.len())
+                    .filter(|index| self.stages[*index] == Stage::Register)
+                    .collect();
                 let word = wcontainers_instruction_input_domain_arm64::encode_word(
                     self.instruction,
-                    registers.iter().map(|index| (self.types[*index], self.values[*index][chosen[*index]])),
+                    registers
+                        .iter()
+                        .map(|index| (self.types[*index], self.values[*index][chosen[*index]])),
                 );
-                let decided = registers.iter().fold(self.instruction.to_fixed_bits().mask, |mask, index| {
-                    mask | match self.types[*index] {
-                        OperandType::RegisterNumber(field)
-                        | OperandType::VectorRegisterNumber(field)
-                        | OperandType::PredicateRegisterNumber(field)
-                        | OperandType::ScalableVectorNumber { field, .. }
-                        | OperandType::PredicateNumber(field)
-                        | OperandType::VectorListNumber(field) => field.to_bits(u32::MAX),
-                        _ => 0,
-                    }
-                });
-                let reserved = self.instruction.to_record().map_or(&[][..], |record| record.reserved);
-                if reserved.iter().any(|pattern| pattern.mask & !decided == 0 && pattern.is_matching(word)) {
+                let decided =
+                    registers
+                        .iter()
+                        .fold(self.instruction.to_fixed_bits().mask, |mask, index| {
+                            mask | match self.types[*index] {
+                                OperandType::RegisterNumber(field)
+                                | OperandType::VectorRegisterNumber(field)
+                                | OperandType::PredicateRegisterNumber(field)
+                                | OperandType::ScalableVectorNumber { field, .. }
+                                | OperandType::PredicateNumber(field)
+                                | OperandType::VectorListNumber(field) => field.to_bits(u32::MAX),
+                                _ => 0,
+                            }
+                        });
+                let reserved = self
+                    .instruction
+                    .to_record()
+                    .map_or(&[][..], |record| record.reserved);
+                if reserved
+                    .iter()
+                    .any(|pattern| pattern.mask & !decided == 0 && pattern.is_matching(word))
+                {
                     known.undefined = true;
                     self.witness("undefined", "reserved register pattern");
                 }
@@ -1933,7 +1984,9 @@ impl Reference {
                         Instruction::Sys => to_system_instruction_bytes(field).is_none(),
                         _ => match to_system_register_access(field) {
                             SystemRegisterAccess::Undefined | SystemRegisterAccess::Trapped => true,
-                            SystemRegisterAccess::Held(_) | SystemRegisterAccess::ReadsZero => false,
+                            SystemRegisterAccess::Held(_) | SystemRegisterAccess::ReadsZero => {
+                                false
+                            }
                             _ => self.instruction == Instruction::MsrRegister,
                         },
                     };
@@ -1953,15 +2006,23 @@ impl Reference {
                     )
                 });
                 let tag = self.value(chosen, |t| t == OperandType::AddressTag);
-                let lower = self.value(chosen, |t| t == OperandType::DataPagePermission(DataPage::Lower));
-                let upper = self.value(chosen, |t| t == OperandType::DataPagePermission(DataPage::Upper));
+                let lower = self.value(chosen, |t| {
+                    t == OperandType::DataPagePermission(DataPage::Lower)
+                });
+                let upper = self.value(chosen, |t| {
+                    t == OperandType::DataPagePermission(DataPage::Upper)
+                });
                 let code = self.value(chosen, |t| t == OperandType::CodePlacement);
                 let place = placement.map(|index| self.values[index][chosen[index]]);
-                let at_start = place == Some(OperandValue::AccessPlacement(AccessPlacement::LowerPageStart));
+                let at_start = place
+                    == Some(OperandValue::AccessPlacement(
+                        AccessPlacement::LowerPageStart,
+                    ));
                 let untagged = matches!(tag, None | Some(OperandValue::Bits(0)));
                 let page_read_write = lower == Some(READ_WRITE);
                 let code_at_end = code == Some(OperandValue::CodePlacement(CodePlacement::PageEnd));
-                known.moved = (placement.is_some() && !(at_start && untagged && page_read_write)) || code_at_end;
+                known.moved = (placement.is_some() && !(at_start && untagged && page_read_write))
+                    || code_at_end;
                 if let Some(index) = placement.filter(|_| !at_start) {
                     self.witness("moved", type_name(self.types[index]));
                 }
@@ -1982,9 +2043,13 @@ impl Reference {
                             | AccessPlacement::StraddlesInsideElement
                     ))
                 );
-                known.partial_store = self.stores && straddles && page_read_write && upper != Some(READ_WRITE);
+                known.partial_store =
+                    self.stores && straddles && page_read_write && upper != Some(READ_WRITE);
                 if known.partial_store {
-                    self.witness("partial_store", type_name(self.types[placement.unwrap_or(0)]));
+                    self.witness(
+                        "partial_store",
+                        type_name(self.types[placement.unwrap_or(0)]),
+                    );
                     self.witness("partial_store", "DataPagePermission(Lower)");
                     self.witness("partial_store", "DataPagePermission(Upper)");
                     self.witness("partial_store", self.store_kind());
@@ -1993,16 +2058,22 @@ impl Reference {
             Stage::Condition => {}
             Stage::Flags => {
                 if let (Some(condition), Some(flags)) = (self.condition, self.flags)
-                    && let (OperandValue::Bits(code), OperandValue::ConditionFlags(now)) =
-                        (self.values[condition][chosen[condition]], self.values[flags][chosen[flags]])
+                    && let (OperandValue::Bits(code), OperandValue::ConditionFlags(now)) = (
+                        self.values[condition][chosen[condition]],
+                        self.values[flags][chosen[flags]],
+                    )
                 {
                     let holds = CONDITIONS[code as usize].holds(now);
                     known.holds = Some(holds);
                     self.witness("condition_holds", "Condition and ConditionFlags");
                     // Only a select or a compare reads by its path; the first condition with the first flags where
                     // it holds, and where it fails, is each path's representative.
-                    let mnemonic = self.instruction.to_record().map_or("", |record| record.mnemonic);
-                    let chooses = self.compare || ["csel", "csinc", "csinv", "csneg", "fcsel"].contains(&mnemonic);
+                    let mnemonic = self
+                        .instruction
+                        .to_record()
+                        .map_or("", |record| record.mnemonic);
+                    let chooses = self.compare
+                        || ["csel", "csinc", "csinv", "csneg", "fcsel"].contains(&mnemonic);
                     let OperandValue::Bits(first) = self.values[condition][0] else {
                         panic!("{:?}", self.instruction);
                     };
@@ -2010,7 +2081,8 @@ impl Reference {
                         matches!(value, OperandValue::ConditionFlags(value)
                             if CONDITIONS[first as usize].holds(*value) == holds)
                     });
-                    known.first_of_path = !chooses || (chosen[condition] == 0 && Some(chosen[flags]) == first_flags);
+                    known.first_of_path =
+                        !chooses || (chosen[condition] == 0 && Some(chosen[flags]) == first_flags);
                     if !chooses {
                         self.witness("path_representative", "selection");
                     }
@@ -2025,15 +2097,26 @@ impl Reference {
             Stage::Field => {
                 let in_word: Vec<usize> = (0..self.types.len())
                     .filter(|index| {
-                        matches!(self.stages[*index], Stage::Register | Stage::Condition | Stage::Field)
+                        matches!(
+                            self.stages[*index],
+                            Stage::Register | Stage::Condition | Stage::Field
+                        )
                     })
                     .collect();
                 known.word = wcontainers_instruction_input_domain_arm64::encode_word(
                     self.instruction,
-                    in_word.iter().map(|index| (self.types[*index], self.values[*index][chosen[*index]])),
+                    in_word
+                        .iter()
+                        .map(|index| (self.types[*index], self.values[*index][chosen[*index]])),
                 );
-                let reserved = self.instruction.to_record().map_or(&[][..], |record| record.reserved);
-                if reserved.iter().any(|pattern| pattern.is_matching(known.word)) {
+                let reserved = self
+                    .instruction
+                    .to_record()
+                    .map_or(&[][..], |record| record.reserved);
+                if reserved
+                    .iter()
+                    .any(|pattern| pattern.is_matching(known.word))
+                {
                     known.undefined = true;
                     self.witness("undefined", "reserved field pattern");
                 }
@@ -2048,13 +2131,14 @@ impl Reference {
                 }
             }
             Stage::Predicate => {
-                for index in 0..self.types.len() {
-                    if matches!(self.types[index], OperandType::ScalablePredicateValue(_))
-                        && self.values[index][chosen[index]] != OperandValue::Bits(u64::from(u16::MAX))
-                    {
-                        known.partial_predicate = true;
-                        self.witness("partial_predicate", "ScalablePredicateValue");
-                    }
+                if self.types.iter().zip(chosen).zip(&self.values).any(
+                    |((operand_type, value), values)| {
+                        matches!(operand_type, OperandType::ScalablePredicateValue(_))
+                            && values[*value] != OperandValue::Bits(u64::from(u16::MAX))
+                    },
+                ) {
+                    known.partial_predicate = true;
+                    self.witness("partial_predicate", "ScalablePredicateValue");
                 }
             }
             Stage::Data => {
@@ -2069,7 +2153,9 @@ impl Reference {
                     return known;
                 };
                 for operand_type in &self.types {
-                    if let Some((lanes, precision)) = to_documented_source_lanes(*operand_type, word, &state) {
+                    if let Some((lanes, precision)) =
+                        to_documented_source_lanes(*operand_type, word, &state)
+                    {
                         if lanes.iter().all(|lane| is_nonfinite(*lane, precision)) {
                             known.nonfinite = true;
                             self.witness("nonfinite_source", kind_name(*operand_type));
@@ -2083,8 +2169,8 @@ impl Reference {
             }
             Stage::Control => {
                 known.first_control = true;
-                for index in 0..self.types.len() {
-                    if self.stages[index] == Stage::Control && chosen[index] != 0 {
+                for (index, value) in chosen.iter().enumerate() {
+                    if self.stages[index] == Stage::Control && *value != 0 {
                         known.first_control = false;
                         self.witness("first_control", kind_name(self.types[index]));
                     }
@@ -2107,7 +2193,11 @@ impl Reference {
             "store: scalable".into()
         } else if to_element_access(self.instruction).is_some() {
             "store: element".into()
-        } else if wcontainers_processor_architecture_arm64::StructureInstruction::new(self.instruction).is_some() {
+        } else if wcontainers_processor_architecture_arm64::StructureInstruction::new(
+            self.instruction,
+        )
+        .is_some()
+        {
             "store: structure".into()
         } else {
             "store: tag".into()
@@ -2121,22 +2211,25 @@ impl Reference {
         let held = known.held & (1 << index) != 0;
         // A source the path does not read, and FPCR where it compares nothing, take each value on the path's first
         // condition and flags.
-        if known.first_of_path && !known.undefined {
-            if (stage == Stage::Data && !self.is_read(index, known) && held)
-                || (stage == Stage::Control && !self.compares(known))
-            {
-                return Takes::EachOnce(every);
-            }
+        if known.first_of_path
+            && !known.undefined
+            && ((stage == Stage::Data && !self.is_read(index, known) && held)
+                || (stage == Stage::Control && !self.compares(known)))
+        {
+            return Takes::EachOnce(every);
         }
         // An MRS or MSR reaches one register: each other register the state holds takes each value once.
         let reached = |register: HeldRegister| -> Option<Takes> {
-            let OperandValue::Bits(field) = self.value(chosen, |t| matches!(t, OperandType::SystemRegister(_)))?
+            let OperandValue::Bits(field) =
+                self.value(chosen, |t| matches!(t, OperandType::SystemRegister(_)))?
             else {
                 return None;
             };
             Some(if known.undefined {
                 Takes::Every(vec![self.representative(index)])
-            } else if to_system_register_access(field as u32) == SystemRegisterAccess::Held(register) {
+            } else if to_system_register_access(field as u32)
+                == SystemRegisterAccess::Held(register)
+            {
                 Takes::Every(every.clone())
             } else {
                 Takes::EachOnce(every.clone())
@@ -2169,10 +2262,15 @@ impl Reference {
         let beside = (!known.own_registers || known.partial_predicate)
             && matches!(stage, Stage::Data | Stage::Control | Stage::Written);
         let moved_access = known.moved
-            && (to_scalable_access(self.instruction).is_some() || to_element_access(self.instruction).is_some())
+            && (to_scalable_access(self.instruction).is_some()
+                || to_element_access(self.instruction).is_some())
             && (stage == Stage::Predicate || self.is_offset(index));
         let listed = matches!(self.types[index], OperandType::ListedVectorValue { .. });
-        if beside || moved_access || listed { Takes::EachOnce(values) } else { Takes::Every(values) }
+        if beside || moved_access || listed {
+            Takes::EachOnce(values)
+        } else {
+            Takes::Every(values)
+        }
     }
 
     /// The values the operand takes, given the operands chosen before it.
@@ -2181,7 +2279,12 @@ impl Reference {
         let all: Vec<usize> = (0..self.values[index].len()).collect();
         let one = vec![self.representative(index)];
         // Off the representative path each source takes the value after its rank, every other operand one value.
-        if !known.first_of_path && matches!(stage, Stage::Field | Stage::Data | Stage::Control | Stage::Written) {
+        if !known.first_of_path
+            && matches!(
+                stage,
+                Stage::Field | Stage::Data | Stage::Control | Stage::Written
+            )
+        {
             return vec![self.sources[index].map_or(self.representative(index), |rank| rank + 1)];
         }
         let read = self.is_read(index, known);
@@ -2191,13 +2294,24 @@ impl Reference {
                 .filter(|value| {
                     let value = self.values[index][*value];
                     filter(value)
-                        && Arm64InputDomain.is_value_of_word(self.instruction, self.types[index], value, known.word)
+                        && Arm64InputDomain.is_value_of_word(
+                            self.instruction,
+                            self.types[index],
+                            value,
+                            known.word,
+                        )
                 })
                 .collect()
         };
         match stage {
             Stage::Register | Stage::Selector | Stage::Condition => all,
-            Stage::Predicate => if known.undefined { one } else { all },
+            Stage::Predicate => {
+                if known.undefined {
+                    one
+                } else {
+                    all
+                }
+            }
             Stage::Placement => {
                 let place = self.value(chosen, |t| {
                     matches!(
@@ -2216,7 +2330,10 @@ impl Reference {
                             | AccessPlacement::UpperPageStart
                     ))
                 );
-                let reaches_lower = place != Some(OperandValue::AccessPlacement(AccessPlacement::UpperPageStart));
+                let reaches_lower = place
+                    != Some(OperandValue::AccessPlacement(
+                        AccessPlacement::UpperPageStart,
+                    ));
                 let past = matches!(
                     self.value(chosen, |t| t == OperandType::AddressTag),
                     Some(OperandValue::Bits(high)) if high & PAST_ADDRESSABLE_BELOW_TAG != 0
@@ -2229,10 +2346,23 @@ impl Reference {
                     _ => all,
                 }
             }
-            Stage::Field => if (known.moved && !self.is_offset(index)) || !read { one } else { all },
-            Stage::Flags => if known.moved { one } else { all },
+            Stage::Field => {
+                if (known.moved && !self.is_offset(index)) || !read {
+                    one
+                } else {
+                    all
+                }
+            }
+            Stage::Flags => {
+                if known.moved {
+                    one
+                } else {
+                    all
+                }
+            }
             Stage::Data => {
-                let decided = known.undefined || (known.moved && !known.partial_store && !self.is_offset(index));
+                let decided = known.undefined
+                    || (known.moved && !known.partial_store && !self.is_offset(index));
                 if decided || known.held & (1 << index) == 0 || !read {
                     return one;
                 }
@@ -2285,9 +2415,21 @@ impl Reference {
                 own_registers: true,
                 partial_predicate: false,
             };
-            let start = self.order.iter().take_while(|index| self.stages[**index] == Stage::Register).count();
+            let start = self
+                .order
+                .iter()
+                .take_while(|index| self.stages[**index] == Stage::Register)
+                .count();
             let known = self.learn(known, Stage::Register, &chosen, assignment);
-            self.descend(start, Stage::Register, &mut chosen, known, assignment, &mut Vec::new(), &mut classes);
+            self.descend(
+                start,
+                Stage::Register,
+                &mut chosen,
+                known,
+                assignment,
+                &mut Vec::new(),
+                &mut classes,
+            );
         }
         classes
     }
@@ -2304,9 +2446,15 @@ impl Reference {
         classes: &mut Classes,
     ) {
         let Some(&index) = self.order.get(depth) else {
-            let rows = beside.iter().map(|(_, values)| values.len()).max().unwrap_or(1);
+            let rows = beside
+                .iter()
+                .map(|(_, values)| values.len())
+                .max()
+                .unwrap_or(1);
             let profile: Vec<Option<usize>> = (0..chosen.len())
-                .map(|operand| (!beside.iter().any(|(other, _)| *other == operand)).then_some(chosen[operand]))
+                .map(|operand| {
+                    (!beside.iter().any(|(other, _)| *other == operand)).then_some(chosen[operand])
+                })
                 .collect();
             let class = classes.entry(profile).or_default();
             class.0 += rows;
@@ -2353,9 +2501,15 @@ impl Reference {
     fn classify(&self, states: &[Vec<OperandValue>]) -> Classes {
         let mut classes = Classes::new();
         for state in states {
-            let position = |index: usize| self.values[index].iter().position(|value| *value == state[index]);
+            let position = |index: usize| {
+                self.values[index]
+                    .iter()
+                    .position(|value| *value == state[index])
+            };
             let Some(assignment) = self.assignments.iter().position(|assignment| {
-                assignment.iter().all(|(index, value)| position(*index) == Some(*value))
+                assignment
+                    .iter()
+                    .all(|(index, value)| position(*index) == Some(*value))
             }) else {
                 classes.entry(vec![None; 1]).or_default().0 += 1;
                 continue;
@@ -2382,7 +2536,11 @@ impl Reference {
             let mut last = Stage::Register;
             let mut profile: Vec<Option<usize>> = chosen.iter().map(|value| Some(*value)).collect();
             let mut taken: Vec<(usize, usize)> = Vec::new();
-            for &index in self.order.iter().skip_while(|index| self.stages[**index] == Stage::Register) {
+            for &index in self
+                .order
+                .iter()
+                .skip_while(|index| self.stages[**index] == Stage::Register)
+            {
                 let stage = self.stages[index];
                 for between in [
                     Stage::Selector,
@@ -2437,7 +2595,10 @@ impl Reference {
 /// (the next ordinary number of its kind), then each names each special register of its kind while the others keep
 /// theirs, then each two of a kind name one register, an ordinary one and each special one; operands that encode one
 /// field name one register.
-fn to_documented_assignments(types: &[OperandType], values: &[Vec<OperandValue>]) -> Vec<Vec<(usize, usize)>> {
+fn to_documented_assignments(
+    types: &[OperandType],
+    values: &[Vec<OperandValue>],
+) -> Vec<Vec<(usize, usize)>> {
     let field_of = |t: OperandType| match t {
         OperandType::RegisterNumber(field)
         | OperandType::VectorRegisterNumber(field)
@@ -2450,7 +2611,9 @@ fn to_documented_assignments(types: &[OperandType], values: &[Vec<OperandValue>]
     let mut named: Vec<usize> = Vec::new();
     for index in 0..types.len() {
         if let Some(field) = field_of(types[index])
-            && !named.iter().any(|other| field_of(types[*other]) == Some(field))
+            && !named
+                .iter()
+                .any(|other| field_of(types[*other]) == Some(field))
         {
             named.push(index);
         }
@@ -2459,10 +2622,16 @@ fn to_documented_assignments(types: &[OperandType], values: &[Vec<OperandValue>]
         return vec![Vec::new()];
     }
     let ordinary = |index: usize| -> Vec<OperandValue> {
-        Arm64InputDomain.generate_distinct_register_numbers(types[index]).collect()
+        Arm64InputDomain
+            .generate_distinct_register_numbers(types[index])
+            .collect()
     };
     let special = |index: usize| -> Vec<OperandValue> {
-        values[index].iter().copied().filter(|value| !ordinary(index).contains(value)).collect()
+        values[index]
+            .iter()
+            .copied()
+            .filter(|value| !ordinary(index).contains(value))
+            .collect()
     };
     let mut next = [0_usize; 3];
     let base: Vec<OperandValue> = named
@@ -2505,8 +2674,15 @@ fn to_documented_assignments(types: &[OperandType], values: &[Vec<OperandValue>]
             (0..types.len())
                 .filter_map(|index| {
                     let field = field_of(types[index])?;
-                    let place = named.iter().position(|other| field_of(types[*other]) == Some(field))?;
-                    Some((index, values[index].iter().position(|value| *value == choice[place])?))
+                    let place = named
+                        .iter()
+                        .position(|other| field_of(types[*other]) == Some(field))?;
+                    Some((
+                        index,
+                        values[index]
+                            .iter()
+                            .position(|value| *value == choice[place])?,
+                    ))
                 })
                 .collect()
         })
@@ -2518,8 +2694,12 @@ fn kind_name(operand_type: OperandType) -> String {
     let text = format!("{operand_type:?}");
     let head = |text: &str| text.split(['(', ' ', '{']).next().unwrap_or("").to_string();
     match operand_type {
-        OperandType::AdvancedSimd(SimdOperand::Lanes { kind, .. }) => format!("AdvancedSimd::Lanes:{kind:?}"),
-        OperandType::AdvancedSimd(SimdOperand::Element { kind, .. }) => format!("AdvancedSimd::Element:{kind:?}"),
+        OperandType::AdvancedSimd(SimdOperand::Lanes { kind, .. }) => {
+            format!("AdvancedSimd::Lanes:{kind:?}")
+        }
+        OperandType::AdvancedSimd(SimdOperand::Element { kind, .. }) => {
+            format!("AdvancedSimd::Element:{kind:?}")
+        }
         OperandType::AdvancedSimd(_) => "AdvancedSimd".into(),
         OperandType::Remaining(RemainingOperand::IndexedElement { values, .. }) => {
             format!("Remaining::IndexedElement:{values:?}")
@@ -2532,7 +2712,11 @@ fn kind_name(operand_type: OperandType) -> String {
 
 /// The name of an operand's type.
 fn type_name(operand_type: OperandType) -> String {
-    format!("{operand_type:?}").split(['(', ' ', '{']).next().unwrap_or("").to_string()
+    format!("{operand_type:?}")
+        .split(['(', ' ', '{'])
+        .next()
+        .unwrap_or("")
+        .to_string()
         + match operand_type {
             OperandType::DataPagePermission(DataPage::Lower) => "(Lower)",
             OperandType::DataPagePermission(DataPage::Upper) => "(Upper)",
@@ -2561,13 +2745,24 @@ fn to_indexed_lanes(
 ) -> Vec<u64> {
     use wcontainers_processor_architecture_arm64::sve_remaining::IndexLayout as L;
     let (register, index) = match layout {
-        L::HighThree => (read(word, 16, 3), (read(word, 22, 1) << 2) | read(word, 19, 2)),
+        L::HighThree => (
+            read(word, 16, 3),
+            (read(word, 22, 1) << 2) | read(word, 19, 2),
+        ),
         L::Two => (read(word, 16, 3), read(word, 19, 2)),
         L::One => (read(word, 16, 4), read(word, 20, 1)),
-        L::LongThree => (read(word, 16, 3), (read(word, 19, 2) << 1) | read(word, 11, 1)),
-        L::LongTwo => (read(word, 16, 4), (read(word, 20, 1) << 1) | read(word, 11, 1)),
+        L::LongThree => (
+            read(word, 16, 3),
+            (read(word, 19, 2) << 1) | read(word, 11, 1),
+        ),
+        L::LongTwo => (
+            read(word, 16, 4),
+            (read(word, 20, 1) << 1) | read(word, 11, 1),
+        ),
     };
-    to_lanes(vectors[register as usize], bits)[(index * group) as usize..((index + 1) * group) as usize].to_vec()
+    to_lanes(vectors[register as usize], bits)
+        [(index * group) as usize..((index + 1) * group) as usize]
+        .to_vec()
 }
 
 /// The lanes the state holds of a floating-point source whose lanes each give a rounded result of their own: the
@@ -2594,38 +2789,154 @@ fn to_documented_source_lanes(
 /// For each fact the generator can learn and each operand kind that can set it, an instruction whose states it
 /// changes: the smallest such instruction.
 const FAMILIES: [(&str, &str, Instruction<Infallible>); 75] = [
-    ("nonfinite_source", "FloatingPointValue", Instruction::FcvtDoubleToSingle),
-    ("nonfinite_source", "ConvertedFloatingPoint", Instruction::FcvtasIntegerHalfTo32),
-    ("nonfinite_source", "AdvancedSimd::Lanes:FloatingPoint", Instruction::FcvtxnScalar),
-    ("nonfinite_source", "AdvancedSimd::Lanes:FloatingPointGrouped", Instruction::FmulZZZI64),
-    ("nonfinite_source", "AdvancedSimd::Lanes:FloatingPointAddend", Instruction::FmlaZZZI64),
-    ("nonfinite_source", "AdvancedSimd::Lanes:ConvertedFloatingPoint", Instruction::FcvtasScalarRegister16),
-    ("nonfinite_source", "AdvancedSimd::Lanes:FloatingPointEstimate", Instruction::FrecpeScalarRegister16),
-    ("nonfinite_source", "AdvancedSimd::Element:FloatingPoint", Instruction::FmulScalarRegisterElement16),
-    ("nonfinite_source", "AdvancedSimd::Element:FloatingPointGrouped", Instruction::Fmlal2VectorElement),
-    ("nonfinite_source", "Remaining::SizedFloatingPoint", Instruction::FlogbZPmZ),
-    ("nonfinite_source", "Remaining::IndexedElement:FloatingPoint", Instruction::FmulZZZI64),
-    ("subnormal_source", "FloatingPointValue", Instruction::FaddDouble),
-    ("subnormal_source", "AdvancedSimd::Lanes:FloatingPoint", Instruction::FmulScalarRegisterElement16),
-    ("subnormal_source", "AdvancedSimd::Lanes:FloatingPointGrouped", Instruction::FmulZZZI64),
-    ("subnormal_source", "AdvancedSimd::Lanes:FloatingPointAddend", Instruction::FmlaZZZI64),
-    ("subnormal_source", "AdvancedSimd::Element:FloatingPoint", Instruction::FmulScalarRegisterElement16),
-    ("subnormal_source", "AdvancedSimd::Element:FloatingPointGrouped", Instruction::Fmlal2VectorElement),
-    ("subnormal_source", "Remaining::IndexedElement:FloatingPoint", Instruction::FmulZZZI64),
-    ("first_control", "FloatingPointControl(SingleOrDouble)", Instruction::ScvtfIntegerImmediate32ToDouble),
-    ("first_control", "FloatingPointControl(Half)", Instruction::FcvtasIntegerHalfTo32),
-    ("first_control", "FloatingPointControl(Conversion)", Instruction::FcvtHalfToDouble),
-    ("partial_predicate", "ScalablePredicateValue", Instruction::ScvtfZPmZHtoH),
-    ("register_representative", "RegisterNumber", Instruction::Asrv32),
-    ("register_representative", "VectorRegisterNumber", Instruction::TbxVectorOne),
-    ("register_representative", "PredicateRegisterNumber", Instruction::Wrffr),
-    ("register_representative", "ScalableVectorNumber", Instruction::PmullbZZZ128),
-    ("register_representative", "PredicateNumber", Instruction::ScvtfZPmZHtoH),
-    ("register_representative", "VectorListNumber", Instruction::St1I64),
+    (
+        "nonfinite_source",
+        "FloatingPointValue",
+        Instruction::FcvtDoubleToSingle,
+    ),
+    (
+        "nonfinite_source",
+        "ConvertedFloatingPoint",
+        Instruction::FcvtasIntegerHalfTo32,
+    ),
+    (
+        "nonfinite_source",
+        "AdvancedSimd::Lanes:FloatingPoint",
+        Instruction::FcvtxnScalar,
+    ),
+    (
+        "nonfinite_source",
+        "AdvancedSimd::Lanes:FloatingPointGrouped",
+        Instruction::FmulZZZI64,
+    ),
+    (
+        "nonfinite_source",
+        "AdvancedSimd::Lanes:FloatingPointAddend",
+        Instruction::FmlaZZZI64,
+    ),
+    (
+        "nonfinite_source",
+        "AdvancedSimd::Lanes:ConvertedFloatingPoint",
+        Instruction::FcvtasScalarRegister16,
+    ),
+    (
+        "nonfinite_source",
+        "AdvancedSimd::Lanes:FloatingPointEstimate",
+        Instruction::FrecpeScalarRegister16,
+    ),
+    (
+        "nonfinite_source",
+        "AdvancedSimd::Element:FloatingPoint",
+        Instruction::FmulScalarRegisterElement16,
+    ),
+    (
+        "nonfinite_source",
+        "AdvancedSimd::Element:FloatingPointGrouped",
+        Instruction::Fmlal2VectorElement,
+    ),
+    (
+        "nonfinite_source",
+        "Remaining::SizedFloatingPoint",
+        Instruction::FlogbZPmZ,
+    ),
+    (
+        "nonfinite_source",
+        "Remaining::IndexedElement:FloatingPoint",
+        Instruction::FmulZZZI64,
+    ),
+    (
+        "subnormal_source",
+        "FloatingPointValue",
+        Instruction::FaddDouble,
+    ),
+    (
+        "subnormal_source",
+        "AdvancedSimd::Lanes:FloatingPoint",
+        Instruction::FmulScalarRegisterElement16,
+    ),
+    (
+        "subnormal_source",
+        "AdvancedSimd::Lanes:FloatingPointGrouped",
+        Instruction::FmulZZZI64,
+    ),
+    (
+        "subnormal_source",
+        "AdvancedSimd::Lanes:FloatingPointAddend",
+        Instruction::FmlaZZZI64,
+    ),
+    (
+        "subnormal_source",
+        "AdvancedSimd::Element:FloatingPoint",
+        Instruction::FmulScalarRegisterElement16,
+    ),
+    (
+        "subnormal_source",
+        "AdvancedSimd::Element:FloatingPointGrouped",
+        Instruction::Fmlal2VectorElement,
+    ),
+    (
+        "subnormal_source",
+        "Remaining::IndexedElement:FloatingPoint",
+        Instruction::FmulZZZI64,
+    ),
+    (
+        "first_control",
+        "FloatingPointControl(SingleOrDouble)",
+        Instruction::ScvtfIntegerImmediate32ToDouble,
+    ),
+    (
+        "first_control",
+        "FloatingPointControl(Half)",
+        Instruction::FcvtasIntegerHalfTo32,
+    ),
+    (
+        "first_control",
+        "FloatingPointControl(Conversion)",
+        Instruction::FcvtHalfToDouble,
+    ),
+    (
+        "partial_predicate",
+        "ScalablePredicateValue",
+        Instruction::ScvtfZPmZHtoH,
+    ),
+    (
+        "register_representative",
+        "RegisterNumber",
+        Instruction::Asrv32,
+    ),
+    (
+        "register_representative",
+        "VectorRegisterNumber",
+        Instruction::TbxVectorOne,
+    ),
+    (
+        "register_representative",
+        "PredicateRegisterNumber",
+        Instruction::Wrffr,
+    ),
+    (
+        "register_representative",
+        "ScalableVectorNumber",
+        Instruction::PmullbZZZ128,
+    ),
+    (
+        "register_representative",
+        "PredicateNumber",
+        Instruction::ScvtfZPmZHtoH,
+    ),
+    (
+        "register_representative",
+        "VectorListNumber",
+        Instruction::St1I64,
+    ),
     ("held", "RegisterValue", Instruction::Fmov32ToHalf),
     ("held", "Address", Instruction::Autdza),
     ("held", "FloatingPointValue", Instruction::FcselHalf),
-    ("held", "ConvertedInteger", Instruction::ScvtfIntegerImmediate32ToDouble),
+    (
+        "held",
+        "ConvertedInteger",
+        Instruction::ScvtfIntegerImmediate32ToDouble,
+    ),
     ("held", "Comparand", Instruction::Casp64),
     ("held", "VectorValue", Instruction::AddScalar),
     ("held", "PredicateValue", Instruction::Pfirst),
@@ -2634,40 +2945,104 @@ const FAMILIES: [(&str, &str, Instruction<Infallible>); 75] = [
     ("held", "ScalableVectorValue", Instruction::PmullbZZZ128),
     ("held", "AdvancedSimd", Instruction::TbxVectorFour),
     ("moved", "AccessPlacement", Instruction::Ld1I64),
-    ("moved", "ScalableStructurePlacement", Instruction::St2bImmediate),
+    (
+        "moved",
+        "ScalableStructurePlacement",
+        Instruction::St2bImmediate,
+    ),
     ("moved", "ElementPlacement", Instruction::Ldnt1hZZR32),
     ("moved", "AddressTag", Instruction::Ld1I64),
     ("moved", "DataPagePermission(Lower)", Instruction::Ld1I64),
     ("moved", "CodePlacement", Instruction::Blr),
     ("partial_store", "AccessPlacement", Instruction::Stllr32),
-    ("partial_store", "ScalableStructurePlacement", Instruction::St2bImmediate),
+    (
+        "partial_store",
+        "ScalableStructurePlacement",
+        Instruction::St2bImmediate,
+    ),
     ("partial_store", "ElementPlacement", Instruction::Stnt1hZZR),
-    ("partial_store", "DataPagePermission(Lower)", Instruction::Stllr32),
-    ("partial_store", "DataPagePermission(Upper)", Instruction::Stllr32),
-    ("partial_store", "store: Transfer::Store", Instruction::Stllr32),
-    ("partial_store", "store: Transfer::StoreExclusive", Instruction::Stlxr32),
-    ("partial_store", "store: Transfer::Atomic(_)", Instruction::Ldadd32),
-    ("partial_store", "store: Transfer::CompareAndSwapPair", Instruction::Casp64),
+    (
+        "partial_store",
+        "DataPagePermission(Lower)",
+        Instruction::Stllr32,
+    ),
+    (
+        "partial_store",
+        "DataPagePermission(Upper)",
+        Instruction::Stllr32,
+    ),
+    (
+        "partial_store",
+        "store: Transfer::Store",
+        Instruction::Stllr32,
+    ),
+    (
+        "partial_store",
+        "store: Transfer::StoreExclusive",
+        Instruction::Stlxr32,
+    ),
+    (
+        "partial_store",
+        "store: Transfer::Atomic(_)",
+        Instruction::Ldadd32,
+    ),
+    (
+        "partial_store",
+        "store: Transfer::CompareAndSwapPair",
+        Instruction::Casp64,
+    ),
     ("partial_store", "store: scalable", Instruction::StrPXI),
     ("partial_store", "store: element", Instruction::Stnt1bZZR),
     ("partial_store", "store: structure", Instruction::St1I64),
     ("partial_store", "store: tag", Instruction::Stz2gImmediate64),
-    ("word", "UnsignedImmediate", Instruction::Rev64VectorRegister),
+    (
+        "word",
+        "UnsignedImmediate",
+        Instruction::Rev64VectorRegister,
+    ),
     ("word", "ShiftAmount", Instruction::AddShiftedRegister32),
     ("word", "BitmaskImmediate", Instruction::AndImmediate32),
     ("word", "SplitImmediate", Instruction::AsrZZI),
     ("word", "EveryValue", Instruction::Sqxtnb),
-    ("word", "AdvancedSimd(Field)", Instruction::SqshlScalarImmediate),
+    (
+        "word",
+        "AdvancedSimd(Field)",
+        Instruction::SqshlScalarImmediate,
+    ),
     ("word", "Remaining(Field)", Instruction::Fexpa),
-    ("undefined", "reserved register pattern", Instruction::Casp64),
-    ("undefined", "reserved field pattern", Instruction::Rev64VectorRegister),
+    (
+        "undefined",
+        "reserved register pattern",
+        Instruction::Casp64,
+    ),
+    (
+        "undefined",
+        "reserved field pattern",
+        Instruction::Rev64VectorRegister,
+    ),
     ("undefined", "unallocated", Instruction::FaddZZZ),
     ("undefined", "Sys encoding", Instruction::Sys),
-    ("undefined", "MsrRegister encoding", Instruction::MsrRegister),
+    (
+        "undefined",
+        "MsrRegister encoding",
+        Instruction::MsrRegister,
+    ),
     ("undefined", "Mrs encoding", Instruction::Mrs),
-    ("condition_holds", "Condition and ConditionFlags", Instruction::CcmnImmediate32),
-    ("path_representative", "Condition", Instruction::CcmnImmediate32),
-    ("path_representative", "ConditionFlags", Instruction::CcmnImmediate32),
+    (
+        "condition_holds",
+        "Condition and ConditionFlags",
+        Instruction::CcmnImmediate32,
+    ),
+    (
+        "path_representative",
+        "Condition",
+        Instruction::CcmnImmediate32,
+    ),
+    (
+        "path_representative",
+        "ConditionFlags",
+        Instruction::CcmnImmediate32,
+    ),
     ("path_representative", "selection", Instruction::BCond),
 ];
 
@@ -2689,8 +3064,16 @@ fn every_fact_from_every_operand_kind_gives_the_documented_states() {
             let actual = reference.classify(&operands);
             let states: usize = expected.values().map(|(rows, _)| rows).sum();
             if expected != actual {
-                let missing: Vec<_> = expected.iter().filter(|(k, v)| actual.get(*k) != Some(v)).take(3).collect();
-                let extra: Vec<_> = actual.iter().filter(|(k, v)| expected.get(*k) != Some(v)).take(3).collect();
+                let missing: Vec<_> = expected
+                    .iter()
+                    .filter(|(k, v)| actual.get(*k) != Some(v))
+                    .take(3)
+                    .collect();
+                let extra: Vec<_> = actual
+                    .iter()
+                    .filter(|(k, v)| expected.get(*k) != Some(v))
+                    .take(3)
+                    .collect();
                 failures.push(format!(
                     "{name}: documented {states} states in {} classes, generated {} in {}; documented, not \
                      generated: {missing:?}; generated, not documented: {extra:?}",
