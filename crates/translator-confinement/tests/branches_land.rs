@@ -1157,8 +1157,8 @@ fn a_withheld_register_is_stood_in_for_by_t_where_the_route_needs_no_t() {
 }
 
 /// The slow path a page test is counted as (guest-cpu `NativeReason`): in front of a load or store of more than 16
-/// bytes, an access that may cross a page; of 16 bytes or fewer, a host-model result routed; a one-byte access needs no
-/// page test.
+/// bytes, an access that may cross a page; of 16 bytes or fewer, a host-model result routed; a one-byte access, and a
+/// form that must be aligned (no aligned access crosses a page), need no page test.
 #[test]
 fn a_page_test_is_counted_by_the_access_s_size() {
     use wcontainers_guest_cpu::position::NativeReason;
@@ -1173,6 +1173,8 @@ fn a_page_test_is_counted_by_the_access_s_size() {
         ("ldr q0, [x1]", 0x3dc0_0020, 0, 1),
         ("ld1 {v0.16b-v2.16b}, [x1]", 0x4c40_6020, 1, 0),
         ("ldrb w0, [x1]", 0x3940_0020, 0, 0),
+        ("ldar x0, [x1]", 0xc8df_fc20, 0, 0),
+        ("ld1 {v0.b}[0], [sp], x2", 0x0dc2_03e0, 0, 0),
     ] {
         for way in [Way::Machine, Way::Process, WINDOW_WAY] {
             let out = translate_instructions::<Translating>(
@@ -1220,5 +1222,25 @@ fn a_call_through_a_register_builds_its_return_address_once() {
             let built = t.words.iter().filter(|&&w| w == low_half).count();
             assert_eq!(built, 1, "{name} {way:?}: {:08x?}", t.words);
         }
+    }
+}
+
+/// A load pair into the zero register twice, written back (`ldp xzr, xzr, [x1], #16`), loads into one register twice,
+/// which Arm leaves open (CONSTRAINED UNPREDICTABLE: a chip may skip the write back), so in the machine and process ways
+/// its first element goes to t (carry.rs `collision`): no word written is a 64-bit `ldp` (Arm ARM: post-index, signed
+/// offset, pre-index) naming one register twice.
+#[test]
+fn a_load_pair_into_the_zero_register_twice_names_no_register_twice() {
+    let twice = |w: u32| {
+        [0xa8c0_0000, 0xa940_0000, 0xa9c0_0000].contains(&(w & 0xffc0_0000))
+            && w & 31 == w >> 10 & 31
+    };
+    for way in [Way::Machine, Way::Process] {
+        let t = translated(&[0xa8c1_7c3f], LookAhead::None, &way);
+        assert!(
+            !t.words.iter().any(|&w| twice(w)),
+            "{way:?}: {:08x?}",
+            t.words
+        );
     }
 }

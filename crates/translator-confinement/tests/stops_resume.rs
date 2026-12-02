@@ -1194,9 +1194,9 @@ fn a_stop_anywhere_in_a_pc_relative_instruction_goes_on_as_the_guest_s() {
                 0x1800_0024, // ldr w4, .+4
                 0x1000_004f, // adr x15, .+8
                 0x5800_0057, // ldr x23, .+8
-                0x9800_0045, // ldrsw x5, .+8
-                0x9c00_0086, // ldr q6, .+16
-                0x5c00_0047, // ldr d7, .+8
+                0x9800_0025, // ldrsw x5, .+4, a word with its top bit set
+                0x9cff_ff86, // ldr q6, .-16
+                0x5cff_ffc7, // ldr d7, .-8
                 0x1c00_0028, // ldr s8, .+4
                 0xd503_201f, // nop
             ],
@@ -1534,27 +1534,29 @@ fn an_access_into_an_unmapped_page_faults_with_nothing_written() {
         ("str x2, [x1, x4]", 0xf824_6822),
         ("st1 {v0.16b-v2.16b}, [x5]", 0x4c00_60a0),
     ] {
-        let p = program(name, &[word])
+        // First `ld1 {v0.16b-v2.16b}, [x6]` from the data, so that the vector stores write bytes the data does not hold.
+        let p = program(name, &[0x4c40_60c0, word])
             .with(1, end)
             .with(4, -4i64 as u64)
-            .with(5, end - 40);
+            .with(5, end - 40)
+            .with(6, DATA);
         cases.push((p, &ALL_WAYS, |_| Ends::Fault));
     }
-    // In a loop whose copy runs once x1 is found aligned: `str x3, [x15, x0, lsl #3]` names x15, which the window way
-    // withholds, so the lowest free register, x1, stands in for it; x1's test before the loop says nothing of x15, so
-    // the store still has its page test, and across the end of the data it faults with nothing written.
+    // In a loop whose copy runs once x1 is found aligned: `str x3, [x18, x0, lsl #3]` names x18, which every way
+    // withholds; in process the lowest free register, x1, stands in for it. x1's test before the loop says nothing of
+    // x18, so the store still has its page test, and across the end of the data it faults with nothing written.
     let mut looped = program(
         "a stand-in for a base tested before the loop",
         &[
             0xf860_7822, // ldr x2, [x1, x0, lsl #3]
-            0xf820_79e3, // str x3, [x15, x0, lsl #3]
+            0xf820_7a43, // str x3, [x18, x0, lsl #3]
             0xf100_0400, // subs x0, x0, #1
             0x54ff_ffa1, // b.ne the ldr
         ],
     )
     .with(0, 1)
-    .with(15, end - 12);
+    .with(18, end - 12);
     looped.look_ahead = LookAhead::Full;
-    cases.push((looped, &[WINDOW_WAY], |_| Ends::Fault));
+    cases.push((looped, &ALL_WAYS, |_| Ends::Fault));
     each(&cases);
 }
