@@ -1,0 +1,469 @@
+//! What the module documentation promises of the states, checked on every listed instruction's states: the FPCR bits a
+//! chip holds, register numbers chosen together, an access that only moves, FPSR beside FPCR, a system register
+//! encoding that decides the outcome alone, and a condition that only chooses a path.
+
+use std::collections::BTreeMap;
+use std::convert::Infallible;
+
+use wcontainers_distinguishing_state_generator_arm64::CriticalValueCut;
+use wcontainers_instruction_input_domain::InstructionInputDomain;
+use wcontainers_instruction_input_domain_arm64::{
+    AccessPlacement, Arm64InputDomain, CodePlacement, DataPage, OperandType, OperandValue,
+};
+use wcontainers_processor_architecture::ProcessorArchitecture;
+use wcontainers_processor_architecture_arm64::load_store::Transfer;
+use wcontainers_processor_architecture_arm64::operand::Operand;
+use wcontainers_processor_architecture_arm64::system_instruction::to_system_instruction_bytes;
+use wcontainers_processor_architecture_arm64::system_register::{
+    SystemRegisterAccess, to_system_register_access,
+};
+use wcontainers_processor_architecture_arm64::{
+    Arm64, CONDITIONS, DataAccess, Instruction, InstructionClass, InstructionFetch,
+    LoadStoreInstruction, PagePermission, User,
+};
+
+/// The operand types of the instruction and the operands of each of its states.
+fn to_cases(instruction: Instruction<Infallible>) -> (Vec<OperandType>, Vec<Vec<OperandValue>>) {
+    let types = Arm64InputDomain.list_operand_types(instruction).collect();
+    let operands = CriticalValueCut::default()
+        .generate_states_with_operands(instruction)
+        .map(|(operands, _)| operands)
+        .collect();
+    (types, operands)
+}
+
+/// The states grouped by the operands `key` keeps, each group as the operands of its states.
+fn group(
+    operands: &[Vec<OperandValue>],
+    key: impl Fn(usize) -> bool,
+) -> BTreeMap<String, Vec<&Vec<OperandValue>>> {
+    let mut groups: BTreeMap<String, Vec<&Vec<OperandValue>>> = BTreeMap::new();
+    for state in operands {
+        let kept: Vec<_> = state
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| key(*index))
+            .map(|(_, value)| value)
+            .collect();
+        groups.entry(format!("{kept:?}")).or_default().push(state);
+    }
+    groups
+}
+
+/// How many values the operand takes among the states.
+fn count_values(states: &[&Vec<OperandValue>], operand: usize) -> usize {
+    let mut values: Vec<OperandValue> = Vec::new();
+    for state in states {
+        if !values.contains(&state[operand]) {
+            values.push(state[operand]);
+        }
+    }
+    values.len()
+}
+
+/// Whether every register number operand of the state names a register of its own: an ordinary one, another than any
+/// other field's. Only under this first choice do the other operands take every combination.
+fn is_first_register_choice(types: &[OperandType], state: &[OperandValue]) -> bool {
+    let numbers: Vec<usize> = (0..types.len())
+        .filter(|index| {
+            matches!(
+                types[*index],
+                OperandType::RegisterNumber(_)
+                    | OperandType::VectorRegisterNumber(_)
+                    | OperandType::PredicateRegisterNumber(_)
+                    | OperandType::ScalableVectorNumber { .. }
+                    | OperandType::PredicateNumber(_)
+                    | OperandType::VectorListNumber(_)
+            )
+        })
+        .collect();
+    numbers.iter().all(|index| {
+        Arm64InputDomain
+            .generate_distinct_register_numbers(types[*index])
+            .any(|number| number == state[*index])
+    }) && numbers.iter().all(|first| {
+        numbers
+            .iter()
+            .all(|second| types[*first] == types[*second] || state[*first] != state[*second])
+    })
+}
+
+/// The bits of [FPCR](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/FPCR--Floating-point-Control-Register)
+/// a Neoverse V2 holds: AHP (26), DN (25), FZ (24), RMode (23:22) and FZ16 (19).
+const NEOVERSE_V2_FPCR_BITS: u64 = (1 << 26) | (1 << 25) | (1 << 24) | (0b11 << 22) | (1 << 19);
+
+#[test]
+fn every_state_s_fpcr_holds_only_bits_a_neoverse_v2_holds_and_each_of_them_somewhere() {
+    let mut set = 0;
+    for instruction in Arm64::<User>::list_instructions() {
+        for (_, state) in CriticalValueCut::default().generate_states_with_operands(instruction) {
+            let control = state.processor.floating_point_control;
+            assert_eq!(control & !NEOVERSE_V2_FPCR_BITS, 0, "{instruction:?}");
+            set |= control;
+        }
+    }
+    assert_eq!(set, NEOVERSE_V2_FPCR_BITS);
+}
+
+/// Whether the generator only lets the operand take each of its values once where another register number than the
+/// first choice is chosen: a register's value or a flag the instruction writes.
+const fn is_decided_by_the_register_choice(operand_type: OperandType) -> bool {
+    matches!(
+        operand_type,
+        OperandType::RegisterValue { .. } | OperandType::WrittenConditionFlags
+    )
+}
+
+/// The operand types of the instructions whose register choice the next test reads: register numbers and values,
+/// fields, and the flags they read and write.
+const fn is_plain_integer(operand_type: OperandType) -> bool {
+    matches!(
+        operand_type,
+        OperandType::RegisterNumber(_)
+            | OperandType::RegisterValue { .. }
+            | OperandType::UnsignedImmediate(_)
+            | OperandType::SignedImmediate(_)
+            | OperandType::ShiftAmount { .. }
+            | OperandType::BitmaskImmediate(_)
+            | OperandType::ConditionFlags
+            | OperandType::WrittenConditionFlags
+    )
+}
+
+/// The register numbers are chosen together: only where every register operand names a register of its own do the
+/// register values and the written flags take every combination; under any other choice each takes each of its values
+/// once, beside the others.
+#[test]
+fn only_the_first_register_choice_takes_every_combination_of_the_values() {
+    let (mut first_groups, mut other_groups) = (0, 0);
+    for instruction in Arm64::<User>::list_instructions() {
+        let Some(record) = instruction.to_record() else {
+            continue;
+        };
+        let conditional = record
+            .operands
+            .iter()
+            .any(|operand| matches!(operand, Operand::Condition(_)));
+        let (types, operands) = to_cases(instruction);
+        let integer_class = matches!(
+            record.class,
+            InstructionClass::DataProcessingImmediate | InstructionClass::DataProcessingRegister
+        );
+        if !integer_class || conditional || !types.iter().all(|t| is_plain_integer(*t)) {
+            continue;
+        }
+        for states in group(&operands, |index| {
+            !is_decided_by_the_register_choice(types[index])
+        })
+        .values()
+        {
+            let own = is_first_register_choice(&types, states[0]);
+            let counts: Vec<usize> = (0..types.len())
+                .filter(|index| is_decided_by_the_register_choice(types[*index]))
+                .map(|index| count_values(states, index))
+                .collect();
+            let product: usize = counts.iter().product();
+            let longest = counts.iter().copied().max().unwrap_or(1);
+            if product == longest {
+                continue;
+            }
+            if own {
+                first_groups += 1;
+                assert_eq!(states.len(), product, "{instruction:?}: {counts:?}");
+            } else {
+                other_groups += 1;
+                assert_eq!(states.len(), longest, "{instruction:?}: {counts:?}");
+            }
+        }
+    }
+    assert!(
+        first_groups > 0 && other_groups > 0,
+        "{first_groups} {other_groups}"
+    );
+}
+
+/// What a page the access may read and write and no code runs from allows.
+const READ_WRITE: OperandValue = OperandValue::PagePermission(PagePermission::Mapped {
+    data_access: DataAccess::ReadWrite,
+    instruction_fetch: InstructionFetch::Forbidden,
+});
+
+/// Whether the transfer writes memory.
+const fn writes(transfer: Transfer) -> bool {
+    matches!(
+        transfer,
+        Transfer::Store
+            | Transfer::StoreExclusive
+            | Transfer::Atomic(_)
+            | Transfer::CompareAndSwapPair
+    )
+}
+
+/// An access that only moves (any but the one at the lower page's start, untagged, on a page it may read and write, or
+/// an instruction at its page's end) leaves what memory holds one value; a store that faults part-way (across the
+/// boundary from a page it may write into one it may not) and an access that does not move keep every value of it.
+#[test]
+fn memory_takes_one_value_only_under_an_access_that_only_moves() {
+    let (mut moved, mut kept) = (0, 0);
+    for instruction in Arm64::<User>::list_instructions() {
+        let Some(load_store) = LoadStoreInstruction::new(instruction) else {
+            continue;
+        };
+        let (types, operands) = to_cases(instruction);
+        let find = |wanted: OperandType| types.iter().position(|t| *t == wanted);
+        let (Some(fill), Some(placement)) = (
+            find(OperandType::MemoryFill),
+            find(OperandType::AccessPlacement),
+        ) else {
+            continue;
+        };
+        let (tag, code) = (
+            find(OperandType::AddressTag),
+            find(OperandType::CodePlacement),
+        );
+        let (lower, upper) = (
+            find(OperandType::DataPagePermission(DataPage::Lower)),
+            find(OperandType::DataPagePermission(DataPage::Upper)),
+        );
+        let fills = Arm64InputDomain
+            .generate_critical_values(OperandType::MemoryFill)
+            .count();
+        let store = writes(load_store.to_operation().transfer);
+        for states in group(&operands, |index| index != fill).values() {
+            let state = states[0];
+            let page = |page: Option<usize>| page.map(|index| state[index]);
+            let plain = state[placement]
+                == OperandValue::AccessPlacement(AccessPlacement::LowerPageStart)
+                && tag.is_none_or(|index| state[index] == OperandValue::Bits(0))
+                && page(lower) == Some(READ_WRITE);
+            let only_moves = !plain
+                || code.is_some_and(|index| {
+                    state[index] == OperandValue::CodePlacement(CodePlacement::PageEnd)
+                });
+            let faults_part_way = store
+                && matches!(
+                    state[placement],
+                    OperandValue::AccessPlacement(
+                        AccessPlacement::StraddlesBoundary
+                            | AccessPlacement::StraddlesInsideVector
+                            | AccessPlacement::StraddlesInsideElement
+                    )
+                )
+                && page(lower) == Some(READ_WRITE)
+                && page(upper) != Some(READ_WRITE);
+            if only_moves && !faults_part_way {
+                moved += 1;
+                assert_eq!(count_values(states, fill), 1, "{instruction:?}");
+            } else if count_values(states, fill) == fills {
+                kept += 1;
+            }
+        }
+    }
+    assert!(moved > 0 && kept > 0, "{moved} {kept}");
+}
+
+/// FPSR before an instruction takes no flag and every flag with each value of FPCR, and each flag alone only with
+/// FPCR's first value, where the values take every combination: under the first register choice, with no predicate
+/// that leaves an element inactive (an instruction with no SVE predicate value), and not in an MRS or MSR, which
+/// reaches one register and gives each other one each of its values once, nor in an instruction with a condition,
+/// whose condition and flags choose what it reads.
+#[test]
+fn fpsr_takes_each_flag_alone_only_with_fpcr_s_first_value() {
+    let domain = Arm64InputDomain;
+    let status: Vec<OperandValue> = domain
+        .generate_critical_values(OperandType::StatusFlags)
+        .collect();
+    let (mut other_control, mut alone) = (0, 0);
+    for instruction in Arm64::<User>::list_instructions() {
+        let (types, operands) = to_cases(instruction);
+        let Some(flags) = types.iter().position(|t| *t == OperandType::StatusFlags) else {
+            continue;
+        };
+        let conditional = instruction.to_record().is_some_and(|record| {
+            record
+                .operands
+                .iter()
+                .any(|operand| matches!(operand, Operand::Condition(_)))
+        });
+        if conditional {
+            continue;
+        }
+        if types.iter().any(|t| {
+            matches!(
+                t,
+                OperandType::ScalablePredicateValue(_) | OperandType::SystemRegister(_)
+            )
+        }) {
+            continue;
+        }
+        // Each FPCR operand with its first value.
+        let controls: Vec<(usize, Option<OperandValue>)> = (0..types.len())
+            .filter(|index| matches!(types[*index], OperandType::FloatingPointControl(_)))
+            .map(|index| (index, domain.generate_critical_values(types[index]).next()))
+            .collect();
+        if controls.is_empty() {
+            continue;
+        }
+        for state in operands
+            .iter()
+            .filter(|state| is_first_register_choice(&types, state))
+        {
+            if controls
+                .iter()
+                .any(|(index, first)| Some(state[*index]) != *first)
+            {
+                other_control += 1;
+                assert!(
+                    status[..2].contains(&state[flags]),
+                    "{instruction:?}: {:?}",
+                    state[flags]
+                );
+            } else if !status[..2].contains(&state[flags]) {
+                alone += 1;
+            }
+        }
+    }
+    assert!(other_control > 0 && alone > 0, "{other_control} {alone}");
+}
+
+/// An MRS, MSR, SYS or SYSL whose encoding is undefined or trapped at EL0 (or an MSR of a register it may only read,
+/// a SYS that reaches no memory, and every SYSL) decides the outcome whatever the state holds: each such word is in
+/// one state, while a word that reaches a held register is in several.
+#[test]
+fn a_system_encoding_that_decides_the_outcome_alone_is_in_one_state() {
+    let (mut decided, mut held) = (0, 0);
+    for instruction in [
+        Instruction::Mrs,
+        Instruction::MsrRegister,
+        Instruction::Sys,
+        Instruction::Sysl,
+    ] {
+        let (types, operands) = to_cases(instruction);
+        let Some(selector) = types
+            .iter()
+            .position(|t| matches!(t, OperandType::SystemRegister(_)))
+        else {
+            panic!("{instruction:?} has no system register operand");
+        };
+        let in_word = |index: usize| {
+            matches!(
+                types[index],
+                OperandType::RegisterNumber(_) | OperandType::SystemRegister(_)
+            )
+        };
+        for states in group(&operands, in_word).values() {
+            let OperandValue::Bits(field) = states[0][selector] else {
+                panic!("{instruction:?}: {:?}", states[0][selector]);
+            };
+            let field = field as u32;
+            let alone = match instruction {
+                Instruction::Sys => to_system_instruction_bytes(field).is_none(),
+                Instruction::Sysl => true,
+                _ => match to_system_register_access(field) {
+                    SystemRegisterAccess::Undefined | SystemRegisterAccess::Trapped => true,
+                    SystemRegisterAccess::Held(_) | SystemRegisterAccess::ReadsZero => false,
+                    _ => instruction == Instruction::MsrRegister,
+                },
+            };
+            if alone {
+                decided += 1;
+                assert_eq!(states.len(), 1, "{instruction:?} {field:#x}");
+            } else if matches!(
+                to_system_register_access(field),
+                SystemRegisterAccess::Held(_)
+            ) && states.len() > 1
+            {
+                held += 1;
+            }
+        }
+    }
+    assert!(decided > 0 && held > 0, "{decided} {held}");
+}
+
+/// A conditional select or compare: the condition and the flags only choose which sources it reads, so only the first
+/// condition with the first flags where it holds, and with the first where it fails, take every value of the
+/// sources; every other condition and flags take one value of each source.
+#[test]
+fn only_the_first_condition_and_flags_of_each_path_vary_the_sources() {
+    let domain = Arm64InputDomain;
+    let (mut first, mut other) = (0, 0);
+    for instruction in Arm64::<User>::list_instructions() {
+        let Some(record) = instruction.to_record() else {
+            continue;
+        };
+        if ![
+            "csel", "csinc", "csinv", "csneg", "fcsel", "ccmp", "ccmn", "fccmp", "fccmpe",
+        ]
+        .contains(&record.mnemonic)
+        {
+            continue;
+        }
+        let Some(condition_field) = record.operands.iter().find_map(|operand| match *operand {
+            Operand::Condition(field) => Some(field),
+            _ => None,
+        }) else {
+            continue;
+        };
+        let (types, operands) = to_cases(instruction);
+        let condition = types
+            .iter()
+            .position(|t| *t == OperandType::UnsignedImmediate(condition_field))
+            .expect("a condition operand");
+        let flags = types
+            .iter()
+            .position(|t| *t == OperandType::ConditionFlags)
+            .expect("flags");
+        let first_condition = domain.generate_critical_values(types[condition]).next();
+        let flag_values: Vec<OperandValue> =
+            domain.generate_critical_values(types[flags]).collect();
+        let source = |index: usize| {
+            index != condition
+                && matches!(
+                    types[index],
+                    OperandType::RegisterValue { .. }
+                        | OperandType::FloatingPointValue { .. }
+                        | OperandType::UnsignedImmediate(_)
+                        | OperandType::SignedImmediate(_)
+                )
+        };
+        let key = |index: usize| {
+            matches!(
+                types[index],
+                OperandType::RegisterNumber(_) | OperandType::VectorRegisterNumber(_)
+            ) || index == condition
+                || index == flags
+        };
+        for states in group(&operands, key).values() {
+            let state = states[0];
+            let (Some(OperandValue::Bits(code)), OperandValue::ConditionFlags(now)) =
+                (first_condition, state[flags])
+            else {
+                panic!("{instruction:?}");
+            };
+            let holds = |value: &OperandValue| match value {
+                OperandValue::ConditionFlags(value) => CONDITIONS[code as usize].holds(*value),
+                _ => false,
+            };
+            let first_of_path = flag_values
+                .iter()
+                .find(|value| holds(value) == CONDITIONS[code as usize].holds(now));
+            let sources: Vec<usize> = (0..types.len()).filter(|index| source(*index)).collect();
+            if Some(state[condition]) == first_condition && first_of_path == Some(&state[flags]) {
+                if sources.iter().any(|index| count_values(states, *index) > 1) {
+                    first += 1;
+                }
+            } else {
+                other += 1;
+                for index in &sources {
+                    assert_eq!(
+                        count_values(states, *index),
+                        1,
+                        "{instruction:?}: {:?}",
+                        types[*index]
+                    );
+                }
+            }
+        }
+    }
+    assert!(first > 0 && other > 0, "{first} {other}");
+}
