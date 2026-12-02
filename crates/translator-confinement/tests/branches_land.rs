@@ -1050,7 +1050,7 @@ fn an_exclusive_doubleword_at_a_page_s_end_reads_nothing_past_it() {
     }
 }
 
-/// A vector load pair into one register (process way: the collision route; carry.rs `vector_pair_into_one`), from x1 at
+/// A vector load pair into one register (process way: the collision route; carry.rs `pair_into_one`), from x1 at
 /// the data page: the register gets the first element alone, of its size, at the address the form names (the offset
 /// added first, before or after the access by its index form), and a written back base moves by the offset; the stack
 /// pointer, one word off its alignment here, is not this access's base and is not checked.
@@ -1225,22 +1225,111 @@ fn a_call_through_a_register_builds_its_return_address_once() {
     }
 }
 
-/// A load pair into the zero register twice, written back (`ldp xzr, xzr, [x1], #16`), loads into one register twice,
-/// which Arm leaves open (CONSTRAINED UNPREDICTABLE: a chip may skip the write back), so in the machine and process ways
-/// its first element goes to t (carry.rs `collision`): no word written is a 64-bit `ldp` (Arm ARM: post-index, signed
-/// offset, pre-index) naming one register twice.
+/// A piece that names every general register but x29 names nearly all, so in process it keeps u and the base where they
+/// usually are, in x15 and x24 (way.rs `for_piece`: each of the two it names goes to the highest register it names none
+/// of, other than the link register, and only x29 is free for the two; carry.rs `named_registers`, every register it
+/// names counted): `add xr, xr, #1` of each register the window way does not withhold (all but x15, x18, x23, x24 and
+/// x28) is then copied as it is, none paying a stand-in.
 #[test]
-fn a_load_pair_into_the_zero_register_twice_names_no_register_twice() {
-    let twice = |w: u32| {
-        [0xa8c0_0000, 0xa940_0000, 0xa9c0_0000].contains(&(w & 0xffc0_0000))
-            && w & 31 == w >> 10 & 31
-    };
-    for way in [Way::Machine, Way::Process] {
-        let t = translated(&[0xa8c1_7c3f], LookAhead::None, &way);
-        assert!(
-            !t.words.iter().any(|&w| twice(w)),
-            "{way:?}: {:08x?}",
-            t.words
-        );
+fn a_piece_naming_all_but_one_register_keeps_u_and_the_base_where_they_usually_are() {
+    let named: Vec<u32> = (0..31).filter(|&r| r != 29).collect();
+    let code: Vec<u32> = named.iter().map(|&r| 0x9100_0400 | r << 5 | r).collect();
+    let t = translated(&code, LookAhead::Full, &WINDOW_WAY);
+    for &r in named.iter().filter(|r| ![15, 18, 23, 24, 28].contains(*r)) {
+        let word = 0x9100_0400 | r << 5 | r;
+        assert!(t.words.contains(&word), "x{r}: {:08x?}", t.words);
+    }
+}
+
+/// Whether a host word is a load Arm leaves open by its registers (CONSTRAINED UNPREDICTABLE: a chip may raise
+/// UNDEFINED, skip the access or load an unknown value): a load pair, general or vector, of any index form (Arm ARM,
+/// load/store register pair: bits 29 to 27 101, bit 25 0, L bit 22 set) naming one register twice; a general one
+/// written back (index bits 24 and 23 01 or 11) whose base, not the stack pointer, is one of its registers; and a load
+/// of one general register, immediate pre- or post-indexed (bits 29 to 27 111, V 0, bit 24 0, bit 21 0, bits 11 and 10
+/// 01 or 11, opc not 00), whose base, not the stack pointer, is its register.
+fn open_load(w: u32) -> bool {
+    let (rt, rn, rt2) = (w & 31, w >> 5 & 31, w >> 10 & 31);
+    let pair = w >> 27 & 0b111 == 0b101 && w >> 25 & 1 == 0 && w >> 22 & 1 == 1;
+    let vector = w >> 26 & 1 == 1;
+    let pair_written_back = matches!(w >> 23 & 0b11, 0b01 | 0b11);
+    let single = w >> 27 & 0b111 == 0b111
+        && w >> 26 & 1 == 0
+        && w >> 24 & 1 == 0
+        && w >> 21 & 1 == 0
+        && w >> 10 & 1 == 1
+        && w >> 22 & 0b11 != 0;
+    (pair && rt == rt2)
+        || (pair && !vector && pair_written_back && rn != 31 && (rn == rt || rn == rt2))
+        || (single && rn != 31 && rn == rt)
+}
+
+/// The predicate above, on words whose verdict the Arm ARM gives: open, `ldp xzr, xzr, [x23], #16`, `ldp x1, x1, [x2]`,
+/// `ldp q0, q0, [x1]`, `ldp x1, x2, [x1, #16]!`, `ldnp x3, x3, [x4]`, `ldr x1, [x1], #8`; not open, `ldp x1, x2, [x3]`,
+/// `ldp x1, x2, [x1]` (no write back), `ldp xzr, x1, [sp], #16`, `ldr x1, [x1, #8]`, `str x1, [x1], #8` (a store),
+/// `ldr x1, [sp], #8`.
+#[test]
+fn a_load_is_open_by_its_registers_as_the_arm_arm_has_it() {
+    for w in [
+        0xa8c1_7eff,
+        0xa940_0441,
+        0xad40_0020,
+        0xa9c1_0821,
+        0xa840_0c83,
+        0xf840_8421,
+    ] {
+        assert!(open_load(w), "{w:#010x}");
+    }
+    for w in [
+        0xa940_0861,
+        0xa940_0821,
+        0xa8c1_07ff,
+        0xf940_0421,
+        0xf800_8421,
+        0xf840_87e1,
+    ] {
+        assert!(!open_load(w), "{w:#010x}");
+    }
+}
+
+/// No load the translator writes is open by its registers ([`open_load`]), whatever load the guest's is: each guest load
+/// pair into one register (the zero register too, of each size, signed, not temporal, vector, at an offset, pre- and
+/// post-indexed, through x1 and the stack pointer), each whose written back base is one of its registers, and each load
+/// of one register into its written back base, in every way (carry.rs `into_one`, `pair_into_one`, `collision`,
+/// `access_in_process`).
+#[test]
+fn no_load_the_translator_writes_names_one_register_twice() {
+    let guest = [
+        0xa8c1_7c3f, // ldp xzr, xzr, [x1], #16
+        0xa9c1_7c3f, // ldp xzr, xzr, [x1, #16]!
+        0xa940_7c3f, // ldp xzr, xzr, [x1]
+        0x28c1_7c3f, // ldp wzr, wzr, [x1], #8
+        0x68c1_7c3f, // ldpsw xzr, xzr, [x1], #8
+        0xa841_7c3f, // ldnp xzr, xzr, [x1, #16]
+        0xa8c1_7fff, // ldp xzr, xzr, [sp], #16
+        0xa9ff_7fff, // ldp xzr, xzr, [sp, #-16]!
+        0xa8c1_1425, // ldp x5, x5, [x1], #16
+        0x6941_1425, // ldpsw x5, x5, [x1, #8]
+        0xa8c1_0421, // ldp x1, x1, [x1], #16
+        0xa8c1_0422, // ldp x2, x1, [x1], #16
+        0xa8c1_0821, // ldp x1, x2, [x1], #16
+        0xacc1_0020, // ldp q0, q0, [x1], #32
+        0xacc1_03e0, // ldp q0, q0, [sp], #32
+        0xf840_8421, // ldr x1, [x1], #8
+        0xf840_8c21, // ldr x1, [x1, #8]!
+        0x3881_0421, // ldrsb x1, [x1], #16
+        0xa8c1_5ef7, // ldp x23, x23, [x23], #16
+        0xa8c1_7e5f, // ldp xzr, xzr, [x18], #16
+    ];
+    for way in [Way::Machine, Way::Process, WINDOW_WAY, DISPLACED_WAY] {
+        for word in guest {
+            let t = translated(&[word], LookAhead::None, &way);
+            for &w in &t.words {
+                assert!(
+                    !open_load(w),
+                    "{way:?} {word:#010x}: {w:#010x} in {:08x?}",
+                    t.words
+                );
+            }
+        }
     }
 }

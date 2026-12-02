@@ -22,6 +22,10 @@
 //! data and stack. Where the piece leaves to an exit's slot, the state then must be the guest's at the slot's guest
 //! address. A floor call the inside answers by going on (the float status calls and a jump's last target) goes on at
 //! the word after it.
+//!
+//! Each word the piece runs must do the same on every chip the model lists that Linux may run on (every behavior of a
+//! case Arm leaves open, the stack pointer's alignment checked): only a fault address's top four bits may differ. So no
+//! translated word is CONSTRAINED UNPREDICTABLE, such as a load pair naming one register twice, whichever way it ran.
 
 use std::borrow::Cow;
 use std::cmp::Reverse;
@@ -197,6 +201,72 @@ fn host_chip() -> Chip {
         .collect();
     chip.sort_by_key(|(mask, ..)| Reverse(mask.count_ones()));
     chip
+}
+
+/// Every behavior a chip running Linux may have for each listed load and store: each the model lists for a case Arm
+/// leaves open, but with the stack pointer's alignment checked (SA0); every other instruction its first behavior alone.
+/// Those that fix most bits first.
+type Choices = Vec<(
+    u32,
+    u32,
+    Vec<<Arm64<User> as ProcessorArchitecture>::PreciseInstruction>,
+)>;
+
+fn host_choices() -> Choices {
+    let linux = |b: &<Arm64<User> as ProcessorArchitecture>::PreciseInstruction| match b {
+        PreciseInstruction::LoadStore { choices, .. } => {
+            choices.misaligned_stack_pointer != Some(MisalignedStackPointer::Accesses)
+        }
+        PreciseInstruction::Structure { choices, .. } => {
+            choices.misaligned_stack_pointer == MisalignedStackPointer::Faults
+        }
+        _ => false,
+    };
+    let mut choices: Choices = Arm64::<User>::list_instructions()
+        .map(|instruction| {
+            let fixed = instruction.to_fixed_bits();
+            let all: Vec<_> = Arm64::<User>::list_known_behaviors(instruction).collect();
+            let behaviors = if all.iter().any(linux) {
+                all.into_iter().filter(linux).collect()
+            } else {
+                all.into_iter().take(1).collect()
+            };
+            (fixed.mask, fixed.value, behaviors)
+        })
+        .collect();
+    choices.sort_by_key(|(mask, ..)| Reverse(mask.count_ones()));
+    choices
+}
+
+/// What one behavior of `word` does from `processor`: the processor after it, its exception's fault address without
+/// bits 63 to 60 (which Linux documents a fault address need not keep), and the memory it writes.
+fn outcome(
+    behavior: &<Arm64<User> as ProcessorArchitecture>::PreciseInstruction,
+    processor: &Processor<()>,
+    memory: &Memory,
+) -> (Processor<()>, Memory) {
+    let mut changes: Vec<MemoryDelta<'_, Arm64<User>>> = Vec::new();
+    let snapshot = MemorySnapshot {
+        mutations: memory.as_slice(),
+    };
+    let Ok(after) = behavior.simulate(processor, snapshot, &mut changes);
+    let mut after = after.processor;
+    if let Some(Exception::DataAbort { address, .. }) = &mut after.exception {
+        *address &= u64::MAX >> 4;
+    }
+    (
+        after,
+        changes.into_iter().map(MemoryDelta::into_owned).collect(),
+    )
+}
+
+/// Whether every behavior a chip running Linux may have for the host word `word` ([`host_choices`]) does the same from
+/// `processor`: where Arm leaves a case open (CONSTRAINED UNPREDICTABLE, IMPLEMENTATION DEFINED), a translated word
+/// must not be in it. The first behavior that differs from the first, by its index, if any.
+fn differs(choices: &Choices, word: u32, processor: &Processor<()>, memory: &Memory) -> Option<usize> {
+    let (.., behaviors) = choices.iter().find(|(mask, value, _)| word & mask == *value)?;
+    let first = outcome(behaviors.first()?, processor, memory);
+    (1..behaviors.len()).find(|&k| outcome(&behaviors[k], processor, memory) != first)
 }
 
 type Memory = Vec<MemoryDelta<'static, Arm64<User>>>;
@@ -644,6 +714,7 @@ fn run(p: &Program, way: &Way) -> Ran {
 fn run_translated(p: &Program, way: &Way, translated: &Translation) -> Ran {
     let guest = guest_run(&chip(), p);
     let chip = host_chip();
+    let choices = host_choices();
     let words: Vec<u32> = (translated.bytes.as_chunks::<4>().0.iter())
         .map(|w| u32::from_le_bytes(*w))
         .collect();
@@ -764,6 +835,12 @@ fn run_translated(p: &Program, way: &Way, translated: &Translation) -> Ran {
             };
             last = j;
             stops.push((index, span.clone(), j));
+            if let Some(k) = differs(&choices, words[index], &processor, &memory) {
+                panic!(
+                    "{}: on a chip of the model's behavior {k} the word does what it does not on its first",
+                    what(index)
+                );
+            }
             words[index]
         } else {
             // A fetch outside the words, which the model faults at its first instruction's fetch.
@@ -1007,6 +1084,40 @@ fn a_stop_anywhere_in_a_jump_goes_on_as_the_guest_s_jump() {
     each(&with_prefixes(programs));
 }
 
+/// A stop at the last word a jump or a taken branch runs, the `br x23` to its target's slot, goes on at the target and
+/// does not run the guest's jump or branch again (carry.rs `jump`: the jump is done once t holds the slot; `exit`: a
+/// branch's exit is done from its first word): its cost is paid once. So the run's last stop resolves to the guest's
+/// last state, the one at the target, in every way: `br`, `ret`, `blr` (whose x30 is built before) through an ordinary
+/// register and a withheld one, and `b`, `bl`, `cbz` and `b.eq` taken.
+#[test]
+fn a_stop_at_the_last_word_of_a_jump_or_a_branch_goes_on_at_its_target() {
+    let near = GUEST + 0x200;
+    let add = add_imm(1, 1, 1);
+    let mut programs = vec![
+        program("br x5", &[add, 0xd61f_00a0]).with(5, near),
+        program("ret", &[add, 0xd65f_03c0]).with(30, near),
+        program("blr x5", &[add, 0xd63f_00a0]).with(5, near),
+        program("blr x30", &[add, 0xd63f_03c0]).with(30, near),
+        program("br x18", &[add, 0xd61f_0240]).with(18, near),
+        program("b", &[add, 0x1400_0010]),
+        program("bl", &[add, 0x9400_0010]),
+        program("cbz x0", &[0xb400_0200, add, add]).with(0, 0),
+    ];
+    let mut equal = program("b.eq", &[0x5400_0200, add, add]);
+    equal.flags = ConditionFlags::ZERO;
+    programs.push(equal);
+    for p in &programs {
+        for way in ALL_WAYS {
+            let ran = run(p, &way);
+            let what = format!("{} {way:?}: {:08x?}", p.name, ran.words);
+            let (at, span, j) = ran.stops.last().expect("a stop");
+            assert_eq!(ran.words[*at], 0xd61f_02e0, "{what}: the last word is `br x23`");
+            assert_eq!(*j, ran.guest.len() - 1, "{what}: word {at}, {span:?}");
+            assert!(matches!(ran.left, Left::Exit(to) if to == ran.guest[*j].pc), "{what}");
+        }
+    }
+}
+
 /// Direct branches and calls (carry.rs `transfer`, `exit`): `b` and `bl` to a target with a slot, and in the window way
 /// from just under its top to one beyond its reach, which goes to the inside's Exit call; conditional branches taken
 /// and not, to their own piece's words and out of it, through an ordinary register and a withheld one.
@@ -1079,7 +1190,7 @@ fn a_stop_anywhere_in_a_branch_goes_on_as_the_guest_s_branch() {
 }
 
 /// Loads and stores (carry.rs `access`, `access_in_window`, `collision`, `page_crossing`, `stack_post_register`,
-/// `vector_pair_into_one`): immediate, pre- and post-indexed, by register, pairs, through the stack pointer, and
+/// `pair_into_one`): immediate, pre- and post-indexed, by register, pairs, through the stack pointer, and
 /// across a page, in each way. Forms whose register fields collide where Arm leaves the result open (CONSTRAINED
 /// UNPREDICTABLE) are not here: the model's first behavior need not be the one the meanings choose; a vector pair
 /// into one register is, as no general register of it is open.
@@ -1099,6 +1210,7 @@ fn a_stop_anywhere_in_an_access_goes_on_as_the_guest_s_access() {
                     0xf840_8426, // ldr x6, [x1], #8
                     0x3862_6827, // ldrb w7, [x1, x2]
                     0xf821_6848, // str x8, [x2, x1]
+                    0x4cc2_7020, // ld1 {v0.16b}, [x1], x2
                 ],
             )
             .with(2, 4),
@@ -1516,6 +1628,85 @@ fn a_stop_anywhere_in_a_colliding_access_goes_on_as_the_meaning_s() {
     });
     add("str x3, [x3, #8]!", 0xf800_8c63, &|_| Vec::new());
     add("stp x1, x2, [x1, #16]!", 0xa981_0821, &|_| Vec::new());
+    each(&cases);
+}
+
+/// The doubleword of a program's data at byte `at`, and its word there, zero- and sign-extended.
+fn doubleword_at(p: &Program, at: usize) -> u64 {
+    u64::from_le_bytes(p.data[0].1[at..at + 8].try_into().expect("eight bytes"))
+}
+
+fn word_at_data(p: &Program, at: usize) -> u64 {
+    doubleword_at(p, at) & 0xffff_ffff
+}
+
+fn signed_word_at_data(p: &Program, at: usize) -> u64 {
+    word_at_data(p, at) as u32 as i32 as i64 as u64
+}
+
+/// Every load pair whose registers the translator could write into one (carry.rs `into_one`, `pair_into_one`,
+/// `collision`, `access_in_process`): a pair into one register, the zero register too, of each size, signed, not
+/// temporal, at an offset, pre- and post-indexed, through x1 and the stack pointer; and a pair one of whose registers is
+/// its written back base. Arm leaves each open (LDP, LDPSW, LDNP: CONSTRAINED UNPREDICTABLE where t == t2, or where a
+/// written back base is t or t2), and the meaning chooses (memory.rs): one register loaded twice keeps the first element,
+/// the base wins over a register loaded. Each runs in every way, every word of the piece on every chip behavior the
+/// model lists (the module's check), and every stop resolves to the guest's run with the meaning's choice. The access is
+/// stated too: from x1 4 bytes under the end of the data, and from the end itself, the pair reaches an unmapped page, and
+/// every run faults there with nothing loaded and no base written back, as the guest's does; the x29 pair loads from
+/// stack bytes the program sets. A pair of the zero register and another is not open, and loads the other.
+#[test]
+fn a_load_pair_into_one_register_loads_its_first_element_and_faults_as_the_guest_s() {
+    let mut cases: Vec<Case> = Vec::new();
+    let mut add =
+        |name: &'static str, word: u32, chosen: &dyn Fn(&Program) -> Vec<(u64, usize, u64)>| {
+            let mut p = program(name, &[word]);
+            p.data.push((SP - 16, (0..16u8).map(|b| 0xc0 ^ b).collect()));
+            p.chosen = chosen(&p);
+            cases.push((p.clone(), &ALL_WAYS, any_exit));
+            if name.contains("x1") {
+                let end = DATA + 2 * PAGE_BYTES;
+                for x1 in [end - 4, end] {
+                    let mut faulting = p.clone().with(1, x1);
+                    faulting.chosen = Vec::new();
+                    cases.push((faulting, &ALL_WAYS, |_| Ends::Fault));
+                }
+            }
+        };
+    let none = |_: &Program| Vec::new();
+    add("ldp xzr, xzr, [x1], #16", 0xa8c1_7c3f, &none);
+    add("ldp xzr, xzr, [x1, #16]!", 0xa9c1_7c3f, &none);
+    add("ldp xzr, xzr, [x1]", 0xa940_7c3f, &none);
+    add("ldp wzr, wzr, [x1], #8", 0x28c1_7c3f, &none);
+    add("ldpsw xzr, xzr, [x1], #8", 0x68c1_7c3f, &none);
+    add("ldnp xzr, xzr, [x1, #16]", 0xa841_7c3f, &none);
+    add("ldp xzr, xzr, [sp], #16", 0xa8c1_7fff, &none);
+    add("ldp x5, x5, [x1], #16", 0xa8c1_1425, &|p| {
+        vec![(GUEST, 5, doubleword_at(p, 0))]
+    });
+    add("ldp x5, x5, [x1, #16]!", 0xa9c1_1425, &|p| {
+        vec![(GUEST, 5, doubleword_at(p, 16))]
+    });
+    add("ldnp x5, x5, [x1]", 0xa840_1425, &|p| {
+        vec![(GUEST, 5, doubleword_at(p, 0))]
+    });
+    add("ldp w5, w5, [x1, #8]", 0x2941_1425, &|p| {
+        vec![(GUEST, 5, word_at_data(p, 8))]
+    });
+    add("ldpsw x5, x5, [x1, #8]", 0x6941_1425, &|p| {
+        vec![(GUEST, 5, signed_word_at_data(p, 8))]
+    });
+    add("ldp x1, x1, [x1], #16", 0xa8c1_0421, &|_| {
+        vec![(GUEST, 1, DATA + 16)]
+    });
+    add("ldp x2, x1, [x1], #16", 0xa8c1_0422, &|_| {
+        vec![(GUEST, 1, DATA + 16)]
+    });
+    // Not open: the zero register and another (Arm ARM, LDP: t == t2 only is open), each loaded.
+    add("ldp xzr, x5, [x1], #16", 0xa8c1_143f, &none);
+    add("ldp x5, xzr, [x1, #16]!", 0xa9c1_7c25, &none);
+    add("ldp x29, x29, [sp, #-16]!", 0xa9ff_77fd, &|_| {
+        vec![(GUEST, 29, u64::from_le_bytes(core::array::from_fn(|b| 0xc0 ^ b as u8)))]
+    });
     each(&cases);
 }
 
