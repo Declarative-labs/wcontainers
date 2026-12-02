@@ -90,7 +90,7 @@ pub const OTHER_PARTY: &[Trusted] = &[
         called: "Hash once per value served; PartialEq of it against each object entered under the same type, kind and hash; never Clone",
         held: "both are asked under no lock and caught (a panicking Hash serves a new object, never entered; a panicking PartialEq is not equal); whatever they answer, the object handed out is one of ours of the value's own type and of the kind asked for, holding a reference; the glue keys its tables by the address of its own words and by role; an object a fixed getter hands out again comes from the record",
         key: "identity",
-        asks: &[("clone", Limit::Never), ("eq", Limit::Never), ("ne", Limit::Never), ("hash", Limit::Never)],
+        asks: &[("clone", Limit::Never), ("eq", Limit::Once), ("ne", Limit::Never), ("hash", Limit::Once)],
     },
     Trusted {
         name: "Drop of an implementation's objects and Mapped",
@@ -210,6 +210,15 @@ impl Drop for Model<'_> {
 pub const TEMPLATE_ASKS: &[(&str, &str, &str, &str, usize)] = &[
     ("lent.rs", "fill_from", "mapped", "read", 1),
     ("lent.rs", "empty_into", "mapped", "write", 1),
+];
+
+/// The asks of an implementation's `Hash` and `PartialEq` in COM's hand-written serving (objects.rs, fixed text, read by
+/// `identity_asks_hold`): file, function, entry, method, the text that asks it, how many times the function's text holds
+/// it. `serve` hashes the value once; `equal_of` asks `PartialEq` once per candidate it is given (each candidate is given
+/// once: the race loop gives only the objects entered after the last look).
+pub const IDENTITY_ASKS: &[(&str, &str, &str, &str, &str, usize)] = &[
+    ("objects.rs", "serve", "identity", "hash", ".hash(&mut hasher)", 1),
+    ("objects.rs", "equal_of", "identity", "eq", "found.value() == value", 1),
 ];
 
 /// The methods of `VolatileBytes` the glue may call, and the glue's helpers that call one on their argument.
@@ -512,6 +521,9 @@ pub fn check(out: &Path, ledger: Option<&Ledger>) -> Result<String, String> {
         for (file, function, key, method, count) in TEMPLATE_ASKS {
             let _ = writeln!(report, "  template {file} fn {function}: {key}.{method} {count}, read from the template's text");
         }
+        for (file, function, key, method, _, count) in IDENTITY_ASKS {
+            let _ = writeln!(report, "  template {file} fn {function}: {key}.{method} {count}, read from the template's text");
+        }
         failures.extend(ledger.failures.iter().cloned());
         // Every VolatileBytes call in the generated files was made through a model: the counts are equal.
         let modeled = ledger.volatile_bytes_asks();
@@ -526,7 +538,7 @@ pub fn check(out: &Path, ledger: Option<&Ledger>) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Ledger, Model, OTHER_PARTY, TEMPLATE_ASKS, functions, twice};
+    use super::{IDENTITY_ASKS, Ledger, Model, OTHER_PARTY, TEMPLATE_ASKS, functions, twice};
     use std::cell::RefCell;
 
     fn failures(asks: &[(&str, &str, &str, &str)]) -> Vec<String> {
@@ -603,6 +615,25 @@ mod tests {
             let all: usize = super::METHODS.iter().filter(|m| *m != method).map(|m| body.parameters.iter().map(|(name, _)| body.body.matches(&format!("{name}.{m}(")).count()).sum::<usize>()).sum();
             assert_eq!(all, 0, "{file} fn {function} asks its argument something else");
         }
+    }
+
+    #[test]
+    fn identity_asks_hold() {
+        // COM's serving asks the implementation's Hash and PartialEq exactly where IDENTITY_ASKS says, each within its
+        // entry's limit (once per value, and per candidate), and asks Clone and `ne` nowhere.
+        let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("templates/component-object-model-direct/objects.rs")).expect("template");
+        for (file, function, key, method, form, count) in IDENTITY_ASKS {
+            assert_eq!(*file, "objects.rs");
+            let bodies: Vec<_> = functions(&text).into_iter().filter(|f| f.name == *function).collect();
+            assert_eq!(bodies.len(), 1, "{file} fn {function}");
+            assert_eq!(bodies[0].body.matches(form).count(), *count, "{file} fn {function}: {key}.{method}");
+            assert_eq!(super::limit_of(key, method), Some(("identity", super::Limit::Once)), "{key}.{method}");
+        }
+        let asked: usize = functions(&text).iter().map(|f| f.body.matches(".hash(").count() + f.body.matches(" == value").count()).sum();
+        assert_eq!(asked, IDENTITY_ASKS.len(), "objects.rs asks Hash or PartialEq somewhere IDENTITY_ASKS does not name");
+        // The implementation's value is reached only through `value()` and `get()`; neither is cloned or asked `ne`.
+        let asked_else: usize = ["value().clone()", "get().clone()", ".ne(", " != value"].iter().map(|form| text.matches(form).count()).sum();
+        assert_eq!(asked_else, 0, "objects.rs asks Clone or ne");
     }
 
     #[test]
