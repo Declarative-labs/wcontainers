@@ -11,6 +11,45 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## X. Run of 2026-12-02 afternoon: every kind of optional out swept null; serving bounded per hash (logs d3d/evidence/run-1204/)
+
+His main (FETCH_HEAD of his checkout) is still c92aa9f65, inside this branch: nothing to merge; no interface file of his
+differs. Every job ran on the ARM64 machine.
+
+### X.1 The rule covers every kind of optional out (the check's blocking 1)
+- The C caller's null rule (`null_answered`, src/glue_c_caller.rs) listed three object kinds by hand and left out arrays
+  (SOGetTargets, VSGetConstantBuffers, PSGetShaderResources, CSGetSamplers survived the check's plant). It is now read
+  from the header's annotation alone (`OutKind::of`: in-out, counted, fixed array, single): every out-pointer the
+  metadata marks optional and written, of an entry the glues serve. The glue's own reading of which parameters it writes
+  (`is_out_pointer`) must name the same parameters, or nothing is written.
+- Required out-pointers are no longer in the rule (the header promises nothing for them); the sweep still passes them
+  null (E_POINTER, nothing leaks). Eight such bits of void getters left the list (GetDevice and its kind).
+- The sweep no longer reads the mask in C: every out-pointer is tried up to 1024 times, interface ids in turn, and a call
+  counts only when it succeeds having asked the implementation as the case asks it.
+- New test `every_optional_out_of_the_header_is_swept_whatever_its_kind`: the optional outs by kind are single 87, array 1,
+  counted 75, in-out 13 (176), the counts an independent ECMA-335 reader of the winmd gives (evidence ev/optional_outs.py),
+  and the sweep's bits are exactly the served ones (single 70, array 1, counted 55, in-out 2: 128).
+
+### X.2 The check's non-blocking items
+- Serving compares a value with the newest 16 objects of its hash at most (`MOST_ALIKE`): a Hash answering one value
+  for all costs at most 16 PartialEq asks per serve. Two tests state the asks (632 for 48 values hashing alike) and that
+  distinct hashes are each found again; the check's plant c8 (`hash & 0`) is now caught by a stated value, not a hang.
+- src/trust.rs: the identity entry's limits say Hash and PartialEq are asked once (per value, per candidate);
+  `IDENTITY_ASKS` names where objects.rs asks them, and a test reads the template's text for it.
+
+### X.3 Results (MEASURED)
+- Plants at 29ae16619 (gacd103): 128 null plants (single 70, array 1, counted 55, in-out 2; the check's s2, s6, s7, s8
+  among them) and 5 plants of the generated lists: 133 of 133 CAUGHT; baselines 0 before and after.
+- COM at ade04348a (gacd104): c8 and the cap's two plants, 3 of 3 CAUGHT; cargo-mutants over objects.rs's changed lines:
+  5 tested, 4 caught, 1 unviable.
+- cargo-mutants over the generator's changed lines at 4520f673c (gacd105): 23 tested, 19 caught, 4 unviable, 0 missed.
+- C caller fuzzing under AddressSanitizer at 29ae16619, seeds 31, 32, 33 x 10M: status 0, 0 reports (229 to 348 s).
+- Gate at 4520f673c (gacd106): IDENTICAL, SAME AS WRITTEN; check, clippy, windows-gnu, windows-msvc, tests, tests under
+  AddressSanitizer (0 reports), C caller default and AddressSanitizer, exact default and AddressSanitizer: all 0.
+
+### X.4 Next
+D3 step 1 (`Descriptor { heap, index }`, T.5): not started this run.
+
 ## IX. Run of 2026-12-02: a null out-pointer reaches the implementation; COM identity (logs d3d/evidence/run-1203/)
 
 His main is still c92aa9f65, inside this branch (nothing to merge); all 36 interface.rs files of his main are
