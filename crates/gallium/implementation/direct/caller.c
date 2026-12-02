@@ -26,6 +26,8 @@ int wc_caller_resources(uintptr_t address);
 int wc_caller_resource_elsewhere(uintptr_t first, uintptr_t second);
 int wc_caller_refused_resource(uintptr_t address);
 int wc_caller_refused_allocations(uintptr_t address);
+int wc_caller_resource_churn(uintptr_t address, int rounds);
+void wc_caller_screen_destroy(uintptr_t address);
 /* serve.c's: asks for its allocation `count` from now on this thread to be refused (negative: none). */
 void wc_gallium_refuse_allocation(int64_t count);
 int drmGetCap(int fd, uint64_t capability, uint64_t *value);
@@ -748,6 +750,33 @@ int wc_caller_resources(uintptr_t address)
     return status;
 }
 
+/* `rounds` times, two resources made and let go of, the first first, as Mesa's threads do at once on one screen. 0 when
+ * every one was made; the screen is not destroyed. */
+int wc_caller_resource_churn(uintptr_t address, int rounds)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    for (int round = 0; round < rounds; round++) {
+        struct pipe_resource *first = screen->resource_create(screen, &templat);
+        struct pipe_resource *second = screen->resource_create(screen, &templat);
+        if (first)
+            screen->resource_destroy(screen, first);
+        if (second)
+            screen->resource_destroy(screen, second);
+        if (!first || !second)
+            return 2;
+    }
+    return 0;
+}
+
+/* The screen destroyed. */
+void wc_caller_screen_destroy(uintptr_t address)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    screen->destroy(screen);
+}
+
 /* A resource of the first screen let go of through the second (which never made it): refused, so it lives on and C
  * frees nothing; the second destroyed; then let go of through its own screen. 0 when the resource was made; both
  * screens are destroyed. */
@@ -801,8 +830,9 @@ int wc_caller_refused_allocations(uintptr_t address)
     return status;
 }
 
-/* States of every kind and a resource made and never given back, then the context and the screen destroyed: the
- * implementation's values die with the screen. 0 when each was made; the screen is destroyed. */
+/* States of every kind and a resource made and never given back, then the context destroyed, a second context never
+ * destroyed, and the screen destroyed: the implementation's values, and what serve.c holds for them, end with the
+ * screen. 0 when each was made; the screen is destroyed. */
 int wc_caller_left_behind(uintptr_t address)
 {
     struct pipe_screen *screen = (struct pipe_screen *)address;
@@ -823,6 +853,8 @@ int wc_caller_left_behind(uintptr_t address)
         !screen->resource_create(screen, &templat))
         status = 2;
     ctx->destroy(ctx);
+    if (!screen->context_create(screen, NULL, 0))
+        status = 3;
     screen->destroy(screen);
     return status;
 }

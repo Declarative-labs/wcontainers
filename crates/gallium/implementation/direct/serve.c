@@ -1,6 +1,7 @@
 /* Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit. */
 /* The serving glue's first slice: one trampoline per pointer, flattening what Mesa passes and calling Rust's table
  * by value; C frees what it allocated only when Rust answers that it was live. */
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,10 +40,19 @@ static void *wc_calloc(size_t count, size_t size)
     return calloc(count, size);
 }
 
+/* One object of C's that a screen holds (a context, a resource): in the screen's list until let go of, and freed at the
+ * screen's end if Mesa left it behind. `whole` is the allocation it is in. */
+struct wc_link {
+    struct wc_link *prev;
+    struct wc_link *next;
+    void *whole;
+};
+
 /* Mesa's `pipe_resource` as serve.c makes it, and the key of the implementation's object. */
 struct wc_resource {
     struct pipe_resource base;
     uintptr_t key;
+    struct wc_link link;
 };
 
 struct wc_keys {
@@ -113,6 +123,10 @@ struct wc_screen {
     struct pipe_screen base;
     uintptr_t key;
     const struct wc_table *table;
+    /* What the screen holds of C's (its list's first and last), and the lock of that list alone, held while a link is
+     * put in or taken out, never while code of either side runs. */
+    struct wc_link held;
+    atomic_flag held_lock;
     /* The names, in the table's order (get_name, get_vendor, get_device_vendor). */
     char names[3][WC_BYTES + 1];
 };
@@ -121,6 +135,7 @@ struct wc_context {
     struct pipe_context base;
     uintptr_t key;
     struct wc_screen *screen;
+    struct wc_link link;
 };
 
 static void wc_context_pointers(struct pipe_context *pipe);
@@ -131,6 +146,46 @@ size_t wc_table_size(void);
 static void wc_bytes_kept(const struct wc_bytes given, char *kept)
 {
     memcpy(kept, given.bytes, WC_BYTES);
+}
+
+static void wc_held_lock(struct wc_screen *s)
+{
+    while (atomic_flag_test_and_set_explicit(&s->held_lock, memory_order_acquire))
+        ;
+}
+
+static void wc_held_unlock(struct wc_screen *s)
+{
+    atomic_flag_clear_explicit(&s->held_lock, memory_order_release);
+}
+
+/* Puts `link`, of the allocation `whole`, in the screen's list. */
+static void wc_hold(struct wc_screen *s, struct wc_link *link, void *whole)
+{
+    link->whole = whole;
+    wc_held_lock(s);
+    link->prev = &s->held;
+    link->next = s->held.next;
+    s->held.next->prev = link;
+    s->held.next = link;
+    wc_held_unlock(s);
+}
+
+/* Takes `link` out of the screen's list and frees its allocation. */
+static void wc_let_go(struct wc_screen *s, struct wc_link *link)
+{
+    wc_held_lock(s);
+    link->prev->next = link->next;
+    link->next->prev = link->prev;
+    wc_held_unlock(s);
+    free(link->whole);
+}
+
+/* Frees everything the screen still holds (what Mesa left behind), at its end. */
+static void wc_let_go_all(struct wc_screen *s)
+{
+    while (s->held.next != &s->held)
+        wc_let_go(s, s->held.next);
 }
 
 static struct pipe_context *wc_context_create(struct pipe_screen *screen, void *priv, unsigned flags)
@@ -150,6 +205,7 @@ static struct pipe_context *wc_context_create(struct pipe_screen *screen, void *
     c->base.screen = screen;
     c->base.priv = priv;
     wc_context_pointers(&c->base);
+    wc_hold(s, &c->link, c);
     return &c->base;
 }
 
@@ -157,15 +213,17 @@ static void wc_screen_destroy(struct pipe_screen *screen)
 {
     struct wc_screen *s = (struct wc_screen *)screen;
     /* The table is Rust's and ends with the screen: nothing of it is read after the call. */
-    if (s->table->screen_destroy(s->key, 0))
+    if (s->table->screen_destroy(s->key, 0)) {
+        wc_let_go_all(s);
         free(s);
+    }
 }
 
 static void wc_context_destroy(struct pipe_context *pipe)
 {
     struct wc_context *c = (struct wc_context *)pipe;
     if (c->screen->table->context_destroy(c->screen->key, c->key))
-        free(c);
+        wc_let_go(c->screen, &c->link);
 }
 
 static const char *wc_get_name(struct pipe_screen *screen)
@@ -211,6 +269,7 @@ static struct pipe_resource *wc_resource_create(struct pipe_screen *screen, cons
     made->base.next = NULL;
     made->base.clientptr_heap = NULL;
     made->key = key;
+    wc_hold(s, &made->link, made);
     return &made->base;
 }
 
@@ -221,7 +280,7 @@ static void wc_resource_destroy(struct pipe_screen *screen, struct pipe_resource
         return;
     struct wc_resource *held = (struct wc_resource *)object;
     if (s->table->resource_destroy(s->key, 0, held->key))
-        free(held);
+        wc_let_go(s, &held->link);
 }
 
 static void *wc_create_blend_state(struct pipe_context *pipe, const struct pipe_blend_state *state)
@@ -490,6 +549,9 @@ uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)
         return 0;
     s->key = key;
     s->table = table;
+    /* (The list's own prev is written as links come and go, and never read: zero.) */
+    s->held.next = &s->held;
+    atomic_flag_clear(&s->held_lock);
     struct pipe_screen *screen = &s->base;
     screen->context_create = wc_context_create;
     screen->destroy = wc_screen_destroy;
