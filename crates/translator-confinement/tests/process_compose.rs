@@ -180,15 +180,13 @@ fn describe(words: &[u32]) -> Result<Vec<Desc>, String> {
             next(Desc::Exit { j, slot: built }, &[]);
             continue;
         }
-        // The floor call: the entry its moves build (from the second word), then its five words checked whole. It
-        // goes on at the word after it, where the floor returns.
+        // The floor call: the entry its moves build (from the second word), then its five words checked whole, which
+        // name that entry exactly. It goes on at the word after it, where the floor returns.
         let entry = half(j + 1, 0) + half(j + 2, 1) + half(j + 3, 2);
-        if entry > ENTRIES_PAGE && (entry - ENTRIES_PAGE).is_multiple_of(16) {
-            let e = ((entry - ENTRIES_PAGE) / 16) as i64;
-            if (1..=256).contains(&e) && holds(j, &floor_call(process_entry(e))) {
-                next(Desc::Call { j, e }, &[j + 5]);
-                continue;
-            }
+        let e = (entry.wrapping_sub(ENTRIES_PAGE) / 16) as i64;
+        if (1..=256).contains(&e) && holds(j, &floor_call(process_entry(e))) {
+            next(Desc::Call { j, e }, &[j + 5]);
+            continue;
         }
         // The jump's last words: the slot of xN's guest address (x31: the zero register's), then with a `blr` three
         // words writing x30 alone, and `br x23`.
@@ -488,6 +486,12 @@ fn describe_refuses_what_the_process_composition_refuses() {
         );
     }
     refused(&floor_call(process_entry(1)), "word 5 outside the piece");
+    // Nor is one whose last word is `br x30`.
+    let call = floor_call(process_entry(1));
+    refused(
+        &joined(&[&call[..4], &[0xd61f_03c0, back], &exit]),
+        "word 4 0xd61f03c0: Jump",
+    );
     // The jump: from x5 and from the zero register, and with a call's three words writing x30; a `ubfiz` of 45 bits,
     // a missing `bfxil`, or a word writing x29 among the call's three is no jump.
     let jump = |n: i64| [ubfiz44(n), BFXIL_X23, EOR_X23_TABLE, BR_X23];
@@ -528,6 +532,19 @@ fn describe_refuses_what_the_process_composition_refuses() {
         &joined(&[&jump(5)[..3], &[0xd280_003d, link[1], link[2]], &[BR_X23]]),
         "word 6 0xd61f02e0: Jump",
     );
+    // Nor is one with `eor` in place of `bfxil`, with x29 the third of the call's words, or with `br x30` after them.
+    refused(
+        &[ubfiz44(5), EOR_X23_TABLE, EOR_X23_TABLE, BR_X23],
+        "word 3 0xd61f02e0: Jump",
+    );
+    refused(
+        &joined(&[&jump(5)[..3], &[link[0], link[1], 0xf2c0_001d], &[BR_X23]]),
+        "word 6 0xd61f02e0: Jump",
+    );
+    refused(
+        &joined(&[&jump(5)[..3], &link, &[0xd61f_03c0]]),
+        "word 6 0xd61f03c0: Jump",
+    );
     // The switch on `ldrb w2, [x0]` past `add x1, x1, x2, lsl #2`, into a table of `udf`s; with x2 written between,
     // the byte loaded into x23, or a table one word short, it is no switch.
     let table = [0u32; 256];
@@ -540,6 +557,49 @@ fn describe_refuses_what_the_process_composition_refuses() {
     let mut descs = vec![Desc::Switch { j: 0, t: 2, k: 1 }];
     descs.extend((5..261).map(|j| Desc::Stop { j }));
     ok(&switch(0x3940_0002, 0x8b02_0821, 2, &table), &descs);
+    // Nor is a byte loaded into x28 (a write of x28), a half-word loaded (`ldrh`), an index of x3, `br x30` in place
+    // of `br x23`, or x2 written where the `adr` would be.
+    refused(
+        &switch(0x3940_001c, 0x8b1c_0821, 28, &table),
+        "word 0 0x3940001c: Access",
+    );
+    refused(
+        &switch(0x7940_0002, 0x8b02_0821, 2, &table),
+        "word 4 0xd61f02e0: Jump",
+    );
+    refused(
+        &joined(&[
+            &[
+                0x3940_0002,
+                0x8b02_0821,
+                ADR_X23_12,
+                add_x23_index(3),
+                BR_X23,
+            ],
+            &table,
+        ]),
+        "word 4 0xd61f02e0: Jump",
+    );
+    refused(
+        &joined(&[
+            &[
+                0x3940_0002,
+                0x8b02_0821,
+                ADR_X23_12,
+                add_x23_index(2),
+                0xd61f_03c0,
+            ],
+            &table,
+        ]),
+        "word 4 0xd61f03c0: Jump",
+    );
+    refused(
+        &joined(&[
+            &[0x3940_0002, 0x9100_0442, add_x23_index(2), BR_X23],
+            &table,
+        ]),
+        "word 3 0xd61f02e0: Jump",
+    );
     refused(
         &switch(0x3940_0002, 0x9100_0442, 2, &table),
         "word 4 0xd61f02e0: Jump",
@@ -610,6 +670,10 @@ fn goes_on_keeps_the_frame_and_the_named_register() {
     assert!(on(0xf940_00a0, 5));
     assert!(!on(0xf940_001c, 28));
     assert!(!on(0xf840_8780, 28));
+    // x28 is kept whatever xT is: mov x28, x0; ldr x28, [x0]; ldr x0, [x28], #8, each with xT another register.
+    assert!(!on(0xaa00_03fc, 5));
+    assert!(!on(0xf940_001c, 0));
+    assert!(!on(0xf840_8780, 5));
     assert!(on(0xf840_84a0, 28));
     assert!(!on(0xf840_84a0, 5));
     // b .+8 and svc #0 do not go on.
