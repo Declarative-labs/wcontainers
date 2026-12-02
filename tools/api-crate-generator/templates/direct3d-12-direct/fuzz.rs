@@ -1,0 +1,53 @@
+//! Fuzzing every method of Direct3D 12's calling glue through both glues over the hostile implementation, with random
+//! arguments: values with edges, structures of random bytes, slices of one length per call, objects held or none, and
+//! descriptors of any heap held (of each type the methods take, and the one the makers made) at random indices, which
+//! each glue judges against its record of the heap; some objects and heaps dropped and made again every 4096 calls.
+//! FUZZ_SEED and FUZZ_CALLS choose the long run, which the gate runs under AddressSanitizer.
+
+use wcontainers_direct3d_12_hostile::{Objects, Rng, fuzz, live, make_all, reached};
+
+/// The methods that take descriptors (src/api.rs `DescriptorOf`), which the fuzz must reach with a descriptor both glues pass.
+const TAKING_DESCRIPTORS: [&str; 4] = [
+    "ID3D12Device::CreateShaderResourceView",
+    "ID3D12Device::CreateRenderTargetView",
+    "ID3D12GraphicsCommandList::ClearRenderTargetView",
+    "ID3D12GraphicsCommandList::OMSetRenderTargets",
+];
+
+fn number(name: &str, default: u64) -> u64 {
+    std::env::var(name).ok().and_then(|value| value.parse().ok()).unwrap_or(default)
+}
+
+/// Fuzzes `calls` calls from `seed`; every object of either side is given back at the end, and no call reaches an entry
+/// the serving glue refuses by its form (the calling glue refuses each such call first).
+fn run(seed: u64, calls: u64) {
+    let hostile_before = live();
+    let served_before = wcontainers_component_object_model_direct::alive();
+    {
+        let mut objects = Objects::new();
+        let kinds = make_all(&mut objects);
+        let fuzzed = fuzz(&mut objects, &mut Rng::new(seed), calls, &|_| {});
+        println!(
+            "FUZZ direct3d-12 seed {seed}: calls {calls}; kinds made {kinds}; called {}, skipped {}, panicked back {}; objects made again {} times",
+            fuzzed.driven.called, fuzzed.driven.skipped, fuzzed.driven.panicked, fuzzed.remade
+        );
+        assert!(fuzzed.driven.called > 0, "no call was made");
+        let passed: Vec<(&str, u64)> = TAKING_DESCRIPTORS.iter().map(|place| (*place, reached(place))).collect();
+        println!("FUZZ direct3d-12 seed {seed}: calls that took descriptors and reached the implementation {passed:?}");
+        assert!(passed.iter().all(|(_, count)| *count > 0), "a method taking descriptors was never reached: {passed:?}");
+        assert_eq!(wcontainers_direct3d_12_direct::refusals_reached(), 0, "a call reached an entry the serving glue refuses by its form");
+    }
+    assert_eq!(live(), hostile_before, "an object of the hostile implementation outlived the run");
+    assert_eq!(wcontainers_component_object_model_direct::alive(), served_before, "an object the serving glue served outlived the run");
+}
+
+#[test]
+fn a_short_fuzz_calls_methods_and_gives_every_object_back() {
+    run(1, 20_000);
+}
+
+#[test]
+#[ignore = "a long run: FUZZ_SEED and FUZZ_CALLS"]
+fn fuzz_every_method() {
+    run(number("FUZZ_SEED", 1), number("FUZZ_CALLS", 100_000));
+}

@@ -1833,6 +1833,12 @@ pub(in crate::emit) fn write_hostile(writer: &Writer<'_, '_>, api: usize, crate_
         std::fs::write(tests.join("lies.rs"), include_str!("../harness/hostile/lies.rs")).map_err(|error| error.to_string())?;
         std::fs::write(tests.join("effects.rs"), include_str!("../harness/hostile/effects.rs")).map_err(|error| error.to_string())?;
     }
+    // The descriptor line's API: its driver fuzzed through both glues, descriptors of every heap held at random indices.
+    if writer.descriptor_kinds(api).is_some() {
+        let tests = folder.join("tests");
+        std::fs::create_dir_all(&tests).map_err(|error| error.to_string())?;
+        std::fs::write(tests.join("fuzz.rs"), format!("//! {}\n//!\n{}", crate::emit::HEADER, include_str!("../templates/direct3d-12-direct/fuzz.rs"))).map_err(|error| error.to_string())?;
+    }
     Ok(format!("HOSTILE {}: driver calls {calls}, makers {makers}\n", spec.folder))
 }
 
