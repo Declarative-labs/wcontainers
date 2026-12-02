@@ -303,5 +303,8 @@ pub(crate) fn to_system_id(register: SystemRegister) -> u64 {
         + (op1 << KVM_REG_ARM64_SYSREG_OP1_SHIFT)
         + (crn << KVM_REG_ARM64_SYSREG_CRN_SHIFT)
         + (crm << KVM_REG_ARM64_SYSREG_CRM_SHIFT)
-        + (op2 << KVM_REG_ARM64_SYSREG_OP2_SHIFT)
+        + op2
 }
+
+// op2 is the number's lowest field, so it goes in unshifted.
+const _: () = assert!(KVM_REG_ARM64_SYSREG_OP2_SHIFT == 0);

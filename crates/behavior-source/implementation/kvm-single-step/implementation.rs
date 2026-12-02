@@ -159,10 +159,11 @@ fn untrapping_sme(cpacr: u64, features1: u64) -> u64 {
 ///
 /// [DBGBCR0_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/DBGBCR-n--EL1--Debug-Breakpoint-Control-Registers)
 /// has E (bit 0) set, PMC (bits 2:1) 0b10, BAS (bits 8:5) 0b1111, and BT (bits 23:20, an unlinked address match) and
-/// every other field 0.
-const BREAKPOINT_AT_EL0: u64 = 1 | (0b10 << 1) | (0b1111 << 5);
-/// The same with E clear, which matches nothing.
-const NO_BREAKPOINT: u64 = BREAKPOINT_AT_EL0 - 1;
+/// every other field 0. The fields lie apart, so each sum is of bits that do not meet.
+const BREAKPOINT_AT_EL0: u64 = 1 + (0b10 << 1) + (0b1111 << 5);
+/// [DBGBCR0_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/DBGBCR-n--EL1--Debug-Breakpoint-Control-Registers)
+/// with every field 0, E among them, so breakpoint 0 matches nothing.
+const NO_BREAKPOINT: u64 = 0;
 
 /// What an instruction's page holds around it while the source finds where the instruction leads.
 ///
