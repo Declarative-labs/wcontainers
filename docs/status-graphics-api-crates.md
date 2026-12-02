@@ -1997,6 +1997,28 @@ His main 23314f382 merged (8e33491e9); no owner interface file differs from it. 
   916, gallium-caps 799, gallium-serve 270, ...); the check's mine8: es 6 of 6 ported, mesa 10 of 12 (M1, I4 equivalent
   as the check found), gallium 5 of 5 ported; cargo-mutants over the generator's diff 28 of 28.
 
+## Run 26: the check of d2b53ae8b held; no dead refusal, Mesa's drop order, the readers served (2026-12-02, logs wcontainers-scratch/orchestrator/cloud/logs/gac-w/)
+
+His main is still c92aa9f65 (no merge needed); no owner interface file differs from it. MEASURED on ARM64, Mesa 26.3.1.
+- **No refusal that cannot happen.** The generator now knows which owned structures can be refused (a bit-field past
+  its width, a flag, an object, client memory, or a structure holding one): those that cannot (BlendColor, StencilRef,
+  ClipState, PolyStipple, ScissorState) get an `owned` that returns the structure, and their setters have no refusal
+  branch. The check's H6 (the dead branch of set_scissor_states) and its four siblings are gone, not survived.
+- **Mesa's drop order.** `Served` declares the state maps, then the contexts, then the screen, so what Mesa left
+  behind ends as Mesa ends it. The recording logs each death in order; a unit test states the whole order, and the
+  "left" hostile run states that the screen dies last.
+- **The readers (AC8 step 2, 35 of 100 planned pointers served).** get_name, get_vendor and get_device_vendor are asked
+  once while serve.c makes the screen; C keeps each in the screen (256 bytes and its end) and gives Mesa that text.
+  is_format_supported, get_timestamp and get_device_reset_status are served by value. A panic or a key not held
+  answers an empty name, unsupported, 0, and a reset of unknown cause; a reset status Mesa does not declare is answered
+  as unknown too. The recording's answers are chosen by the test (`Answers`), and each answer run is a process of its
+  own: names as given, cut at a zero byte and at 256 bytes, the flag, all 64 bits of the timestamp, every declared status.
+- Lists at 3d6339e30, each plant alone, all caught by name: readers 78, run 26's first list 142 (every field of every
+  `owned` in flat.rs, which no list planted before on the Rust side for the setters, Served's order, the deaths),
+  guards 76, setters 57, gallium-serve 270, gallium-caps 799, the check's mine10 24 + 3 + 3, the older ported lists
+  (mine9 against the whole suite 4 of 4); gallium-flags 916 of 916 at 94ed5aefb (flat.c and flat.rs unchanged since).
+  cargo-mutants over the generator's lines changed since 94ed5aefb: 60 caught, 0 missed.
+
 ## The merge of graphics-layout (asked for AC4): stopped
 
 2026-11-26: the nine interface files are written for the orchestrator, one diff each with three lines of context, in
