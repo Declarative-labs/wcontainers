@@ -8,7 +8,41 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-02: the loop proof's steps rule over several blocks (newest)
+## X2, 2026-12-02 evening: the steps rule with blocks placed out of turn order (newest)
+
+His main `27a4e47dc` (the volatile-bytes subtrait and the sink and source errors) is merged (`01beab50f`, no conflict);
+all 104 files of his interface folders are byte-identical to it (MEASURED). The bar holds at the merge (job `xw55-m`).
+
+The check found every loop of the steps-rule test placed in turn order, so a rule by address passed: E10 (the counting
+exit reading the rule at the count's own block) and E12 (the counting exit's block dominating any latch, not all) ran a
+last load unchecked. `full_runs.rs` now has three tests, every value worked by hand before the first run, all holding
+on it (MEASURED, job `xw55-f2`):
+
+- `every_steps_rule_use_goes_by_the_turn_not_by_the_placing`: 12 loops whose placing differs from the turn: the move
+  placed after the access it comes before, the access placed after the move, two ways with the move placed first; the
+  count placed after its comparison, the comparison placed after its count (the check's probe), the only way back
+  placed first, the count after a way back placed first; the count placed before a way back that skips it; the
+  counting exit placed before and after a way back that skips it (the second is the check's E12 probe); a count on one
+  way of the turn placed before and after the comparison. Each states the stop and the proof failures at both bounds,
+  or, with no proof, the checked fault at `STACK` from `STACK` less 40 and less 48.
+- `every_counting_exit_relation_and_step_ahead_tests_exactly_its_turns`: below, at most, above, at least (unsigned),
+  below and above (signed), counted before the comparison, and two counted after it, at both bounds.
+- `every_moving_32_bit_index_bound_tests_exactly_its_turns`: a moving index zero extended and sign extended whose last
+  value is the lowest of its kind (proof holds, both bounds) and one less (the proof fails, the checked load faults at
+  the wrapped address).
+
+Plants (evidence `run55/plants.py`, 16, each alone, built and run at `8b0eee24d`, jobs `xw55-q0` to `xw55-q3`, the
+unplanted generators passing first): dominance swapped for address order at each arm of the rule, at both arms, at the
+counting exit's block, at the latch guard and at all four; E10, its sibling at the access (G01) and E12; the 32-bit
+index guard short to 0, short plus 1, and dropped; the below/above step ahead to 0 and plus 1; the inclusive bound
+dropped and its sign swapped. 16 of 16 fail a generator at a stated value (MEASURED). Under E10, A01, A03, A05, A06,
+E12, E13, E14, E15, G01, I01 and I02 a run finishes, or traps unchecked, where a checked fault is stated: real escapes.
+
+The bar at `8b0eee24d` holds: fmt 0 in all 6 packages, clippy 0, the translator, the random and the executor suites 0,
+`full_runs` 24 passed; 14.97 ns per call and return (MEASURED, job `xw55-b`). Only test code changed, so cargo-mutants
+has no file to mutate.
+
+## X2, 2026-12-02: the loop proof's steps rule over several blocks
 
 The check found the steps rule's two arms for a register moved in another block (`full/proof.rs`, `steps`) pinned by
 nothing. `full_runs.rs` now has `every_steps_bound_of_a_loop_of_several_blocks_tests_exactly_its_bytes`: the smallest
