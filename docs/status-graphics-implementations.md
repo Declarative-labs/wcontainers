@@ -2636,6 +2636,76 @@ all-targets 47); WASM-LIBS, the three examples and WASM-CLIPPY 0; webgpu on lava
 (BC7 tolerance, 16-bit floats, the window read), 4 ignored; webgl native 176, OpenGL ES direct 18; shaders 158;
 recording 377; CLIPPY-GPU, CLIPPY-NIR and FMT 0. Lock ff4e327184dc1896, unchanged.
 
+## The twenty-seventh run (2026-12-02): every memory.rs and packed.rs mutant caught, the format rows stated without a device
+
+His main moved to 27a4e47dc (an extendable subtrait of `VolatileBytes`, bounded error types for byte sinks and
+sources, both additive): merged in f39328926; his 34 top-level interface files are byte-identical to it after the merge
+(MEASURED). Evidence is in scratch graphics-implementations/evidence/r27; nothing but source is committed. ARM64 only.
+
+- (1) The check's non-blocking items. The format table rows no device here holds (ETC2 4, ASTC 2) and the two combined
+  depth-stencil rows are stated with no device: unit_tests/arena_ranges.rs `rows_count_the_footprints_blocks` checks
+  `row_bytes` for every row of its own WebGPU footprint table, block width and height included, and the combined rows
+  at their DXGI sizes (`D24_UNORM_S8_UINT` 4 bytes, `D32_FLOAT_S8X24_UINT` 8). `every_format` now fails when a format
+  the device's features promise is not held (ETC2 and ASTC follow their WebGPU features, every other format is always
+  held). The clear's dead block unit is gone: the block is the range or 64 KiB, a multiple of every pattern length.
+- (2) The 61 survivors left by the last run, and `moved`'s two, each meet a test stating the right value, or the code
+  is gone:
+  - the staging pool against a model (unit_tests/staging.rs, 600 seeded steps of retires, reclaims, takes and give
+    backs; every answer the model's, and exactly the storage the model destroyed is destroyed, which a queue write
+    into it shows); the ring's regions, doubling and start again after a submit; frames staging most of the ring
+    taking one ring; a pattern clear staging one 64 KiB block; a destroyed texture's spares destroyed when their work
+    completes and a destroyed buffer's free spares at once;
+  - the query results' layout as functions (memory.rs `query_parts`, `query_places`, `query_place`, `SpareLayout`)
+    stated against a layout built slot by slot (unit_tests/query_layout.rs, 5,000 seeded layouts, no device), and
+    queries carried across seven and nine splits through the spare slots and onto a further page counting each
+    stretch (writes.rs); results past the set's end refused. The refusal of an exact-count occlusion set is gone:
+    no such set is ever made (`create_query_set` answers `Absent(OCCLUSION_COUNT)`);
+  - copies between textures (unit_tests/texture_copy_routes.rs): distinct layers go straight, either way and next to
+    each other, regions of one layer and slices of a 3D texture through a buffer, two layers through a buffer land
+    whole, whole depth levels past the first copied and read by WebGPU itself, part of one read by a draw; copies the
+    interface does not name refused, and depth and stencil copies and read backs by a draw refused before any work
+    when a texture is multisampled or lacks its copy usage;
+  - a vertex buffer renamed between two draws of a pass is read from its new storage, and moves no bind epoch
+    (bindings.rs).
+- (3) Choices, each a general rule: flag sets are built with `union` (as fill.rs, packed.rs and the staging usages
+  already were), since `|` and `^` over distinct flags cannot be told apart; a byte's place in its word is one
+  function (`word_place`); a query begun outside its own slot adds `REPLACE` to its slot word (the bits are apart);
+  an unreachable condition of the copy routes is gone (a depth destination reaching the buffer route is a whole copy
+  between equal formats, which WebGPU copies itself); and every layer of a copy between a buffer and a texture is a
+  copy of its own, either way. That last replaces a split made only for copies into textures with gaps between
+  layers (wgpu's Direct3D 12 reads the layers of one copy at the extent's height): the 8 mutants the last run marked
+  INFERRED to Direct3D 12 no longer exist, and each layer's place is now read by every layered copy here.
+- Not answered, as the check found: multisampled depth and stencil copies by a draw are not built (refused, now
+  stated); the webgl flake was not seen again and was not worked on this run.
+
+cargo-mutants (on the rented machine, the webgpu suite on lavapipe; each baseline passed with no mutant; MEASURED):
+
+| Files | Commit | Mutants | Caught | Timeouts | Unviable | Missed |
+|---|---|---|---|---|---|---|
+| memory.rs, the survivors' functions and the code changed | dcd63dbf3 | 349 | 305 | 2 | 38 | 4 |
+| those 4 lines | 779bfd85b | 9 | 9 | 0 | 0 | 0 |
+| memory.rs and packed.rs, whole | 5de1b5287 | 975 | 885 | 3 | 79 | 8 |
+| `copy_rows`, after the layer change | 112ba679a | 79 | 79 | 0 | 0 | 0 |
+
+The timeouts are hangs: the pattern block computed as 0, `slice_size` answering 0, and the clear's loop running to
+`<=`. The 4 missed were the buffer give back's count (`-=`, `*=`), the bind epoch (`&&` for `||`) and the spare
+region's binding size; the 8 the layer split. Plants (MEASURED, 112ba679a): the last run's 16 row survivors, the check's
+f01 and f02, and half-width blocks for the 6 ETC2 and ASTC rows: 24 caught of 24.
+
+### Milestones
+
+- Reached: survivors 0 over memory.rs and packed.rs (MEASURED as above); the check's non-blocking items 1, 2, 3, 6.
+- Not reached: the webgl flake's cause; cargo-mutants over the other webgpu files.
+
+At 1c670bd0a, after the merge (MEASURED): every graphics package checks with Mesa as before (opengl 1,412 errors,
+1,403 `unsafe`; nir all-targets 47; the rest 0); webgpu on lavapipe 263 passed, the known 3 failed (BC7 tolerance,
+16-bit floats, the window read), 4 ignored; webgl native 176, OpenGL ES direct 18, shaders 158, recording 377;
+CLIPPY-GPU, CLIPPY-NIR and FMT 0. The lock is f7386e03c056dfcc before and after every job since the merge (his main's
+new reservation crate); ff4e327184dc1896 before it. Linter: the workspace's findings 91,868; on lines this run added,
+8, all text rules on code it moved or made visible to the tests (`magic_literal` 4 in the query layout functions,
+`number_constant_without_link` 3 on the pattern block and the ring's constants) after the summaries were made one
+line in the commit that records the run.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -2765,3 +2835,8 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   run's .rs diff adds no line naming `unsafe`; no marked exception written; no new dependency (the lock unchanged).
   The arena guard is now stated for every path, every held format and aspect, and the allocator itself. Tools on the
   machine only: cargo-mutants 27.1.0, deleted at the end. No hostile-guest suite exists, none was run.
+- Twenty-seventh run (b02d92eb0 to the record): the same 424 lines (MEASURED with count-unsafe.sh at 4684b7370 and
+  112ba679a: webgpu 19, shaders 71, shader-converters 5, nir 56, opengl 261, test-window 12, the rest 0; BLOCK 0); the
+  run's .rs diff adds no line naming `unsafe`; no marked exception written; no new dependency (the lock changes only by
+  his main's merge). Tools on the machine only: cargo-mutants 27.1.0, the linter build, deleted at the end. No
+  hostile-guest suite exists, none was run.
