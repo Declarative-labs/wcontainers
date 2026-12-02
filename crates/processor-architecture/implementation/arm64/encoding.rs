@@ -296,6 +296,9 @@ pub const IMM16: Field = Field { lowest_bit: 5, width: 16 };
 /// The register an instruction writes, Rd<4:0>.
 pub const RD: Field = Field { lowest_bit: 0, width: 5 };
 
+/// The second register an instruction reads, Rm<20:16>.
+pub const RM: Field = Field { lowest_bit: 16, width: 5 };
+
 /// MRS with op0 3, op1 3, CRn 0, CRm 0, op2 1: https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/CTR-EL0--Cache-Type-Register#:~:text=Accessing%20CTR_EL0
 pub const CACHE_TYPE_READ: FixedBits = FixedBits { mask: 0xFFFF_FFE0, value: 0xD53B_0020 };
 
@@ -352,10 +355,6 @@ pub const RT: Field = Field {
 };
 pub const RT2: Field = Field {
     lowest_bit: 10,
-    width: 5,
-};
-pub const RM: Field = Field {
-    lowest_bit: 16,
     width: 5,
 };
 /// The shift type of a shifted register operand.

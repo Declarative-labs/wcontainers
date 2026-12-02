@@ -16,10 +16,6 @@ use crate::listing::{
 };
 use crate::{Exception, Instruction, Processor};
 
-/// The third source of EOR3 and BCAX.
-const RA: Field = Field::new(10, 5);
-/// The rotation of XAR.
-const ROTATION: Field = Field::new(10, 6);
 const WORD_BITS: u32 = u32::BITS;
 const DOUBLEWORD_BITS: u32 = u64::BITS;
 /// The bytes of an AES state, four columns of four.
@@ -275,9 +271,151 @@ pub const fn to_cryptography_operation(instruction: Instruction<Infallible>) -> 
     cryptography_table!(instruction)
 }
 
+/// The third source of EOR3 and BCAX.
+pub const RA: Field = Field { lowest_bit: 10, width: 5 };
+/// The rotation of XAR.
+pub const ROTATION: Field = Field { lowest_bit: 10, width: 6 };
+
+/// The low doubleword of a vector register.
+pub open spec fn low_doubleword(vector: u128) -> u64 {
+    vector as u64
+}
+
+/// The high doubleword of a vector register.
+pub open spec fn high_doubleword(vector: u128) -> u64 {
+    (vector >> 64u128) as u64
+}
+
+/// The vector register of the two doublewords.
+pub open spec fn joined_doublewords(low: u64, high: u64) -> u128 {
+    (low as u128) | ((high as u128) << 64u128)
+}
+
+/// `ROL(value, 1)` of a doubleword.
+pub open spec fn rotated_left_once(value: u64) -> u64 {
+    (value << 1u64) | (value >> 63u64)
+}
+
+/// `ROR(value, rotation)` of a doubleword, the rotation below 64.
+pub open spec fn rotated_right(value: u64, rotation: u64) -> u64 {
+    if rotation == 0 {
+        value
+    } else {
+        (value >> rotation) | (value << (64 - rotation) as u64)
+    }
+}
+
+/// What Vd holds after the operation, from Vd, Vn, Vm, Va and the rotation, as Arm's pseudocode gives it, where the
+/// effect is stated: [EOR3](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/EOR3--Three-way-exclusive-OR-),
+/// BCAX, RAX1 and XAR on each doubleword, SHA1H (`ROL(Sn, 30)`, the rest zero) and SHA1SU0; none for AES and the SHA
+/// rounds and schedule updates, whose loops are not proven yet.
+pub open spec fn cryptography_value(
+    operation: CryptographyOperation,
+    d: u128,
+    n: u128,
+    m: u128,
+    a: u128,
+    rotation: u64,
+) -> Option<u128> {
+    match operation {
+        CryptographyOperation::ThreeWayExclusiveOr => Some(n ^ m ^ a),
+        CryptographyOperation::BitClearAndExclusiveOr => Some(n ^ (m & !a)),
+        CryptographyOperation::RotateAndExclusiveOr => Some(joined_doublewords(
+            low_doubleword(n) ^ rotated_left_once(low_doubleword(m)),
+            high_doubleword(n) ^ rotated_left_once(high_doubleword(m)),
+        )),
+        CryptographyOperation::ExclusiveOrAndRotate => Some(joined_doublewords(
+            rotated_right(low_doubleword(n ^ m), rotation),
+            rotated_right(high_doubleword(n ^ m), rotation),
+        )),
+        CryptographyOperation::Sha1FixedRotate => Some((((n as u32) << 30u32) | ((n as u32) >> 2u32)) as u128),
+        CryptographyOperation::Sha1ScheduleUpdate0 => Some(((d >> 64u128) | (n << 64u128)) ^ d ^ m),
+        _ => None,
+    }
+}
+
+/// The register the operation writes and the value it writes there, where its effect is stated.
+pub open spec fn cryptography_effect<L>(processor: Processor<L>, word: u32, operation: CryptographyOperation) -> Option<(u32, u128)> {
+    let registers = processor.vector_registers@;
+    match cryptography_value(
+        operation,
+        registers[RD.value(word) as int],
+        registers[RN.value(word) as int],
+        registers[RM.value(word) as int],
+        registers[RA.value(word) as int],
+        ROTATION.value(word) as u64,
+    ) {
+        Some(value) => Some((RD.value(word) as u32, value)),
+        None => None,
+    }
+}
+
+/// Applies the operation where its effect is stated, writing Vd whole; false, changing nothing, for every other one.
+pub fn simulate_stated_cryptography<LevelSpecific>(
+    processor: &mut Processor<LevelSpecific>,
+    word: u32,
+    operation: CryptographyOperation,
+) -> (stated: bool)
+    ensures
+        match cryptography_effect(*old(processor), word, operation) {
+            None => !stated && *final(processor) == *old(processor),
+            Some((number, value)) => stated
+                && final(processor).vector_registers@ == old(processor).vector_registers@.update(number as int, value)
+                && *final(processor) == (Processor { vector_registers: final(processor).vector_registers, ..*old(processor) }),
+        },
+{
+    use CryptographyOperation as O;
+    proof {
+        RD.lemma_value_below(word, 5);
+        RN.lemma_value_below(word, 5);
+        RM.lemma_value_below(word, 5);
+        RA.lemma_value_below(word, 5);
+        ROTATION.lemma_value_below(word, 6);
+        vstd::arithmetic::power2::lemma2_to64();
+    }
+    let destination = RD.read(word) as usize;
+    let d = processor.vector_registers[destination];
+    let n = processor.vector_registers[RN.read(word) as usize];
+    let m = processor.vector_registers[RM.read(word) as usize];
+    let a = processor.vector_registers[RA.read(word) as usize];
+    let rotation = ROTATION.read(word) as u64;
+    let value = match operation {
+        O::ThreeWayExclusiveOr => if crate::planted::is(706) { n ^ m } else { n ^ m ^ a },
+        O::BitClearAndExclusiveOr => n ^ (m & !a),
+        O::RotateAndExclusiveOr => {
+            let (n_low, n_high) = (n as u64, (n >> 64u128) as u64);
+            let (m_low, m_high) = (m as u64, (m >> 64u128) as u64);
+            let low = n_low ^ ((m_low << 1u64) | (m_low >> 63u64));
+            let high = n_high ^ ((m_high << 1u64) | (m_high >> 63u64));
+            (low as u128) | ((high as u128) << 64u128)
+        },
+        O::ExclusiveOrAndRotate => {
+            let both = n ^ m;
+            let (low, high) = (both as u64, (both >> 64u128) as u64);
+            let (low, high) = if rotation == 0 {
+                (low, high)
+            } else if crate::planted::is(707) {
+                ((low << rotation) | (low >> (64 - rotation)), (high << rotation) | (high >> (64 - rotation)))
+            } else {
+                ((low >> rotation) | (low << (64 - rotation)), (high >> rotation) | (high << (64 - rotation)))
+            };
+            (low as u128) | ((high as u128) << 64u128)
+        },
+        O::Sha1FixedRotate => {
+            let low = n as u32;
+            ((low << 30u32) | (low >> 2u32)) as u128
+        },
+        O::Sha1ScheduleUpdate0 => ((d >> 64u128) | (n << 64u128)) ^ d ^ m,
+        _ => return false,
+    };
+    processor.vector_registers[destination] = value;
+    true
+}
+
 } // verus!
 
-/// Applies the operation to the registers the word names; every form writes its destination whole.
+/// Applies the operation to the registers the word names; every form writes its destination whole. The operations
+/// [`simulate_stated_cryptography`] states are taken there first.
 pub fn simulate_cryptography<LevelSpecific>(
     processor: &mut Processor<LevelSpecific>,
     word: u32,
@@ -308,11 +446,6 @@ pub fn simulate_cryptography<LevelSpecific>(
                 function
             };
             hash_sha1(d, n as u32, m, function)
-        }
-        O::Sha1FixedRotate => u128::from((n as u32).rotate_left(30)),
-        O::Sha1ScheduleUpdate0 => {
-            let joined = (d >> DOUBLEWORD_BITS) | (n << DOUBLEWORD_BITS);
-            joined ^ d ^ m
         }
         O::Sha1ScheduleUpdate1 => {
             let t = d ^ (n >> WORD_BITS);
@@ -357,31 +490,13 @@ pub fn simulate_cryptography<LevelSpecific>(
                 w_high.wrapping_add(sigma(x_high)).wrapping_add(y_high),
             )
         }
-        O::RotateAndExclusiveOr => {
-            let (n_low, n_high) = to_doublewords(n);
-            let (m_low, m_high) = to_doublewords(m);
-            from_doublewords(n_low ^ m_low.rotate_left(1), n_high ^ m_high.rotate_left(1))
-        }
-        O::ThreeWayExclusiveOr => {
-            let a = if crate::planted::is(706) {
-                0
-            } else {
-                register(RA)
-            };
-            n ^ m ^ a
-        }
-        O::BitClearAndExclusiveOr => n ^ (m & !register(RA)),
-        O::ExclusiveOrAndRotate => {
-            let rotation = ROTATION.read(word);
-            let (low, high) = to_doublewords(n ^ m);
-            let rotate = |value: u64| {
-                if crate::planted::is(707) {
-                    value.rotate_left(rotation)
-                } else {
-                    value.rotate_right(rotation)
-                }
-            };
-            from_doublewords(rotate(low), rotate(high))
+        O::Sha1FixedRotate
+        | O::Sha1ScheduleUpdate0
+        | O::RotateAndExclusiveOr
+        | O::ThreeWayExclusiveOr
+        | O::BitClearAndExclusiveOr
+        | O::ExclusiveOrAndRotate => {
+            unreachable!("`simulate_stated` simulates every operation whose simulation is proven")
         }
     };
     processor.vector_registers[RD.read(word) as usize] = result;

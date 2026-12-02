@@ -12,6 +12,9 @@ use wcontainers_processor_architecture::{MemoryDelta, ProcessorArchitecture};
 use crate::branch::{branch_effect, is_outside_lower};
 use crate::branch::{is_outside_lower_addresses, simulate_branch};
 #[cfg(verus_keep_ghost)]
+use crate::cryptography::cryptography_effect;
+use crate::cryptography::simulate_stated_cryptography;
+#[cfg(verus_keep_ghost)]
 use crate::documented::decoded_documented;
 use crate::documented::{DocumentedOperation, to_documented_operation};
 #[cfg(verus_keep_ghost)]
@@ -136,16 +139,19 @@ pub fn fetch<Architecture: ProcessorArchitecture<PagePermission = PagePermission
 }
 
 /// What a documented instruction that completes does: the register it writes, as (number, value, what 31 names), the
-/// flags it sets, where the next instruction is when it branches, and whether it opens the exclusive monitor.
+/// flags it sets, where the next instruction is when it branches, whether it opens the exclusive monitor, and the
+/// SIMD and floating-point register it writes whole, as (number, value).
 pub struct StatedEffect {
     pub write: Option<(u32, u64, RegisterThirtyOne)>,
     pub flags: Option<Nzcv>,
     pub target: Option<u64>,
     pub opens_exclusive_monitor: bool,
+    pub vector: Option<(u32, u128)>,
 }
 
 /// What the documented instruction does with this word, where its family's simulation is proven: integer, branch,
-/// pointer authentication, and the hints, barriers, SVC and what is undefined at EL0; none for the other families.
+/// pointer authentication, the hints, barriers, SVC and what is undefined at EL0, and the cryptography instructions
+/// [`cryptography_value`] states; none for the others.
 pub open spec fn stated_effect<L>(instruction: Instruction<Infallible>, processor: Processor<L>, word: u32)
     -> Option<Result<StatedEffect, Exception>>
 {
@@ -155,19 +161,19 @@ pub open spec fn stated_effect<L>(instruction: Instruction<Infallible>, processo
         match decoded_documented(fixed_bits(instruction)) {
             Some(DocumentedOperation::Integer(operation)) => Some(
                 match integer_effect(processor, word, listed_operands(instruction), operation) {
-                    Ok((write, flags)) => Ok(StatedEffect { write, flags, target: None, opens_exclusive_monitor: false }),
+                    Ok((write, flags)) => Ok(StatedEffect { write, flags, target: None, opens_exclusive_monitor: false, vector: None }),
                     Err(exception) => Err(exception),
                 },
             ),
             Some(DocumentedOperation::Branch(operation)) => Some(
                 match branch_effect(processor, word, listed_operands(instruction), operation) {
-                    Ok((write, target)) => Ok(StatedEffect { write, flags: None, target, opens_exclusive_monitor: false }),
+                    Ok((write, target)) => Ok(StatedEffect { write, flags: None, target, opens_exclusive_monitor: false, vector: None }),
                     Err(exception) => Err(exception),
                 },
             ),
             Some(DocumentedOperation::PointerAuthentication(operation)) => Some(
                 match pointer_authentication_effect(processor, word, operation) {
-                    Ok(write) => Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false }),
+                    Ok(write) => Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector: None }),
                     Err(exception) => Err(exception),
                 },
             ),
@@ -177,7 +183,18 @@ pub open spec fn stated_effect<L>(instruction: Instruction<Infallible>, processo
                 flags: None,
                 target: None,
                 opens_exclusive_monitor: instruction is Clrex,
+                vector: None,
             })),
+            Some(DocumentedOperation::Cryptography(operation)) => match cryptography_effect(processor, word, operation) {
+                Some(vector) => Some(Ok(StatedEffect {
+                    write: None,
+                    flags: None,
+                    target: None,
+                    opens_exclusive_monitor: false,
+                    vector: Some(vector),
+                })),
+                None => None,
+            },
             Some(DocumentedOperation::Undefined) => Some(Err(Exception::UndefinedInstruction)),
             Some(DocumentedOperation::SupervisorCall) => Some(Err(Exception::SupervisorCall { immediate: IMM16.value(word) as u16 })),
             _ => None,
@@ -195,6 +212,15 @@ pub open spec fn monitor_set<L>(processor: Processor<L>, effect: StatedEffect) -
     }
 }
 
+/// Whether `after` is `before` with the effect's register writes, flags and SIMD and floating-point register write.
+pub open spec fn stated_applied<L>(before: Processor<L>, effect: StatedEffect, after: Processor<L>) -> bool {
+    &&& after.vector_registers@ == match effect.vector {
+        Some((number, value)) => before.vector_registers@.update(number as int, value),
+        None => before.vector_registers@,
+    }
+    &&& effect_applied(Processor { vector_registers: after.vector_registers, ..before }, after, effect.write, effect.flags)
+}
+
 /// Applies the documented instruction encoded in the word where its family's simulation is proven, and gives where the
 /// next instruction is when it branches; changes nothing when it returns an exception or none.
 pub fn simulate_stated<LevelSpecific>(
@@ -207,7 +233,7 @@ pub fn simulate_stated<LevelSpecific>(
             None => outcome is None && *final(processor) == *old(processor),
             Some(Err(exception)) => outcome == Some(Err::<Option<u64>, Exception>(exception)) && *final(processor) == *old(processor),
             Some(Ok(effect)) => outcome == Some(Ok::<Option<u64>, Exception>(effect.target))
-                && effect_applied(monitor_set(*old(processor), effect), *final(processor), effect.write, effect.flags),
+                && stated_applied(monitor_set(*old(processor), effect), effect, *final(processor)),
         },
 {
     let encoding = to_listed_encoding(instruction)?;
@@ -228,6 +254,11 @@ pub fn simulate_stated<LevelSpecific>(
         Some(DocumentedOperation::NoOperation) => Some(simulate_no_operation(instruction, processor, word)),
         Some(DocumentedOperation::Undefined) => Some(simulate_undefined(word)),
         Some(DocumentedOperation::SupervisorCall) => Some(Err(Exception::SupervisorCall { immediate: IMM16.read(word) as u16 })),
+        Some(DocumentedOperation::Cryptography(operation)) => if simulate_stated_cryptography(processor, word, operation) {
+            Some(Ok(None))
+        } else {
+            None
+        },
         _ => None,
     }
 }
@@ -343,7 +374,7 @@ pub open spec fn is_applied<L>(instruction: Instruction<Infallible>, before: Pro
         match stated_effect(instruction, before, word) {
             None => false,
             Some(Err(exception)) => after == raised(before, exception),
-            Some(Ok(effect)) => effect_applied(completed(before, effect), after, effect.write, effect.flags),
+            Some(Ok(effect)) => stated_applied(completed(before, effect), effect, after),
         }
     }
 }
