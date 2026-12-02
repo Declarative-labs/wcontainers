@@ -2701,8 +2701,8 @@ At 1c670bd0a, after the merge (MEASURED): every graphics package checks with Mes
 1,403 `unsafe`; nir all-targets 47; the rest 0); webgpu on lavapipe 263 passed, the known 3 failed (BC7 tolerance,
 16-bit floats, the window read), 4 ignored; webgl native 176, OpenGL ES direct 18, shaders 158, recording 377;
 CLIPPY-GPU, CLIPPY-NIR and FMT 0. The lock is f7386e03c056dfcc before and after every job since the merge (his main's
-new reservation crate); ff4e327184dc1896 before it. Linter: the workspace's findings 91,868; on lines this run added,
-8, all text rules on code it moved or made visible to the tests (`magic_literal` 4 in the query layout functions,
+new reservation crate); ff4e327184dc1896 before it. Linter at 891fa2921: the workspace's findings 91,861; on lines this
+run added, 7, all text rules on code it moved or made visible to the tests (`magic_literal` 4 in the query layout functions,
 `number_constant_without_link` 3 on the pattern block and the ring's constants) after the summaries were made one
 line in the commit that records the run.
 
