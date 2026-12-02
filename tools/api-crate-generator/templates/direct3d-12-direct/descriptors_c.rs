@@ -49,6 +49,7 @@ unsafe extern "C" {
     fn standin_om_count() -> u32;
     fn standin_om_range() -> i32;
     fn standin_om_depth() -> u64;
+    fn standin_om_handles_null() -> i32;
     fn standin_live() -> i64;
 }
 
@@ -319,6 +320,7 @@ fn a_list_passes_its_own_devices_descriptors_of_the_type_each_takes() {
     assert_eq!(om_set(list, 2, &[r, r + 2 * SERVED_INCREMENT], false, Some(d + SERVED_INCREMENT)), om_line(&[(7061, 0), (7061, 2)], Some((7062, 1))), "an array");
     assert_eq!(om_set(list, 2, &[r + SERVED_INCREMENT], true, None), om_line(&[(7061, 1), (7061, 2)], None), "a range of two from the second");
     assert_eq!(om_set(list, 0, &[], false, None), om_line(&[], None), "none");
+    assert_eq!(om_set(list, 0, &[], true, None), om_line(&[], None), "a range of none: no handle is read, the null pointer neither");
 }
 
 #[test]
@@ -464,13 +466,13 @@ fn the_calling_glue_passes_a_lists_own_devices_descriptors_as_an_array() {
     assert_eq!(received_by_the_system(|| list.om_set_render_targets(&[d(&rtv, 0), d(&rtv, 2)], Some(d(&dsv, 1)))), [r, r + 2 * STAND_IN_RTV]);
     #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
     // SAFETY: the stand-in's record, on the test's one thread.
-    let (count, range, depth) = unsafe { (standin_om_count(), standin_om_range(), standin_om_depth()) };
-    assert_eq!((count, range, depth), (2, 0, s + STAND_IN_DSV), "two, an array (FALSE), the depth stencil view's");
+    let (count, range, depth, null) = unsafe { (standin_om_count(), standin_om_range(), standin_om_depth(), standin_om_handles_null()) };
+    assert_eq!((count, range, depth, null), (2, 0, s + STAND_IN_DSV, 0), "two, an array (FALSE) given, the depth stencil view's");
     assert_eq!(received_by_the_system(|| list.om_set_render_targets(&[], None)), [0_u64; 0]);
     #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
     // SAFETY: as above.
-    let (count, range, depth) = unsafe { (standin_om_count(), standin_om_range(), standin_om_depth()) };
-    assert_eq!((count, range, depth), (0, 0, 0), "none, and no depth stencil view");
+    let (count, range, depth, null) = unsafe { (standin_om_count(), standin_om_range(), standin_om_depth(), standin_om_handles_null()) };
+    assert_eq!((count, range, depth, null), (0, 0, 0, 1), "none: no array (null, as the header's _In_opt_ allows), no depth stencil view");
 }
 
 #[test]
@@ -505,6 +507,54 @@ fn the_calling_glue_refuses_a_lists_descriptor_past_its_heap_of_another_type_or_
     unsafe { standin_answer_next(STAND_IN_LIST) };
     let Ok(UnknownObject::GraphicsCommandList(orphan)) = api.create_device(None, FeatureLevel(0xb000), &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST) else { panic!("a list by the export") };
     assert_eq!(refused(&|| orphan.clear_render_target_view(d(&rtv, 1), &[0.0; 4], &[])), (none.to_vec(), -1), "a list no device made");
+}
+
+// ---- Both glues, over the recorder.
+
+#[test]
+fn a_list_any_method_of_the_device_makes_passes_the_devices_descriptors_through_both_glues() {
+    use wcontainers_direct3d_12::enumerations as kinds;
+    use wcontainers_direct3d_12::structures as data;
+    use wcontainers_directx_graphics_infrastructure as dxgi;
+    // Every method of the device that hands out an object by interface id, asked for a list (the recorder answers the kind
+    // the id names): each list records the device that made it, in both glues, and so clears a descriptor of that
+    // device's heap.
+    let api = wcontainers_direct3d_12_direct::served(Recorder);
+    let device = system_device(&api);
+    answer_next(7091);
+    let rtv = system_heap(&device, RTV, 2);
+    let Ok(UnknownObject::CommandAllocator(allocator)) = device.create_command_allocator(CommandListType(0), &ids::IID_ID3D12_COMMAND_ALLOCATOR) else { panic!("an allocator") };
+    let list_id = &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST;
+    let queue = data::CommandQueueDesc { type_: CommandListType(0), priority: 0, flags: kinds::CommandQueueFlags(0), node_mask: 0 };
+    let heap_properties = data::HeapProperties { type_: kinds::HeapType(1), cpu_page_property: kinds::CpuPageProperty(0), memory_pool_preference: kinds::MemoryPool(0), creation_node_mask: 1, visible_node_mask: 1 };
+    let buffer = data::ResourceDesc {
+        dimension: kinds::ResourceDimension(1),
+        alignment: 0,
+        width: 256,
+        height: 1,
+        depth_or_array_size: 1,
+        mip_levels: 1,
+        format: dxgi::enumerations::Format(0),
+        sample_desc: dxgi::structures::SampleDesc { count: 1, quality: 0 },
+        layout: kinds::TextureLayout(1),
+        flags: kinds::ResourceFlags(0),
+    };
+    let queries = data::QueryHeapDesc { type_: kinds::QueryHeapType(0), count: 1, node_mask: 0 };
+    let made = [
+        ("CreateCommandQueue", device.create_command_queue(&queue, list_id)),
+        ("CreateCommandAllocator", device.create_command_allocator(CommandListType(0), list_id)),
+        ("CreateCommandList", device.create_command_list(0, CommandListType(0), &allocator, None, list_id)),
+        ("CreateDescriptorHeap", device.create_descriptor_heap(&desc(RTV, 1), list_id)),
+        ("CreateRootSignature", device.create_root_signature(0, &[1, 2, 3], list_id)),
+        ("CreateCommittedResource", device.create_committed_resource(&heap_properties, kinds::HeapFlags(0), &buffer, kinds::ResourceStates(0), None, list_id)),
+        ("CreateFence", device.create_fence(0, kinds::FenceFlags(0), list_id)),
+        ("CreateQueryHeap", device.create_query_heap(&queries, list_id)),
+    ];
+    let cleared = vec!["ID3D12GraphicsCommandList::ClearRenderTargetView(render_target_view=\"#direct3d_12::DescriptorHeap@7091 at 1\", color_rgba=[0.0, 0.0, 0.0, 0.0], rects=[])".to_string()];
+    for (method, made) in made {
+        let Ok(UnknownObject::GraphicsCommandList(list)) = made else { panic!("{method}: a list") };
+        assert_eq!(received_by_the_implementation(|| list.clear_render_target_view(d(&rtv, 1), &[0.0; 4], &[])), cleared, "a list {method} made");
+    }
 }
 
 #[test]

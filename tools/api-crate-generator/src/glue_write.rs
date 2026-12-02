@@ -495,14 +495,13 @@ impl Writer<'_, '_> {
                     // The descriptor line (src/api.rs): the C side's address decoded to (heap, index) of one of our heaps,
                     // alive, of the call's device and the type the method takes, the index below its count; else refused.
                     let (heap, descriptor) = self.descriptor_types(api_type, &mut inner, place, &mut call_device);
-                    let refused = if status { "Err(E_INVALIDARG)" } else { "None" };
                     if *by_pointer {
                         let _ = writeln!(inner, "            let {name}_found = if {name}.is_null() {{ None }} else {{");
                         let _ = writeln!(inner, "                let mut {name}_bytes = [u8::MIN; size_of::<usize>()];");
                         let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}, as the header declares it for the C side\")]");
                         let _ = writeln!(inner, "                // SAFETY: the metadata's `{metadata}` is `In` and `Const`: one descriptor handle (a SIZE_T), readable for the call, or null.");
-                        let _ = writeln!(inner, "                let {name}_read = unsafe {{ read_bytes({name}, &mut {name}_bytes) }};");
-                        let _ = writeln!(inner, "                if !{name}_read {{ return {refused}; }}");
+                        // Not null, it is read; were it not, its zero bytes would be no descriptor (address 0), refused.
+                        let _ = writeln!(inner, "                let _ = unsafe {{ read_bytes({name}, &mut {name}_bytes) }};");
                         let _ = writeln!(inner, "                Some({})\n            }};", fail(&format!("crate::heaps::served_heap::<{heap}>(get_usize(&{name}_bytes, usize::MIN), {heap_type}, call_device.as_ref())"), "E_INVALIDARG"));
                         if *optional {
                             args.push(format!("{name}_found.as_ref().map(|(heap, index)| {descriptor} {{ heap: heap.value(), index: *index }})"));
@@ -806,7 +805,9 @@ impl Writer<'_, '_> {
                         for kind in (0..self.g.kinds.len()).filter(|&k| self.g.kinds[k].api == api_of) {
                             let kind_type = self.kind_type(kind, api_type);
                             let interfaces = self.interfaces_fn(kind, api_of);
-                            let mut made_record = if device_maker { "this_weak.map_or_else(record, |weak| record_related(crate::heaps::DEVICE_ROLE, weak))".to_string() } else { "record()".to_string() };
+                            // Only a kind the descriptor line judges by its device records it (a heap, a list).
+                            let judged = self.descriptor_device_kinds(api_of).contains(&kind);
+                            let mut made_record = if device_maker && judged { "this_weak.map_or_else(record, |weak| record_related(crate::heaps::DEVICE_ROLE, weak))".to_string() } else { "record()".to_string() };
                             let mut entered = String::new();
                             // A heap the descriptor line's making method made: its description and number recorded, and the
                             // heap entered in the numbering once served.

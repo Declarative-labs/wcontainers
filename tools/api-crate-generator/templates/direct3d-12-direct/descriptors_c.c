@@ -146,6 +146,7 @@ static uint32_t RECEIVED_COUNT;
 static uint32_t OM_COUNT;
 static int32_t OM_RANGE;
 static uint64_t OM_DEPTH;
+static int OM_HANDLES_NULL;
 /* The kind the next object a creation makes is (negative: the creation's own), and whether the next heap answers a start
    of zero. */
 static int NEXT_KIND = -1;
@@ -276,6 +277,7 @@ static void om_set(void *self, uint32_t count, const uint64_t *handles, int32_t 
     (void)self;
     OM_COUNT = count;
     OM_RANGE = range;
+    OM_HANDLES_NULL = handles == NULL;
     for (uint32_t at = 0; at < count; at++) {
         uint64_t handle = range ? handles[0] + (uint64_t)at * INCREMENTS[2] : handles[at];
         if (!range || at == 0) received(range ? handles[0] : handle);
@@ -331,6 +333,7 @@ void standin_forget(void) {
     OM_COUNT = 0;
     OM_RANGE = -1;
     OM_DEPTH = 0;
+    OM_HANDLES_NULL = -1;
 }
 
 uint32_t standin_received_count(void) { return RECEIVED_COUNT; }
@@ -338,4 +341,5 @@ uint64_t standin_received(uint32_t at) { return at < RECEIVED_COUNT ? RECEIVED[a
 uint32_t standin_om_count(void) { return OM_COUNT; }
 int32_t standin_om_range(void) { return OM_RANGE; }
 uint64_t standin_om_depth(void) { return OM_DEPTH; }
+int standin_om_handles_null(void) { return OM_HANDLES_NULL; }
 long standin_live(void) { return atomic_load(&LIVE); }
