@@ -350,6 +350,36 @@ pub open spec fn cryptography_effect<L>(processor: Processor<L>, word: u32, oper
     }
 }
 
+/// `ROR(value, rotation)` of a doubleword. Its halves have no bit in common, so an exclusive OR joins them.
+fn rotate_doubleword_right(value: u64, rotation: u64) -> (rotated: u64)
+    requires
+        rotation < 64,
+    ensures
+        rotated == rotated_right(value, rotation),
+{
+    if rotation == 0 {
+        return value;
+    }
+    proof {
+        assert(((value >> rotation) ^ (value << (64 - rotation) as u64)) == ((value >> rotation) | (value << (64 - rotation) as u64)))
+            by (bit_vector)
+            requires
+                0 < rotation < 64;
+    }
+    (value >> rotation) ^ (value << (64 - rotation))
+}
+
+/// `ROL(value, 1)` of a doubleword, which is `ROR(value, 63)`.
+fn rotate_doubleword_left_once(value: u64) -> (rotated: u64)
+    ensures
+        rotated == rotated_left_once(value),
+{
+    proof {
+        assert(((value >> 63u64) | (value << 1u64)) == ((value << 1u64) | (value >> 63u64))) by (bit_vector);
+    }
+    rotate_doubleword_right(value, 63)
+}
+
 /// Applies the operation where its effect is stated, writing Vd whole; false, changing nothing, for every other one.
 pub fn simulate_stated_cryptography<LevelSpecific>(
     processor: &mut Processor<LevelSpecific>,
@@ -385,25 +415,24 @@ pub fn simulate_stated_cryptography<LevelSpecific>(
         O::RotateAndExclusiveOr => {
             let (n_low, n_high) = (n as u64, (n >> 64u128) as u64);
             let (m_low, m_high) = (m as u64, (m >> 64u128) as u64);
-            let low = n_low ^ ((m_low << 1u64) | (m_low >> 63u64));
-            let high = n_high ^ ((m_high << 1u64) | (m_high >> 63u64));
+            let low = n_low ^ rotate_doubleword_left_once(m_low);
+            let high = n_high ^ rotate_doubleword_left_once(m_high);
             (low as u128) | ((high as u128) << 64u128)
         },
         O::ExclusiveOrAndRotate => {
             let both = n ^ m;
             let (low, high) = (both as u64, (both >> 64u128) as u64);
-            let (low, high) = if rotation == 0 {
-                (low, high)
-            } else if crate::planted::is(707) {
-                ((low << rotation) | (low >> (64 - rotation)), (high << rotation) | (high >> (64 - rotation)))
-            } else {
-                ((low >> rotation) | (low << (64 - rotation)), (high >> rotation) | (high << (64 - rotation)))
-            };
+            // The planted bug rotates left.
+            let rotation = if crate::planted::is(707) { (64 - rotation) % 64 } else { rotation };
+            let (low, high) = (rotate_doubleword_right(low, rotation), rotate_doubleword_right(high, rotation));
             (low as u128) | ((high as u128) << 64u128)
         },
         O::Sha1FixedRotate => {
             let low = n as u32;
-            ((low << 30u32) | (low >> 2u32)) as u128
+            proof {
+                assert(((low << 30u32) ^ (low >> 2u32)) == ((low << 30u32) | (low >> 2u32))) by (bit_vector);
+            }
+            ((low << 30u32) ^ (low >> 2u32)) as u128
         },
         O::Sha1ScheduleUpdate0 => ((d >> 64u128) | (n << 64u128)) ^ d ^ m,
         _ => return false,
