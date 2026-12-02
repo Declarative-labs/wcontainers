@@ -43,6 +43,10 @@ unsafe extern "C" {
     fn wc_caller_view_churn(address: usize, resource: usize, rounds: i32) -> i32;
     fn wc_caller_views_kept(address: usize) -> i32;
     fn wc_caller_framebuffer(first: usize, second: usize) -> i32;
+    fn wc_caller_mixed_view(address: usize) -> i32;
+    fn wc_caller_context(address: usize) -> usize;
+    fn wc_caller_context_destroy(context: usize);
+    fn wc_caller_slots(context: usize, call: i32, start: u32, count: u32, unbind: u32) -> i32;
 }
 
 /// Whether memory nothing reaches is left now (LeakSanitizer's check, in a build with it; never in one without).
@@ -1777,6 +1781,9 @@ fn resource_run(run: &str) -> Option<Result<(), String>> {
 /// `tex`, `buf` (a view of a buffer), `tex2d_from_buf`.
 const VIEW_MEMBERS: usize = 3;
 
+/// caller.c's `filled_view` member whose flag says `tex2d_from_buf` while its target is a buffer.
+const MIXED_VIEW: usize = 3;
+
 /// The `tex` member of caller.c's `filled_view`.
 const VIEW_TEX: wcontainers_gallium::SamplerViewUTex = wcontainers_gallium::SamplerViewUTex { first_layer: 1002, last_layer: 1003, first_level: 14, last_level: 15, min_lod_clamp: 1.25 };
 
@@ -1790,7 +1797,9 @@ const VIEW_TEX2D: wcontainers_gallium::Tex2dFromBuf = wcontainers_gallium::Tex2d
 ///
 /// The view of the first resource the recording made.
 /// Every field as caller.c set it, the union's other members zero (as the trait says), and neither Mesa's count, the
-/// texture nor the context of the template (the resource viewed is the call's own argument).
+/// texture nor the context of the template (the resource viewed is the call's own argument). Member 3 is
+/// `tex2d_from_buf` with the target a buffer: Mesa's flag says which member the union is, whatever the target
+/// ("true if union is tex2d_from_buf", p_state.h:510).
 fn view_filled(member: usize) -> String {
     use wcontainers_gallium::values::{Format, Swizzle, TextureTarget};
     use wcontainers_gallium::{SamplerViewTemplate, SamplerViewU, SamplerViewUBuf, SamplerViewUTex, Tex2dFromBuf};
@@ -1803,8 +1812,8 @@ fn view_filled(member: usize) -> String {
     let templat = SamplerViewTemplate {
         format: Format::PIPE_FORMAT_R8G8B8A8_UNORM,
         astc_decode_format: 2,
-        is_tex2d_from_buf: member == 2,
-        target: if member == 1 { TextureTarget::PIPE_BUFFER } else { TextureTarget::PIPE_TEXTURE_2D_ARRAY },
+        is_tex2d_from_buf: member == 2 || member == MIXED_VIEW,
+        target: if member == 1 || member == MIXED_VIEW { TextureTarget::PIPE_BUFFER } else { TextureTarget::PIPE_TEXTURE_2D_ARRAY },
         swizzle_r: Swizzle::PIPE_SWIZZLE_0,
         swizzle_g: Swizzle::PIPE_SWIZZLE_W,
         swizzle_b: Swizzle::PIPE_SWIZZLE_1,
@@ -2077,6 +2086,156 @@ fn framebuffer_run(run: &str) -> Option<Result<(), String>> {
     })())
 }
 
+/// A view whose flag says its union is `tex2d_from_buf` while its target is a buffer carries `tex2d_from_buf`.
+///
+/// The flag decides, whatever the target (p_state.h:510); the implementation receives `view_filled(MIXED_VIEW)` and
+/// Mesa's view holds the template whole; nothing is left. A process of its own.
+#[test]
+fn a_view_flagged_tex2d_from_buf_carries_it_whatever_its_target() {
+    panicking_runs(&["mixed view".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Each list at slots (caller.c's `wc_caller_slots`): its number there, Mesa's bound of its slots, and whether it
+/// unbinds slots after the list.
+///
+/// Samplers PIPE_MAX_SAMPLERS (32, p_state.h:68), scissors and viewports PIPE_MAX_VIEWPORTS (16, p_state.h:77), sampler
+/// views PIPE_MAX_SHADER_SAMPLER_VIEWS (128, p_state.h:71), and the one count of vertex elements, PIPE_MAX_ATTRIBS (32,
+/// p_state.h:64), which has no slots (`VERTEX_ELEMENTS`).
+const SLOT_CALLS: [(i32, u32, bool); 5] = [(0, 32, false), (1, 16, false), (2, 16, false), (3, SHADER_SAMPLER_VIEWS, true), (VERTEX_ELEMENTS, 32, false)];
+
+/// `wc_caller_slots`'s number of vertex elements made (a count, no first slot) and given back.
+const VERTEX_ELEMENTS: i32 = 4;
+
+/// The (start, count, unbind) lists at slots tried against a bound (the count alone where there are no `slots`).
+///
+/// Each term in turn (start, count, and unbind where the call has it; none where it has not) with the others all 1, then
+/// all 0: the term at 0 (the others alone), where the sum reaches the bound, one past it, and where a 32-bit sum would
+/// wrap past zero (2^32 less the others) and u32::MAX. Every term but the one moved is so 1 in some list one past the
+/// bound, so a sum that leaves any term out takes that list.
+fn slot_cases(bound: u32, unbinds: bool, slots: bool) -> Vec<[u32; 3]> {
+    let terms = if unbinds { 3 } else { 2 };
+    let mut cases = Vec::new();
+    for moved in (if slots { 0 } else { 1 })..terms {
+        for others in [1_u32, 0] {
+            let mut case = [0_u32; 3];
+            for (at, term) in case.iter_mut().enumerate().take(terms) {
+                if at != moved && (slots || at != 0) {
+                    *term = others;
+                }
+            }
+            let rest: u32 = case.iter().sum();
+            for value in [0, bound - rest, bound - rest + 1, 0_u32.wrapping_sub(rest), u32::MAX] {
+                let mut tried = case;
+                tried[moved] = value;
+                cases.push(tried);
+            }
+        }
+    }
+    cases
+}
+
+/// Whether Mesa's caller keeps a list at slots within its bound: start + count + unbind at most the bound, summed
+/// without wrapping (p_context.h: the slots are start_slot to start_slot + count, the unbound ones after them).
+fn kept_within(case: [u32; 3], bound: u32) -> bool {
+    case.iter().map(|&term| u64::from(term)).sum::<u64>() <= u64::from(bound)
+}
+
+/// The call a list of `wc_caller_slots` kept within its bound must reach the implementation as: `count` entries from
+/// `start`, each none (each scissor and viewport zero), at the fragment stage where the call has one. Vertex elements:
+/// the elements made, each zero, then the recording's object `made` given back.
+fn slots_given(call: i32, [start, count, unbind]: [u32; 3], made: usize) -> Vec<String> {
+    use wcontainers_gallium::values::{MesaShaderStage, ViewportSwizzle};
+    let fragment = MesaShaderStage::MESA_SHADER_FRAGMENT;
+    let entries = usize::try_from(count).unwrap_or(usize::MAX);
+    let none = vec![None::<()>; entries];
+    let one = match call {
+        VERTEX_ELEMENTS => {
+            let zero = wcontainers_gallium::VertexElement { src_offset: 0, vertex_buffer_index: 0, dual_slot: false, src_format: 0, src_stride: 0, instance_divisor: 0 };
+            return vec![format!("create_vertex_elements_state arg2 {:?}", vec![zero; entries]), format!("delete_vertex_elements_state arg1 {}", object("VertexElements", made))];
+        }
+        0 => format!("bind_sampler_states shader {fragment:?} start_slot {start} samplers {none:?}"),
+        1 => format!("set_scissor_states start_slot {start} arg3 {:?}", vec![wcontainers_gallium::ScissorState { minx: 0, miny: 0, maxx: 0, maxy: 0 }; entries]),
+        2 => {
+            let zero = ViewportSwizzle(0);
+            format!("set_viewport_states start_slot {start} arg3 {:?}", vec![wcontainers_gallium::ViewportState { scale: [0.0; 3], translate: [0.0; 3], swizzle_x: zero, swizzle_y: zero, swizzle_z: zero, swizzle_w: zero }; entries])
+        }
+        _ => format!("set_sampler_views shader {fragment:?} start_slot {start} num_views {count} unbind_num_trailing_slots {unbind} views Some({none:?})"),
+    };
+    vec![one]
+}
+
+/// Every list at slots past its bound is refused and reaches nothing; every one within it reaches the implementation as
+/// given.
+///
+/// For each term of each bound's sum in turn, `slot_cases`'s lists on both sides of the bound and where a 32-bit sum
+/// wraps; serve.c's guard is all that stands between them and the implementation. Nothing is left. A process of its own.
+#[test]
+fn lists_at_slots_refused_past_their_bound_by_every_term() {
+    panicking_runs(&["slot bounds".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Runs the mixed view's run or the slot bounds' run in the process `one_panicking_run` makes for it; None for a run of
+/// another name.
+fn slot_run(run: &str) -> Option<Result<(), String>> {
+    let result = match run {
+        "mixed view" => (|| -> Result<(), String> {
+            let recording = Recording::new();
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_mixed_view takes the address serve returned (serve.c's live struct pipe_screen), makes and lets go of a view of a resource and destroys the screen")]
+            // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
+            let status = unsafe { wc_caller_mixed_view(address) };
+            same(status, 0, "C's status (wc_caller_mixed_view's numbers)")?;
+            let expected = vec![PLAIN_CONTEXT.to_string(), RESOURCE_FILLED.to_string(), view_filled(MIXED_VIEW), "destroy".to_string(), "destroy".to_string()];
+            same(log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec), Some(expected), "after the screen was made")?;
+            same(log.alive(), 0, "values of the implementation alive")?;
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        "slot bounds" => (|| -> Result<(), String> {
+            let recording = Recording::new();
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_context takes the address serve returned (serve.c's live struct pipe_screen) and makes a context of it")]
+            // SAFETY: the address is the screen serve made just now, not yet destroyed.
+            let context = unsafe { wc_caller_context(address) };
+            same(context != 0, true, "the context made")?;
+            let mut wrong = Vec::new();
+            let mut tried = 0_usize;
+            let mut made = 0_usize;
+            for (call, bound, unbinds) in SLOT_CALLS {
+                for case in slot_cases(bound, unbinds, call != VERTEX_ELEMENTS) {
+                    let before = log.calls().len();
+                    let [start, count, unbind] = case;
+                    #[expect(unsafe_code, reason = "caller.c: wc_caller_slots takes the context wc_caller_context made (serve.c's live struct pipe_context) and gives one list at slots through it")]
+                    // SAFETY: the context is live until wc_caller_context_destroy below; the list is caller.c's own.
+                    let status = unsafe { wc_caller_slots(context, call, start, count, unbind) };
+                    let expected = if kept_within(case, bound) { slots_given(call, case, made) } else { Vec::new() };
+                    if call == VERTEX_ELEMENTS && !expected.is_empty() {
+                        made += 1;
+                    }
+                    let reached = log.calls().get(before..).map(<[String]>::to_vec).unwrap_or_default();
+                    if status != 0 || reached != expected {
+                        wrong.push(format!("call {call} (bound {bound}) start {start} count {count} unbind {unbind}: status {status}, reached {} calls, expected {} ({})", reached.len(), expected.len(), if expected.is_empty() { "refused" } else { "accepted" }));
+                    }
+                    tried += 1;
+                }
+            }
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_context_destroy takes the context wc_caller_context made and destroys it")]
+            // SAFETY: the context is live and destroyed once, here.
+            unsafe { wc_caller_context_destroy(context) };
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_screen_destroy takes the address serve returned and destroys that screen")]
+            // SAFETY: the screen is live and destroyed once, here.
+            unsafe { wc_caller_screen_destroy(address) };
+            same(tried, 100, "lists tried (5 calls of 2, 2, 2, 3 and 1 terms; 2 values of the others; 5 of the term moved)")?;
+            same(wrong, Vec::<String>::new(), "lists whose outcome is not the bound's")?;
+            same(log.alive(), 0, "values of the implementation alive")?;
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        _ => return None,
+    };
+    Some(result)
+}
+
 /// A resource the implementation refuses, or whose call panics.
 ///
 /// Mesa is given none, the implementation received the template, and nothing is left (each run a process of its
@@ -2228,7 +2387,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| slot_run(run)) {
         return result;
     }
     let refused = match run {

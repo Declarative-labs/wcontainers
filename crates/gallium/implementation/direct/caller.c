@@ -38,6 +38,10 @@ void wc_caller_resource_let_go(uintptr_t address, uintptr_t resource);
 int wc_caller_view_churn(uintptr_t address, uintptr_t resource, int rounds);
 int wc_caller_views_kept(uintptr_t address);
 int wc_caller_framebuffer(uintptr_t first, uintptr_t second);
+int wc_caller_mixed_view(uintptr_t address);
+uintptr_t wc_caller_context(uintptr_t address);
+void wc_caller_context_destroy(uintptr_t context);
+int wc_caller_slots(uintptr_t context, int call, uint32_t start, uint32_t count, uint32_t unbind);
 /* serve.c's: how many objects of C's (contexts, resources, sampler views) the screen at `address` holds. */
 size_t wc_gallium_held(uintptr_t address);
 /* serve.c's: asks for its allocation `count` from now on this thread to be refused (negative: none). */
@@ -861,7 +865,8 @@ int wc_caller_refused_allocations(uintptr_t address)
 }
 
 /* A sampler view's template with every field the trait carries a value of its own, the union's member as `member` selects
- * it (0 `tex`, 1 `buf`: a view of a buffer, 2 `tex2d_from_buf`; the others zero), and the fields the glue sets whatever
+ * it (0 `tex`, 1 `buf`: a view of a buffer, 2 `tex2d_from_buf` of a texture, 3 `tex2d_from_buf` with the target a buffer,
+ * which a hostile Mesa may give; the others zero), and the fields the glue sets whatever
  * the template holds (Mesa's count, the texture, the context) set to values the glue must not keep. tests/served.rs's
  * `view_filled` states the template the implementation must receive. */
 static void filled_view(struct pipe_sampler_view *templat, int member)
@@ -870,8 +875,8 @@ static void filled_view(struct pipe_sampler_view *templat, int member)
     templat->reference.count = 7;
     templat->format = PIPE_FORMAT_R8G8B8A8_UNORM;
     templat->astc_decode_format = 2;
-    templat->is_tex2d_from_buf = member == 2;
-    templat->target = member == 1 ? PIPE_BUFFER : PIPE_TEXTURE_2D_ARRAY;
+    templat->is_tex2d_from_buf = member >= 2;
+    templat->target = member == 1 || member == 3 ? PIPE_BUFFER : PIPE_TEXTURE_2D_ARRAY;
     templat->swizzle_r = PIPE_SWIZZLE_0;
     templat->swizzle_g = PIPE_SWIZZLE_W;
     templat->swizzle_b = PIPE_SWIZZLE_1;
@@ -1173,6 +1178,89 @@ int wc_caller_view_churn(uintptr_t address, uintptr_t resource, int rounds)
     }
     ctx->destroy(ctx);
     return status;
+}
+
+/* A view whose template says its union is tex2d_from_buf while its target is a buffer (filled_view's member 3), made of
+ * a resource and let go of. 0 when Mesa's view holds the template whole (2 nothing made, 10 plus a check of
+ * view_as_templated); all is destroyed. */
+int wc_caller_mixed_view(uintptr_t address)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *resource = ctx ? screen->resource_create(screen, &templat) : NULL;
+    struct pipe_sampler_view view_templat;
+    filled_view(&view_templat, 3);
+    struct pipe_sampler_view *view = resource ? ctx->create_sampler_view(ctx, resource, &view_templat) : NULL;
+    int status = 0;
+    if (!view)
+        status = 2;
+    else if ((status = view_as_templated(view, &view_templat, resource, ctx)) != 0)
+        status += 10;
+    if (view)
+        view_let_go(ctx, view);
+    if (resource)
+        resource_let_go(screen, resource);
+    if (ctx)
+        ctx->destroy(ctx);
+    screen->destroy(screen);
+    return status;
+}
+
+/* A context as Mesa's frontends make one (no private pointer, no flags), as an address (0 for none). */
+uintptr_t wc_caller_context(uintptr_t address)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    return (uintptr_t)screen->context_create(screen, NULL, 0);
+}
+
+/* The context at `context` destroyed. */
+void wc_caller_context_destroy(uintptr_t context)
+{
+    struct pipe_context *ctx = (struct pipe_context *)context;
+    ctx->destroy(ctx);
+}
+
+/* Room for one entry past the largest bound of a list at slots (PIPE_MAX_SHADER_SAMPLER_VIEWS). */
+#define WC_SLOTS_ROOM (PIPE_MAX_SHADER_SAMPLER_VIEWS + 1)
+
+/* One list at slots given through the context at `context` as a hostile Mesa may give it, at the fragment stage where the
+ * call has one: `call` 0 binds samplers (bind_sampler_states), 1 sets scissors (set_scissor_states), 2 viewports
+ * (set_viewport_states), 3 binds sampler views (set_sampler_views, with `unbind` slots unbound after them; the others
+ * have none), 4 makes vertex elements (create_vertex_elements_state, no slots: `start` unread) and gives back what was
+ * made. `count` entries from slot `start`, each none (each scissor, viewport and vertex element zero), from a list with
+ * WC_SLOTS_ROOM entries. 0, or 1 for no such call. */
+int wc_caller_slots(uintptr_t context, int call, uint32_t start, uint32_t count, uint32_t unbind)
+{
+    struct pipe_context *ctx = (struct pipe_context *)context;
+    static void *states[WC_SLOTS_ROOM];
+    static struct pipe_sampler_view *views[WC_SLOTS_ROOM];
+    static const struct pipe_scissor_state scissors[WC_SLOTS_ROOM];
+    static const struct pipe_viewport_state viewports[WC_SLOTS_ROOM];
+    static const struct pipe_vertex_element elements[WC_SLOTS_ROOM];
+    void *made;
+    switch (call) {
+    case 0:
+        ctx->bind_sampler_states(ctx, MESA_SHADER_FRAGMENT, start, count, states);
+        return 0;
+    case 1:
+        ctx->set_scissor_states(ctx, start, count, scissors);
+        return 0;
+    case 2:
+        ctx->set_viewport_states(ctx, start, count, viewports);
+        return 0;
+    case 3:
+        ctx->set_sampler_views(ctx, MESA_SHADER_FRAGMENT, start, count, unbind, views);
+        return 0;
+    case 4:
+        made = ctx->create_vertex_elements_state(ctx, count, elements);
+        if (made)
+            ctx->delete_vertex_elements_state(ctx, made);
+        return 0;
+    default:
+        return 1;
+    }
 }
 
 /* A view of a resource made and bound, then both let go of by Mesa (the view by the frontend, the resource by its last

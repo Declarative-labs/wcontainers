@@ -928,7 +928,7 @@ mod tests {
     /// not held answers 0. Views bound at slots: a key not held, a context not held, or a flag of the list given other
     /// than 0 or 1 refuses the call; no list given reaches the implementation as none, with its count. A resource let go
     /// of while a call holds the glue's handle of it (as a view being made of it does) answers 1, Mesa's count having
-    /// reached zero, and ends with the call's handle.
+    /// reached zero, and ends with the call's handle; so does a view let go of while a call holds it (as a binding does).
     #[test]
     fn views_refused_and_counted_objects_let_go_while_held() {
         use wcontainers_gallium::values::{Format, Swizzle, TextureTarget};
@@ -1002,9 +1002,12 @@ mod tests {
         assert!(log.deaths().is_empty(), "the resource lives while the call holds it");
         drop(in_call);
         assert_eq!(log.deaths(), ["Resource"], "the resource ended with the call's handle");
-        assert_eq!(sampler_view_destroy::<Recording>(key, context, view), 1, "the view let go");
+        let view_in_call = served.sampler_views.get(view).expect("the view is held");
+        assert_eq!(sampler_view_destroy::<Recording>(key, context, view), 1, "a view let go of while a call holds it");
+        assert_eq!(log.deaths(), ["Resource"], "the view lives while the call holds it");
         assert_eq!(sampler_view_destroy::<Recording>(key, context, view), 0, "the view let go again");
-        assert_eq!(log.deaths(), ["Resource", "SamplerView"], "the view ended with the glue's handle");
+        drop(view_in_call);
+        assert_eq!(log.deaths(), ["Resource", "SamplerView"], "the view ended with the call's handle");
         assert_eq!(context_destroy::<Recording>(key, context), 1, "the context's destroy");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
     }
@@ -1031,8 +1034,9 @@ mod tests {
         assert!(held.stream_output_targets.is_empty() && held.contexts.is_empty() && held.memory.is_empty(), "nothing else held");
     }
 
-    /// A framebuffer naming a resource not held, or with a value past its width (as C cannot pass it), is refused and
-    /// reaches no implementation; one naming none reaches it with no texture.
+    /// A framebuffer naming a resource not held, with a value past its width (as C cannot pass it), or counting more color
+    /// buffers than its 8 (PIPE_MAX_COLOR_BUFS) is refused and reaches no implementation; one naming none reaches it with
+    /// no texture, and one counting all 8 reaches it.
     #[test]
     fn framebuffers_refused_where_they_name_what_is_not_held() {
         let recording = Recording::new();
@@ -1052,16 +1056,20 @@ mod tests {
             FlatFramebufferState { pls_enabled: 2, ..none },
             FlatFramebufferState { downscale_cbufs: 2, ..none },
             FlatFramebufferState { _pad: 1 << 6, ..none },
+            FlatFramebufferState { nr_cbufs: 9, ..none },
+            FlatFramebufferState { nr_cbufs: u8::MAX, ..none },
         ];
         for (which, state) in refused.into_iter().enumerate() {
             set_framebuffer_state::<Recording>(key, context, state);
-            assert_eq!(log.calls().len(), 1, "framebuffer {which}: refused (a key not held, a value past its width) but reached {:?}", log.calls());
+            assert_eq!(log.calls().len(), 1, "framebuffer {which}: refused (a key not held, a value past its width, more color buffers than its 8) but reached {:?}", log.calls());
         }
         set_framebuffer_state::<Recording>(NEVER_HANDED_OUT, context, none);
         set_framebuffer_state::<Recording>(key, NEVER_HANDED_OUT, none);
         assert_eq!(log.calls().len(), 1, "a screen or a context not held");
         set_framebuffer_state::<Recording>(key, context, none);
         assert!(log.calls().last().is_some_and(|call| call.starts_with("set_framebuffer_state ") && call.contains("texture: None") && !call.contains("Some(")), "{:?}", log.calls());
+        set_framebuffer_state::<Recording>(key, context, FlatFramebufferState { nr_cbufs: 8, ..none });
+        assert!(log.calls().last().is_some_and(|call| call.contains(" nr_cbufs: 8,")), "all 8 color buffers counted: {:?}", log.calls());
         assert_eq!(context_destroy::<Recording>(key, context), 1, "the context's destroy");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
     }

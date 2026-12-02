@@ -462,7 +462,7 @@ static void *wc_create_sampler_state(struct pipe_context *pipe, const struct pip
 static void wc_bind_sampler_states(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot, unsigned count, void **states)
 {
     struct wc_context *c = (struct wc_context *)pipe;
-    if (count > PIPE_MAX_SAMPLERS)
+    if (count > PIPE_MAX_SAMPLERS || start_slot > PIPE_MAX_SAMPLERS - count)
         return;
     struct wc_keys slots;
     memset(&slots, 0, sizeof slots);

@@ -5,7 +5,7 @@
 use wcontainers_gallium::Gallium;
 
 use crate::FieldLayout;
-use crate::held::{Held, Keys, ObjectKind, each, flag, within};
+use crate::held::{Held, Keys, ObjectKind, counting, each, flag, within};
 
 /// Mesa's `pipe_blend_color` as the glue's C copies it (`struct wc_flat_pipe_blend_color` of flat.h).
 #[repr(C)]
@@ -1295,7 +1295,7 @@ impl FlatFramebufferState {
             height: self.height,
             layers: self.layers,
             samples: self.samples,
-            nr_cbufs: self.nr_cbufs,
+            nr_cbufs: counting(self.nr_cbufs, self.cbufs.len())?,
             pls_enabled: flag(self.pls_enabled)?,
             downscale_cbufs: flag(self.downscale_cbufs)?,
             _pad: within(self._pad, 6)?,
