@@ -1927,7 +1927,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
                 .as_ref()
                 .map(|device| device.raw()),
             Some(self.object.raw()),
-            0,
+            direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV.0,
             dest_descriptor.index,
         ) else {
             return;
@@ -1977,7 +1977,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
                 .as_ref()
                 .map(|device| device.raw()),
             Some(self.object.raw()),
-            2,
+            direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_RTV.0,
             dest_descriptor.index,
         ) else {
             return;
@@ -2612,7 +2612,9 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         else {
             return;
         };
-        if render_target_descriptors.len() > 8 {
+        if u32::try_from(render_target_descriptors.len()).is_ok_and(|length| {
+            length > direct3d_12::constants::D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT
+        }) {
             return;
         }
         let mut render_target_descriptors_c: Vec<usize> = Vec::new();
@@ -2621,7 +2623,7 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
                 descriptor.heap.descriptors.as_deref(),
                 descriptor.heap.device.as_ref().map(|device| device.raw()),
                 self.device.as_ref().map(|device| device.raw()),
-                2,
+                direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_RTV.0,
                 descriptor.index,
             ) else {
                 return;
@@ -2635,7 +2637,7 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
                     descriptor.heap.descriptors.as_deref(),
                     descriptor.heap.device.as_ref().map(|device| device.raw()),
                     self.device.as_ref().map(|device| device.raw()),
-                    3,
+                    direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_DSV.0,
                     descriptor.index,
                 ) else {
                     return;
@@ -2665,7 +2667,7 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
                 } else {
                     render_target_descriptors_c.as_ptr().cast::<u8>()
                 },
-                0,
+                i32::from(false),
                 depth_stencil_descriptor_bytes
                     .as_ref()
                     .map_or(null(), |bytes| bytes.0.as_ptr()),
@@ -2687,7 +2689,7 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
                 .as_ref()
                 .map(|device| device.raw()),
             self.device.as_ref().map(|device| device.raw()),
-            2,
+            direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_RTV.0,
             render_target_view.index,
         ) else {
             return;

@@ -2379,7 +2379,7 @@ pub(crate) unsafe extern "system" fn device_create_shader_resource_view<V: direc
                 return None;
             }
             let call_device = crate::heaps::identity_of(&found);
-            let dest_descriptor_found = usize::try_from(dest_descriptor).ok().and_then(|address| crate::heaps::served_heap::<<V::Api as direct3d_12::Direct3D12>::DescriptorHeap>(address, 0, call_device.as_ref()))?;
+            let dest_descriptor_found = usize::try_from(dest_descriptor).ok().and_then(|address| crate::heaps::served_heap::<<V::Api as direct3d_12::Direct3D12>::DescriptorHeap>(address, direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV.0, call_device.as_ref()))?;
             let () = found.value().create_shader_resource_view(
                 resource_found.as_ref().map(|held| held.value()),
                 desc.as_ref(),
@@ -2440,7 +2440,7 @@ pub(crate) unsafe extern "system" fn device_create_render_target_view<V: direct3
                 return None;
             }
             let call_device = crate::heaps::identity_of(&found);
-            let dest_descriptor_found = usize::try_from(dest_descriptor).ok().and_then(|address| crate::heaps::served_heap::<<V::Api as direct3d_12::Direct3D12>::DescriptorHeap>(address, 2, call_device.as_ref()))?;
+            let dest_descriptor_found = usize::try_from(dest_descriptor).ok().and_then(|address| crate::heaps::served_heap::<<V::Api as direct3d_12::Direct3D12>::DescriptorHeap>(address, direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_RTV.0, call_device.as_ref()))?;
             let () = found.value().create_render_target_view(
                 resource_found.as_ref().map(|held| held.value()),
                 desc.as_ref(),
@@ -4385,7 +4385,9 @@ pub(crate) unsafe extern "system" fn graphics_command_list_om_set_render_targets
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, 0);
-            if num_render_target_descriptors > 8 {
+            if num_render_target_descriptors
+                > direct3d_12::constants::D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT
+            {
                 return None;
             }
             let render_target_descriptors_found = if num_render_target_descriptors == 0 {
@@ -4419,7 +4421,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_om_set_render_targets
                     &render_target_descriptors_addresses,
                     r_ts_single_handle_to_descriptor_range != 0,
                     num_render_target_descriptors,
-                    2,
+                    direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_RTV.0,
                     call_device.as_ref(),
                 )?
             };
@@ -4450,7 +4452,7 @@ pub(crate) unsafe extern "system" fn graphics_command_list_om_set_render_targets
                     <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
                 >(
                     get_usize(&depth_stencil_descriptor_bytes, usize::MIN),
-                    3,
+                    direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_DSV.0,
                     call_device.as_ref(),
                 )?)
             };
@@ -4499,7 +4501,11 @@ pub(crate) unsafe extern "system" fn graphics_command_list_clear_render_target_v
                     .and_then(|address| {
                         crate::heaps::served_heap::<
                             <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
-                        >(address, 2, call_device.as_ref())
+                        >(
+                            address,
+                            direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_RTV.0,
+                            call_device.as_ref(),
+                        )
                     })?;
             #[expect(
                 unsafe_code,

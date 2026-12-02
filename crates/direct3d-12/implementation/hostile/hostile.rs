@@ -5172,7 +5172,7 @@ pub fn make_all(o: &mut Objects) -> usize {
             direct3d_12::Device::create_descriptor_heap(
                 device,
                 &direct3d_12::structures::DescriptorHeapDesc {
-                    type_: direct3d_12::enumerations::DescriptorHeapType(0),
+                    type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
                     num_descriptors: 2_u32,
                     flags: direct3d_12::enumerations::DescriptorHeapFlags(0),
                     node_mask: 1_u32,
@@ -5193,7 +5193,7 @@ pub fn make_all(o: &mut Objects) -> usize {
             direct3d_12::Device::create_descriptor_heap(
                 device,
                 &direct3d_12::structures::DescriptorHeapDesc {
-                    type_: direct3d_12::enumerations::DescriptorHeapType(2),
+                    type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
                     num_descriptors: 2_u32,
                     flags: direct3d_12::enumerations::DescriptorHeapFlags(0),
                     node_mask: 1_u32,
@@ -5214,7 +5214,7 @@ pub fn make_all(o: &mut Objects) -> usize {
             direct3d_12::Device::create_descriptor_heap(
                 device,
                 &direct3d_12::structures::DescriptorHeapDesc {
-                    type_: direct3d_12::enumerations::DescriptorHeapType(3),
+                    type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_DSV,
                     num_descriptors: 2_u32,
                     flags: direct3d_12::enumerations::DescriptorHeapFlags(0),
                     node_mask: 1_u32,

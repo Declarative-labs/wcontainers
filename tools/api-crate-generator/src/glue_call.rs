@@ -573,6 +573,7 @@ impl Writer<'_, '_> {
                     // The descriptor line (src/api.rs): the system's address of (heap, index), only of a heap this glue made
                     // and recorded, of the call's device and the type the method takes, and an index below its count.
                     let device = self.call_device(place);
+                    let heap_type = self.heap_type_value(*heap_type);
                     let address = |value: &str| format!("crate::heaps::system_descriptor({value}.heap.descriptors.as_deref(), {value}.heap.device.as_ref().map(|device| device.raw()), {device}, {heap_type}, {value}.index)");
                     if *by_pointer {
                         let given = if *optional { name.clone() } else { format!("Some({name})") };
@@ -588,14 +589,15 @@ impl Writer<'_, '_> {
                 Part::Descriptors { heap_type, most, .. } => {
                     // A list of descriptors (the descriptor line): at most `most`, each judged as one, passed as an array.
                     let device = self.call_device(place);
-                    let _ = writeln!(body, "        if {name}.len() > {most} {{ {fail} }}");
+                    let heap_type = self.heap_type_value(*heap_type);
+                    let _ = writeln!(body, "        if u32::try_from({name}.len()).is_ok_and(|length| length > {most}) {{ {fail} }}");
                     let _ = writeln!(body, "        let mut {name}_c: Vec<usize> = Vec::new();");
                     let _ = writeln!(body, "        for descriptor in {name} {{\n            let Some(address) = crate::heaps::system_descriptor(descriptor.heap.descriptors.as_deref(), descriptor.heap.device.as_ref().map(|device| device.raw()), {device}, {heap_type}, descriptor.index) else {{ {fail} }};\n            {name}_c.push(address);\n        }}");
                     args.push(format!("if {name}_c.is_empty() {{ null() }} else {{ {name}_c.as_ptr().cast::<u8>() }}"));
                 }
                 Part::RangeFlag => {
                     // The list is always passed as an array: FALSE.
-                    args.push("0".to_string());
+                    args.push("i32::from(false)".to_string());
                 }
                 Part::Upload { resource, subresource, region, row_pitch, depth_pitch } => {
                     // The system reads the length the upload's rule gives (an exception line of src/api.rs): no fewer bytes

@@ -719,7 +719,7 @@ impl Writer<'_, '_> {
         let made = format!("{}::UnknownObject::{}(heap)", alias(self.g.apis[api]), self.g.kinds[heap_kind].name);
         let mut text = String::from("    // The descriptor line's heaps (src/api.rs): one of each type its methods take.\n");
         for t in self.descriptor_heap_types(api) {
-            let desc = crate::api::SUITE_HEAP.replace("{}", &t.to_string());
+            let desc = crate::api::SUITE_HEAP.replace("{}", &self.g.heap_type_constant(t).unwrap_or_else(|| format!("direct3d_12::enumerations::DescriptorHeapType({t})")));
             let _ = writeln!(text, "    if o.d{t}.is_none()\n        && let Some(device) = o.k{device_kind}.as_ref()\n    {{\n        let made = made(|| {}::{method}(device, {desc}, &{heap_iid}).ok());\n        o.d{t} = match made {{ Some({made}) => Some(heap), _ => None }};\n    }}", self.trait_path(&device_key));
         }
         text

@@ -298,9 +298,10 @@ pub enum Exception {
     Descriptors { handle: &'static str, heap: &'static str, device: &'static str, made_by: &'static str, desc: &'static str, start: &'static str, increment: &'static str },
     /// `method`'s `param` is a descriptor (or, with `list`, the first of a list of them) of a heap of type `heap_type`
     /// (D3D12_DESCRIPTOR_HEAP_TYPE), as the method's documentation states. With `list` = (count, range, most): the list's
-    /// length is the parameter `count`, at most `most`; the BOOL `range` says the list is that many descriptors from the
-    /// one given (else an array of that many). The trait takes `&[Descriptor]`; the calling glue always passes an array.
-    DescriptorOf { method: &'static str, param: &'static str, heap_type: i32, list: Option<(&'static str, &'static str, u32)> },
+    /// length is the parameter `count`, at most the API's constant named `most`; the BOOL `range` says the list is that
+    /// many descriptors from the one given (else an array of that many). The trait takes `&[Descriptor]`; the calling glue
+    /// always passes an array.
+    DescriptorOf { method: &'static str, param: &'static str, heap_type: i32, list: Option<(&'static str, &'static str, &'static str)> },
 }
 
 pub const COMPONENT_OBJECT_MODEL: Api = Api {
@@ -840,7 +841,7 @@ const DIRECT3D_12_EXCEPTIONS: &[Exception] = &[
     // D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT, 8) descriptors of an RTV heap, an array or (RTsSingleHandleToDescriptorRange)
     // that many from the one given; the depth stencil view's descriptor of a DSV heap (D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 3),
     // or none.
-    Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::OMSetRenderTargets", param: "pRenderTargetDescriptors", heap_type: 2, list: Some(("NumRenderTargetDescriptors", "RTsSingleHandleToDescriptorRange", 8)) },
+    Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::OMSetRenderTargets", param: "pRenderTargetDescriptors", heap_type: 2, list: Some(("NumRenderTargetDescriptors", "RTsSingleHandleToDescriptorRange", "D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT")) },
     Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::OMSetRenderTargets", param: "pDepthStencilDescriptor", heap_type: 3, list: None },
 ];
 
@@ -1125,9 +1126,9 @@ pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
 ];
 
 /// The description of the heap the conformance suite and the hostile driver make of each type the descriptor line's methods
-/// take (`{}` is the type): two descriptors, so that the suite's index 1 is the second, not the first; not shader visible;
+/// take (`{}` is the type, as its enumeration's constant): two descriptors, so that the suite's index 1 is the second, not the first; not shader visible;
 /// node mask 1, a value other than zero, so that a glue zeroing it is seen.
-pub const SUITE_HEAP: &str = "&direct3d_12::structures::DescriptorHeapDesc { type_: direct3d_12::enumerations::DescriptorHeapType({}), num_descriptors: 2_u32, flags: direct3d_12::enumerations::DescriptorHeapFlags(0), node_mask: 1_u32 }";
+pub const SUITE_HEAP: &str = "&direct3d_12::structures::DescriptorHeapDesc { type_: {}, num_descriptors: 2_u32, flags: direct3d_12::enumerations::DescriptorHeapFlags(0), node_mask: 1_u32 }";
 
 /// Calls the calling glue makes of its own during a method, which the implementation receives through both glues and not
 /// directly (method, the line the recorder logs, the reason): taken out before the conformance suite compares what the

@@ -531,7 +531,7 @@ impl<'a> Generator<'a> {
 
     /// The heap type a method's descriptor parameter is of, and its list (count, range flag, most), if the parameter is one
     /// (src/api.rs `Exception::DescriptorOf`).
-    fn descriptor_of(&self, method: &str, param: &str) -> Option<(i32, Option<(&'static str, &'static str, u32)>)> {
+    fn descriptor_of(&self, method: &str, param: &str) -> Option<(i32, Option<(&'static str, &'static str, &'static str)>)> {
         self.exceptions().find_map(|e| match e {
             Exception::DescriptorOf { method: m, param: p, heap_type, list } if *m == method && *p == param => Some((*heap_type, *list)),
             _ => None,
@@ -542,6 +542,24 @@ impl<'a> Generator<'a> {
     /// list's length is its slice's).
     fn descriptor_list_member(&self, method: &str, param: &str) -> bool {
         self.exceptions().any(|e| matches!(e, Exception::DescriptorOf { method: m, list: Some((count, range, _)), .. } if *m == method && (*count == param || *range == param)))
+    }
+
+    /// The path, named from outside the crates, of the constant of the descriptor line's heap type `heap_type`:
+    /// the value of the enumeration its making method's description's `Type` field is of; none when no constant has it.
+    fn heap_type_constant(&self, heap_type: i32) -> Option<String> {
+        let Some(Exception::Descriptors { made_by, desc, .. }) = self.descriptors_line() else { return None };
+        let (interface, method) = made_by.split_once("::")?;
+        let method = self.read.interfaces.iter().find(|(k, _)| k.1 == interface)?.1.methods.iter().find(|m| m.name == method)?;
+        let (inner, _, _) = pointee(&method.params.iter().find(|p| p.name == *desc)?.ty)?;
+        let record = self.read.records.get(&named(inner)?)?;
+        let kind_key = named(&record.fields.iter().find(|f| f.name == "Type")?.ty)?;
+        let value = self.read.records.get(&kind_key)?.fields.iter().find(|f| matches!(f.constant, Some(crate::metadata::Literal::Integer(v)) if v == i128::from(heap_type)))?;
+        Some(self.data_path(self.record_owner(&kind_key), Module::Enumerations, &value.name, usize::MAX))
+    }
+
+    /// The path, named from outside the crates, of the API's constant `name` (the most of a list of descriptors).
+    fn descriptor_constant(&self, name: &str) -> Option<String> {
+        Some(self.data_path(self.descriptor_api()?, Module::Constants, name, usize::MAX))
     }
 
     /// The API whose interface crate holds the descriptor line's `Descriptor`: the one of its heap's interface.
@@ -1239,9 +1257,8 @@ impl<'a> Generator<'a> {
             && let Some(&kind) = self.interface_api.keys().find(|k| k.1 == *heap).and_then(|k| self.kind_of.get(k))
         {
             let heap_type = self.kind_type(kind, At { api, api_type: "A" });
-            let _ = writeln!(out, "/// A descriptor, the header's `{handle}`: the one `heap` holds at `index`. The call holds the heap, so that its");
-            let _ = writeln!(out, "/// memory lives while the descriptor is written or read; a glue refuses a heap it did not record, of another device,");
-            let _ = writeln!(out, "/// or of a type the method does not take, and an index past the heap's count (the descriptor line, src/api.rs).");
+            let _ = writeln!(out, "/// The header's `{handle}`: the descriptor `heap` holds at `index`, a heap the call holds.");
+            let _ = writeln!(out, "///\n/// A glue refuses a heap it did not record, of another device or type, or an index past its count.");
             let _ = writeln!(out, "pub struct Descriptor<'a, A: {top}> {{\n    pub heap: &'a {heap_type},\n    pub index: u32,\n}}\n");
         }
         for (interface_key, suffix) in self

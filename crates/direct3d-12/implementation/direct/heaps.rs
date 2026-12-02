@@ -26,8 +26,10 @@ use crate::descriptors::{
 
 // ---- The calling glue.
 
-/// What the calling glue recorded of a heap it made: where the system's descriptors start, how many the description asked
-/// for and of which type, and the device's increment for that type.
+/// What the calling glue recorded of a heap it made.
+///
+/// Where the system's descriptors start, how many the description asked for and of which type, and the device's increment
+/// for that type.
 #[derive(Debug)]
 pub(crate) struct HeapRecord {
     start: usize,
@@ -37,8 +39,9 @@ pub(crate) struct HeapRecord {
 }
 
 impl HeapRecord {
-    /// The record of a heap made with `desc`, whose descriptors the system says start at `start`, `increment` bytes apart;
-    /// none for a start of zero, where the system answered no heap memory.
+    /// The record of a heap made with `desc`, its descriptors from `start`, `increment` bytes apart.
+    ///
+    /// None for a start of zero, where the system answered no heap memory.
     pub(crate) fn new(
         desc: &DescriptorHeapDesc,
         start: usize,
@@ -53,9 +56,10 @@ impl HeapRecord {
     }
 }
 
-/// The system's address of descriptor `index` of a heap the calling glue recorded (`record`, made by the device
-/// `heap_device`), for a call of the device `device` that writes or reads a descriptor of a heap of type `heap_type`: none
-/// for a heap with no record or no device, of another device, of another type, or an index at or past its count.
+/// The system's address of descriptor `index` of a heap the calling glue recorded.
+///
+/// `record` was made by the device `heap_device`; the call is of the device `device` and takes a descriptor of a heap of
+/// type `heap_type`. None for a heap with no record or no device, of another device or type, or an index past its count.
 pub(crate) fn system_descriptor(
     record: Option<&HeapRecord>,
     heap_device: Option<Raw>,
@@ -75,8 +79,9 @@ pub(crate) fn system_descriptor(
 /// The role the device that made an object plays in its record (its kind's name).
 pub(crate) const DEVICE_ROLE: &str = "Device";
 
-/// The number of a heap the serving glue serves, held in the heap's record: the heap leaves the numbering when its record
-/// drops.
+/// The number of a heap the serving glue serves, held in the heap's record.
+///
+/// The heap leaves the numbering when its record drops.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct HeapNumber(u32);
 
@@ -112,8 +117,9 @@ pub(crate) fn served_heap_fits(desc: &DescriptorHeapDesc) -> bool {
     served_fits(desc.num_descriptors)
 }
 
-/// Enters the heap of type `H` that `served` counts in the numbering, by the number its record holds; nothing for an object
-/// whose record holds none (an equal value served again is the first object, with the first record).
+/// Enters the heap of type `H` that `served` counts in the numbering, by the number its record holds.
+///
+/// Nothing for an object whose record holds none (an equal value served again is the first object, with its record).
 pub(crate) fn enter<H: Send + Sync + 'static>(served: &Counted) {
     let Some(found) = object::<H>(crate::KEY, served.address()) else {
         return;
@@ -129,8 +135,9 @@ pub fn heaps_numbered() -> usize {
     lock().len()
 }
 
-/// The start the serving glue answers for one of its heaps: its number's; zero for an object whose record holds no number
-/// (a heap no CreateDescriptorHeap of the serving glue made).
+/// The start the serving glue answers for one of its heaps: its number's.
+///
+/// Zero for an object whose record holds no number (a heap no CreateDescriptorHeap of the serving glue made).
 pub(crate) fn served_start_of<H>(found: &Found<H>) -> usize {
     found
         .part::<HeapNumber>()
@@ -138,10 +145,11 @@ pub(crate) fn served_start_of<H>(found: &Found<H>) -> usize {
         .unwrap_or(0)
 }
 
-/// The heap of type `H` holding the descriptor at `address`, which the C side passed to a call of the device `device`
-/// wanting a descriptor of a heap of type `heap_type`, and the descriptor's index: none for an address that is no
-/// descriptor of a served heap, a heap no longer alive or of another type than `H`, a heap of another device or of another
-/// heap type, or an index at or past the count of its description.
+/// The heap of type `H` holding the descriptor at `address`, and the descriptor's index.
+///
+/// The C side passed `address` to a call of the device `device` taking a descriptor of a heap of type `heap_type`. None for
+/// an address that is no descriptor of a served heap, a heap no longer alive or not an `H`, a heap of another device or
+/// heap type, or an index past the count of its description.
 pub(crate) fn served_heap<H: Send + Sync + 'static>(
     address: usize,
     heap_type: i32,
@@ -159,8 +167,9 @@ pub(crate) fn served_heap<H: Send + Sync + 'static>(
     (heap_device.address() == device?.address()).then_some((found, index))
 }
 
-/// The heaps and indices of a list of `count` descriptors the C side passed to a call of the device `device`: the
-/// addresses it gave (`addresses`), or with `range` that many from the one address given, in one heap. None when any is
+/// The heaps and indices of a list of `count` descriptors the C side passed to a call of the device `device`.
+///
+/// The list is the addresses it gave, or with `range` that many from the one address given, in one heap. None when any is
 /// refused as `served_heap` refuses one, when a range passes the heap's count, or when the addresses are not as many as the
 /// form takes (one for a range, `count` for an array).
 pub(crate) fn served_list<H: Send + Sync + 'static>(
@@ -193,8 +202,9 @@ pub(crate) fn served_list<H: Send + Sync + 'static>(
     }
 }
 
-/// The first word of an object (the one its identity answers), as a reference the call holds: what `served_heap` compares
-/// devices by.
+/// The first word of an object, the one its identity answers, as a reference the call holds.
+///
+/// What `served_heap` compares devices by.
 pub(crate) fn identity_of<V: Send + Sync + 'static>(found: &Found<V>) -> Option<Counted> {
     found.weak()?.upgrade()
 }

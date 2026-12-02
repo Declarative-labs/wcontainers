@@ -361,9 +361,9 @@ pub trait Resource: Pageable {
 /// The header's `ID3D12RootSignature`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nn-d3d12-id3d12rootsignature).
 pub trait RootSignature: DeviceChild {}
 
-/// A descriptor, the header's `D3D12_CPU_DESCRIPTOR_HANDLE`: the one `heap` holds at `index`. The call holds the heap, so that its
-/// memory lives while the descriptor is written or read; a glue refuses a heap it did not record, of another device,
-/// or of a type the method does not take, and an index past the heap's count (the descriptor line, src/api.rs).
+/// The header's `D3D12_CPU_DESCRIPTOR_HANDLE`: the descriptor `heap` holds at `index`, a heap the call holds.
+///
+/// A glue refuses a heap it did not record, of another device or type, or an index past its count.
 pub struct Descriptor<'a, A: Direct3D12> {
     pub heap: &'a <A as Direct3D12>::DescriptorHeap,
     pub index: u32,

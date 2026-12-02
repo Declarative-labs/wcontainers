@@ -129,9 +129,10 @@ enum Part {
     /// A descriptor (the descriptor line of src/api.rs): C's handle by value (the address, a `u64`), or by pointer to one
     /// (`optional`: null for none); of a heap of type `heap_type`. The trait's `Descriptor { heap, index }`.
     Descriptor { heap_type: i32, by_pointer: bool, optional: bool },
-    /// A list of descriptors (the descriptor line): the indices of its count and of its range flag, at most `most`, of a heap
+    /// A list of descriptors (the descriptor line): the indices of its count and of its range flag, at most `most` (the
+    /// path of the API's constant), of a heap
     /// of type `heap_type`. The trait's `&[Descriptor]`.
-    Descriptors { count: usize, range: usize, heap_type: i32, most: u32 },
+    Descriptors { count: usize, range: usize, heap_type: i32, most: String },
     /// A list of descriptors' range flag (a BOOL): whether the list is that many from the one given; dropped from the trait.
     RangeFlag,
 }
@@ -651,6 +652,12 @@ impl<'g, 'a> Writer<'g, 'a> {
         }
     }
 
+    /// A heap type of the descriptor line as the glue writes it: its enumeration's constant's value (`...RTV.0`), or the
+    /// number where no constant has it.
+    fn heap_type_value(&self, heap_type: i32) -> String {
+        self.g.heap_type_constant(heap_type).map_or(heap_type.to_string(), |constant| format!("{constant}.0"))
+    }
+
     /// The kinds an interface pointer may be, and the path of its `Ref` enum when there are several; an error for an
     /// interface no kind of the set is (one left out to another API), which the trait does not carry either.
     fn object_kinds(&self, interface_key: &Key) -> Result<(Vec<usize>, Option<String>), String> {
@@ -891,7 +898,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         // compile: the handle's type is the trait's `Descriptor`.)
         if let Some((heap_type, list)) = self.g.descriptor_of(place, &param.name) {
             return Ok(Some(match list {
-                Some((count, range, most)) => Part::Descriptors { count: position(count)?, range: position(range)?, heap_type, most },
+                Some((count, range, most)) => Part::Descriptors { count: position(count)?, range: position(range)?, heap_type, most: self.g.descriptor_constant(most).ok_or("the descriptor line's API")? },
                 None => Part::Descriptor { heap_type, by_pointer: pointee(&param.ty).is_some(), optional: param.is_optional },
             }));
         }

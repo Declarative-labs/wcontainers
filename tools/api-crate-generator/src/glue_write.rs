@@ -495,6 +495,7 @@ impl Writer<'_, '_> {
                     // The descriptor line (src/api.rs): the C side's address decoded to (heap, index) of one of our heaps,
                     // alive, of the call's device and the type the method takes, the index below its count; else refused.
                     let (heap, descriptor) = self.descriptor_types(api_type, &mut inner, place, &mut call_device);
+                    let heap_type = self.heap_type_value(*heap_type);
                     if *by_pointer {
                         let _ = writeln!(inner, "            let {name}_found = if {name}.is_null() {{ None }} else {{");
                         let _ = writeln!(inner, "                let mut {name}_bytes = [u8::MIN; size_of::<usize>()];");
@@ -518,6 +519,7 @@ impl Writer<'_, '_> {
                     // A list of descriptors (the descriptor line): at most `most`; an array of that many addresses, or one
                     // and that many from it in its heap; each decoded and judged as one descriptor is.
                     let (heap, descriptor) = self.descriptor_types(api_type, &mut inner, place, &mut call_device);
+                    let heap_type = self.heap_type_value(*heap_type);
                     let refused = if status { "Err(E_INVALIDARG)" } else { "None" };
                     let (count_name, range_name) = (&glued.parts[*count].0, &glued.parts[*range].0);
                     let (count_metadata, range_metadata) = (&method.params[*count].name, &method.params[*range].name);
