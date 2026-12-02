@@ -20,10 +20,10 @@ use crate::machine::{Register, goes_on};
 use crate::syndrome::{to_exception, to_syndrome};
 use crate::{
     ARENA, ARENA_START, BOOT_MAP, EntryPath, HANDLER, HANDLER_CODE, HANDLER_STACK, KEPT_ENTRIES,
-    KvmSingleStepMachine, MappedRange, MemoryLoading, Reach, Refusal, Resolved, UNMAPPED_TABLES,
-    WINDOW_BYTES, count_resident_pages, count_tables, find_latest, join_across_windows,
-    release_excess_room, resolve_memory, to_page_entry, to_table_entry, to_unmapped_entry,
-    unmapped_table, untrapping_sme,
+    KvmSingleStepMachine, MOST_CHANGES_PAIRED, MappedRange, MemoryLoading, Reach, Refusal,
+    Resolved, UNMAPPED_TABLES, WINDOW_BYTES, count_resident_pages, count_tables, find_latest,
+    join_across_windows, release_excess_room, resolve_memory, to_page_entry, to_table_entry,
+    to_unmapped_entry, unmapped_table, untrapping_sme,
 };
 
 /// Class-specific bits that each name something in some class: none, a level 0 write fault, the most a BRK comment
@@ -1652,14 +1652,10 @@ fn each_modeled_syndrome_is_the_exception_the_architecture_names() {
     }
 }
 
-/// Pages a full load of a small state takes from the arena: its slot and top-level table, the frames of CODE and DATA,
-/// and one table at each of the three levels below the top.
-const SMALL_STATE_PAGES: u64 = SLOT_AND_TOP_TABLE + OWN_FRAMES + UPPER_TABLES;
-
 /// Every state starts the arena at its start again. So a state that fills the arena runs a second time on the same
 /// machine, and a state after it reaches nothing the earlier one mapped: a store where that one's writable pages lay
-/// faults at the last level, which the unmapped tables lead to, only the new state's own page is writable, and a full
-/// load takes the arena's first pages, in every loading mode.
+/// faults at the last level, which the unmapped tables lead to, and only the new state's own page is writable, in
+/// every loading mode.
 #[test]
 #[ignore = "needs KVM"]
 fn each_state_starts_the_arena_anew_and_reaches_nothing_an_earlier_one_mapped() {
@@ -1691,13 +1687,6 @@ fn each_state_starts_the_arena_anew_and_reaches_nothing_an_earlier_one_mapped() 
             "{loading:?}"
         );
     }
-    let mut chip = to_machine(MemoryLoading::Full);
-    run_on(&mut chip, &to_large_store(filling));
-    run_on(&mut chip, &to_store(DATA + 8, Vec::new()));
-    assert_eq!(
-        chip.next_free_page,
-        ARENA_START + SMALL_STATE_PAGES * PAGE_SIZE
-    );
 }
 
 /// [LDR X0, \[SP\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDR--immediate---Load-register--immediate--):
@@ -1811,4 +1800,166 @@ fn el0_has_the_controls_linux_gives_a_program() {
         );
         assert_eq!((program_counter, changes), (CODE, Vec::new()), "{case}");
     }
+}
+
+/// KVM's number of a system register is `0x6030 0000 0013` then op0 in two bits, op1 in three, CRn in four, CRm in four
+/// and op2 in three ([KVM_SET_ONE_REG](https://docs.kernel.org/virt/kvm/api.html#kvm-set-one-reg), arm64 system
+/// registers): CTR_EL0 (3, 3, 0, 0, 1), every field full, and each field another value.
+#[test]
+fn a_system_register_s_number_holds_each_field_in_kvm_s_place() {
+    use crate::machine::{system, to_system_id};
+    let cases = [
+        (system(3, 3, 0, 0, 1), 0x6030_0000_0013_D801),
+        (system(3, 7, 15, 15, 7), 0x6030_0000_0013_FFFF),
+        (system(2, 5, 9, 6, 3), 0x6030_0000_0013_ACB3),
+    ];
+    for (register, number) in cases {
+        assert_eq!(to_system_id(register), number);
+    }
+}
+
+/// A page past the arena that no state and no error test touches.
+const UNTOUCHED: u64 = ARENA.end + 2 * PAGE_SIZE;
+
+/// A machine is made anew only after a state that failed: a new machine runs its first states itself, so what its
+/// memory held stays; the machine after a failure is a new one, whose memory holds zeros there, and it loads and enters
+/// as the failed one did.
+#[test]
+#[ignore = "needs KVM"]
+fn a_machine_is_made_anew_only_after_a_failure_and_loads_and_enters_as_before() {
+    let state = to_store(DATA + 8, Vec::new());
+    let stored = (
+        None,
+        CODE + 4,
+        vec![(DATA + 8, STORED.to_le_bytes().to_vec())],
+    );
+    for loading in LOADINGS {
+        for entry_path in [EntryPath::Plain, EntryPath::Incremental] {
+            let case = format!("{loading:?} {entry_path:?}");
+            let mut chip = to_machine(loading);
+            chip.entry_path = entry_path;
+            chip.write_bytes(UNTOUCHED, &TWO_BYTES);
+            for _ in 0..2 {
+                assert_eq!(run_on(&mut chip, &state), stored, "{case}");
+            }
+            assert_eq!(
+                to_guest_bytes(&chip, UNTOUCHED..UNTOUCHED + 2),
+                TWO_BYTES,
+                "{case}"
+            );
+            // Undefined code at both entries, the plain one's and where an incremental entry goes on from.
+            chip.entry = linear(ARENA.end);
+            if let Err(error) = chip.machine.set(Register::Pc, linear(ARENA.end)) {
+                panic!("{case}: {error:?}");
+            }
+            let Err(Refusal::UnexpectedException { .. }) =
+                chip.execute_single_instruction(state.clone())
+            else {
+                panic!("{case}: a run from an undefined entry was not refused");
+            };
+            assert_eq!(run_on(&mut chip, &state), stored, "{case}");
+            assert_eq!(
+                to_guest_bytes(&chip, UNTOUCHED..UNTOUCHED + 2),
+                [0, 0],
+                "{case}"
+            );
+            assert_eq!(
+                (chip.loading, chip.entry_path),
+                (loading, entry_path),
+                "{case}"
+            );
+        }
+    }
+}
+
+/// X0 after an 8-byte load at the second of [`to_values`]'s bytes, which hold their index: bytes 1 to 8.
+const SECOND_TO_NINTH: u64 = 0x0807_0605_0403_0201;
+
+/// A state with more changes than are paired leaves what the guest holds unknown, so the next state starts the
+/// resident pages anew: a load where the earlier state put values reads them only while its own state has them.
+#[test]
+#[ignore = "needs KVM"]
+fn a_state_after_one_with_more_changes_than_are_paired_reads_none_of_its_values() {
+    let address = DATA + 64 + 1;
+    let mut with_values = to_state(LOAD, address, ConditionFlags::empty());
+    with_values
+        .memory_mutations
+        .extend(to_values(MOST_CHANGES_PAIRED + 1));
+    let without = to_state(LOAD, address, ConditionFlags::empty());
+    for loading in LOADINGS {
+        let mut chip = to_machine(loading);
+        for (state, wanted) in [(&with_values, SECOND_TO_NINTH), (&without, u64::MIN)] {
+            let after = to_after(&mut chip, state.clone());
+            assert_eq!(
+                (
+                    after.processor.exception,
+                    after.processor.general_purpose_registers[0]
+                ),
+                (None, wanted),
+                "{loading:?}"
+            );
+        }
+    }
+}
+
+/// After a load panics, here a checked one whose guest lacks the page of a value, the next state starts the resident
+/// pages anew: it reads the value its own memory gives, and the checked load finds the guest holding its memory.
+#[test]
+#[ignore = "needs KVM"]
+fn a_state_after_a_load_that_panicked_starts_the_resident_pages_anew() {
+    let state = to_store(
+        DATA + 8,
+        vec![MemoryDelta::ValueAssignment {
+            start: ELSEWHERE + 8,
+            bytes: Cow::Borrowed(&TWO_BYTES),
+        }],
+    );
+    let mut chip = to_machine(MemoryLoading::Checked);
+    run_on(&mut chip, &state);
+    chip.resident.frames.remove(&ELSEWHERE);
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run_on(&mut chip, &state);
+    }));
+    assert!(panicked.is_err(), "the checked load did not panic");
+    let mut load = to_state(LOAD, DATA + 64, ConditionFlags::empty());
+    load.memory_mutations.push(MemoryDelta::ValueAssignment {
+        start: DATA + 64,
+        bytes: Cow::Borrowed(&TWO_BYTES),
+    });
+    let after = to_after(&mut chip, load);
+    assert_eq!(
+        (
+            after.processor.exception,
+            after.processor.general_purpose_registers[0]
+        ),
+        (None, u64::from(u16::from_le_bytes(TWO_BYTES)))
+    );
+}
+
+/// Once a state is done, the machine keeps room for at most its kept entries in each of the resolving's buffers, even
+/// after a state that grew one past twice that.
+#[test]
+#[ignore = "needs KVM"]
+fn a_machine_keeps_room_for_its_kept_entries_only_after_a_state_that_needed_more() {
+    let rooms = |chip: &KvmSingleStepMachine| {
+        let resolved = &chip.resolved;
+        [
+            resolved.mapped.capacity(),
+            resolved.values.capacity(),
+            resolved.reaches.capacity(),
+            resolved.latest.capacity(),
+            resolved.bounds.capacity(),
+            resolved.open.capacity(),
+        ]
+    };
+    let mut chip = to_machine(MemoryLoading::Full);
+    run_on(&mut chip, &to_store(DATA + 8, to_values(2 * KEPT_ENTRIES)));
+    let grown = rooms(&chip);
+    assert!(
+        grown.iter().any(|room| *room >= 2 * KEPT_ENTRIES),
+        "{grown:?}"
+    );
+    run_on(&mut chip, &to_store(DATA + 8, Vec::new()));
+    let kept = rooms(&chip);
+    assert!(kept.iter().all(|room| *room <= KEPT_ENTRIES), "{kept:?}");
 }

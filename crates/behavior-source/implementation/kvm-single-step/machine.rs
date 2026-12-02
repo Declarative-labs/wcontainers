@@ -212,7 +212,7 @@ impl Machine {
 
 /// A system register's encoding.
 #[derive(Clone, Copy)]
-struct SystemRegister {
+pub(crate) struct SystemRegister {
     op0: u64,
     op1: u64,
     crn: u64,
@@ -220,7 +220,7 @@ struct SystemRegister {
     op2: u64,
 }
 
-const fn system(op0: u64, op1: u64, crn: u64, crm: u64, op2: u64) -> SystemRegister {
+pub(crate) const fn system(op0: u64, op1: u64, crn: u64, crm: u64, op2: u64) -> SystemRegister {
     SystemRegister {
         op0,
         op1,
@@ -246,7 +246,7 @@ const TPIDR_EL1: SystemRegister = system(3, 0, 13, 0, 4);
 const ZCR_EL1: SystemRegister = system(3, 0, 1, 2, 0);
 
 /// Returns KVM's number of the register: a core register by its offset in `kvm_regs`, or a system register by its
-/// encoding; its fields lie apart, so each sum is of bits that do not meet.
+/// encoding.
 fn to_id(register: Register) -> u64 {
     let core = |offset: usize| {
         KVM_REG_ARM64
@@ -273,13 +273,19 @@ fn to_id(register: Register) -> u64 {
         Register::HandlerThread => TPIDR_EL1,
         Register::SveControl => ZCR_EL1,
     };
+    to_system_id(system_register)
+}
+
+/// Returns KVM's number of a system register: its encoding's fields in KVM's places, which lie apart, so each sum is of
+/// bits that do not meet.
+pub(crate) fn to_system_id(register: SystemRegister) -> u64 {
     let SystemRegister {
         op0,
         op1,
         crn,
         crm,
         op2,
-    } = system_register;
+    } = register;
     KVM_REG_ARM64
         + KVM_REG_SIZE_U64
         + u64::from(KVM_REG_ARM64_SYSREG)
