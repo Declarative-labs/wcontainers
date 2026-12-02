@@ -918,3 +918,40 @@ fn every_loop_of_a_process_piece_passes_a_look() {
         assert!(rank_looking(&descs, words.len(), &at).is_ok(), "{name}");
     }
 }
+
+/// statement.rs `looks_at`: the flag's load then `cbnz x23` is a look; the load before `cbnz x0` or `cbz x23`, another
+/// frame word's load, or the load last in the piece, is not.
+#[test]
+fn a_process_look_is_the_load_of_the_flag_then_cbnz_x23() {
+    const ADD: u32 = 0x9100_0400; // add x0, x0, #1
+    assert_eq!(looks(&[LOOK, 0xb500_00d7, ADD]), vec![true, false, false]);
+    assert_eq!(looks(&[ADD, LOOK, 0xb5ff_ffd7]), vec![false, true, false]);
+    assert_eq!(looks(&[LOOK, 0xb500_00c0]), vec![false, false]);
+    assert_eq!(looks(&[LOOK, 0xb400_00d7]), vec![false, false]);
+    assert_eq!(looks(&[0xf940_7b97, 0xb500_00d7]), vec![false, false]);
+    assert_eq!(looks(&[ADD, LOOK]), vec![false, false]);
+}
+
+/// The ranks of hand-written moves, each word ranked by where a run can go from it (interrupt.rs `goes_to`): a jump
+/// with a call's three words writing x30 goes word by word to its `br x23`, which leaves; a floor call the floor goes
+/// on from goes on to the word after it, one that ends the run does not.
+#[test]
+fn the_ranks_follow_each_block_s_moves() {
+    let link = [0xd280_003e, 0xf2a0_081e, 0xf2c0_001e];
+    let words = [
+        &[ubfiz44(5), BFXIL_X23, EOR_X23_TABLE][..],
+        &link,
+        &[BR_X23],
+    ]
+    .concat();
+    let descs = describe(&words).expect("a linked jump");
+    assert_eq!(rank_looking(&descs, words.len(), &[]), Ok((0..7).collect()));
+    let exit = exit_words(SLOTS + 4 * GUEST);
+    let back = 0xf940_2f9e;
+    let resumed = [&floor_call(process_entry(8))[..], &[back], &exit].concat();
+    let descs = describe(&resumed).expect("a resumed call");
+    assert_eq!(
+        rank_looking(&descs, resumed.len(), &[]),
+        Ok((0..10).collect())
+    );
+}
