@@ -105,14 +105,9 @@ thread_local! {
     static INSIDE: Cell<bool> = const { Cell::new(false) };
 }
 
+/// A site's place in `COUNTS`: its place in `Site`.
 fn site_index(site: Site) -> usize {
-    match site {
-        Site::Method => 0,
-        Site::Drop => 1,
-        Site::Mapped => 2,
-        Site::Equal => 3,
-        Site::Hash => 4,
-    }
+    site as usize
 }
 
 /// Sets the plan (none: honest) and counts every site from 0 again; a blocking plan makes blocking lies block.
