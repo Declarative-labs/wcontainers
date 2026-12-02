@@ -2676,8 +2676,7 @@ fn every_two_listed_instructions_one_word_decodes_as_have_one_winner_by_arm_s_de
             if row.1.value & common != other.1.value & common {
                 continue;
             }
-            let inside =
-                |inner: FixedBits, outer: FixedBits| inner.mask & outer.mask == outer.mask;
+            let inside = |inner: FixedBits, outer: FixedBits| inner.mask & outer.mask == outer.mask;
             let pair = if inside(row.1, other.1) {
                 Some((row, other))
             } else if inside(other.1, row.1) {
