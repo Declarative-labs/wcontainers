@@ -50,6 +50,7 @@ mod pulled;
 #[path = "tests/scenes/queries.rs"]
 mod queries;
 
+mod arena_ranges;
 mod bindings;
 mod bounds;
 mod copies;
