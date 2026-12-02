@@ -119,7 +119,7 @@ pub open spec fn floor_toy() -> spec_fn(Machine, u32) -> Stepped {
 }
 
 /// A move's word gives back its half and shift, and is neither the frame's store, `blr x30` nor the other move.
-proof fn lemma_move_words(half: u64, k: u64)
+pub proof fn lemma_move_words(half: u64, k: u64)
     requires
         half < 0x1_0000,
         k < 3,
