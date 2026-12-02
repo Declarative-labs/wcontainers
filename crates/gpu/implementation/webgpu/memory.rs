@@ -32,6 +32,11 @@ use crate::{
 /// Where and how much buffer copies, queue writes and clears may move.
 const ALIGN: u64 = wgpu::COPY_BUFFER_ALIGNMENT;
 
+/// The place of byte `at` in its word of `ALIGN` bytes, which copies and queue writes keep.
+pub(crate) fn word_place(at: u64) -> u64 {
+    at % ALIGN
+}
+
 /// The bytes of one query result.
 const QUERY_BYTES: u64 = wgpu::QUERY_SIZE as u64;
 
@@ -730,7 +735,7 @@ fn write_now(gpu: &mut WebGpu, b: &BufferObj, offset: u64, src: &WriteSource<'_>
         }
         return;
     }
-    let (staging, base) = staging_from(gpu, at % ALIGN, src);
+    let (staging, base) = staging_from(gpu, word_place(at), src);
     gpu.counters.staged_writes += 1;
     b.lead_in.set(gpu.serial);
     let dst = b.raw.borrow().clone();
@@ -738,7 +743,7 @@ fn write_now(gpu: &mut WebGpu, b: &BufferObj, offset: u64, src: &WriteSource<'_>
         gpu,
         Stream::Lead,
         &staging,
-        base + at % ALIGN,
+        base + word_place(at),
         &dst,
         at,
         len,
@@ -749,13 +754,21 @@ fn write_now(gpu: &mut WebGpu, b: &BufferObj, offset: u64, src: &WriteSource<'_>
 fn staged_write(gpu: &mut WebGpu, b: &BufferObj, offset: u64, src: &WriteSource<'_>) {
     let at = b.base.get() + offset;
     // The staged bytes sit in the same place of their word as their destination.
-    let (staging, base) = staging_from(gpu, at % ALIGN, src);
+    let (staging, base) = staging_from(gpu, word_place(at), src);
     gpu.counters.staged_writes += 1;
     b.used_in.set(gpu.serial);
     let dst = b.raw.borrow().clone();
     let size = src.len();
     split_pass(gpu, SlowPath::WriteSplitPass, |w| {
-        copy_bytes(w, Stream::Main, &staging, base + at % ALIGN, &dst, at, size)
+        copy_bytes(
+            w,
+            Stream::Main,
+            &staging,
+            base + word_place(at),
+            &dst,
+            at,
+            size,
+        )
     });
 }
 
@@ -1054,7 +1067,7 @@ pub(crate) fn copy_buffer_impl(
     if src.storage.get() == dst.storage.get() {
         gpu.record_slow_path(SlowPath::CopyWithinBuffer);
         // The temporary holds the bytes in the same place of their word as the source.
-        let at = src_offset % ALIGN;
+        let at = word_place(src_offset);
         let temp = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: (at + size).next_multiple_of(ALIGN),
@@ -1745,7 +1758,7 @@ pub(crate) fn clear_buffer_impl(
         .cycle()
         .take(block_size as usize)
         .collect();
-    let at = offset % ALIGN;
+    let at = word_place(offset);
     let (staging, base) = staging_at(gpu, at, &block);
     let mut done = 0;
     while done < size {

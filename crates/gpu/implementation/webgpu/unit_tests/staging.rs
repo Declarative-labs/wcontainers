@@ -423,3 +423,13 @@ fn a_destroyed_buffers_free_spares_are_destroyed_at_once() {
     assert_eq!(b.counters().spares_dropped - before, 2);
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// A byte's place in its four-byte word, which staged bytes keep: counted from the word's start.
+#[test]
+fn word_places_count_from_each_words_start() {
+    use crate::memory::word_place;
+    let places: Vec<u64> = (0..8).map(word_place).collect();
+    assert_eq!(places, [0, 1, 2, 3, 0, 1, 2, 3]);
+    assert_eq!(word_place(u64::MAX), 3);
+    assert_eq!(word_place(1 << 40 | 2), 2);
+}
