@@ -161,6 +161,12 @@ fn goes_on(step: &Step, t: u8) -> bool {
     }
 }
 
+/// A word of a jump's call, between its `eor` and its `br x23`: a word decode.rs gives as writing x30 and no other
+/// register and accessing nothing (compose.rs `table_tail_means`: `keeps_but` x30, which this asks a little more of).
+fn writes_x30_alone(step: &Step) -> bool {
+    matches!(step, Step::Plain(w) if matches!(w.as_slice(), [(Reg::X(30), _)]))
+}
+
 /// Finds the description of `words` (process_compose.rs `process_described`): the blocks entered from the first word,
 /// each place a block goes on to described in turn. `Err` names the first word no block kind describes.
 fn describe(words: &[u32]) -> Result<Vec<Desc>, String> {
@@ -206,9 +212,8 @@ fn describe(words: &[u32]) -> Result<Vec<Desc>, String> {
         // words writing x30 alone, and `br x23`.
         let n = i64::from((word >> 5) & 31);
         if word == ubfiz44(n) && holds(j + 1, &[BFXIL_X23, EOR_X23_TABLE]) {
-            let link = (3..6).all(|k| {
-                matches!(at(j + k).map(decode), Some(Step::Plain(w)) if matches!(w.as_slice(), [(Reg::X(30), _)]))
-            }) && at(j + 6) == Some(BR_X23);
+            let link = (3..6).all(|k| at(j + k).map(decode).is_some_and(|s| writes_x30_alone(&s)))
+                && at(j + 6) == Some(BR_X23);
             if at(j + 3) == Some(BR_X23) || link {
                 next(Desc::Jump { j, n, link }, &[]);
                 continue;
@@ -517,8 +522,14 @@ fn describe_refuses_what_the_process_composition_refuses() {
         );
     }
     refused(&floor_call(process_entry(8)), "word 5 outside the piece");
-    // Nor is one whose last word is `br x30`.
+    // Nor is one whose first word is `str x30, [x28, #80]`: its words go on, and its `blr x30` is a call through a
+    // register.
     let call = floor_call(process_entry(1));
+    refused(
+        &joined(&[&[0xf900_2b9e], &call[1..], &[back], &exit]),
+        "word 4 0xd63f03c0: Jump",
+    );
+    // Nor is one whose last word is `br x30`.
     refused(
         &joined(&[&call[..4], &[0xd61f_03c0, back], &exit]),
         "word 4 0xd61f03c0: Jump",
@@ -566,6 +577,15 @@ fn describe_refuses_what_the_process_composition_refuses() {
     // Nor is one with `eor` in place of `bfxil`, with x29 the third of the call's words, or with `br x30` after them.
     refused(
         &[ubfiz44(5), EOR_X23_TABLE, EOR_X23_TABLE, BR_X23],
+        "word 3 0xd61f02e0: Jump",
+    );
+    // Nor one with a second `bfxil` in place of `eor`, or whose `ubfiz` writes x22 (`ubfiz x22, x5, #2, #44`).
+    refused(
+        &[ubfiz44(5), BFXIL_X23, BFXIL_X23, BR_X23],
+        "word 3 0xd61f02e0: Jump",
+    );
+    refused(
+        &[0xd37e_acb6, BFXIL_X23, EOR_X23_TABLE, BR_X23],
         "word 3 0xd61f02e0: Jump",
     );
     refused(
@@ -685,6 +705,227 @@ fn describe_refuses_what_the_process_composition_refuses() {
     );
 }
 
+/// The words of each block kind's shape (process_compose.rs `process_shape_ok`): a piece holding the block at its first
+/// word, the piece's description, and the words of the block the shape names exactly. The others (the switch's load
+/// and the words before its `adr`, a jump's call) are judged by their meaning from decode.rs, as are the one-word
+/// blocks; [`describe_refuses_what_the_process_composition_refuses`] holds their cases.
+fn near_bases() -> Vec<(&'static str, Vec<u32>, Vec<Desc>, Vec<usize>)> {
+    let slot = SLOTS + 4 * GUEST;
+    let exit = exit_words(slot);
+    let back = 0xf940_2f9e;
+    let link = [0xd280_003e, 0xf2a0_081e, 0xf2c0_001e];
+    let mut switch = vec![Desc::Switch { j: 0, t: 2, k: 1 }];
+    switch.extend((5..261).map(|j| Desc::Stop { j }));
+    vec![
+        (
+            "exit",
+            exit.to_vec(),
+            vec![Desc::Exit { j: 0, slot }],
+            vec![0, 1, 2, 3],
+        ),
+        (
+            "call",
+            [&floor_call(process_entry(1))[..], &[back], &exit].concat(),
+            vec![Desc::Call { j: 0, e: 1 }],
+            vec![0, 1, 2, 3, 4],
+        ),
+        (
+            "resume",
+            [&floor_call(process_entry(8))[..], &[back], &exit].concat(),
+            vec![
+                Desc::Resume { j: 0, e: 8 },
+                Desc::Straight { j: 5 },
+                Desc::Exit { j: 6, slot },
+            ],
+            vec![0, 1, 2, 3, 4],
+        ),
+        (
+            "jump",
+            vec![ubfiz44(5), BFXIL_X23, EOR_X23_TABLE, BR_X23],
+            vec![Desc::Jump {
+                j: 0,
+                n: 5,
+                link: false,
+            }],
+            vec![0, 1, 2, 3],
+        ),
+        (
+            "linked_jump",
+            [
+                &[ubfiz44(5), BFXIL_X23, EOR_X23_TABLE][..],
+                &link,
+                &[BR_X23],
+            ]
+            .concat(),
+            vec![Desc::Jump {
+                j: 0,
+                n: 5,
+                link: true,
+            }],
+            vec![0, 1, 2, 6],
+        ),
+        (
+            "switch",
+            [
+                &[
+                    0x3940_0002,
+                    0x8b02_0821,
+                    ADR_X23_12,
+                    add_x23_index(2),
+                    BR_X23,
+                ][..],
+                &[0u32; 256],
+            ]
+            .concat(),
+            switch,
+            vec![2, 3, 4],
+        ),
+    ]
+}
+
+/// The near misses of word `i`: the word with each one of its 32 bits flipped (another register, another offset,
+/// another size or opcode of the same family, another immediate).
+fn near_misses(word: u32) -> impl Iterator<Item = (u32, u32)> {
+    (0..32).map(move |b| (b, word ^ (1 << b)))
+}
+
+fn verus_words(words: &[u32]) -> String {
+    let words: Vec<String> = words.iter().map(|w| format!("{w:#010x}u32")).collect();
+    format!("seq![{}]", words.join(", "))
+}
+
+/// The lines of process_compose.rs that state the shape's verdict on each near miss: each base piece described, and
+/// with any one bit of a word its block names exactly flipped, the block refused there.
+fn near_lines() -> Vec<String> {
+    let mut lines = Vec::new();
+    for (name, words, descs, at) in near_bases() {
+        let descs: Vec<String> = descs.iter().map(Desc::verus).collect();
+        lines.push(format!(
+            "spec fn near_{name}() -> Seq<u32> {{ {} }}",
+            verus_words(&words)
+        ));
+        lines.push(format!(
+            "spec fn near_{name}_descs() -> Seq<ProcessDesc> {{ seq![{}] }}",
+            descs.join(", ")
+        ));
+        lines.push(format!(
+            "proof fn near_{name}_described() {{ assert(process_described(near_{name}(), near_{name}_descs())) by (compute); }}"
+        ));
+        for i in at {
+            let refused: Vec<String> = near_misses(words[i])
+                .map(|(_, w)| {
+                    format!(
+                        "!process_shape_ok(near_{name}().update({i}, {w:#010x}u32), near_{name}_descs(), near_{name}_descs()[0])"
+                    )
+                })
+                .collect();
+            lines.push(format!(
+                "proof fn near_{name}_word_{i}() {{ assert({}) by (compute); }}",
+                refused.join(" && ")
+            ));
+        }
+    }
+    lines
+}
+
+/// EVERY WORD OF EVERY BLOCK KIND: for each word a block's shape names exactly, every near miss of it is refused by
+/// [`describe`] as process_compose.rs refuses it (the verdict is the statement's: its lines are proven by `compute`,
+/// and this test holds them to the words it tries).
+#[test]
+fn every_near_miss_of_a_shape_word_is_refused_as_the_statement_refuses_it() {
+    let lines: Vec<&str> = PROCESS_COMPOSE
+        .lines()
+        .filter(|l| l.starts_with("spec fn near_") || l.starts_with("proof fn near_"))
+        .collect();
+    let made = near_lines();
+    if lines != made {
+        for line in &made {
+            println!("{line}");
+        }
+    }
+    assert_eq!(
+        lines, made,
+        "process_compose.rs states the verdict on each near miss this test tries"
+    );
+    let mut tried = 0;
+    for (name, words, descs, at) in near_bases() {
+        assert_eq!(describe(&words), Ok(descs.clone()), "{name}");
+        let block = descs[0];
+        for i in at {
+            for (b, w) in near_misses(words[i]) {
+                let mut near = words.clone();
+                near[i] = w;
+                let found = describe(&near);
+                assert!(
+                    !found.as_ref().is_ok_and(|ds| ds.contains(&block)),
+                    "{name}: word {i} bit {b} ({w:#010x}): {block:?} refused, found {found:?}"
+                );
+                tried += 1;
+            }
+        }
+    }
+    // 25 words of 6 block kinds, 32 near misses each.
+    assert_eq!(tried, 800);
+}
+
+/// statement.rs `look_load` and `is_look_test` (CBNZ: sf 1 (bit 31), op 1 (bit 24), Rt 23 (bits 0 to 4), its offset in
+/// bits 5 to 23), and the line of process_looks.rs that states them for each near miss of the look's two words.
+fn near_look_line() -> String {
+    let mut held = vec![
+        format!("look_load() == {LOOK:#010x}u32"),
+        format!("is_look_test({CBNZ_X23:#010x}u32)"),
+    ];
+    held.extend(near_misses(LOOK).map(|(_, w)| format!("look_load() != {w:#010x}u32")));
+    held.extend(near_misses(CBNZ_X23).map(|(b, w)| {
+        let not = if (5..24).contains(&b) { "" } else { "!" };
+        format!("{not}is_look_test({w:#010x}u32)")
+    }));
+    format!(
+        "proof fn near_look() {{ assert({}) by (compute); }}",
+        held.join(" && ")
+    )
+}
+
+/// EVERY WORD OF THE LOOK: a near miss of its load is no look, and one of its `cbnz x23` is one exactly when the flip
+/// is in the offset (the verdicts are statement.rs's, proven by `compute` in the line this test holds them to).
+#[test]
+fn every_near_miss_of_a_look_word_is_judged_as_the_statement_judges_it() {
+    let lines: Vec<&str> = PROCESS_LOOKS
+        .lines()
+        .filter(|l| l.starts_with("proof fn near_look"))
+        .collect();
+    let made = near_look_line();
+    if lines != [made.as_str()] {
+        println!("{made}");
+    }
+    assert_eq!(lines, [made.as_str()]);
+    assert_eq!(looks(&[LOOK, CBNZ_X23]), vec![true, false]);
+    for (b, w) in near_misses(LOOK) {
+        assert_eq!(looks(&[w, CBNZ_X23]), vec![false, false], "load bit {b}");
+    }
+    for (b, w) in near_misses(CBNZ_X23) {
+        let look = (5..24).contains(&b);
+        assert_eq!(looks(&[LOOK, w]), vec![look, false], "cbnz bit {b}");
+    }
+}
+
+/// [`writes_x30_alone`]: a word writing x30 alone; not one writing x30 and another register, another register alone,
+/// nothing, or a load of x30.
+#[test]
+fn a_jump_s_call_word_writes_x30_alone() {
+    let x30 = (Reg::X(30), Made::Unknown);
+    let x29 = (Reg::X(29), Made::Unknown);
+    assert!(writes_x30_alone(&Step::Plain(vec![x30])));
+    assert!(!writes_x30_alone(&Step::Plain(vec![x30, x29])));
+    assert!(!writes_x30_alone(&Step::Plain(vec![x29, x30])));
+    assert!(!writes_x30_alone(&Step::Plain(vec![x29])));
+    assert!(!writes_x30_alone(&Step::Plain(vec![])));
+    // ldr x30, [x0].
+    assert!(!writes_x30_alone(&decode(0xf940_001e)));
+    // movz x30, #1.
+    assert!(writes_x30_alone(&decode(0xd280_003e)));
+}
+
 /// [`goes_on`] keeps x28 and xT: a register write or a load of either, or a base of either written back, is refused;
 /// a write or a load of another register, and a base written back elsewhere, are not.
 #[test]
@@ -744,6 +985,8 @@ fn goes(d: &Desc) -> Vec<(i64, Vec<i64>)> {
 
 /// statement.rs `look_load`: `ldr x23, [x28, #248]`.
 const LOOK: u32 = 0xf940_7f97;
+/// `cbnz x23, .+24`.
+const CBNZ_X23: u32 = 0xb500_00d7;
 
 /// statement.rs `looks_at`: the words where a look in the code starts, its load and then `cbnz x23`.
 fn looks(words: &[u32]) -> Vec<bool> {
@@ -928,6 +1171,8 @@ fn a_process_look_is_the_load_of_the_flag_then_cbnz_x23() {
     assert_eq!(looks(&[ADD, LOOK, 0xb5ff_ffd7]), vec![false, true, false]);
     assert_eq!(looks(&[LOOK, 0xb500_00c0]), vec![false, false]);
     assert_eq!(looks(&[LOOK, 0xb400_00d7]), vec![false, false]);
+    // cbnz w23: the 32-bit form.
+    assert_eq!(looks(&[LOOK, 0x3500_00d7]), vec![false, false]);
     assert_eq!(looks(&[0xf940_7b97, 0xb500_00d7]), vec![false, false]);
     assert_eq!(looks(&[ADD, LOOK]), vec![false, false]);
 }
