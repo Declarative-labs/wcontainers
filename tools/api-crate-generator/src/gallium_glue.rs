@@ -283,7 +283,7 @@ impl Writer<'_> {
             )
         } else {
             format!(
-                "    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names\n    /// an object not held.\n    pub fn owned<{lifetime}G: Gallium>(&self, {held}: {lent}Held<G>) -> Option<{owned}> {{\n        Some(wcontainers_gallium::{} {{\n{body}        }})\n    }}\n",
+                "    /// The trait's owned structure, each object a handle `held` holds.\n    ///\n    /// None where a value is out of its range or names an object not held.\n    pub fn owned<{lifetime}G: Gallium>(&self, {held}: {lent}Held<G>) -> Option<{owned}> {{\n        Some(wcontainers_gallium::{} {{\n{body}        }})\n    }}\n",
                 type_name(name)
             )
         };
@@ -467,8 +467,9 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
     Ok(())
 }
 
-/// The member of a union a served structure holds that the structure around it selects, as Mesa's header says. The
-/// glue copies that member alone; the others stay zero, as the trait says.
+/// The member of a union a served structure holds that the structure around it selects, as Mesa's header says.
+///
+/// The glue copies that member alone; the others stay zero, as the trait says.
 struct UnionSelected {
     /// The union.
     union: &'static str,
@@ -945,9 +946,10 @@ mod tests {
         assert_eq!(keys, "        for element0 in &self.x {\n            keys.object(ObjectKind::Resource, *element0);\n        }\n");
     }
 
-    /// A union is copied as the one member the structure around it selects (pipe_sampler_view's `u`: tex2d_from_buf where
-    /// is_tex2d_from_buf, buf for a buffer, else tex), each member's fields as any structure's; a union no rule names is
-    /// refused.
+    /// A union is copied as the one member the structure around it selects.
+    ///
+    /// pipe_sampler_view's `u`: tex2d_from_buf where is_tex2d_from_buf, buf for a buffer, else tex; each member's fields
+    /// as any structure's. A union no rule names is refused.
     #[test]
     fn a_union_copied_as_the_member_selected() {
         let header = read(&["enum pipe_texture_target { PIPE_BUFFER, PIPE_TEXTURE_2D };\nstruct pipe_tex2d_from_buf { unsigned offset; };\nstruct pipe_sampler_view { bool is_tex2d_from_buf:1; enum pipe_texture_target target:5; union { struct { unsigned first_layer:16; } tex; struct { unsigned size; } buf; struct pipe_tex2d_from_buf tex2d_from_buf; } u; };\nstruct other { union { unsigned a; float b; } u; };".to_string()]);

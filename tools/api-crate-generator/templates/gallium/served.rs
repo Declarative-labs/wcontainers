@@ -470,22 +470,23 @@ fn resource_run(run: &str) -> Option<Result<(), String>> {
     Some(result)
 }
 
-/// The member of the union each of caller.c's view templates fills (`filled_view`): `tex`, `buf` (a view of a buffer),
-/// `tex2d_from_buf`.
+/// The member of the union each of caller.c's view templates fills (`filled_view`).
+///
+/// `tex`, `buf` (a view of a buffer), `tex2d_from_buf`.
 const VIEW_MEMBERS: usize = 3;
 
-/// caller.c's `filled_view`'s `tex` member.
+/// The `tex` member of caller.c's `filled_view`.
 const VIEW_TEX: wcontainers_gallium::SamplerViewUTex = wcontainers_gallium::SamplerViewUTex { first_layer: 1002, last_layer: 1003, first_level: 14, last_level: 15, min_lod_clamp: 1.25 };
 
-/// caller.c's `filled_view`'s `buf` member.
+/// The `buf` member of caller.c's `filled_view`.
 const VIEW_BUF: wcontainers_gallium::SamplerViewUBuf = wcontainers_gallium::SamplerViewUBuf { offset: 1004, size: 1005 };
 
-/// caller.c's `filled_view`'s `tex2d_from_buf` member.
+/// The `tex2d_from_buf` member of caller.c's `filled_view`.
 const VIEW_TEX2D: wcontainers_gallium::Tex2dFromBuf = wcontainers_gallium::Tex2dFromBuf { offset: 1006, row_stride: 1007, width: 1008, height: 1009 };
 
-/// The call a view made from caller.c's `filled_view(member)` of the first resource the recording made must reach the
-/// implementation as.
+/// The call a view made from caller.c's `filled_view(member)` must reach the implementation as.
 ///
+/// The view of the first resource the recording made.
 /// Every field as caller.c set it, the union's other members zero (as the trait says), and neither Mesa's count, the
 /// texture nor the context of the template (the resource viewed is the call's own argument).
 fn view_filled(member: usize) -> String {
@@ -524,12 +525,9 @@ const PLAIN_CONTEXT: &str = "context_create priv_ 0 flags 0";
 
 /// Sampler views made as templated, bound and let go of (caller.c's `wc_caller_views`).
 ///
-/// Three views of one resource, one of each member of the union, each reaching the implementation as its template
-/// (`view_filled`), and Mesa's view holding what Mesa reads back (each field, Mesa's count at one, the resource, the
-/// context); the resource counted once more per view; no resource or no template refused; the bindings as given (the
-/// slot of none given as none, no list as none) and those past the bound reaching nothing; each view ending when Mesa's
-/// last reference lets it go, through either pointer, and the resource when the last view of it does, after Mesa let go
-/// of its own; nothing left. A process of its own.
+/// One view of each member of the union reaches the implementation as templated (`view_filled`); the bindings as given,
+/// those past the bound reach nothing; each view ends at Mesa's last reference, the resource with its last view;
+/// nothing is left. The numbered checks are wc_caller_views's. A process of its own.
 #[test]
 fn views_made_as_templated_bound_and_let_go() {
     panicking_runs(&["views".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
@@ -544,9 +542,9 @@ fn views_made_and_let_go_on_many_threads() {
     panicking_runs(&["views many threads".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// A view asked through a screen of a resource it never made is none; a view let go of or bound through such a screen is
-/// refused there and lives on.
+/// A view asked through a screen of a resource it never made is none.
 ///
+/// A view let go of or bound through such a screen is refused there and lives on.
 /// The implementations receive nothing of either; the view and the resource end through their own screen. A process of
 /// its own.
 #[test]
