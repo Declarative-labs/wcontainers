@@ -2220,3 +2220,48 @@ His main is still c92aa9f65 and is in the branch. Every file beside a `crates/*/
 - linux-process's SA_SIGINFO guard: as in the tenth run.
 - Hypervisor.framework's crate: a Mac build at his word.
 - Not this track's any more: form P and form I, N04, the hostile suite on form I, slot table pages.
+
+## The check's X35: every boot register stated whole, each EL0 bit run (run of 2026-12-02, twelfth)
+
+His main is still c92aa9f65 and is in the branch (MEASURED: `merge-base --is-ancestor` 0). No interface file changed. Nothing of the old kernel, runtime, system or crates/executor changed.
+
+### (1) The class: bits that must stay clear
+
+- The check's X35 (EnRCTX added to the boot SCTLR_EL1) survived because every plant only removed set bits. The boot SCTLR_EL1 is now Linux's INIT_SCTLR_EL1_MMU_ON of a little-endian kernel, every bit (read from the machine's own Linux 7.0 headers, `arch/arm64/include/asm/sysreg.h` and the generated `sysreg-defs.h`): SED, nTWE, IESB, ITFSB and EPAN joined the chain; each is RES0 or has no EL0 effect where its feature is absent.
+- `each_boot_register_holds_the_value_its_reference_gives_bit_by_bit` states SCTLR_EL1, TCR_EL1, MAIR_EL1, CPACR_EL1, TTBR1_EL1 and the entry PSTATE whole, as literals cited bit by bit from Linux and the Arm manual, for three physical address sizes.
+- `the_cpu_holds_each_system_register_its_set_up_writes` reads back from the virtual CPU, before any run, every register the set-up writes: the six above with the chip's IPS, E0PD1, ZEN and SMEN as its ID registers say, VBAR_EL1, SP_EL1, MDSCR_EL1 and ZCR_EL1.
+- `el0_runs_or_traps_each_instruction_linux_s_sctlr_el1_governs` runs at EL0, in every loading, within a stated 30 s: `wfi` (traps), `wfe` (runs), `msr daifset` (traps, MSR-immediate syndrome), CFP and DVP RCTX (trap), `dc civac` (runs), an unaligned load (runs, little-endian bytes), PACIA, PACIB, PACDA, PACDB (pointer unchanged), a load-acquire across 16 bytes (alignment fault), an implementation-defined register read (undefined). `el0_has_the_controls_linux_gives_a_program` keeps SA0, DZE, UCT and TSCXT.
+- The boot.rs comment that said `wfe` traps is fixed (the check's X32).
+
+### (2) Found on the way: CPP RCTX loses the single step on Graviton4 under KVM (MEASURED)
+
+- A state with CPP RCTX, X0 at CODE, `mov x0, #5` after it and `brk` after that gives no exception, PC CODE + 8, X0 = 5: two instructions ran in one step (probe job nr12 20261202-080428-353116). NOP gives PC CODE + 4; CFP traps at CODE.
+- Natively on the same host, under Linux, CPP at EL0 runs and CFP and DVP give SIGILL (MEASURED, a C probe; evidence/host-rctx-probe.txt).
+- So CPP is left out of the test. The source reports the state after two instructions for a CPP state on this host. No general check can see a lost step without decoding the instruction; this waits on a choice of where such a check lives.
+
+### (3) Plants (MEASURED, each alone, release; lists and logs in the run's scratch folder)
+
+- Job nr12 20261202-082359-1473096 at 6669eef95.
+- 960 bit plants, one per bit of each value: the six `to_boot_registers` gives (384) and the nine the set-up writes (576, SveControl included). 960 caught.
+- The check's X35: CAUGHT by the whole-value test, the read-back and the EL0 test.
+- EL0 bits, with both whole-value tests left out so only tests that run instructions can catch: added A, UMA, EnRCTX, EnIA, EnIB, EnDA, EnDB, nAA; removed SA0, DZE, UCT, UCI: all CAUGHT by an EL0 test.
+- nTWI and WXN added, against the deadline test alone: each fails at "no outcome within 30 s", test time 30.00 s (32 s with the build). Against the whole suite they and M removed run to the 1200 s limit, since every other KVM test waits too.
+- Survive the EL0 tests, caught by the whole-value tests: nTWE removed (an exception return sets the event register, so `wfe` never waits), TIDCP added (FEAT_TIDCP1 makes the read undefined, as without it), TSCXT removed (KVM traps SCXTNUM_EL0 itself on this host).
+- E0E added (job nr12 20261202-090109-2545665 at 93fe0dc70, the plant's first form did not compile): CAUGHT with the whole-value tests left out.
+
+### (4) The mutation bar (MEASURED, cargo-mutants 27.1.0 in a target folder on the machine, never in a lock file)
+
+- boot.rs, the one hand-written source file this run changed (tests.rs is the tests), job nr12 20261202-090109-2545665 at 93fe0dc70, 120 s test limit: "68 mutants tested in 19m: 8 caught, 43 unviable, 17 timeouts", 0 missed. The timeouts are boot map and register mutants that leave the guest waiting.
+
+### The bar (MEASURED, job nr12 20261202-090109-2545665 at 93fe0dc70, release, Graviton4, Linux 7.0.0-1018-aws)
+
+- fmt 0, clippy -D warnings 0 over kvm-single-step, kvm and kvm direct.
+- Their tests with the ignored and the two slow ones: 9 binaries, 96 passed, 0 failed. The three new tests, `el0_has_the_controls_linux_gives_a_program`, `execute_agrees_with_execute_in_place` and `execution_is_deterministic` each ok.
+- kvm-single-step's library tests with the ignored ones, 3 rounds: 47 passed, 0 failed each.
+- The linter (reviewable-rust da55b9d7, no model key): no finding on a line this run added.
+
+### Next
+
+- CPP RCTX's lost step (above): the source needs a way to see that a step ran more than one instruction.
+- The SCTLR bits no test on Graviton4 under KVM can see by running (C, I, SA, SPAN, EIS, EOS, nTLSMD, LSMAOE, SED, IESB, ITFSB, EPAN, nTWE, TSCXT, TIDCP) are now pinned by the whole-value tests; their EL0 effect waits on a host where each has one.
+- linux-process's SA_SIGINFO guard and Hypervisor.framework's crate: as in the eleventh run.
