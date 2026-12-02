@@ -195,9 +195,9 @@ const COUNTED_HELD: &[Counted] = &[
     Counted { kind: "SamplerView", field: "sampler_views", structure: "pipe_sampler_view", by_context: true, holds: &[("texture", "Resource")], atomic: false },
 ];
 
-/// Mesa's structure of a counted kind the slice holds, by which C names its objects in a flat copy (`wc_key_of_*`).
-pub fn counted_structure(kind: &str) -> Result<&'static str, String> {
-    counted(kind).map(|counted| counted.structure)
+/// Whether the slice holds a counted kind: C then keeps the key of each of its objects, by which a flat copy names it.
+pub fn is_counted(kind: &str) -> bool {
+    counted(kind).is_ok()
 }
 
 /// The counted kinds the structures the slice takes name (each named in a flat copy by serve.c's `wc_key_of_*`).

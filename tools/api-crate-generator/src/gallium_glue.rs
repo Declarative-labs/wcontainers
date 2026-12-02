@@ -444,7 +444,9 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
         }
         Kind::Object(kind) => {
             // (An object is named by the key C keeps beside Mesa's object of it, serve.c's `wc_key_of_*`; none is 0.)
-            crate::gallium_serve::counted_structure(kind)?;
+            if !crate::gallium_serve::is_counted(kind) {
+                return Err(format!("an object of {kind}: no key C keeps of it"));
+            }
             let _ = writeln!(out, "{pad}{to} = wc_key_of_{}({from});", crate::names::snake_case(kind));
         }
         Kind::Memory(_) => {
@@ -973,6 +975,16 @@ mod tests {
         let union = "    if (in->is_tex2d_from_buf) {\n        out->u.tex2d_from_buf.offset = in->u.tex2d_from_buf.offset;\n    } else if (in->target == PIPE_BUFFER) {\n        out->u.buf.size = in->u.buf.size;\n    } else {\n        out->u.tex.first_layer = in->u.tex.first_layer;\n    }\n";
         assert_eq!(copied("pipe_sampler_view"), Ok(format!("    out->is_tex2d_from_buf = in->is_tex2d_from_buf;\n    out->target = in->target;\n{union}")));
         assert!(copied("other").is_err_and(|problem| problem.contains("other.u: a union no rule")), "a union with no rule");
+    }
+
+    /// An object is copied as the key C keeps beside Mesa's object of it, and only of a kind the slice holds.
+    #[test]
+    fn objects_copied_as_their_keys() {
+        let header = read(&[String::new()]);
+        let mut out = String::new();
+        assert_eq!(c_copy(&field(Kind::Object("Resource"), &[]), "in->x", "out->x", &header, 0, &mut out, &mut Vec::new()), Ok(()));
+        assert_eq!(out, "    out->x = wc_key_of_resource(in->x);\n");
+        assert!(c_copy(&field(Kind::Object("StreamOutputTarget"), &[]), "in->x", "out->x", &header, 0, &mut String::new(), &mut Vec::new()).is_err(), "a kind the slice holds no key of");
     }
 
     /// Each call of a function in a line is found with its argument, nested parentheses kept inside it.
