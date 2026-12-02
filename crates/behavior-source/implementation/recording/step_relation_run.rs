@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use wcontainers_behavior_source_recording::{
-    FETCH_PAGE, FETCHED_INSTRUCTION, HALF_WORD, ONE_BYTE, PAGE, Recording, UNMAPPED_PAGE,
-    UPPER_HALF, to_fetch_states,
+    FETCH_PAGE, FETCHED_INSTRUCTION, FETCHED_WORD, HALF_WORD, ONE_BYTE, PAGE, Recording,
+    UNMAPPED_PAGE, UPPER_HALF, to_fetch_states,
 };
-use wcontainers_processor_architecture::{ProcessorArchitecture, Simulator};
+use wcontainers_processor_architecture::{MemoryDelta, ProcessorArchitecture, Simulator};
 use wcontainers_processor_architecture_arm64::{
     Arm64, Exception, FaultStatus, INSTRUCTION_SIZE, InstructionClass, User,
 };
@@ -137,6 +137,27 @@ fn every_fetch_state_gives_what_arm_documents() {
     assert_eq!(cases.len(), outcomes.len());
     for ((_, before, after), (program_counter, exception)) in cases.into_iter().zip(outcomes) {
         assert_eq!(before.processor.program_counter, program_counter);
+        // Only the code page is mapped, and it holds the word in each of its words.
+        let [
+            MemoryDelta::PermissionAssignment { addresses, .. },
+            MemoryDelta::ValueAssignment { start, bytes },
+        ] = &before.memory_mutations[..]
+        else {
+            panic!(
+                "{program_counter:#x}: {} memory changes",
+                before.memory_mutations.len()
+            );
+        };
+        assert_eq!(
+            (addresses.clone(), *start),
+            (FETCH_PAGE..FETCH_PAGE + PAGE, FETCH_PAGE)
+        );
+        assert_eq!(bytes.len() as u64, PAGE);
+        assert!(
+            bytes
+                .chunks(FETCHED_WORD.to_le_bytes().len())
+                .all(|word| *word == FETCHED_WORD.to_le_bytes())
+        );
         assert_eq!(after.processor.exception, exception, "{program_counter:#x}");
         let (next, x1) = match exception {
             None => (program_counter + INSTRUCTION_SIZE, 1),
