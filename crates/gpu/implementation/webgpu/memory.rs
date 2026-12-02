@@ -1653,16 +1653,12 @@ pub(crate) fn copy_rows(
         && offset.is_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT)
         && gaps_kept
     {
-        let rows_per_layer = u64::from(buffer.rows_per_layer);
-        // wgpu's Direct3D 12 reads the layers of one copy from the buffer at the extent's
-        // height, so layers further apart are written one copy each.
-        if to_texture && extent.depth_or_layers > 1 && rows_per_layer > rows {
-            for l in 0..extent.depth_or_layers {
-                let at = offset + u64::from(l) * rows_per_layer * pitch;
-                copy_layers(gpu, &raw, at, pitch, rows, l..l + 1);
-            }
-        } else {
-            copy(gpu, &raw, offset, pitch, rows_per_layer);
+        // Each layer by a copy of its own, from its own place: right on every API, and what
+        // wgpu's Direct3D 12 needs, as it reads the layers of one copy at the extent's height.
+        let layer_bytes = u64::from(buffer.rows_per_layer) * pitch;
+        for l in 0..extent.depth_or_layers {
+            let at = offset + u64::from(l) * layer_bytes;
+            copy_layers(gpu, &raw, at, pitch, rows, l..l + 1);
         }
         return;
     }
