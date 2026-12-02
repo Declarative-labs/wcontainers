@@ -585,13 +585,13 @@ fn large_copies_between_places_in_a_word_are_exact() {
     assert_eq!(wrong, 0, "bytes wrong");
 }
 
-/// Clears to patterns of lengths that do not divide the pattern block, at an offset not in whole
-/// words, fill exactly.
+/// Clears to every pattern length the interface names, over a range longer than the pattern block
+/// at an offset not in whole words, fill exactly.
 #[test]
-fn clears_take_patterns_of_any_length() {
+fn clears_take_every_pattern_length() {
     const SIZE: u64 = 120_000;
     let mut b = device();
-    for len in [3u8, 12, 16] {
+    for len in [1u8, 2, 4, 8, 16] {
         let buf = buffer(&mut b, SIZE + 2, BufferUsage::empty(), MapIntent::Rarely);
         b.write_buffer(
             &buf,

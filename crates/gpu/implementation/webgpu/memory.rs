@@ -1716,8 +1716,9 @@ pub(crate) fn clear_buffer_impl(
         return;
     }
     b.wrote();
-    if pattern.is_empty() || !size.is_multiple_of(pattern.len() as u64) {
-        gpu.fail("clear_buffer with a range that is not a whole number of patterns");
+    // The interface's patterns are 1, 2, 4, 8 or 16 bytes, and the range a whole number of them.
+    if !matches!(pattern.len(), 1 | 2 | 4 | 8 | 16) || !size.is_multiple_of(pattern.len() as u64) {
+        gpu.fail("clear_buffer with a pattern of another length or part of a pattern");
         return;
     }
     if !inside(offset, size, b.desc.size) {
@@ -1739,7 +1740,7 @@ pub(crate) fn clear_buffer_impl(
     // range; its size is a multiple of the pattern and of 4, so every copy starts on a pattern and
     // on the same place of a word.
     let len = pattern.len() as u64;
-    let unit = len << (2 - len.trailing_zeros().min(2));
+    let unit = len.max(ALIGN);
     let block_size = size.min(PATTERN_BLOCK.div_ceil(unit) * unit);
     let block: Vec<u8> = pattern
         .iter()
