@@ -4,7 +4,7 @@ use core::convert::Infallible;
 use vstd::prelude::*;
 use wcontainers_volatile_bytes::VolatileBytesMut;
 
-use crate::ByteSource;
+use crate::{BoundedSourceError, ByteSource};
 
 verus! {
 
@@ -12,9 +12,12 @@ verus! {
 #[allow(reviewable::implementation_not_verified, reason = "TODO: prove it against the trait's contract, then remove this line")]
 #[verifier::external]
 impl ByteSource for VecDeque<u8> {
-    type Error = Infallible;
+    type Error = BoundedSourceError<Infallible>;
 
-    fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<usize, Infallible> {
+    fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<usize, BoundedSourceError<Infallible>> {
+        if self.is_empty() {
+            return Err(BoundedSourceError::Empty);
+        }
         let (front, back) = self.as_slices();
         let from_front = into.write(front);
         let count = from_front + into.write_at(from_front as u64, back);
@@ -55,5 +58,14 @@ mod tests {
         assert_eq!(queue.read(&mut RefCell::new(&mut buffer[..])), Ok(bytes.len()));
         assert_eq!(buffer, held.as_slice());
         assert!(queue.is_empty());
+    }
+
+    #[test]
+    fn an_empty_queue_is_empty_until_its_holder_pushes() {
+        let mut queue = VecDeque::new();
+        let mut buffer = [u8::MIN; size_of::<u64>()];
+        assert_eq!(queue.read(&mut RefCell::new(&mut buffer[..])), Err(BoundedSourceError::Empty));
+        queue.push_back(u8::MAX);
+        assert_eq!(queue.read(&mut RefCell::new(&mut buffer[..])), Ok(size_of::<u8>()));
     }
 }

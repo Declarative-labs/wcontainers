@@ -9,6 +9,7 @@ mod foreign_implementation {
     mod slice;
 }
 
+use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_volatile_bytes::VolatileBytesMut;
 
@@ -27,6 +28,17 @@ pub trait ByteSource {
             final(into).spec_view_target().length == old(into).spec_view_target().length,
             read matches Ok(count) ==> count <= old(into).spec_view_target().length,
     ;
+}
+
+#[derive(Debug, Error, PartialEq)]
+#[verifier::external_derive]
+pub enum BoundedSourceError<Error> {
+    #[error("the source has ended and holds no more bytes")]
+    Closed,
+    #[error("the source holds no bytes now")]
+    Empty,
+    #[error(transparent)]
+    Failed(Error),
 }
 
 } // verus!
