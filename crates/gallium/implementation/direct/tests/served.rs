@@ -1781,7 +1781,7 @@ fn resource_run(run: &str) -> Option<Result<(), String>> {
 /// `tex`, `buf` (a view of a buffer), `tex2d_from_buf`.
 const VIEW_MEMBERS: usize = 3;
 
-/// caller.c's `filled_view` member whose flag says `tex2d_from_buf` while its target is a buffer.
+/// The member of caller.c's `filled_view` whose flag says `tex2d_from_buf` while its target is a buffer.
 const MIXED_VIEW: usize = 3;
 
 /// The `tex` member of caller.c's `filled_view`.
@@ -1797,9 +1797,8 @@ const VIEW_TEX2D: wcontainers_gallium::Tex2dFromBuf = wcontainers_gallium::Tex2d
 ///
 /// The view of the first resource the recording made.
 /// Every field as caller.c set it, the union's other members zero (as the trait says), and neither Mesa's count, the
-/// texture nor the context of the template (the resource viewed is the call's own argument). Member 3 is
-/// `tex2d_from_buf` with the target a buffer: Mesa's flag says which member the union is, whatever the target
-/// ("true if union is tex2d_from_buf", p_state.h:510).
+/// texture nor the context of the template (the resource viewed is the call's own argument). The flag decides the
+/// member whatever the target (p_state.h:510).
 fn view_filled(member: usize) -> String {
     use wcontainers_gallium::values::{Format, Swizzle, TextureTarget};
     use wcontainers_gallium::{SamplerViewTemplate, SamplerViewU, SamplerViewUBuf, SamplerViewUTex, Tex2dFromBuf};
@@ -2095,23 +2094,20 @@ fn a_view_flagged_tex2d_from_buf_carries_it_whatever_its_target() {
     panicking_runs(&["mixed view".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// Each list at slots (caller.c's `wc_caller_slots`): its number there, Mesa's bound of its slots, and whether it
-/// unbinds slots after the list.
+/// Each list caller.c's `wc_caller_slots` gives: its number, Mesa's bound, and whether slots are unbound after it.
 ///
-/// Samplers PIPE_MAX_SAMPLERS (32, p_state.h:68), scissors and viewports PIPE_MAX_VIEWPORTS (16, p_state.h:77), sampler
-/// views PIPE_MAX_SHADER_SAMPLER_VIEWS (128, p_state.h:71), and the one count of vertex elements, PIPE_MAX_ATTRIBS (32,
-/// p_state.h:64), which has no slots (`VERTEX_ELEMENTS`).
+/// Bounds of p_state.h: PIPE_MAX_SAMPLERS 32 (:68), PIPE_MAX_VIEWPORTS 16 for scissors and viewports (:77),
+/// PIPE_MAX_SHADER_SAMPLER_VIEWS 128 (:71), PIPE_MAX_ATTRIBS 32 for vertex elements, which have no slots (:64).
 const SLOT_CALLS: [(i32, u32, bool); 5] = [(0, 32, false), (1, 16, false), (2, 16, false), (3, SHADER_SAMPLER_VIEWS, true), (VERTEX_ELEMENTS, 32, false)];
 
 /// `wc_caller_slots`'s number of vertex elements made (a count, no first slot) and given back.
 const VERTEX_ELEMENTS: i32 = 4;
 
-/// The (start, count, unbind) lists at slots tried against a bound (the count alone where there are no `slots`).
+/// The (start, count, unbind) lists tried against a bound (no start where there are no `slots`).
 ///
-/// Each term in turn (start, count, and unbind where the call has it; none where it has not) with the others all 1, then
-/// all 0: the term at 0 (the others alone), where the sum reaches the bound, one past it, and where a 32-bit sum would
-/// wrap past zero (2^32 less the others) and u32::MAX. Every term but the one moved is so 1 in some list one past the
-/// bound, so a sum that leaves any term out takes that list.
+/// Each term in turn, the others all 1 then all 0, at: 0, the bound reached, one past it, 2^32 less the others (a
+/// 32-bit sum wraps to 0) and u32::MAX. Each other term is 1 in a list one past the bound, so a sum leaving it out
+/// accepts that list.
 fn slot_cases(bound: u32, unbinds: bool, slots: bool) -> Vec<[u32; 3]> {
     let terms = if unbinds { 3 } else { 2 };
     let mut cases = Vec::new();
@@ -2134,15 +2130,17 @@ fn slot_cases(bound: u32, unbinds: bool, slots: bool) -> Vec<[u32; 3]> {
     cases
 }
 
-/// Whether Mesa's caller keeps a list at slots within its bound: start + count + unbind at most the bound, summed
-/// without wrapping (p_context.h: the slots are start_slot to start_slot + count, the unbound ones after them).
+/// Whether a list at slots is within its bound: start + count + unbind at most the bound, summed without wrapping.
+///
+/// p_context.h: the slots are start_slot to start_slot + count, the unbound ones after them.
 fn kept_within(case: [u32; 3], bound: u32) -> bool {
     case.iter().map(|&term| u64::from(term)).sum::<u64>() <= u64::from(bound)
 }
 
-/// The call a list of `wc_caller_slots` kept within its bound must reach the implementation as: `count` entries from
-/// `start`, each none (each scissor and viewport zero), at the fragment stage where the call has one. Vertex elements:
-/// the elements made, each zero, then the recording's object `made` given back.
+/// The calls a list of `wc_caller_slots` within its bound must reach the implementation as.
+///
+/// `count` entries from `start`, each none (each scissor and viewport zero), at the fragment stage where the call has
+/// one. Vertex elements: the elements made, each zero, then the recording's object `made` given back.
 fn slots_given(call: i32, [start, count, unbind]: [u32; 3], made: usize) -> Vec<String> {
     use wcontainers_gallium::values::{MesaShaderStage, ViewportSwizzle};
     let fragment = MesaShaderStage::MESA_SHADER_FRAGMENT;
@@ -2164,8 +2162,7 @@ fn slots_given(call: i32, [start, count, unbind]: [u32; 3], made: usize) -> Vec<
     vec![one]
 }
 
-/// Every list at slots past its bound is refused and reaches nothing; every one within it reaches the implementation as
-/// given.
+/// Every list at slots past its bound is refused; every one within it reaches the implementation as given.
 ///
 /// For each term of each bound's sum in turn, `slot_cases`'s lists on both sides of the bound and where a 32-bit sum
 /// wraps; serve.c's guard is all that stands between them and the implementation. Nothing is left. A process of its own.
@@ -2174,8 +2171,9 @@ fn lists_at_slots_refused_past_their_bound_by_every_term() {
     panicking_runs(&["slot bounds".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// Runs the mixed view's run or the slot bounds' run in the process `one_panicking_run` makes for it; None for a run of
-/// another name.
+/// Runs the mixed view's or the slot bounds' run in the process `one_panicking_run` makes for it.
+///
+/// None for a run of another name.
 fn slot_run(run: &str) -> Option<Result<(), String>> {
     let result = match run {
         "mixed view" => (|| -> Result<(), String> {

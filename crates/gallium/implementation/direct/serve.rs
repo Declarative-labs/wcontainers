@@ -1034,9 +1034,10 @@ mod tests {
         assert!(held.stream_output_targets.is_empty() && held.contexts.is_empty() && held.memory.is_empty(), "nothing else held");
     }
 
-    /// A framebuffer naming a resource not held, with a value past its width (as C cannot pass it), or counting more color
-    /// buffers than its 8 (PIPE_MAX_COLOR_BUFS) is refused and reaches no implementation; one naming none reaches it with
-    /// no texture, and one counting all 8 reaches it.
+    /// A framebuffer naming what is not held, or with a value out of its range, is refused.
+    ///
+    /// Refused, reaching no implementation: a resource not held, a value past its width (as C cannot pass it), more color
+    /// buffers counted than its 8 (PIPE_MAX_COLOR_BUFS). One naming none reaches it with no texture; one counting 8 does.
     #[test]
     fn framebuffers_refused_where_they_name_what_is_not_held() {
         let recording = Recording::new();
