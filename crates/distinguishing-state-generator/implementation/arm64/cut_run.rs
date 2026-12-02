@@ -9,11 +9,13 @@ use wcontainers_distinguishing_state_generator_arm64::CriticalValueCut;
 use wcontainers_instruction_input_domain::InstructionInputDomain;
 use wcontainers_instruction_input_domain_arm64::{
     AccessPlacement, Arm64InputDomain, CodePlacement, DataPage, OperandType, OperandValue,
+    advanced_simd, sve_remaining,
 };
 use wcontainers_processor_architecture::{MemoryDelta, ProcessorArchitecture};
 use wcontainers_processor_architecture_arm64::floating_point::Precision;
 use wcontainers_processor_architecture_arm64::load_store::Transfer;
 use wcontainers_processor_architecture_arm64::operand::{Operand, RegisterThirtyOne};
+use wcontainers_processor_architecture_arm64::scalable::is_unallocated;
 use wcontainers_processor_architecture_arm64::system_instruction::to_system_instruction_bytes;
 use wcontainers_processor_architecture_arm64::system_register::{
     SystemRegisterAccess, to_system_register_access,
@@ -585,11 +587,15 @@ fn to_exponent_and_fraction(bits: u64, precision: Precision) -> (u64, u64) {
 const ROUNDING: u64 = 0b11 << 22;
 const FLUSH: u64 = (1 << 24) | (1 << 19);
 
-/// A scalar floating-point source that is a NaN or an infinity rounds no result, so the rounding mode takes one value;
-/// with no subnormal source nothing is flushed, so the flush controls take one value too; with finite sources each
-/// takes every value somewhere. Under the first register choice, where the values take every combination.
+/// A floating-point source that is a NaN or an infinity (every lane of it, at the lanes the word gives) rounds no
+/// result, so the rounding mode takes one value; with no subnormal source nothing is flushed, so the flush controls
+/// take one value too; otherwise each takes every value the domain gives it. Under the first register choice, with
+/// every element active and no condition, where the values take every combination, in a word the list does not mark
+/// unallocated. Only the scalar floating-point instructions: the register numbers of the others are fields of their
+/// own operands, which this test does not read as a register choice.
 #[test]
 fn a_nonfinite_source_leaves_the_rounding_mode_one_value() {
+    let domain = Arm64InputDomain;
     let (mut nonfinite, mut finite) = (0, 0);
     for instruction in Arm64::<User>::list_instructions() {
         let Some(record) = instruction.to_record() else {
@@ -599,9 +605,6 @@ fn a_nonfinite_source_leaves_the_rounding_mode_one_value() {
             .operands
             .iter()
             .any(|operand| matches!(operand, Operand::Condition(_)));
-        if record.class != InstructionClass::FloatingPoint || conditional {
-            continue;
-        }
         let (types, operands) = to_cases(instruction);
         let Some(control) = types
             .iter()
@@ -609,42 +612,71 @@ fn a_nonfinite_source_leaves_the_rounding_mode_one_value() {
         else {
             continue;
         };
-        // Each source with the operand naming its register and its precision.
-        let sources: Vec<(usize, Option<usize>, Precision)> = (0..types.len())
-            .filter_map(|index| match types[index] {
-                OperandType::FloatingPointValue { field, precision } => Some((
-                    index,
-                    types
-                        .iter()
-                        .position(|t| *t == OperandType::VectorRegisterNumber(field)),
-                    precision,
-                )),
-                _ => None,
-            })
-            .collect();
-        if sources.is_empty() {
+        let scalable = types.iter().any(|t| {
+            matches!(
+                t,
+                OperandType::ScalablePredicateValue(_)
+                    | OperandType::SystemRegister(_)
+                    | OperandType::ScalableVectorValue { .. }
+            )
+        });
+        if conditional || scalable || record.class != InstructionClass::FloatingPoint {
             continue;
         }
-        for states in group(&operands, |index| index != control).values() {
+        let words = to_words(instruction);
+        let reserved = record.reserved;
+        // The values of FPCR's bits under the mask that the domain gives the word's FPCR operand.
+        let distinct = |mask: u64, word: u32| {
+            let mut seen: Vec<u64> = Vec::new();
+            for value in domain.generate_critical_values(types[control]) {
+                if let OperandValue::Bits(bits) = value
+                    && domain.is_value_of_word(instruction, types[control], value, word)
+                    && !seen.contains(&(bits & mask))
+                {
+                    seen.push(bits & mask);
+                }
+            }
+            seen.len()
+        };
+        // FPSR takes each flag alone only beside FPCR's first value, so the groups leave it out too.
+        for states in group(&operands, |index| {
+            index != control && types[index] != OperandType::StatusFlags
+        })
+        .values()
+        {
             let state = states[0];
-            if !is_first_register_choice(&types, state) {
+            let Some(word) = words[&format!("{state:?}")] else {
+                continue;
+            };
+            if !is_first_register_choice(&types, state)
+                || reserved.iter().any(|pattern| pattern.is_matching(word))
+                || is_unallocated(instruction, word)
+            {
                 continue;
             }
             let (mut any_nonfinite, mut any_subnormal) = (false, false);
-            for (place, (value, number, precision)) in sources.iter().enumerate() {
-                // A source whose register a later source names again is not held.
-                let named_again = sources[place + 1..].iter().any(|(_, later, _)| {
-                    number.is_some() && later.map(|i| state[i]) == number.map(|i| state[i])
-                });
-                let OperandValue::Bits(bits) = state[*value] else {
-                    continue;
-                };
-                if named_again {
-                    continue;
+            for (index, operand_type) in types.iter().enumerate() {
+                let value = state[index];
+                match (*operand_type, value) {
+                    (
+                        OperandType::FloatingPointValue { precision, .. }
+                        | OperandType::ConvertedFloatingPoint { precision, .. },
+                        OperandValue::Bits(bits),
+                    ) => {
+                        let (exponent, fraction) = to_exponent_and_fraction(bits, precision);
+                        any_nonfinite |= exponent == (1 << precision.to_exponent_bits()) - 1;
+                        any_subnormal |= exponent == 0 && fraction != 0;
+                    }
+                    (OperandType::AdvancedSimd(operand), _) => {
+                        any_nonfinite |= advanced_simd::is_nonfinite(operand, value, word);
+                        any_subnormal |= advanced_simd::is_subnormal(operand, value, word);
+                    }
+                    (OperandType::Remaining(operand), _) => {
+                        any_nonfinite |= sve_remaining::is_nonfinite(operand, value, word);
+                        any_subnormal |= sve_remaining::is_subnormal(operand, value, word);
+                    }
+                    _ => {}
                 }
-                let (exponent, fraction) = to_exponent_and_fraction(bits, *precision);
-                any_nonfinite |= exponent == (1 << precision.to_exponent_bits()) - 1;
-                any_subnormal |= exponent == 0 && fraction != 0;
             }
             let count = |mask: u64| {
                 let mut seen: Vec<u64> = Vec::new();
@@ -660,11 +692,15 @@ fn a_nonfinite_source_leaves_the_rounding_mode_one_value() {
             if any_nonfinite {
                 nonfinite += 1;
                 assert_eq!(count(ROUNDING), 1, "{instruction:?}");
-                if !any_subnormal {
-                    assert_eq!(count(FLUSH), 1, "{instruction:?}");
-                }
-            } else if count(ROUNDING) == 4 {
+                let flush = if any_subnormal {
+                    distinct(FLUSH, word)
+                } else {
+                    1
+                };
+                assert_eq!(count(FLUSH), flush, "{instruction:?}");
+            } else {
                 finite += 1;
+                assert_eq!(count(ROUNDING), distinct(ROUNDING, word), "{instruction:?}");
             }
         }
     }
