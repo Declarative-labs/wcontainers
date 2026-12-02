@@ -4531,10 +4531,33 @@ pub fn lists_draw_the_largest_index_as_a_vertex() {
             );
             let before = rewrites(&mut b);
             draw(&mut b, &ib, 0);
+            let drawn = covered(&mut b);
+            // A failure here once showed nothing drawn on a device not lost, and no rerun showed it
+            // again: the message says what the buffer holds and what the same draw gives again, which
+            // tells bytes not yet copied from a draw that went wrong.
+            let why = match drawn {
+                16 => String::new(),
+                _ => {
+                    let mut held = vec![0; texels.len()];
+                    let source = ReadSource::Buffer {
+                        buffer: &ib,
+                        offset: 0,
+                        size: texels.len() as u64,
+                    };
+                    let read = b.read_back_now(&source, &mut held);
+                    let rewritten = rewrites(&mut b) - before;
+                    draw(&mut b, &ib, 0);
+                    let again = covered(&mut b);
+                    format!(
+                        ": the buffer holds {held:?} ({read:?}), {rewritten} rewrites, drawn again \
+                         {again}, status {:?}",
+                        b.status()
+                    )
+                }
+            };
             assert_eq!(
-                covered(&mut b),
-                16,
-                "{format:?}: copied from a texture, {usage:?}"
+                drawn, 16,
+                "{format:?}: copied from a texture, {usage:?}{why}"
             );
             assert_eq!(
                 rewrites(&mut b),
