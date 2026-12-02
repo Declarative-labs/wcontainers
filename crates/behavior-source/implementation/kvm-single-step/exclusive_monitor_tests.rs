@@ -9,8 +9,9 @@ use std::borrow::Cow;
 use wcontainers_abi::PAGE_SIZE;
 use wcontainers_behavior_source::BehaviorSource;
 use wcontainers_processor_architecture::{ExecutionState, MemoryDelta};
+use wcontainers_processor_architecture_arm64::step::step_reference;
 use wcontainers_processor_architecture_arm64::{
-    Arm64, ConditionFlags, Exception, INSTRUCTION_SIZE, User,
+    Arm64, ConditionFlags, Exception, ExclusiveMonitor, INSTRUCTION_SIZE, Instruction, User,
 };
 
 use crate::machine::Register;
@@ -89,9 +90,10 @@ fn run_sequence(
 fn is_stored(
     chip: &mut KvmSingleStepMachine,
     before: &ExecutionState<'static, Arm64<User>>,
+    words: usize,
 ) -> bool {
     let address = before.processor.general_purpose_registers[4];
-    let after = run_sequence(chip, before, STORE_SEQUENCE_WORDS);
+    let after = run_sequence(chip, before, words);
     let changes: Vec<_> = after.memory_mutations[before.memory_mutations.len()..]
         .iter()
         .map(|change| match change {
@@ -116,13 +118,22 @@ fn is_stored(
     }
 }
 
-/// The words of a store sequence: a load exclusive or a NOP, the store exclusive and a BRK.
-const STORE_SEQUENCE_WORDS: usize = 3;
-
-/// Counts the runs of [`TRIES`] whose store exclusive stored.
-fn count_stores(chip: &mut KvmSingleStepMachine, first: u32, loaded: u64, stored: u64) -> usize {
-    let before = to_sequence(&[first, STORE_EXCLUSIVE, BREAKPOINT], loaded, stored);
-    (0..TRIES).filter(|_| is_stored(chip, &before)).count()
+/// Counts the runs of [`TRIES`] whose store exclusive, after the leading words and followed by a BRK, stored.
+fn count_stores(
+    chip: &mut KvmSingleStepMachine,
+    leading: &[u32],
+    loaded: u64,
+    stored: u64,
+) -> usize {
+    let words: Vec<u32> = leading
+        .iter()
+        .copied()
+        .chain([STORE_EXCLUSIVE, BREAKPOINT])
+        .collect();
+    let before = to_sequence(&words, loaded, stored);
+    (0..TRIES)
+        .filter(|_| is_stored(chip, &before, words.len()))
+        .count()
 }
 
 /// Without a load exclusive the store never happens; after one, a store inside the reservation granule CTR_EL0 gives
@@ -143,13 +154,48 @@ fn a_store_exclusive_stores_only_inside_the_granule_a_load_exclusive_marked() {
     assert!(marked.is_multiple_of(granule), "granule {granule}");
     let last_in_granule = marked + granule - STORED_BYTES;
     let counts = [
-        count_stores(&mut chip, NO_OPERATION, marked, marked),
-        count_stores(&mut chip, LOAD_EXCLUSIVE, marked, marked),
-        count_stores(&mut chip, LOAD_EXCLUSIVE, marked, last_in_granule),
-        count_stores(&mut chip, LOAD_EXCLUSIVE, marked, marked + granule),
+        count_stores(&mut chip, &[NO_OPERATION], marked, marked),
+        count_stores(&mut chip, &[LOAD_EXCLUSIVE], marked, marked),
+        count_stores(&mut chip, &[LOAD_EXCLUSIVE], marked, last_in_granule),
+        count_stores(&mut chip, &[LOAD_EXCLUSIVE], marked, marked + granule),
     ];
     println!("granule {granule} bytes; stores of {TRIES}: {counts:?}");
     let [unpaired, paired, inside, outside] = counts;
     assert_eq!((unpaired, outside), (0, 0));
     assert!(paired > 0 && inside > 0);
+}
+
+/// [CLREX](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/CLREX--Clear-exclusive-), which
+/// clears the local monitor.
+const CLEAR_EXCLUSIVE: u32 = 0xD503_305F;
+
+/// The monitor the step relation's own reference leaves after a NOP and after CLREX, each run where a load exclusive
+/// marked an address, is what the chip's store exclusive after the same words shows: an open monitor never lets it
+/// store, and one that holds the address lets it store at least once in [`TRIES`].
+#[test]
+#[ignore = "needs KVM"]
+fn the_monitor_the_step_relation_leaves_after_a_hint_is_what_a_store_exclusive_shows() {
+    let mut chip = to_unstepped_machine();
+    let marked = DATA + PAGE_SIZE / 2;
+    for (hint, instruction) in [
+        (NO_OPERATION, Instruction::Nop),
+        (CLEAR_EXCLUSIVE, Instruction::Clrex),
+    ] {
+        let mut state = to_sequence(&[hint, BREAKPOINT], marked, marked);
+        state.processor.exclusive_monitor = ExclusiveMonitor::Exclusive { address: marked };
+        assert!(step_reference(
+            &mut state.processor,
+            &state.memory_mutations,
+            &[instruction]
+        ));
+        let stores = count_stores(&mut chip, &[LOAD_EXCLUSIVE, hint], marked, marked);
+        println!(
+            "{instruction:?}: the reference leaves {:?}; stores of {TRIES}: {stores}",
+            state.processor.exclusive_monitor
+        );
+        match state.processor.exclusive_monitor {
+            ExclusiveMonitor::Open => assert_eq!(stores, 0, "{instruction:?}"),
+            ExclusiveMonitor::Exclusive { .. } => assert!(stores > 0, "{instruction:?}"),
+        }
+    }
 }
