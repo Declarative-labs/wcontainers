@@ -1146,6 +1146,10 @@ const TOO_FAR_X86_64: u32 = MOST_X86_64 + 16;
 /// The bytes a frame known after a move down of 32 with nothing known covers: the red zone, the move and the return
 /// address.
 const FRAME_OF_32_X86_64: u32 = RED_ZONE_X86_64 + 32 + RETURN_ADDRESS_X86_64;
+/// A first move down whose check alone, with the red zone and the return address, covers a page and a byte: so checked
+/// apart from the move after it, the two checks take a page more than one check of both would.
+const FIRST_OF_TWO_X86_64: u32 =
+    wcontainers_abi::PAGE_SIZE as u32 + 1 - RED_ZONE_X86_64 - RETURN_ADDRESS_X86_64;
 /// A page, for groups.
 const PAGE_X86_64: i32 = wcontainers_abi::PAGE_SIZE as i32;
 
@@ -1316,20 +1320,23 @@ fn every_frame_and_group_bound_holds_on_both_sides_of_its_byte_x86_64() {
             sites: [(0, PAGES_OF_THE_MOST), (2, 0)],
         },
         Bound {
-            place: "the most one check covers, over a move that follows",
+            place: "the most one check covers, over a move that follows: one check, or two whose pages are more",
             code: |down| {
                 [
-                    stack_down_x86_64(16),
+                    stack_down_x86_64(FIRST_OF_TWO_X86_64),
                     stack_down_x86_64(down as u32),
                     STORE_RAX_AT_RSP.to_vec(),
-                    stack_up_x86_64(16 + down as u32),
+                    stack_up_x86_64(FIRST_OF_TWO_X86_64 + down as u32),
                     RETURN_X86_64.to_vec(),
                 ]
                 .concat()
             },
-            tested: (MOST_X86_64 - RED_ZONE_X86_64 - RETURN_ADDRESS_X86_64 - 16) as i32,
-            untested: (MOST_X86_64 - RED_ZONE_X86_64 - RETURN_ADDRESS_X86_64 - 16) as i32 + 1,
-            sites: [(0, PAGES_OF_THE_MOST), (0, PAGES_OF_THE_MOST + 1)],
+            tested: (MOST_X86_64 - RED_ZONE_X86_64 - RETURN_ADDRESS_X86_64 - FIRST_OF_TWO_X86_64)
+                as i32,
+            untested: (MOST_X86_64 - RED_ZONE_X86_64 - RETURN_ADDRESS_X86_64 - FIRST_OF_TWO_X86_64)
+                as i32
+                + 1,
+            sites: [(0, PAGES_OF_THE_MOST), (0, PAGES_OF_THE_MOST + 2)],
         },
         Bound {
             place: "a move by nothing among the moves one check covers, a move up by a byte ending them",
