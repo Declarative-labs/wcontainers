@@ -19,6 +19,32 @@ struct wc_bytes {
     uint8_t bytes[WC_BYTES];
 };
 
+/* The allocation a test asked refused (wc_gallium_refuse_allocation), counted down to it on this thread; negative for none.
+ * Every allocation of serve.c goes through wc_calloc. */
+static _Thread_local int64_t wc_refused_allocation = -1;
+
+void wc_gallium_refuse_allocation(int64_t count);
+
+/* Asks for serve.c's allocation `count` from now on this thread (0: the next) to be refused and the others made; a
+ * negative count refuses none. */
+void wc_gallium_refuse_allocation(int64_t count)
+{
+    wc_refused_allocation = count;
+}
+
+static void *wc_calloc(size_t count, size_t size)
+{
+    if (wc_refused_allocation >= 0 && wc_refused_allocation-- == 0)
+        return NULL;
+    return calloc(count, size);
+}
+
+/* Mesa's `pipe_resource` as serve.c makes it, and the key of the implementation's object. */
+struct wc_resource {
+    struct pipe_resource base;
+    uintptr_t key;
+};
+
 struct wc_keys {
     uint32_t count;
     uintptr_t keys[PIPE_MAX_SAMPLERS];
@@ -48,6 +74,8 @@ struct wc_table {
     struct wc_bytes (*get_vendor)(uintptr_t screen, uintptr_t context);
     struct wc_bytes (*get_device_vendor)(uintptr_t screen, uintptr_t context);
     uint8_t (*is_format_supported)(uintptr_t screen, uintptr_t context, uint32_t format, uint32_t target, uint32_t sample_count, uint32_t storage_sample_count, uint32_t bindings);
+    uintptr_t (*resource_create)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_resource state);
+    uint8_t (*resource_destroy)(uintptr_t screen, uintptr_t context, uintptr_t object);
     uintptr_t (*create_blend_state)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_blend_state state);
     void (*bind_blend_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
     void (*delete_blend_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
@@ -109,7 +137,7 @@ static struct pipe_context *wc_context_create(struct pipe_screen *screen, void *
 {
     struct wc_screen *s = (struct wc_screen *)screen;
     /* C's context first: once the implementation has made one, nothing can fail before C holds it. */
-    struct wc_context *c = calloc(1, sizeof *c);
+    struct wc_context *c = wc_calloc(1, sizeof *c);
     if (!c)
         return NULL;
     const uintptr_t key = s->table->context_create(s->key, 0, (uintptr_t)priv, flags);
@@ -159,6 +187,41 @@ static bool wc_is_format_supported(struct pipe_screen *screen, enum pipe_format 
 {
     struct wc_screen *s = (struct wc_screen *)screen;
     return s->table->is_format_supported(s->key, 0, (uint32_t)format, (uint32_t)target, sample_count, storage_sample_count, bindings) != 0;
+}
+
+static struct pipe_resource *wc_resource_create(struct pipe_screen *screen, const struct pipe_resource *templat)
+{
+    struct wc_screen *s = (struct wc_screen *)screen;
+    if (!templat)
+        return NULL;
+    /* C's object first: once the implementation has made one, nothing can fail before C holds it. */
+    struct wc_resource *made = wc_calloc(1, sizeof *made);
+    if (!made)
+        return NULL;
+    struct wc_flat_pipe_resource flat;
+    wc_flat_pipe_resource_from(templat, &flat);
+    const uintptr_t key = s->table->resource_create(s->key, 0, flat);
+    if (!key) {
+        free(made);
+        return NULL;
+    }
+    made->base = *templat;
+    made->base.reference.count = 1;
+    made->base.screen = screen;
+    made->base.next = NULL;
+    made->base.clientptr_heap = NULL;
+    made->key = key;
+    return &made->base;
+}
+
+static void wc_resource_destroy(struct pipe_screen *screen, struct pipe_resource *object)
+{
+    struct wc_screen *s = (struct wc_screen *)screen;
+    if (!object)
+        return;
+    struct wc_resource *held = (struct wc_resource *)object;
+    if (s->table->resource_destroy(s->key, 0, held->key))
+        free(held);
 }
 
 static void *wc_create_blend_state(struct pipe_context *pipe, const struct pipe_blend_state *state)
@@ -422,8 +485,8 @@ static void wc_context_pointers(struct pipe_context *pipe)
 
 uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)
 {
-    struct wc_screen *s = calloc(1, sizeof *s);
-    if (!s || !table)
+    struct wc_screen *s = wc_calloc(1, sizeof *s);
+    if (!s)
         return 0;
     s->key = key;
     s->table = table;
@@ -434,6 +497,8 @@ uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)
     screen->get_vendor = wc_get_vendor;
     screen->get_device_vendor = wc_get_device_vendor;
     screen->is_format_supported = wc_is_format_supported;
+    screen->resource_create = wc_resource_create;
+    screen->resource_destroy = wc_resource_destroy;
     for (int32_t stage = 0; stage < MESA_SHADER_MESH_STAGES; stage++) {
         const struct wc_flat_pipe_shader_caps flat = table->shader_caps(key, 0, stage);
         wc_flat_pipe_shader_caps_to(&flat, (struct pipe_shader_caps *)&screen->shader_caps[stage]);

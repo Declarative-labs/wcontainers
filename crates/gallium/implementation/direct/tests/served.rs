@@ -23,6 +23,11 @@ unsafe extern "C" {
     fn wc_caller_left_behind(address: usize) -> i32;
     fn wc_caller_answers(address: usize, name: *const c_char, vendor: *const c_char, device_vendor: *const c_char, supported: i32, timestamp: u64, status: i32) -> i32;
     fn wc_caller_leaks_now() -> i32;
+    fn wc_caller_resources(address: usize) -> i32;
+    fn wc_caller_resource_elsewhere(first: usize, second: usize) -> i32;
+    fn wc_caller_refused_resource(address: usize) -> i32;
+    fn wc_caller_refused_allocations(address: usize) -> i32;
+    fn wc_gallium_refuse_allocation(count: i64);
 }
 
 /// Whether memory nothing reaches is left now (LeakSanitizer's check, in a build with it; never in one without).
@@ -103,6 +108,26 @@ const FILLED: &[&str] = &[
     "set_scissor_states start_slot 5 arg3 [ScissorState { minx: 1279, miny: 1280, maxx: 1281, maxy: 1282 }, ScissorState { minx: 1283, miny: 1284, maxx: 1285, maxy: 1286 }]",
     "set_viewport_states start_slot 6 arg3 [ViewportState { scale: [1287.25, 1288.25, 1289.25], translate: [1290.25, 1291.25, 1292.25], swizzle_x: ViewportSwizzle(39), swizzle_y: ViewportSwizzle(40), swizzle_z: ViewportSwizzle(41), swizzle_w: ViewportSwizzle(42) }, ViewportState { scale: [1297.25, 1298.25, 1299.25], translate: [1300.25, 1301.25, 1302.25], swizzle_x: ViewportSwizzle(49), swizzle_y: ViewportSwizzle(50), swizzle_z: ViewportSwizzle(51), swizzle_w: ViewportSwizzle(52) }]",
 ];
+/// What each check of caller.c's `resource_as_templated` holds, by its number less one.
+const RESOURCE_CHECKS: &[&str] = &[
+    "made->width0 = 6001",
+    "made->height0 = 6002",
+    "made->depth0 = 6003",
+    "made->array_size = 6004",
+    "made->format = 5006",
+    "made->target = 162",
+    "made->last_level = 8",
+    "made->nr_samples = 9",
+    "made->nr_storage_samples = 10",
+    "made->nr_sparse_levels = 11",
+    "made->compression_rate = 2",
+    "made->usage = 3",
+    "made->bind = 6013",
+    "made->flags = 6014",
+];
+
+/// The call a resource made from caller.c's `filled_resource` must reach the implementation as.
+const RESOURCE_FILLED: &str = "resource_create templat ResourceTemplate { width0: 6001, height0: 6002, depth0: 6003, array_size: 6004, format: Format(5006), target: TextureTarget(162), last_level: 8, nr_samples: 9, nr_storage_samples: 10, nr_sparse_levels: 11, compression_rate: 2, usage: ResourceUsage(3), bind: 6013, flags: 6014 }";
 /// How every case makes its context: caller.c's private pointer (0x5a5a) and PIPE_CONTEXT_ROBUST_BUFFER_ACCESS (1 << 2).
 const CONTEXT_CREATED: &str = "context_create priv_ 23130 flags 4";
 
@@ -1527,6 +1552,76 @@ fn a_refused_context_is_none() {
     assert!(!leaks_now(), "memory serve.c allocated for the refused context is left");
 }
 
+/// A resource made from caller.c's template of every field its own reaches the implementation as that template
+/// (`RESOURCE_FILLED`), and Mesa's object holds what Mesa reads back of it (caller.c's checks: every field of the
+/// template, Mesa's count at one reference, this screen, no next plane or client heap); a second is its own object; no
+/// template, and none let go of, reach nothing; each resource let go of ends with the glue's handle, before the screen;
+/// nothing serve.c allocated is left (under AddressSanitizer, as the bar runs it, LeakSanitizer is asked).
+#[test]
+fn resources_made_as_templated_and_let_go() {
+    let recording = Recording::new();
+    let log = Arc::clone(&recording.log);
+    let address = wcontainers_gallium_direct::serve::serve(recording).expect("the screen is served");
+    #[expect(unsafe_code, reason = "caller.c: wc_caller_resources takes the address serve returned (serve.c's live struct pipe_screen), makes and lets go of resources and destroys the screen")]
+    // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
+    let status = unsafe { wc_caller_resources(address) };
+    let check = usize::try_from(status).ok().and_then(|number| number.checked_sub(101)).and_then(|at| RESOURCE_CHECKS.get(at));
+    assert_eq!(status, 0, "Mesa's resource differs (check {check:?})");
+    let calls = log.calls();
+    assert_eq!(calls.get(SCREEN_MADE.len()..), Some(&[RESOURCE_FILLED.to_string(), RESOURCE_FILLED.to_string(), "destroy".to_string()][..]), "after the screen was made");
+    assert_eq!(log.deaths(), ["Resource", "Resource", "screen"], "each resource ended at its release, the screen last");
+    assert!(!leaks_now(), "memory serve.c allocated for a resource is left");
+}
+
+/// A resource let go of through a screen that never made it is refused there (it lives on, and C frees nothing), and
+/// ends when let go of through its own screen: the second screen's implementation receives nothing but its destroy.
+#[test]
+fn a_resource_let_go_of_elsewhere_lives_on() {
+    let (first, second) = (Recording::new(), Recording::new());
+    let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
+    let one = wcontainers_gallium_direct::serve::serve(first).expect("the first screen is served");
+    let two = wcontainers_gallium_direct::serve::serve(second).expect("the second screen is served");
+    #[expect(unsafe_code, reason = "caller.c: wc_caller_resource_elsewhere takes the two addresses serve returned (serve.c's live struct pipe_screen), makes a resource of the first, lets it go through both and destroys both")]
+    // SAFETY: both addresses are screens serve made just now, not yet destroyed; the call destroys both.
+    let status = unsafe { wc_caller_resource_elsewhere(one, two) };
+    assert_eq!(status, 0, "the first screen made a resource");
+    assert_eq!(first_log.calls().get(SCREEN_MADE.len()..), Some(&[RESOURCE_FILLED.to_string(), "destroy".to_string()][..]), "the first screen's implementation");
+    assert_eq!(second_log.calls().get(SCREEN_MADE.len()..), Some(&["destroy".to_string()][..]), "the second screen's implementation");
+    assert_eq!(first_log.deaths(), ["Resource", "screen"], "the resource ended through its own screen");
+    assert_eq!(second_log.deaths(), ["screen"], "the second screen ended alone");
+    assert!(!leaks_now(), "memory serve.c allocated for the resource is left");
+}
+
+/// serve.c's allocations refused: a screen not served (serve answers None and the implementation, never asked, ends);
+/// a context and a resource not given, the implementation never asked; nothing left.
+#[test]
+fn a_refused_allocation_gives_mesa_nothing() {
+    let recording = Recording::new();
+    let log = Arc::clone(&recording.log);
+    #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a number of this thread, reading nothing")]
+    // SAFETY: a plain call of our own C function.
+    unsafe { wc_gallium_refuse_allocation(0) };
+    assert_eq!(wcontainers_gallium_direct::serve::serve(recording), None, "a screen served with its allocation refused");
+    assert!(log.calls().is_empty(), "the implementation asked: {:?}", log.calls());
+    assert_eq!(log.deaths(), ["screen"], "the implementation ended");
+    let recording = Recording::new();
+    let log = Arc::clone(&recording.log);
+    let address = wcontainers_gallium_direct::serve::serve(recording).expect("the screen is served");
+    #[expect(unsafe_code, reason = "caller.c: wc_caller_refused_allocations takes the address serve returned (serve.c's live struct pipe_screen), asks a context and a resource with allocations refused and destroys it")]
+    // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
+    let status = unsafe { wc_caller_refused_allocations(address) };
+    assert_eq!(status, 0, "Mesa was given an object whose allocation was refused");
+    assert_eq!(log.calls().get(SCREEN_MADE.len()..), Some(&["destroy".to_string()][..]), "after the screen was made");
+    assert!(!leaks_now(), "memory is left");
+}
+
+/// A resource the implementation refuses, or whose call panics: Mesa is given none, the implementation received the
+/// template, and nothing is left (each run a process of its own).
+#[test]
+fn a_refused_resource_is_none() {
+    panicking_runs(&["refused resource".to_string(), "panicking resource".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
 /// What wc_caller_answers must see: the screen's three names (get_name, get_vendor, get_device_vendor), whether the
 /// format is supported, the context's timestamp and its reset status.
 struct Answered {
@@ -1567,13 +1662,13 @@ fn answer_runs() -> Vec<(Answers, Answered)> {
     let own = |name: &str| name.as_bytes().to_vec();
     vec![
         // Each name the method's own; the flag false; an innocent context's reset.
-        (Answers { number: 2, truth: false, bytes: None }, Answered { names: [own("get_name"), own("get_vendor"), own("get_device_vendor")], supported: false, timestamp: 2, status: ResetStatus::PIPE_INNOCENT_CONTEXT_RESET }),
+        (Answers { number: 2, truth: false, bytes: None , objects: true }, Answered { names: [own("get_name"), own("get_vendor"), own("get_device_vendor")], supported: false, timestamp: 2, status: ResetStatus::PIPE_INNOCENT_CONTEXT_RESET }),
         // The bytes after a zero byte are not C's; 77 is no status Mesa declares.
-        (Answers { number: 77, truth: true, bytes: Some(b"name\0after".to_vec()) }, Answered { names: [own("name"), own("name"), own("name")], supported: true, timestamp: 77, status: ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET }),
+        (Answers { number: 77, truth: true, bytes: Some(b"name\0after".to_vec()) , objects: true }, Answered { names: [own("name"), own("name"), own("name")], supported: true, timestamp: 77, status: ResetStatus::PIPE_UNKNOWN_CONTEXT_RESET }),
         // A name longer than C keeps, cut; a guilty context's reset.
-        (Answers { number: 1, truth: true, bytes: Some(vec![b'x'; 300]) }, Answered { names: [vec![b'x'; 256], vec![b'x'; 256], vec![b'x'; 256]], supported: true, timestamp: 1, status: ResetStatus::PIPE_GUILTY_CONTEXT_RESET }),
+        (Answers { number: 1, truth: true, bytes: Some(vec![b'x'; 300]) , objects: true }, Answered { names: [vec![b'x'; 256], vec![b'x'; 256], vec![b'x'; 256]], supported: true, timestamp: 1, status: ResetStatus::PIPE_GUILTY_CONTEXT_RESET }),
         // A timestamp past 32 bits; a status of 32 bits does not hold that number, so the recording answers 0, no reset.
-        (Answers { number: 0x1_0000_0003, truth: true, bytes: Some(Vec::new()) }, Answered { names: [Vec::new(), Vec::new(), Vec::new()], supported: true, timestamp: 0x1_0000_0003, status: ResetStatus::PIPE_NO_RESET }),
+        (Answers { number: 0x1_0000_0003, truth: true, bytes: Some(Vec::new()) , objects: true }, Answered { names: [Vec::new(), Vec::new(), Vec::new()], supported: true, timestamp: 0x1_0000_0003, status: ResetStatus::PIPE_NO_RESET }),
     ]
 }
 
@@ -1663,6 +1758,26 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// `readers` (those calls panicking) or `answers k` (answer run k, no panic). What C sees and what reached the implementation must be as stated, every value of the implementation
 /// must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
+    let refused = match run {
+        "refused resource" => Some(Recording::answering(Answers { objects: false, ..Answers::default() })),
+        "panicking resource" => Some(Recording::panicking(SCREEN_MADE.len(), SCREEN_MADE.len() + 1, Drops::Quiet)),
+        _ => None,
+    };
+    if let Some(recording) = refused {
+        let log = Arc::clone(&recording.log);
+        let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_refused_resource takes the address serve returned (serve.c's live struct pipe_screen), asks a resource of it and destroys it")]
+        // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
+        let status = unsafe { wc_caller_refused_resource(address) };
+        let calls = log.calls();
+        if status != 0 || calls.get(SCREEN_MADE.len()..) != Some(&[RESOURCE_FILLED.to_string(), "destroy".to_string()][..]) {
+            return Err(format!("{run}: status {status} (0 expected), log after the screen was made {:?}", calls.get(SCREEN_MADE.len()..)));
+        }
+        if log.alive() != 0 || leaks_now() {
+            return Err(format!("{run}: {} values of the implementation live, or memory is left", log.alive()));
+        }
+        return Ok(());
+    }
     if run == "payload" {
         let dropped = Arc::new(AtomicUsize::new(0));
         let payload = Arc::clone(&dropped);
@@ -1733,18 +1848,18 @@ fn panicking_run(run: &str) -> Result<(), String> {
         }
         ("left", _) => {
             let names: Vec<&str> = calls.iter().map(|call| call.split(' ').next().unwrap_or_default()).collect();
-            let expected: Vec<&str> = SCREEN_MADE.iter().copied().chain(["context_create", "create_blend_state", "create_rasterizer_state", "create_sampler_state", "create_sampler_state", "create_depth_stencil_alpha_state", "create_vertex_elements_state", "destroy", "destroy"]).collect();
+            let expected: Vec<&str> = SCREEN_MADE.iter().copied().chain(["context_create", "create_blend_state", "create_rasterizer_state", "create_sampler_state", "create_sampler_state", "create_depth_stencil_alpha_state", "create_vertex_elements_state", "resource_create", "destroy", "destroy"]).collect();
             if (status, &names) != (0, &expected) {
                 return Err(format!("left: status {status} (0 expected), calls {names:?}, expected {expected:?}"));
             }
-            // The screen's, the context's and the six states' drops, each of which panicked.
-            if log.panicked_drops() != 8 {
-                return Err(format!("left: {} drops panicked (8 expected: the screen, the context, six states)", log.panicked_drops()));
+            // The screen's, the context's, the six states' and the resource's drops, each of which panicked.
+            if log.panicked_drops() != 9 {
+                return Err(format!("left: {} drops panicked (9 expected: the screen, the context, six states, the resource)", log.panicked_drops()));
             }
             // The context at its destroy; then, with the screen's, the states Mesa left behind (in the order Served
-            // declares their maps; the two samplers in either order), and the screen last.
+            // declares their maps; the two samplers in either order), the resource, and the screen last.
             let deaths = log.deaths();
-            let expected = ["context", "Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "Sampler", "VertexElements", "screen"];
+            let expected = ["context", "Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "Sampler", "VertexElements", "Resource", "screen"];
             if deaths != expected {
                 return Err(format!("left: deaths {deaths:?}, expected {expected:?}"));
             }
@@ -1801,7 +1916,7 @@ fn every_call_and_drop_panicking_stays_in_rust() {
     panicking_runs(&["every".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// States of every kind never given back, whose drops all panic: they die with the screen, each alone (a drop of one
+/// States of every kind and a resource never given back, whose drops all panic: they die with the screen, each alone (a drop of one
 /// while another's panic unwinds would abort the process), before the screen, and the process lives.
 #[test]
 fn values_left_behind_die_alone_with_the_screen() {

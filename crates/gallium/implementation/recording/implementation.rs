@@ -52,11 +52,13 @@ pub struct Answers {
     pub truth: bool,
     /// The bytes; none (the default): each method's own name.
     pub bytes: Option<Vec<u8>>,
+    /// Whether the objects asked for are made (true by default); else each is refused (None).
+    pub objects: bool,
 }
 
 impl Default for Answers {
     fn default() -> Answers {
-        Answers { number: 0, truth: true, bytes: None }
+        Answers { number: 0, truth: true, bytes: None, objects: true }
     }
 }
 
@@ -88,6 +90,11 @@ impl Log {
     pub fn made(self: &Arc<Self>, kind: &'static str) -> Object {
         self.born();
         Object { kind, number: self.made.fetch_add(1, Ordering::Relaxed), log: Some(Arc::clone(self)) }
+    }
+
+    /// A new object of a kind asked for, or None where the answers refuse objects.
+    pub fn object(self: &Arc<Self>, kind: &'static str) -> Option<Object> {
+        self.answers.objects.then(|| self.made(kind))
     }
 
     /// How many of the screen, the contexts and the objects of this log live.
@@ -318,7 +325,7 @@ impl Gallium for Recording {
 
     fn resource_create(&self, templat: &ResourceTemplate) -> Option<Self::Resource> {
         self.log.record(format!("resource_create templat {templat:?}"));
-        Some(self.log.made("Resource"))
+        self.log.object("Resource")
     }
 
     fn caps(&self, caps: &mut Caps) {
@@ -427,83 +434,83 @@ impl GalliumContext for RecordingContext {
 
     fn create_blend_state(&self, arg1: &BlendState) -> Option<<Self::Screen as Gallium>::Blend> {
         self.log.record(format!("create_blend_state arg1 {arg1:?}"));
-        Some(self.log.made("Blend"))
+        self.log.object("Blend")
     }
 
     fn create_compute_state(&self, program: <<Self::Screen as Gallium>::Compiler as wcontainers_mesa_compiler::MesaCompiler>::ReceivedCompute, arg1: &ComputeState) -> Option<<Self::Screen as Gallium>::ComputeShader> {
         let _ = &program;
         self.log.record(format!("create_compute_state program <program> arg1 {arg1:?}"));
-        Some(self.log.made("ComputeShader"))
+        self.log.object("ComputeShader")
     }
 
     fn create_depth_stencil_alpha_state(&self, arg1: &DepthStencilAlphaState) -> Option<<Self::Screen as Gallium>::DepthStencilAlpha> {
         self.log.record(format!("create_depth_stencil_alpha_state arg1 {arg1:?}"));
-        Some(self.log.made("DepthStencilAlpha"))
+        self.log.object("DepthStencilAlpha")
     }
 
     fn create_fs_state(&self, program: <<Self::Screen as Gallium>::Compiler as wcontainers_mesa_compiler::MesaCompiler>::ReceivedFragment, arg1: &ShaderState) -> Option<<Self::Screen as Gallium>::FragmentShader> {
         let _ = &program;
         self.log.record(format!("create_fs_state program <program> arg1 {arg1:?}"));
-        Some(self.log.made("FragmentShader"))
+        self.log.object("FragmentShader")
     }
 
     fn create_gs_state(&self, program: <<Self::Screen as Gallium>::Compiler as wcontainers_mesa_compiler::MesaCompiler>::ReceivedGeometry, arg1: &ShaderState) -> Option<<Self::Screen as Gallium>::GeometryShader> {
         let _ = &program;
         self.log.record(format!("create_gs_state program <program> arg1 {arg1:?}"));
-        Some(self.log.made("GeometryShader"))
+        self.log.object("GeometryShader")
     }
 
     fn create_query(&self, query_type: values::QueryType, index: u32) -> Option<<Self::Screen as Gallium>::Query> {
         self.log.record(format!("create_query query_type {query_type:?} index {index:?}"));
-        Some(self.log.made("Query"))
+        self.log.object("Query")
     }
 
     fn create_query_end_only_query(&self, query_type: values::QueryType, index: u32) -> Option<<Self::Screen as Gallium>::EndOnlyQuery> {
         self.log.record(format!("create_query_end_only_query query_type {query_type:?} index {index:?}"));
-        Some(self.log.made("EndOnlyQuery"))
+        self.log.object("EndOnlyQuery")
     }
 
     fn create_rasterizer_state(&self, arg1: &RasterizerState) -> Option<<Self::Screen as Gallium>::Rasterizer> {
         self.log.record(format!("create_rasterizer_state arg1 {arg1:?}"));
-        Some(self.log.made("Rasterizer"))
+        self.log.object("Rasterizer")
     }
 
     fn create_sampler_state(&self, arg1: &SamplerState) -> Option<<Self::Screen as Gallium>::Sampler> {
         self.log.record(format!("create_sampler_state arg1 {arg1:?}"));
-        Some(self.log.made("Sampler"))
+        self.log.object("Sampler")
     }
 
     fn create_sampler_view(&self, texture: &Arc<<Self::Screen as Gallium>::Resource>, templat: &SamplerViewTemplate) -> Option<<Self::Screen as Gallium>::SamplerView> {
         self.log.record(format!("create_sampler_view texture {texture:?} templat {templat:?}"));
-        Some(self.log.made("SamplerView"))
+        self.log.object("SamplerView")
     }
 
     fn create_stream_output_target(&self, arg1: &Arc<<Self::Screen as Gallium>::Resource>, buffer_offset: u32, buffer_size: u32) -> Option<<Self::Screen as Gallium>::StreamOutputTarget> {
         self.log.record(format!("create_stream_output_target arg1 {arg1:?} buffer_offset {buffer_offset:?} buffer_size {buffer_size:?}"));
-        Some(self.log.made("StreamOutputTarget"))
+        self.log.object("StreamOutputTarget")
     }
 
     fn create_tcs_state(&self, program: <<Self::Screen as Gallium>::Compiler as wcontainers_mesa_compiler::MesaCompiler>::ReceivedTessControl, arg1: &ShaderState) -> Option<<Self::Screen as Gallium>::TessControlShader> {
         let _ = &program;
         self.log.record(format!("create_tcs_state program <program> arg1 {arg1:?}"));
-        Some(self.log.made("TessControlShader"))
+        self.log.object("TessControlShader")
     }
 
     fn create_tes_state(&self, program: <<Self::Screen as Gallium>::Compiler as wcontainers_mesa_compiler::MesaCompiler>::ReceivedTessEvaluation, arg1: &ShaderState) -> Option<<Self::Screen as Gallium>::TessEvaluationShader> {
         let _ = &program;
         self.log.record(format!("create_tes_state program <program> arg1 {arg1:?}"));
-        Some(self.log.made("TessEvaluationShader"))
+        self.log.object("TessEvaluationShader")
     }
 
     fn create_vertex_elements_state(&self, arg2: &[VertexElement]) -> Option<<Self::Screen as Gallium>::VertexElements> {
         self.log.record(format!("create_vertex_elements_state arg2 {arg2:?}"));
-        Some(self.log.made("VertexElements"))
+        self.log.object("VertexElements")
     }
 
     fn create_vs_state(&self, program: <<Self::Screen as Gallium>::Compiler as wcontainers_mesa_compiler::MesaCompiler>::ReceivedVertex, arg1: &ShaderState) -> Option<<Self::Screen as Gallium>::VertexShader> {
         let _ = &program;
         self.log.record(format!("create_vs_state program <program> arg1 {arg1:?}"));
-        Some(self.log.made("VertexShader"))
+        self.log.object("VertexShader")
     }
 
     fn delete_blend_state(&self, arg1: <Self::Screen as Gallium>::Blend) {
@@ -582,7 +589,7 @@ impl GalliumContext for RecordingContext {
 
     fn flush(&self, flags: values::FlushFlags) -> Option<<Self::Screen as Gallium>::Fence> {
         self.log.record(format!("flush flags {flags:?}"));
-        Some(self.log.made("Fence"))
+        self.log.object("Fence")
     }
 
     fn flush_resource(&self, resource: &Arc<<Self::Screen as Gallium>::Resource>) {

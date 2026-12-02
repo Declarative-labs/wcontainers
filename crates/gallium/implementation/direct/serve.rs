@@ -1,11 +1,13 @@
 // Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.
 //! The serving glue's first slice: the screen's and the context's life, the five states, the setters of plain values and of numbers, the
-//! screen's names and the readers of plain answers. Each entry of
+//! screen's names, the readers of plain answers, and the resources made and let go. Each entry of
 //! `Table` is called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,
 //! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.
 //! Every entry runs under `registry::guarded` (a destroy, which answers that it took its key out, guards the
 //! implementation's call alone), and every value of the implementation is dropped under a guard: a panic of the
 //! implementation is answered as a refusal and never reaches C.
+
+use std::sync::Arc;
 
 use wcontainers_gallium::{Gallium, GalliumContext, values};
 
@@ -14,9 +16,9 @@ use crate::held::Held;
 use crate::registry::{self, Map, Shield};
 
 /// An implementation the glue can serve: its objects may be used from Mesa's threads.
-pub trait Servable: Gallium<Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync> + Send + Sync + 'static {}
+pub trait Servable: Gallium<Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, Resource: Send + Sync> + Send + Sync + 'static {}
 
-impl<G: Gallium<Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync> + Send + Sync + 'static> Servable for G {}
+impl<G: Gallium<Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, Resource: Send + Sync> + Send + Sync + 'static> Servable for G {}
 
 /// A bounded list of keys (states at slots), as serve.c's `struct wc_keys`: `count` of them, at most 32.
 #[repr(C)]
@@ -101,6 +103,10 @@ pub struct Table {
     get_device_vendor: extern "C" fn(usize, usize) -> Bytes,
     /// `pipe_screen.is_format_supported`.
     is_format_supported: extern "C" fn(usize, usize, u32, u32, u32, u32, u32) -> u8,
+    /// `pipe_screen.resource_create`.
+    resource_create: extern "C" fn(usize, usize, FlatResourceTemplate) -> usize,
+    /// `pipe_screen.resource_destroy`.
+    resource_destroy: extern "C" fn(usize, usize, usize) -> u8,
     /// `pipe_context.create_blend_state`.
     create_blend_state: extern "C" fn(usize, usize, FlatBlendState) -> usize,
     /// `pipe_context.bind_blend_state`.
@@ -167,7 +173,7 @@ pub struct Table {
 
 /// A screen being served: the objects Mesa holds by key, the implementation, and the table its trampolines call. Its
 /// fields drop in this order (Rust drops them as declared): what Mesa left behind ends as Mesa ends it, each state
-/// before the contexts and the contexts before the screen.
+/// before the contexts, the contexts before the objects they may use, and those before the screen that made them.
 pub struct Served<G: Servable> {
     /// Each Blend Mesa holds, by key.
     pub blend: Map<G::Blend>,
@@ -181,6 +187,8 @@ pub struct Served<G: Servable> {
     pub vertex_elements: Map<G::VertexElements>,
     /// Each context Mesa holds, by key.
     pub contexts: Map<G::Context>,
+    /// The glue's handle of each Resource Mesa holds (one for all of Mesa's references), by key.
+    pub resources: Map<Arc<G::Resource>>,
     /// The implementation (dropped under a guard).
     pub screen: Shield<G>,
     /// The table serve.c's trampolines call; it lives as long as the screen is served.
@@ -197,6 +205,7 @@ impl<G: Servable> Served<G> {
             sampler: Map::default(),
             vertex_elements: Map::default(),
             contexts: Map::default(),
+            resources: Map::default(),
             screen: Shield::new(screen),
             table: Table {
             context_create: context_create::<G>,
@@ -206,6 +215,8 @@ impl<G: Servable> Served<G> {
             get_vendor: get_vendor::<G>,
             get_device_vendor: get_device_vendor::<G>,
             is_format_supported: is_format_supported::<G>,
+            resource_create: resource_create::<G>,
+            resource_destroy: resource_destroy::<G>,
             create_blend_state: create_blend_state::<G>,
             bind_blend_state: bind_blend_state::<G>,
             delete_blend_state: delete_blend_state::<G>,
@@ -252,8 +263,8 @@ unsafe extern "C" {
 /// where C could not allocate it.
 #[cfg(mesa)]
 pub fn serve<G: Servable>(screen: G) -> Option<usize> {
-    let served = std::sync::Arc::new(Served::new(screen));
-    let key = registry::keep_screen(std::sync::Arc::clone(&served));
+    let served = Arc::new(Served::new(screen));
+    let key = registry::keep_screen(Arc::clone(&served));
     #[expect(unsafe_code, reason = "serve.c: wc_screen_create takes the screen's key and a pointer to its table, which lives as long as the screen is served (the Arc kept in the registry until the screen's destroy), reads only the table's address and allocates the C screen")]
     // SAFETY: our own C function, given a number and a pointer to our own table, kept alive by the registry.
     let address = unsafe { wc_screen_create(key, &raw const served.table) };
@@ -318,6 +329,22 @@ extern "C" fn is_format_supported<G: Servable>(screen: usize, _context: usize, f
         let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
         u8::from(served.screen.is_format_supported(values::Format(format), values::TextureTarget(target), sample_count, storage_sample_count, bindings))
     })
+}
+
+/// Mesa's `pipe_screen.resource_create`, from its trampoline in serve.c.
+extern "C" fn resource_create<G: Servable>(screen: usize, _context: usize, state: FlatResourceTemplate) -> usize {
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let held = Held::<G>::new();
+        let Some(owned) = state.owned(&held) else { return 0 };
+        served.screen.resource_create(&owned).map_or(0, |made| served.resources.insert(Arc::new(made)))
+    })
+}
+
+/// Mesa's `pipe_screen.resource_destroy`, from its trampoline in serve.c.
+extern "C" fn resource_destroy<G: Servable>(screen: usize, _context: usize, object: usize) -> u8 {
+    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+    u8::from(served.resources.remove(object).is_some())
 }
 
 /// Mesa's `pipe_context.create_blend_state`, from its trampoline in serve.c.
@@ -677,7 +704,7 @@ mod tests {
 
     use wcontainers_gallium_recording::{Drops, Recording, RecordingContext};
 
-    use super::{Served, caps, compute_caps, context_destroy, get_device_reset_status, get_device_vendor, get_name, get_timestamp, get_vendor, is_format_supported, screen_destroy, shader_caps};
+    use super::{Served, caps, compute_caps, context_destroy, get_device_reset_status, get_device_vendor, get_name, get_timestamp, get_vendor, is_format_supported, resource_create, resource_destroy, screen_destroy, shader_caps};
     use crate::flat::{FlatCaps, FlatComputeCaps, FlatShaderCaps};
     use crate::registry;
 
@@ -746,8 +773,35 @@ mod tests {
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
     }
 
+    /// A resource let go of by a key not held answers 0 (nothing live; C frees nothing), and one asked of a screen not
+    /// served, or from a template with a bit-field past its width (as C cannot pass it), is none (0); none reaches the implementation. A resource made is let go of once: its key answers 1, then
+    /// 0, and the resource ends with the glue's handle.
+    #[test]
+    fn resources_let_go_once() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        assert_eq!(resource_destroy::<Recording>(key, 0, NEVER_HANDED_OUT), 0, "a resource of a key not held");
+        assert_eq!(resource_destroy::<Recording>(NEVER_HANDED_OUT, 0, NEVER_HANDED_OUT), 0, "a resource on a screen not served");
+        let template = crate::flat::FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 };
+        assert_eq!(resource_create::<Recording>(NEVER_HANDED_OUT, 0, template), 0, "a resource asked of a screen not served");
+        let past = [crate::flat::FlatResourceTemplate { format: 1 << 16, ..template }, crate::flat::FlatResourceTemplate { target: 1 << 8, ..template }, crate::flat::FlatResourceTemplate { compression_rate: 1 << 4, ..template }, crate::flat::FlatResourceTemplate { usage: 1 << 4, ..template }];
+        for (which, refused) in past.into_iter().enumerate() {
+            assert_eq!(resource_create::<Recording>(key, 0, refused), 0, "template {which}: a bit-field past its width (format 16 bits, target 8, compression_rate 4, usage 4)");
+        }
+        assert!(log.calls().is_empty(), "no implementation reached: {:?}", log.calls());
+        let made = resource_create::<Recording>(key, 0, template);
+        let expected = wcontainers_gallium::ResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: wcontainers_gallium::values::Format(0), target: wcontainers_gallium::values::TextureTarget(0), last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: wcontainers_gallium::values::ResourceUsage(0), bind: 0, flags: 0 };
+        assert_eq!(log.calls(), [format!("resource_create templat {expected:?}")], "the template as given");
+        assert_eq!(log.alive(), 2, "the screen and the resource live");
+        assert_eq!(resource_destroy::<Recording>(key, 0, made), 1, "the resource let go");
+        assert_eq!(log.deaths(), ["Resource"], "the resource ended with the glue's handle");
+        assert_eq!(resource_destroy::<Recording>(key, 0, made), 0, "the resource let go again");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+    }
+
     /// What Mesa left behind ends with the screen served as Mesa ends it: each state (in the order `Served` declares
-    /// their maps), then the contexts, then the screen.
+    /// their maps), then the contexts, then the resources they may use, then the screen.
     #[test]
     fn a_served_screen_ends_its_states_then_its_contexts_then_itself() {
         let recording = Recording::new();
@@ -759,8 +813,9 @@ mod tests {
         served.rasterizer.insert(log.made("Rasterizer"));
         served.depth_stencil_alpha.insert(log.made("DepthStencilAlpha"));
         served.blend.insert(log.made("Blend"));
+        served.resources.insert(Arc::new(log.made("Resource")));
         drop(served);
-        assert_eq!(log.deaths(), ["Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "VertexElements", "context", "screen"]);
+        assert_eq!(log.deaths(), ["Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "VertexElements", "context", "Resource", "screen"]);
         assert_eq!(log.alive(), 0, "everything of the screen died");
     }
 }

@@ -908,6 +908,7 @@ struct pipe_rasterizer_state;
 void wc_flat_pipe_rasterizer_state_from(const struct pipe_rasterizer_state *in, struct wc_flat_pipe_rasterizer_state *out);
 struct pipe_reference;
 struct pipe_resource;
+void wc_flat_pipe_resource_from(const struct pipe_resource *in, struct wc_flat_pipe_resource *out);
 struct pipe_rt_blend_state;
 struct pipe_sampler_state;
 void wc_flat_pipe_sampler_state_from(const struct pipe_sampler_state *in, struct wc_flat_pipe_sampler_state *out);

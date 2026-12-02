@@ -22,6 +22,12 @@ int wc_caller_refused_context(uintptr_t address);
 int wc_caller_left_behind(uintptr_t address);
 int wc_caller_answers(uintptr_t address, const char *name, const char *vendor, const char *device_vendor, int supported, uint64_t timestamp, int status);
 int wc_caller_leaks_now(void);
+int wc_caller_resources(uintptr_t address);
+int wc_caller_resource_elsewhere(uintptr_t first, uintptr_t second);
+int wc_caller_refused_resource(uintptr_t address);
+int wc_caller_refused_allocations(uintptr_t address);
+/* serve.c's: asks for its allocation `count` from now on this thread to be refused (negative: none). */
+void wc_gallium_refuse_allocation(int64_t count);
 int drmGetCap(int fd, uint64_t capability, uint64_t *value);
 
 /* Every field the trait carries of each served state set to a value of its own (written by the generator, which
@@ -392,6 +398,63 @@ static void filled_viewports(struct pipe_viewport_state viewports[2])
     viewports[1].swizzle_w = 52;
 }
 
+/* A resource template with every field the trait carries set to a value of its own (written by the generator, which
+ * states in tests/served.rs the template the implementation must receive). */
+static void filled_resource(struct pipe_resource *templat)
+{
+    memset(templat, 0, sizeof *templat);
+    templat->width0 = 6001;
+    templat->height0 = 6002;
+    templat->depth0 = 6003;
+    templat->array_size = 6004;
+    templat->format = 5006;
+    templat->target = 162;
+    templat->last_level = 8;
+    templat->nr_samples = 9;
+    templat->nr_storage_samples = 10;
+    templat->nr_sparse_levels = 11;
+    templat->compression_rate = 2;
+    templat->usage = 3;
+    templat->bind = 6013;
+    templat->flags = 6014;
+}
+
+/* 0 when a resource made from filled_resource's template holds every value it set, else the number of the first it
+ * does not (tests/served.rs's RESOURCE_CHECKS names each). */
+static int resource_as_templated(const struct pipe_resource *made)
+{
+    int status = 0;
+    if (status == 0 && made->width0 != 6001)
+        status = 1;
+    if (status == 0 && made->height0 != 6002)
+        status = 2;
+    if (status == 0 && made->depth0 != 6003)
+        status = 3;
+    if (status == 0 && made->array_size != 6004)
+        status = 4;
+    if (status == 0 && made->format != 5006)
+        status = 5;
+    if (status == 0 && made->target != 162)
+        status = 6;
+    if (status == 0 && made->last_level != 8)
+        status = 7;
+    if (status == 0 && made->nr_samples != 9)
+        status = 8;
+    if (status == 0 && made->nr_storage_samples != 10)
+        status = 9;
+    if (status == 0 && made->nr_sparse_levels != 11)
+        status = 10;
+    if (status == 0 && made->compression_rate != 2)
+        status = 11;
+    if (status == 0 && made->usage != 3)
+        status = 12;
+    if (status == 0 && made->bind != 6013)
+        status = 13;
+    if (status == 0 && made->flags != 6014)
+        status = 14;
+    return status;
+}
+
 /* A key no call ever handed out. */
 #define WC_NEVER_HANDED_OUT ((void *)(uintptr_t)0x7f00ff)
 
@@ -642,8 +705,104 @@ int wc_caller_refused_context(uintptr_t address)
     return ctx ? 2 : 0;
 }
 
-/* States of every kind made and never given back, then the context and the screen destroyed: the implementation's
- * values die with the screen. 0 when every state was made; the screen is destroyed. */
+/* A resource made from filled_resource's template, as st/mesa makes one (st_texture.c:106): Mesa's object holds every
+ * value of the template, Mesa's count at one reference (the caller's), this screen, and no next plane or client heap,
+ * whatever the template held of those; a second is an object of its own. No template is refused, and none let go of
+ * reaches nothing. Each is let go of as Mesa's last reference does (pipe_resource_reference, u_inlines.h:183). 0 when
+ * all holds, else the first that does not (2 to 8, or 100 plus a check of resource_as_templated); the screen is
+ * destroyed. */
+int wc_caller_resources(uintptr_t address)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    templat.reference.count = 7;
+    templat.screen = (struct pipe_screen *)WC_NEVER_HANDED_OUT;
+    templat.next = (struct pipe_resource *)WC_NEVER_HANDED_OUT;
+    templat.clientptr_heap = (struct pipe_clientptr_heap *)WC_NEVER_HANDED_OUT;
+    int status = 0;
+    struct pipe_resource *made = screen->resource_create(screen, &templat);
+    struct pipe_resource *second = screen->resource_create(screen, &templat);
+    if (!made || !second)
+        status = 2;
+    else if ((status = resource_as_templated(made)) != 0)
+        status += 100;
+    else if (made->reference.count != 1)
+        status = 3;
+    else if (made->screen != screen)
+        status = 4;
+    else if (made->next)
+        status = 5;
+    else if (made->clientptr_heap)
+        status = 6;
+    else if (second == made)
+        status = 7;
+    else if (screen->resource_create(screen, NULL))
+        status = 8;
+    screen->resource_destroy(screen, NULL);
+    if (second)
+        screen->resource_destroy(screen, second);
+    if (made)
+        screen->resource_destroy(screen, made);
+    screen->destroy(screen);
+    return status;
+}
+
+/* A resource of the first screen let go of through the second (which never made it): refused, so it lives on and C
+ * frees nothing; the second destroyed; then let go of through its own screen. 0 when the resource was made; both
+ * screens are destroyed. */
+int wc_caller_resource_elsewhere(uintptr_t first, uintptr_t second)
+{
+    struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *made = one->resource_create(one, &templat);
+    if (made)
+        two->resource_destroy(two, made);
+    two->destroy(two);
+    if (made)
+        one->resource_destroy(one, made);
+    one->destroy(one);
+    return made ? 0 : 2;
+}
+
+/* A resource the implementation refuses (or whose call panics): Mesa is given none, and C frees the half of it C made
+ * first. 0 when none was given; the screen is destroyed. */
+int wc_caller_refused_resource(uintptr_t address)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    struct pipe_resource *made = screen->resource_create(screen, &templat);
+    if (made)
+        screen->resource_destroy(screen, made);
+    screen->destroy(screen);
+    return made ? 2 : 0;
+}
+
+/* A context and a resource each asked while serve.c's allocation is refused: none given, the implementation never
+ * asked (C allocates its half first). 0 when neither was given (2: a context, 3: a resource); the screen is destroyed. */
+int wc_caller_refused_allocations(uintptr_t address)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    wc_gallium_refuse_allocation(0);
+    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
+    struct pipe_resource templat;
+    filled_resource(&templat);
+    wc_gallium_refuse_allocation(0);
+    struct pipe_resource *made = screen->resource_create(screen, &templat);
+    wc_gallium_refuse_allocation(-1);
+    const int status = ctx ? 2 : made ? 3 : 0;
+    if (ctx)
+        ctx->destroy(ctx);
+    if (made)
+        screen->resource_destroy(screen, made);
+    screen->destroy(screen);
+    return status;
+}
+
+/* States of every kind and a resource made and never given back, then the context and the screen destroyed: the
+ * implementation's values die with the screen. 0 when each was made; the screen is destroyed. */
 int wc_caller_left_behind(uintptr_t address)
 {
     struct pipe_screen *screen = (struct pipe_screen *)address;
@@ -656,9 +815,12 @@ int wc_caller_left_behind(uintptr_t address)
     memset(&depth, 0, sizeof depth);
     struct pipe_vertex_element element;
     memset(&element, 0, sizeof element);
+    struct pipe_resource templat;
+    filled_resource(&templat);
     int status = 0;
     if (!made_blend(ctx) || !made_rasterizer(ctx) || !made_sampler(ctx, 0.0f, 1.0f) || !made_sampler(ctx, 1.0f, 2.0f) ||
-        !ctx->create_depth_stencil_alpha_state(ctx, &depth) || !ctx->create_vertex_elements_state(ctx, 1, &element))
+        !ctx->create_depth_stencil_alpha_state(ctx, &depth) || !ctx->create_vertex_elements_state(ctx, 1, &element) ||
+        !screen->resource_create(screen, &templat))
         status = 2;
     ctx->destroy(ctx);
     screen->destroy(screen);

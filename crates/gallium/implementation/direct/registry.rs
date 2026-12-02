@@ -98,6 +98,12 @@ impl<T> Map<T> {
         self.objects.lock().unwrap_or_else(PoisonError::into_inner).get(&key).cloned()
     }
 
+    /// The object of a key taken out whoever else holds it at this moment (a counted object's glue handle let go: the
+    /// object ends with its last handle, outside the lock); None for a key not held.
+    pub fn remove(&self, key: usize) -> Option<Arc<Shield<T>>> {
+        self.objects.lock().unwrap_or_else(PoisonError::into_inner).remove(&key)
+    }
+
     /// The object of a key taken out, to be given back to the implementation by value or ended; None for a key not
     /// held, and for an object another call holds at this moment (it stays, and the call is refused).
     pub fn take(&self, key: usize) -> Option<Shield<T>> {

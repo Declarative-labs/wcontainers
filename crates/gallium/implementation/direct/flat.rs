@@ -1548,6 +1548,26 @@ impl FlatResourceTemplate {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
+    /// The trait's owned structure, each object a handle `held` holds; None where a value is out of its range or names
+    /// an object not held.
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::ResourceTemplate> {
+        Some(wcontainers_gallium::ResourceTemplate {
+            width0: self.width0,
+            height0: self.height0,
+            depth0: self.depth0,
+            array_size: self.array_size,
+            format: wcontainers_gallium::values::Format(within(self.format, 16)?),
+            target: wcontainers_gallium::values::TextureTarget(within(self.target, 8)?),
+            last_level: self.last_level,
+            nr_samples: self.nr_samples,
+            nr_storage_samples: self.nr_storage_samples,
+            nr_sparse_levels: self.nr_sparse_levels,
+            compression_rate: within(self.compression_rate, 4)?,
+            usage: wcontainers_gallium::values::ResourceUsage(within(self.usage, 4)?),
+            bind: self.bind,
+            flags: self.flags,
+        })
+    }
 }
 
 /// Mesa's `pipe_sampler_state` as the glue's C copies it (`struct wc_flat_pipe_sampler_state` of flat.h).

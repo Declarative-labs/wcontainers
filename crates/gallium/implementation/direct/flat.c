@@ -18,6 +18,7 @@ void wc_flat_pipe_clip_state_from(const struct pipe_clip_state *in, struct wc_fl
 void wc_flat_pipe_depth_stencil_alpha_state_from(const struct pipe_depth_stencil_alpha_state *in, struct wc_flat_pipe_depth_stencil_alpha_state *out);
 void wc_flat_pipe_poly_stipple_from(const struct pipe_poly_stipple *in, struct wc_flat_pipe_poly_stipple *out);
 void wc_flat_pipe_rasterizer_state_from(const struct pipe_rasterizer_state *in, struct wc_flat_pipe_rasterizer_state *out);
+void wc_flat_pipe_resource_from(const struct pipe_resource *in, struct wc_flat_pipe_resource *out);
 void wc_flat_pipe_sampler_state_from(const struct pipe_sampler_state *in, struct wc_flat_pipe_sampler_state *out);
 void wc_flat_pipe_scissor_state_from(const struct pipe_scissor_state *in, struct wc_flat_pipe_scissor_state *out);
 void wc_flat_pipe_stencil_ref_from(const struct pipe_stencil_ref *in, struct wc_flat_pipe_stencil_ref *out);
@@ -539,6 +540,25 @@ void wc_flat_pipe_rasterizer_state_from(const struct pipe_rasterizer_state *in, 
     out->offset_scale = in->offset_scale;
     out->offset_clamp = in->offset_clamp;
     out->conservative_raster_dilate = in->conservative_raster_dilate;
+}
+
+void wc_flat_pipe_resource_from(const struct pipe_resource *in, struct wc_flat_pipe_resource *out)
+{
+    memset(out, 0, sizeof *out);
+    out->width0 = in->width0;
+    out->height0 = in->height0;
+    out->depth0 = in->depth0;
+    out->array_size = in->array_size;
+    out->format = in->format;
+    out->target = in->target;
+    out->last_level = in->last_level;
+    out->nr_samples = in->nr_samples;
+    out->nr_storage_samples = in->nr_storage_samples;
+    out->nr_sparse_levels = in->nr_sparse_levels;
+    out->compression_rate = in->compression_rate;
+    out->usage = in->usage;
+    out->bind = in->bind;
+    out->flags = in->flags;
 }
 
 void wc_flat_pipe_sampler_state_from(const struct pipe_sampler_state *in, struct wc_flat_pipe_sampler_state *out)
