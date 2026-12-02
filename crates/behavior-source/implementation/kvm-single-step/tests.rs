@@ -18,6 +18,7 @@ use crate::guest_layout::{HANDLER_HALF, linear};
 use crate::syndrome::{to_exception, to_syndrome};
 use crate::{
     ARENA, EntryPath, HANDLER, KvmSingleStepMachine, MemoryLoading, Refusal, WINDOW_BYTES,
+    is_one_step,
 };
 
 /// Class-specific bits that each name something in some class: none, a level 0 write fault, the most a BRK comment
@@ -742,6 +743,85 @@ fn a_run_past_its_one_instruction_is_refused_and_a_branch_is_not() {
         assert!(
             chip.step_skipping_words.is_empty(),
             "{loading:?} {entry_path:?}"
+        );
+    }
+}
+
+/// A compare and branch of [FEAT_CMPBR](https://developer.arm.com/documentation/ddi0602/latest/Index-by-Encoding/Branches--Exception-Generating-and-System-instructions)
+/// (bits 30:25 111010), 8 bytes on.
+const COMPARE_AND_BRANCH_ON: u32 = 0x7400_0040;
+
+/// Arm's five branch encodings, each by a word of it: only these may leave the program counter elsewhere than at the
+/// next word.
+const BRANCH_WORDS: [u32; 6] = [
+    BRANCH_ON,
+    BRANCH_ALWAYS_ON,
+    BRANCH_IF_ZERO_ON,
+    BRANCH_IF_BIT_CLEAR_ON,
+    COMPARE_AND_BRANCH_ON,
+    BRANCH_TO_X1,
+];
+
+/// A run is one step where the word is a branch, wherever it lands, and otherwise only where it completes at the next
+/// word, raises SVC there, or raises its exception at its own address. Each branch word with one of the bits that make
+/// it a branch flipped is no branch: landing 8 bytes on, it needs a second instruction.
+#[test]
+fn only_a_branch_may_end_past_its_next_word() {
+    let at = |program_counter: u64, exception: Option<Exception>| {
+        let mut after = ZERO_PROCESSOR;
+        after.program_counter = program_counter;
+        after.exception = exception;
+        after
+    };
+    let (next, past) = (CODE + INSTRUCTION_SIZE, CODE + 2 * INSTRUCTION_SIZE);
+    let fault = Some(Exception::Breakpoint { comment: 0 });
+    for word in BRANCH_WORDS {
+        assert!(is_one_step(word, CODE, &at(past, None)), "{word:#x}");
+        assert!(is_one_step(word, CODE, &at(past, fault)), "{word:#x}");
+    }
+    // The bits each word's encoding decides, from Arm's index: 31:25 (B.cond), 30:26 (B), 30:26 (CBZ), 30:26 (TBZ),
+    // 30:25 (FEAT_CMPBR) and 31:25 (BR).
+    let decided = [
+        0xFE00_0000_u32,
+        0x7C00_0000,
+        0x7C00_0000,
+        0x7C00_0000,
+        0x7E00_0000,
+        0xFE00_0000,
+    ];
+    let is_branch = |word: u32| {
+        BRANCH_WORDS
+            .iter()
+            .zip(decided)
+            .any(|(branch, mask)| word & mask == branch & mask)
+    };
+    let mut flipped = 0;
+    for (word, mask) in BRANCH_WORDS.into_iter().zip(decided) {
+        for bit in (0..u32::BITS).filter(|bit| mask >> bit & 1 == 1) {
+            let other = word ^ (1 << bit);
+            if !is_branch(other) {
+                flipped += 1;
+                assert!(!is_one_step(other, CODE, &at(past, None)), "{other:#x}");
+            }
+        }
+    }
+    assert!(flipped > 20, "{flipped}");
+    for word in [ADD_ONE, LOAD, SUPERVISOR_CALL, BREAKPOINT] {
+        let exception = match word {
+            SUPERVISOR_CALL => Some(Exception::SupervisorCall { immediate: 0 }),
+            BREAKPOINT => fault,
+            _ => None,
+        };
+        let own = if word == SUPERVISOR_CALL || exception.is_none() {
+            next
+        } else {
+            CODE
+        };
+        assert!(is_one_step(word, CODE, &at(own, exception)), "{word:#x}");
+        assert!(!is_one_step(word, CODE, &at(past, exception)), "{word:#x}");
+        assert!(
+            !is_one_step(word, CODE, &at(own + INSTRUCTION_SIZE, exception)),
+            "{word:#x}"
         );
     }
 }

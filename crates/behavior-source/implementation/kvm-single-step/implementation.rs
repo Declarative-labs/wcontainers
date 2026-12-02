@@ -222,7 +222,9 @@ struct Resolved {
 
 /// Why this source did not run a state, found before the processor or the hook is written.
 ///
-/// The first three are found before the guest is written; after any other, the next state runs on a new machine.
+/// The first three are found before the guest is written. A run past one instruction ended at the doorbell as any run
+/// does, with the CPU where every run leaves it and the resident memory unknown until a read-back that did not happen,
+/// so the machine runs the next state; after any other, the next state runs on a new machine.
 #[derive(Debug)]
 pub enum Refusal {
     /// The exclusive monitor holds an address, which no state single-stepping reaches can give: stepping opens it.
@@ -377,14 +379,29 @@ impl KvmSingleStepMachine {
         Ok(source)
     }
 
-    /// Replaces the machine with a new one that loads and enters as this one does.
+    /// Replaces the machine with a new one that loads, enters and steps as this one does.
     fn renew(&mut self) -> Result<(), Refusal> {
         let mut renewed = Self::with_loading(self.loading)
             .map_err(|MachineError(error)| Refusal::KvmFailed(error))?;
         renewed.entry_path = self.entry_path;
         renewed.step_skipping_words = self.step_skipping_words;
         renewed.stepped = self.stepped;
+        if !renewed.stepped {
+            renewed.turn_off_stepping()?;
+        }
         *self = renewed;
+        Ok(())
+    }
+
+    /// Turns the software step and the breakpoint off, so that a run goes on until an exception: on the one machine a
+    /// test makes so.
+    fn turn_off_stepping(&mut self) -> Result<(), Refusal> {
+        self.stepped = false;
+        for register in [Register::DebugControl, Register::BreakpointControl] {
+            self.machine
+                .set(register, 0)
+                .map_err(|MachineError(error)| Refusal::KvmFailed(error))?;
+        }
         Ok(())
     }
 
@@ -897,7 +914,6 @@ impl KvmSingleStepMachine {
                 &after,
             )
         {
-            self.renew_machine = true;
             return Err(Refusal::MoreThanOneInstruction {
                 program_counter: after.program_counter,
                 exception: after.exception,

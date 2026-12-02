@@ -14,7 +14,6 @@ use wcontainers_processor_architecture_arm64::{
     Arm64, ConditionFlags, Exception, ExclusiveMonitor, INSTRUCTION_SIZE, Instruction, User,
 };
 
-use crate::machine::Register;
 use crate::tests::{BREAKPOINT, CODE, DATA, NO_OPERATION, to_machine, to_state};
 use crate::{KvmSingleStepMachine, MemoryLoading};
 
@@ -57,13 +56,23 @@ fn to_sequence(words: &[u32], loaded: u64, stored: u64) -> ExecutionState<'stati
 /// A machine on which a run goes on until an exception, with neither the step nor the breakpoint on.
 fn to_unstepped_machine() -> KvmSingleStepMachine {
     let mut chip = to_machine(MemoryLoading::Incremental);
-    chip.stepped = false;
-    for register in [Register::DebugControl, Register::BreakpointControl] {
-        if let Err(error) = chip.machine.set(register, 0) {
-            panic!("turning off {register:?}: {error:?}");
-        }
+    if let Err(refusal) = chip.turn_off_stepping() {
+        panic!("turning off the step: {refusal:?}");
     }
     chip
+}
+
+/// A machine made new after a failed run steps as the one it replaces: on a machine with the step off, a NOP and a BRK
+/// run to the BRK before and after the machine is made new.
+#[test]
+#[ignore = "needs KVM"]
+fn a_new_machine_keeps_the_step_off() {
+    let mut chip = to_unstepped_machine();
+    let before = to_sequence(&[NO_OPERATION, BREAKPOINT], DATA, DATA);
+    run_sequence(&mut chip, &before, 2);
+    chip.renew_machine = true;
+    run_sequence(&mut chip, &before, 2);
+    assert!(!chip.renew_machine);
 }
 
 /// Runs the words, which end in a BRK, and gives the state after.
