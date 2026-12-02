@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 
 use wcontainers_distinguishing_state_generator::DistinguishingStateGenerator;
 use wcontainers_distinguishing_state_generator_arm64::CriticalValueCut;
+use wcontainers_instruction_input_domain::InstructionInputDomain;
+use wcontainers_instruction_input_domain_arm64::{Arm64InputDomain, OperandType};
 use wcontainers_processor_architecture::{ExecutionState, MemoryDelta, ProcessorArchitecture};
 use wcontainers_processor_architecture_arm64::{Arm64, User};
 
@@ -70,4 +72,69 @@ fn every_reserved_word_is_in_one_state() {
     }
     assert_eq!(rows, ROWS_WITH_RESERVED_PATTERNS);
     assert!(reserved_words > 0);
+}
+
+/// Whether the word holds the operand's value: a register number, or a field the word encodes.
+const fn is_held_by_the_word(operand_type: OperandType) -> bool {
+    matches!(
+        operand_type,
+        OperandType::RegisterNumber(_)
+            | OperandType::VectorRegisterNumber(_)
+            | OperandType::PredicateRegisterNumber(_)
+            | OperandType::ScalableVectorNumber { .. }
+            | OperandType::PredicateNumber(_)
+            | OperandType::VectorListNumber(_)
+            | OperandType::UnsignedImmediate(_)
+            | OperandType::SignedImmediate(_)
+            | OperandType::ShiftAmount { .. }
+            | OperandType::BitmaskImmediate(_)
+            | OperandType::ProgramCounterOffset(_)
+            | OperandType::SplitImmediate(_)
+            | OperandType::Pattern(_)
+            | OperandType::EveryValue(_)
+            | OperandType::Word(_)
+    )
+}
+
+/// The rows with a reserved pattern and an operand the word does not hold.
+const ROWS_WITH_AN_OPERAND_THE_WORD_DOES_NOT_HOLD: usize = 602;
+
+/// Only an undefined word fixes the operands it does not hold: of every row with a reserved pattern and such an
+/// operand, some word that matches no reserved pattern is in more than one state.
+#[test]
+fn a_word_no_reserved_pattern_matches_varies_the_operands_it_does_not_hold() {
+    let generator = CriticalValueCut::default();
+    let mut rows = 0;
+    for instruction in Arm64::<User>::list_instructions() {
+        let Some(record) = instruction.to_record() else {
+            continue;
+        };
+        let has_free = Arm64InputDomain
+            .list_operand_types(instruction)
+            .any(|operand_type| !is_held_by_the_word(operand_type));
+        if record.reserved.is_empty() || !has_free {
+            continue;
+        }
+        rows += 1;
+        let mut states_of_word: BTreeMap<u32, usize> = BTreeMap::new();
+        for state in generator.generate_states(instruction) {
+            let Some(word) = to_word(&state) else {
+                continue;
+            };
+            if !record
+                .reserved
+                .iter()
+                .any(|pattern| pattern.is_matching(word))
+            {
+                *states_of_word.entry(word).or_default() += 1;
+            }
+        }
+        assert!(
+            states_of_word.values().any(|states| *states > 1),
+            "{instruction:?}: each of the {} defined words is in one state",
+            states_of_word.len()
+        );
+    }
+    eprintln!("rows with a reserved pattern and an operand the word does not hold: {rows}");
+    assert_eq!(rows, ROWS_WITH_AN_OPERAND_THE_WORD_DOES_NOT_HOLD);
 }
