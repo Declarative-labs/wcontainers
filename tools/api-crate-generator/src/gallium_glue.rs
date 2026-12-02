@@ -314,6 +314,11 @@ fn flat_value(field: &Field, place: &str, depth: usize) -> String {
     }
 }
 
+/// Whether a structure names any object or client memory (its flat copy lists keys).
+pub(crate) fn names_objects(name: &str, header: &Header) -> bool {
+    names_keys(&Kind::Nested(name.to_string()), header, &[])
+}
+
 /// Whether a field names any object or client memory (else its flat copy lists no keys); `inside`: the structures
 /// around it, each entered once, so that a header whose structure holds itself ends.
 fn names_keys(kind: &Kind, header: &Header, inside: &[&str]) -> bool {
@@ -437,7 +442,12 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
             let _ = writeln!(out, "{line}");
             flags.push(line);
         }
-        Kind::Object(_) | Kind::Memory(_) => {
+        Kind::Object(kind) => {
+            // (An object is named by the key C keeps beside Mesa's object of it, serve.c's `wc_key_of_*`; none is 0.)
+            crate::gallium_serve::counted_structure(kind)?;
+            let _ = writeln!(out, "{pad}{to} = wc_key_of_{}({from});", crate::names::snake_case(kind));
+        }
+        Kind::Memory(_) => {
             let _ = writeln!(out, "{pad}{to} = (uintptr_t){from};");
         }
         Kind::Color => {
@@ -551,7 +561,7 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     }
     write(
         direct.join("flat.h"),
-        &format!("{HEADER_C}/* Mesa's structures as the glue copies them: no bit-field, no union, every object its address. */\n#ifndef WC_GALLIUM_FLAT_H\n#define WC_GALLIUM_FLAT_H\n\n#include <stddef.h>\n#include <stdint.h>\n\n{}\n/* Each structure Mesa passes, flattened (flat.c). */\n{}\n#endif\n", writer.c_types, writer.done.iter().filter(|name| !name.contains('.')).map(|name| { let back = if crate::gallium::FILLED.iter().any(|filled| filled.structure == *name) { format!("void {}_to(const struct {} *in, struct {name} *out);\n", c_flat(name), c_flat(name)) } else { String::new() }; let from = if filled_or_held(name) || !served.contains(name.as_str()) { String::new() } else { format!("void {}_from(const struct {name} *in, struct {} *out);\n", c_flat(name), c_flat(name)) }; format!("struct {name};\n{from}{back}") }).collect::<String>()),
+        &format!("{HEADER_C}/* Mesa's structures as the glue copies them: no bit-field, no union, every object its address. */\n#ifndef WC_GALLIUM_FLAT_H\n#define WC_GALLIUM_FLAT_H\n\n#include <stddef.h>\n#include <stdint.h>\n\n{}\n/* The key C keeps beside Mesa's object of each counted kind (serve.c), by which a flat copy names it; 0 for none. */\n{}\n/* Each structure Mesa passes, flattened (flat.c). */\n{}\n#endif\n", writer.c_types, crate::gallium_serve::key_declarations(header), writer.done.iter().filter(|name| !name.contains('.')).map(|name| { let back = if crate::gallium::FILLED.iter().any(|filled| filled.structure == *name) { format!("void {}_to(const struct {} *in, struct {name} *out);\n", c_flat(name), c_flat(name)) } else { String::new() }; let from = if filled_or_held(name) || !served.contains(name.as_str()) { String::new() } else { format!("void {}_from(const struct {name} *in, struct {} *out);\n", c_flat(name), c_flat(name)) }; format!("struct {name};\n{from}{back}") }).collect::<String>()),
     )?;
     let flat_c = format!("{HEADER_C}/* Each structure Mesa passes, copied into its flat form; and each flat form's size, which the Rust side checks. */\n#include <string.h>\n\n#include \"pipe/p_context.h\"\n#include \"pipe/p_defines.h\"\n#include \"pipe/p_screen.h\"\n#include \"pipe/p_state.h\"\n#include \"util/u_transfer_helper.h\"\n#include \"util/blend.h\"\n#include \"compiler/shader_enums.h\"\n\n#include \"flat.h\"\n\n{prototypes}\nsize_t wc_flat_size(unsigned which);\nsize_t wc_flat_layout(unsigned which, unsigned what);\nint64_t wc_value(unsigned which);\n\n{functions}size_t wc_flat_size(unsigned which)\n{{\n    switch (which) {{\n{sizes}        default: return 0;\n    }}\n}}\n\n/* Field `which` of FIELDS in flat.rs: `what` 0 its offset in the flat form, 1 its size there, 2 its offset in Mesa's\n * structure (from the structure holding it, for a nested one), 3 its size there; a bit-field's Mesa offset and size are\n * WC_BIT_FIELD (no offsetof); a field not listed, WC_NO_FIELD. */\n#define WC_BIT_FIELD ((size_t)-1)\n#define WC_NO_FIELD ((size_t)-2)\nsize_t wc_flat_layout(unsigned which, unsigned what)\n{{\n    switch (which * 4 + what) {{\n{layout_cases}        default: return WC_NO_FIELD;\n    }}\n}}\n\n/* Value `which` of values() in flat.rs, as C computes it from Mesa's headers. */\nint64_t wc_value(unsigned which)\n{{\n    switch (which) {{\n{}        default: return INT64_MIN;\n    }}\n}}\n", crate::gallium_values::c_cases(values));
     write(direct.join("flat.c"), &flat_c)?;

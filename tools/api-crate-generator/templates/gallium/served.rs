@@ -41,6 +41,7 @@ unsafe extern "C" {
     fn wc_caller_resource_let_go(address: usize, resource: usize);
     fn wc_caller_view_churn(address: usize, resource: usize, rounds: i32) -> i32;
     fn wc_caller_views_kept(address: usize) -> i32;
+    fn wc_caller_framebuffer(first: usize, second: usize) -> i32;
 }
 
 /// Whether memory nothing reaches is left now (LeakSanitizer's check, in a build with it; never in one without).
@@ -722,6 +723,59 @@ fn view_run(run: &str) -> Option<Result<(), String>> {
     Some(result)
 }
 
+/// The call a framebuffer of caller.c's `filled_framebuffer` with its two flags must reach the implementation as.
+///
+/// Each surface's texture and the resolve the recording's resource it names (the first two resources it made, 0 and 1),
+/// every other field as caller.c set it.
+fn framebuffer_set(pls_enabled: bool, downscale_cbufs: bool) -> String {
+    use wcontainers_gallium::values::Format;
+    use wcontainers_gallium::{FramebufferState, Reference, Surface};
+    let (a, b) = (Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0)), Arc::new(wcontainers_gallium_recording::Object::new("Resource", 1)));
+    let surface = |at: u32, texture| Surface { reference: Reference { count: i32::try_from(10 + at).unwrap_or(i32::MAX) }, format: Format(20 + at), nr_samples: 30 + at, first_layer: 40 + at, last_layer: 50 + at, level: 60 + at, texture };
+    let cbufs = std::array::from_fn(|at| {
+        let texture = match at {
+            0 => Some(&a),
+            1 => Some(&b),
+            _ => None,
+        };
+        surface(u32::try_from(at).unwrap_or(u32::MAX), texture)
+    });
+    let zsbuf = Surface { reference: Reference { count: 70 }, format: Format(71), nr_samples: 72, first_layer: 73, last_layer: 74, level: 75, texture: Some(&b) };
+    let state = FramebufferState { width: 1001, height: 1002, layers: 1003, samples: 4, nr_cbufs: 2, pls_enabled, downscale_cbufs, _pad: 5, viewmask: 7, cbufs, zsbuf, resolve: Some(&a) };
+    format!("set_framebuffer_state arg1 {state:?}")
+}
+
+/// A framebuffer naming resources reaches the implementation as set, each resource by the glue's handle of it.
+///
+/// None set, or one naming a resource its screen never made, reaches nothing; nothing is left. A process of its own.
+#[test]
+fn framebuffers_set_with_their_resources() {
+    panicking_runs(&["framebuffer".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Runs the framebuffer's run in the process `one_panicking_run` makes for it; None for a run of another name.
+fn framebuffer_run(run: &str) -> Option<Result<(), String>> {
+    if run != "framebuffer" {
+        return None;
+    }
+    Some((|| -> Result<(), String> {
+        let (first, second) = (Recording::new(), Recording::new());
+        let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
+        let one = wcontainers_gallium_direct::serve::serve(first).ok_or("the first screen is not served")?;
+        let two = wcontainers_gallium_direct::serve::serve(second).ok_or("the second screen is not served")?;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_framebuffer takes the two addresses serve returned (serve.c's live struct pipe_screen), sets framebuffers of the first's resources and of the second's, and destroys both")]
+        // SAFETY: both addresses are screens serve made just now, not yet destroyed; the call destroys both.
+        let status = unsafe { wc_caller_framebuffer(one, two) };
+        same(status, 0, "C's status")?;
+        let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
+        let expected = vec![PLAIN_CONTEXT.to_string(), RESOURCE_FILLED.to_string(), RESOURCE_FILLED.to_string(), framebuffer_set(true, false), framebuffer_set(false, true), "destroy".to_string(), "destroy".to_string()];
+        same(after(&first_log), Some(expected), "the first screen's implementation")?;
+        same(after(&second_log), Some(vec![RESOURCE_FILLED.to_string(), "destroy".to_string()]), "the second screen's implementation")?;
+        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same(leaks_now(), false, "memory serve.c allocated is left")
+    })())
+}
+
 /// A resource the implementation refuses, or whose call panics.
 ///
 /// Mesa is given none, the implementation received the template, and nothing is left (each run a process of its
@@ -873,7 +927,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)) {
         return result;
     }
     let refused = match run {
