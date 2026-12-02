@@ -1,0 +1,26 @@
+[package]
+name = "wcontainers-volatile-bytes-reservation"
+description = "Extendable bytes at the start of a reservation of shared volatile bytes, zero-filling what each extension reveals."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+path = "implementation.rs"
+
+[dependencies]
+vstd = { version = "=0.0.0-2026-11-22-0344", default-features = false }
+wcontainers-volatile-bytes = { path = "../.." }
+
+[package.metadata.verus]
+verify = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+wcontainers-volatile-bytes-conformance = { path = "../../conformance" }
+wcontainers-volatile-bytes-shared-mapping = { path = "../shared-mapping" }
