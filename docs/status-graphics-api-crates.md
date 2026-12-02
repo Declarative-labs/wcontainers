@@ -2078,6 +2078,31 @@ forward 190 (census.rs 151, clock.rs 13), opengl 357, gpu-webgl 164, nir 115.
 
 ## Scope added 2026-11-25 (the orchestrator's ruling)
 
+## Run 28: the check of 4bb9c8322 held; the sampler views and the framebuffer served (2026-12-02, logs wcontainers-scratch/orchestrator/cloud/logs/gac-y*/, evidence graphics-api-crates/r28/)
+
+His main is still c92aa9f65 (no merge needed); no owner interface file differs from it (34 folders hold a
+crates/*/interface.rs; the 35 counted before took in crates/nir/tests/corpus/interface.rs, a test corpus). MEASURED on
+ARM64, Mesa 26.3.1, at 4150454ef.
+- **The sampler views (42 of 100 planned pointers served).** `create_sampler_view` copies Mesa's template by value; its
+  union carries the one member the view selects (`tex2d_from_buf` where `is_tex2d_from_buf`, `buf` for a buffer, else
+  `tex`), the others zero, as the trait says. The resource viewed is lent by the glue's handle (none held refuses). C
+  makes Mesa's `pipe_sampler_view` with Mesa's count at one, a reference of the resource (as llvmpipe's driver does) and
+  this context. `sampler_view_destroy` lets go of the glue's handle and then of C's reference of the resource, which
+  at zero lets the resource go too. `sampler_view_release` is C's alone (u_default_sampler_view_release).
+  `set_sampler_views` refuses lists past PIPE_MAX_SHADER_SAMPLER_VIEWS, counting the slots unbound after them.
+- **The framebuffer.** `set_framebuffer_state` names resources: flat.c names each by the key C keeps beside Mesa's
+  object (`wc_key_of_resource`), `Served::held` lends what the glue holds, and the owned value naming one not held is
+  refused.
+- **The check's non-blocking item.** `Map::remove` is now told from `take`: a unit test lets go of a resource while a
+  call holds the glue's handle (answered 1, the resource ends with the call's handle), and a plant of take's rule in
+  `remove` is caught. A view and a resource the implementation keeps outlive Mesa's last references.
+- **Tests.** Served 24 (6 new), lib 11 (3 new), the generator's unit tests pass. Plants, each alone, all caught by a named test:
+  views 189, framebuffer 93, resources (ported) 122, cleanup 3, the generated flag plants of both 22. cargo-mutants
+  over the generator lines changed since 4bb9c8322: 78 caught, 0 missed (3 unviable).
+- **Linter** (here against 4bb9c8322): gallium direct 2,283 -> 2,321, recording 710 -> 712, the others unchanged. Of the
+  288 findings added, 259 are magic_literal and public_outside_interface (test values in templates, the recording's and
+  the keys' public items); 8 summary findings of the framebuffer's new text are left, the views' were fixed.
+
 This track owns every outside graphics API crate, including the OpenGL ES and EGL calls of the WebGL native route
 (glow over ANGLE, crates/gpu-webgl) and the Mesa compiler calls of the shader path (crates/nir's bridge). They are
 milestones AC10 (OpenGL ES and EGL) and AC11 (the Mesa compiler), after Direct3D 12. The implementations track uses
