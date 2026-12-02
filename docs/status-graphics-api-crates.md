@@ -2019,6 +2019,43 @@ His main is still c92aa9f65 (no merge needed); no owner interface file differs f
   (mine9 against the whole suite 4 of 4); gallium-flags 916 of 916 at 94ed5aefb (flat.c and flat.rs unchanged since).
   cargo-mutants over the generator's lines changed since 94ed5aefb: 60 caught, 0 missed.
 
+## Run 27: the check of c43885cc5 held; the resources served, and what Mesa leaves behind freed (2026-12-02, logs wcontainers-scratch/orchestrator/cloud/logs/gac-x/)
+
+His main is still c92aa9f65 (no merge needed); no owner interface file differs from it. MEASURED on ARM64, Mesa 26.3.1.
+- **The resources (AC8 step 2, 37 of 100 planned pointers served).** `resource_create` copies Mesa's template by value
+  (flat.c's `wc_flat_pipe_resource_from`, refused past a bit-field's width) and the implementation's resource is kept by
+  the glue's one handle (`Served.resources`, a `Map<Arc<Resource>>`, ending after the contexts and before the screen).
+  C makes Mesa's `pipe_resource` from the template with Mesa's count at one reference, this screen, and no next plane
+  or client heap, and keeps the key beside it. `resource_destroy` (Mesa's last reference let go, u_inlines.h:183) lets
+  go of the glue's handle whoever else holds one (`Map::remove`); the resource ends with its last handle, its drop
+  guarded. A release through a screen that never made the resource is refused and C frees nothing.
+- **What Mesa leaves behind is freed.** Found by this run's own "left" case under LeakSanitizer: a resource never let go
+  of left serve.c's part (128 bytes) after the screen's end. Each screen now holds a list of what C made for it
+  (contexts and resources), under a lock held only while a link goes in or out; a context or resource let go of leaves
+  the list, and the screen's end frees what is left. A context left behind is now tested too.
+- **serve.c's allocations can be refused** (`wc_gallium_refuse_allocation`, a test's only): a screen, a context or a
+  resource whose allocation is refused gives Mesa none, asks the implementation nothing and leaves nothing. This reached
+  `serve`'s "no screen" branch, which nothing reached before. `wc_screen_create`'s check of a table that is none, which
+  Rust never passes, is gone.
+- **The recording can refuse objects** (`Answers.objects`), for a refused resource; a panicking resource_create too.
+- **Every served test that calls C runs in a process of its own**, ended at 60 s (a hang, as a lock never let go of,
+  fails by the test's name), so each plant is caught by a named test, never by the test binary's status alone. The plant
+  runner ends a run's whole process group at its limit.
+- Tests: served 18 (5 new: resources as templated, many threads, elsewhere, refused allocations, refused resource),
+  lib 8 (`resources_let_go_once`: keys not held, templates past each width, one release only).
+- Lists at 87d35c172, each plant alone, all caught by name, 0 by status: resources 122 (new), readers 78, run 26's 156,
+  guards 78, setters 57, gallium-serve 268 (2 ported into the resources list), the older ported lists, the check's
+  mine10 24 + 3 + 3, gallium-caps 799, gallium-flags 916, gallium-cleanup 2.
+- cargo-mutants 27.1.0 over the generator's lines changed since c43885cc5: 55 caught, 0 missed (3f9e6a36f). Its one
+  miss at 87d35c172 (a release's structure looked up with a default that hid the lookup) is gone: a release names its
+  structure.
+- **Linter, the summaries the last runs added.** Every doc comment the summary rules reported in the files runs 25 to 27
+  wrote now has a first paragraph of one sentence on one line (a tool in the evidence split 28; 15 were written by
+  hand). gallium direct 2,355 -> 2,2xx (summary_not_one_line 51 at dfc4c6ce2, 45 now), recording 717 -> 710,
+  mesa-compiler 2,009 -> 2,005, opengl-es 1,976 -> 1,975. What is left of the added findings is magic_literal and
+  public_outside_interface: the templates' numbers (a template is linted as code; the file it writes, a test, is not)
+  and the recording's public items the direct crate's tests use (the owner's question 4 and the crate's shape).
+
 ## The merge of graphics-layout (asked for AC4): stopped
 
 2026-11-26: the nine interface files are written for the orchestrator, one diff each with three lines of context, in
