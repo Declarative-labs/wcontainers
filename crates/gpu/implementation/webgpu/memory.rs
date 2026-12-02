@@ -18,9 +18,9 @@ use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
 
 use wcontainers_gpu::{
     Gpu, error::GpuError, format::FORMAT_FACTS, format::Format, format::FormatKind,
-    resource::CopyBufferTexture, resource::Extent, resource::Origin, resource::QueryKind,
-    resource::ReadSource, resource::TextureDesc, resource::TextureDimension,
-    resource::TextureRegion, resource::TextureUsage, resource::WriteMode, slow::SlowPath,
+    resource::CopyBufferTexture, resource::Extent, resource::Origin, resource::ReadSource,
+    resource::TextureDesc, resource::TextureDimension, resource::TextureRegion,
+    resource::TextureUsage, resource::WriteMode, slow::SlowPath,
 };
 
 use crate::fill::{AspectRead, DepthSource};
@@ -40,7 +40,7 @@ const QUERY_BYTES: u64 = wgpu::QUERY_SIZE as u64;
 pub(crate) const DX12_PLACEMENT_ALIGNMENT: u64 = 512;
 
 /// The most bytes of pattern a non-zero clear uploads.
-const PATTERN_BLOCK: u64 = 64 * 1024;
+pub(crate) const PATTERN_BLOCK: u64 = 64 * 1024;
 
 /// GPU storage a renamed buffer or texture gives up.
 #[derive(Clone)]
@@ -137,17 +137,17 @@ impl Pool {
         dropped
     }
 
-    fn take(&mut self, key: SpareKey) -> Option<Spare> {
+    pub(crate) fn take(&mut self, key: SpareKey) -> Option<Spare> {
         self.free.get_mut(&key).and_then(Vec::pop)
     }
 
-    fn retire(&mut self, serial: u64, old: Spare) {
+    pub(crate) fn retire(&mut self, serial: u64, old: Spare) {
         self.retired.push((serial, old));
     }
 
     /// Owes back `spares` of this key, destroying free ones at once; answers how many it
     /// destroyed.
-    fn give_back(&mut self, key: SpareKey, spares: u64) -> u64 {
+    pub(crate) fn give_back(&mut self, key: SpareKey, spares: u64) -> u64 {
         if spares == 0 {
             return 0;
         }
@@ -221,9 +221,9 @@ impl Arena {
 /// The usages of the arena's buffer, which are also those of every buffer placed in it.
 pub(crate) fn arena_usage() -> wgpu::BufferUsages {
     wgpu::BufferUsages::UNIFORM
-        | wgpu::BufferUsages::COPY_DST
-        | wgpu::BufferUsages::COPY_SRC
-        | wgpu::BufferUsages::STORAGE
+        .union(wgpu::BufferUsages::COPY_DST)
+        .union(wgpu::BufferUsages::COPY_SRC)
+        .union(wgpu::BufferUsages::STORAGE)
 }
 
 /// Whether WebGPU cannot write this format's depth from a buffer, so writes and buffer copies
@@ -340,11 +340,11 @@ pub(crate) fn query_sum_wgsl() -> String {
 
 /// The staging ring's first size; it is made twice as large when a submit's staged bytes do not
 /// fit.
-const RING_SIZE: u64 = 1 << 20;
+pub(crate) const RING_SIZE: u64 = 1 << 20;
 
 /// Regions of the staging ring start at multiples of this, the largest offset alignment a copy or
 /// storage binding of them needs.
-const RING_ALIGN: u64 = 256;
+pub(crate) const RING_ALIGN: u64 = 256;
 
 /// The staging ring: one buffer staged bytes are queued into and copied from in command order,
 /// taken again from its start after each submit (queued writes land after submitted work).
@@ -362,7 +362,7 @@ impl Ring {
 
     /// A region of `size` bytes of the ring in `slot` and where it starts, making a ring twice
     /// as large (or as large as the region) with `usage` when it has no room, counted in `made`.
-    fn region(
+    pub(crate) fn region(
         slot: &mut Option<Ring>,
         device: &wgpu::Device,
         size: u64,
@@ -401,7 +401,7 @@ type ResolvedPart = (u32, u64, u32);
 
 /// The staging ring's usages: copied from, bound as read-only storage, and resolved spare query
 /// slots go into it.
-const STAGING_USAGE: wgpu::BufferUsages = wgpu::BufferUsages::COPY_SRC
+pub(crate) const STAGING_USAGE: wgpu::BufferUsages = wgpu::BufferUsages::COPY_SRC
     .union(wgpu::BufferUsages::COPY_DST)
     .union(wgpu::BufferUsages::STORAGE)
     .union(wgpu::BufferUsages::QUERY_RESOLVE);
@@ -1059,8 +1059,8 @@ pub(crate) fn copy_buffer_impl(
             label: None,
             size: (at + size).next_multiple_of(ALIGN),
             usage: wgpu::BufferUsages::COPY_SRC
-                | wgpu::BufferUsages::COPY_DST
-                | wgpu::BufferUsages::STORAGE,
+                .union(wgpu::BufferUsages::COPY_DST)
+                .union(wgpu::BufferUsages::STORAGE),
             mapped_at_creation: false,
         });
         copy_bytes(gpu, Stream::Main, &s, src_offset, &temp, at, size);
@@ -1122,7 +1122,7 @@ pub(crate) fn copy_texture_impl(
             depth_or_layers: extent.depth_or_layers,
             mip_levels: 1,
             samples: 1,
-            usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+            usage: TextureUsage::COPY_SRC.union(TextureUsage::COPY_DST),
             cube: false,
             reinterpret: false,
         }) else {
@@ -1168,7 +1168,7 @@ pub(crate) fn copy_texture_impl(
                     depth_or_layers: extent.depth_or_layers,
                     mip_levels: 1,
                     samples: 1,
-                    usage: TextureUsage::COPY_DST | TextureUsage::SAMPLE,
+                    usage: TextureUsage::COPY_DST.union(TextureUsage::SAMPLE),
                     cube: false,
                     reinterpret: false,
                 }) else {
@@ -1230,12 +1230,11 @@ pub(crate) fn copy_texture_impl(
                     .create_command_encoder(&wgpu::CommandEncoderDescriptor::default())
             })
             .copy_texture_to_texture(from, to, extent3d(extent, sf));
-    } else if FORMAT_FACTS[sf as usize].block.2 == FORMAT_FACTS[df as usize].block.2
-        && !FORMAT_FACTS[df as usize].depth_stencil
-    {
+    } else if FORMAT_FACTS[sf as usize].block.2 == FORMAT_FACTS[df as usize].block.2 {
         // Regions of one subresource, typeless twins, or a block-compressed format and an
         // uncompressed one whose texels are its blocks: the destination's extent covers the
-        // same blocks.
+        // same blocks. No depth or stencil destination comes here: those above are whole copies
+        // between equal formats of two subresources, which WebGPU copies itself.
         gpu.record_slow_path(if within {
             SlowPath::CopyWithinTexture
         } else {
@@ -1269,7 +1268,7 @@ pub(crate) fn copy_texture_impl(
         let temp = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: pitch * rows * u64::from(extent.depth_or_layers),
-            usage: wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::COPY_SRC.union(wgpu::BufferUsages::COPY_DST),
             mapped_at_creation: false,
         });
         let layout = wgpu::TexelCopyBufferLayout {
@@ -1407,7 +1406,7 @@ fn aspect_as_colour(
         depth_or_layers: extent.depth_or_layers,
         mip_levels: 1,
         samples: 1,
-        usage: TextureUsage::RENDER | TextureUsage::COPY_SRC,
+        usage: TextureUsage::RENDER.union(TextureUsage::COPY_SRC),
         cube: false,
         reinterpret: false,
     }) else {
@@ -1449,7 +1448,7 @@ fn depth_staging(
             depth_or_layers: extent.depth_or_layers,
             mip_levels: 1,
             samples: 1,
-            usage: TextureUsage::COPY_DST | TextureUsage::SAMPLE,
+            usage: TextureUsage::COPY_DST.union(TextureUsage::SAMPLE),
             cube: false,
             reinterpret: false,
         })
@@ -1544,7 +1543,7 @@ pub(crate) fn copy_rows(
             depth_or_layers: extent.depth_or_layers,
             mip_levels: 1,
             samples: 1,
-            usage: TextureUsage::COPY_DST | TextureUsage::SAMPLE,
+            usage: TextureUsage::COPY_DST.union(TextureUsage::SAMPLE),
             cube: false,
             reinterpret: false,
         }) else {
@@ -1662,8 +1661,8 @@ pub(crate) fn copy_rows(
         label: None,
         size: api_pitch * rows * layers,
         usage: wgpu::BufferUsages::COPY_SRC
-            | wgpu::BufferUsages::COPY_DST
-            | wgpu::BufferUsages::STORAGE,
+            .union(wgpu::BufferUsages::COPY_DST)
+            .union(wgpu::BufferUsages::STORAGE),
         mapped_at_creation: false,
     });
     let theirs = |l: u64, r: u64| offset + (l * u64::from(buffer.rows_per_layer) + r) * pitch;
@@ -1737,11 +1736,9 @@ pub(crate) fn clear_buffer_impl(
         gpu.record_slow_path(SlowPath::PatternClearCopied);
     }
     // One block of whole patterns, in the same place of its word as the range, copied over the
-    // range; its size is a multiple of the pattern and of 4, so every copy starts on a pattern and
-    // on the same place of a word.
-    let len = pattern.len() as u64;
-    let unit = len.max(ALIGN);
-    let block_size = size.min(PATTERN_BLOCK.div_ceil(unit) * unit);
+    // range. The range holds whole patterns and `PATTERN_BLOCK` is a multiple of every pattern
+    // length and of 4, so every copy starts on a pattern and on the same place of a word.
+    let block_size = size.min(PATTERN_BLOCK);
     let block: Vec<u8> = pattern
         .iter()
         .copied()
@@ -1770,7 +1767,7 @@ fn map_target(gpu: &WebGpu, size: u64) -> wgpu::Buffer {
     gpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: size.max(ALIGN),
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        usage: wgpu::BufferUsages::MAP_READ.union(wgpu::BufferUsages::COPY_DST),
         mapped_at_creation: false,
     })
 }
@@ -1925,6 +1922,85 @@ pub(crate) fn read_back_impl(
     }
 }
 
+/// Where the results of queries `first..first + count` lie in a resolve region: one part for
+/// each own page of WebGPU's `max` queries the range touches, as (first result, first place,
+/// results), the results of a part in order from its first place, each part starting at the next
+/// multiple of `PAGE_ALIGN` places after the one before (WebGPU's 256-byte resolve alignment).
+pub(crate) fn query_parts(first: u32, count: u32, max: u32) -> Vec<(u32, u32, u32)> {
+    let mut parts = Vec::new();
+    let (mut i, mut place) = (first, 0);
+    while i < first + count {
+        let end = (i / max + 1).saturating_mul(max).min(first + count);
+        parts.push((i - first, place, end - i));
+        place = (place + end - i).next_multiple_of(PAGE_ALIGN);
+        i = end;
+    }
+    parts
+}
+
+/// The places a resolve region of `parts` takes: up to the last result, and one for no result,
+/// as a region is never empty.
+pub(crate) fn query_places(parts: &[(u32, u32, u32)]) -> u32 {
+    parts.last().map_or(1, |&(_, at, n)| at + n)
+}
+
+/// The place of query `i`'s result among `parts` ([`query_parts`] of `first`).
+pub(crate) fn query_place(parts: &[(u32, u32, u32)], first: u32, i: u32, max: u32) -> u32 {
+    let &(r, at, _) = &parts[(i / max - first / max) as usize];
+    at + (i - first - r)
+}
+
+/// How a query set's spare slots lie in the region they resolve into: first the spare slots
+/// of the last own page, from place 0; then each further page's `max` slots, the first of them
+/// at the next multiple of `PAGE_ALIGN` places.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct SpareLayout {
+    /// The set's own pages; the last is page `own_pages - 1`.
+    pub(crate) own_pages: usize,
+    /// The own queries of the last own page, whose spare slots follow them.
+    pub(crate) own_in_last: u32,
+    /// The spare slots of the last own page.
+    pub(crate) spares_last: u32,
+    /// Slots of a further page.
+    pub(crate) max: u32,
+}
+
+impl SpareLayout {
+    /// The place of spare `slot` of `page` (the last own page or a further one).
+    pub(crate) fn place(self, page: usize, slot: u32) -> u32 {
+        if page + 1 == self.own_pages {
+            slot - self.own_in_last
+        } else {
+            self.spares_last.next_multiple_of(PAGE_ALIGN)
+                + (page - self.own_pages) as u32 * self.max
+                + slot
+        }
+    }
+
+    /// The places the spare slots of a set of `pages` pages in all take.
+    pub(crate) fn places(self, pages: usize) -> u32 {
+        self.spares_last.next_multiple_of(PAGE_ALIGN) + (pages - self.own_pages) as u32 * self.max
+    }
+
+    /// The resolves that fill the spare region of a set of `pages` pages, as (page, its slots,
+    /// the place the first goes to). A last own page with no spare slot has none, as WebGPU
+    /// resolves no query from a set's count on.
+    pub(crate) fn resolves(self, pages: usize) -> Vec<(usize, Range<u32>, u32)> {
+        let mut out = Vec::new();
+        if self.spares_last > 0 {
+            out.push((
+                self.own_pages - 1,
+                self.own_in_last..self.own_in_last + self.spares_last,
+                0,
+            ));
+        }
+        for page in self.own_pages..pages {
+            out.push((page, 0..self.max, self.place(page, 0)));
+        }
+        out
+    }
+}
+
 /// Resolves queries `first..first + count` into a region of the query ring, each own page's
 /// part at a multiple of WebGPU's 256-byte resolve alignment; answers the ring's buffer and
 /// the parts.
@@ -1938,39 +2014,22 @@ fn resolved(
     if gpu.pass.is_some() {
         return Err(GpuError::Invalid("query results are taken outside a pass"));
     }
-    if set.kind == QueryKind::Occlusion
-        || first.checked_add(count).is_none_or(|end| end > set.count)
-    {
+    if first.checked_add(count).is_none_or(|end| end > set.count) {
         return Err(GpuError::Invalid("queries outside the set"));
     }
     let obj = &*set;
     let max = wgpu::QUERY_SET_MAX_QUERIES;
-    // Each own page's part of the range, as (first result, first place in the region,
-    // results).
-    let mut parts = Vec::new();
-    let (mut i, mut place) = (first, 0);
-    while i < first + count {
-        let end = (i / max + 1).saturating_mul(max).min(first + count);
-        parts.push((i - first, place, end - i));
-        place = (place + end - i).next_multiple_of(PAGE_ALIGN);
-        i = end;
-    }
-    let places = parts.last().map_or(1, |&(_, at, n)| at + n);
-    let at_of = |i: u32| {
-        let &(r, at, _) = &parts[(i / max - first / max) as usize];
-        at + (i - first - r)
-    };
+    let parts = query_parts(first, count, max);
+    let places = query_places(&parts);
     // Queries carried across pass splits: (place, spare slot) pairs to add. The spare slots
     // resolve after the last own page's queries, then page by page.
     let last = obj.own_pages - 1;
     let own_in_last = obj.count - last as u32 * max;
-    let spares_last = obj.page(last).count() - own_in_last;
-    let base = |page: usize, slot: u32| {
-        if page == last {
-            slot - own_in_last
-        } else {
-            spares_last.next_multiple_of(PAGE_ALIGN) + (page - obj.own_pages) as u32 * max + slot
-        }
+    let spares = SpareLayout {
+        own_pages: obj.own_pages,
+        own_in_last,
+        spares_last: obj.page(last).count() - own_in_last,
+        max,
     };
     let pairs: Vec<u32> = obj
         .segments
@@ -1978,12 +2037,19 @@ fn resolved(
         .iter()
         .filter(|(i, _)| (first..first + count).contains(*i))
         .flat_map(|(&i, s)| {
+            let parts = &parts;
             s.slots
                 .iter()
                 .enumerate()
                 .flat_map(move |(k, &(page, slot))| {
+                    // A query begun outside its own slot takes its first part's count in
+                    // place of what its own slot holds (`REPLACE`, the word's top bit, which
+                    // no place reaches).
                     let replace = if k == 0 && !s.own { REPLACE } else { 0 };
-                    [at_of(i), base(page, slot) | replace]
+                    [
+                        query_place(parts, first, i, max),
+                        spares.place(page, slot) + replace,
+                    ]
                 })
         })
         .collect();
@@ -2006,25 +2072,15 @@ fn resolved(
         );
     }
     if !pairs.is_empty() {
-        let spare_count = spares_last.next_multiple_of(PAGE_ALIGN)
-            + (obj.pages.borrow().len() - obj.own_pages) as u32 * max;
+        let spare_count = spares.places(obj.pages.borrow().len());
         let (spare, spare_at) = staging_region(gpu, u64::from(spare_count) * QUERY_BYTES);
         let e = gpu.encoder();
-        if spares_last > 0 {
-            e.resolve_query_set(
-                &obj.page(last),
-                own_in_last..own_in_last + spares_last,
-                &spare,
-                spare_at,
-            );
-        }
-        for page in obj.own_pages..obj.pages.borrow().len() {
-            let k = base(page, 0);
+        for (page, slots, place) in spares.resolves(obj.pages.borrow().len()) {
             e.resolve_query_set(
                 &obj.page(page),
-                0..max,
+                slots,
                 &spare,
-                spare_at + u64::from(k) * QUERY_BYTES,
+                spare_at + u64::from(place) * QUERY_BYTES,
             );
         }
         add_segments(
