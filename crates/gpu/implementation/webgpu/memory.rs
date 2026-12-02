@@ -1457,7 +1457,10 @@ fn depth_staging(
     Some((t, staged, how))
 }
 
-/// A copy between a buffer and a texture region, either way.
+/// A copy between a buffer and a texture region, either way, refused past the buffer's end.
+///
+/// That bound is the one every route of the copy keeps to: the routes copy their rows by
+/// [`copy_rows`], which checks it no more.
 pub(crate) fn copy_buffer_texture(
     gpu: &mut WebGpu,
     buffer: &CopyBufferTexture<'_, WebGpu>,
@@ -1479,6 +1482,25 @@ pub(crate) fn copy_buffer_texture(
         gpu.fail("a copy between a buffer and a texture past the buffer's end");
         return;
     }
+    copy_rows(gpu, buffer, region, extent, to_texture);
+}
+
+/// The rows of a copy [`copy_buffer_texture`] has bounded, by the route its format takes.
+///
+/// A route through a staged texture of the same blocks copies its rows here again.
+pub(crate) fn copy_rows(
+    gpu: &mut WebGpu,
+    buffer: &CopyBufferTexture<'_, WebGpu>,
+    region: &TextureRegion<'_, WebGpu>,
+    extent: Extent,
+    to_texture: bool,
+) {
+    let (Some(t), Some(b)) = (
+        texture_of(gpu, region.texture),
+        buffer_of(gpu, buffer.buffer),
+    ) else {
+        return gpu.fail(GpuError::GONE);
+    };
     if !to_texture {
         b.wrote();
     }
@@ -1507,7 +1529,7 @@ pub(crate) fn copy_buffer_texture(
         match aspect_as_colour(gpu, region, extent) {
             Err(()) => return,
             Ok(Some(drawn)) => {
-                copy_buffer_texture(gpu, buffer, &at_origin(&drawn), extent, false);
+                copy_rows(gpu, buffer, &at_origin(&drawn), extent, false);
                 forget_texture(gpu, &drawn);
                 return;
             }
@@ -1529,7 +1551,7 @@ pub(crate) fn copy_buffer_texture(
             gpu.fail("the texture a stencil copy is drawn from could not be made");
             return;
         };
-        copy_buffer_texture(gpu, buffer, &at_origin(&staged), extent, true);
+        copy_rows(gpu, buffer, &at_origin(&staged), extent, true);
         t.used_in.set(gpu.serial);
         let Some(staged) = forget_texture(gpu, &staged) else {
             return gpu.fail(GpuError::GONE);
@@ -1552,7 +1574,7 @@ pub(crate) fn copy_buffer_texture(
             gpu.fail("the texture a depth copy is drawn from could not be made");
             return;
         };
-        copy_buffer_texture(gpu, buffer, &at_origin(&staged), extent, true);
+        copy_rows(gpu, buffer, &at_origin(&staged), extent, true);
         t.used_in.set(gpu.serial);
         let Some(staged) = forget_texture(gpu, &staged) else {
             return gpu.fail(GpuError::GONE);

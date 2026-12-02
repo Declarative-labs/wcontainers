@@ -12,7 +12,7 @@
 //! the GPU, by a draw.
 
 use crate::fill::convert_by_draw;
-use crate::memory::{WriteSource, copy_buffer_texture, copy_texture_impl, write_texels};
+use crate::memory::{WriteSource, copy_rows, copy_texture_impl, write_texels};
 use crate::{forget_texture, texture_of};
 use wcontainers_gpu::{
     Gpu, format::FORMAT_FACTS, format::Format, resource::CopyBufferTexture, resource::Extent,
@@ -644,11 +644,11 @@ fn copy_buffer_packed_run(
     };
     let at = at_origin(&staged);
     if to_texture {
-        copy_buffer_texture(gpu, buffer, &at, blocks, true);
+        copy_rows(gpu, buffer, &at, blocks, true);
         convert_region(gpu, region, first, &staged, extent, true);
     } else {
         convert_region(gpu, region, first, &staged, extent, false);
-        copy_buffer_texture(gpu, buffer, &at, blocks, false);
+        copy_rows(gpu, buffer, &at, blocks, false);
     }
     forget_texture(gpu, &staged);
 }
