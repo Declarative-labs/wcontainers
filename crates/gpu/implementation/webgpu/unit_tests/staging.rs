@@ -381,3 +381,45 @@ fn a_destroyed_textures_spares_are_destroyed_when_its_work_completes() {
     assert_eq!(b.counters().spares_dropped - before.spares_dropped, 2);
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// A buffer renamed twice whose old storage is free when it is destroyed: the pool destroys both
+/// at once, counted as dropped before any submit.
+#[test]
+fn a_destroyed_buffers_free_spares_are_destroyed_at_once() {
+    let mut b = device();
+    let buffer = b
+        .create_buffer(&BufferDesc {
+            size: 64,
+            usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST | BufferUsage::READ_BACK,
+            intent: MapIntent::Often,
+        })
+        .unwrap();
+    let mut reads = Vec::new();
+    for k in 0..3u8 {
+        // A read back records work with the buffer, so the next `Discard` renames it.
+        b.write_buffer(&buffer, 0, &[k; 64], WriteMode::Discard);
+        reads.push(
+            b.read_back(&ReadSource::Buffer {
+                buffer: &buffer,
+                offset: 0,
+                size: 64,
+            })
+            .unwrap(),
+        );
+    }
+    assert_eq!(b.counters().renames, 2, "{:?}", b.counters());
+    let fence = b.submit();
+    b.wait_fence(&fence);
+    for (k, rb) in reads.into_iter().enumerate() {
+        b.wait_read(&rb);
+        let mut got = vec![0; 64];
+        b.finish_read(rb, &mut got);
+        assert_eq!(got, [k as u8; 64], "read back {k}");
+    }
+    // This submit frees what the completed frame gave up.
+    b.submit();
+    let before = b.counters().spares_dropped;
+    b.destroy(Object::Buffer(buffer));
+    assert_eq!(b.counters().spares_dropped - before, 2);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}

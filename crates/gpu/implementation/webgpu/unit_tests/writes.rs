@@ -960,14 +960,21 @@ fn float_clears_keep_their_bits() {
     eprintln!("{}", clears::float_clears_keep_their_bits(&mut b).unwrap());
 }
 
-/// A set of eight queries has eight spare slots, then a further page. Query 0 runs across nine
-/// splits and passes only after the last, so its result is the last stretch's alone: its first
-/// eight stretches go on in the eight spare slots and the ninth on the further page; query 1,
-/// begun on that page, draws the same triangle once, so both read the same count (the interface
-/// adds each stretch's result into the query). Query 2 passed last frame in its own slot, is
-/// begun on the further page and draws nothing: zero. Read back and resolved alike.
+/// A set of eight queries has eight spare slots, then a further page. Query 0 runs across seven
+/// splits, then (on a fresh device) nine, and passes only after the last, so its result is the
+/// last stretch's alone: seven stretches go on in seven of the eight spare slots, the last read
+/// from the seventh place of the spare region; nine fill the eight and go on on the further page.
+/// Query 1, begun after, draws the same triangle once, so both read the same count (the interface
+/// adds each stretch's result into the query). Query 2 passed last frame in its own slot and draws
+/// nothing now: zero, also when begun on the further page. Read back and resolved alike.
 #[test]
 fn queries_carried_past_the_sets_spare_slots_count_each_stretch() {
+    for splits in [7, 9] {
+        carried_across(splits);
+    }
+}
+
+fn carried_across(splits: u32) {
     let mut b = device();
     let p = draw::prepare(&mut b, scene::Scene::Triangle, draw::Twist::None).unwrap();
     let t = draw::targets(&mut b, None).unwrap();
@@ -999,7 +1006,7 @@ fn queries_carried_past_the_sets_spare_slots_count_each_stretch() {
     b.copy_buffer(&scratch, 0, &sink, 0, 16);
     b.begin_pass(&pass);
     b.begin_query(0);
-    for k in 0..9u32 {
+    for k in 0..splits {
         b.write_buffer(&scratch, 0, &words(k), WriteMode::Ordered);
     }
     draw::draw(&mut b, &p);
@@ -1023,13 +1030,13 @@ fn queries_carried_past_the_sets_spare_slots_count_each_stretch() {
     let resolved = as_words(finish(&mut b, answers, 24));
     let read = as_words(finish(&mut b, read, 24));
     assert_eq!(b.status(), DeviceStatus::Ok);
-    eprintln!("query results resolved {resolved:?}, read {read:?}");
-    assert_eq!(resolved, read);
-    assert!(resolved[1] != 0, "{resolved:?}");
-    assert_eq!(resolved, [resolved[1], resolved[1], 0]);
+    eprintln!("{splits} splits: query results resolved {resolved:?}, read {read:?}");
+    assert_eq!(resolved, read, "{splits} splits");
+    assert!(resolved[1] != 0, "{splits} splits: {resolved:?}");
+    assert_eq!(resolved, [resolved[1], resolved[1], 0], "{splits} splits");
     assert_eq!(
         b.slow_paths().counts[SlowPath::QueriesSegmented as usize] - segmented,
-        9
+        u64::from(splits)
     );
 }
 

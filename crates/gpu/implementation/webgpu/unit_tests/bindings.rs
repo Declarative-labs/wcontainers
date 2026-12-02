@@ -1121,7 +1121,8 @@ struct C { color: vec4f }
 
 /// A vertex buffer given new storage by a `Discard` between two draws of one pass: the second
 /// draw reads the new storage, so the triangle the first draw could not draw (its corners all one
-/// point) is drawn; and the set the draws share is not made again, as the buffer is in no set.
+/// point) is drawn; and no set is checked again (the bind epoch stays) nor made again, as the
+/// buffer is in no set.
 #[test]
 fn a_vertex_buffer_renamed_between_draws_is_read_from_its_new_storage() {
     use wcontainers_gpu::draw::VertexBinding;
@@ -1161,12 +1162,14 @@ fn a_vertex_buffer_renamed_between_draws_is_read_from_its_new_storage() {
     let before = *b.counters();
     begin(&mut b, &k, [0.0; 4]);
     call(&mut b);
+    let epoch = b.bind_epoch;
     b.write_buffer(
         &vertices,
         0,
         &corners([-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]),
         WriteMode::Discard,
     );
+    assert_eq!(b.bind_epoch, epoch, "a buffer in no set had sets checked again");
     call(&mut b);
     let got = finish(&mut b, &k, 4);
     assert_eq!(b.status(), DeviceStatus::Ok);
