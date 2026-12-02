@@ -176,7 +176,7 @@ proof fn lemma_rank_line(rank: Seq<int>, j: int, n: int, i: int)
 }
 
 /// A move block `d`'s word `i` can make inside the piece goes up in rank.
-proof fn lemma_desc_ranked(a: Allowed, rank: Seq<int>, d: Desc, i: int, t: int)
+pub proof fn lemma_desc_ranked(a: Allowed, rank: Seq<int>, d: Desc, i: int, t: int)
     requires
         desc_ranked(rank, d),
         (block_of(a, d).owns)(i),
@@ -998,7 +998,7 @@ pub open spec fn begun_all(p: Piece, k: int) -> nat
     if k <= 0 { 0 } else { begun_all(p, k - 1) + if begins_at(p, k - 1) { 1nat } else { 0nat } }
 }
 
-proof fn lemma_begun_more(p: Piece, rank: Seq<int>, r1: int, r2: int, k: int)
+pub proof fn lemma_begun_more(p: Piece, rank: Seq<int>, r1: int, r2: int, k: int)
     requires
         r1 <= r2,
     ensures
@@ -1011,7 +1011,7 @@ proof fn lemma_begun_more(p: Piece, rank: Seq<int>, r1: int, r2: int, k: int)
 }
 
 /// A word that begins, ranked above `r1` and at most `r2`, counts at `r2` and not at `r1`.
-proof fn lemma_begun_one_more(p: Piece, rank: Seq<int>, r1: int, r2: int, k: int, t: int)
+pub proof fn lemma_begun_one_more(p: Piece, rank: Seq<int>, r1: int, r2: int, k: int, t: int)
     requires
         0 <= t < k,
         begins_at(p, t),
@@ -1027,7 +1027,7 @@ proof fn lemma_begun_one_more(p: Piece, rank: Seq<int>, r1: int, r2: int, k: int
     }
 }
 
-proof fn lemma_begun_one(p: Piece, rank: Seq<int>, r: int, k: int, t: int)
+pub proof fn lemma_begun_one(p: Piece, rank: Seq<int>, r: int, k: int, t: int)
     requires
         0 <= t < k,
         begins_at(p, t),
@@ -1041,7 +1041,7 @@ proof fn lemma_begun_one(p: Piece, rank: Seq<int>, r: int, k: int, t: int)
     }
 }
 
-proof fn lemma_begun_within_all(p: Piece, rank: Seq<int>, r: int, k: int)
+pub proof fn lemma_begun_within_all(p: Piece, rank: Seq<int>, r: int, k: int)
     ensures
         begun_upto(p, rank, r, k) <= begun_all(p, k),
     decreases k,
@@ -1072,7 +1072,7 @@ proof fn lemma_begun_exact(p: Piece, k: int)
 }
 
 /// A piece begins its guest instructions at its first word and the words it marks, no more of them than it translates.
-proof fn lemma_begun_fits(p: Piece, k: int)
+pub proof fn lemma_begun_fits(p: Piece, k: int)
     requires
         begins_fit(p),
     ensures

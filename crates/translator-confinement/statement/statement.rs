@@ -7,7 +7,8 @@
 //! tables are inside `verus!` and proven equal to Arm's decode) where its decode covers a word: Arm's decode of the
 //! fixed words, and the meaning of `b`, `cbz`, `cbnz`, `br x23` and `blr x30` from the model's effect; the composition
 //! takes `b`, `cbz` and `cbnz` words either way. The [`process`] module states the host-process way's counterparts,
-//! and [`process_compose`] proves them for every piece its blocks describe.
+//! and [`process_compose`] proves them for every piece its blocks describe; [`process_looks`] proves its interrupt bound
+//! inside a piece.
 //!
 //! [`compose::described_is_confined`] is the general theorem: a piece described by blocks that each hold alone is
 //! confined, whatever its shape; the other modules prove whole pieces one shape at a time.
@@ -442,3 +443,5 @@ mod model;
 mod process;
 #[cfg(verus_keep_ghost)]
 mod process_compose;
+#[cfg(verus_keep_ghost)]
+mod process_looks;

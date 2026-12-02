@@ -65,6 +65,37 @@ pub open spec fn is_confined_process(step: spec_fn(Machine, u32) -> Stepped, ins
     }
 }
 
+/// The guest instructions a run of piece `p` has begun since its last look, inside the piece: one where it is entered,
+/// one again where a step reaches a look in the code ([`looks_at`]), and one more at every other step onto a word where
+/// an execution of one begins ([`begins_at`]).
+pub open spec fn process_since_look(step: spec_fn(Machine, u32) -> Stepped, p: Piece, start: Machine, n: nat) -> nat
+    decreases n,
+{
+    if n == 0 {
+        1
+    } else {
+        let before = run(step, p.instructions, p.a, start, (n - 1) as nat);
+        let after = step(before, word_at(p.instructions, p.a, before.pc)).after;
+        if runs(p.a, before) && runs(p.a, after) && looks_at(p, (after.pc as int - p.a.code) / 4) {
+            1
+        } else if runs(p.a, before) && runs(p.a, after) && begins_at(p, (after.pc as int - p.a.code) / 4) {
+            process_since_look(step, p, start, (n - 1) as nat) + 1
+        } else {
+            process_since_look(step, p, start, (n - 1) as nat)
+        }
+    }
+}
+
+/// THE PROCESS WAY'S INTERRUPT BOUND INSIDE A PIECE: from every machine its entry rule allows, while the run stays in
+/// the piece, at most `bound` guest instructions are begun since its last look. Across pieces it needs a look where a
+/// piece is entered, which this way's executor does not make (its slots are linked to pieces, its stop is a signal).
+pub open spec fn process_looks_within(step: spec_fn(Machine, u32) -> Stepped, p: Piece, bound: nat) -> bool {
+    forall|start: Machine, n: nat|
+        #![trigger run(step, p.instructions, p.a, start, n)]
+        entered_process(p.a, start) && runs(p.a, run(step, p.instructions, p.a, start, n))
+            ==> process_since_look(step, p, start, n) <= bound
+}
+
 /// The first step of `[word, udf]` from the toy's start is not confined as the process way can be, so neither is
 /// the output: the clauses that remain carry weight.
 proof fn refused_in_process_at_first_step(word: u32)
