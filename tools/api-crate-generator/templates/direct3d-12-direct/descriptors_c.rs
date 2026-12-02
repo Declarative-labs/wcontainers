@@ -21,7 +21,7 @@ use wcontainers_direct3d_12::constants as ids;
 use wcontainers_direct3d_12::enumerations::{CommandListType, DescriptorHeapFlags, DescriptorHeapType};
 use wcontainers_direct3d_12::structures::DescriptorHeapDesc;
 use wcontainers_direct3d_12::{Descriptor, Device as _, Direct3D12 as _, GraphicsCommandList as _, UnknownObject};
-use wcontainers_direct3d_12_direct::{Library, SystemDescriptorHeap, SystemDevice, SystemDirect3D12, SystemGraphicsCommandList, exports};
+use wcontainers_direct3d_12_direct::{Library, SystemDescriptorHeap, SystemDevice, SystemDirect3D12, SystemGraphicsCommandList, exports, heaps_numbered};
 use wcontainers_direct3d_12_recorder::{Recorder, answer_next, arguments_logged, arguments_since, calls};
 use wcontainers_direct3d_common::enumerations::FeatureLevel;
 
@@ -252,6 +252,24 @@ fn a_descriptor_of_a_heap_no_longer_alive_is_refused_and_its_span_never_given_ag
     let later = heap(device, RTV, 2, 7052);
     assert!(start(later) >= gone_start + SPAN, "a later heap is given a later span, not the dead one's");
     assert_eq!(create_rtv(device, gone_start + SERVED_INCREMENT), Vec::<String>::new(), "the dead heap's descriptor finds no later heap");
+}
+
+#[test]
+fn a_heap_is_numbered_while_it_lives_and_an_equal_one_is_the_same_heap() {
+    let served = Served::new();
+    let device = served.device();
+    let before = heaps_numbered();
+    let a = heap(device, RTV, 2, 7101);
+    let b = heap(device, CBV_SRV_UAV, 2, 7102);
+    assert_eq!(heaps_numbered(), before + 2, "two heaps made");
+    let again = heap(device, RTV, 2, 7101);
+    assert_eq!(heaps_numbered(), before + 2, "the recorder's equal heap is the first one, not a third");
+    assert_eq!(start(again), start(a), "with the first one's start");
+    assert_eq!(release(again), 1, "a reference of the first heap given back, one left");
+    assert_eq!(release(a), 0);
+    assert_eq!(heaps_numbered(), before + 1, "the first heap left the numbering when it died");
+    assert_eq!(release(b), 0);
+    assert_eq!(heaps_numbered(), before, "and the second");
 }
 
 #[test]

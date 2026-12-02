@@ -887,17 +887,12 @@ impl<'g, 'a> Writer<'g, 'a> {
     fn exception_part(&self, place: &str, method: &Method, param: &Param) -> Result<Option<Part>, String> {
         let position = |name: &str| method.params.iter().position(|p| p.name == name).ok_or_else(|| format!("no parameter {name}"));
         // The descriptor line: a descriptor, a list of them, and a list's count and range flag.
+        // (A line naming a parameter of another type, which src/api.rs never does, would write glue the crate does not
+        // compile: the handle's type is the trait's `Descriptor`.)
         if let Some((heap_type, list)) = self.g.descriptor_of(place, &param.name) {
-            let Some(Exception::Descriptors { handle, .. }) = self.g.descriptors_line() else { return Err("a descriptor with no descriptor line".to_string()) };
-            let by_pointer = pointee(&param.ty).is_some();
-            let of = if by_pointer { pointee(&param.ty).and_then(|(inner, depth, _)| (depth == 1).then(|| named(inner)).flatten()) } else { named(&param.ty) };
-            if of.is_none_or(|k| k.1 != *handle) || param.is_out {
-                return Err(format!("a descriptor's line on a parameter that is no {handle} in"));
-            }
             return Ok(Some(match list {
-                Some((count, range, most)) if by_pointer => Part::Descriptors { count: position(count)?, range: position(range)?, heap_type, most },
-                Some(_) => return Err("a list of descriptors by value".to_string()),
-                None => Part::Descriptor { heap_type, by_pointer, optional: param.is_optional },
+                Some((count, range, most)) => Part::Descriptors { count: position(count)?, range: position(range)?, heap_type, most },
+                None => Part::Descriptor { heap_type, by_pointer: pointee(&param.ty).is_some(), optional: param.is_optional },
             }));
         }
         if self.g.descriptor_list_member(place, &param.name) {

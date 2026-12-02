@@ -1,5 +1,5 @@
 //! What the generator writes for the Direct3D set (`direct3d-glue`) is, byte for byte, what the repository keeps in
-//! crates/, the crates every suite runs on. With `GAC_WINMD` (the pinned metadata) and `GAC_TREE` (the repository's
+//! crates/, the crates every suite runs on, and the mapping rule it states is the repository's MAPPING.md. With `GAC_WINMD` (the pinned metadata) and `GAC_TREE` (the repository's
 //! root) set, this is the mutation run's oracle for the generator: any change of what it writes is seen. Without them it
 //! checks nothing (the generator's own runs never need the repository).
 
@@ -62,6 +62,11 @@ fn written_equals_the_tree() {
                 differing.push(format!("{folder}/{}", file.display()));
             }
         }
+    }
+    // The mapping rule as the generator states it (src/mapping.rs), which the owner reviews as the tree's MAPPING.md.
+    let kept_mapping = Path::new(&tree).join("tools").join("api-crate-generator").join("MAPPING.md");
+    if std::fs::read(out.join("MAPPING.md")).ok() != std::fs::read(&kept_mapping).ok() {
+        differing.push("MAPPING.md".to_string());
     }
     let _ = std::fs::remove_dir_all(&out);
     assert!(differing.is_empty(), "written differently from the tree: {differing:?}");

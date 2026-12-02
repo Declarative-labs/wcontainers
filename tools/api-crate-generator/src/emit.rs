@@ -550,14 +550,6 @@ impl<'a> Generator<'a> {
         self.interface_api.iter().find(|(k, _)| k.1 == *heap).map(|(_, &api)| api)
     }
 
-    /// The path of the trait's `Descriptor`, named from API `from`.
-    fn descriptor_path(&self, from: usize) -> String {
-        match self.descriptor_api() {
-            Some(api) if api != from => format!("{}::Descriptor", alias(self.apis[api])),
-            _ => "crate::Descriptor".to_string(),
-        }
-    }
-
     /// The kinds an interface pointer of this type may point at.
     fn kinds_deriving(&self, interface_key: &Key) -> Vec<usize> {
         (0..self.kinds.len()).filter(|&kind| self.kinds[kind].ancestors.contains(interface_key)).collect()
@@ -938,11 +930,12 @@ impl<'a> Generator<'a> {
     fn exception_parameter(&self, method: &str, param: &Param, at: At<'_>) -> Option<Passed> {
         if let Some((_, list)) = self.descriptor_of(method, &param.name) {
             // A descriptor (the (heap, index) line): a heap the call holds and an index into it; a list of them; an
-            // optional one by pointer as an `Option`.
-            let one = format!("{}<'_, {}>", self.descriptor_path(at.api), at.api_type);
+            // optional one (by pointer: a structure by value is never null) as an `Option`. The line's methods are its
+            // own API's, so the path is the crate's own.
+            let one = format!("crate::Descriptor<'_, {}>", at.api_type);
             return Some(Passed::In(if list.is_some() {
                 format!("&[{one}]")
-            } else if pointee(&param.ty).is_some() && param.is_optional {
+            } else if param.is_optional {
                 format!("Option<{one}>")
             } else {
                 one

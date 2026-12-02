@@ -95,6 +95,11 @@ pub(crate) fn enter<H: Send + Sync + 'static>(served: &Counted) {
     lock().entry(number.0).or_insert_with(|| served.weak());
 }
 
+/// How many heaps are in the serving glue's numbering now (alive, made by CreateDescriptorHeap), which a test reads.
+pub fn heaps_numbered() -> usize {
+    lock().len()
+}
+
 /// The start the serving glue answers for one of its heaps: its number's; zero for an object whose record holds no number
 /// (a heap no CreateDescriptorHeap of the serving glue made).
 pub(crate) fn served_start_of<H>(found: &Found<H>) -> usize {
