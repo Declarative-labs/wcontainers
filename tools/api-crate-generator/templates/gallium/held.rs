@@ -126,6 +126,11 @@ pub fn within<T: Into<u64> + Copy>(value: T, bits: u32) -> Option<T> {
     (value.into() >> bits == 0).then_some(value)
 }
 
+/// A count of an array's entries, refused past the array's length.
+pub fn counting<T: Into<u64> + Copy>(value: T, length: usize) -> Option<T> {
+    (value.into() <= u64::try_from(length).ok()?).then_some(value)
+}
+
 /// Each element of an array made by `make`, or None if any is refused.
 pub fn each<T, U, const N: usize>(array: &[T; N], make: impl FnMut(&T) -> Option<U>) -> Option<[U; N]> {
     let made: Option<Vec<U>> = array.iter().map(make).collect();
@@ -138,7 +143,17 @@ mod tests {
 
     use wcontainers_gallium_recording::{Log, Object, Recording, RecordingContext};
 
-    use super::{Held, Keys, ObjectKind};
+    use super::{Held, Keys, ObjectKind, counting};
+
+    /// A count up to its array's length is kept, one past it refused, also where the length is past the count's type.
+    #[test]
+    fn counts_kept_up_to_their_arrays_length() {
+        assert_eq!(counting(8_u8, 8), Some(8));
+        assert_eq!(counting(0_u8, 8), Some(0));
+        assert_eq!(counting(9_u8, 8), None);
+        assert_eq!(counting(u8::MAX, 300), Some(u8::MAX));
+        assert_eq!(counting(u32::MAX, 0), None);
+    }
 
     /// Keys list every object and range named, and none for key or address zero.
     #[test]

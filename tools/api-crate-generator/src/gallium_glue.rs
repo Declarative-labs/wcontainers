@@ -255,8 +255,17 @@ impl Writer<'_> {
         let (lifetime, lent) = if borrows { ("'a, ", "&'a ") } else { ("", "&") };
         let mut body = String::new();
         let header = self.header;
+        for (structure, count, array) in COUNTS.iter().filter(|(structure, ..)| *structure == name) {
+            if ![count, array].iter().all(|wanted| fields.iter().any(|field| field.c == **wanted)) {
+                self.failures.push(format!("COUNTS: {structure} has no field {count} or {array}"));
+            }
+        }
         for field in &fields {
-            let (value, _) = owned_value(field, &format!("self.{}", field.rust), &fields, 0, &|inner| refuses(inner, header));
+            let (mut value, _) = owned_value(field, &format!("self.{}", field.rust), &fields, 0, &|inner| refuses(inner, header));
+            if let Some((_, _, array)) = COUNTS.iter().find(|(structure, count, _)| *structure == name && *count == field.c) {
+                let counted = fields.iter().find(|field| field.c == *array).map(|field| field.rust.clone()).unwrap_or_default();
+                value = format!("counting({value}, self.{counted}.len())?");
+            }
             let _ = writeln!(body, "            {}: {value},", field.rust);
         }
         // A structure the driver fills (G5) also goes back: the flat copy of the trait's owned structure, which serve.c
@@ -372,7 +381,7 @@ pub(crate) fn refuses(name: &str, header: &Header) -> bool {
 /// (as `names_keys`).
 fn refuses_inside(name: &str, header: &Header, inside: &[&str]) -> bool {
     let around = [inside, &[name]].concat();
-    fields(name, header).map_or(true, |fields| fields.iter().any(|field| owned_value(field, "self.x", &fields, 0, &|inner| !around.contains(&inner) && refuses_inside(inner, header, &around)).1))
+    COUNTS.iter().any(|(structure, ..)| *structure == name) || fields(name, header).map_or(true, |fields| fields.iter().any(|field| owned_value(field, "self.x", &fields, 0, &|inner| !around.contains(&inner) && refuses_inside(inner, header, &around)).1))
 }
 
 /// The expression of one field's owned value (`place` its Rust expression; inside a closure, a reference), and whether
@@ -498,6 +507,13 @@ const UNION_SELECTED: &[UnionSelected] = &[
     UnionSelected { union: "pipe_sampler_view.u", conditions: &[("is_tex2d_from_buf", "tex2d_from_buf"), ("target == PIPE_BUFFER", "buf")], otherwise: "tex" },
 ];
 
+/// Each count a served structure holds of an array of its own (structure, count, array): the owned structure is refused
+/// where the count is past the array's length, so no implementation reads entries Mesa does not have.
+const COUNTS: &[(&str, &str, &str)] = &[
+    // ("multiple color buffers for multiple render targets", p_state.h:442: nr_cbufs of the PIPE_MAX_COLOR_BUFS cbufs.)
+    ("pipe_framebuffer_state", "nr_cbufs", "cbufs"),
+];
+
 /// Writes flat.h, flat.c (the flattening functions) and flat.rs for the structures the trait layer wrote.
 pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gallium_values::Values, crate_folder: &Path) -> Result<String, String> {
     let mut taken = BTreeSet::new();
@@ -571,7 +587,7 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     for (at, name) in size_names.iter().enumerate() {
         let _ = writeln!(size_checks, "    ({at}, core::mem::size_of::<{}>()),", rust_flat(name));
     }
-    let flat_rs = format!("{HEADER_RUST}//! Mesa's structures as the glue's C copies them (flat.h): mirrors with C's layout (no bit-field, no union, each\n//! object its key), the keys and client memory each names, and the trait's owned structure made from each.\n\nuse wcontainers_gallium::Gallium;\n\nuse crate::FieldLayout;\nuse crate::held::{{Held, Keys, ObjectKind, each, flag, within}};\n\n{}/// Each flat form's index in flat.c's `wc_flat_size` and its size in Rust.\npub const SIZES: &[(u32, usize)] = &[\n{size_checks}];\n\n/// Every field of every flat form, in flat.c's `wc_flat_layout` order: its Mesa structure, its name, its offset and size\n/// in the Rust mirror, its width if Mesa declares it a bit-field, and whether its size in Mesa is its size here (a\n/// number, a flag, an object, client memory or a color; not a structure, flattened, nor a bit-field), or at least its\n/// size there (an enumeration, which Mesa may pack).\npub const FIELDS: &[FieldLayout] = &[\n{field_rows}];\n\n/// The fields of Mesa's structures the flat forms do not carry (`FIELDS_LEFT_OUT` of the generator, each with its reason\n/// in interface.rs): with FIELDS, every field of each structure.\npub const LEFT_OUT: &[(&str, &str)] = &[\n{left_rows}];\n\n/// Every declared value of the trait (values.rs) with its C name, in flat.c's `wc_value` order.\npub fn values() -> Vec<(&'static str, i64)> {{\n    vec![\n{}    ]\n}}\n", writer.rust, crate::gallium_values::rust_list(values));
+    let flat_rs = format!("{HEADER_RUST}//! Mesa's structures as the glue's C copies them (flat.h): mirrors with C's layout (no bit-field, no union, each\n//! object its key), the keys and client memory each names, and the trait's owned structure made from each.\n\nuse wcontainers_gallium::Gallium;\n\nuse crate::FieldLayout;\nuse crate::held::{{Held, Keys, ObjectKind, counting, each, flag, within}};\n\n{}/// Each flat form's index in flat.c's `wc_flat_size` and its size in Rust.\npub const SIZES: &[(u32, usize)] = &[\n{size_checks}];\n\n/// Every field of every flat form, in flat.c's `wc_flat_layout` order: its Mesa structure, its name, its offset and size\n/// in the Rust mirror, its width if Mesa declares it a bit-field, and whether its size in Mesa is its size here (a\n/// number, a flag, an object, client memory or a color; not a structure, flattened, nor a bit-field), or at least its\n/// size there (an enumeration, which Mesa may pack).\npub const FIELDS: &[FieldLayout] = &[\n{field_rows}];\n\n/// The fields of Mesa's structures the flat forms do not carry (`FIELDS_LEFT_OUT` of the generator, each with its reason\n/// in interface.rs): with FIELDS, every field of each structure.\npub const LEFT_OUT: &[(&str, &str)] = &[\n{left_rows}];\n\n/// Every declared value of the trait (values.rs) with its C name, in flat.c's `wc_value` order.\npub fn values() -> Vec<(&'static str, i64)> {{\n    vec![\n{}    ]\n}}\n", writer.rust, crate::gallium_values::rust_list(values));
     write(direct.join("flat.rs"), &flat_rs)?;
     write(direct.join("implementation.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/implementation.rs")))?;
     std::fs::create_dir_all(direct.join("tests")).map_err(|error| error.to_string())?;
