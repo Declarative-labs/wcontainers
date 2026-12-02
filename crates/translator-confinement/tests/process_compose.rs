@@ -442,6 +442,104 @@ fn the_process_composition_covers_this_much_of_the_instruction_list() {
     );
 }
 
+/// The executable sections of an ELF file: their addresses and bytes.
+fn text_of(path: &str) -> Vec<(u64, Vec<u8>)> {
+    use object::{Object, ObjectSection, SectionKind};
+    let data = std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let file = object::File::parse(&*data).unwrap_or_else(|e| panic!("{path}: {e}"));
+    file.sections()
+        .filter(|s| s.kind() == SectionKind::Text)
+        .filter_map(|s| Some((s.address(), s.data().ok()?.to_vec())))
+        .collect()
+}
+
+/// Every piece the translator makes in the process way from the test programs (crates/translator-test/programs, built
+/// for aarch64 Linux and named, space apart, in `ELVES`) is described, and every loop in it passes a look: from each
+/// word at look-ahead none, and from every eighth word at full. It needs the built programs, so it runs only when
+/// asked: `ELVES="..." cargo test --release --test process_compose -- --ignored`.
+#[test]
+#[ignore = "needs the test programs built, named in ELVES"]
+fn the_process_composition_covers_every_piece_of_the_test_programs() {
+    let elves: Vec<String> = std::env::var("ELVES")
+        .expect("ELVES names the built test programs")
+        .split_whitespace()
+        .map(String::from)
+        .collect();
+    assert!(!elves.is_empty(), "ELVES names at least one program");
+    let mut counts = [Count::default(), Count::default()];
+    for path in &elves {
+        for (address, text) in text_of(path) {
+            for at in (0..text.len().saturating_sub(3)).step_by(4) {
+                for (look_ahead, count) in [LookAhead::None, LookAhead::Full]
+                    .into_iter()
+                    .zip(counts.iter_mut())
+                {
+                    if look_ahead == LookAhead::Full && at % 32 != 0 {
+                        continue;
+                    }
+                    let request = NativeRequest {
+                        look_ahead,
+                        exact_replay: true,
+                        stop: false,
+                        step: false,
+                    };
+                    let guest = address + at as u64;
+                    let Some(out) = translate_instructions::<Arm64>(
+                        &text[at..],
+                        guest,
+                        &request,
+                        &Way::Process,
+                        &(),
+                    ) else {
+                        continue;
+                    };
+                    let words: Vec<u32> = out
+                        .bytes()
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|w| u32::from_le_bytes(*w))
+                        .collect();
+                    count.pieces += 1;
+                    match describe(&words) {
+                        Ok(descs) => {
+                            count.described += 1;
+                            count.ranked += u64::from(
+                                rank_looking(&descs, words.len(), &looks(&words)).is_ok(),
+                            );
+                        }
+                        Err(e) => {
+                            let entry = count.why.entry(e).or_insert((0, String::new()));
+                            entry.0 += 1;
+                            entry.1 = format!("{path} {guest:#x}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (name, count) in ["none", "full"].into_iter().zip(&counts) {
+        println!(
+            "programs {}: look-ahead {name}: pieces {} described {} ranked {}",
+            elves.len(),
+            count.pieces,
+            count.described,
+            count.ranked
+        );
+        for (e, (n, example)) in count.why.iter().take(12) {
+            println!("    {n} {e}: e.g. {example}");
+        }
+    }
+    for count in &counts {
+        assert!(count.pieces > 0, "the programs hold pieces");
+        assert_eq!(
+            (count.described, count.ranked),
+            (count.pieces, count.pieces),
+            "every piece described and ranked"
+        );
+    }
+}
+
 /// The words this file builds are Arm's encodings (Arm ARM: MOVZ, MOVK, BR, STR and BLR, UBFIZ, BFXIL, EOR, ADR, ADD
 /// (extended register); checked against GNU as 2.44 by hand).
 #[test]
