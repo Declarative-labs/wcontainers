@@ -426,6 +426,10 @@ fn the_implementations_identity_lies() {
         }
         println!("LIE implementation's {what}, panic: {told} panics told");
         assert!(told > 0, "{what}: the panics were told");
+        assert!(
+            hostile::calls_at(site) > 0,
+            "{what}: its own site counted its calls"
+        );
         told = 0;
         for every in [1, 3] {
             plan(site, Way::Reenter, When::Every(every));

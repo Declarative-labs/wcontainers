@@ -142,34 +142,6 @@ impl Live {
     }
 }
 
-std::thread_local! {
-    /// The objects the next makings of each kind on this thread answer, by kind, oldest first (`answer_next`).
-    static ANSWER_NEXT: std::cell::RefCell<std::collections::BTreeMap<&'static str, std::collections::VecDeque<Arc<Live>>>> = std::cell::RefCell::default();
-}
-
-/// The object a making of `kind` answers: the oldest set by `answer_next` on this thread, else a new one.
-#[allow(dead_code, reason = "a recorder of no kinds makes none")]
-fn live_for(kind: &'static str) -> Arc<Live> {
-    ANSWER_NEXT
-        .with(|next| {
-            next.borrow_mut()
-                .get_mut(kind)
-                .and_then(std::collections::VecDeque::pop_front)
-        })
-        .unwrap_or_else(Live::new)
-}
-
-/// Makes the next making of `kind` on this thread answer `live`'s object.
-#[allow(dead_code, reason = "a recorder of no kinds makes none")]
-fn answer_next_as(kind: &'static str, live: &Arc<Live>) {
-    ANSWER_NEXT.with(|next| {
-        next.borrow_mut()
-            .entry(kind)
-            .or_default()
-            .push_back(Arc::clone(live))
-    });
-}
-
 impl Drop for Live {
     fn drop(&mut self) {
         LIVE.fetch_sub(1, Ordering::SeqCst);
@@ -183,18 +155,12 @@ pub struct RecordedBlob<A> {
 }
 
 impl<A> RecordedBlob<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own.
     pub fn new() -> RecordedBlob<A> {
         RecordedBlob {
-            live: live_for("Blob"),
+            live: Live::new(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("Blob", &self.live);
     }
 
     /// The object's identity.
@@ -242,18 +208,12 @@ pub struct RecordedDestructionNotifier<A> {
 }
 
 impl<A> RecordedDestructionNotifier<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own.
     pub fn new() -> RecordedDestructionNotifier<A> {
         RecordedDestructionNotifier {
-            live: live_for("DestructionNotifier"),
+            live: Live::new(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("DestructionNotifier", &self.live);
     }
 
     /// The object's identity.

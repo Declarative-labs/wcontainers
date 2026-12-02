@@ -146,37 +146,31 @@ impl Live {
     }
 }
 
-std::thread_local! {
-    /// The objects the next makings of each kind on this thread answer, by kind, oldest first (`answer_next`).
-    static ANSWER_NEXT: std::cell::RefCell<std::collections::BTreeMap<&'static str, std::collections::VecDeque<Arc<Live>>>> = std::cell::RefCell::default();
-}
-
-/// The object a making of `kind` answers: the oldest set by `answer_next` on this thread, else a new one.
-#[allow(dead_code, reason = "a recorder of no kinds makes none")]
-fn live_for(kind: &'static str) -> Arc<Live> {
-    ANSWER_NEXT
-        .with(|next| {
-            next.borrow_mut()
-                .get_mut(kind)
-                .and_then(std::collections::VecDeque::pop_front)
-        })
-        .unwrap_or_else(Live::new)
-}
-
-/// Makes the next making of `kind` on this thread answer `live`'s object.
-#[allow(dead_code, reason = "a recorder of no kinds makes none")]
-fn answer_next_as(kind: &'static str, live: &Arc<Live>) {
-    ANSWER_NEXT.with(|next| {
-        next.borrow_mut()
-            .entry(kind)
-            .or_default()
-            .push_back(Arc::clone(live))
-    });
-}
-
 impl Drop for Live {
     fn drop(&mut self) {
         LIVE.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+std::thread_local! {
+    /// The identities the next makings of objects on this thread answer, oldest first (`answer_next`).
+    static ANSWER_NEXT: std::cell::RefCell<std::collections::VecDeque<u64>> = std::cell::RefCell::default();
+}
+
+/// Makes the next making of an object on this thread (a method's answer, as a real system's getter answers the object
+/// that was set) answer the object of identity `identity`, which is then equal to it.
+pub fn answer_next(identity: u64) {
+    ANSWER_NEXT.with(|next| next.borrow_mut().push_back(identity));
+}
+
+/// The object a making answers: of the oldest identity `answer_next` named on this thread, else a new one.
+fn live_for() -> Arc<Live> {
+    match ANSWER_NEXT.with(|next| next.borrow_mut().pop_front()) {
+        Some(identity) => {
+            LIVE.fetch_add(1, Ordering::SeqCst);
+            Arc::new(Live(identity))
+        }
+        None => Live::new(),
     }
 }
 
@@ -333,18 +327,12 @@ pub struct RecordedAuthenticatedChannel<A> {
 }
 
 impl<A> RecordedAuthenticatedChannel<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedAuthenticatedChannel<A> {
         RecordedAuthenticatedChannel {
-            live: live_for("AuthenticatedChannel"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("AuthenticatedChannel", &self.live);
     }
 
     /// The object's identity.
@@ -392,18 +380,12 @@ pub struct RecordedBlendState<A> {
 }
 
 impl<A> RecordedBlendState<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedBlendState<A> {
         RecordedBlendState {
-            live: live_for("BlendState"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("BlendState", &self.live);
     }
 
     /// The object's identity.
@@ -451,18 +433,12 @@ pub struct RecordedBuffer<A> {
 }
 
 impl<A> RecordedBuffer<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedBuffer<A> {
         RecordedBuffer {
-            live: live_for("Buffer"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("Buffer", &self.live);
     }
 
     /// The object's identity.
@@ -510,18 +486,12 @@ pub struct RecordedClassInstance<A> {
 }
 
 impl<A> RecordedClassInstance<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedClassInstance<A> {
         RecordedClassInstance {
-            live: live_for("ClassInstance"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("ClassInstance", &self.live);
     }
 
     /// The object's identity.
@@ -569,18 +539,12 @@ pub struct RecordedClassLinkage<A> {
 }
 
 impl<A> RecordedClassLinkage<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedClassLinkage<A> {
         RecordedClassLinkage {
-            live: live_for("ClassLinkage"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("ClassLinkage", &self.live);
     }
 
     /// The object's identity.
@@ -628,18 +592,12 @@ pub struct RecordedCommandList<A> {
 }
 
 impl<A> RecordedCommandList<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedCommandList<A> {
         RecordedCommandList {
-            live: live_for("CommandList"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("CommandList", &self.live);
     }
 
     /// The object's identity.
@@ -687,18 +645,12 @@ pub struct RecordedComputeShader<A> {
 }
 
 impl<A> RecordedComputeShader<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedComputeShader<A> {
         RecordedComputeShader {
-            live: live_for("ComputeShader"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("ComputeShader", &self.live);
     }
 
     /// The object's identity.
@@ -746,18 +698,12 @@ pub struct RecordedCounter<A> {
 }
 
 impl<A> RecordedCounter<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedCounter<A> {
         RecordedCounter {
-            live: live_for("Counter"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("Counter", &self.live);
     }
 
     /// The object's identity.
@@ -805,18 +751,12 @@ pub struct RecordedCryptoSession<A> {
 }
 
 impl<A> RecordedCryptoSession<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedCryptoSession<A> {
         RecordedCryptoSession {
-            live: live_for("CryptoSession"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("CryptoSession", &self.live);
     }
 
     /// The object's identity.
@@ -864,18 +804,12 @@ pub struct RecordedDebug<A> {
 }
 
 impl<A> RecordedDebug<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedDebug<A> {
         RecordedDebug {
-            live: live_for("Debug"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("Debug", &self.live);
     }
 
     /// The object's identity.
@@ -923,18 +857,12 @@ pub struct RecordedDepthStencilState<A> {
 }
 
 impl<A> RecordedDepthStencilState<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedDepthStencilState<A> {
         RecordedDepthStencilState {
-            live: live_for("DepthStencilState"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("DepthStencilState", &self.live);
     }
 
     /// The object's identity.
@@ -982,18 +910,12 @@ pub struct RecordedDepthStencilView<A> {
 }
 
 impl<A> RecordedDepthStencilView<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedDepthStencilView<A> {
         RecordedDepthStencilView {
-            live: live_for("DepthStencilView"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("DepthStencilView", &self.live);
     }
 
     /// The object's identity.
@@ -1041,18 +963,12 @@ pub struct RecordedDevice<A> {
 }
 
 impl<A> RecordedDevice<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedDevice<A> {
         RecordedDevice {
-            live: live_for("Device"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("Device", &self.live);
     }
 
     /// The object's identity.
@@ -1100,18 +1016,12 @@ pub struct RecordedDeviceContext<A> {
 }
 
 impl<A> RecordedDeviceContext<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedDeviceContext<A> {
         RecordedDeviceContext {
-            live: live_for("DeviceContext"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("DeviceContext", &self.live);
     }
 
     /// The object's identity.
@@ -1159,18 +1069,12 @@ pub struct RecordedDomainShader<A> {
 }
 
 impl<A> RecordedDomainShader<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedDomainShader<A> {
         RecordedDomainShader {
-            live: live_for("DomainShader"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("DomainShader", &self.live);
     }
 
     /// The object's identity.
@@ -1218,18 +1122,12 @@ pub struct RecordedFence<A> {
 }
 
 impl<A> RecordedFence<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedFence<A> {
         RecordedFence {
-            live: live_for("Fence"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("Fence", &self.live);
     }
 
     /// The object's identity.
@@ -1277,18 +1175,12 @@ pub struct RecordedGeometryShader<A> {
 }
 
 impl<A> RecordedGeometryShader<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedGeometryShader<A> {
         RecordedGeometryShader {
-            live: live_for("GeometryShader"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("GeometryShader", &self.live);
     }
 
     /// The object's identity.
@@ -1336,18 +1228,12 @@ pub struct RecordedHullShader<A> {
 }
 
 impl<A> RecordedHullShader<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedHullShader<A> {
         RecordedHullShader {
-            live: live_for("HullShader"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("HullShader", &self.live);
     }
 
     /// The object's identity.
@@ -1395,18 +1281,12 @@ pub struct RecordedInfoQueue<A> {
 }
 
 impl<A> RecordedInfoQueue<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedInfoQueue<A> {
         RecordedInfoQueue {
-            live: live_for("InfoQueue"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("InfoQueue", &self.live);
     }
 
     /// The object's identity.
@@ -1454,18 +1334,12 @@ pub struct RecordedInputLayout<A> {
 }
 
 impl<A> RecordedInputLayout<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedInputLayout<A> {
         RecordedInputLayout {
-            live: live_for("InputLayout"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("InputLayout", &self.live);
     }
 
     /// The object's identity.
@@ -1513,18 +1387,12 @@ pub struct RecordedMultithread<A> {
 }
 
 impl<A> RecordedMultithread<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedMultithread<A> {
         RecordedMultithread {
-            live: live_for("Multithread"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("Multithread", &self.live);
     }
 
     /// The object's identity.
@@ -1572,18 +1440,12 @@ pub struct RecordedPixelShader<A> {
 }
 
 impl<A> RecordedPixelShader<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedPixelShader<A> {
         RecordedPixelShader {
-            live: live_for("PixelShader"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("PixelShader", &self.live);
     }
 
     /// The object's identity.
@@ -1631,18 +1493,12 @@ pub struct RecordedPredicate<A> {
 }
 
 impl<A> RecordedPredicate<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedPredicate<A> {
         RecordedPredicate {
-            live: live_for("Predicate"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("Predicate", &self.live);
     }
 
     /// The object's identity.
@@ -1690,18 +1546,12 @@ pub struct RecordedQuery<A> {
 }
 
 impl<A> RecordedQuery<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedQuery<A> {
         RecordedQuery {
-            live: live_for("Query"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("Query", &self.live);
     }
 
     /// The object's identity.
@@ -1749,18 +1599,12 @@ pub struct RecordedRasterizerState<A> {
 }
 
 impl<A> RecordedRasterizerState<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedRasterizerState<A> {
         RecordedRasterizerState {
-            live: live_for("RasterizerState"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("RasterizerState", &self.live);
     }
 
     /// The object's identity.
@@ -1808,18 +1652,12 @@ pub struct RecordedRefDefaultTrackingOptions<A> {
 }
 
 impl<A> RecordedRefDefaultTrackingOptions<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedRefDefaultTrackingOptions<A> {
         RecordedRefDefaultTrackingOptions {
-            live: live_for("RefDefaultTrackingOptions"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("RefDefaultTrackingOptions", &self.live);
     }
 
     /// The object's identity.
@@ -1867,18 +1705,12 @@ pub struct RecordedRefTrackingOptions<A> {
 }
 
 impl<A> RecordedRefTrackingOptions<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedRefTrackingOptions<A> {
         RecordedRefTrackingOptions {
-            live: live_for("RefTrackingOptions"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("RefTrackingOptions", &self.live);
     }
 
     /// The object's identity.
@@ -1926,18 +1758,12 @@ pub struct RecordedRenderTargetView<A> {
 }
 
 impl<A> RecordedRenderTargetView<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedRenderTargetView<A> {
         RecordedRenderTargetView {
-            live: live_for("RenderTargetView"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("RenderTargetView", &self.live);
     }
 
     /// The object's identity.
@@ -1985,18 +1811,12 @@ pub struct RecordedSamplerState<A> {
 }
 
 impl<A> RecordedSamplerState<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedSamplerState<A> {
         RecordedSamplerState {
-            live: live_for("SamplerState"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("SamplerState", &self.live);
     }
 
     /// The object's identity.
@@ -2044,18 +1864,12 @@ pub struct RecordedShaderResourceView<A> {
 }
 
 impl<A> RecordedShaderResourceView<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedShaderResourceView<A> {
         RecordedShaderResourceView {
-            live: live_for("ShaderResourceView"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("ShaderResourceView", &self.live);
     }
 
     /// The object's identity.
@@ -2103,18 +1917,12 @@ pub struct RecordedShaderTrace<A> {
 }
 
 impl<A> RecordedShaderTrace<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedShaderTrace<A> {
         RecordedShaderTrace {
-            live: live_for("ShaderTrace"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("ShaderTrace", &self.live);
     }
 
     /// The object's identity.
@@ -2162,18 +1970,12 @@ pub struct RecordedShaderTraceFactory<A> {
 }
 
 impl<A> RecordedShaderTraceFactory<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedShaderTraceFactory<A> {
         RecordedShaderTraceFactory {
-            live: live_for("ShaderTraceFactory"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("ShaderTraceFactory", &self.live);
     }
 
     /// The object's identity.
@@ -2221,18 +2023,12 @@ pub struct RecordedSwitchToRef<A> {
 }
 
 impl<A> RecordedSwitchToRef<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedSwitchToRef<A> {
         RecordedSwitchToRef {
-            live: live_for("SwitchToRef"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("SwitchToRef", &self.live);
     }
 
     /// The object's identity.
@@ -2280,18 +2076,12 @@ pub struct RecordedTexture1D<A> {
 }
 
 impl<A> RecordedTexture1D<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedTexture1D<A> {
         RecordedTexture1D {
-            live: live_for("Texture1D"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("Texture1D", &self.live);
     }
 
     /// The object's identity.
@@ -2339,18 +2129,12 @@ pub struct RecordedTexture2D<A> {
 }
 
 impl<A> RecordedTexture2D<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedTexture2D<A> {
         RecordedTexture2D {
-            live: live_for("Texture2D"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("Texture2D", &self.live);
     }
 
     /// The object's identity.
@@ -2398,18 +2182,12 @@ pub struct RecordedTexture3D<A> {
 }
 
 impl<A> RecordedTexture3D<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedTexture3D<A> {
         RecordedTexture3D {
-            live: live_for("Texture3D"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("Texture3D", &self.live);
     }
 
     /// The object's identity.
@@ -2457,18 +2235,12 @@ pub struct RecordedTracingDevice<A> {
 }
 
 impl<A> RecordedTracingDevice<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedTracingDevice<A> {
         RecordedTracingDevice {
-            live: live_for("TracingDevice"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("TracingDevice", &self.live);
     }
 
     /// The object's identity.
@@ -2516,18 +2288,12 @@ pub struct RecordedUnorderedAccessView<A> {
 }
 
 impl<A> RecordedUnorderedAccessView<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedUnorderedAccessView<A> {
         RecordedUnorderedAccessView {
-            live: live_for("UnorderedAccessView"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("UnorderedAccessView", &self.live);
     }
 
     /// The object's identity.
@@ -2575,18 +2341,12 @@ pub struct RecordedVertexShader<A> {
 }
 
 impl<A> RecordedVertexShader<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedVertexShader<A> {
         RecordedVertexShader {
-            live: live_for("VertexShader"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("VertexShader", &self.live);
     }
 
     /// The object's identity.
@@ -2634,18 +2394,12 @@ pub struct RecordedVideoContext<A> {
 }
 
 impl<A> RecordedVideoContext<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedVideoContext<A> {
         RecordedVideoContext {
-            live: live_for("VideoContext"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("VideoContext", &self.live);
     }
 
     /// The object's identity.
@@ -2693,18 +2447,12 @@ pub struct RecordedVideoDecoder<A> {
 }
 
 impl<A> RecordedVideoDecoder<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedVideoDecoder<A> {
         RecordedVideoDecoder {
-            live: live_for("VideoDecoder"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("VideoDecoder", &self.live);
     }
 
     /// The object's identity.
@@ -2752,18 +2500,12 @@ pub struct RecordedVideoDecoderOutputView<A> {
 }
 
 impl<A> RecordedVideoDecoderOutputView<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedVideoDecoderOutputView<A> {
         RecordedVideoDecoderOutputView {
-            live: live_for("VideoDecoderOutputView"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("VideoDecoderOutputView", &self.live);
     }
 
     /// The object's identity.
@@ -2811,18 +2553,12 @@ pub struct RecordedVideoDevice<A> {
 }
 
 impl<A> RecordedVideoDevice<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedVideoDevice<A> {
         RecordedVideoDevice {
-            live: live_for("VideoDevice"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("VideoDevice", &self.live);
     }
 
     /// The object's identity.
@@ -2870,18 +2606,12 @@ pub struct RecordedVideoProcessor<A> {
 }
 
 impl<A> RecordedVideoProcessor<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedVideoProcessor<A> {
         RecordedVideoProcessor {
-            live: live_for("VideoProcessor"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("VideoProcessor", &self.live);
     }
 
     /// The object's identity.
@@ -2929,18 +2659,12 @@ pub struct RecordedVideoProcessorEnumerator<A> {
 }
 
 impl<A> RecordedVideoProcessorEnumerator<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedVideoProcessorEnumerator<A> {
         RecordedVideoProcessorEnumerator {
-            live: live_for("VideoProcessorEnumerator"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("VideoProcessorEnumerator", &self.live);
     }
 
     /// The object's identity.
@@ -2988,18 +2712,12 @@ pub struct RecordedVideoProcessorInputView<A> {
 }
 
 impl<A> RecordedVideoProcessorInputView<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedVideoProcessorInputView<A> {
         RecordedVideoProcessorInputView {
-            live: live_for("VideoProcessorInputView"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("VideoProcessorInputView", &self.live);
     }
 
     /// The object's identity.
@@ -3047,18 +2765,12 @@ pub struct RecordedVideoProcessorOutputView<A> {
 }
 
 impl<A> RecordedVideoProcessorOutputView<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedVideoProcessorOutputView<A> {
         RecordedVideoProcessorOutputView {
-            live: live_for("VideoProcessorOutputView"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("VideoProcessorOutputView", &self.live);
     }
 
     /// The object's identity.
@@ -3106,18 +2818,12 @@ pub struct RecordedDeviceContextState<A> {
 }
 
 impl<A> RecordedDeviceContextState<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedDeviceContextState<A> {
         RecordedDeviceContextState {
-            live: live_for("DeviceContextState"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("DeviceContextState", &self.live);
     }
 
     /// The object's identity.
@@ -3165,18 +2871,12 @@ pub struct RecordedUserDefinedAnnotation<A> {
 }
 
 impl<A> RecordedUserDefinedAnnotation<A> {
-    /// The object every making of the kind answers: a new one, of an identity of its own, or the one `answer_next` set.
+    /// A new object, of an identity of its own, or the one `answer_next` named.
     pub fn new() -> RecordedUserDefinedAnnotation<A> {
         RecordedUserDefinedAnnotation {
-            live: live_for("UserDefinedAnnotation"),
+            live: live_for(),
             api: PhantomData,
         }
-    }
-
-    /// Makes the next making of this kind on this thread (a method's answer, as a real system's getter answers the
-    /// object that was set) answer this very object.
-    pub fn answer_next(&self) {
-        answer_next_as("UserDefinedAnnotation", &self.live);
     }
 
     /// The object's identity.
