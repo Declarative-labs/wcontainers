@@ -1212,9 +1212,7 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
                     let served = serve(
                         KEY,
                         object,
-                        this_weak.map_or_else(record, |weak| {
-                            record_related(crate::heaps::DEVICE_ROLE, weak)
-                        }),
+                        record(),
                         descriptor_heap_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
                         >,
@@ -1437,9 +1435,7 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
                     let served = serve(
                         KEY,
                         object,
-                        this_weak.map_or_else(record, |weak| {
-                            record_related(crate::heaps::DEVICE_ROLE, weak)
-                        }),
+                        record(),
                         descriptor_heap_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
                         >,
@@ -1687,9 +1683,7 @@ pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::
                     let served = serve(
                         KEY,
                         object,
-                        this_weak.map_or_else(record, |weak| {
-                            record_related(crate::heaps::DEVICE_ROLE, weak)
-                        }),
+                        record(),
                         descriptor_heap_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
                         >,
@@ -2193,9 +2187,7 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
                     let served = serve(
                         KEY,
                         object,
-                        this_weak.map_or_else(record, |weak| {
-                            record_related(crate::heaps::DEVICE_ROLE, weak)
-                        }),
+                        record(),
                         descriptor_heap_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
                         >,
@@ -2598,9 +2590,7 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
                     let served = serve(
                         KEY,
                         object,
-                        this_weak.map_or_else(record, |weak| {
-                            record_related(crate::heaps::DEVICE_ROLE, weak)
-                        }),
+                        record(),
                         descriptor_heap_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
                         >,
@@ -2830,9 +2820,7 @@ pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>
                     let served = serve(
                         KEY,
                         object,
-                        this_weak.map_or_else(record, |weak| {
-                            record_related(crate::heaps::DEVICE_ROLE, weak)
-                        }),
+                        record(),
                         descriptor_heap_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
                         >,
@@ -3207,9 +3195,7 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
                     let served = serve(
                         KEY,
                         object,
-                        this_weak.map_or_else(record, |weak| {
-                            record_related(crate::heaps::DEVICE_ROLE, weak)
-                        }),
+                        record(),
                         descriptor_heap_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
                         >,

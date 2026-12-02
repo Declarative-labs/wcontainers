@@ -805,8 +805,10 @@ impl Writer<'_, '_> {
                         for kind in (0..self.g.kinds.len()).filter(|&k| self.g.kinds[k].api == api_of) {
                             let kind_type = self.kind_type(kind, api_type);
                             let interfaces = self.interfaces_fn(kind, api_of);
-                            // Only a kind the descriptor line judges by its device records it (a heap, a list).
-                            let judged = self.descriptor_device_kinds(api_of).contains(&kind);
+                            // Only a kind the descriptor line judges by its device records it: a list, and a heap the line's
+                            // making method made (a heap another method made has no number, and no descriptor of it passes).
+                            let heap_elsewhere = self.descriptor_kinds(api_of).is_some_and(|(_, heap)| heap == kind) && made_heap.is_none();
+                            let judged = self.descriptor_device_kinds(api_of).contains(&kind) && !heap_elsewhere;
                             let mut made_record = if device_maker && judged { "this_weak.map_or_else(record, |weak| record_related(crate::heaps::DEVICE_ROLE, weak))".to_string() } else { "record()".to_string() };
                             let mut entered = String::new();
                             // A heap the descriptor line's making method made: its description and number recorded, and the
