@@ -45,7 +45,7 @@ pub struct VertexElementsList {
 /// Mesa's own drivers keep their names in buffers of fixed size too.
 pub const BYTES: usize = 256;
 
-/// Bytes the implementation gives Mesa (a name), as serve.c's `struct wc_bytes`.
+/// The bytes the implementation gives Mesa (a name), as serve.c's `struct wc_bytes`.
 ///
 /// C keeps all BYTES and reads them as text, which ends at the first zero byte.
 #[repr(C)]
@@ -785,7 +785,7 @@ mod tests {
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
     }
 
-    /// A resource is let go of once, and a resource of a key not held, or not made, reaches no implementation.
+    /// Each way a resource's entry refuses, and its one release, as C relies on them.
     ///
     /// A resource let go of by a key not held answers 0 (nothing live; C frees nothing), and one asked of a screen not
     /// served, or from a template with a bit-field past its width (as C cannot pass it), is none (0). A resource made is

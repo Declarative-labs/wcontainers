@@ -1626,7 +1626,7 @@ fn a_refused_context_is_none() {
     });
 }
 
-/// A resource made from caller.c's template reaches the implementation and Mesa as templated, and ends at its release.
+/// Mesa's resources are made as their template says and end when let go of.
 ///
 /// A resource made from caller.c's template of every field its own reaches the implementation as that template
 /// (`RESOURCE_FILLED`), and Mesa's object holds what Mesa reads back of it (caller.c's checks: every field of the
