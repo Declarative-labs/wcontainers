@@ -1323,9 +1323,9 @@ struct Arm64Bound {
 fn every_frame_and_group_bound_holds_on_both_sides_of_its_byte_arm64() {
     let fine = Stopped::Finished(0);
     let bounds = [
-        // Two meeting rows first: a frame on the one way out of a branch (the other returns, so nothing joins it) is met
-        // with itself at every pass, so a meeting that moves a bound by a byte settles there, while two ways that meet
-        // (the last row) never settle.
+        // A frame on the one way out of a branch (the other returns, so nothing joins it) is met with itself at every
+        // pass, so a meeting that moves a bound by a byte settles there; where two ways meet it never settles, so that
+        // place has a test of its own (`every_frame_bound_holds_where_two_ways_meet_arm64`).
         Arm64Bound {
             place: "a frame on the one way out of a branch, met with itself: its bottom",
             code: |at| {
@@ -1709,33 +1709,13 @@ fn every_frame_and_group_bound_holds_on_both_sides_of_its_byte_arm64() {
             step: 1,
             ends: [((0, 1), fine, 0), ((2, 0), read_fault(STACK), 0)],
         },
-        // Last: two ways that meet, whose meeting a plant that moves its bounds by a byte never settles.
-        Arm64Bound {
-            place: "two ways' frames meet in a byte, or only touch: a frame known, or nothing",
-            code: |up| {
-                let up = up as u32;
-                assembled(|ops| {
-                    ways(
-                        ops,
-                        |ops| stack_down(ops, 32),
-                        |ops| {
-                            stack_down(ops, 32);
-                            stack_down(ops, 17 << SHIFTED_IMMEDIATE);
-                            stack_up(ops, 16 << SHIFTED_IMMEDIATE);
-                            stack_up(ops, (1 << SHIFTED_IMMEDIATE) - up);
-                        },
-                    );
-                    load_byte_at_sp(ops, 31);
-                })
-            },
-            start: |up| from_stack(32 + up, &[page(0)]),
-            tested: 31,
-            untested: 32,
-            step: 1,
-            ends: [((0, 2), fine, 0), ((1, 2), fine, 0)],
-        },
     ];
-    // Every side of every place, so one run names each place that does not hold.
+    holds_on_both_sides(bounds);
+}
+
+/// Runs and translates each ARM64 bound on both sides, and states every side of every place at once, so one run names
+/// each place that does not hold.
+fn holds_on_both_sides<const N: usize>(bounds: [Arm64Bound; N]) {
     let mut got = Vec::new();
     let mut want = Vec::new();
     for bound in bounds {
@@ -1763,6 +1743,37 @@ fn every_frame_and_group_bound_holds_on_both_sides_of_its_byte_arm64() {
         "at each place and value: the accesses checked alone and the frame and group checks, the stop, and the times \
          it left to code that checks every access"
     );
+}
+
+/// Where two ways meet, on ARM64: kept apart from the other places, since a meeting that moves a bound by a byte never
+/// settles where two ways meet, while every other place states its value.
+#[test]
+fn every_frame_bound_holds_where_two_ways_meet_arm64() {
+    let fine = Stopped::Finished(0);
+    holds_on_both_sides([Arm64Bound {
+        place: "two ways' frames meet in a byte, or only touch: a frame known, or nothing",
+        code: |up| {
+            let up = up as u32;
+            assembled(|ops| {
+                ways(
+                    ops,
+                    |ops| stack_down(ops, 32),
+                    |ops| {
+                        stack_down(ops, 32);
+                        stack_down(ops, 17 << SHIFTED_IMMEDIATE);
+                        stack_up(ops, 16 << SHIFTED_IMMEDIATE);
+                        stack_up(ops, (1 << SHIFTED_IMMEDIATE) - up);
+                    },
+                );
+                load_byte_at_sp(ops, 31);
+            })
+        },
+        start: |up| from_stack(32 + up, &[page(0)]),
+        tested: 31,
+        untested: 32,
+        step: 1,
+        ends: [((0, 2), fine, 0), ((1, 2), fine, 0)],
+    }]);
 }
 
 /// `movz x5, #4`, then a loop of `body`, `subs x5, x5, #1` and `b.ne` back: four turns, then an exit.
