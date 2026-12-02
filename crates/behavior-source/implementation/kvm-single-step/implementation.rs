@@ -413,10 +413,10 @@ impl KvmSingleStepMachine {
         resolved: &Resolved,
     ) -> Option<u64> {
         let mapped = &resolved.mapped;
-        if SLOT_PAGES + count_guest_pages(mapped) > ARENA_PAGES {
+        let mut next_free_page = ARENA.start;
+        if SLOT_PAGES + count_guest_pages(mapped) > (ARENA.end - next_free_page) / PAGE_SIZE {
             return None;
         }
-        let mut next_free_page = ARENA.start;
         let slot = allocate(&mut next_free_page);
         let top = allocate(&mut next_free_page);
         self.fill_table(top, to_unmapped_entry(TOP_LEVEL));

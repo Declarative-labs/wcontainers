@@ -1903,7 +1903,7 @@ fn a_state_after_one_with_more_changes_than_are_paired_reads_none_of_its_values(
 }
 
 /// After a load panics, here a checked one whose guest lacks the page of a value, the next state starts the resident
-/// pages anew: it reads the value its own memory gives, and the checked load finds the guest holding its memory.
+/// pages anew: a load from DATA, which the earlier state mapped and this one does not, faults at the last level.
 #[test]
 #[ignore = "needs KVM"]
 fn a_state_after_a_load_that_panicked_starts_the_resident_pages_anew() {
@@ -1921,18 +1921,18 @@ fn a_state_after_a_load_that_panicked_starts_the_resident_pages_anew() {
         run_on(&mut chip, &state);
     }));
     assert!(panicked.is_err(), "the checked load did not panic");
-    let mut load = to_state(LOAD, DATA + 64, ConditionFlags::empty());
-    load.memory_mutations.push(MemoryDelta::ValueAssignment {
-        start: DATA + 64,
-        bytes: Cow::Borrowed(&TWO_BYTES),
+    let mut unmapped = to_state(LOAD, DATA, ConditionFlags::empty());
+    unmapped.memory_mutations.retain(|delta| {
+        !matches!(delta, MemoryDelta::PermissionAssignment { addresses, .. } if addresses.start == DATA)
     });
-    let after = to_after(&mut chip, load);
+    let fault = Exception::DataAbort {
+        status: FaultStatus::TranslationFaultLevel3,
+        access: AccessDirection::Read,
+        address: DATA,
+    };
     assert_eq!(
-        (
-            after.processor.exception,
-            after.processor.general_purpose_registers[0]
-        ),
-        (None, u64::from(u16::from_le_bytes(TWO_BYTES)))
+        run_on(&mut chip, &unmapped),
+        (Some(fault), CODE, Vec::new())
     );
 }
 
