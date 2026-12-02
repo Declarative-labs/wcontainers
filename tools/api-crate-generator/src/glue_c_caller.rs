@@ -765,12 +765,9 @@ pub(in crate::emit) fn write_c_caller(writer: &Writer<'_, '_>, crates: &Path) ->
     for &api in served.iter().filter(|&&api| own_library(api)) {
         dev.push(format!("{}-hostile = {{ path = \"../../../{}/implementation/hostile\" }}", package(g.apis[api]), g.apis[api].folder));
     }
-    // The other hostile crates whose counts the C caller reads, each once.
+    // The hostile crates whose counts the C caller reads (`with_dev_dependencies` keeps the first line of each package).
     for &api in &hostiles {
-        let line = format!("{}-hostile = {{ path = \"../../../{}/implementation/hostile\" }}", package(g.apis[api]), g.apis[api].folder);
-        if api != d3d11 && !dev.contains(&line) {
-            dev.push(line);
-        }
+        dev.push(format!("{}-hostile = {{ path = \"../../../{}/implementation/hostile\" }}", package(g.apis[api]), g.apis[api].folder));
     }
     dev.push(format!("{} = {{ path = \"../..\" }}", package(g.apis[d3d11])));
     for spec in g.apis.iter() {
