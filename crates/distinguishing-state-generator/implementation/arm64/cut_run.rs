@@ -3048,7 +3048,7 @@ const FAMILIES: [(&str, &str, Instruction<Infallible>); 78] = [
     // writes, FPCR where a compare compares nothing, and FFR as the offset of a first-fault load.
     ("word", "UnsignedImmediate", Instruction::MsrImmediate),
     ("condition_holds", "Condition and ConditionFlags", Instruction::FccmpSingle),
-    ("moved", "ElementPlacement", Instruction::Ldff1bGatherImmediate32),
+    ("moved", "AccessPlacement", Instruction::Ldff1bGatherImmediate32),
 ];
 
 /// Every fact the generator learns, from every operand kind that can set it, decides the states: for one instruction
