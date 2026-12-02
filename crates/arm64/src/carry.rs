@@ -161,9 +161,11 @@ fn named_registers(instructions: &[I]) -> u32 {
         let (uses, defs) = touched(i);
         n.union(uses).union(defs)
     });
+    // Each register's bit once, so their sum is their union.
     (0..ZERO)
         .filter(|&r| named.has_bit(bit(r)))
-        .fold(0u32, |b, r| b | 1 << r)
+        .map(|r| 1u32 << r)
+        .sum()
 }
 
 /// The way of each part of a piece (in process, [`Way::for_parts`]).
@@ -633,8 +635,7 @@ fn substitute(word: u32, from: &[Register], to: &[Register]) -> u32 {
             }
         })
     };
-    let all = (1u32 << fields.len()) - 1;
-    (1..=all)
+    (1..1u32 << fields.len())
         .rev()
         .map(|subset| {
             fields
@@ -711,12 +712,11 @@ pub(crate) fn carry(
     let mut scratch_free = !uses_scratch(way, route);
     let mut stand_ins = Vec::new();
     let mut changed = word;
-    // t stands in for the guest's own t first, so that no other register is moved onto a name it has.
-    groups.sort_by_key(|g| !g.contains(&SCRATCH));
     for group in groups {
         let to: Vec<Register> = if group.len() > 1 {
             let first = free_pair(way, avoid);
             vec![first, first + 1]
+        // t stands in for the guest's own t, or, where the instruction names no t, for the first register alone.
         } else if scratch_free && (group[0] == SCRATCH || !named(SCRATCH)) {
             scratch_free = false;
             vec![SCRATCH]
@@ -1171,7 +1171,8 @@ fn access_in_process(out: &mut Out, route: Route, i: &I, word: u32) {
         _ => {
             let cuttable = match m.address {
                 Address::Indexed { .. } => Some(word),
-                Address::Offset { offset: 0, .. } if one_element(i) && post.is_none() => Some(word),
+                // A form with no register offset of its own (a pair, a structure) is not cut: see below.
+                Address::Offset { offset: 0, .. } => Some(word),
                 _ => None,
             };
             access_in_window(out, &m, one_element(i), align, post, cuttable, rebuilt);
@@ -1736,7 +1737,8 @@ fn address_words(rd: Register, address: u64, holds: Holds) -> Vec<u32> {
 fn held(address: u64, holds: Holds) -> u64 {
     match holds {
         Holds::Address => address,
-        Holds::EntrySlot { table } => table | address << SLOT_SHIFT,
+        // The table's bits are all above a reachable address's slot offset, so the sum is the union.
+        Holds::EntrySlot { table } => table + (address << SLOT_SHIFT),
     }
 }
 
