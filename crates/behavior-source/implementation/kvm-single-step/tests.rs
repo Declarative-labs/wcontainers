@@ -1959,14 +1959,15 @@ const CONTROLS_DEADLINE_SECONDS: u64 = 30;
 
 /// Each instruction a bit of Linux's SCTLR_EL1 governs at EL0 runs or traps as that bit says.
 ///
-/// This holds in every loading, within [`CONTROLS_DEADLINE_SECONDS`]: `wfi` traps (nTWI clear) and `wfe` runs (nTWE set; an exception return sets the event
-/// register, so it does not wait); `msr daifset` traps (UMA clear), its syndrome as the Arm manual gives an MSR
-/// (immediate): op0 0, CRn 4, CRm the immediate, Rt 31; CFP and DVP RCTX trap (EnRCTX clear); `dc civac` runs on
-/// a mapped page (UCI set); a load one byte off its size runs and reads its bytes little-endian (A and E0E clear);
-/// PACIA, PACIB, PACDA and PACDB give their pointer back unchanged (EnIA, EnIB, EnDA and EnDB clear); a load-acquire
-/// of 8 bytes that crosses a 16-byte boundary takes an alignment fault (nAA clear; the Arm manual's
-/// `AArch64.UnalignedAccessFaults`); and a read of the implementation-defined space is
-/// undefined (TIDCP clear). SA0, DZE, UCT and TSCXT have their own test.
+/// This holds in every loading, within [`CONTROLS_DEADLINE_SECONDS`]: `wfi` traps (nTWI clear) and `wfe` runs (an
+/// exception return sets the event register, so it does not wait with nTWE set or clear); `msr daifset` traps (UMA
+/// clear), its syndrome as the Arm manual gives an MSR (immediate): op0 0, CRn 4, CRm the immediate, Rt 31; CFP and
+/// DVP RCTX trap (EnRCTX clear); `dc civac` runs on a mapped page (UCI set); a load one byte off its size runs and
+/// reads its bytes little-endian (A and E0E clear); PACIA, PACIB, PACDA and PACDB give their pointer back unchanged
+/// (EnIA, EnIB, EnDA and EnDB clear); a load-acquire of 8 bytes that crosses a 16-byte boundary takes an alignment
+/// fault (nAA clear; the Arm manual's `AArch64.UnalignedAccessFaults`); and a read of the implementation-defined
+/// space is undefined, as Linux gives it with TIDCP clear and as FEAT_TIDCP1 gives it with TIDCP set. SA0, DZE, UCT
+/// and TSCXT have their own test.
 #[test]
 #[ignore = "needs KVM"]
 fn el0_runs_or_traps_each_instruction_linux_s_sctlr_el1_governs() {
