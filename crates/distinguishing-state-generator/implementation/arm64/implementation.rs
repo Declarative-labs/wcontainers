@@ -895,10 +895,11 @@ impl Cut {
         }
     }
 
-    /// Whether the instruction reads the operand on the path the condition and flags chose.
+    /// Whether the instruction reads the operand on the path the condition and flags chose. The source a conditional
+    /// select does not select counts as read: it is the one value list taken once beside the others, so each of its
+    /// values once and every value give the same states (MEASURED: every instruction gives the same set of states).
     fn is_read(&self, index: usize, facts: Facts) -> bool {
         match (self.selection, facts.condition_holds, self.sources[index]) {
-            (Selection::OneOfTwo, Some(holds), rank) => rank != Some(usize::from(holds)),
             (Selection::ComparesWhenHolding, Some(holds), rank) => {
                 (rank == Some(FLAGS_SOURCE)) != holds || rank.is_none()
             }
