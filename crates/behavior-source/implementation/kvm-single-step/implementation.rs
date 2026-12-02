@@ -245,9 +245,11 @@ pub struct KvmSingleStepMachine {
     resolved: Resolved,
     loading: MemoryLoading,
     entry_path: EntryPath,
-    /// Whether the CPU waits at the doorbell of a run that ended there, which goes on to the entry with the OS lock open,
-    /// PSTATE that of the handler and every other system register as the setup left it; false before the first run.
-    /// Read only while the machine is not to be renewed, since a renewed machine starts it false.
+    /// Whether the CPU waits at the doorbell of the run that ended there.
+    ///
+    /// From the doorbell it goes on to the entry with the OS lock open, PSTATE that of the handler and every other system
+    /// register as the setup left it. False before the first run, and read only while the machine is not to be renewed,
+    /// since a renewed machine starts it false.
     parked: bool,
     resident: Resident,
     /// Set during a run and after a failed one, when the CPU may be anywhere: the next state makes a new machine.
@@ -267,8 +269,7 @@ struct Resident {
 }
 
 impl Resident {
-    /// What the machine holds of resident pages that hold nothing, which it does not know the guest to hold until a
-    /// load writes them.
+    /// Resident pages that hold nothing, which the guest is not known to hold until a load writes them.
     fn empty() -> Self {
         Resident {
             memory: Held::Unknown,
@@ -404,8 +405,9 @@ impl KvmSingleStepMachine {
         self.writable_runs.clear();
     }
 
-    /// Writes a state, whose memory is resolved, into a slot at the arena's start and pages after it, and gives the slot;
-    /// or gives `None`, having written nothing, when the arena has no room for it.
+    /// Writes a state into a slot at the arena's start and the pages after it, and gives the slot.
+    ///
+    /// The state's memory is resolved. Gives `None`, having written nothing, when the arena has no room for it.
     fn load(
         &mut self,
         processor: &Processor<()>,
@@ -458,8 +460,9 @@ impl KvmSingleStepMachine {
         Some(slot)
     }
 
-    /// Makes the guest hold the state, writing memory only where it differs from what the guest holds, and the
-    /// state's registers into the resident slot. Gives the state's memory, which the caller stores as what the guest
+    /// Makes the guest hold the state's memory where it differs from what the guest holds, and its registers.
+    ///
+    /// The registers go into the resident slot. Gives the state's memory, which the caller stores as what the guest
     /// holds once the run's read-back is done, or `None` when it has more changes than are paired; until then what the
     /// guest holds is unknown.
     fn prepare(
@@ -522,8 +525,10 @@ impl KvmSingleStepMachine {
         held
     }
 
-    /// Makes the resident pages hold nothing, as an empty list of changes leaves memory: the top table unmapped, and no
-    /// frames, so that each page gets a zeroed frame and each lower table is filled anew.
+    /// Makes the resident pages hold nothing, as an empty list of changes leaves memory.
+    ///
+    /// The top table maps nothing and no page has a frame, so each page gets a zeroed frame and each lower table is filled
+    /// anew.
     fn reset_resident(&mut self) {
         self.fill_table(RESIDENT_TOP, to_unmapped_entry(TOP_LEVEL));
         self.resident = Resident::empty();

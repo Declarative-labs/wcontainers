@@ -76,8 +76,9 @@ const PAGES: usize = 1 << 16;
 const SLOT: u32 = 3;
 const ADDRESS: u64 = 1 << 32;
 
-/// The user memory's file is closed on exec, so that no child keeps the guest's memory, holds the length, and is
-/// sealed against shrinking and nothing more
+/// The user memory's file is closed on exec, holds the length, and is sealed against shrinking only.
+///
+/// Closed on exec, no child keeps the guest's memory
 /// ([memfd_create(2)](https://man7.org/linux/man-pages/man2/memfd_create.2.html),
 /// [fcntl(2)](https://man7.org/linux/man-pages/man2/fcntl.2.html)).
 #[test]

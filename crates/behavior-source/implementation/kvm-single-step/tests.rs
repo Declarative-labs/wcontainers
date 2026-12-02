@@ -1652,10 +1652,11 @@ fn each_modeled_syndrome_is_the_exception_the_architecture_names() {
     }
 }
 
-/// Every state starts the arena at its start again. So a state that fills the arena runs a second time on the same
-/// machine, and a state after it reaches nothing the earlier one mapped: a store where that one's writable pages lay
-/// faults at the last level, which the unmapped tables lead to, and only the new state's own page is writable, in
-/// every loading mode.
+/// Every state starts the arena at its start again, and reaches nothing an earlier state mapped.
+///
+/// So a state that fills the arena runs a second time on the same machine; then a store where its writable pages lay
+/// faults at the last level, which the unmapped tables lead to, and only the new state's own page is writable, in every
+/// loading mode.
 #[test]
 #[ignore = "needs KVM"]
 fn each_state_starts_the_arena_anew_and_reaches_nothing_an_earlier_one_mapped() {
@@ -1689,8 +1690,7 @@ fn each_state_starts_the_arena_anew_and_reaches_nothing_an_earlier_one_mapped() 
     }
 }
 
-/// [LDR X0, \[SP\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDR--immediate---Load-register--immediate--):
-/// a load whose base is the stack pointer.
+/// [LDR X0, \[SP\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDR--immediate---Load-register--immediate--), a load from SP.
 const LOAD_FROM_STACK: u32 = 0xF940_03E0;
 /// [MRS X0, DCZID_EL0](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/DCZID-EL0--Data-Cache-Zero-ID-Register).
 const READ_ZERO_BLOCK_ID: u32 = 0xD53B_00E0;
@@ -1698,18 +1698,15 @@ const READ_ZERO_BLOCK_ID: u32 = 0xD53B_00E0;
 const ZERO_BLOCK: u32 = 0xD50B_7421;
 /// [MRS X0, CTR_EL0](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/CTR-EL0--Cache-Type-Register).
 const READ_CACHE_TYPE: u32 = 0xD53B_0020;
-/// [MRS X0, SCXTNUM_EL0](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/SCXTNUM-EL0--EL0-Read-Write-Software-Context-Number):
-/// op0 3, op1 3, CRn 13, CRm 0, op2 7.
+/// [MRS X0, SCXTNUM_EL0](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/SCXTNUM-EL0--EL0-Read-Write-Software-Context-Number), op0 3, op1 3, CRn 13, CRm 0, op2 7.
 const READ_CONTEXT_NUMBER: u32 = 0xD53B_D0E0;
 
-/// The stack pointer's alignment the architecture checks: 16 bytes.
-const STACK_ALIGNMENT: u64 = 16;
-/// DCZID_EL0.DZP, bit 4: set when `dc zva` is prohibited.
+/// DCZID_EL0.DZP, bit 4, set when `dc zva` is prohibited.
 const ZERO_PROHIBITED: u64 = 1 << 4;
-/// DCZID_EL0.BS, bits 3 to 0: the log2 of the block's size in words.
+/// DCZID_EL0.BS, bits 3 to 0, the log2 of the zeroed block's size in words.
 const BLOCK_SIZE_FIELD: u64 = 0b1111;
-/// Bytes of the word the block size counts.
-const WORD_BYTES: u64 = 4;
+/// Bytes of the word DCZID_EL0.BS counts the zeroed block in.
+const ZERO_BLOCK_WORD_BYTES: u64 = 4;
 /// Runs the word at CODE with the stack pointer and DATA's bytes, and gives what the instruction does and X0 after.
 fn run_with(
     chip: &mut KvmSingleStepMachine,
@@ -1741,9 +1738,10 @@ fn run_with(
     )
 }
 
-/// EL0 has the controls Linux gives a program
-/// ([INIT_SCTLR_EL1_MMU_ON](https://github.com/torvalds/linux/blob/v7.0/arch/arm64/include/asm/sysreg.h)): a load
-/// through a stack pointer off 16 bytes takes an SP alignment fault and one on 16 bytes runs (SA0); `dc zva` is
+/// A program at EL0 has the SCTLR_EL1 controls Linux gives it.
+///
+/// As [INIT_SCTLR_EL1_MMU_ON](https://github.com/torvalds/linux/blob/v7.0/arch/arm64/include/asm/sysreg.h) has them: a
+/// load through a stack pointer off 16 bytes takes an SP alignment fault and one on 16 bytes runs (SA0); `dc zva` is
 /// allowed, so DCZID_EL0.DZP reads 0 and the instruction zeroes its block (DZE); CTR_EL0 reads (UCT); and SCXTNUM_EL0
 /// traps where the chip has it, and is undefined where it does not (TSCXT).
 #[test]
@@ -1752,7 +1750,7 @@ fn el0_has_the_controls_linux_gives_a_program() {
     for loading in LOADINGS {
         let mut chip = to_machine(loading);
         let case = format!("{loading:?}");
-        let misaligned = DATA + STACK_ALIGNMENT / 2;
+        let misaligned = DATA + wcontainers_abi::STACK_ALIGNMENT / 2;
         assert_eq!(
             run_with(&mut chip, LOAD_FROM_STACK, misaligned, None).0,
             (
@@ -1771,7 +1769,7 @@ fn el0_has_the_controls_linux_gives_a_program() {
             run_with(&mut chip, READ_ZERO_BLOCK_ID, DATA, None);
         assert_eq!((exception, program_counter), (None, CODE + 4), "{case}");
         assert_eq!(zero_block_id & ZERO_PROHIBITED, u64::MIN, "{case}");
-        let block = WORD_BYTES << (zero_block_id & BLOCK_SIZE_FIELD);
+        let block = ZERO_BLOCK_WORD_BYTES << (zero_block_id & BLOCK_SIZE_FIELD);
         assert_eq!(
             run_with(&mut chip, ZERO_BLOCK, DATA, Some(u8::MAX)).0,
             (None, CODE + 4, vec![(DATA, vec![0; block as usize])]),
@@ -1802,9 +1800,11 @@ fn el0_has_the_controls_linux_gives_a_program() {
     }
 }
 
-/// KVM's number of a system register is `0x6030 0000 0013` then op0 in two bits, op1 in three, CRn in four, CRm in four
-/// and op2 in three ([KVM_SET_ONE_REG](https://docs.kernel.org/virt/kvm/api.html#kvm-set-one-reg), arm64 system
-/// registers): CTR_EL0 (3, 3, 0, 0, 1), every field full, and each field another value.
+/// KVM's number of a system register holds each of the encoding's fields in KVM's place.
+///
+/// It is `0x6030 0000 0013` then op0 in two bits, op1 in three, CRn in four, CRm in four and op2 in three
+/// ([KVM_SET_ONE_REG](https://docs.kernel.org/virt/kvm/api.html#kvm-set-one-reg), arm64 system registers): CTR_EL0
+/// (3, 3, 0, 0, 1), every field full, and each field another value.
 #[test]
 fn a_system_register_s_number_holds_each_field_in_kvm_s_place() {
     use crate::machine::{system, to_system_id};
@@ -1821,9 +1821,10 @@ fn a_system_register_s_number_holds_each_field_in_kvm_s_place() {
 /// A page past the arena that no state and no error test touches.
 const UNTOUCHED: u64 = ARENA.end + 2 * PAGE_SIZE;
 
-/// A machine is made anew only after a state that failed: a new machine runs its first states itself, so what its
-/// memory held stays; the machine after a failure is a new one, whose memory holds zeros there, and it loads and enters
-/// as the failed one did.
+/// A machine is made anew only after a state that failed, and the new one loads and enters as the failed one did.
+///
+/// A new machine runs its first states itself, so what its memory held stays; the machine after a failure is a new one,
+/// whose memory holds zeros there.
 #[test]
 #[ignore = "needs KVM"]
 fn a_machine_is_made_anew_only_after_a_failure_and_loads_and_enters_as_before() {
@@ -1875,8 +1876,10 @@ fn a_machine_is_made_anew_only_after_a_failure_and_loads_and_enters_as_before() 
 /// X0 after an 8-byte load at the second of [`to_values`]'s bytes, which hold their index: bytes 1 to 8.
 const SECOND_TO_NINTH: u64 = 0x0807_0605_0403_0201;
 
-/// A state with more changes than are paired leaves what the guest holds unknown, so the next state starts the
-/// resident pages anew: a load where the earlier state put values reads them only while its own state has them.
+/// A state after one with more changes than are paired reads none of that one's values.
+///
+/// The earlier state leaves what the guest holds unknown, so the next one starts the resident pages anew: a load where
+/// the earlier state put values reads them only while its own state has them.
 #[test]
 #[ignore = "needs KVM"]
 fn a_state_after_one_with_more_changes_than_are_paired_reads_none_of_its_values() {
@@ -1902,8 +1905,10 @@ fn a_state_after_one_with_more_changes_than_are_paired_reads_none_of_its_values(
     }
 }
 
-/// After a load panics, here a checked one whose guest lacks the page of a value, the next state starts the resident
-/// pages anew: a load from DATA, which the earlier state mapped and this one does not, faults at the last level.
+/// After a load panics the next state starts the resident pages anew.
+///
+/// The load is a checked one whose guest lacks the page of a value. Then a load from DATA, which the earlier state
+/// mapped and this one does not, faults at the last level.
 #[test]
 #[ignore = "needs KVM"]
 fn a_state_after_a_load_that_panicked_starts_the_resident_pages_anew() {
@@ -1936,8 +1941,9 @@ fn a_state_after_a_load_that_panicked_starts_the_resident_pages_anew() {
     );
 }
 
-/// Once a state is done, the machine keeps room for at most its kept entries in each of the resolving's buffers, even
-/// after a state that grew one past twice that.
+/// Once a state is done, each of the resolving's buffers keeps room for at most the kept entries.
+///
+/// This holds even after a state that grew one past twice that.
 #[test]
 #[ignore = "needs KVM"]
 fn a_machine_keeps_room_for_its_kept_entries_only_after_a_state_that_needed_more() {

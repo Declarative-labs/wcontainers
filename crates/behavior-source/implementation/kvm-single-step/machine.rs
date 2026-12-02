@@ -245,8 +245,7 @@ const MDSCR_EL1: SystemRegister = system(2, 0, 0, 2, 2);
 const TPIDR_EL1: SystemRegister = system(3, 0, 13, 0, 4);
 const ZCR_EL1: SystemRegister = system(3, 0, 1, 2, 0);
 
-/// Returns KVM's number of the register: a core register by its offset in `kvm_regs`, or a system register by its
-/// encoding.
+/// Returns KVM's number of a core register by its offset in `kvm_regs`, or of a system register by its encoding.
 fn to_id(register: Register) -> u64 {
     let core = |offset: usize| {
         KVM_REG_ARM64
@@ -276,8 +275,9 @@ fn to_id(register: Register) -> u64 {
     to_system_id(system_register)
 }
 
-/// Returns KVM's number of a system register: its encoding's fields in KVM's places, which lie apart, so each sum is of
-/// bits that do not meet.
+/// Returns KVM's number of a system register, its encoding's fields in KVM's places.
+///
+/// The fields lie apart, so each sum is of bits that do not meet.
 pub(crate) fn to_system_id(register: SystemRegister) -> u64 {
     let SystemRegister {
         op0,
