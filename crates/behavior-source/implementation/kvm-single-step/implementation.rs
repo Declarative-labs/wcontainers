@@ -159,12 +159,6 @@ fn untrapping_sme(cpacr: u64, features1: u64) -> u64 {
 const E0PD1: FieldValue<u64, TCR_EL1::Register> =
     FieldValue::<u64, TCR_EL1::Register>::new(1, 56, 1);
 
-/// A slot loaded for the next run, and the pages of it that EL0 may write.
-struct LoadedSlot {
-    slot: u64,
-    writable: Range<usize>,
-}
-
 /// Consecutive pages EL0 may write.
 struct WritableRun {
     addresses: Range<u64>,
@@ -241,7 +235,7 @@ pub struct KvmSingleStepMachine {
     entry_pstate: u64,
     /// Whether the chip has SVE, so that the handler moves the predicates and FFR.
     scalable_vectors: bool,
-    next_free_page: u64,
+    /// The pages EL0 may write in the state being run.
     writable_runs: Vec<WritableRun>,
     /// The bytes a window of a writable run holds before the instruction, as the state gives them.
     bytes_before: Vec<u8>,
@@ -270,6 +264,19 @@ struct Resident {
     /// unmapped, so unmapping a range of any size visits only these.
     mapped: BTreeMap<u64, u64>,
     next_free_page: u64,
+}
+
+impl Resident {
+    /// What the machine holds of resident pages that hold nothing, which it does not know the guest to hold until a
+    /// load writes them.
+    fn empty() -> Self {
+        Resident {
+            memory: Held::Unknown,
+            frames: BTreeMap::new(),
+            mapped: BTreeMap::new(),
+            next_free_page: RESIDENT_FRAMES,
+        }
+    }
 }
 
 /// Whether the machine knows what the guest's resident frames and tables hold.
@@ -314,7 +321,6 @@ impl KvmSingleStepMachine {
             entry: 0,
             entry_pstate: 0,
             scalable_vectors: false,
-            next_free_page: ARENA.start,
             writable_runs: Vec::new(),
             bytes_before: Vec::new(),
             bytes_after: Vec::new(),
@@ -322,12 +328,7 @@ impl KvmSingleStepMachine {
             loading,
             entry_path: EntryPath::Plain,
             parked: false,
-            resident: Resident {
-                memory: Held::Unknown,
-                frames: BTreeMap::new(),
-                mapped: BTreeMap::new(),
-                next_free_page: RESIDENT_FRAMES,
-            },
+            resident: Resident::empty(),
             renew_machine: false,
         };
         source.set_up()?;
@@ -398,43 +399,41 @@ impl KvmSingleStepMachine {
         Ok(())
     }
 
-    /// Forgets the pages and writable runs the last state took.
+    /// Forgets the writable runs the last state took.
     fn start_state(&mut self) {
-        self.next_free_page = ARENA.start;
         self.writable_runs.clear();
     }
 
-    /// Writes a state, whose memory is resolved, into a slot at the arena's start and pages after it, or gives `None`,
-    /// having written nothing, when the arena has no room for it.
+    /// Writes a state, whose memory is resolved, into a slot at the arena's start and pages after it, and gives the slot;
+    /// or gives `None`, having written nothing, when the arena has no room for it.
     fn load(
         &mut self,
         processor: &Processor<()>,
         memory: &[MemoryDelta<'_, Arm64<User>>],
         resolved: &Resolved,
-    ) -> Option<LoadedSlot> {
+    ) -> Option<u64> {
         let mapped = &resolved.mapped;
-        let most_pages = SLOT_PAGES + count_guest_pages(mapped);
-        if most_pages > (ARENA.end - self.next_free_page) / PAGE_SIZE {
+        if SLOT_PAGES + count_guest_pages(mapped) > ARENA_PAGES {
             return None;
         }
-        let slot = allocate(&mut self.next_free_page);
-        let top = allocate(&mut self.next_free_page);
+        let mut next_free_page = ARENA.start;
+        let slot = allocate(&mut next_free_page);
+        let top = allocate(&mut next_free_page);
         self.fill_table(top, to_unmapped_entry(TOP_LEVEL));
         // Frames first, in address order, so that consecutive pages lie on consecutive frames.
-        let first_frame = self.next_free_page;
-        let writable_start = self.writable_runs.len();
+        let first_frame = next_free_page;
         let mut bytes = vec![0; PAGE_SIZE as usize];
         for range in mapped {
-            let range_frame = self.next_free_page;
+            let range_frame = next_free_page;
             for page in to_pages(&range.addresses) {
                 compose_bytes(page, &resolved.values, memory, &mut bytes);
-                let frame = allocate(&mut self.next_free_page);
+                let frame = allocate(&mut next_free_page);
                 self.write_bytes(frame, &bytes);
             }
             if range.data_access != DataAccess::ReadWrite {
                 continue;
             }
-            match self.writable_runs[writable_start..].last_mut() {
+            match self.writable_runs.last_mut() {
                 Some(run) if run.addresses.end == range.addresses.start => {
                     run.addresses.end = range.addresses.end;
                 }
@@ -444,7 +443,6 @@ impl KvmSingleStepMachine {
                 }),
             }
         }
-        let mut next_free_page = self.next_free_page;
         let mut frame = first_frame;
         for range in mapped {
             for page in to_pages(&range.addresses) {
@@ -456,12 +454,8 @@ impl KvmSingleStepMachine {
                 frame += PAGE_SIZE;
             }
         }
-        self.next_free_page = next_free_page;
         self.write_slot(slot, &to_slot(top, self.scalable_vectors, processor));
-        Some(LoadedSlot {
-            slot,
-            writable: writable_start..self.writable_runs.len(),
-        })
+        Some(slot)
     }
 
     /// Makes the guest hold the state, writing memory only where it differs from what the guest holds, and the
@@ -474,7 +468,7 @@ impl KvmSingleStepMachine {
         memory: &[MemoryDelta<'_, Arm64<User>>],
         resolved: &Resolved,
         resident_pages: u64,
-    ) -> (LoadedSlot, Option<Vec<MemoryDelta<'static, Arm64<User>>>>) {
+    ) -> Option<Vec<MemoryDelta<'static, Arm64<User>>>> {
         // The pages the state needs from empty resident pages bound the frames and tables it adds to these.
         let has_room = self.resident.next_free_page + resident_pages * PAGE_SIZE <= RESIDENT.end;
         // Unknown from here on: an error or a panic before the caller stores the next record makes the next load reset.
@@ -525,20 +519,14 @@ impl KvmSingleStepMachine {
             RESIDENT_SLOT,
             &to_slot(RESIDENT_TOP, self.scalable_vectors, processor),
         );
-        let loaded = LoadedSlot {
-            slot: RESIDENT_SLOT,
-            writable: 0..self.writable_runs.len(),
-        };
-        (loaded, held)
+        held
     }
 
     /// Makes the resident pages hold nothing, as an empty list of changes leaves memory: the top table unmapped, and no
     /// frames, so that each page gets a zeroed frame and each lower table is filled anew.
     fn reset_resident(&mut self) {
         self.fill_table(RESIDENT_TOP, to_unmapped_entry(TOP_LEVEL));
-        self.resident.frames.clear();
-        self.resident.mapped.clear();
-        self.resident.next_free_page = RESIDENT_FRAMES;
+        self.resident = Resident::empty();
     }
 
     /// Writes a state into resident pages that hold nothing: each run of its bytes once, then each page it maps.
@@ -744,13 +732,13 @@ impl KvmSingleStepMachine {
     /// guest memory.
     fn read_back(
         &mut self,
-        loaded: &LoadedSlot,
+        slot: u64,
         memory: &[MemoryDelta<'_, Arm64<User>>],
         values: &[Reach],
         processor: &mut Processor<()>,
         mutation_hook: &mut impl MemorySink<Arm64<User>>,
     ) -> Result<(), Refusal> {
-        let slot = self.read_slot(loaded.slot);
+        let slot = self.read_slot(slot);
         if slot.ending != Ending::ExceptionFromEl0 as u64 {
             self.renew_machine = true;
             return Err(if slot.ending == Ending::Unexpected as u64 {
@@ -766,7 +754,7 @@ impl KvmSingleStepMachine {
         *processor = to_processor(&slot.after);
         let mut before = mem::take(&mut self.bytes_before);
         let mut after = mem::take(&mut self.bytes_after);
-        for run in &self.writable_runs[loaded.writable.clone()] {
+        for run in &self.writable_runs {
             // A change that reaches the end of its window, held until the next window shows where it ends.
             let mut pending = None;
             let mut window_start = run.addresses.start;
@@ -903,7 +891,7 @@ impl KvmSingleStepMachine {
         };
         match resident_pages {
             None => {
-                let Some(loaded) = self.load(processor, memory, resolved) else {
+                let Some(slot) = self.load(processor, memory, resolved) else {
                     return Err(Refusal::MorePagesThanTheGuestHas {
                         pages: SLOT_PAGES + count_guest_pages(&resolved.mapped),
                         room: ARENA_PAGES,
@@ -912,22 +900,22 @@ impl KvmSingleStepMachine {
                 if self.loading != MemoryLoading::Full {
                     self.resident.memory = Held::Unknown;
                 }
-                self.run(loaded.slot)?;
-                self.read_back(&loaded, memory, &resolved.values, processor, mutation_hook)
+                self.run(slot)?;
+                self.read_back(slot, memory, &resolved.values, processor, mutation_hook)
             }
             Some(resident_pages) => {
-                let (loaded, mut held) = self.prepare(processor, memory, resolved, resident_pages);
+                let mut held = self.prepare(processor, memory, resolved, resident_pages);
                 if self.loading == MemoryLoading::Checked {
                     assert!(
                         self.check_guest_holds(memory, resolved),
                         "checked loading: the guest holds memory other than the state's"
                     );
                 }
-                self.run(loaded.slot)?;
+                self.run(RESIDENT_SLOT)?;
                 // What the instruction changed is part of what the guest holds, which is known again once all is read
                 // back.
                 self.read_back(
-                    &loaded,
+                    RESIDENT_SLOT,
                     memory,
                     &resolved.values,
                     processor,
