@@ -11,6 +11,7 @@ mod foreign_implementation {
     mod vector;
 }
 
+use thiserror::Error;
 use vstd::prelude::*;
 use wcontainers_volatile_bytes::VolatileBytes;
 
@@ -28,6 +29,17 @@ pub trait ByteSink {
         ensures
             written matches Ok(count) ==> count <= bytes.spec_view_target().length,
     ;
+}
+
+#[derive(Debug, Error, PartialEq)]
+#[verifier::external_derive]
+pub enum BoundedSinkError<Error> {
+    #[error("the sink takes no more bytes")]
+    Closed,
+    #[error("the sink can take no bytes now")]
+    Full,
+    #[error(transparent)]
+    Failed(Error),
 }
 
 } // verus!
