@@ -4,15 +4,21 @@ use core::mem;
 use vstd::prelude::*;
 use wcontainers_volatile_bytes::VolatileBytes;
 
-use crate::ByteSink;
+use crate::{BoundedSinkError, ByteSink};
 
 verus! {
 
 /// Writes to the start of the slice, which then starts after the bytes written.
 impl ByteSink for &mut [u8] {
-    type Error = Infallible;
+    type Error = BoundedSinkError<Infallible>;
 
-    fn write<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> Result<usize, Infallible> {
+    fn write<Bytes: VolatileBytes>(&mut self, bytes: &Bytes) -> Result<
+        usize,
+        BoundedSinkError<Infallible>,
+    > {
+        if self.len() == usize::MIN {
+            return Err(BoundedSinkError::Closed);
+        }
         let mut whole: &mut [u8] = &mut [];
         mem::swap(self, &mut whole);
         let count = bytes.read(whole);
@@ -51,5 +57,12 @@ mod tests {
         assert_eq!(slice.write(&RefCell::new(&mut written[..])), Ok(size_of::<u64>()));
         assert!(slice.is_empty());
         assert_eq!(room, bytes[..size_of::<u64>()]);
+    }
+
+    #[test]
+    fn a_full_slice_is_closed() {
+        let mut slice: &mut [u8] = &mut [];
+        let mut written = *b"written";
+        assert_eq!(slice.write(&RefCell::new(&mut written[..])), Err(BoundedSinkError::Closed));
     }
 }
