@@ -11,20 +11,24 @@
 //!
 //! By what the values mean, an operand's value cannot change the outcome when:
 //! - the word is undefined: a reserved operand value makes it so whatever the rest hold, so every operand but the
-//!   register numbers and the fields takes one value;
+//!   register numbers, the fields and the flags takes one value (the flags, with the condition, choose the path before
+//!   the fields are chosen, so they take every value there too);
 //! - the value only moves where the access or the code lies, or the access faults whatever is stored: any access but
 //!   the one at the lower page's start, untagged, on a page it may read and write, and any instruction at its page's
 //!   end; there every field, every register's value, the flags and what memory holds take one value, but not the
 //!   offset an access adds to its base, which is where it lies, and a store that faults part-way keeps every value
 //!   of its data and of memory, since what it writes below the fault depends on them;
-//! - the state does not hold it: a register's value given to the zero register, to the base of an access, or to a
-//!   register a later operand names again;
+//! - the state does not hold it, so that changing it leaves the state as it was: a register's value given to the zero
+//!   register, to the base of an access, or to a register a later operand names again;
 //! - the condition and the flags only choose which path the instruction takes: each path takes every value of its
 //!   sources at one condition and flags, the first in order where it holds and the first where it fails, and every
 //!   other condition and flags take one value of each source, a different one for each (the source of rank r its
 //!   value r + 1), and of FPCR and FPSR;
-//! - a source is a NaN or an infinity: no result is rounded, so the rounding mode takes one value, and without a
-//!   subnormal source nothing is flushed, so the flush controls do too;
+//! - a source is a NaN or an infinity in every lane it gives a result of its own: no result is rounded, so the rounding
+//!   mode takes one value, and without a subnormal lane in any source nothing is flushed, so the flush controls do too.
+//!   The sources are the scalar floating-point values, the Advanced SIMD lanes and elements of the kinds rounded lane
+//!   by lane (floating point, grouped, addend, converted and estimate: not pairs or BFloat16), and the floating-point
+//!   kinds of the domain's `sve_remaining`;
 //! - a page the access does not reach: its permission takes one value.
 //!
 //! A floating-point source of an SVE instruction whose size field sizes its elements takes only the values of that size:
@@ -46,6 +50,14 @@
 //!
 //! FPSR before an instruction takes no flag and every flag with each control; each flag alone takes FPCR's first
 //! value, since the instruction only adds flags to it.
+//!
+//! An MRS or MSR reaches the one register its encoding names: each other register the state holds takes each of its
+//! values once, and an MSR (immediate) likewise varies only the PSTATE control it writes.
+//!
+//! An operand that takes one value takes its second, which is not zero, but its first for the pattern in memory, FPCR,
+//! a page's permission and a comparand. Where operands take each of their values once, what their values decide of the
+//! later ones (a source that is a NaN or an infinity, or subnormal, and FPCR's first value) is read from the first of
+//! each.
 //!
 //! The states come grouped by what their data pages hold and allow, so that consecutive states differ in as few bytes
 //! and permissions as they can; every state is one the chip can hold.
