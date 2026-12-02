@@ -20,20 +20,20 @@ pub const FETCHED_INSTRUCTION: Instruction<Infallible> = Instruction::AddImmedia
 pub const FETCHED_WORD: u32 = 0x9100_0421;
 
 /// The bytes of a page.
-const PAGE: u64 = 0x1000;
+pub const PAGE: u64 = 0x1000;
 
-/// The page the word is fetched from where its page allows fetching.
-const CODE: u64 = 0x1000;
+/// The one page a fetch state maps.
+pub const FETCH_PAGE: u64 = 0x1000;
 
-/// A page no state maps.
-const UNMAPPED: u64 = 0x3000;
+/// A page no fetch state maps.
+pub const UNMAPPED_PAGE: u64 = 0x3000;
 
 /// The first address of the upper half.
-const UPPER: u64 = 0xFFFF_0000_0000_0000;
+pub const UPPER_HALF: u64 = 0xFFFF_0000_0000_0000;
 
 /// An offset into a word that leaves the address misaligned: half a word, and one byte.
-const HALF_WORD: u64 = INSTRUCTION_SIZE / 2;
-const ONE_BYTE: u64 = 1;
+pub const HALF_WORD: u64 = INSTRUCTION_SIZE / 2;
+pub const ONE_BYTE: u64 = 1;
 
 const EXECUTABLE: PagePermission = PagePermission::Mapped {
     data_access: DataAccess::ReadOnly,
@@ -56,9 +56,9 @@ impl Recording {
     }
 }
 
-/// The program counters and pages of the fetch states, each as (program counter, page of the word, permission of that
-/// page); the word is written at the program counter rounded down to a word.
-fn to_fetch_places() -> [(u64, u64, PagePermission); 12] {
+/// The program counters of the fetch states, each with the permission of the one mapped page, which holds the word in
+/// each of its words.
+fn to_fetch_places() -> [(u64, PagePermission); 12] {
     let last = Arm64::<User>::ADDRESSABLE.end;
     let forbidden = |data_access| PagePermission::Mapped {
         data_access,
@@ -66,53 +66,48 @@ fn to_fetch_places() -> [(u64, u64, PagePermission); 12] {
     };
     [
         // Fetched, at the first and the last word of the page.
-        (CODE, CODE, EXECUTABLE),
-        (CODE + PAGE - INSTRUCTION_SIZE, CODE, EXECUTABLE),
+        (FETCH_PAGE, EXECUTABLE),
+        (FETCH_PAGE + PAGE - INSTRUCTION_SIZE, EXECUTABLE),
         // Misaligned.
-        (CODE + HALF_WORD, CODE, EXECUTABLE),
-        (CODE + ONE_BYTE, CODE, EXECUTABLE),
+        (FETCH_PAGE + HALF_WORD, EXECUTABLE),
+        (FETCH_PAGE + ONE_BYTE, EXECUTABLE),
         // On a page no state maps, aligned and not.
-        (UNMAPPED, CODE, EXECUTABLE),
-        (UNMAPPED + HALF_WORD, CODE, EXECUTABLE),
+        (UNMAPPED_PAGE, EXECUTABLE),
+        (UNMAPPED_PAGE + HALF_WORD, EXECUTABLE),
         // On pages that forbid fetching.
-        (CODE, CODE, forbidden(DataAccess::ReadWrite)),
-        (CODE, CODE, forbidden(DataAccess::ReadOnly)),
+        (FETCH_PAGE, forbidden(DataAccess::ReadWrite)),
+        (FETCH_PAGE, forbidden(DataAccess::ReadOnly)),
         // Past the last address a program can use, aligned and not, and in the upper half.
-        (last, CODE, EXECUTABLE),
-        (last + HALF_WORD, CODE, EXECUTABLE),
-        (UPPER + CODE, CODE, EXECUTABLE),
-        (UPPER + CODE + HALF_WORD, CODE, EXECUTABLE),
+        (last, EXECUTABLE),
+        (last + HALF_WORD, EXECUTABLE),
+        (UPPER_HALF + FETCH_PAGE, EXECUTABLE),
+        (UPPER_HALF + FETCH_PAGE + HALF_WORD, EXECUTABLE),
     ]
 }
 
 /// The states that fetch the word from every kind of address: every register zero but the program counter, and only
-/// the word's page mapped.
+/// the code page mapped, holding the word in each of its words.
 pub fn to_fetch_states() -> Vec<ExecutionState<'static, Arm64<User>>> {
+    let words = FETCHED_WORD
+        .to_le_bytes()
+        .repeat((PAGE / INSTRUCTION_SIZE) as usize);
     to_fetch_places()
         .into_iter()
-        .map(|(program_counter, page, permission)| {
-            let word_address = program_counter - program_counter % INSTRUCTION_SIZE;
-            let start = if (page..page + PAGE).contains(&word_address) {
-                word_address
-            } else {
-                page
-            };
-            ExecutionState {
-                processor: Processor {
-                    program_counter,
-                    ..ZERO_PROCESSOR
+        .map(|(program_counter, permission)| ExecutionState {
+            processor: Processor {
+                program_counter,
+                ..ZERO_PROCESSOR
+            },
+            memory_mutations: vec![
+                MemoryDelta::PermissionAssignment {
+                    addresses: FETCH_PAGE..FETCH_PAGE + PAGE,
+                    permission,
                 },
-                memory_mutations: vec![
-                    MemoryDelta::PermissionAssignment {
-                        addresses: page..page + PAGE,
-                        permission,
-                    },
-                    MemoryDelta::ValueAssignment {
-                        start,
-                        bytes: Cow::Owned(FETCHED_WORD.to_le_bytes().to_vec()),
-                    },
-                ],
-            }
+                MemoryDelta::ValueAssignment {
+                    start: FETCH_PAGE,
+                    bytes: Cow::Owned(words.clone()),
+                },
+            ],
         })
         .collect()
 }

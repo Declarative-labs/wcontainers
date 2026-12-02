@@ -14,7 +14,10 @@ use wcontainers_processor_architecture::{
 use wcontainers_processor_architecture_arm64::{Arm64, Instruction, Processor, User};
 
 pub use crate::deciding::WrittenStates;
-pub use crate::fetch::{FETCHED_INSTRUCTION, FETCHED_WORD, to_fetch_states};
+pub use crate::fetch::{
+    FETCH_PAGE, FETCHED_INSTRUCTION, FETCHED_WORD, HALF_WORD, ONE_BYTE, PAGE, UNMAPPED_PAGE,
+    UPPER_HALF, to_fetch_states,
+};
 use crate::generated::{GeneratedCases, to_fingerprint};
 pub use crate::reserved::{RESERVED_WORD_ADDRESS, to_reserved_state, to_reserved_words};
 

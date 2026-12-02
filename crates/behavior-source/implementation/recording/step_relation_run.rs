@@ -4,9 +4,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use wcontainers_behavior_source_recording::{FETCHED_INSTRUCTION, Recording, to_fetch_states};
+use wcontainers_behavior_source_recording::{
+    FETCH_PAGE, FETCHED_INSTRUCTION, HALF_WORD, ONE_BYTE, PAGE, Recording, UNMAPPED_PAGE,
+    UPPER_HALF, to_fetch_states,
+};
 use wcontainers_processor_architecture::{ProcessorArchitecture, Simulator};
-use wcontainers_processor_architecture_arm64::{Arm64, InstructionClass, User};
+use wcontainers_processor_architecture_arm64::{
+    Arm64, Exception, FaultStatus, INSTRUCTION_SIZE, InstructionClass, User,
+};
 
 mod step_relation;
 
@@ -81,6 +86,71 @@ fn every_fetch_state_steps_through_the_step_relation_as_the_chip_did() {
     assert_eq!(stepped.fetch_faults, states - FETCHED_STATES);
     // ADD X1, X1, #1 decodes as no other listed instruction.
     assert_eq!(stepped.other_decodings, 0);
+}
+
+/// What Arm documents for each fetch state, in order: the program counter, and the exception the fetch raises or none
+/// where ADD X1, X1, #1 completes. A misaligned program counter is a PC alignment fault before any translation
+/// ([AArch64.CheckPCAlignment](https://developer.arm.com/documentation/ddi0602/latest/Shared-Pseudocode/aarch64-functions-exclusive?lang=en#AArch64.CheckPCAlignment.0));
+/// a page with no entry is a level 3 translation fault, one that forbids execution a level 3 permission fault, and an
+/// address outside the lower 48 bits a level 0 translation fault, E0PD1 covering the upper half.
+fn to_documented_outcomes() -> [(u64, Option<Exception>); 12] {
+    let last = Arm64::<User>::ADDRESSABLE.end;
+    let alignment = |address| Some(Exception::ProgramCounterAlignmentFault { address });
+    let abort = |status, address| Some(Exception::InstructionAbort { status, address });
+    let upper = UPPER_HALF + FETCH_PAGE;
+    [
+        (FETCH_PAGE, None),
+        (FETCH_PAGE + PAGE - INSTRUCTION_SIZE, None),
+        (FETCH_PAGE + HALF_WORD, alignment(FETCH_PAGE + HALF_WORD)),
+        (FETCH_PAGE + ONE_BYTE, alignment(FETCH_PAGE + ONE_BYTE)),
+        (
+            UNMAPPED_PAGE,
+            abort(FaultStatus::TranslationFaultLevel3, UNMAPPED_PAGE),
+        ),
+        (
+            UNMAPPED_PAGE + HALF_WORD,
+            alignment(UNMAPPED_PAGE + HALF_WORD),
+        ),
+        (
+            FETCH_PAGE,
+            abort(FaultStatus::PermissionFaultLevel3, FETCH_PAGE),
+        ),
+        (
+            FETCH_PAGE,
+            abort(FaultStatus::PermissionFaultLevel3, FETCH_PAGE),
+        ),
+        (last, abort(FaultStatus::TranslationFaultLevel0, last)),
+        (last + HALF_WORD, alignment(last + HALF_WORD)),
+        (upper, abort(FaultStatus::TranslationFaultLevel0, upper)),
+        (upper + HALF_WORD, alignment(upper + HALF_WORD)),
+    ]
+}
+
+/// The register ADD X1, X1, #1 writes.
+const X1: usize = 1;
+
+#[test]
+fn every_fetch_state_gives_what_arm_documents() {
+    let recording = read(&FOLDER);
+    let cases: Vec<_> = recording.cases().collect();
+    let outcomes = to_documented_outcomes();
+    assert_eq!(cases.len(), outcomes.len());
+    for ((_, before, after), (program_counter, exception)) in cases.into_iter().zip(outcomes) {
+        assert_eq!(before.processor.program_counter, program_counter);
+        assert_eq!(after.processor.exception, exception, "{program_counter:#x}");
+        let (next, x1) = match exception {
+            None => (program_counter + INSTRUCTION_SIZE, 1),
+            Some(_) => (program_counter, 0),
+        };
+        assert_eq!(
+            (
+                after.processor.program_counter,
+                after.processor.general_purpose_registers[X1]
+            ),
+            (next, x1),
+            "{program_counter:#x}"
+        );
+    }
 }
 
 #[test]
