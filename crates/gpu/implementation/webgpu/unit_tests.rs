@@ -55,6 +55,7 @@ mod arena_slices;
 mod bindings;
 mod bounds;
 mod copies;
+mod copy_routes;
 mod depth_probe;
 mod fills;
 mod first_draws;
