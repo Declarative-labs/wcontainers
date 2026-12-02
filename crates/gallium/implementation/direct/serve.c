@@ -85,9 +85,8 @@ struct wc_screen {
     struct pipe_screen base;
     uintptr_t key;
     const struct wc_table *table;
-    char get_name[WC_BYTES + 1];
-    char get_vendor[WC_BYTES + 1];
-    char get_device_vendor[WC_BYTES + 1];
+    /* The names, in the table's order (get_name, get_vendor, get_device_vendor). */
+    char names[3][WC_BYTES + 1];
 };
 
 struct wc_context {
@@ -143,17 +142,17 @@ static void wc_context_destroy(struct pipe_context *pipe)
 
 static const char *wc_get_name(struct pipe_screen *screen)
 {
-    return ((struct wc_screen *)screen)->get_name;
+    return ((struct wc_screen *)screen)->names[0];
 }
 
 static const char *wc_get_vendor(struct pipe_screen *screen)
 {
-    return ((struct wc_screen *)screen)->get_vendor;
+    return ((struct wc_screen *)screen)->names[1];
 }
 
 static const char *wc_get_device_vendor(struct pipe_screen *screen)
 {
-    return ((struct wc_screen *)screen)->get_device_vendor;
+    return ((struct wc_screen *)screen)->names[2];
 }
 
 static bool wc_is_format_supported(struct pipe_screen *screen, enum pipe_format format, enum pipe_texture_target target, unsigned sample_count, unsigned storage_sample_count, unsigned bindings)
@@ -444,9 +443,9 @@ uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)
     wc_flat_pipe_caps_to(&caps, (struct pipe_caps *)&screen->caps);
     const struct wc_flat_pipe_compute_caps compute = table->compute_caps(key, 0);
     wc_flat_pipe_compute_caps_to(&compute, (struct pipe_compute_caps *)&screen->compute_caps);
-    wc_bytes_kept(table->get_name(key, 0), s->get_name);
-    wc_bytes_kept(table->get_vendor(key, 0), s->get_vendor);
-    wc_bytes_kept(table->get_device_vendor(key, 0), s->get_device_vendor);
+    wc_bytes_kept(table->get_name(key, 0), s->names[0]);
+    wc_bytes_kept(table->get_vendor(key, 0), s->names[1]);
+    wc_bytes_kept(table->get_device_vendor(key, 0), s->names[2]);
     return (uintptr_t)screen;
 }
 
