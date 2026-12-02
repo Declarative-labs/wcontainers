@@ -4,7 +4,7 @@
 //! byte each frame, group and loop proof bound stops testing.
 
 use dynasmrt::aarch64::Aarch64Relocation;
-use dynasmrt::{DynasmApi, DynasmLabelApi, VecAssembler, dynasm};
+use dynasmrt::{DynamicLabel, DynasmApi, DynasmLabelApi, VecAssembler, dynasm};
 use std::ops::Range;
 use wcontainers_abi::{Access, Exit, PAGE_SIZE, Permissions, RegisterBlock};
 use wcontainers_arm64::{Arm64, Host, Offer};
@@ -1778,24 +1778,70 @@ fn every_frame_bound_holds_where_two_ways_meet_arm64() {
 
 /// `movz x5, #4`, then a loop of `body`, `subs x5, x5, #1` and `b.ne` back: four turns, then an exit.
 fn four_turns(body: fn(&mut Ops)) -> Vec<u8> {
+    loop_of(&[body], count_down_back)
+}
+
+/// `movz x5, #4`, then a loop of one block for each of `blocks`, each but the last ending with a jump to the next and
+/// the last going back as `back` does, then an exit.
+fn loop_of(blocks: &[fn(&mut Ops)], back: fn(&mut Ops, DynamicLabel)) -> Vec<u8> {
     assembled(|ops| {
         let top = ops.new_dynamic_label();
         dynasm!(ops ; .arch aarch64 ; movz x5, #4 ; =>top);
-        body(ops);
-        dynasm!(ops ; .arch aarch64 ; subs x5, x5, #1 ; b.ne =>top);
+        let (last, before) = blocks.split_last().expect("a loop has a block");
+        for block in before {
+            let next = ops.new_dynamic_label();
+            block(ops);
+            dynasm!(ops ; .arch aarch64 ; b =>next ; =>next);
+        }
+        last(ops);
+        back(ops, top);
+    })
+}
+
+/// `subs x5, x5, #1` and `b.ne` to `top`: x5 counted down and compared in one block, so four turns from 4.
+fn count_down_back(ops: &mut Ops, top: DynamicLabel) {
+    dynasm!(ops ; .arch aarch64 ; subs x5, x5, #1 ; b.ne =>top);
+}
+
+/// `cmp x5, #0` and `b.ne` to `top`: x5 compared where an earlier block counts it down.
+fn compare_back(ops: &mut Ops, top: DynamicLabel) {
+    dynasm!(ops ; .arch aarch64 ; cmp x5, #0 ; b.ne =>top);
+}
+
+/// `movz x5, #4`, then a loop whose top block runs `top_body` and leaves when x5 is 0 (`cmp x5, #0`, `b.eq` out), then
+/// one block for each of `blocks`, each ending with a jump to the next, then a last block of `sub x5, x5, #1` and a jump
+/// back to the top: the top runs five times, the other blocks four, then an exit.
+fn leaves_at_its_top(top_body: fn(&mut Ops), blocks: &[fn(&mut Ops)]) -> Vec<u8> {
+    assembled(|ops| {
+        let (top, out) = (ops.new_dynamic_label(), ops.new_dynamic_label());
+        dynasm!(ops ; .arch aarch64 ; movz x5, #4 ; =>top);
+        top_body(ops);
+        dynasm!(ops ; .arch aarch64 ; cmp x5, #0 ; b.eq =>out);
+        for block in blocks {
+            let next = ops.new_dynamic_label();
+            block(ops);
+            dynasm!(ops ; .arch aarch64 ; b =>next ; =>next);
+        }
+        dynasm!(ops ; .arch aarch64 ; sub x5, x5, #1 ; b =>top ; =>out);
     })
 }
 
 /// [`four_turns`] of `body` run for size from x4 `x4` bytes from [`STACK`], with the pages of `writable` reading and
 /// writing: how it stopped, and the times the proof that its accesses are allowed failed at its entry.
 fn proven_run(body: fn(&mut Ops), x4: i64, writable: &[Range<u64>]) -> (Stopped, u64) {
+    proven(&four_turns(body), x4, writable)
+}
+
+/// `code` run for size from x4 `x4` bytes from [`STACK`], with the pages of `writable` reading and writing: how it
+/// stopped, and the times the proof that a loop's accesses are allowed failed at its entry.
+fn proven(code: &[u8], x4: i64, writable: &[Range<u64>]) -> (Stopped, u64) {
     let setup = Setup {
         look_ahead: LookAhead::Full,
         optimise: Optimise::Size,
         writable,
         count: false,
     };
-    let (stopped, _, machine) = run(&four_turns(body), &setup, STACK.wrapping_add_signed(x4));
+    let (stopped, _, machine) = run(code, &setup, STACK.wrapping_add_signed(x4));
     (stopped, machine.count(Reason::LoopNotProven))
 }
 
@@ -1901,4 +1947,222 @@ fn every_proven_region_bound_tests_exactly_its_bytes() {
             );
         }
     }
+}
+
+/// A loop of several blocks with one access through x4 that the proof covers, and its bounds: the x4 at which the last
+/// byte the proof covers is the one below [`STACK`], with how a run from a byte higher stops; and the x4 at which the
+/// first byte it covers is [`STACK`].
+struct StepsBound {
+    place: &'static str,
+    code: fn() -> Vec<u8>,
+    last: i64,
+    past_the_last: Stopped,
+    first: i64,
+}
+
+/// `movz x5, #4`, then a loop of four blocks: a top that goes to `odd` when x5 is odd, else on to a block of `ldr x2,
+/// [x4]` and a jump to `join`; `odd` moves x4 up by 8 and falls through to `join`, which counts x5 down and goes back.
+/// Neither the load nor the move comes before the other in every turn: the turns load at x4, move it, load at x4 + 8 and
+/// move it.
+fn two_ways_in_a_turn() -> Vec<u8> {
+    assembled(|ops| {
+        let (top, odd, join) = (
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+        );
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; =>top
+            ; tbnz x5, #0, =>odd
+            ; ldr x2, [x4]
+            ; b =>join
+            ; =>odd
+            ; add x4, x4, #8
+            ; =>join
+            ; subs x5, x5, #1
+            ; b.ne =>top
+        )
+    })
+}
+
+/// Every arm of the rule for how many steps a moving register has taken where it is read, in a loop of two and of three
+/// blocks (the block that moves it comes first in every turn, comes last, or neither), for an access's base and for the
+/// counter of the turns, tests exactly the bytes the loop's turns touch: with the first byte past the proven ones on a
+/// page that allows nothing the proof holds and the copy without checks runs, and a byte further it fails, so the copy
+/// with checks runs and an access there faults exactly. Where neither block comes first, the proof covers every turn's
+/// address with the step taken and not taken (from x4 to x4 + 4 * 8 for four turns), more than the turns touch.
+#[test]
+fn every_steps_bound_of_a_loop_of_several_blocks_tests_exactly_its_bytes() {
+    let finished = Stopped::Finished(0);
+    let bounds = [
+        StepsBound {
+            place: "two blocks, the base moved in the first and read in the second",
+            code: || {
+                loop_of(
+                    &[
+                        |ops| dynasm!(ops ; .arch aarch64 ; add x4, x4, #8),
+                        |ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4]),
+                    ],
+                    count_down_back,
+                )
+            },
+            last: -40,
+            past_the_last: read_fault(STACK),
+            first: -8,
+        },
+        StepsBound {
+            place: "three blocks, the base moved in the first and read in the third",
+            code: || {
+                loop_of(
+                    &[
+                        |ops| dynasm!(ops ; .arch aarch64 ; add x4, x4, #8),
+                        |ops| dynasm!(ops ; .arch aarch64 ; nop),
+                        |ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4]),
+                    ],
+                    count_down_back,
+                )
+            },
+            last: -40,
+            past_the_last: read_fault(STACK),
+            first: -8,
+        },
+        StepsBound {
+            place: "two blocks, the base read in the first and moved in the second",
+            code: || {
+                loop_of(
+                    &[
+                        |ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4]),
+                        |ops| dynasm!(ops ; .arch aarch64 ; add x4, x4, #8),
+                    ],
+                    count_down_back,
+                )
+            },
+            last: -32,
+            past_the_last: read_fault(STACK),
+            first: 0,
+        },
+        StepsBound {
+            place: "three blocks, the base read in the first and moved in the third",
+            code: || {
+                loop_of(
+                    &[
+                        |ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4]),
+                        |ops| dynasm!(ops ; .arch aarch64 ; nop),
+                        |ops| dynasm!(ops ; .arch aarch64 ; add x4, x4, #8),
+                    ],
+                    count_down_back,
+                )
+            },
+            last: -32,
+            past_the_last: read_fault(STACK),
+            first: 0,
+        },
+        StepsBound {
+            place: "two blocks, the counter moved in the first and compared in the second",
+            code: || {
+                loop_of(
+                    &[
+                        |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #1 ; ldr x2, [x4], #8),
+                        |_| {},
+                    ],
+                    compare_back,
+                )
+            },
+            last: -32,
+            past_the_last: read_fault(STACK),
+            first: 0,
+        },
+        StepsBound {
+            place: "three blocks, the counter moved in the first and compared in the third",
+            code: || {
+                loop_of(
+                    &[
+                        |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #1),
+                        |ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4], #8),
+                        |_| {},
+                    ],
+                    compare_back,
+                )
+            },
+            last: -32,
+            past_the_last: read_fault(STACK),
+            first: 0,
+        },
+        StepsBound {
+            place: "two blocks, the counter compared in the first and moved in the second",
+            code: || leaves_at_its_top(|ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4], #8), &[]),
+            last: -40,
+            past_the_last: read_fault(STACK),
+            first: 0,
+        },
+        StepsBound {
+            place: "three blocks, the counter compared in the first and moved in the third",
+            code: || {
+                leaves_at_its_top(
+                    |ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4], #8),
+                    &[|ops| dynasm!(ops ; .arch aarch64 ; nop)],
+                )
+            },
+            last: -40,
+            past_the_last: read_fault(STACK),
+            first: 0,
+        },
+        StepsBound {
+            place: "four blocks, the base read on one way of the turn and moved on the other",
+            code: two_ways_in_a_turn,
+            last: -40,
+            past_the_last: finished,
+            first: 0,
+        },
+    ];
+    for bound in bounds {
+        let code = (bound.code)();
+        let sides = [
+            (bound.last, page(-1), (finished, 0)),
+            (bound.last + 1, page(-1), (bound.past_the_last, 1)),
+            (bound.first, page(0), (finished, 0)),
+            (bound.first - 1, page(0), (read_fault(STACK - 1), 1)),
+        ];
+        for (x4, writable, end) in sides {
+            assert_eq!(
+                proven(&code, x4, &[writable]),
+                end,
+                "{} from x4 at {x4}: the stop and the times the proof failed",
+                bound.place
+            );
+        }
+    }
+}
+
+/// `movz x5, #4`, then a loop whose top loads at x4 and moves it up by 8 (`ldr x2, [x4], #8`) and leaves when x5 is 0;
+/// a second block goes back to the top while bit 3 of x4 is set, and a third counts x5 down and goes back. From
+/// [`STACK`] less 40 the turns load at 8 byte steps and count down on every second turn from the first, so the sixth
+/// load is at [`STACK`].
+fn counted_on_one_way_back() -> Vec<u8> {
+    assembled(|ops| {
+        let (top, out) = (ops.new_dynamic_label(), ops.new_dynamic_label());
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; =>top
+            ; ldr x2, [x4], #8
+            ; cmp x5, #0
+            ; b.eq =>out
+            ; tbnz x4, #3, =>top
+            ; sub x5, x5, #1
+            ; b =>top
+            ; =>out
+        )
+    })
+}
+
+/// A counter that one way back to the top skips does not count the turns, so the loop gets no proof and every access is
+/// checked: from [`STACK`] less 40 with only the page below [`STACK`] allowed, the sixth load faults at [`STACK`] and no
+/// proof was tried.
+#[test]
+fn a_counter_one_way_back_skips_bounds_no_turns() {
+    assert_eq!(
+        proven(&counted_on_one_way_back(), -40, &[page(-1)]),
+        (read_fault(STACK), 0)
+    );
 }
