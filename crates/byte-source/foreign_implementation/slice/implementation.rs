@@ -3,15 +3,21 @@ use core::convert::Infallible;
 use vstd::prelude::*;
 use wcontainers_volatile_bytes::VolatileBytesMut;
 
-use crate::ByteSource;
+use crate::{BoundedSourceError, ByteSource};
 
 verus! {
 
 /// Reads from the start of the slice, which then starts after the bytes read.
 impl ByteSource for &[u8] {
-    type Error = Infallible;
+    type Error = BoundedSourceError<Infallible>;
 
-    fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<usize, Infallible> {
+    fn read<Bytes: VolatileBytesMut>(&mut self, into: &mut Bytes) -> Result<
+        usize,
+        BoundedSourceError<Infallible>,
+    > {
+        if self.len() == usize::MIN {
+            return Err(BoundedSourceError::Closed);
+        }
         let count = into.write(self);
         let (_, rest) = self.split_at(count);
         *self = rest;
@@ -46,5 +52,12 @@ mod tests {
         assert_eq!(buffer[..bytes.len()], *bytes);
         assert!(buffer[bytes.len()..].iter().all(|&byte| byte == u8::MIN));
         assert!(slice.is_empty());
+    }
+
+    #[test]
+    fn an_empty_slice_is_closed() {
+        let mut slice: &[u8] = &[];
+        let mut buffer = [u8::MIN; size_of::<u64>()];
+        assert_eq!(slice.read(&mut RefCell::new(&mut buffer[..])), Err(BoundedSourceError::Closed));
     }
 }

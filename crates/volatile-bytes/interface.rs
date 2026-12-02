@@ -121,6 +121,29 @@ pub trait SharedVolatileBytes: VolatileBytesMut {
     ;
 }
 
+pub trait ExtendableVolatileBytes: VolatileBytesMut {
+    type Error;
+
+    /// The value each byte an extension reveals held at some moment, if the store promises one.
+    spec fn revealed_byte_expectation() -> Option<u8>;
+
+    /// Moves the end of the bytes to the length, keeping their start, and moves nothing when it fails.
+    fn set_length(&mut self, length: u64) -> (set: Result<(), Self::Error>)
+        ensures
+            set is Ok ==> views_bytes_of(*final(self), *old(self), 0, length as int),
+            set is Err ==> *final(self) == *old(self),
+            forall|offset: u64, byte: u8|
+                old(self).spec_view_target().length <= offset
+                    < final(self).spec_view_target().length && Self::revealed_byte_expectation()
+                    == Some(byte) ==> #[trigger] ever_holds(
+                    final(self).spec_view_target(),
+                    offset,
+                    Seq::empty().push(byte),
+                    1,
+                ),
+    ;
+}
+
 /// The memory target that a memory view points to.
 pub ghost struct MemoryViewTarget {
     /// Which allocation of memory the bytes are a view of, and never what it holds.
