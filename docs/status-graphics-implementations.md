@@ -2765,10 +2765,10 @@ At 7a6043e48 (MEASURED): every graphics package checks with Mesa as before (open
 all-targets 47; the rest 0); webgpu on lavapipe 296 passed, the known 3 failed (BC7 tolerance, 16-bit floats, the
 window read), 4 ignored; webgl native 176, OpenGL ES direct 18, shaders 158, recording 377; CLIPPY-GPU, CLIPPY-NIR
 and FMT 0. Lock 6d569201275f988d before and after every job. Linter at fbee72cc5: the workspace's findings 91,923;
-on lines this run added 62, of them 57 summary rules, given one-line summaries in 7a6043e48 (not linted again, so
-INFERRED to be 0); left: `magic_literal` 1 (the moved
-dynamic offset count), `constant_defined_twice` 2 (`DRAWS` in two new tests), `literal_restates_constant` 1 (fixed in
-ca3c03554).
+on lines this run added 62, of them 57 summary rules. After the summaries were made one line and stopped repeating
+the text after them (MEASURED on the final text): the workspace's findings 91,899, and 3 on lines this run added, all
+text rules: `magic_literal` 1 (the moved dynamic offset count) and `constant_defined_twice` 2 (`DRAWS` in two new
+tests).
 
 ## SECURITY
 
