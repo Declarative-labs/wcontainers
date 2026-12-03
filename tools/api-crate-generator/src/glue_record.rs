@@ -506,7 +506,8 @@ impl Writer<'_, '_> {
     fn held_identity(&self, name: &str, ty: &str) -> Option<String> {
         let bare = ty.strip_prefix('&')?.trim();
         let (path, generics) = bare.split_once('<')?;
-        if !path.contains("::structures::") || !(generics == "'_, Self::Api>" || generics == "'_, Self>") {
+        // (Only a structure is passed by reference over the API: a reference enum, a descriptor or an address by value.)
+        if generics != "'_, Self::Api>" {
             return None;
         }
         let fields = self.shapes.borrow().fields_of(path)?;
@@ -522,8 +523,9 @@ impl Writer<'_, '_> {
                     let api = top.split("::").next().unwrap_or(top);
                     values.push(format!("{name}.{field}.as_ref().map_or_else(|| \"none\".to_string(), |object| named(\"{api}::{kind}\", object.identity()))"));
                 }
-                // (Any other field over the API, an object of several kinds or a structure holding one: not shown.)
-                None if field_type.contains("'a") || field_type.contains(" A>") || field_type.contains("<A") || field_type.contains(" as ") => return None,
+                // (Any other field over the API, borrowed for the structure's lifetime (an object of several kinds, a list of them,
+                // a structure holding one): not shown.)
+                None if field_type.contains("'a") => return None,
                 None => values.push(format!("format!(\"{{:?}}\", {name}.{field})")),
             }
         }

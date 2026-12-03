@@ -466,7 +466,7 @@ impl<'g, 'a> Writer<'g, 'a> {
                 continue;
             }
             // A structure held by value: the fields it points at, as this structure's, from its offset.
-            if let Some(inner) = self.field_coded(&field.ty, record, rust_name)
+            if let Some(inner) = self.field_coded(&field.ty)
                 && !inner.indirect.is_empty()
             {
                 if union {
@@ -485,7 +485,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             }
             // (An array of structures that point at memory is no form the glues carry.)
             if let Type::ArrayFixed(element, _) = &field.ty
-                && self.field_coded(element, record, rust_name).is_some_and(|inner| !inner.indirect.is_empty())
+                && self.field_coded(element).is_some_and(|inner| !inner.indirect.is_empty())
             {
                 return None;
             }
@@ -615,9 +615,11 @@ impl<'g, 'a> Writer<'g, 'a> {
     fn pointed(&self, record: &Record, field: &crate::metadata::Field) -> Result<Option<(Pointed, Option<String>)>, ()> {
         let Some((inner, depth, _)) = pointee(&field.ty) else {
             let Some(interface_key) = named(&field.ty).filter(|k| self.g.interface_api.contains_key(k)) else { return Ok(None) };
-            let kinds = self.g.kinds_deriving(&interface_key);
-            let single = kinds.len() == 1 && self.g.kind_of.get(&interface_key) == kinds.first();
-            return if single { Ok(Some((Pointed::Object { kind: kinds[0] }, None))) } else { Err(()) };
+            // (An object of one kind: a field of several kinds, which the set has none of, is no form carried.)
+            return match self.g.kinds_deriving(&interface_key).as_slice() {
+                [kind] => Ok(Some((Pointed::Object { kind: *kind }, None))),
+                _ => Err(()),
+            };
         };
         if depth != 1 {
             return Err(());
@@ -635,37 +637,26 @@ impl<'g, 'a> Writer<'g, 'a> {
         }
         let element_key = named(inner).ok_or(())?;
         let element = self.g.read.records.get(&element_key).ok_or(())?;
-        if element.kind != RecordKind::Struct || Generator::is_large_integer(&element_key) {
+        if element.kind != RecordKind::Struct {
             return Err(());
         }
+        // (An element holding a union or a GPU address writes no glue that compiles: its byte forms differ from the Rust form.)
         let coded = self.codec_of(&element_key).ok_or(())?;
-        if coded.decode_only || !coded.indirect.is_empty() || !coded.addresses.is_empty() {
+        if !coded.indirect.is_empty() {
             return Err(());
         }
         Ok(Some((Pointed::Records { coded: Box::new(coded) }, Some(count))))
     }
 
-    /// The byte form of a structure a field of `outer` holds by value (`ty`, nested or named); none for any other type.
-    fn field_coded(&self, ty: &Type, outer: &Record, outer_name: &str) -> Option<Coded> {
-        match ty {
-            Type::Name(name) if name.namespace.is_empty() => {
-                let nested = outer.nested.iter().find(|nested| nested.name == name.name)?;
-                let owner = self.g.record_owner(&key(&outer.namespace, &outer.name));
-                let rust = nested_name(outer_name, &nested.name);
-                let path = self.g.data_path(owner, Module::Structures, &rust, NOWHERE);
-                let ident = format!("{}_{}", snake(&outer.namespace.replace('.', "_")), snake(&rust)).to_ascii_lowercase();
-                self.codec(nested, &path, &ident, &rust)
-            }
-            Type::Name(_) => {
-                let named_key = named(ty)?;
-                let record = self.g.read.records.get(&named_key)?;
-                if !matches!(record.kind, RecordKind::Struct | RecordKind::Union) || Generator::is_large_integer(&named_key) || named_key == key(GUID.0, GUID.1) {
-                    return None;
-                }
-                self.codec_of(&named_key)
-            }
-            _ => None,
+    /// The byte form of a named structure a field holds by value (`ty`); none for any other type (a nested record of the set
+    /// points at no memory).
+    fn field_coded(&self, ty: &Type) -> Option<Coded> {
+        let named_key = named(ty)?;
+        let record = self.g.read.records.get(&named_key)?;
+        if !matches!(record.kind, RecordKind::Struct | RecordKind::Union) {
+            return None;
         }
+        self.codec_of(&named_key)
     }
 
     /// The type a field of `ty` has in a record's `#[repr(C)]` mirror: C's primitive, the mirror of a record, an array of
@@ -1348,10 +1339,8 @@ impl<'g, 'a> Writer<'g, 'a> {
             && !Generator::is_large_integer(named_key)
         {
             let coded = self.codec_of(named_key).ok_or("a structure the glue cannot copy as bytes")?;
-            if !coded.indirect.is_empty() && (param.is_out || param.is_optional || !coded.addresses.is_empty()) {
-                // A structure pointing at memory of its own, or holding an object, crosses only passed in, given.
-                return Err("a structure pointing at memory of its own, other than passed in and given".to_string());
-            }
+            // A structure pointing at memory of its own, or holding an object, is followed only passed in and given (src/glue_write.rs
+            // `indirect_read`, src/glue_call.rs `indirect_written`): the set passes none out, optional or holding GPU addresses.
             if !coded.indirect.is_empty() {
                 self.pointed_constant(&coded);
             }

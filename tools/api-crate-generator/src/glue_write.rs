@@ -1338,9 +1338,7 @@ impl Writer<'_, '_> {
                 super::Pointed::Values { rust: element, size } => {
                     let _ = writeln!(inner, "            {name}.{rust} = {at_name}_bytes.as_chunks::<{size}>().0.iter().map(|element| get_{element}(element, usize::MIN)).collect();");
                 }
-                super::Pointed::Records { coded: element } if element.texts.is_empty() => {
-                    let _ = writeln!(inner, "            {name}.{rust} = {at_name}_bytes.as_chunks::<{size}>().0.iter().map(|element| decode_{}(element)).collect();", element.ident);
-                }
+                // (Every array of structures a description of the set points at holds texts: the only form written.)
                 super::Pointed::Records { coded: element } => {
                     // Each element's texts, copied once each up to its first zero unit; a null or unended text refuses the
                     // call.

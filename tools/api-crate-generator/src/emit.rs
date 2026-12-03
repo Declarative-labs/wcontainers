@@ -510,7 +510,7 @@ impl<'a> Generator<'a> {
     /// The length field of `record`'s bytes field `field` (src/api.rs `Exception::BytesField`), when it is one.
     fn bytes_field(&self, record: &str, field: &str) -> Option<&'static str> {
         self.exceptions().find_map(|e| match e {
-            Exception::BytesField { record: r, field: f, length } if *r == record && *f == field => Some(*length),
+            Exception::BytesField { record: r, field: f, length } if (*r, *f) == (record, field) => Some(*length),
             _ => None,
         })
     }
