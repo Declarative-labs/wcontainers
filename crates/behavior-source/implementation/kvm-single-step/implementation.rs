@@ -44,6 +44,8 @@ use crate::slot::{Ending, FIRST_FAULT_PLACE, Registers, Slot};
 mod boot;
 #[cfg(test)]
 mod exclusive_monitor_tests;
+#[cfg(test)]
+mod guest_check_tests;
 mod guest_layout;
 mod machine;
 #[cfg(test)]
