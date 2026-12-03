@@ -3152,6 +3152,46 @@ fn a_counter_that_never_meets_its_bound_gets_no_proof() {
     ]);
 }
 
+/// A counter or a bound outside the values a proof works with gets no proof.
+///
+/// Up by 4 from 0, leaving at its top at 2^64 - 1 or more (unsigned, the count after the comparison): the counter never
+/// gets there, so the loop does not stop, and from 16 bytes below [`STACK`] the third load faults, checked, at
+/// [`STACK`]. Up by one from 2^64 - 5 while below 10 (unsigned): already past, one turn; read as a signed value the
+/// counter is -5, outside the values the proof works with, so the proof fails at the entry even from 120 bytes below
+/// [`STACK`], where fifteen loads would lie on the allowed page, and the one load finishes.
+#[test]
+fn a_counter_or_bound_outside_its_domain_gets_no_proof() {
+    runs_as_stated(vec![
+        StatedRuns {
+            place: "up by 4 from 0, leaving at its top at 2^64 - 1 or more (b.hs out)",
+            code: assembled(|ops| {
+                let (top, out) = (ops.new_dynamic_label(), ops.new_dynamic_label());
+                dynasm!(ops ; .arch aarch64
+                    ; movz x5, #0
+                    ; movn x6, #0
+                    ; =>top
+                    ; ldr x2, [x4], #8
+                    ; cmp x5, x6
+                    ; b.hs =>out
+                    ; add x5, x5, #4
+                    ; b =>top
+                    ; =>out
+                );
+            }),
+            runs: vec![(-16, -1, (read_fault(STACK), 1))],
+        },
+        StatedRuns {
+            place: "up by one from 2^64 - 5 while below 10 (b.lo)",
+            code: counted_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movn x5, #4),
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #1),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #10 ; b.lo =>top),
+            ),
+            runs: vec![(-120, -1, (Stopped::Finished(0), 1))],
+        },
+    ]);
+}
+
 /// A counter already past its bound at the entry is proven for one turn only when it is past by less than a step.
 ///
 /// Up by 4 from 0 while below 2 and down by 4 from 4 while above 2 run one turn, and the proof covers exactly its load.
@@ -3464,7 +3504,7 @@ fn counted_after(
 /// Every kind of counter and bound a counting exit can have gives exactly its turns, and every other kind gives none.
 ///
 /// A bound in a register the loop does not change, on either side of the comparison, 32-bit counts compared at 32 bits
-/// (unsigned and signed), counters and bounds far beyond 32 bits (unsigned above, signed above and below), and a count
+/// (unsigned and signed, and with a bound register whose top half is set), counters and bounds far beyond 32 bits (unsigned above, signed above and below), and a count
 /// to a bound it equals (from below 0, and by steps of 4) each turn four times and get a proof of exactly the bytes the
 /// turns touch. A bound that moves too, a 32-bit count compared at 64 bits, and a counter a load sets (its write back
 /// moves only the base) get no counting exit, so their moving load has no proof and a run a byte past either bound
@@ -3472,7 +3512,7 @@ fn counted_after(
 /// four turns; from a byte below the allowed page that proof fails at the entry and the first load faults, checked.
 #[test]
 fn every_counter_and_bound_kind_gives_exactly_its_turns() {
-    let rows: [(&'static str, Vec<u8>, u64); 13] = [
+    let rows: [(&'static str, Vec<u8>, u64); 14] = [
         (
             "a bound in a register after the counter (cmp x5, x6, b.lo)",
             counted_after(
@@ -3515,6 +3555,18 @@ fn every_counter_and_bound_kind_gives_exactly_its_turns() {
                 |ops| dynasm!(ops ; .arch aarch64 ; movn w5, #3),
                 |ops| dynasm!(ops ; .arch aarch64 ; add w5, w5, #1),
                 |ops, top| dynasm!(ops ; .arch aarch64 ; cmp w5, #0 ; b.lt =>top),
+            ),
+            1,
+        ),
+        (
+            "a 32-bit bound in a register whose top half is set (x6 2^32 + 4, cmp w5, w6, b.lo)",
+            counted_after(
+                |ops| {
+                    set_x6_and_x7(ops, MOST_TURNS + 4, 0);
+                    dynasm!(ops ; .arch aarch64 ; movz w5, #0);
+                },
+                |ops| dynasm!(ops ; .arch aarch64 ; add w5, w5, #1),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp w5, w6 ; b.lo =>top),
             ),
             1,
         ),
