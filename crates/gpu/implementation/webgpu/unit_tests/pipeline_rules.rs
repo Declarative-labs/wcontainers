@@ -494,3 +494,63 @@ fn a_statically_bound_uniform_is_read_from_its_new_slice() {
     assert_eq!(b.counters().slices, 1, "the discard moved the buffer");
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// A buffer a recorded draw reads through a set lives until that draw is submitted.
+///
+/// A uniform buffer holding (0, 0, 1, 1) is read by a draw through a set made for it; the set and
+/// the buffer are destroyed before the submit. The draw reads blue and the device stays well.
+#[test]
+fn a_buffer_read_through_a_set_lives_until_the_submit() {
+    use wcontainers_gpu::{
+        Object,
+        resource::{BufferDesc, MapIntent, WriteMode},
+    };
+    let mut b = device();
+    let source = "
+@group(0) @binding(0) var<uniform> colour: vec4f;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4f(p * 4.0 - 1.0, 0.5, 1.0);
+}
+@fragment fn ps() -> @location(0) vec4f { return colour; }
+";
+    let program = draw::program(&mut b, source).unwrap();
+    let k = blocks(&mut b, &draw::opaque());
+    let uniform = b
+        .create_buffer(&BufferDesc {
+            size: 16,
+            usage: BufferUsage::UNIFORM | BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        })
+        .unwrap();
+    let blue: Vec<u8> = [0.0f32, 0.0, 1.0, 1.0]
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    b.write_buffer(&uniform, 0, &blue, WriteMode::Ordered);
+    b.submit();
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 0,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::UniformBuffer(BufferRange {
+                buffer: &uniform,
+                offset: 0,
+                size: 16,
+            }),
+        }])
+        .unwrap();
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let (t, view) = draw::texture_2d(&mut b, Format::Rgba8Unorm, 2, 2, usage).unwrap();
+    b.begin_pass(&colour_pass(&view));
+    b.draw(&DrawCall {
+        bindings: [Some(&set), None, None, None],
+        ..call(&program, &k, Topology::TriangleList)
+    });
+    b.end_pass();
+    b.destroy(Object::BindingSet(set));
+    b.destroy(Object::Buffer(uniform));
+    let got = words(&mut b, &t, 16);
+    assert_eq!(got, [u32::from_le_bytes([0, 0, 255, 255]); 4]);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
