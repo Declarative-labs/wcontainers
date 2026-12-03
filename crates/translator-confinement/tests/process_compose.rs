@@ -132,6 +132,8 @@ fn ubfiz44(n: i64) -> u32 {
 const BFXIL_X23: u32 = 0xb342_0ef7;
 const EOR_X23_TABLE: u32 = 0xd252_02f7;
 const BR_X23: u32 = 0xd61f_02e0;
+/// branch.rs `floor_call`'s last word, `blr x30`.
+const BLR_X30: u32 = 0xd63f_03c0;
 const ADR_X23_12: u32 = 0x1000_0077;
 
 fn add_x23_index(t: i64) -> u32 {
@@ -170,106 +172,113 @@ fn writes_x30_alone(step: &Step) -> bool {
 /// Finds the description of `words` (process_compose.rs `process_described`): the blocks entered from the first word,
 /// each place a block goes on to described in turn. `Err` names the first word no block kind describes.
 fn describe(words: &[u32]) -> Result<Vec<Desc>, String> {
-    let len = words.len() as i64;
     let mut descs: Vec<Desc> = Vec::new();
     let mut todo: Vec<i64> = vec![0];
     let mut seen = BTreeSet::new();
-    let at = |i: i64| -> Option<u32> { (0..len).contains(&i).then(|| words[i as usize]) };
-    let holds =
-        |j: i64, w: &[u32]| -> bool { (0..w.len()).all(|k| at(j + k as i64) == Some(w[k])) };
     while let Some(j) = todo.pop() {
         if !seen.insert(j) {
             continue;
         }
-        let Some(word) = at(j) else {
-            return Err(format!("word {j} outside the piece"));
-        };
-        let mut next = |d: Desc, goes: &[i64]| {
-            descs.push(d);
-            todo.extend_from_slice(goes);
-        };
-        let half = |i: i64, k: u32| u64::from((at(i).unwrap_or(0) >> 5) & 0xffff) << (16 * k);
-        let built = half(j, 0) + half(j + 1, 1) + half(j + 2, 2);
-        // The exit: the slot its three moves build, in the slot table, then its four words checked whole.
-        if (SLOTS..SLOTS + SLOT_TABLE_BYTES).contains(&built) && holds(j, &exit_words(built)) {
-            next(Desc::Exit { j, slot: built }, &[]);
-            continue;
-        }
-        // The floor call: the entry its moves build (from the second word), then its five words checked whole, which
-        // name that entry exactly. The floor goes on at the word after it from FloatBefore, FloatAfter and LastTarget
-        // alone (branch.rs `resumes`).
-        let entry = half(j + 1, 0) + half(j + 2, 1) + half(j + 3, 2);
-        let e = (entry.wrapping_sub(ENTRIES_PAGE) / 16) as i64;
-        if (1..=256).contains(&e) && holds(j, &floor_call(process_entry(e))) {
-            if resumes(e) {
-                next(Desc::Resume { j, e }, &[j + 5]);
-            } else {
-                next(Desc::Call { j, e }, &[]);
-            }
-            continue;
-        }
-        // The jump's last words: the slot of xN's guest address (x31: the zero register's), then with a `blr` three
-        // words writing x30 alone, and `br x23`.
-        let n = i64::from((word >> 5) & 31);
-        if word == ubfiz44(n) && holds(j + 1, &[BFXIL_X23, EOR_X23_TABLE]) {
-            let link = (3..6).all(|k| at(j + k).map(decode).is_some_and(|s| writes_x30_alone(&s)))
-                && at(j + 6) == Some(BR_X23);
-            if at(j + 3) == Some(BR_X23) || link {
-                next(Desc::Jump { j, n, link }, &[]);
-                continue;
-            }
-        }
-        let step = decode(word);
-        // A switch on a byte loaded into xT: words keeping xT and x28, then `adr x23, #12`, `add x23, x23, xT, uxtx
-        // #2`, `br x23` and the table's 256 words.
-        if let Step::Access(access) = &step
-            && let [(Reg::X(t), Made::Range(0, 255))] = access.loads.as_slice()
-            && *t != 23
-            // A byte loaded into x28 is refused here, as a load of x28.
-            && goes_on(&step, 28)
-        {
-            let t = *t;
-            let k = words
-                .iter()
-                .skip(j as usize + 1)
-                .take_while(|&&w| w != ADR_X23_12 && goes_on(&decode(w), t))
-                .count() as i64;
-            let p = j + k + 1;
-            if at(p) == Some(ADR_X23_12)
-                && at(p + 1) == Some(add_x23_index(i64::from(t)))
-                && at(p + 2) == Some(BR_X23)
-            {
-                // process_compose.rs's `j + k + 4 + 256 <= len` needs no test: a table word past the piece is
-                // refused where it is entered.
-                let table: Vec<i64> = (0..256).map(|v| p + 3 + v).collect();
-                next(
-                    Desc::Switch {
-                        j,
-                        t: i64::from(t),
-                        k,
-                    },
-                    &table,
-                );
-                continue;
-            }
-        }
-        match step {
-            ref s if goes_on(s, 28) => next(Desc::Straight { j }, &[j + 1]),
-            Step::Branch {
-                by,
-                conditional: false,
-                link: false,
-            } => next(Desc::Branch { j, by }, &[j + by / 4]),
-            Step::Branch {
-                by, link: false, ..
-            } => next(Desc::Either { j, by }, &[j + 1, j + by / 4]),
-            Step::Leaves => next(Desc::Stop { j }, &[]),
-            other => return Err(format!("word {j} {word:#010x}: {other:?}")),
-        }
+        let (d, goes) = block(words, j)?;
+        descs.push(d);
+        todo.extend(goes);
     }
     // process_compose.rs asks the first block to be entered at the first word.
     descs.sort_by_key(Desc::entry);
     Ok(descs)
+}
+
+/// The block [`describe`] finds at word `j` (process_compose.rs `process_shape_ok`, the shape of each kind), with the
+/// places it goes on to. Every word a block's shape names must be inside the piece: a block cut short at the piece's
+/// end is not that block. `Err` names word `j` when no block kind describes it.
+fn block(words: &[u32], j: i64) -> Result<(Desc, Vec<i64>), String> {
+    let len = words.len() as i64;
+    let at = |i: i64| -> Option<u32> { (0..len).contains(&i).then(|| words[i as usize]) };
+    let Some(word) = at(j) else {
+        return Err(format!("word {j} outside the piece"));
+    };
+    // Each kind's last word is read first, through `at`, which reads nothing past the piece; the words before it are
+    // then inside the piece and read whole.
+    let run = |from: i64, n: i64| &words[from as usize..(from + n) as usize];
+    // The value three moves build from words `i` to `i + 2`, each giving 16 bits.
+    let built = |i: i64| -> u64 {
+        (0..3)
+            .map(|k| u64::from((run(i, 3)[k] >> 5) & 0xffff) << (16 * k))
+            .sum()
+    };
+    // The exit: `br x23`, the slot its three moves build, in the slot table, and the moves that build it.
+    if at(j + 3) == Some(BR_X23) {
+        let slot = built(j);
+        if (SLOTS..SLOTS + SLOT_TABLE_BYTES).contains(&slot) && run(j, 3) == &exit_words(slot)[..3]
+        {
+            return Ok((Desc::Exit { j, slot }, vec![]));
+        }
+    }
+    // The floor call: `blr x30`, the entry its moves build (from the second word), and its first four words, which
+    // name that entry exactly. The floor goes on at the word after it from FloatBefore, FloatAfter and LastTarget
+    // alone (branch.rs `resumes`), so that word must be inside the piece.
+    if at(j + 4) == Some(BLR_X30) {
+        let e = (built(j + 1).wrapping_sub(ENTRIES_PAGE) / 16) as i64;
+        if (1..=256).contains(&e) && run(j, 4) == &floor_call(process_entry(e))[..4] {
+            if !resumes(e) {
+                return Ok((Desc::Call { j, e }, vec![]));
+            }
+            if j + 5 < len {
+                return Ok((Desc::Resume { j, e }, vec![j + 5]));
+            }
+        }
+    }
+    // The jump: `br x23` after its three words, or with a `blr` after three words writing x30 alone; its three words
+    // the slot of xN's guest address (x31: the zero register's).
+    let link =
+        at(j + 6) == Some(BR_X23) && run(j + 3, 3).iter().all(|&w| writes_x30_alone(&decode(w)));
+    if at(j + 3) == Some(BR_X23) || link {
+        let n = i64::from((word >> 5) & 31);
+        if run(j, 3) == [ubfiz44(n), BFXIL_X23, EOR_X23_TABLE] {
+            return Ok((Desc::Jump { j, n, link }, vec![]));
+        }
+    }
+    let step = decode(word);
+    // A switch on a byte loaded into xT: words keeping xT and x28, then `adr x23, #12`, `add x23, x23, xT, uxtx
+    // #2`, `br x23` and the table's 256 words, all inside the piece.
+    if let Step::Access(access) = &step
+        && let [(Reg::X(t), Made::Range(0, 255))] = access.loads.as_slice()
+        && *t != 23
+        // A byte loaded into x28 is refused here, as a load of x28.
+        && goes_on(&step, 28)
+    {
+        let t = *t;
+        let k = words
+            .iter()
+            .skip(j as usize + 1)
+            .take_while(|&&w| w != ADR_X23_12 && goes_on(&decode(w), t))
+            .count() as i64;
+        let p = j + k + 1;
+        if p + 3 + 256 <= len && run(p, 3) == [ADR_X23_12, add_x23_index(i64::from(t)), BR_X23] {
+            let table: Vec<i64> = (0..256).map(|v| p + 3 + v).collect();
+            return Ok((
+                Desc::Switch {
+                    j,
+                    t: i64::from(t),
+                    k,
+                },
+                table,
+            ));
+        }
+    }
+    match step {
+        ref s if goes_on(s, 28) => Ok((Desc::Straight { j }, vec![j + 1])),
+        Step::Branch {
+            by,
+            conditional: false,
+            link: false,
+        } => Ok((Desc::Branch { j, by }, vec![j + by / 4])),
+        Step::Branch {
+            by, link: false, ..
+        } => Ok((Desc::Either { j, by }, vec![j + 1, j + by / 4])),
+        Step::Leaves => Ok((Desc::Stop { j }, vec![])),
+        other => Err(format!("word {j} {word:#010x}: {other:?}")),
+    }
 }
 
 /// A pin line of process_compose.rs.
@@ -619,7 +628,9 @@ fn describe_refuses_what_the_process_composition_refuses() {
             "word 4 0xd63f03c0: Jump",
         );
     }
-    refused(&floor_call(process_entry(8)), "word 5 outside the piece");
+    // A call the floor goes on from with no word after it is no call: its words go on, and its `blr x30` is a call
+    // through a register.
+    refused(&floor_call(process_entry(8)), "word 4 0xd63f03c0: Jump");
     // Nor is one whose first word is `str x30, [x28, #80]`: its words go on, and its `blr x30` is a call through a
     // register.
     let call = floor_call(process_entry(1));
@@ -759,7 +770,24 @@ fn describe_refuses_what_the_process_composition_refuses() {
     );
     refused(
         &switch(0x3940_0002, 0x8b02_0821, 2, &table[..255]),
-        "word 260 outside the piece",
+        "word 4 0xd61f02e0: Jump",
+    );
+    // Any number of words between the load and the `adr`: three (`add x1, x1, x2, lsl #2`, `add x3, x3, #1`, `add x4,
+    // x4, #1`); with the second writing x2 (`add x2, x2, #1`) it is no switch.
+    let between = |words: &[u32]| {
+        joined(&[
+            &[0x3940_0002],
+            words,
+            &[ADR_X23_12, add_x23_index(2), BR_X23],
+            &table,
+        ])
+    };
+    let mut descs = vec![Desc::Switch { j: 0, t: 2, k: 3 }];
+    descs.extend((7..263).map(|j| Desc::Stop { j }));
+    ok(&between(&[0x8b02_0821, 0x9100_0463, 0x9100_0484]), &descs);
+    refused(
+        &between(&[0x8b02_0821, 0x9100_0442]),
+        "word 5 0xd61f02e0: Jump",
     );
     // A word that writes x28, loads it, or writes back a base in it; a system call; a jump through x5 not by its slot;
     // a call `bl`; and a branch past the piece's end.
@@ -788,6 +816,11 @@ fn describe_refuses_what_the_process_composition_refuses() {
         &joined(&[&[0x1400_0006], &exit]),
         "word 6 outside the piece",
     );
+    // And a branch to the word before the piece's first (`b .-4`).
+    refused(
+        &joined(&[&[0x17ff_ffff], &exit]),
+        "word -1 outside the piece",
+    );
     // A branch and a conditional branch inside the piece; `brk #5` ends the run.
     ok(
         &joined(&[&[0x1400_0001], &exit]),
@@ -814,6 +847,9 @@ fn near_bases() -> Vec<(&'static str, Vec<u32>, Vec<Desc>, Vec<usize>)> {
     let link = [0xd280_003e, 0xf2a0_081e, 0xf2c0_001e];
     let mut switch = vec![Desc::Switch { j: 0, t: 2, k: 1 }];
     switch.extend((5..261).map(|j| Desc::Stop { j }));
+    // Two words between the load and the `adr` (`add x1, x1, x2, lsl #2`, `add x3, x3, #1`).
+    let mut switch_two = vec![Desc::Switch { j: 0, t: 2, k: 2 }];
+    switch_two.extend((6..262).map(|j| Desc::Stop { j }));
     vec![
         (
             "exit",
@@ -877,6 +913,23 @@ fn near_bases() -> Vec<(&'static str, Vec<u32>, Vec<Desc>, Vec<usize>)> {
             .concat(),
             switch,
             vec![2, 3, 4],
+        ),
+        (
+            "switch_two",
+            [
+                &[
+                    0x3940_0002,
+                    0x8b02_0821,
+                    0x9100_0463,
+                    ADR_X23_12,
+                    add_x23_index(2),
+                    BR_X23,
+                ][..],
+                &[0u32; 256],
+            ]
+            .concat(),
+            switch_two,
+            vec![3, 4, 5],
         ),
     ]
 }
@@ -962,8 +1015,94 @@ fn every_near_miss_of_a_shape_word_is_refused_as_the_statement_refuses_it() {
             }
         }
     }
-    // 25 words of 6 block kinds, 32 near misses each.
-    assert_eq!(tried, 800);
+    // 28 words of 7 pieces of 6 block kinds, 32 near misses each.
+    assert_eq!(tried, 896);
+}
+
+/// How many words from its first the shape of block `d` reads (process_compose.rs `process_shape_ok`): an exit's four;
+/// a floor call's five, and the word after it when the floor goes on; a jump's four, and three more with a call; a
+/// switch's load, its `k` words, its three, and its table's 256.
+fn reach(d: &Desc) -> i64 {
+    match *d {
+        Desc::Exit { .. } => 4,
+        Desc::Call { .. } => 5,
+        Desc::Resume { .. } => 6,
+        Desc::Jump { link: false, .. } => 4,
+        Desc::Jump { link: true, .. } => 7,
+        Desc::Switch { k, .. } => k + 4 + 256,
+        _ => 1,
+    }
+}
+
+/// The lines of process_compose.rs that state the shape's verdict on each base piece cut short: cut before any word
+/// its first block's shape reads, the block is refused there.
+fn cut_lines() -> Vec<String> {
+    near_bases()
+        .into_iter()
+        .map(|(name, _, descs, _)| {
+            let refused: Vec<String> = (1..reach(&descs[0]))
+                .map(|c| {
+                    format!(
+                        "!process_shape_ok(near_{name}().take({c}), near_{name}_descs(), near_{name}_descs()[0])"
+                    )
+                })
+                .collect();
+            format!(
+                "proof fn cut_{name}() {{ assert({}) by (compute); }}",
+                refused.join(" && ")
+            )
+        })
+        .collect()
+}
+
+/// EVERY BLOCK KIND CUT SHORT: a piece that ends before any word a block's shape reads (its last word, a resuming
+/// call's next word, a switch's table) holds no such block, as process_compose.rs refuses it (its lines are proven by
+/// `compute`, and this test holds them to the cuts it tries). The first word of each is then taken alone, as a word
+/// that goes on (a move, a store to the frame, a `ubfiz`, a byte load: none writes x28).
+#[test]
+fn every_block_cut_short_is_refused_as_the_statement_refuses_it() {
+    let lines: Vec<&str> = PROCESS_COMPOSE
+        .lines()
+        .filter(|l| l.starts_with("proof fn cut_"))
+        .collect();
+    let made = cut_lines();
+    if lines != made {
+        for line in &made {
+            println!("{line}");
+        }
+    }
+    assert_eq!(
+        lines, made,
+        "process_compose.rs states the verdict on each cut this test tries"
+    );
+    let mut tried = 0;
+    for (name, words, descs, _) in near_bases() {
+        assert_eq!(
+            block(&words, 0),
+            Ok((descs[0], goes_of(&descs[0]))),
+            "{name}"
+        );
+        for c in 1..reach(&descs[0]) as usize {
+            assert_eq!(
+                block(&words[..c], 0),
+                Ok((Desc::Straight { j: 0 }, vec![1])),
+                "{name} cut to {c} words"
+            );
+            tried += 1;
+        }
+    }
+    // Exit 3, call 4, resume 5, jump 3, linked jump 6, switch 260, switch with two words between 261.
+    assert_eq!(tried, 542);
+}
+
+/// Where each base piece's first block goes on (process_compose.rs `process_shape_ok`'s `process_accepts`): a
+/// resuming call to its next word, a switch to its table's 256 words, the others nowhere.
+fn goes_of(d: &Desc) -> Vec<i64> {
+    match *d {
+        Desc::Resume { j, .. } => vec![j + 5],
+        Desc::Switch { j, k, .. } => (0..256).map(|v| j + k + 4 + v).collect(),
+        _ => vec![],
+    }
 }
 
 /// statement.rs `look_load` and `is_look_test` (CBNZ: sf 1 (bit 31), op 1 (bit 24), Rt 23 (bits 0 to 4), its offset in
