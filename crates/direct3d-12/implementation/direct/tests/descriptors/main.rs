@@ -2187,6 +2187,16 @@ fn a_gpu_address_past_its_buffer_or_of_no_live_buffer_is_refused_before_the_impl
         "its output past the buffer"
     );
     assert_eq!(
+        stream(list, 0, s + 224, 33, s),
+        none,
+        "its output's last byte past the buffer"
+    );
+    assert_eq!(
+        stream(list, 0, s + 224, 32, s),
+        stream_line(0, Some((7421, 224, 32, 0))),
+        "its output to the buffer's end"
+    );
+    assert_eq!(
         stream(list, 0, s, 32, s + 253),
         none,
         "its filled size's 4 bytes past the buffer"
@@ -2543,6 +2553,23 @@ fn the_calling_glue_refuses_an_address_past_its_buffer_of_another_device_or_reso
         none,
         "241 bytes from 16 of 256"
     );
+    let one_past = [
+        VertexBufferView {
+            buffer_location: ga(&buffer, 0),
+            size_in_bytes: 16,
+            stride_in_bytes: 8,
+        },
+        VertexBufferView {
+            buffer_location: ga(&buffer, 255),
+            size_in_bytes: 2,
+            stride_in_bytes: 8,
+        },
+    ];
+    assert_eq!(
+        received_by_the_system(|| list.ia_set_vertex_buffers(0, &one_past)),
+        none,
+        "the second view's second byte past its buffer: the whole call"
+    );
     let past = IndexBufferView {
         buffer_location: ga(&buffer, 1),
         size_in_bytes: 256,
@@ -2564,6 +2591,34 @@ fn the_calling_glue_refuses_an_address_past_its_buffer_of_another_device_or_reso
         received_by_the_system(|| list.so_set_targets(0, &output(240, Some(0)))),
         none,
         "its output past the buffer"
+    );
+    let to_the_end = |size: u64| {
+        [StreamOutputBufferView {
+            buffer_location: Some(ga(&buffer, 224)),
+            size_in_bytes: size,
+            buffer_filled_size_location: Some(ga(&buffer, 0)),
+        }]
+    };
+    assert_eq!(
+        received_by_the_system(|| list.so_set_targets(0, &to_the_end(33))),
+        none,
+        "its output's last byte past the buffer"
+    );
+    assert_eq!(
+        received_by_the_system(|| list.so_set_targets(0, &to_the_end(32))),
+        [
+            resource_address(&buffer) + 224,
+            32,
+            resource_address(&buffer)
+        ],
+        "its output to the buffer's end"
+    );
+    let ([fits], [past]) = (to_the_end(32), to_the_end(33));
+    let one_past = [fits, past];
+    assert_eq!(
+        received_by_the_system(|| list.so_set_targets(0, &one_past)),
+        none,
+        "the second view past its buffer: the whole call"
     );
     assert_eq!(
         received_by_the_system(|| list.so_set_targets(0, &output(0, Some(253)))),
@@ -2656,6 +2711,120 @@ fn the_calling_glue_refuses_an_address_past_its_buffer_of_another_device_or_reso
         [resource_address(&buffer) + 16],
         "the list's own device's buffer, still"
     );
+}
+
+/// Whether the system receives a call of the `method`th (the three root views, vertex, index and stream output buffers) on
+/// `list` with an address `offset` bytes into `buffer` (16 bytes from it; a stream output's filled size 128 bytes in).
+fn system_reaches(
+    list: &SystemGraphicsCommandList<SystemDirect3D12>,
+    method: usize,
+    buffer: &SystemResource<SystemDirect3D12>,
+    offset: u64,
+) -> bool {
+    let format = wcontainers_directx_graphics_infrastructure::enumerations::Format(R16_UINT);
+    let received = match method {
+        0 => received_by_the_system(|| {
+            list.set_compute_root_constant_buffer_view(0, ga(buffer, offset))
+        }),
+        1 => received_by_the_system(|| {
+            list.set_graphics_root_constant_buffer_view(0, ga(buffer, offset))
+        }),
+        2 => received_by_the_system(|| {
+            list.set_compute_root_unordered_access_view(0, ga(buffer, offset))
+        }),
+        3 => received_by_the_system(|| {
+            list.ia_set_vertex_buffers(
+                0,
+                &[VertexBufferView {
+                    buffer_location: ga(buffer, offset),
+                    size_in_bytes: 16,
+                    stride_in_bytes: 8,
+                }],
+            )
+        }),
+        4 => received_by_the_system(|| {
+            list.ia_set_index_buffer(Some(&IndexBufferView {
+                buffer_location: ga(buffer, offset),
+                size_in_bytes: 16,
+                format,
+            }))
+        }),
+        _ => received_by_the_system(|| {
+            list.so_set_targets(
+                0,
+                &[StreamOutputBufferView {
+                    buffer_location: Some(ga(buffer, offset)),
+                    size_in_bytes: 16,
+                    buffer_filled_size_location: Some(ga(buffer, 128)),
+                }],
+            )
+        }),
+    };
+    !received.is_empty()
+}
+
+#[test]
+fn the_calling_glue_passes_an_address_only_with_the_same_device_on_both_sides() {
+    let api = system();
+    let device = system_device(&api);
+    let other = system_device(&api);
+    let list = system_list(&device);
+    let theirs_list = system_list(&other);
+    let mine = system_resource(&device, BUFFER, 256);
+    let theirs = system_resource(&other, BUFFER, 256);
+    // A list and a buffer the library's export made: no device made either.
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's next making, on the test's one thread.
+    unsafe {
+        standin_answer_next(STAND_IN_LIST)
+    };
+    let Ok(UnknownObject::GraphicsCommandList(orphan_list)) = api.create_device(
+        None,
+        FeatureLevel(0xb000),
+        &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST,
+    ) else {
+        panic!("a list by the export")
+    };
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: as above.
+    unsafe {
+        standin_answer_next(STAND_IN_RESOURCE)
+    };
+    let Ok(UnknownObject::Resource(orphan)) =
+        api.create_device(None, FeatureLevel(0xb000), &ids::IID_ID3D12_RESOURCE)
+    else {
+        panic!("a resource by the export")
+    };
+    for method in 0..6 {
+        assert!(
+            system_reaches(&list, method, &mine, 16),
+            "method {method}: same device"
+        );
+        assert!(
+            system_reaches(&theirs_list, method, &theirs, 16),
+            "method {method}: same device, the other one"
+        );
+        assert!(
+            !system_reaches(&list, method, &theirs, 16),
+            "method {method}: another device's buffer"
+        );
+        assert!(
+            !system_reaches(&theirs_list, method, &mine, 16),
+            "method {method}: another device's list"
+        );
+        assert!(
+            !system_reaches(&orphan_list, method, &mine, 16),
+            "method {method}: a list no device made"
+        );
+        assert!(
+            !system_reaches(&list, method, &orphan, 16),
+            "method {method}: a buffer no device made"
+        );
+        assert!(
+            !system_reaches(&orphan_list, method, &orphan, 16),
+            "method {method}: no device on either side"
+        );
+    }
 }
 
 #[test]
