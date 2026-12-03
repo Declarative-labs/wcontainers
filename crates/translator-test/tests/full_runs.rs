@@ -3254,7 +3254,8 @@ fn index_loaded(load: fn(&mut Ops)) -> Vec<u8> {
 /// a byte higher it fails, though the run reads only x4 to x4 + 7. A 4-byte load's bound times 8 is more than the
 /// largest step, so that access has no region, and the proof of the index load alone holds. A guard `cmp x6, #4`,
 /// `b.hs` past the access bounds it by 3 (x4 to x4 + 31); a guard `b.hi` past it at 2^21 bounds it by 2^21, whose
-/// bytes times 8 are exactly the largest step and lie past the end of memory, so the proof fails even at x4 itself.
+/// bytes times 8 are exactly the largest step and lie past the end of memory, so the proof fails even at x4 itself;
+/// one at 2^22 bounds it past the largest step, so that access has no region and the proof of x6's load holds.
 /// A guard on another register, a guard after which the index is set again, and a loop placed at the very start (so
 /// its first turn comes in with no guard) bound nothing, and their proofs cover only their loads of x6. From 1 below
 /// [`STACK`] with only the page above allowed, the load of x6 faults there, checked.
@@ -3296,6 +3297,13 @@ fn every_index_bound_covers_exactly_its_values() {
                 dynasm!(ops ; .arch aarch64 ; cmp x6, #0x200, lsl #12 ; b.hi =>skip);
             }),
             runs: vec![(0, 0, (finished, 1)), below(1)],
+        },
+        StatedRuns {
+            place: "a guard at most 2^22 (cmp x6, #0x400, lsl #12, b.hi past the access)",
+            code: switch_guarded(|ops, skip| {
+                dynasm!(ops ; .arch aarch64 ; cmp x6, #0x400, lsl #12 ; b.hi =>skip);
+            }),
+            runs: vec![(0, 0, (finished, 0)), below(1)],
         },
         StatedRuns {
             place: "a guard on another register (cmp x7, #4)",
