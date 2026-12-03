@@ -12,22 +12,27 @@
 //!   either side, or one no longer alive, is no owner, and a descriptor is refused when either side has none. The
 //!   serving glue serves a list or a numbered heap only with its device recorded (`device_record`): an export, which has
 //!   no device (D3D12CreateDevice serves whatever kind the implementation answers), refuses one.
-//! - A GPU descriptor is judged the same way, of a shader-visible heap of any type: the system only reads it, and the
-//!   implementation, which holds the heap, judges its type against the root signature.
+//! - A GPU descriptor is judged the same way, of a shader-visible heap: the system only reads it, and the implementation,
+//!   which holds the heap, judges its type against the root signature. Only a CBV_SRV_UAV or SAMPLER heap is shader
+//!   visible: d3d12.h's flag is invalid on an RTV or DSV heap.
 
 use core::sync::atomic::{AtomicU32, Ordering};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use wcontainers_component_object_model_direct::{Counted, Found, Raw, Record, Recorded, Weak, object, record_related, related_of};
-use wcontainers_direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+use wcontainers_direct3d_12::enumerations::{D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER};
 use wcontainers_direct3d_12::structures::DescriptorHeapDesc;
 
 use crate::descriptors::{served_address, served_descriptor, served_fits, served_gpu_descriptor, served_gpu_start, served_start, system_address, system_gpu_address};
 
 /// Whether a heap of this description is shader visible: its descriptors have GPU handles.
+///
+/// The flag D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, on a CBV_SRV_UAV or SAMPLER heap only ("setting the flag on
+/// descriptor heaps of type RTV or DSV is invalid", d3d12.h's D3D12_DESCRIPTOR_HEAP_FLAGS).
 pub(crate) fn shader_visible(desc: &DescriptorHeapDesc) -> bool {
     desc.flags.0 & D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE.0 != 0
+        && (desc.type_.0 == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV.0 || desc.type_.0 == D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER.0)
 }
 
 // ---- The calling glue.

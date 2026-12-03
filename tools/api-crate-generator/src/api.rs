@@ -298,18 +298,20 @@ pub enum Exception {
     ///   A device not recorded or no longer alive, the heap's or the call's, is no device, and refused. A list or a heap
     ///   `made_by` makes is served only with its device recorded: where the call has none (an export), it is refused.
     /// - A GPU descriptor handle (`gpu_handle`, whose one field the system reads descriptors at on the GPU) crosses the same
-    ///   way, of a shader-visible heap only (D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE in its description): the calling
-    ///   glue records the system's GPU start (`gpu_start`) of such a heap and passes its start + index x increment; the
-    ///   serving glue answers `gpu_start` itself, its CPU start plus `SERVED_GPU_OFFSET` (between two of its CPU
-    ///   descriptors, so that neither kind of handle passes as the other), and zero for a heap not shader-visible.
+    ///   way, of a shader-visible heap only (D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE in its description, on a CBV_SRV_UAV
+    ///   or SAMPLER heap, the only types the flag is valid on): the calling glue records the system's GPU start
+    ///   (`gpu_start`) of such a heap and passes its start + index x increment; the serving glue answers `gpu_start`
+    ///   itself, its CPU start plus `SERVED_GPU_OFFSET` (between two of its CPU descriptors, so that neither kind of handle
+    ///   passes as the other), and zero for a heap not shader-visible.
     Descriptors { handle: &'static str, gpu_handle: &'static str, heap: &'static str, device: &'static str, made_by: &'static str, desc: &'static str, start: &'static str, gpu_start: &'static str, increment: &'static str },
     /// `method`'s `param` is a descriptor (or, with `list`, the first of a list of them) of a heap of type `heap_type`
     /// (D3D12_DESCRIPTOR_HEAP_TYPE), as the method's documentation states. With `list` = (count, range, most): the list's
     /// length is the parameter `count`, at most the API's constant named `most`; the BOOL `range` says the list is that
     /// many descriptors from the one given (else an array of that many). The trait takes `&[Descriptor]`; the calling glue
     /// always passes an array. With `gpu`, the parameter is a GPU descriptor handle: the glues take a descriptor of a
-    /// shader-visible heap of any type (the system only reads it; the implementation, which holds the heap, judges its type
-    /// against the root signature), and `heap_type` is the type the conformance suite and the hostile driver pass.
+    /// shader-visible heap of either type that may be (the system only reads it; the implementation, which holds the heap,
+    /// judges its type against the root signature), and `heap_type` is the type the conformance suite and the hostile
+    /// driver pass.
     DescriptorOf { method: &'static str, param: &'static str, heap_type: i32, list: Option<(&'static str, &'static str, &'static str)>, gpu: bool },
     /// Direct3D 12's (resource, offset) GPU address line: a GPU virtual address (a UINT64 the header names
     /// `D3D12_GPU_VIRTUAL_ADDRESS`) crosses only as the trait's `GpuAddress { resource, offset }`: a resource of the kind
