@@ -1628,6 +1628,7 @@ fn a_pipeline_state_description_reaches_the_implementation_as_c_laid_it_out() {
         let _ = device.create_graphics_pipeline_state(&graphics_desc(root), &ids::IID_ID3D12_PIPELINE_STATE);
     });
     assert_eq!(wanted.len(), 1, "one call, directly");
+    assert!(wanted[0].contains("root_signature: #direct3d_12::RootSignature@7601, "), "the recorder names the root signature by its identity: {wanted:?}");
     assert_eq!(graphics(device, root, 0), (0, wanted), "every field, every byte each pointer names, the root signature by its identity");
     let none = received_directly(None, |device, _| {
         let _ = device.create_graphics_pipeline_state(&graphics_desc(None), &ids::IID_ID3D12_PIPELINE_STATE);
@@ -1636,6 +1637,7 @@ fn a_pipeline_state_description_reaches_the_implementation_as_c_laid_it_out() {
     let wanted = received_directly(Some(7602), |device, root| {
         let _ = device.create_compute_pipeline_state(&compute_desc(root), &ids::IID_ID3D12_PIPELINE_STATE);
     });
+    assert!(wanted[0].contains("root_signature: #direct3d_12::RootSignature@7602, "), "the recorder names the root signature by its identity: {wanted:?}");
     let root = root_signature(device, 7602);
     assert_eq!(compute(device, root, 0), (0, wanted), "a compute description, every field");
     let none = received_directly(None, |device, _| {
@@ -1775,8 +1777,12 @@ fn a_texture_copys_resources_pass_only_with_the_lists_device_on_both_sides_alive
     assert_eq!(copy_region(list, theirs, source), none, "another device's destination");
     assert_eq!(copy_region(list, destination, theirs), none, "another device's source");
     let orphan = resource(gone, BUFFER, 512, 7634);
+    let orphan_list = self::list(gone);
+    let own = resource(gone, BUFFER, 512, 7635);
+    assert_eq!(copy_region(orphan_list, own, own).len(), 1, "the gone device's own, while it lives");
     assert_eq!(release(gone), 0, "the device's last reference");
     assert_eq!(copy_region(list, orphan, source), none, "a destination whose device is gone");
+    assert_eq!(copy_region(orphan_list, own, own), none, "a list whose device is gone: no owner on the call's side");
 }
 
 // The calling glue, over the stand-in.
@@ -1807,6 +1813,32 @@ fn the_system_is_passed_every_field_and_a_copy_of_every_byte_the_description_nam
     assert_eq!(stand_in_pipeline().1, graphics_text(0), "no root signature: null");
     assert!(device.create_compute_pipeline_state(&compute_desc(Some(&root)), &ids::IID_ID3D12_PIPELINE_STATE).is_ok(), "a compute pipeline state");
     assert_eq!(stand_in_pipeline().1, format!("root={:x} cs=[81,82] node=1 cached=[102] flags=0", root.raw().addr()), "every field");
+}
+
+#[test]
+fn the_system_is_passed_null_for_every_empty_list() {
+    use wcontainers_direct3d_12::structures::{CachedPipelineState, ShaderBytecode};
+    let api = system();
+    let device = system_device(&api);
+    let mut desc = graphics_desc::<SystemDirect3D12>(None);
+    for shader in [&mut desc.vs, &mut desc.ps, &mut desc.ds, &mut desc.hs, &mut desc.gs] {
+        *shader = ShaderBytecode { shader_bytecode: Vec::new() };
+    }
+    desc.stream_output.so_declaration = Vec::new();
+    desc.stream_output.buffer_strides = Vec::new();
+    desc.input_layout.input_element_descs = Vec::new();
+    desc.cached_pso = CachedPipelineState { cached_blob: Vec::new() };
+    assert!(device.create_graphics_pipeline_state(&desc, &ids::IID_ID3D12_PIPELINE_STATE).is_ok(), "every list empty");
+    let wanted = graphics_text(0)
+        .replace("vs=[17,18,19] ps=[33,34]", "vs=null/0 ps=null/0")
+        .replace("hs=[65]", "hs=null/0")
+        .replace("so=(1 SV_Position 2 0 4 0)(0 TEXCOORD 1 1 2 1) strides=16,20,", "so=null strides=null")
+        .replace("layout=(POSITION 0 6 0 0 0 0)(COLOR 1 28 1 12 1 2)", "layout=null")
+        .replace("cached=[119,136,153,170]", "cached=null/0");
+    assert_eq!(stand_in_pipeline().1, wanted, "each empty list null, its count zero");
+    let desc = wcontainers_direct3d_12::structures::ComputePipelineStateDesc { cs: ShaderBytecode { shader_bytecode: Vec::new() }, cached_pso: CachedPipelineState { cached_blob: Vec::new() }, ..compute_desc::<SystemDirect3D12>(None) };
+    assert!(device.create_compute_pipeline_state(&desc, &ids::IID_ID3D12_PIPELINE_STATE).is_ok(), "both lists empty");
+    assert_eq!(stand_in_pipeline().1, "root=0 cs=null/0 node=1 cached=null/0 flags=0", "each empty list null");
 }
 
 #[test]
@@ -1868,5 +1900,11 @@ fn the_calling_glue_passes_a_texture_copys_resources_only_of_the_lists_device() 
     list.copy_texture_region(&location(Some(&theirs), true), 1, 2, 0, &location(Some(&source), false), None);
     list.copy_texture_region(&location(Some(&destination), true), 1, 2, 0, &location(Some(&theirs), false), None);
     list.copy_texture_region(&location(Some(&unrecorded), true), 1, 2, 0, &location(Some(&source), false), None);
-    assert_eq!(stand_in_pipeline().0, calls, "another device's resource, or one no device made: the system never called");
+    // A list no device method made (the export's): no device on the call's side.
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's next making, on the test's one thread.
+    unsafe { standin_answer_next(STAND_IN_LIST) };
+    let Ok(UnknownObject::GraphicsCommandList(no_device)) = api.create_device(None, FeatureLevel(0xb000), &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST) else { panic!("a list by the export") };
+    no_device.copy_texture_region(&location(Some(&destination), true), 1, 2, 0, &location(Some(&source), false), None);
+    assert_eq!(stand_in_pipeline().0, calls, "another device's resource, one no device made, or a list no device made: the system never called");
 }
