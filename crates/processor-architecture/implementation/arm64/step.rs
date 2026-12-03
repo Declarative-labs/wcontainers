@@ -222,7 +222,8 @@ pub open spec fn stated_applied<L>(before: Processor<L>, effect: StatedEffect, a
 }
 
 /// Applies the documented instruction encoded in the word where its family's simulation is proven, and gives where the
-/// next instruction is when it branches; changes nothing when it returns an exception or none.
+/// next instruction is when it branches; changes nothing when it returns an exception or none. Each family is one call
+/// whose postcondition states that family's part of [`stated_effect`], so a wrong outcome fails there.
 pub fn simulate_stated<LevelSpecific>(
     instruction: Instruction<Infallible>,
     processor: &mut Processor<LevelSpecific>,
@@ -238,28 +239,85 @@ pub fn simulate_stated<LevelSpecific>(
 {
     let encoding = to_listed_encoding(instruction)?;
     match to_documented_operation(instruction) {
-        Some(DocumentedOperation::Integer(operation)) => Some(
-            match simulate_integer(processor, word, encoding.operands, operation) {
-                Ok(()) => Ok(None),
-                Err(exception) => Err(exception),
-            },
-        ),
+        Some(DocumentedOperation::Integer(operation)) => Some(simulate_integer_outcome(processor, word, encoding.operands, operation)),
         Some(DocumentedOperation::Branch(operation)) => Some(simulate_branch(processor, word, encoding.operands, operation)),
         Some(DocumentedOperation::PointerAuthentication(operation)) => Some(
-            match simulate_pointer_authentication(processor, word, operation) {
-                Ok(()) => Ok(None),
-                Err(exception) => Err(exception),
-            },
+            simulate_pointer_authentication_outcome(processor, word, operation),
         ),
         Some(DocumentedOperation::NoOperation) => Some(simulate_no_operation(instruction, processor, word)),
         Some(DocumentedOperation::Undefined) => Some(simulate_undefined(word)),
-        Some(DocumentedOperation::SupervisorCall) => Some(Err(Exception::SupervisorCall { immediate: IMM16.read(word) as u16 })),
-        Some(DocumentedOperation::Cryptography(operation)) => if simulate_stated_cryptography(processor, word, operation) {
-            Some(Ok(None))
-        } else {
-            None
-        },
+        Some(DocumentedOperation::SupervisorCall) => Some(simulate_supervisor_call(word)),
+        Some(DocumentedOperation::Cryptography(operation)) => simulate_cryptography_outcome(processor, word, operation),
         _ => None,
+    }
+}
+
+/// An integer instruction: its writes and flags applied, and no branch.
+fn simulate_integer_outcome<LevelSpecific>(
+    processor: &mut Processor<LevelSpecific>,
+    word: u32,
+    operands: &[crate::operand::Operand],
+    operation: crate::integer::IntegerOperation,
+) -> (outcome: Result<Option<u64>, Exception>)
+    ensures
+        match integer_effect(*old(processor), word, operands@, operation) {
+            Err(exception) => outcome == Err::<Option<u64>, Exception>(exception) && *final(processor) == *old(processor),
+            Ok((write, flags)) => outcome == Ok::<Option<u64>, Exception>(None)
+                && effect_applied(*old(processor), *final(processor), write, flags),
+        },
+{
+    match simulate_integer(processor, word, operands, operation) {
+        Ok(()) => Ok(None),
+        Err(exception) => Err(exception),
+    }
+}
+
+/// A pointer authentication instruction: its write applied, and no branch.
+fn simulate_pointer_authentication_outcome<LevelSpecific>(
+    processor: &mut Processor<LevelSpecific>,
+    word: u32,
+    operation: crate::pointer_authentication::PointerAuthenticationOperation,
+) -> (outcome: Result<Option<u64>, Exception>)
+    ensures
+        match pointer_authentication_effect(*old(processor), word, operation) {
+            Err(exception) => outcome == Err::<Option<u64>, Exception>(exception) && *final(processor) == *old(processor),
+            Ok(write) => outcome == Ok::<Option<u64>, Exception>(None)
+                && effect_applied(*old(processor), *final(processor), write, None),
+        },
+{
+    match simulate_pointer_authentication(processor, word, operation) {
+        Ok(()) => Ok(None),
+        Err(exception) => Err(exception),
+    }
+}
+
+/// SVC: the exception with the word's 16-bit immediate.
+fn simulate_supervisor_call(word: u32) -> (outcome: Result<Option<u64>, Exception>)
+    ensures
+        outcome == Err::<Option<u64>, Exception>(Exception::SupervisorCall { immediate: IMM16.value(word) as u16 }),
+{
+    Err(Exception::SupervisorCall { immediate: IMM16.read(word) as u16 })
+}
+
+/// A cryptography instruction where its effect is stated: Vd written whole, and no branch; none, changing nothing, for
+/// every other one.
+fn simulate_cryptography_outcome<LevelSpecific>(
+    processor: &mut Processor<LevelSpecific>,
+    word: u32,
+    operation: crate::cryptography::CryptographyOperation,
+) -> (outcome: Option<Result<Option<u64>, Exception>>)
+    ensures
+        match cryptography_effect(*old(processor), word, operation) {
+            None => outcome is None && *final(processor) == *old(processor),
+            Some((number, value)) => outcome == Some(Ok::<Option<u64>, Exception>(None))
+                && final(processor).vector_registers@ == old(processor).vector_registers@.update(number as int, value)
+                && *final(processor) == (Processor { vector_registers: final(processor).vector_registers, ..*old(processor) }),
+        },
+{
+    if simulate_stated_cryptography(processor, word, operation) {
+        Some(Ok(None))
+    } else {
+        None
     }
 }
 
