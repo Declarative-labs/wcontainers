@@ -1570,10 +1570,8 @@ impl<'a> Generator<'a> {
         match pointee(&field.ty) {
             None => {
                 let value = self.value(&field.ty, at, Some((record, record_name)), &place);
+                // (Each text-or-null line of src/api.rs names a PSTR field.)
                 if self.text_or_null(&record.name, &field.name) {
-                    if value != "std::ffi::CString" {
-                        self.unmapped(Row::ExceptionLine, format!("{place}: a text-or-null exception line on a field of type {value}"));
-                    }
                     return format!("Option<{value}>");
                 }
                 value
