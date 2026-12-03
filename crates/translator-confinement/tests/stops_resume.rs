@@ -1815,38 +1815,41 @@ enum Agreement {
     Differs(String),
 }
 
-/// The message of a caught panic (the harness's are all formatted; any other is empty, so unexplained).
+/// The message of a caught panic (the harness formats every one).
 fn message_of(payload: Box<dyn std::any::Any + Send>) -> String {
-    payload
-        .downcast_ref::<String>()
-        .cloned()
-        .unwrap_or_default()
+    *payload
+        .downcast::<String>()
+        .expect("the harness's panics carry formatted messages")
 }
 
-/// The model's chip with the instruction of `word` running each behavior the model lists for it, in its order; none
-/// where the model lists no behavior of the word.
+/// The model's chip with the instruction of `word` running each behavior the model lists for it, in its order; the
+/// model's chip alone where it lists none (a run then says the model knows no behavior of the word).
 fn chips_for(word: u32) -> Vec<Chip> {
     let first = &chips().0;
-    let Some(at) = first
+    let behaviors: Vec<Chip> = first
         .iter()
         .position(|(mask, value, _)| word & *mask == *value)
-    else {
-        return Vec::new();
-    };
-    let (mask, value, _) = first[at];
-    let Some(instruction) = Arm64::<User>::list_instructions().find(|i| {
-        let fixed = i.to_fixed_bits();
-        (fixed.mask, fixed.value) == (mask, value)
-    }) else {
-        return Vec::new();
-    };
-    Arm64::<User>::list_known_behaviors(instruction)
-        .map(|behavior| {
-            let mut chip = first.clone();
-            chip[at].2 = Some(behavior);
-            chip
+        .map(|at| {
+            let instruction = Arm64::<User>::list_instructions()
+                .find(|i| {
+                    let fixed = i.to_fixed_bits();
+                    (fixed.mask, fixed.value) == (first[at].0, first[at].1)
+                })
+                .expect("each entry of the chip is a listed instruction");
+            Arm64::<User>::list_known_behaviors(instruction)
+                .map(|behavior| {
+                    let mut chip = first.clone();
+                    chip[at].2 = Some(behavior);
+                    chip
+                })
+                .collect()
         })
-        .collect()
+        .unwrap_or_default();
+    if behaviors.is_empty() {
+        vec![first.clone()]
+    } else {
+        behaviors
+    }
 }
 
 /// [`run`] of `p` in `way`, its panic caught as a difference: a program of one word against each behavior the model
@@ -1857,11 +1860,7 @@ fn agreement(p: &Program, way: &Way) -> Agreement {
         _ => vec![chips().0.clone()],
     };
     let translated = translation(p, way);
-    // As [`simulate`] says it where the model lists no behavior of a word.
-    let mut message = format!(
-        "the model knows a behavior of {:#010x} at {:#x}",
-        p.code[0], p.at
-    );
+    let mut message = String::new();
     for (k, guest) in guests.iter().enumerate() {
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             run_against(p, way, &translated, guest)
