@@ -2706,6 +2706,70 @@ run added, 7, all text rules on code it moved or made visible to the tests (`mag
 `number_constant_without_link` 3 on the pattern block and the ring's constants) after the summaries were made one
 line in the commit that records the run.
 
+## The twenty-eighth run (2026-12-03): carried query counts stated over one to three stretches, the other webgpu files swept
+
+His main moved to 2cdee58f9 (a capability table constructor and failure types) and then to 096dadf33 (the preliminary
+channel and memory capability table interfaces), all additive: merged in f63074385 and 49c4896c4; his 35 top-level
+interface files are byte-identical to 096dadf33 after the merge, and the lock's delta is his main's (MEASURED). No
+graphics file changed in either merge. Evidence is in scratch graphics-implementations/evidence/r28. ARM64 only.
+
+- (1) The check's blocking item. A query not begun in its own slot that counted in an earlier stretch and was then
+  carried lost that stretch under the plant q08 (`REPLACE` on every carried stretch), and no test saw it. Now
+  unit_tests/carried_queries.rs runs every case of one, two and three stretches with every choice of stretches that
+  draw (14 cases), in own slots (a set of 32) and begun on a further page (a set of 16 whose spare slots a 17-split
+  query took), over a stale own-slot count: each result is the number of stretches that drew times one triangle's
+  count from a query that never split, resolved and read alike; begun again in its own slot, frame 1's stretches are
+  dropped. The query sum is stated on the GPU from 64-bit addition: none, one, two and three pieces, a carry out of
+  the low word, and a replacing piece. The pages a set takes are stated (one, then two).
+- (2) The class: every value built up piece by piece in the back end has a plant on its accumulate-or-replace choice
+  (80 plants: the query sum's choices, the carried slots, the result places, the rings, the pool, every counter,
+  the packed fields' bit places, the dynamic offsets), and tests with one, two and three pieces stating the totals:
+  texture bytes of both write kinds, staged writes not in whole words, spares given back by three buffers and three
+  textures, a uniform and a vertex buffer renamed before each of three draws, three creations of one binding set,
+  bind group layouts, compute pipelines, depth draw programs, bind groups and binding sets over three prunings, and
+  dynamic offsets over one to three groups (no device). The three loops that split a range into pieces (pattern
+  clears, edge merges, vertex conversion runs) are one function, `memory::pieces`, stated with no device.
+- (3) cargo-mutants over draw.rs, implementation.rs, fill.rs, convert.rs, blocks.rs, edge.rs, vertex.rs and
+  probe.rs. Survivors not closed are listed by function in evidence/r28/logs/survivors-by-function.txt; what each
+  group waits on is in the next part.
+- Choices, each a general rule: flag sets in the eight files are built with `union` and `insert`; writing a resource
+  table matches on its empty type (`NoTable` has no values); the dynamic offsets are one function; the BC block
+  decoder is visible to the unit tests.
+
+Plants (MEASURED, each applied alone, the webgpu suite on lavapipe, baseline passed with no plant):
+
+| List | Commit | Plants | Caught | Survived |
+|---|---|---|---|---|
+| accumulate-or-replace, first | b6c93c83f | 78 | 60 | 18 |
+| the same after this run's tests (3 plants replaced by 5 on `pieces`) | dbef65bec | 80 | 79 | 1 |
+
+q08 is caught by `carried_queries_count_each_stretch_that_drew`. The one survivor, the frames presented count, is
+reached only by `present`, which needs a window this machine does not have.
+
+cargo-mutants (MEASURED; the suite's three known failures skipped as before):
+
+| Run | Commit | Mutants | Caught | Timeouts | Unviable | Missed |
+|---|---|---|---|---|---|---|
+| the eight files, whole | 1e751154a | 1,314 | 850 | 7 | 142 | 315 |
+| the 315's patterns again, and every function this run changed | 7a6043e48 | 599 | 345 | 0 | 5 | 249 |
+
+Of the 249, 245 are among the sweep's 315 (70 closed by this run's tests) and 4 are in layout.rs `derive`, code this
+run did not change but swept for the first time.
+
+### Milestones
+
+- Reached: the check's blocking item and its class (MEASURED as above).
+- Not reached: survivors 0 over the eight files (249 left, listed by function).
+
+At 7a6043e48 (MEASURED): every graphics package checks with Mesa as before (opengl 1,412 errors, 1,403 `unsafe`; nir
+all-targets 47; the rest 0); webgpu on lavapipe 296 passed, the known 3 failed (BC7 tolerance, 16-bit floats, the
+window read), 4 ignored; webgl native 176, OpenGL ES direct 18, shaders 158, recording 377; CLIPPY-GPU, CLIPPY-NIR
+and FMT 0. Lock 6d569201275f988d before and after every job. Linter at fbee72cc5: the workspace's findings 91,923;
+on lines this run added 62, of them 57 summary rules, given one-line summaries in 7a6043e48 (not linted again, so
+INFERRED to be 0); left: `magic_literal` 1 (the moved
+dynamic offset count), `constant_defined_twice` 2 (`DRAWS` in two new tests), `literal_restates_constant` 1 (fixed in
+ca3c03554).
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
