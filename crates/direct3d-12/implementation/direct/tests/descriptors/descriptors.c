@@ -299,10 +299,11 @@ static uint64_t *heap_start(void *self, uint64_t *out) {
     return out;
 }
 
-/* A shader-visible heap's GPU start (its memory plus GPU_BIAS); zero for a heap not shader visible, which has none. */
+/* A heap's GPU start, its memory plus GPU_BIAS, answered for a heap not shader visible too (d3d12.h promises nothing for
+   one): only the calling glue's own reading of the description keeps such a heap's GPU descriptors from passing. */
 static uint64_t *heap_gpu_start(void *self, uint64_t *out) {
     StandIn *heap = self;
-    *out = (heap->flags & 1) && heap->start ? heap->start + GPU_BIAS : 0;
+    *out = heap->start ? heap->start + GPU_BIAS : 0;
     return out;
 }
 
