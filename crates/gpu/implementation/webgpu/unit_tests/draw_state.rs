@@ -363,7 +363,7 @@ fn indirect_arguments_are_read_at_their_offset() {
 ///
 /// The set holds a red texel at binding 32 and a green one at binding 33; the first program reads
 /// binding 32 and the second binding 33. Drawn one after the other over the target in one pass,
-/// then again, the target holds the last one's green.
+/// then again, the target holds the last one's green, and the set holds two bind groups.
 #[test]
 fn one_set_read_by_two_layouts_binds_a_group_of_each() {
     let mut b = device();
@@ -437,6 +437,11 @@ fn one_set_read_by_two_layouts_binds_a_group_of_each() {
     assert_eq!(
         got,
         vec![[0, 255, 0, 255]; (TARGET_SIDE * TARGET_SIDE) as usize]
+    );
+    assert_eq!(
+        b.objects.sets[&set.0].0.group_count(),
+        2,
+        "a group a layout"
     );
     assert_eq!(b.status(), DeviceStatus::Ok);
 }

@@ -169,6 +169,12 @@ enum SetRes {
 }
 
 impl SetObj {
+    /// How many bind groups the set holds, one a group layout it was bound with.
+    #[cfg(test)]
+    pub(crate) fn group_count(&self) -> usize {
+        self.groups.borrow().len()
+    }
+
     /// Notes one destroy; true once every creation is destroyed.
     pub(crate) fn release(&self) -> bool {
         let n = self.holders.get().saturating_sub(1);
