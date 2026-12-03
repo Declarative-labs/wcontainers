@@ -46,6 +46,8 @@ mod boot;
 mod exclusive_monitor_tests;
 mod guest_layout;
 mod machine;
+#[cfg(test)]
+mod paging_tests;
 mod slot;
 mod syndrome;
 #[cfg(test)]
