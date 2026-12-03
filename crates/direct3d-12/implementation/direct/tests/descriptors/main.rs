@@ -14,6 +14,14 @@
 //!   stand-in writes or reads each descriptor it is passed for its type's increment, within a block of exactly the heap's
 //!   size: a descriptor past its heap is an AddressSanitizer report.
 //!
+//! The GPU address line (src/api.rs `Exception::Addresses`) the same way, its outcomes from d3d12.h's documentation of
+//! GetGPUVirtualAddress, the root views and the vertex, index and stream output buffer views, and the serving glue's own
+//! ranges (addresses.rs): an address reaches the implementation as its buffer and offset, and the system as the buffer's
+//! own address plus the offset; an address past its buffer's width (or from which the system reads past it), in no live
+//! buffer's range, of a texture or of a resource the glue did not record, of another device or with no device on either
+//! side is refused before either is asked. The stand-in reads each byte the system reads from an address, within a block
+//! of exactly the buffer's width: an address past its buffer is an AddressSanitizer report.
+//!
 //! Run with one test thread: the recorder's log and the stand-in's record are the process's.
 
 use core::ptr::null_mut;
@@ -24,13 +32,15 @@ use wcontainers_direct3d_12::constants as ids;
 use wcontainers_direct3d_12::enumerations::{
     CommandListType, DescriptorHeapFlags, DescriptorHeapType,
 };
-use wcontainers_direct3d_12::structures::DescriptorHeapDesc;
+use wcontainers_direct3d_12::structures::{
+    DescriptorHeapDesc, IndexBufferView, StreamOutputBufferView, VertexBufferView,
+};
 use wcontainers_direct3d_12::{
-    Descriptor, Device as _, Direct3D12 as _, GraphicsCommandList as _, UnknownObject,
+    Descriptor, Device as _, Direct3D12 as _, GpuAddress, GraphicsCommandList as _, UnknownObject,
 };
 use wcontainers_direct3d_12_direct::{
     Library, SystemDescriptorHeap, SystemDevice, SystemDirect3D12, SystemGraphicsCommandList,
-    exports, heaps_numbered,
+    SystemResource, buffers_ranged, exports, heaps_numbered,
 };
 use wcontainers_direct3d_12_recorder::{
     Recorder, answer_next, arguments_logged, arguments_since, calls, live,
@@ -1602,6 +1612,8 @@ fn every_stand_in_object_is_given_back() {
         let list = system_list(&device);
         let rtv = system_heap(&device, RTV, 3);
         list.clear_render_target_view(d(&rtv, 1), &[0.0; 4], &[]);
+        let buffer = system_resource(&device, BUFFER, 256);
+        list.set_graphics_root_constant_buffer_view(0, ga(&buffer, 16));
     }
     #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
     // SAFETY: as above.
@@ -1609,5 +1621,778 @@ fn every_stand_in_object_is_given_back() {
     assert_eq!(
         after, before,
         "every object the calling glue held, and the device each recorded, given back"
+    );
+}
+
+// ---- The GPU address line.
+
+#[expect(
+    unsafe_code,
+    reason = "descriptors.c, which build.rs compiles under the c-caller feature"
+)]
+unsafe extern "C" {
+    fn addr_create_resource(
+        device: Raw,
+        dimension: i32,
+        width: u64,
+        riid: *const u8,
+        out: *mut Raw,
+    ) -> i32;
+    fn addr_address_as(resource: Raw, this: Raw) -> u64;
+    fn addr_root_view(list: Raw, slot: u32, index: u32, address: u64);
+    fn addr_vertex_buffers(
+        list: Raw,
+        start: u32,
+        count: u32,
+        addresses: *const u64,
+        sizes: *const u32,
+    );
+    fn addr_index_buffer(list: Raw, given: i32, address: u64, size: u32);
+    fn addr_stream_output(list: Raw, start: u32, address: u64, size: u64, filled: u64);
+    fn standin_resource_address(resource: Raw) -> u64;
+}
+
+/// Where the serving glue's first buffer may start, and how it aligns each: as addresses.rs's design states it, above every
+/// 32-bit number, at D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT (64 KiB), as d3d12.h aligns a buffer.
+const ADDRESS_BASE: u64 = 4_294_967_296;
+const ALIGNMENT: u64 = 65_536;
+/// D3D12_RESOURCE_DIMENSION: a buffer, a 2D texture.
+const BUFFER: i32 = 1;
+const TEXTURE_2D: i32 = 3;
+/// The list's slots of the root views (d3d12.h): SetComputeRootConstantBufferView, SetGraphicsRootConstantBufferView,
+/// SetComputeRootUnorderedAccessView.
+const COMPUTE_CBV: u32 = 37;
+const GRAPHICS_CBV: u32 = 38;
+const COMPUTE_UAV: u32 = 41;
+/// The stand-in's resource kind (descriptors.c).
+const STAND_IN_RESOURCE: i32 = 4;
+/// E_OUTOFMEMORY, as C receives it.
+const E_OUTOFMEMORY: i32 = wcontainers_component_object_model::constants::E_OUTOFMEMORY.0;
+/// DXGI_FORMAT_R16_UINT, the index format descriptors.c passes.
+const R16_UINT: i32 = 57;
+
+/// A committed resource of the serving glue's, of `dimension`, `width` bytes, the recorder's of identity `identity`.
+fn resource(device: Raw, dimension: i32, width: u64, identity: u64) -> Raw {
+    answer_next(identity);
+    let mut resource: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `device` is a device the serving glue served; the id and the out-pointer are ours.
+    let status = unsafe {
+        addr_create_resource(
+            device,
+            dimension,
+            width,
+            iid(&ids::IID_ID3D12_RESOURCE).as_ptr(),
+            &raw mut resource,
+        )
+    };
+    assert_eq!(status, 0, "a resource");
+    resource
+}
+
+/// The GPU address the serving glue answers for `resource`.
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn address(resource: Raw) -> u64 {
+    // SAFETY: `resource` is a resource the serving glue served.
+    unsafe { addr_address_as(resource, resource) }
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn root_view(list: Raw, slot: u32, index: u32, address: u64) -> Vec<String> {
+    // SAFETY: `list` is a list the serving glue served; an address is a number.
+    received_by_the_implementation(|| unsafe { addr_root_view(list, slot, index, address) })
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn vertex(list: Raw, start: u32, views: &[(u64, u32)]) -> Vec<String> {
+    let (addresses, sizes): (Vec<u64>, Vec<u32>) = views.iter().copied().unzip();
+    let count = u32::try_from(views.len()).expect("a few views");
+    // SAFETY: as `root_view`; the arrays hold `count` each.
+    received_by_the_implementation(|| unsafe {
+        addr_vertex_buffers(list, start, count, addresses.as_ptr(), sizes.as_ptr())
+    })
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn index(list: Raw, view: Option<(u64, u32)>) -> Vec<String> {
+    let (address, size) = view.unwrap_or_default();
+    // SAFETY: as `root_view`.
+    received_by_the_implementation(|| unsafe {
+        addr_index_buffer(list, i32::from(view.is_some()), address, size)
+    })
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn stream(list: Raw, start: u32, address: u64, size: u64, filled: u64) -> Vec<String> {
+    // SAFETY: as `root_view`.
+    received_by_the_implementation(|| unsafe {
+        addr_stream_output(list, start, address, size, filled)
+    })
+}
+
+/// A GPU address as the recorder names it: its buffer's identity and its offset.
+fn at(identity: u64, offset: u64) -> String {
+    format!("#direct3d_12::Resource@{identity} at byte {offset}")
+}
+
+fn root_line(method: &str, index: u32, identity: u64, offset: u64) -> Vec<String> {
+    vec![format!(
+        "ID3D12GraphicsCommandList::{method}(root_parameter_index={index}, buffer_location={:?})",
+        at(identity, offset)
+    )]
+}
+
+/// Vertex buffer views of (identity, offset, size), each 8 bytes apart (descriptors.c).
+fn vertex_line(start: u32, views: &[(u64, u64, u32)]) -> Vec<String> {
+    let views: Vec<String> = views.iter().map(|&(identity, offset, size)| format!("VertexBufferView {{ buffer_location: {:?}, size_in_bytes: {size}, stride_in_bytes: 8 }}", at(identity, offset))).collect();
+    vec![format!(
+        "ID3D12GraphicsCommandList::IASetVertexBuffers(start_slot={start}, views={views:?})"
+    )]
+}
+
+fn index_line(view: Option<(u64, u64, u32)>) -> Vec<String> {
+    let view = view.map(|(identity, offset, size)| format!("IndexBufferView {{ buffer_location: {:?}, size_in_bytes: {size}, format: Format({R16_UINT}) }}", at(identity, offset)));
+    vec![format!(
+        "ID3D12GraphicsCommandList::IASetIndexBuffer(view={view:?})"
+    )]
+}
+
+/// A stream output view of (identity, offset, size, the filled size's offset), or one of size zero, whose addresses are
+/// unused.
+fn stream_line(start: u32, view: Option<(u64, u64, u64, u64)>) -> Vec<String> {
+    let view = match view {
+        Some((identity, offset, size, filled)) => format!("StreamOutputBufferView {{ buffer_location: Some({:?}), size_in_bytes: {size}, buffer_filled_size_location: Some({:?}) }}", at(identity, offset), at(identity, filled)),
+        None => "StreamOutputBufferView { buffer_location: None, size_in_bytes: 0, buffer_filled_size_location: None }".to_string(),
+    };
+    vec![format!(
+        "ID3D12GraphicsCommandList::SOSetTargets(start_slot={start}, views={:?})",
+        vec![view]
+    )]
+}
+
+#[test]
+fn a_buffers_gpu_address_is_a_range_of_its_own_and_a_texture_has_none() {
+    let served = Served::new();
+    let device = served.device();
+    let before = buffers_ranged();
+    let a = resource(device, BUFFER, 256, 7401);
+    let b = resource(device, BUFFER, 65_537, 7402);
+    let c = resource(device, BUFFER, 1, 7403);
+    let texture = resource(device, TEXTURE_2D, 256, 7404);
+    let empty = resource(device, BUFFER, 0, 7405);
+    let first = address(a);
+    assert!(
+        first >= ADDRESS_BASE && first.is_multiple_of(ALIGNMENT),
+        "above every 32-bit number, aligned to 64 KiB: {first:#x}"
+    );
+    assert_eq!(
+        address(b),
+        first + 65_536,
+        "the next 64 KiB after 256 bytes"
+    );
+    assert_eq!(
+        address(c),
+        first + 65_536 + 131_072,
+        "two blocks of 64 KiB after 65,537 bytes"
+    );
+    assert_eq!(address(a), first, "asked again, the same");
+    assert_eq!(
+        address(texture),
+        0,
+        "zero for a texture, as d3d12.h answers"
+    );
+    assert_eq!(address(empty), 0, "a buffer of no bytes has none");
+    assert_eq!(buffers_ranged(), before + 3, "three buffers ranged");
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `a` is a resource the serving glue served, whose entry is called with another of its objects.
+    let others = unsafe { addr_address_as(a, device) };
+    assert_eq!(others, 0, "a device has none");
+    assert_eq!(release(c), 0, "the last reference");
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: as above, with a pointer of a released object of the serving glue's, which it finds by address.
+    let released = unsafe { addr_address_as(a, c) };
+    assert_eq!(released, 0, "a released buffer has none");
+    assert_eq!(
+        buffers_ranged(),
+        before + 2,
+        "the released buffer left the map"
+    );
+    for gone in [a, b] {
+        assert_eq!(release(gone), 0);
+    }
+    assert_eq!(buffers_ranged(), before);
+}
+
+#[test]
+fn a_gpu_address_reaches_the_implementation_as_its_buffer_and_offset() {
+    let served = Served::new();
+    let device = served.device();
+    let list = list(device);
+    let buffer = resource(device, BUFFER, 256, 7411);
+    let s = address(buffer);
+    assert_eq!(
+        root_view(list, GRAPHICS_CBV, 3, s + 16),
+        root_line("SetGraphicsRootConstantBufferView", 3, 7411, 16)
+    );
+    assert_eq!(
+        root_view(list, COMPUTE_CBV, 0, s),
+        root_line("SetComputeRootConstantBufferView", 0, 7411, 0),
+        "its first byte"
+    );
+    assert_eq!(
+        root_view(list, COMPUTE_UAV, 1, s + 255),
+        root_line("SetComputeRootUnorderedAccessView", 1, 7411, 255),
+        "its last byte"
+    );
+    assert_eq!(
+        vertex(list, 2, &[(s + 16, 32), (s + 64, 192)]),
+        vertex_line(2, &[(7411, 16, 32), (7411, 64, 192)]),
+        "the second to its end"
+    );
+    assert_eq!(
+        index(list, Some((s, 256))),
+        index_line(Some((7411, 0, 256))),
+        "the whole buffer"
+    );
+    assert_eq!(index(list, None), index_line(None), "none");
+    assert_eq!(
+        stream(list, 1, s + 16, 32, s + 252),
+        stream_line(1, Some((7411, 16, 32, 252))),
+        "the filled size's 4 bytes to its end"
+    );
+    // A size of zero: both addresses unused, whatever they are ("can be any value").
+    assert_eq!(stream(list, 1, u64::MAX, 0, 5), stream_line(1, None));
+    assert_eq!(stream(list, 1, 0, 0, 0), stream_line(1, None));
+}
+
+#[test]
+fn a_gpu_address_past_its_buffer_or_of_no_live_buffer_is_refused_before_the_implementation() {
+    let served = Served::new();
+    let device = served.device();
+    let list = list(device);
+    let buffer = resource(device, BUFFER, 256, 7421);
+    let s = address(buffer);
+    let none: Vec<String> = Vec::new();
+    for (address, what) in [
+        (s + 256, "at its width"),
+        (s - 1, "below it"),
+        (s + 300, "between it and the next range"),
+        (0, "null"),
+        (u64::MAX, "the largest"),
+        (ADDRESS_BASE - 1, "below every range"),
+    ] {
+        assert_eq!(root_view(list, GRAPHICS_CBV, 0, address), none, "{what}");
+    }
+    assert_eq!(
+        vertex(list, 0, &[(s + 16, 32), (s + 255, 2)]),
+        none,
+        "the second view's second byte past its buffer"
+    );
+    assert_eq!(
+        vertex(list, 0, &[(s + 16, 241)]),
+        none,
+        "241 bytes from 16 of 256"
+    );
+    assert_eq!(
+        index(list, Some((s + 1, 256))),
+        none,
+        "256 bytes from 1 of 256"
+    );
+    assert_eq!(
+        stream(list, 0, s + 240, 32, s),
+        none,
+        "its output past the buffer"
+    );
+    assert_eq!(
+        stream(list, 0, s, 32, s + 253),
+        none,
+        "its filled size's 4 bytes past the buffer"
+    );
+    assert_eq!(
+        stream(list, 0, s, 32, 0),
+        none,
+        "a null filled size (the header: it can't be NULL)"
+    );
+    let gone = resource(device, BUFFER, 256, 7422);
+    let g = address(gone);
+    assert_eq!(
+        root_view(list, GRAPHICS_CBV, 0, g + 16),
+        root_line("SetGraphicsRootConstantBufferView", 0, 7422, 16),
+        "alive"
+    );
+    assert_eq!(release(gone), 0, "the last reference");
+    assert_eq!(
+        root_view(list, GRAPHICS_CBV, 0, g + 16),
+        none,
+        "no longer alive"
+    );
+    let later = resource(device, BUFFER, 256, 7423);
+    assert!(
+        address(later) > g,
+        "a later buffer is given a later range, not the dead one's"
+    );
+    assert_eq!(
+        root_view(list, GRAPHICS_CBV, 0, g + 16),
+        none,
+        "the dead buffer's address finds no later buffer"
+    );
+}
+
+/// Whether the implementation receives a call of the `method`th (the three root views, vertex, index and stream output
+/// buffers) on `list` with the address `address` (16 bytes from it; a stream output's filled size at `filled`).
+fn reaches(list: Raw, method: usize, address: u64, filled: u64) -> bool {
+    let received = match method {
+        0 => root_view(list, COMPUTE_CBV, 0, address),
+        1 => root_view(list, GRAPHICS_CBV, 0, address),
+        2 => root_view(list, COMPUTE_UAV, 0, address),
+        3 => vertex(list, 0, &[(address, 16)]),
+        4 => index(list, Some((address, 16))),
+        _ => stream(list, 0, address, 16, filled),
+    };
+    !received.is_empty()
+}
+
+#[test]
+fn a_gpu_address_passes_only_with_the_same_device_on_both_sides_alive() {
+    let served = Served::new();
+    let gone = served.device();
+    let device = served.device();
+    let alive = list(device);
+    let orphan = list(gone);
+    let (m, t) = (
+        address(resource(device, BUFFER, 256, 7431)),
+        address(resource(gone, BUFFER, 256, 7432)),
+    );
+    for method in 0..6 {
+        assert!(
+            reaches(alive, method, m + 16, m + 128),
+            "method {method}: same device"
+        );
+        assert!(
+            reaches(orphan, method, t + 16, t + 128),
+            "method {method}: same device, the other one"
+        );
+        assert!(
+            !reaches(alive, method, t + 16, t + 128),
+            "method {method}: another device's buffer"
+        );
+        assert!(
+            !reaches(orphan, method, m + 16, m + 128),
+            "method {method}: another device's list"
+        );
+    }
+    assert!(
+        !reaches(alive, 5, m + 16, t + 128),
+        "a stream output's filled size in another device's buffer"
+    );
+    assert!(
+        !reaches(alive, 5, t + 16, m + 128),
+        "its output in another device's buffer"
+    );
+    assert_eq!(
+        release(gone),
+        0,
+        "the device's last reference: its list and buffer hold none"
+    );
+    for method in 0..6 {
+        assert!(
+            !reaches(orphan, method, m + 16, m + 128),
+            "method {method}: a list with no device"
+        );
+        assert!(
+            !reaches(alive, method, t + 16, t + 128),
+            "method {method}: a buffer with no device"
+        );
+        assert!(
+            !reaches(orphan, method, t + 16, t + 128),
+            "method {method}: no device on either side"
+        );
+        assert!(
+            reaches(alive, method, m + 16, m + 128),
+            "method {method}: the live device's own, still"
+        );
+    }
+}
+
+#[test]
+fn a_resource_another_method_made_has_no_gpu_address_and_a_buffer_past_the_room_is_refused() {
+    let served = Served::new();
+    let device = served.device();
+    let mut other: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `device` is a device the serving glue served; the id and the out-pointer are ours.
+    let status = unsafe {
+        desc_create_by_allocator(
+            device,
+            iid(&ids::IID_ID3D12_RESOURCE).as_ptr(),
+            &raw mut other,
+        )
+    };
+    assert_eq!(
+        status, 0,
+        "the recorder answers a resource for the resource's interface id"
+    );
+    assert_eq!(
+        address(other),
+        0,
+        "a resource no CreateCommittedResource made is given no range"
+    );
+    let asked = calls("ID3D12Device::CreateCommittedResource").len();
+    let mut big: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: as above.
+    let status = unsafe {
+        addr_create_resource(
+            device,
+            BUFFER,
+            u64::MAX,
+            iid(&ids::IID_ID3D12_RESOURCE).as_ptr(),
+            &raw mut big,
+        )
+    };
+    assert_eq!(
+        status, E_OUTOFMEMORY,
+        "2^64 - 1 bytes of addresses are not left above 2^32"
+    );
+    assert_eq!(
+        calls("ID3D12Device::CreateCommittedResource").len(),
+        asked,
+        "refused before the implementation is asked"
+    );
+    assert!(big.is_null());
+}
+
+// ---- The GPU address line's calling glue, over the stand-in.
+
+fn system_resource(
+    device: &SystemDevice<SystemDirect3D12>,
+    dimension: i32,
+    width: u64,
+) -> SystemResource<SystemDirect3D12> {
+    use wcontainers_direct3d_12::enumerations as kinds;
+    use wcontainers_direct3d_12::structures as data;
+    use wcontainers_directx_graphics_infrastructure as dxgi;
+    let properties = data::HeapProperties {
+        type_: kinds::HeapType(2),
+        cpu_page_property: kinds::CpuPageProperty(0),
+        memory_pool_preference: kinds::MemoryPool(0),
+        creation_node_mask: 1,
+        visible_node_mask: 1,
+    };
+    let desc = data::ResourceDesc {
+        dimension: kinds::ResourceDimension(dimension),
+        alignment: 0,
+        width,
+        height: 1,
+        depth_or_array_size: 1,
+        mip_levels: 1,
+        format: dxgi::enumerations::Format(0),
+        sample_desc: dxgi::structures::SampleDesc {
+            count: 1,
+            quality: 0,
+        },
+        layout: kinds::TextureLayout(i32::from(dimension == BUFFER)),
+        flags: kinds::ResourceFlags(0),
+    };
+    match device.create_committed_resource(
+        &properties,
+        kinds::HeapFlags(0),
+        &desc,
+        kinds::ResourceStates(0xac3),
+        None,
+        &ids::IID_ID3D12_RESOURCE,
+    ) {
+        Ok(UnknownObject::Resource(resource)) => resource,
+        _ => panic!("the stand-in's resource"),
+    }
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+fn resource_address(resource: &SystemResource<SystemDirect3D12>) -> u64 {
+    // SAFETY: the resource's pointer is a stand-in resource, live while `resource` is.
+    unsafe { standin_resource_address(resource.raw()) }
+}
+
+fn ga(
+    resource: &SystemResource<SystemDirect3D12>,
+    offset: u64,
+) -> GpuAddress<'_, SystemDirect3D12> {
+    GpuAddress { resource, offset }
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+fn stand_in_counts() -> (u32, u32, i32) {
+    // SAFETY: the stand-in's record, on the test's one thread.
+    unsafe {
+        (
+            standin_table_index(),
+            standin_om_count(),
+            standin_om_handles_null(),
+        )
+    }
+}
+
+#[test]
+fn the_system_is_passed_the_buffers_address_plus_the_offset() {
+    let api = system();
+    let device = system_device(&api);
+    let list = system_list(&device);
+    let buffer = system_resource(&device, BUFFER, 256);
+    let s = resource_address(&buffer);
+    assert_eq!(
+        received_by_the_system(|| list.set_graphics_root_constant_buffer_view(3, ga(&buffer, 16))),
+        [s + 16]
+    );
+    assert_eq!(stand_in_counts().0, 3, "the root parameter index passed on");
+    assert_eq!(
+        received_by_the_system(|| list.set_compute_root_constant_buffer_view(0, ga(&buffer, 0))),
+        [s],
+        "its first byte"
+    );
+    assert_eq!(
+        received_by_the_system(|| list.set_compute_root_unordered_access_view(1, ga(&buffer, 255))),
+        [s + 255],
+        "its last byte"
+    );
+    let views = [
+        VertexBufferView {
+            buffer_location: ga(&buffer, 16),
+            size_in_bytes: 32,
+            stride_in_bytes: 8,
+        },
+        VertexBufferView {
+            buffer_location: ga(&buffer, 64),
+            size_in_bytes: 192,
+            stride_in_bytes: 4,
+        },
+    ];
+    assert_eq!(
+        received_by_the_system(|| list.ia_set_vertex_buffers(2, &views)),
+        [s + 16, s + 64]
+    );
+    assert_eq!(
+        stand_in_counts(),
+        (2, 2, 0),
+        "from slot 2, two views, an array"
+    );
+    assert_eq!(
+        received_by_the_system(|| list.ia_set_vertex_buffers(0, &[])),
+        [0_u64; 0]
+    );
+    assert_eq!(
+        stand_in_counts().2,
+        1,
+        "none: no array (null, as the header's _In_opt_ allows)"
+    );
+    let view = IndexBufferView {
+        buffer_location: ga(&buffer, 0),
+        size_in_bytes: 256,
+        format: wcontainers_directx_graphics_infrastructure::enumerations::Format(R16_UINT),
+    };
+    assert_eq!(
+        received_by_the_system(|| list.ia_set_index_buffer(Some(&view))),
+        [s],
+        "the whole buffer"
+    );
+    assert_eq!(
+        received_by_the_system(|| list.ia_set_index_buffer(None)),
+        [0_u64; 0]
+    );
+    assert_eq!(stand_in_counts().2, 1, "none: null");
+    let output = [StreamOutputBufferView {
+        buffer_location: Some(ga(&buffer, 16)),
+        size_in_bytes: 32,
+        buffer_filled_size_location: Some(ga(&buffer, 252)),
+    }];
+    assert_eq!(
+        received_by_the_system(|| list.so_set_targets(1, &output)),
+        [s + 16, s + 252],
+        "the output, then its filled size"
+    );
+    // A size of zero: both addresses unused, passed as zero whatever they are.
+    let unused = [StreamOutputBufferView {
+        buffer_location: Some(ga(&buffer, 1000)),
+        size_in_bytes: 0,
+        buffer_filled_size_location: None,
+    }];
+    assert_eq!(
+        received_by_the_system(|| list.so_set_targets(1, &unused)),
+        [0, 0]
+    );
+}
+
+#[test]
+fn the_calling_glue_refuses_an_address_past_its_buffer_of_another_device_or_resource_it_did_not_record()
+ {
+    let api = system();
+    let device = system_device(&api);
+    let other = system_device(&api);
+    let list = system_list(&device);
+    let theirs_list = system_list(&other);
+    let buffer = system_resource(&device, BUFFER, 256);
+    let theirs = system_resource(&other, BUFFER, 256);
+    let texture = system_resource(&device, TEXTURE_2D, 256);
+    let none: [u64; 0] = [];
+    let cbv = |list: &SystemGraphicsCommandList<SystemDirect3D12>,
+               address: GpuAddress<'_, SystemDirect3D12>| {
+        received_by_the_system(|| list.set_graphics_root_constant_buffer_view(0, address))
+    };
+    assert_eq!(cbv(&list, ga(&buffer, 256)), none, "at its width");
+    assert_eq!(cbv(&list, ga(&buffer, u64::MAX)), none);
+    let past = [VertexBufferView {
+        buffer_location: ga(&buffer, 16),
+        size_in_bytes: 241,
+        stride_in_bytes: 8,
+    }];
+    assert_eq!(
+        received_by_the_system(|| list.ia_set_vertex_buffers(0, &past)),
+        none,
+        "241 bytes from 16 of 256"
+    );
+    let past = IndexBufferView {
+        buffer_location: ga(&buffer, 1),
+        size_in_bytes: 256,
+        format: wcontainers_directx_graphics_infrastructure::enumerations::Format(R16_UINT),
+    };
+    assert_eq!(
+        received_by_the_system(|| list.ia_set_index_buffer(Some(&past))),
+        none,
+        "256 bytes from 1 of 256"
+    );
+    let output = |at: u64, filled: Option<u64>| {
+        [StreamOutputBufferView {
+            buffer_location: Some(ga(&buffer, at)),
+            size_in_bytes: 32,
+            buffer_filled_size_location: filled.map(|filled| ga(&buffer, filled)),
+        }]
+    };
+    assert_eq!(
+        received_by_the_system(|| list.so_set_targets(0, &output(240, Some(0)))),
+        none,
+        "its output past the buffer"
+    );
+    assert_eq!(
+        received_by_the_system(|| list.so_set_targets(0, &output(0, Some(253)))),
+        none,
+        "its filled size past the buffer"
+    );
+    assert_eq!(
+        received_by_the_system(|| list.so_set_targets(0, &output(0, None))),
+        none,
+        "no filled size, its size not zero"
+    );
+    assert_eq!(cbv(&list, ga(&theirs, 16)), none, "another device's buffer");
+    assert_eq!(
+        cbv(&theirs_list, ga(&buffer, 16)),
+        none,
+        "another device's list"
+    );
+    assert_eq!(
+        cbv(&theirs_list, ga(&theirs, 16)),
+        [resource_address(&theirs) + 16],
+        "its own"
+    );
+    assert_eq!(
+        cbv(&list, ga(&texture, 16)),
+        none,
+        "a texture (the stand-in answers it an address)"
+    );
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's next making, on the test's one thread.
+    unsafe {
+        standin_zero_start_next()
+    };
+    let zero = system_resource(&device, BUFFER, 256);
+    assert_eq!(
+        cbv(&list, ga(&zero, 16)),
+        none,
+        "a buffer whose address the system answers as zero"
+    );
+    // A resource another method of the device made: its device, but no record of its address.
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: as above.
+    unsafe {
+        standin_answer_next(STAND_IN_RESOURCE)
+    };
+    let Ok(UnknownObject::Resource(unrecorded)) =
+        device.create_command_allocator(CommandListType(0), &ids::IID_ID3D12_RESOURCE)
+    else {
+        panic!("a resource by another method")
+    };
+    assert_eq!(
+        cbv(&list, ga(&unrecorded, 16)),
+        none,
+        "a resource no CreateCommittedResource made"
+    );
+    // A resource and a list the library's export made: no device made either.
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: as above.
+    unsafe {
+        standin_answer_next(STAND_IN_RESOURCE)
+    };
+    let Ok(UnknownObject::Resource(orphan)) =
+        api.create_device(None, FeatureLevel(0xb000), &ids::IID_ID3D12_RESOURCE)
+    else {
+        panic!("a resource by the export")
+    };
+    assert_eq!(
+        cbv(&list, ga(&orphan, 16)),
+        none,
+        "a resource no device made"
+    );
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: as above.
+    unsafe {
+        standin_answer_next(STAND_IN_LIST)
+    };
+    let Ok(UnknownObject::GraphicsCommandList(orphan_list)) = api.create_device(
+        None,
+        FeatureLevel(0xb000),
+        &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST,
+    ) else {
+        panic!("a list by the export")
+    };
+    assert_eq!(
+        cbv(&orphan_list, ga(&buffer, 16)),
+        none,
+        "a list no device made"
+    );
+    assert_eq!(
+        cbv(&list, ga(&buffer, 16)),
+        [resource_address(&buffer) + 16],
+        "the list's own device's buffer, still"
+    );
+}
+
+#[test]
+fn a_gpu_address_passes_through_both_glues_as_its_buffer_and_offset() {
+    // The calling glue over the serving glue over the recorder: the calling glue records the address the serving glue
+    // answers, and the serving glue finds the buffer again by it.
+    let api = wcontainers_direct3d_12_direct::served(Recorder);
+    let device = system_device(&api);
+    let list = system_list(&device);
+    answer_next(7491);
+    let buffer = system_resource(&device, BUFFER, 256);
+    assert_eq!(
+        received_by_the_implementation(
+            || list.set_graphics_root_constant_buffer_view(2, ga(&buffer, 16))
+        ),
+        root_line("SetGraphicsRootConstantBufferView", 2, 7491, 16)
+    );
+    let views = [VertexBufferView {
+        buffer_location: ga(&buffer, 64),
+        size_in_bytes: 192,
+        stride_in_bytes: 8,
+    }];
+    assert_eq!(
+        received_by_the_implementation(|| list.ia_set_vertex_buffers(1, &views)),
+        vertex_line(1, &[(7491, 64, 192)])
+    );
+    assert_eq!(
+        received_by_the_implementation(
+            || list.set_graphics_root_constant_buffer_view(2, ga(&buffer, 256))
+        ),
+        Vec::<String>::new(),
+        "at its width"
     );
 }

@@ -1010,6 +1010,8 @@ impl<A> Hash for SystemQueryHeap<A> {
 pub struct SystemResource<A> {
     object: ForeignObject<ResourceTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
+    buffer: Option<std::sync::Arc<crate::buffers::BufferRecord>>,
 }
 
 impl<A> SystemResource<A> {
@@ -1039,6 +1041,8 @@ impl<A> SystemResource<A> {
             Some(SystemResource {
                 object,
                 api: PhantomData,
+                device: None,
+                buffer: None,
             })
         };
         body()
@@ -1073,6 +1077,8 @@ impl<A> SystemResource<A> {
             Some(SystemResource {
                 object,
                 api: PhantomData,
+                device: None,
+                buffer: None,
             })
         };
         body()
@@ -1107,6 +1113,8 @@ impl<A> Clone for SystemResource<A> {
         SystemResource {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
+            buffer: self.buffer.clone(),
         }
     }
 }
@@ -1479,6 +1487,8 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemResource {
                     object,
                     api: PhantomData,
+                    device: None,
+                    buffer: None,
                 };
                 return Some(direct3d_12::UnknownObject::Resource(object));
             }
@@ -1536,6 +1546,10 @@ fn made_by_device<A: System>(
         direct3d_12::UnknownObject::GraphicsCommandList(mut object) => {
             object.device = Some(std::sync::Arc::new(device.clone()));
             direct3d_12::UnknownObject::GraphicsCommandList(object)
+        }
+        direct3d_12::UnknownObject::Resource(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::Resource(object)
         }
         other => other,
     }
@@ -1602,6 +1616,34 @@ fn record_heap<A: System>(
     )
     .map(std::sync::Arc::new);
     direct3d_12::UnknownObject::DescriptorHeap(heap)
+}
+
+/// Records in a resource made with `desc` the system's GPU address of a buffer and its width (the GPU address line,
+/// src/api.rs); a resource that is no buffer, or whose address the system answers as zero, gets no record, and no
+/// address of it passes.
+fn record_buffer<A: System>(
+    made: direct3d_12::UnknownObject<A>,
+    desc: &direct3d_12::structures::ResourceDesc,
+) -> direct3d_12::UnknownObject<A> {
+    let direct3d_12::UnknownObject::Resource(mut resource) = made else {
+        return made;
+    };
+    if !crate::buffers::is_buffer(desc) {
+        return direct3d_12::UnknownObject::Resource(resource);
+    }
+    #[expect(
+        unsafe_code,
+        reason = "ID3D12Resource::GetGPUVirtualAddress, called out"
+    )]
+    // SAFETY: a live object whose table holds `ID3D12Resource::GetGPUVirtualAddress` where the metadata orders it; it takes nothing and returns a UINT64.
+    let start = unsafe {
+        (resource
+            .object
+            .entry_points()
+            .resource_get_gpu_virtual_address)(resource.object.raw())
+    };
+    resource.buffer = crate::buffers::BufferRecord::new(desc, start).map(std::sync::Arc::new);
+    direct3d_12::UnknownObject::Resource(resource)
 }
 
 /// An API value whose objects are the C side's: every kind is this crate's object type.
@@ -2077,6 +2119,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             return Err(E_FAIL);
         };
         let ppv_resource = made_by_device(ppv_resource, &self.object);
+        let ppv_resource = record_buffer(ppv_resource, desc);
         Ok(ppv_resource)
     }
     fn create_fence(
@@ -2598,51 +2641,333 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
     fn set_compute_root_constant_buffer_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: direct3d_12::GpuAddress<'_, Self::Api>,
     ) {
-        let _ = root_parameter_index;
-        let _ = buffer_location;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+        let Some(buffer_location_address) = crate::buffers::system_buffer_address(
+            buffer_location.resource.buffer.as_deref(),
+            buffer_location
+                .resource
+                .device
+                .as_ref()
+                .map(|device| device.raw()),
+            self.device.as_ref().map(|device| device.raw()),
+            buffer_location.offset,
+            1_u64,
+        ) else {
+            return;
+        };
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::SetComputeRootConstantBufferView, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::SetComputeRootConstantBufferView` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_set_compute_root_constant_buffer_view)(
+                self.object.raw(),
+                root_parameter_index,
+                buffer_location_address,
+            )
+        };
+        let () = returned;
     }
     fn set_graphics_root_constant_buffer_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: direct3d_12::GpuAddress<'_, Self::Api>,
     ) {
-        let _ = root_parameter_index;
-        let _ = buffer_location;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+        let Some(buffer_location_address) = crate::buffers::system_buffer_address(
+            buffer_location.resource.buffer.as_deref(),
+            buffer_location
+                .resource
+                .device
+                .as_ref()
+                .map(|device| device.raw()),
+            self.device.as_ref().map(|device| device.raw()),
+            buffer_location.offset,
+            1_u64,
+        ) else {
+            return;
+        };
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_set_graphics_root_constant_buffer_view)(
+                self.object.raw(),
+                root_parameter_index,
+                buffer_location_address,
+            )
+        };
+        let () = returned;
     }
     fn set_compute_root_unordered_access_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: direct3d_12::GpuAddress<'_, Self::Api>,
     ) {
-        let _ = root_parameter_index;
-        let _ = buffer_location;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+        let Some(buffer_location_address) = crate::buffers::system_buffer_address(
+            buffer_location.resource.buffer.as_deref(),
+            buffer_location
+                .resource
+                .device
+                .as_ref()
+                .map(|device| device.raw()),
+            self.device.as_ref().map(|device| device.raw()),
+            buffer_location.offset,
+            1_u64,
+        ) else {
+            return;
+        };
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_set_compute_root_unordered_access_view)(
+                self.object.raw(),
+                root_parameter_index,
+                buffer_location_address,
+            )
+        };
+        let () = returned;
     }
-    fn ia_set_index_buffer(&self, view: Option<&direct3d_12::structures::IndexBufferView>) {
-        let _ = view;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+    fn ia_set_index_buffer(
+        &self,
+        view: Option<
+            &direct3d_12::structures::IndexBufferView<direct3d_12::GpuAddress<'_, Self::Api>>,
+        >,
+    ) {
+        let view: Option<direct3d_12::structures::IndexBufferView<u64>> = match view {
+            None => None,
+            Some(value) => {
+                let Some(converted) = (crate::buffers::system_buffer_address(
+                    value.buffer_location.resource.buffer.as_deref(),
+                    value
+                        .buffer_location
+                        .resource
+                        .device
+                        .as_ref()
+                        .map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                    value.buffer_location.offset,
+                    u64::from(value.size_in_bytes),
+                ))
+                .map(|a0| direct3d_12::structures::IndexBufferView::<u64> {
+                    buffer_location: a0,
+                    size_in_bytes: value.size_in_bytes,
+                    format: value.format,
+                }) else {
+                    return;
+                };
+                Some(converted)
+            }
+        };
+        let view = view.as_ref();
+        let view_bytes = view.map(|value| {
+            let mut bytes = Aligned::<
+                { size_of::<WindowsWin32GraphicsDirect3d12D3d12IndexBufferViewLayout>() },
+            >::default();
+            encode_windows_win32_graphics_direct_3d12_d_3d12_index_buffer_view(value, &mut bytes.0);
+            bytes
+        });
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::IASetIndexBuffer, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::IASetIndexBuffer` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_ia_set_index_buffer)(
+                self.object.raw(),
+                view_bytes.as_ref().map_or(null(), |bytes| bytes.0.as_ptr()),
+            )
+        };
+        let () = returned;
     }
     fn ia_set_vertex_buffers(
         &self,
         start_slot: u32,
-        views: &[direct3d_12::structures::VertexBufferView],
+        views: &[direct3d_12::structures::VertexBufferView<
+            direct3d_12::GpuAddress<'_, Self::Api>,
+        >],
     ) {
-        let _ = start_slot;
-        let _ = views;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+        let Ok(num_views) = u32::try_from(views.len()) else {
+            return;
+        };
+        let Some(views_converted) = views
+            .iter()
+            .map(|value| {
+                (crate::buffers::system_buffer_address(
+                    value.buffer_location.resource.buffer.as_deref(),
+                    value
+                        .buffer_location
+                        .resource
+                        .device
+                        .as_ref()
+                        .map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                    value.buffer_location.offset,
+                    u64::from(value.size_in_bytes),
+                ))
+                .map(|a0| direct3d_12::structures::VertexBufferView::<u64> {
+                    buffer_location: a0,
+                    size_in_bytes: value.size_in_bytes,
+                    stride_in_bytes: value.stride_in_bytes,
+                })
+            })
+            .collect::<Option<Vec<_>>>()
+        else {
+            return;
+        };
+        let Some(views_length) = views_converted.len().checked_mul(16) else {
+            return;
+        };
+        let mut views_bytes = vec![u8::MIN; views_length.next_multiple_of(8)];
+        for (value, bytes) in views_converted
+            .iter()
+            .zip(views_bytes.as_chunks_mut::<16>().0.iter_mut())
+        {
+            encode_windows_win32_graphics_direct_3d12_d_3d12_vertex_buffer_view(value, bytes);
+        }
+        let views_c: Vec<u64> = views_bytes
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|word| u64::from_ne_bytes(*word))
+            .collect();
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::IASetVertexBuffers, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::IASetVertexBuffers` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_ia_set_vertex_buffers)(
+                self.object.raw(),
+                start_slot,
+                num_views,
+                if views_c.is_empty() {
+                    null()
+                } else {
+                    views_c.as_ptr().cast::<u8>()
+                },
+            )
+        };
+        let () = returned;
     }
     fn so_set_targets(
         &self,
         start_slot: u32,
-        views: &[direct3d_12::structures::StreamOutputBufferView],
+        views: &[direct3d_12::structures::StreamOutputBufferView<
+            Option<direct3d_12::GpuAddress<'_, Self::Api>>,
+        >],
     ) {
-        let _ = start_slot;
-        let _ = views;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+        let Ok(num_views) = u32::try_from(views.len()) else {
+            return;
+        };
+        let Some(views_converted) = views
+            .iter()
+            .map(|value| {
+                match (
+                    if value.size_in_bytes == 0 {
+                        Some(0)
+                    } else {
+                        value.buffer_location.as_ref().and_then(|address| {
+                            crate::buffers::system_buffer_address(
+                                address.resource.buffer.as_deref(),
+                                address.resource.device.as_ref().map(|device| device.raw()),
+                                self.device.as_ref().map(|device| device.raw()),
+                                address.offset,
+                                value.size_in_bytes,
+                            )
+                        })
+                    },
+                    if value.size_in_bytes == 0 {
+                        Some(0)
+                    } else {
+                        value
+                            .buffer_filled_size_location
+                            .as_ref()
+                            .and_then(|address| {
+                                crate::buffers::system_buffer_address(
+                                    address.resource.buffer.as_deref(),
+                                    address.resource.device.as_ref().map(|device| device.raw()),
+                                    self.device.as_ref().map(|device| device.raw()),
+                                    address.offset,
+                                    4_u64,
+                                )
+                            })
+                    },
+                ) {
+                    (Some(a0), Some(a1)) => {
+                        Some(direct3d_12::structures::StreamOutputBufferView::<u64> {
+                            buffer_location: a0,
+                            size_in_bytes: value.size_in_bytes,
+                            buffer_filled_size_location: a1,
+                        })
+                    }
+                    _ => None,
+                }
+            })
+            .collect::<Option<Vec<_>>>()
+        else {
+            return;
+        };
+        let Some(views_length) = views_converted.len().checked_mul(24) else {
+            return;
+        };
+        let mut views_bytes = vec![u8::MIN; views_length.next_multiple_of(8)];
+        for (value, bytes) in views_converted
+            .iter()
+            .zip(views_bytes.as_chunks_mut::<24>().0.iter_mut())
+        {
+            encode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_buffer_view(
+                value, bytes,
+            );
+        }
+        let views_c: Vec<u64> = views_bytes
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|word| u64::from_ne_bytes(*word))
+            .collect();
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::SOSetTargets, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::SOSetTargets` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_so_set_targets)(
+                self.object.raw(),
+                start_slot,
+                num_views,
+                if views_c.is_empty() {
+                    null()
+                } else {
+                    views_c.as_ptr().cast::<u8>()
+                },
+            )
+        };
+        let () = returned;
     }
     fn om_set_render_targets(
         &self,
@@ -2950,10 +3275,6 @@ impl<A: System> direct3d_12::Resource for SystemResource<A> {
         let ret_val = decode_windows_win32_graphics_direct_3d12_d_3d12_resource_desc(&ret_val.0);
         let _ = returned;
         ret_val
-    }
-    fn get_gpu_virtual_address(&self) -> u64 {
-        // Refused by its form (the report's NOT GLUED): the system is not called.
-        Default::default()
     }
 }
 

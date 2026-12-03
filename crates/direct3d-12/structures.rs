@@ -1072,9 +1072,11 @@ pub struct IbStripCutValue {
 }
 
 /// The header's `D3D12_INDEX_BUFFER_VIEW`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_index_buffer_view).
+///
+/// Generic over its GPU addresses: the trait's `GpuAddress` in a call.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct IndexBufferView {
-    pub buffer_location: u64,
+pub struct IndexBufferView<Address> {
+    pub buffer_location: Address,
     pub size_in_bytes: u32,
     pub format: directx_graphics_infrastructure::enumerations::Format,
 }
@@ -2225,11 +2227,13 @@ pub struct StaticSamplerDesc1 {
 }
 
 /// The header's `D3D12_STREAM_OUTPUT_BUFFER_VIEW`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_stream_output_buffer_view).
+///
+/// Generic over its GPU addresses: the trait's `GpuAddress` in a call.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct StreamOutputBufferView {
-    pub buffer_location: u64,
+pub struct StreamOutputBufferView<Address> {
+    pub buffer_location: Address,
     pub size_in_bytes: u64,
-    pub buffer_filled_size_location: u64,
+    pub buffer_filled_size_location: Address,
 }
 
 /// The header's `D3D12_STREAM_OUTPUT_DESC`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_stream_output_desc).
@@ -2625,9 +2629,11 @@ pub struct VersionedRootSignatureDescAnonymous {
 }
 
 /// The header's `D3D12_VERTEX_BUFFER_VIEW`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_vertex_buffer_view).
+///
+/// Generic over its GPU addresses: the trait's `GpuAddress` in a call.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct VertexBufferView {
-    pub buffer_location: u64,
+pub struct VertexBufferView<Address> {
+    pub buffer_location: Address,
     pub size_in_bytes: u32,
     pub stride_in_bytes: u32,
 }

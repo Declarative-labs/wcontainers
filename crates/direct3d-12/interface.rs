@@ -266,26 +266,37 @@ pub trait GraphicsCommandList: CommandList {
     fn set_compute_root_constant_buffer_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: GpuAddress<'_, Self::Api>,
     );
     /// The header's `SetGraphicsRootConstantBufferView`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-setgraphicsrootconstantbufferview).
     fn set_graphics_root_constant_buffer_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: GpuAddress<'_, Self::Api>,
     );
     /// The header's `SetComputeRootUnorderedAccessView`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-setcomputerootunorderedaccessview).
     fn set_compute_root_unordered_access_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: GpuAddress<'_, Self::Api>,
     );
     /// The header's `IASetIndexBuffer`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-iasetindexbuffer).
-    fn ia_set_index_buffer(&self, view: Option<&structures::IndexBufferView>);
+    fn ia_set_index_buffer(
+        &self,
+        view: Option<&structures::IndexBufferView<GpuAddress<'_, Self::Api>>>,
+    );
     /// The header's `IASetVertexBuffers`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-iasetvertexbuffers).
-    fn ia_set_vertex_buffers(&self, start_slot: u32, views: &[structures::VertexBufferView]);
+    fn ia_set_vertex_buffers(
+        &self,
+        start_slot: u32,
+        views: &[structures::VertexBufferView<GpuAddress<'_, Self::Api>>],
+    );
     /// The header's `SOSetTargets`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-sosettargets).
-    fn so_set_targets(&self, start_slot: u32, views: &[structures::StreamOutputBufferView]);
+    fn so_set_targets(
+        &self,
+        start_slot: u32,
+        views: &[structures::StreamOutputBufferView<Option<GpuAddress<'_, Self::Api>>>],
+    );
     /// The header's `OMSetRenderTargets`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-omsetrendertargets).
     fn om_set_render_targets(
         &self,
@@ -352,8 +363,6 @@ pub trait Resource: Pageable {
     fn unmap(&self, subresource: u32, written_range: Option<&structures::Range>);
     /// The header's `GetDesc`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/direct3d12/id3d12resource-getdesc).
     fn get_desc(&self) -> structures::ResourceDesc;
-    /// The header's `GetGPUVirtualAddress`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12resource-getgpuvirtualaddress).
-    fn get_gpu_virtual_address(&self) -> u64;
 }
 
 /// The header's `ID3D12RootSignature`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nn-d3d12-id3d12rootsignature).
@@ -366,6 +375,15 @@ pub trait RootSignature: DeviceChild {}
 pub struct Descriptor<'a, A: Direct3D12> {
     pub heap: &'a <A as Direct3D12>::DescriptorHeap,
     pub index: u32,
+}
+
+/// The header's `D3D12_GPU_VIRTUAL_ADDRESS`: the byte `offset` into `resource`, a buffer the call holds.
+///
+/// A glue refuses a resource it did not record, not a buffer, of another device, or an offset from which the system
+/// would read past its width.
+pub struct GpuAddress<'a, A: Direct3D12> {
+    pub resource: &'a <A as Direct3D12>::Resource,
+    pub offset: u64,
 }
 
 /// An `ID3D12CommandList*`: one of the kinds of object that are one.

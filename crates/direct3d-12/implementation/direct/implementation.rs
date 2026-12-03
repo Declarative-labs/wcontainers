@@ -5,6 +5,10 @@
 
 #[path = "abi.rs"]
 pub mod abi;
+#[path = "addresses.rs"]
+mod addresses;
+#[path = "buffers.rs"]
+mod buffers;
 #[path = "call.rs"]
 mod call;
 #[path = "data.rs"]
@@ -21,6 +25,7 @@ mod serve;
     reason = "what another crate of the set names is public; a module may have none"
 )]
 pub use abi::*;
+pub use buffers::buffers_ranged;
 #[allow(
     unused_imports,
     reason = "what another crate of the set names is public; a module may have none"

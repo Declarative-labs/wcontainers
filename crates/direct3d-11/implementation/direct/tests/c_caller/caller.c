@@ -8,7 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, OUTS_COMPARED, OUTS_DROPPED, COUNTED };
+enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, OUTS_COMPARED, OUTS_DROPPED, ADDRESSES_PASSED, COUNTED };
 
 typedef struct GuidAbi { uint32_t data1; uint16_t data2, data3; uint8_t data4[8]; } GuidAbi;
 
@@ -659,6 +659,10 @@ struct State {
     /* The heaps' starts the serving glue answered (the descriptor line), the newest last, of which a descriptor is made. */
     uint64_t starts[16];
     uint32_t starts_count, starts_at;
+    /* The buffers' GPU addresses the serving glue answered (the GPU address line), the newest last, of which an address is
+       made. */
+    uint64_t addresses[16];
+    uint32_t addresses_count, addresses_at;
     /* The comparing sweep (`compare_outs`): `keep_mode` 1 while a call with every out given keeps the fixed outs it wrote,
        2 while a call with one out null is compared with them; how many outs the call compared and found different; and,
        per case then per export, bit n set when a call with out-pointer n null wrote every other fixed out as given. */
@@ -745,6 +749,28 @@ static uint64_t pick_descriptor(State *s) {
     case 2: return start + (1ull << 32);
     case 3: return start - 32;
     case 4: return start + 32 * pick_value(s);
+    default: return next(s);
+    }
+}
+
+static void remember_address(State *s, uint64_t address) {
+    if (!address) return;
+    s->addresses[s->addresses_at] = address;
+    s->addresses_at = (s->addresses_at + 1) % 16;
+    if (s->addresses_count < 16) s->addresses_count++;
+}
+
+/* A GPU address of C's choosing: mostly one of a buffer the serving glue answered an address for (a live one, or one
+   released since: stale), at a small offset; else null, just below a buffer, far past its start, or random. */
+static uint64_t pick_address(State *s) {
+    s->counted[ADDRESSES_PASSED]++;
+    uint64_t start = s->addresses_count ? s->addresses[below(s, s->addresses_count)] : (1ull << 32);
+    if (s->polite || below(s, 2)) return start + 16 * below(s, 4);
+    switch (below(s, 5)) {
+    case 0: return 0;
+    case 1: return start - 1;
+    case 2: return start + (1ull << 16);
+    case 3: return start + pick_value(s);
     default: return next(s);
     }
 }
@@ -9644,8 +9670,12 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, uint32_t, uint64_t);
         F f = (F)((*(void ***)right)[37]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        f(this, (uint32_t)pick_value(s), (uint64_t)pick_value(s));
-        s->counted[REFUSED]++;
+        uint32_t a0 = (uint32_t)pick_value(s);
+        uint64_t a1 = (uint64_t)pick_address(s);
+        f(this, a0, a1);
+        int ok = 1;
+        s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 530: { /* ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView */
@@ -9654,8 +9684,12 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, uint32_t, uint64_t);
         F f = (F)((*(void ***)right)[38]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        f(this, (uint32_t)pick_value(s), (uint64_t)pick_value(s));
-        s->counted[REFUSED]++;
+        uint32_t a0 = (uint32_t)pick_value(s);
+        uint64_t a1 = (uint64_t)pick_address(s);
+        f(this, a0, a1);
+        int ok = 1;
+        s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 531: { /* ID3D12GraphicsCommandList::SetComputeRootShaderResourceView */
@@ -9684,8 +9718,12 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, uint32_t, uint64_t);
         F f = (F)((*(void ***)right)[41]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        f(this, (uint32_t)pick_value(s), (uint64_t)pick_value(s));
-        s->counted[REFUSED]++;
+        uint32_t a0 = (uint32_t)pick_value(s);
+        uint64_t a1 = (uint64_t)pick_address(s);
+        f(this, a0, a1);
+        int ok = 1;
+        s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 534: { /* ID3D12GraphicsCommandList::SetGraphicsRootUnorderedAccessView */
@@ -9701,31 +9739,53 @@ static void call_slot(State *s, uint64_t which, void *right) {
     case 535: { /* ID3D12GraphicsCommandList::IASetIndexBuffer */
         void *this = pick_this(s, right);
         if (this == right) s->reached[535]++;
-        typedef void (*F)(void *, uint8_t *);
+        typedef void (*F)(void *, const uint8_t *);
         F f = (F)((*(void ***)right)[43]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        f(this, (uint8_t *)pick_object(s, 1));
-        s->counted[REFUSED]++;
+        uint8_t *a0 = maybe_bytes(s, 16);
+        if (a0) { uint64_t value = pick_address(s); memcpy(a0 + 0, &value, 8); }
+        f(this, a0);
+        int ok = 1;
+        s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
+        free((void *)a0);
         break;
     }
     case 536: { /* ID3D12GraphicsCommandList::IASetVertexBuffers */
         void *this = pick_this(s, right);
         if (this == right) s->reached[536]++;
-        typedef void (*F)(void *, uint32_t, uint32_t, uint8_t *);
+        typedef void (*F)(void *, uint32_t, uint32_t, const uint8_t *);
         F f = (F)((*(void ***)right)[44]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        f(this, (uint32_t)pick_value(s), (uint32_t)pick_value(s), (uint8_t *)pick_object(s, 1));
-        s->counted[REFUSED]++;
+        uint64_t n1 = pick_count(s);
+        uint32_t a0 = (uint32_t)pick_value(s);
+        uint32_t a1 = (uint32_t)n1;
+        uint8_t *a2 = elements(s, n1, 16);
+        if (a2) for (uint64_t i = 0; i < (n1 > MOST ? 1 : n1); i++) { uint64_t value = pick_address(s); memcpy(a2 + i * 16 + 0, &value, 8); }
+        f(this, a0, a1, a2);
+        int ok = 1;
+        s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
+        free((void *)a2);
         break;
     }
     case 537: { /* ID3D12GraphicsCommandList::SOSetTargets */
         void *this = pick_this(s, right);
         if (this == right) s->reached[537]++;
-        typedef void (*F)(void *, uint32_t, uint32_t, uint8_t *);
+        typedef void (*F)(void *, uint32_t, uint32_t, const uint8_t *);
         F f = (F)((*(void ***)right)[45]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        f(this, (uint32_t)pick_value(s), (uint32_t)pick_value(s), (uint8_t *)pick_object(s, 1));
-        s->counted[REFUSED]++;
+        uint64_t n1 = pick_count(s);
+        uint32_t a0 = (uint32_t)pick_value(s);
+        uint32_t a1 = (uint32_t)n1;
+        uint8_t *a2 = elements(s, n1, 24);
+        if (a2) for (uint64_t i = 0; i < (n1 > MOST ? 1 : n1); i++) { uint64_t value = pick_address(s); memcpy(a2 + i * 24 + 0, &value, 8); }
+        if (a2) for (uint64_t i = 0; i < (n1 > MOST ? 1 : n1); i++) { uint64_t value = pick_address(s); memcpy(a2 + i * 24 + 16, &value, 8); }
+        f(this, a0, a1, a2);
+        int ok = 1;
+        s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
+        free((void *)a2);
         break;
     }
     case 538: { /* ID3D12GraphicsCommandList::OMSetRenderTargets */
@@ -10008,8 +10068,10 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef uint64_t (*F)(void *);
         F f = (F)((*(void ***)right)[11]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        (void)f(this);
-        s->counted[REFUSED]++;
+        uint64_t address = f(this);
+        s->counted[ANSWERED]++;
+        if (address && (address < (1ull << 32) || address % (1ull << 16))) s->counted[ANSWERED_WRONG]++;
+        remember_address(s, address);
         break;
     }
     case 561: { /* ID3D12Resource::WriteToSubresource */

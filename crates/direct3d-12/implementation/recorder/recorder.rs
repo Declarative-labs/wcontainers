@@ -2115,74 +2115,167 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
     fn set_compute_root_constant_buffer_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: direct3d_12::GpuAddress<'_, Self::Api>,
     ) {
         let _ = &root_parameter_index;
         let _ = &buffer_location;
-        record("ID3D12GraphicsCommandList::SetComputeRootConstantBufferView()".to_string());
+        record(format!(
+            "ID3D12GraphicsCommandList::SetComputeRootConstantBufferView(root_parameter_index={:?})",
+            root_parameter_index
+        ));
         record_arguments(format!(
             "ID3D12GraphicsCommandList::SetComputeRootConstantBufferView(root_parameter_index={:?}, buffer_location={:?})",
-            root_parameter_index, buffer_location
+            root_parameter_index,
+            format!(
+                "{} at byte {}",
+                named("direct3d_12::Resource", buffer_location.resource.identity()),
+                buffer_location.offset
+            )
         ));
     }
     fn set_graphics_root_constant_buffer_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: direct3d_12::GpuAddress<'_, Self::Api>,
     ) {
         let _ = &root_parameter_index;
         let _ = &buffer_location;
-        record("ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView()".to_string());
+        record(format!(
+            "ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView(root_parameter_index={:?})",
+            root_parameter_index
+        ));
         record_arguments(format!(
             "ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView(root_parameter_index={:?}, buffer_location={:?})",
-            root_parameter_index, buffer_location
+            root_parameter_index,
+            format!(
+                "{} at byte {}",
+                named("direct3d_12::Resource", buffer_location.resource.identity()),
+                buffer_location.offset
+            )
         ));
     }
     fn set_compute_root_unordered_access_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: direct3d_12::GpuAddress<'_, Self::Api>,
     ) {
         let _ = &root_parameter_index;
         let _ = &buffer_location;
-        record("ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView()".to_string());
+        record(format!(
+            "ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView(root_parameter_index={:?})",
+            root_parameter_index
+        ));
         record_arguments(format!(
             "ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView(root_parameter_index={:?}, buffer_location={:?})",
-            root_parameter_index, buffer_location
+            root_parameter_index,
+            format!(
+                "{} at byte {}",
+                named("direct3d_12::Resource", buffer_location.resource.identity()),
+                buffer_location.offset
+            )
         ));
     }
-    fn ia_set_index_buffer(&self, view: Option<&direct3d_12::structures::IndexBufferView>) {
+    fn ia_set_index_buffer(
+        &self,
+        view: Option<
+            &direct3d_12::structures::IndexBufferView<direct3d_12::GpuAddress<'_, Self::Api>>,
+        >,
+    ) {
         let _ = &view;
         record("ID3D12GraphicsCommandList::IASetIndexBuffer()".to_string());
         record_arguments(format!(
             "ID3D12GraphicsCommandList::IASetIndexBuffer(view={:?})",
-            view
+            view.map(|value| format!(
+                "{:?}",
+                direct3d_12::structures::IndexBufferView {
+                    buffer_location: format!(
+                        "{} at byte {}",
+                        named(
+                            "direct3d_12::Resource",
+                            value.buffer_location.resource.identity()
+                        ),
+                        value.buffer_location.offset
+                    ),
+                    size_in_bytes: value.size_in_bytes,
+                    format: value.format
+                }
+            ))
         ));
     }
     fn ia_set_vertex_buffers(
         &self,
         start_slot: u32,
-        views: &[direct3d_12::structures::VertexBufferView],
+        views: &[direct3d_12::structures::VertexBufferView<
+            direct3d_12::GpuAddress<'_, Self::Api>,
+        >],
     ) {
         let _ = &start_slot;
         let _ = &views;
-        record("ID3D12GraphicsCommandList::IASetVertexBuffers()".to_string());
+        record(format!(
+            "ID3D12GraphicsCommandList::IASetVertexBuffers(start_slot={:?})",
+            start_slot
+        ));
         record_arguments(format!(
             "ID3D12GraphicsCommandList::IASetVertexBuffers(start_slot={:?}, views={:?})",
-            start_slot, views
+            start_slot,
+            views
+                .iter()
+                .map(|value| format!(
+                    "{:?}",
+                    direct3d_12::structures::VertexBufferView {
+                        buffer_location: format!(
+                            "{} at byte {}",
+                            named(
+                                "direct3d_12::Resource",
+                                value.buffer_location.resource.identity()
+                            ),
+                            value.buffer_location.offset
+                        ),
+                        size_in_bytes: value.size_in_bytes,
+                        stride_in_bytes: value.stride_in_bytes
+                    }
+                ))
+                .collect::<Vec<_>>()
         ));
     }
     fn so_set_targets(
         &self,
         start_slot: u32,
-        views: &[direct3d_12::structures::StreamOutputBufferView],
+        views: &[direct3d_12::structures::StreamOutputBufferView<
+            Option<direct3d_12::GpuAddress<'_, Self::Api>>,
+        >],
     ) {
         let _ = &start_slot;
         let _ = &views;
-        record("ID3D12GraphicsCommandList::SOSetTargets()".to_string());
+        record(format!(
+            "ID3D12GraphicsCommandList::SOSetTargets(start_slot={:?})",
+            start_slot
+        ));
         record_arguments(format!(
             "ID3D12GraphicsCommandList::SOSetTargets(start_slot={:?}, views={:?})",
-            start_slot, views
+            start_slot,
+            views
+                .iter()
+                .map(|value| format!(
+                    "{:?}",
+                    direct3d_12::structures::StreamOutputBufferView {
+                        buffer_location: value.buffer_location.as_ref().map(|address| format!(
+                            "{} at byte {}",
+                            named("direct3d_12::Resource", address.resource.identity()),
+                            address.offset
+                        )),
+                        size_in_bytes: value.size_in_bytes,
+                        buffer_filled_size_location: value
+                            .buffer_filled_size_location
+                            .as_ref()
+                            .map(|address| format!(
+                                "{} at byte {}",
+                                named("direct3d_12::Resource", address.resource.identity()),
+                                address.offset
+                            ))
+                    }
+                ))
+                .collect::<Vec<_>>()
         ));
     }
     fn om_set_render_targets(
@@ -2383,11 +2476,6 @@ impl<A: Recorded> direct3d_12::Resource for RecordedResource<A> {
             layout: direct3d_12::enumerations::TextureLayout(52),
             flags: direct3d_12::enumerations::ResourceFlags(59),
         }
-    }
-    fn get_gpu_virtual_address(&self) -> u64 {
-        record("ID3D12Resource::GetGPUVirtualAddress()".to_string());
-        record_arguments("ID3D12Resource::GetGPUVirtualAddress()".to_string());
-        Default::default()
     }
 }
 

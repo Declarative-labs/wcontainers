@@ -2198,51 +2198,75 @@ impl<A: Hostile> direct3d_12::GraphicsCommandList for HostileGraphicsCommandList
     fn set_compute_root_constant_buffer_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: direct3d_12::GpuAddress<'_, Self::Api>,
     ) {
         let _ = &root_parameter_index;
         let _ = &buffer_location;
-        record("ID3D12GraphicsCommandList::SetComputeRootConstantBufferView()".to_string());
+        record(format!(
+            "ID3D12GraphicsCommandList::SetComputeRootConstantBufferView(root_parameter_index={:?})",
+            root_parameter_index
+        ));
     }
     fn set_graphics_root_constant_buffer_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: direct3d_12::GpuAddress<'_, Self::Api>,
     ) {
         let _ = &root_parameter_index;
         let _ = &buffer_location;
-        record("ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView()".to_string());
+        record(format!(
+            "ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView(root_parameter_index={:?})",
+            root_parameter_index
+        ));
     }
     fn set_compute_root_unordered_access_view(
         &self,
         root_parameter_index: u32,
-        buffer_location: u64,
+        buffer_location: direct3d_12::GpuAddress<'_, Self::Api>,
     ) {
         let _ = &root_parameter_index;
         let _ = &buffer_location;
-        record("ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView()".to_string());
+        record(format!(
+            "ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView(root_parameter_index={:?})",
+            root_parameter_index
+        ));
     }
-    fn ia_set_index_buffer(&self, view: Option<&direct3d_12::structures::IndexBufferView>) {
+    fn ia_set_index_buffer(
+        &self,
+        view: Option<
+            &direct3d_12::structures::IndexBufferView<direct3d_12::GpuAddress<'_, Self::Api>>,
+        >,
+    ) {
         let _ = &view;
         record("ID3D12GraphicsCommandList::IASetIndexBuffer()".to_string());
     }
     fn ia_set_vertex_buffers(
         &self,
         start_slot: u32,
-        views: &[direct3d_12::structures::VertexBufferView],
+        views: &[direct3d_12::structures::VertexBufferView<
+            direct3d_12::GpuAddress<'_, Self::Api>,
+        >],
     ) {
         let _ = &start_slot;
         let _ = &views;
-        record("ID3D12GraphicsCommandList::IASetVertexBuffers()".to_string());
+        record(format!(
+            "ID3D12GraphicsCommandList::IASetVertexBuffers(start_slot={:?})",
+            start_slot
+        ));
     }
     fn so_set_targets(
         &self,
         start_slot: u32,
-        views: &[direct3d_12::structures::StreamOutputBufferView],
+        views: &[direct3d_12::structures::StreamOutputBufferView<
+            Option<direct3d_12::GpuAddress<'_, Self::Api>>,
+        >],
     ) {
         let _ = &start_slot;
         let _ = &views;
-        record("ID3D12GraphicsCommandList::SOSetTargets()".to_string());
+        record(format!(
+            "ID3D12GraphicsCommandList::SOSetTargets(start_slot={:?})",
+            start_slot
+        ));
     }
     fn om_set_render_targets(
         &self,
@@ -2381,10 +2405,6 @@ impl<A: Hostile> direct3d_12::Resource for HostileResource<A> {
             layout: direct3d_12::enumerations::TextureLayout(0),
             flags: direct3d_12::enumerations::ResourceFlags(0),
         }
-    }
-    fn get_gpu_virtual_address(&self) -> u64 {
-        record("ID3D12Resource::GetGPUVirtualAddress()".to_string());
-        Default::default()
     }
 }
 
@@ -2709,6 +2729,8 @@ pub struct Objects {
     pub d2: Option<direct3d_12_direct::SystemDescriptorHeap<Api>>,
     /// A descriptor heap of type 3, for the descriptors of that type the methods take.
     pub d3: Option<direct3d_12_direct::SystemDescriptorHeap<Api>>,
+    /// A buffer (src/api.rs `SUITE_BUFFER`), whose GPU addresses the methods taking them are passed.
+    pub b0: Option<direct3d_12_direct::SystemResource<Api>>,
 }
 
 impl Objects {
@@ -2732,6 +2754,7 @@ impl Objects {
             g0: None,
             d2: None,
             d3: None,
+            b0: None,
         }
     }
 
@@ -5164,6 +5187,178 @@ pub fn make_all(o: &mut Objects) -> usize {
         }
     }
     let _ = remade;
+    // A Resource made by the device (the descriptor line): the first of the device's makers that answers one.
+    let mut remade = false;
+    // ID3D12Device::CreateCommandQueue for Resource
+    if !remade {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k54.as_ref()?;
+                let answer = direct3d_12::Device::create_command_queue(
+                    this,
+                    &direct3d_12::structures::CommandQueueDesc {
+                        type_: direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
+                        priority: 65_i32,
+                        flags:
+                            direct3d_12::enumerations::D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT,
+                        node_mask: 79_u32,
+                    },
+                    &direct3d_12::constants::IID_ID3D12_RESOURCE,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
+            o.k59 = Some(p0);
+            remade = true;
+        }
+    }
+    // ID3D12Device::CreateCommandAllocator for Resource
+    if !remade {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k54.as_ref()?;
+                let answer = direct3d_12::Device::create_command_allocator(
+                    this,
+                    direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
+                    &direct3d_12::constants::IID_ID3D12_RESOURCE,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
+            o.k59 = Some(p0);
+            remade = true;
+        }
+    }
+    // ID3D12Device::CreateCommandList for Resource
+    if !remade {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k54.as_ref()?;
+                let v1 = o.k51.as_ref()?;
+                let answer = direct3d_12::Device::create_command_list(
+                    this,
+                    27_u32,
+                    direct3d_12::enumerations::D3D12_COMMAND_LIST_TYPE_BUNDLE,
+                    v1,
+                    o.k57.as_ref(),
+                    &direct3d_12::constants::IID_ID3D12_RESOURCE,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
+            o.k59 = Some(p0);
+            remade = true;
+        }
+    }
+    // ID3D12Device::CreateDescriptorHeap for Resource
+    if !remade {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k54.as_ref()?;
+                let answer = direct3d_12::Device::create_descriptor_heap(
+                    this,
+                    &direct3d_12::structures::DescriptorHeapDesc {
+                        type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER,
+                        num_descriptors: 41_u32,
+                        flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                        node_mask: 55_u32,
+                    },
+                    &direct3d_12::constants::IID_ID3D12_RESOURCE,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
+            o.k59 = Some(p0);
+            remade = true;
+        }
+    }
+    // ID3D12Device::CreateRootSignature for Resource
+    if !remade {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k54.as_ref()?;
+                let answer = direct3d_12::Device::create_root_signature(
+                    this,
+                    27_u32,
+                    &[119_u8],
+                    &direct3d_12::constants::IID_ID3D12_RESOURCE,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
+            o.k59 = Some(p0);
+            remade = true;
+        }
+    }
+    // ID3D12Device::CreateCommittedResource for Resource
+    if !remade {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k54.as_ref()?;
+                let answer = direct3d_12::Device::create_committed_resource(this, &direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_DEFAULT, cpu_page_property: direct3d_12::enumerations::D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE, memory_pool_preference: direct3d_12::enumerations::D3D12_MEMORY_POOL_L0, creation_node_mask: 81_u32, visible_node_mask: 88_u32 }, direct3d_12::enumerations::D3D12_HEAP_FLAG_SHARED, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: 65_u64, width: 72_u64, height: 79_u32, depth_or_array_size: 86_u16, mip_levels: 93_u16, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 114_u32, quality: 121_u32 }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER, Some(&direct3d_12::structures::ClearValue { format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, anonymous: direct3d_12::structures::ClearValueAnonymous { color: [f32::from_bits(0x9080706), f32::from_bits(0xd0c0b0a), f32::from_bits(0x11100f0e), f32::from_bits(0x15141312)], depth_stencil: direct3d_12::structures::DepthStencilValue { depth: f32::from_bits(0x9080706), stencil: 0xa_u8 } } }), &direct3d_12::constants::IID_ID3D12_RESOURCE);
+                answer.ok()
+            })
+        };
+        if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
+            o.k59 = Some(p0);
+            remade = true;
+        }
+    }
+    // ID3D12Device::CreateFence for Resource
+    if !remade {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k54.as_ref()?;
+                let answer = direct3d_12::Device::create_fence(
+                    this,
+                    54_u64,
+                    direct3d_12::enumerations::D3D12_FENCE_FLAG_SHARED,
+                    &direct3d_12::constants::IID_ID3D12_RESOURCE,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
+            o.k59 = Some(p0);
+            remade = true;
+        }
+    }
+    // ID3D12Device::CreateQueryHeap for Resource
+    if !remade {
+        let answer = {
+            let o = &*o;
+            made(|| {
+                let this = o.k54.as_ref()?;
+                let answer = direct3d_12::Device::create_query_heap(
+                    this,
+                    &direct3d_12::structures::QueryHeapDesc {
+                        type_: direct3d_12::enumerations::D3D12_QUERY_HEAP_TYPE_TIMESTAMP,
+                        count: 65_u32,
+                        node_mask: 72_u32,
+                    },
+                    &direct3d_12::constants::IID_ID3D12_RESOURCE,
+                );
+                answer.ok()
+            })
+        };
+        if let Some(direct3d_12::UnknownObject::Resource(p0)) = answer {
+            o.k59 = Some(p0);
+            remade = true;
+        }
+    }
+    let _ = remade;
     // The descriptor line's heaps (src/api.rs): one of each type its methods take.
     if o.d0.is_none()
         && let Some(device) = o.k54.as_ref()
@@ -5246,6 +5441,47 @@ pub fn make_all(o: &mut Objects) -> usize {
         });
         o.d3 = match made {
             Some(direct3d_12::UnknownObject::DescriptorHeap(heap)) => Some(heap),
+            _ => None,
+        };
+    }
+    // The GPU address line's buffer (src/api.rs `SUITE_BUFFER`).
+    if o.b0.is_none()
+        && let Some(device) = o.k54.as_ref()
+    {
+        let made = made(|| {
+            direct3d_12::Device::create_committed_resource(
+                device,
+                &direct3d_12::structures::HeapProperties {
+                    type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_UPLOAD,
+                    cpu_page_property: direct3d_12::enumerations::CpuPageProperty(0),
+                    memory_pool_preference: direct3d_12::enumerations::MemoryPool(0),
+                    creation_node_mask: 1_u32,
+                    visible_node_mask: 1_u32,
+                },
+                direct3d_12::enumerations::HeapFlags(0),
+                &direct3d_12::structures::ResourceDesc {
+                    dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER,
+                    alignment: 0_u64,
+                    width: 256_u64,
+                    height: 1_u32,
+                    depth_or_array_size: 1_u16,
+                    mip_levels: 1_u16,
+                    format: directx_graphics_infrastructure::enumerations::Format(0),
+                    sample_desc: directx_graphics_infrastructure::structures::SampleDesc {
+                        count: 1_u32,
+                        quality: 0_u32,
+                    },
+                    layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+                    flags: direct3d_12::enumerations::ResourceFlags(0),
+                },
+                direct3d_12::enumerations::D3D12_RESOURCE_STATE_GENERIC_READ,
+                None,
+                &direct3d_12::constants::IID_ID3D12_RESOURCE,
+            )
+            .ok()
+        });
+        o.b0 = match made {
+            Some(direct3d_12::UnknownObject::Resource(buffer)) => Some(buffer),
             _ => None,
         };
     }
@@ -5678,6 +5914,126 @@ pub fn drive_where(
                 this,
                 107_u32,
                 direct3d_12::Descriptor { heap: v1, index: 1 },
+            );
+            true
+        });
+    }
+    // ID3D12GraphicsCommandList::SetComputeRootConstantBufferView on GraphicsCommandList
+    if wanted(ID_3D12_GRAPHICS_COMMAND_LIST) {
+        driven.attempt(|| {
+            let Some(this) = o.k56.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.b0.as_ref() else {
+                return false;
+            };
+            let _ = direct3d_12::GraphicsCommandList::set_compute_root_constant_buffer_view(
+                this,
+                107_u32,
+                direct3d_12::GpuAddress {
+                    resource: v1,
+                    offset: 16_u64,
+                },
+            );
+            true
+        });
+    }
+    // ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView on GraphicsCommandList
+    if wanted(ID_3D12_GRAPHICS_COMMAND_LIST) {
+        driven.attempt(|| {
+            let Some(this) = o.k56.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.b0.as_ref() else {
+                return false;
+            };
+            let _ = direct3d_12::GraphicsCommandList::set_graphics_root_constant_buffer_view(
+                this,
+                107_u32,
+                direct3d_12::GpuAddress {
+                    resource: v1,
+                    offset: 16_u64,
+                },
+            );
+            true
+        });
+    }
+    // ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView on GraphicsCommandList
+    if wanted(ID_3D12_GRAPHICS_COMMAND_LIST) {
+        driven.attempt(|| {
+            let Some(this) = o.k56.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.b0.as_ref() else {
+                return false;
+            };
+            let _ = direct3d_12::GraphicsCommandList::set_compute_root_unordered_access_view(
+                this,
+                107_u32,
+                direct3d_12::GpuAddress {
+                    resource: v1,
+                    offset: 16_u64,
+                },
+            );
+            true
+        });
+    }
+    // ID3D12GraphicsCommandList::IASetIndexBuffer on GraphicsCommandList
+    if wanted(ID_3D12_GRAPHICS_COMMAND_LIST) {
+        driven.attempt(|| {
+        let Some(this) = o.k56.as_ref() else { return false; };
+        let Some(v1) = o.b0.as_ref() else { return false; };
+        let _ = direct3d_12::GraphicsCommandList::ia_set_index_buffer(this, Some(&direct3d_12::structures::IndexBufferView { buffer_location: direct3d_12::GpuAddress { resource: v1, offset: 16_u64 }, size_in_bytes: 32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS }));
+        true
+        });
+    }
+    // ID3D12GraphicsCommandList::IASetVertexBuffers on GraphicsCommandList
+    if wanted(ID_3D12_GRAPHICS_COMMAND_LIST) {
+        driven.attempt(|| {
+            let Some(this) = o.k56.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.b0.as_ref() else {
+                return false;
+            };
+            let _ = direct3d_12::GraphicsCommandList::ia_set_vertex_buffers(
+                this,
+                41_u32,
+                &[direct3d_12::structures::VertexBufferView {
+                    buffer_location: direct3d_12::GpuAddress {
+                        resource: v1,
+                        offset: 16_u64,
+                    },
+                    size_in_bytes: 32,
+                    stride_in_bytes: 95_u32,
+                }],
+            );
+            true
+        });
+    }
+    // ID3D12GraphicsCommandList::SOSetTargets on GraphicsCommandList
+    if wanted(ID_3D12_GRAPHICS_COMMAND_LIST) {
+        driven.attempt(|| {
+            let Some(this) = o.k56.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.b0.as_ref() else {
+                return false;
+            };
+            let _ = direct3d_12::GraphicsCommandList::so_set_targets(
+                this,
+                41_u32,
+                &[direct3d_12::structures::StreamOutputBufferView {
+                    buffer_location: Some(direct3d_12::GpuAddress {
+                        resource: v1,
+                        offset: 16_u64,
+                    }),
+                    size_in_bytes: 32,
+                    buffer_filled_size_location: Some(direct3d_12::GpuAddress {
+                        resource: v1,
+                        offset: 80_u64,
+                    }),
+                }],
             );
             true
         });
@@ -6433,8 +6789,152 @@ fn fuzz_29(o: &Objects, r: &mut Rng) -> bool {
     true
 }
 
-/// ID3D12GraphicsCommandList::OMSetRenderTargets on GraphicsCommandList, of random arguments.
+/// ID3D12GraphicsCommandList::SetComputeRootConstantBufferView on GraphicsCommandList, of random arguments.
 fn fuzz_30(o: &Objects, r: &mut Rng) -> bool {
+    let Some(this) = o.k56.as_ref() else {
+        return false;
+    };
+    let count = r.below(SLICE_LENGTHS);
+    let v1 = {
+        let mut choices = Vec::new();
+        if let Some(x) = o.b0.as_ref() {
+            choices.push(x);
+        }
+        if let Some(x) = o.k59.as_ref() {
+            choices.push(x);
+        }
+        if choices.is_empty() {
+            return false;
+        }
+        let at = r.below(choices.len());
+        choices.swap_remove(at)
+    };
+    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::set_compute_root_constant_buffer_view(this, r.value::<u32>(), direct3d_12::GpuAddress { resource: v1, offset: u64::try_from(r.below(320)).unwrap_or_default() });
+    true
+}
+
+/// ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView on GraphicsCommandList, of random arguments.
+fn fuzz_31(o: &Objects, r: &mut Rng) -> bool {
+    let Some(this) = o.k56.as_ref() else {
+        return false;
+    };
+    let count = r.below(SLICE_LENGTHS);
+    let v1 = {
+        let mut choices = Vec::new();
+        if let Some(x) = o.b0.as_ref() {
+            choices.push(x);
+        }
+        if let Some(x) = o.k59.as_ref() {
+            choices.push(x);
+        }
+        if choices.is_empty() {
+            return false;
+        }
+        let at = r.below(choices.len());
+        choices.swap_remove(at)
+    };
+    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::set_graphics_root_constant_buffer_view(this, r.value::<u32>(), direct3d_12::GpuAddress { resource: v1, offset: u64::try_from(r.below(320)).unwrap_or_default() });
+    true
+}
+
+/// ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView on GraphicsCommandList, of random arguments.
+fn fuzz_32(o: &Objects, r: &mut Rng) -> bool {
+    let Some(this) = o.k56.as_ref() else {
+        return false;
+    };
+    let count = r.below(SLICE_LENGTHS);
+    let v1 = {
+        let mut choices = Vec::new();
+        if let Some(x) = o.b0.as_ref() {
+            choices.push(x);
+        }
+        if let Some(x) = o.k59.as_ref() {
+            choices.push(x);
+        }
+        if choices.is_empty() {
+            return false;
+        }
+        let at = r.below(choices.len());
+        choices.swap_remove(at)
+    };
+    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::set_compute_root_unordered_access_view(this, r.value::<u32>(), direct3d_12::GpuAddress { resource: v1, offset: u64::try_from(r.below(320)).unwrap_or_default() });
+    true
+}
+
+/// ID3D12GraphicsCommandList::IASetIndexBuffer on GraphicsCommandList, of random arguments.
+fn fuzz_33(o: &Objects, r: &mut Rng) -> bool {
+    let Some(this) = o.k56.as_ref() else {
+        return false;
+    };
+    let count = r.below(SLICE_LENGTHS);
+    let v1 = {
+        let mut choices = Vec::new();
+        if let Some(x) = o.b0.as_ref() {
+            choices.push(x);
+        }
+        if let Some(x) = o.k59.as_ref() {
+            choices.push(x);
+        }
+        if choices.is_empty() {
+            return false;
+        }
+        let at = r.below(choices.len());
+        choices.swap_remove(at)
+    };
+    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::ia_set_index_buffer(this, Some(&direct3d_12::structures::IndexBufferView { buffer_location: direct3d_12::GpuAddress { resource: v1, offset: u64::try_from(r.below(320)).unwrap_or_default() }, size_in_bytes: r.below(320).try_into().unwrap_or_default(), format: directx_graphics_infrastructure::enumerations::Format(r.value()) }));
+    true
+}
+
+/// ID3D12GraphicsCommandList::IASetVertexBuffers on GraphicsCommandList, of random arguments.
+fn fuzz_34(o: &Objects, r: &mut Rng) -> bool {
+    let Some(this) = o.k56.as_ref() else {
+        return false;
+    };
+    let count = r.below(SLICE_LENGTHS);
+    let v1 = {
+        let mut choices = Vec::new();
+        if let Some(x) = o.b0.as_ref() {
+            choices.push(x);
+        }
+        if let Some(x) = o.k59.as_ref() {
+            choices.push(x);
+        }
+        if choices.is_empty() {
+            return false;
+        }
+        let at = r.below(choices.len());
+        choices.swap_remove(at)
+    };
+    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::ia_set_vertex_buffers(this, r.value::<u32>(), &[direct3d_12::structures::VertexBufferView { buffer_location: direct3d_12::GpuAddress { resource: v1, offset: u64::try_from(r.below(320)).unwrap_or_default() }, size_in_bytes: r.below(320).try_into().unwrap_or_default(), stride_in_bytes: r.value::<u32>() }]);
+    true
+}
+
+/// ID3D12GraphicsCommandList::SOSetTargets on GraphicsCommandList, of random arguments.
+fn fuzz_35(o: &Objects, r: &mut Rng) -> bool {
+    let Some(this) = o.k56.as_ref() else {
+        return false;
+    };
+    let count = r.below(SLICE_LENGTHS);
+    let v1 = {
+        let mut choices = Vec::new();
+        if let Some(x) = o.b0.as_ref() {
+            choices.push(x);
+        }
+        if let Some(x) = o.k59.as_ref() {
+            choices.push(x);
+        }
+        if choices.is_empty() {
+            return false;
+        }
+        let at = r.below(choices.len());
+        choices.swap_remove(at)
+    };
+    let _ = <direct3d_12_direct::SystemGraphicsCommandList<Api> as direct3d_12::GraphicsCommandList>::so_set_targets(this, r.value::<u32>(), &[direct3d_12::structures::StreamOutputBufferView { buffer_location: Some(direct3d_12::GpuAddress { resource: v1, offset: u64::try_from(r.below(320)).unwrap_or_default() }), size_in_bytes: r.below(320).try_into().unwrap_or_default(), buffer_filled_size_location: Some(direct3d_12::GpuAddress { resource: v1, offset: u64::try_from(r.below(320)).unwrap_or_default() }) }]);
+    true
+}
+
+/// ID3D12GraphicsCommandList::OMSetRenderTargets on GraphicsCommandList, of random arguments.
+fn fuzz_36(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -6504,7 +7004,7 @@ fn fuzz_30(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::ClearRenderTargetView on GraphicsCommandList, of random arguments.
-fn fuzz_31(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_37(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -6546,7 +7046,7 @@ fn fuzz_31(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::BeginQuery on GraphicsCommandList, of random arguments.
-fn fuzz_32(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_38(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -6559,7 +7059,7 @@ fn fuzz_32(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::EndQuery on GraphicsCommandList, of random arguments.
-fn fuzz_33(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_39(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -6572,7 +7072,7 @@ fn fuzz_33(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12GraphicsCommandList::ResolveQueryData on GraphicsCommandList, of random arguments.
-fn fuzz_34(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_40(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k56.as_ref() else {
         return false;
     };
@@ -6588,7 +7088,7 @@ fn fuzz_34(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12Resource::Unmap on Resource, of random arguments.
-fn fuzz_35(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_41(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k59.as_ref() else {
         return false;
     };
@@ -6609,7 +7109,7 @@ fn fuzz_35(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// ID3D12Resource::GetDesc on Resource, of random arguments.
-fn fuzz_36(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_42(o: &Objects, r: &mut Rng) -> bool {
     let Some(this) = o.k59.as_ref() else {
         return false;
     };
@@ -6619,7 +7119,7 @@ fn fuzz_36(o: &Objects, r: &mut Rng) -> bool {
 }
 
 /// D3D12CreateDevice, of random arguments.
-fn fuzz_37(o: &Objects, r: &mut Rng) -> bool {
+fn fuzz_43(o: &Objects, r: &mut Rng) -> bool {
     let count = r.below(SLICE_LENGTHS);
     let _ = <Api as direct3d_12::Direct3D12>::create_device(
         &o.api,
@@ -6653,11 +7153,12 @@ fn drop_some(o: &mut Objects, r: &mut Rng, one_in: usize) {
 }
 
 /// Every method's fuzzer, picked from at random.
-const FUZZERS: [fn(&Objects, &mut Rng) -> bool; 38] = [
+const FUZZERS: [fn(&Objects, &mut Rng) -> bool; 44] = [
     fuzz_0, fuzz_1, fuzz_2, fuzz_3, fuzz_4, fuzz_5, fuzz_6, fuzz_7, fuzz_8, fuzz_9, fuzz_10,
     fuzz_11, fuzz_12, fuzz_13, fuzz_14, fuzz_15, fuzz_16, fuzz_17, fuzz_18, fuzz_19, fuzz_20,
     fuzz_21, fuzz_22, fuzz_23, fuzz_24, fuzz_25, fuzz_26, fuzz_27, fuzz_28, fuzz_29, fuzz_30,
-    fuzz_31, fuzz_32, fuzz_33, fuzz_34, fuzz_35, fuzz_36, fuzz_37,
+    fuzz_31, fuzz_32, fuzz_33, fuzz_34, fuzz_35, fuzz_36, fuzz_37, fuzz_38, fuzz_39, fuzz_40,
+    fuzz_41, fuzz_42, fuzz_43,
 ];
 
 /// Calls `calls` methods picked at random, each of random arguments; every `REMAKE_EVERY` calls drops some objects and
