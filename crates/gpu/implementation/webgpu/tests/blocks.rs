@@ -120,6 +120,17 @@ fn read_level(b: &mut B, texture: &<B as Gpu>::Texture, format: Format, mip: u32
 /// Every texel of one level, loaded by a program into an `rgba32float` target.
 fn load_level(b: &mut B, texture: &<B as Gpu>::Texture, format: Format, mip: u32) -> Vec<f32> {
     let (w, h) = (size(SIZE.0, mip), size(SIZE.1, mip));
+    load_layer(b, texture, format, (mip, 0), (w, h))
+}
+
+/// Every texel of one layer of a level `w` by `h` texels, loaded as [`load_level`] does.
+fn load_layer(
+    b: &mut B,
+    texture: &<B as Gpu>::Texture,
+    format: Format,
+    (mip, layer): (u32, u32),
+    (w, h): (u32, u32),
+) -> Vec<f32> {
     let view = b
         .create_view(
             texture,
@@ -128,7 +139,7 @@ fn load_level(b: &mut B, texture: &<B as Gpu>::Texture, format: Format, mip: u32
                 dimension: ViewDimension::D2,
                 base_mip: mip,
                 mip_count: 1,
-                base_layer: 0,
+                base_layer: layer,
                 layer_count: 1,
                 stencil: false,
             },
@@ -580,4 +591,542 @@ fn held_blocks_read_back_as_written() {
 #[test]
 fn bc_textures_read_back_as_written_natively_and_decoded() {
     sample_and_read_back(|_| false);
+}
+
+/// BC1 blocks by (level, layer or 3D slice, block row, block column), all zero until written:
+/// the blocks a texture holds as WebGPU's copy rules place them, kept with no code of the back
+/// end's.
+#[derive(Default, Clone)]
+struct Held(std::collections::BTreeMap<(u32, u32, u32, u32), [u8; 8]>);
+
+/// A region in blocks: level, first layer (or slice), first block column and row, then layers,
+/// columns and rows.
+#[derive(Clone, Copy, Debug)]
+struct Blocks {
+    mip: u32,
+    layer: u32,
+    at: (u32, u32),
+    layers: u32,
+    cols: u32,
+    rows: u32,
+}
+
+impl Blocks {
+    /// The region's place in `texture`: its level, first layer (or slice) and first texel.
+    fn region<'a>(&self, texture: &'a <B as Gpu>::Texture, three_d: bool) -> TextureRegion<'a, B> {
+        TextureRegion {
+            texture,
+            mip: self.mip,
+            layer: if three_d { 0 } else { self.layer },
+            origin: Origin {
+                x: self.at.0 * 4,
+                y: self.at.1 * 4,
+                z: if three_d { self.layer } else { 0 },
+            },
+            stencil: false,
+        }
+    }
+
+    /// Every block of the region: (layer, row, column) from its first, layers then rows outermost.
+    fn each(&self) -> impl Iterator<Item = (u32, u32, u32)> + '_ {
+        (0..self.layers).flat_map(move |l| {
+            (0..self.rows).flat_map(move |r| (0..self.cols).map(move |c| (l, r, c)))
+        })
+    }
+
+    fn key(&self, (l, r, c): (u32, u32, u32)) -> (u32, u32, u32, u32) {
+        (self.mip, self.layer + l, self.at.1 + r, self.at.0 + c)
+    }
+}
+
+impl Held {
+    fn get(&self, key: (u32, u32, u32, u32)) -> [u8; 8] {
+        self.0.get(&key).copied().unwrap_or_default()
+    }
+
+    /// Stores `data`'s blocks, rows `pitch` bytes apart and layers `per_layer` rows apart.
+    fn put(&mut self, area: &Blocks, data: &[u8], pitch: u32, per_layer: u32) {
+        for (l, r, c) in area.each() {
+            let at = ((l * per_layer + r) * pitch + c * 8) as usize;
+            self.0
+                .insert(area.key((l, r, c)), data[at..at + 8].try_into().unwrap());
+        }
+    }
+
+    /// The region's blocks, rows packed.
+    fn take(&self, area: &Blocks) -> Vec<u8> {
+        area.each().flat_map(|k| self.get(area.key(k))).collect()
+    }
+}
+
+/// A BC1 block of one colour: both endpoints the colour, every index 0.
+fn solid(colour: u16) -> [u8; 8] {
+    let [lo, hi] = colour.to_le_bytes();
+    [lo, hi, lo, hi, 0, 0, 0, 0]
+}
+
+/// Solid blocks of fresh colours for `area`, rows `pitch` bytes apart and layers `per_layer`
+/// rows apart, the bytes between them 0xee.
+fn solid_data(rng: &mut fastrand::Rng, area: &Blocks, pitch: u32, per_layer: u32) -> Vec<u8> {
+    let len = ((area.layers - 1) * per_layer + area.rows - 1) * pitch + area.cols * 8;
+    let mut data = vec![0xee; len as usize];
+    for (l, r, c) in area.each() {
+        let at = ((l * per_layer + r) * pitch + c * 8) as usize;
+        data[at..at + 8].copy_from_slice(&solid(rng.u16(1..)));
+    }
+    data
+}
+
+/// A 5:6:5 colour's channels as values from 0 to 1, as a UNORM of 5, 6 and 5 bits reads.
+fn expanded(colour: u16) -> [f32; 3] {
+    let (r, g, b) = (colour >> 11, (colour >> 5) & 63, colour & 31);
+    [(r, 31u16), (g, 63), (b, 31)].map(|(v, max)| f32::from(v) / f32::from(max))
+}
+
+/// A texture of BC1 blocks: 2D with layers, or 3D with slices.
+fn bc1_texture(
+    b: &mut B,
+    (width, height, layers, levels): (u32, u32, u32, u32),
+    three_d: bool,
+) -> <B as Gpu>::Texture {
+    b.create_texture(&TextureDesc {
+        dimension: if three_d {
+            TextureDimension::D3
+        } else {
+            TextureDimension::D2
+        },
+        format: Format::Bc1RgbaUnorm,
+        width,
+        height,
+        depth_or_layers: layers,
+        mip_levels: levels,
+        samples: 1,
+        usage: TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+        cube: false,
+        reinterpret: false,
+    })
+    .expect("create_texture")
+}
+
+/// A buffer of `size` bytes, all zero, that copies go into and out of.
+fn copy_buffer(b: &mut B, size: u64) -> <B as Gpu>::Buffer {
+    b.create_buffer(&BufferDesc {
+        size,
+        usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+        intent: MapIntent::Rarely,
+    })
+    .unwrap()
+}
+
+/// A region's texel extent: whole blocks, but cut to a level of `size` texels at its edge.
+fn texels(area: &Blocks, size: (u32, u32)) -> Extent {
+    Extent {
+        width: (area.cols * 4).min(size.0 - area.at.0 * 4),
+        height: (area.rows * 4).min(size.1 - area.at.1 * 4),
+        depth_or_layers: area.layers,
+    }
+}
+
+/// Writes, copies and read backs of parts of BC1 levels and layers keep each block where
+/// WebGPU's copy rules place it, natively and decoded.
+///
+/// A 2D texture of 20 by 12 texels in 3 layers and 3 levels (5 by 3, 3 by 2 and 2 by 1 blocks)
+/// takes writes at block offsets in both directions, in several layers, of edge blocks cut to
+/// their level and with row and layer pitches larger than the rows; copies from a buffer, from
+/// one of its layers into another, into a second texture, from and into an `rg32uint` texture
+/// whose texels are blocks, and into a buffer. Every block written is solid, a colour of its own.
+/// Stated from a model holding each block at (level, layer, row, column): every level and layer
+/// reads back as the model holds it, so do regions inside them, the buffer copied into, and the
+/// uncompressed texture; and every texel of every level and layer samples as its block's colour.
+#[test]
+fn block_regions_land_where_the_copy_rules_place_them() {
+    let size = |mip: u32| ((20u32 >> mip).max(1), (12u32 >> mip).max(1));
+    let bytes_of = |area: &Blocks| (area.layers * area.rows * area.cols * 8) as usize;
+    let level = |mip: u32, layer: u32, layers: u32| {
+        let (w, h) = size(mip);
+        Blocks {
+            mip,
+            layer,
+            at: (0, 0),
+            layers,
+            cols: w.div_ceil(4),
+            rows: h.div_ceil(4),
+        }
+    };
+    let area = |mip, layer, at, layers, cols, rows| Blocks {
+        mip,
+        layer,
+        at,
+        layers,
+        cols,
+        rows,
+    };
+    for (route, features) in [
+        ("natively", wgpu::Features::empty()),
+        ("decoded", wgpu::Features::TEXTURE_COMPRESSION_BC),
+    ] {
+        let mut rng = fastrand::Rng::with_seed(0xb10c);
+        let mut b = device_without(features);
+        let b = &mut b;
+        let (a, c) = (
+            bc1_texture(b, (20, 12, 3, 3), false),
+            bc1_texture(b, (20, 12, 3, 3), false),
+        );
+        let (mut held_a, mut held_c) = (Held::default(), Held::default());
+        let mut write = |b: &mut B, held: &mut Held, part: Blocks, pitch: u32, per_layer: u32| {
+            let data = solid_data(&mut rng, &part, pitch, per_layer);
+            let extent = texels(&part, size(part.mip));
+            b.write_texture(
+                &part.region(&a, false),
+                extent,
+                &data,
+                pitch,
+                per_layer,
+                WriteMode::Ordered,
+            );
+            held.put(&part, &data, pitch, per_layer);
+        };
+        // Whole levels in every layer; then parts.
+        for mip in 0..3 {
+            let all = level(mip, 0, 3);
+            write(b, &mut held_a, all, all.cols * 8, all.rows);
+        }
+        write(b, &mut held_a, area(0, 1, (1, 1), 2, 2, 2), 24, 3);
+        write(b, &mut held_a, area(1, 2, (2, 1), 1, 1, 1), 8, 1);
+        write(b, &mut held_a, area(2, 0, (1, 0), 3, 1, 1), 16, 2);
+        // From a buffer at an offset, rows 256 bytes apart.
+        let into = area(0, 2, (2, 0), 1, 3, 2);
+        let data = solid_data(&mut rng, &into, 256, 2);
+        let source = copy_buffer(b, 256 + data.len().next_multiple_of(4) as u64);
+        let mut padded = data.clone();
+        padded.resize(data.len().next_multiple_of(4), 0);
+        b.write_buffer(&source, 256, &padded, WriteMode::Ordered);
+        let at = CopyBufferTexture {
+            buffer: &source,
+            offset: 256,
+            row_pitch: 256,
+            rows_per_layer: 2,
+        };
+        b.copy_buffer_to_texture(&at, &into.region(&a, false), texels(&into, size(0)));
+        held_a.put(&into, &data, 256, 2);
+        // From one layer into another, and into a second texture.
+        for (from, to, other) in [
+            (
+                area(0, 1, (3, 1), 1, 2, 2),
+                area(0, 0, (1, 0), 1, 2, 2),
+                false,
+            ),
+            (
+                area(0, 0, (0, 1), 2, 2, 2),
+                area(0, 1, (2, 0), 2, 2, 2),
+                true,
+            ),
+            (
+                area(1, 2, (1, 0), 1, 2, 2),
+                area(1, 0, (0, 0), 1, 2, 2),
+                true,
+            ),
+        ] {
+            let target = if other { &c } else { &a };
+            b.copy_texture(
+                &from.region(&a, false),
+                &to.region(target, false),
+                texels(&from, size(from.mip)),
+            );
+            let blocks = held_a.take(&from);
+            let pitch = from.cols * 8;
+            if other {
+                held_c.put(&to, &blocks, pitch, from.rows);
+            } else {
+                held_a.put(&to, &blocks, pitch, from.rows);
+            }
+        }
+        // From and into an uncompressed texture of 5 by 3 texels, one block each.
+        let (u, _) = draw::texture_2d(
+            b,
+            Format::Rg32Uint,
+            5,
+            3,
+            TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+        )
+        .unwrap();
+        let mut held_u = Held::default();
+        let whole_u = area(0, 0, (0, 0), 1, 5, 3);
+        let u_data = solid_data(&mut rng, &whole_u, 40, 3);
+        b.write_texture(
+            &whole_u.region(&u, false),
+            Extent {
+                width: 5,
+                height: 3,
+                depth_or_layers: 1,
+            },
+            &u_data,
+            40,
+            3,
+            WriteMode::Ordered,
+        );
+        held_u.put(&whole_u, &u_data, 40, 3);
+        let u_region = |x: u32, y: u32| TextureRegion {
+            texture: &u,
+            mip: 0,
+            layer: 0,
+            origin: Origin { x, y, z: 0 },
+            stencil: false,
+        };
+        let from_u = Blocks {
+            at: (1, 1),
+            ..area(0, 0, (0, 0), 1, 2, 2)
+        };
+        let to_a = area(0, 2, (1, 1), 1, 2, 2);
+        b.copy_texture(
+            &u_region(1, 1),
+            &to_a.region(&a, false),
+            Extent {
+                width: 2,
+                height: 2,
+                depth_or_layers: 1,
+            },
+        );
+        held_a.put(&to_a, &held_u.take(&from_u), 16, 2);
+        let from_a = area(1, 2, (1, 0), 1, 2, 2);
+        b.copy_texture(
+            &from_a.region(&a, false),
+            &u_region(3, 0),
+            texels(&from_a, size(1)),
+        );
+        let to_u = Blocks {
+            at: (3, 0),
+            ..area(0, 0, (0, 0), 1, 2, 2)
+        };
+        held_u.put(&to_u, &held_a.take(&from_a), 16, 2);
+        // Into a buffer at an offset, rows 256 bytes apart and layers 3 rows apart.
+        let out = area(0, 0, (1, 1), 3, 2, 2);
+        let sink = copy_buffer(b, 512 + 256 * 8);
+        let at = CopyBufferTexture {
+            buffer: &sink,
+            offset: 512,
+            row_pitch: 256,
+            rows_per_layer: 3,
+        };
+        b.copy_texture_to_buffer(&out.region(&a, false), &at, texels(&out, size(0)));
+        let mut want_sink = vec![0u8; 512 + 256 * 8];
+        for (k, block) in out.each().zip(held_a.take(&out).chunks(8)) {
+            let (l, r, col) = k;
+            let at = (512 + (l * 3 + r) * 256 + col * 8) as usize;
+            want_sink[at..at + 8].copy_from_slice(block);
+        }
+
+        // Read backs: every level and layer, regions inside them, the buffer, the texels.
+        for (name, t, held) in [("a", &a, &held_a), ("c", &c, &held_c)] {
+            for mip in 0..3 {
+                for layer in 0..3 {
+                    let whole = level(mip, layer, 1);
+                    let src = ReadSource::Texture {
+                        region: whole.region(t, false),
+                        extent: texels(&whole, size(mip)),
+                    };
+                    assert_eq!(
+                        read(b, &src, bytes_of(&whole)),
+                        held.take(&whole),
+                        "{route}: {name} level {mip} layer {layer}"
+                    );
+                }
+            }
+        }
+        for part in [area(0, 1, (1, 1), 2, 4, 2), area(1, 0, (1, 1), 3, 2, 1)] {
+            let src = ReadSource::Texture {
+                region: part.region(&a, false),
+                extent: texels(&part, size(part.mip)),
+            };
+            assert_eq!(
+                read(b, &src, bytes_of(&part)),
+                held_a.take(&part),
+                "{route}: {part:?}"
+            );
+        }
+        let src = ReadSource::Buffer {
+            buffer: &sink,
+            offset: 0,
+            size: want_sink.len() as u64,
+        };
+        assert_eq!(read(b, &src, want_sink.len()), want_sink, "{route}: buffer");
+        let src = ReadSource::Texture {
+            region: u_region(0, 0),
+            extent: Extent {
+                width: 5,
+                height: 3,
+                depth_or_layers: 1,
+            },
+        };
+        assert_eq!(
+            read(b, &src, 5 * 3 * 8),
+            held_u.take(&whole_u),
+            "{route}: rg32uint"
+        );
+
+        // Every texel samples as its block's colour.
+        for (name, t, held) in [("a", &a, &held_a), ("c", &c, &held_c)] {
+            for mip in 0..3 {
+                for layer in 0..3 {
+                    let (w, h) = size(mip);
+                    let got = load_layer(b, t, Format::Bc1RgbaUnorm, (mip, layer), (w, h));
+                    for y in 0..h {
+                        for x in 0..w {
+                            let block = held.get((mip, layer, y / 4, x / 4));
+                            let [r, g, bl] = expanded(u16::from_le_bytes([block[0], block[1]]));
+                            let i = ((y * w + x) * 4) as usize;
+                            let texel = &got[i..i + 4];
+                            let near = texel
+                                .iter()
+                                .zip([r, g, bl, 1.0])
+                                .all(|(t, want)| (t - want).abs() <= 1.0 / 255.0);
+                            assert!(
+                                near,
+                                "{route}: {name} level {mip} layer {layer} texel {x},{y}: {texel:?}, want {:?}",
+                                [r, g, bl, 1.0]
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(b.status(), DeviceStatus::Ok, "{route}");
+    }
+}
+
+/// A 3D texture's decoded blocks are kept slice by slice.
+///
+/// BC1 in 3D of 8 by 8 texels and 3 slices with 2 levels (2 by 2 blocks in 3 slices, then 1 by 1
+/// in 1), decoded: writes into slices 1 and 2 at a block offset and into level 1, a copy out of
+/// slices 1 and 2 into a buffer, and a copy back into slice 0, each kept as the model holds it.
+#[test]
+fn decoded_3d_blocks_are_kept_slice_by_slice() {
+    let mut rng = fastrand::Rng::with_seed(0x3d);
+    let mut b = device_without(wgpu::Features::TEXTURE_COMPRESSION_BC);
+    let b = &mut b;
+    let t = bc1_texture(b, (8, 8, 3, 2), true);
+    let mut held = Held::default();
+    let size = |mip: u32| ((8u32 >> mip).max(1), (8u32 >> mip).max(1));
+    let parts = [
+        Blocks {
+            mip: 0,
+            layer: 1,
+            at: (1, 0),
+            layers: 2,
+            cols: 1,
+            rows: 2,
+        },
+        Blocks {
+            mip: 1,
+            layer: 0,
+            at: (0, 0),
+            layers: 1,
+            cols: 1,
+            rows: 1,
+        },
+    ];
+    for part in parts {
+        let data = solid_data(&mut rng, &part, 16, 3);
+        b.write_texture(
+            &part.region(&t, true),
+            texels(&part, size(part.mip)),
+            &data,
+            16,
+            3,
+            WriteMode::Ordered,
+        );
+        held.put(&part, &data, 16, 3);
+    }
+    let out = Blocks {
+        mip: 0,
+        layer: 1,
+        at: (0, 0),
+        layers: 2,
+        cols: 2,
+        rows: 2,
+    };
+    let sink = copy_buffer(b, 256 * 4);
+    let at = CopyBufferTexture {
+        buffer: &sink,
+        offset: 0,
+        row_pitch: 256,
+        rows_per_layer: 2,
+    };
+    b.copy_texture_to_buffer(&out.region(&t, true), &at, texels(&out, size(0)));
+    let back = Blocks {
+        layer: 0,
+        layers: 1,
+        ..out
+    };
+    b.copy_buffer_to_texture(&at, &back.region(&t, true), texels(&back, size(0)));
+    let first = held.take(&Blocks { layers: 1, ..out });
+    held.put(&back, &first, 16, 2);
+    for (mip, slices) in [(0, 3), (1, 1)] {
+        let (w, h) = size(mip);
+        let whole = Blocks {
+            mip,
+            layer: 0,
+            at: (0, 0),
+            layers: slices,
+            cols: w.div_ceil(4),
+            rows: h.div_ceil(4),
+        };
+        let src = ReadSource::Texture {
+            region: whole.region(&t, true),
+            extent: texels(&whole, (w, h)),
+        };
+        let len = (whole.layers * whole.rows * whole.cols * 8) as usize;
+        assert_eq!(read(b, &src, len), held.take(&whole), "level {mip}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Regions of a decoded texture off block edges or past its levels, layers or slices fail the
+/// device.
+///
+/// On a decoded 2D texture of 8 by 8 texels, 2 layers and 2 levels, and a 3D one of 8 by 8 by 2:
+/// an origin 2 texels off a block edge across or down; a region one block past the level across or
+/// down, a layer or slice past the last, a level past the last. A region inside is taken.
+#[test]
+fn decoded_regions_off_edges_or_past_the_texture_fail_the_device() {
+    use wcontainers_gpu::error::LossReason;
+    let cases: [(&str, bool, u32, u32, (u32, u32, u32), (u32, u32, u32)); 11] = [
+        ("inside", false, 0, 1, (4, 4, 0), (4, 4, 1)),
+        ("inside, 3D", true, 0, 0, (4, 4, 1), (4, 4, 1)),
+        ("off an edge across", false, 0, 0, (2, 0, 0), (4, 4, 1)),
+        ("off an edge down", false, 0, 0, (0, 2, 0), (4, 4, 1)),
+        ("past the level across", false, 0, 0, (4, 0, 0), (8, 4, 1)),
+        ("past the level down", false, 0, 0, (0, 4, 0), (4, 8, 1)),
+        ("past the last layer", false, 0, 1, (0, 0, 0), (4, 4, 2)),
+        ("past the last level", false, 2, 0, (0, 0, 0), (1, 1, 1)),
+        ("past the last slice", true, 0, 0, (0, 0, 1), (4, 4, 2)),
+        ("past a 3D level's slices", true, 1, 0, (0, 0, 1), (4, 4, 1)),
+        ("past the last level, 3D", true, 2, 0, (0, 0, 0), (1, 1, 1)),
+    ];
+    let refused = DeviceStatus::Lost(LossReason::Error);
+    for (what, three_d, mip, layer, (x, y, z), (width, height, depth_or_layers)) in cases {
+        let mut b = device_without(wgpu::Features::TEXTURE_COMPRESSION_BC);
+        let t = bc1_texture(&mut b, (8, 8, 2, 2), three_d);
+        let region = TextureRegion {
+            texture: &t,
+            mip,
+            layer,
+            origin: Origin { x, y, z },
+            stencil: false,
+        };
+        let data = vec![0u8; 8 * 4];
+        let extent = Extent {
+            width,
+            height,
+            depth_or_layers,
+        };
+        b.write_texture(&region, extent, &data, 8, 2, WriteMode::Ordered);
+        b.submit();
+        let want = if what.starts_with("inside") {
+            DeviceStatus::Ok
+        } else {
+            refused
+        };
+        assert_eq!(b.status(), want, "{what}");
+    }
 }
