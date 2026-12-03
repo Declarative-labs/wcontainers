@@ -59,6 +59,11 @@ int drmGetCap(int fd, uint64_t capability, uint64_t *value);
 /* A key no call ever handed out. */
 #define WC_NEVER_HANDED_OUT ((void *)(uintptr_t)0x7f00ff)
 
+/* The least values a field of 16 or 32 bits holds that no narrower type does: each value the tests give such a field is
+ * past them, so that a copy through a narrower type loses it (tests/served.rs's PAST_8_BITS and PAST_16_BITS). */
+#define WC_PAST_8_BITS 256u
+#define WC_PAST_16_BITS 65536u
+
 static void *made_blend(struct pipe_context *ctx)
 {
     struct pipe_blend_state blend;
@@ -456,7 +461,7 @@ static void filled_view(struct pipe_sampler_view *templat, int member)
 {
     memset(templat, 0, sizeof *templat);
     templat->reference.count = 7;
-    templat->format = PIPE_FORMAT_R8G8B8A8_UNORM;
+    templat->format = PIPE_FORMAT_ASTC_6x5x5_SRGB;
     templat->astc_decode_format = 2;
     templat->is_tex2d_from_buf = member >= 2;
     templat->target = member == 1 || member == 3 ? PIPE_BUFFER : PIPE_TEXTURE_2D_ARRAY;
@@ -473,10 +478,10 @@ static void filled_view(struct pipe_sampler_view *templat, int member)
         templat->u.tex.last_level = 15;
         templat->u.tex.min_lod_clamp = 1.25f;
     } else if (member == 1) {
-        templat->u.buf.offset = 1004;
-        templat->u.buf.size = 1005;
+        templat->u.buf.offset = WC_PAST_16_BITS + 1004;
+        templat->u.buf.size = WC_PAST_16_BITS + 1005;
     } else {
-        templat->u.tex2d_from_buf.offset = 1006;
+        templat->u.tex2d_from_buf.offset = WC_PAST_16_BITS + 1006;
         templat->u.tex2d_from_buf.row_stride = 1007;
         templat->u.tex2d_from_buf.width = 1008;
         templat->u.tex2d_from_buf.height = 1009;
@@ -879,8 +884,8 @@ int wc_caller_views_kept(uintptr_t address)
 static void filled_framebuffer(struct pipe_framebuffer_state *framebuffer, struct pipe_resource *a, struct pipe_resource *b, bool pls, bool downscale)
 {
     memset(framebuffer, 0, sizeof *framebuffer);
-    framebuffer->width = 1001;
-    framebuffer->height = 1002;
+    framebuffer->width = WC_PAST_16_BITS + 1001;
+    framebuffer->height = WC_PAST_16_BITS + 1002;
     framebuffer->layers = 1003;
     framebuffer->samples = 4;
     framebuffer->nr_cbufs = 2;
@@ -890,20 +895,20 @@ static void filled_framebuffer(struct pipe_framebuffer_state *framebuffer, struc
     framebuffer->viewmask = 7;
     for (unsigned i = 0; i < PIPE_MAX_COLOR_BUFS; i++) {
         struct pipe_surface *surface = &framebuffer->cbufs[i];
-        surface->reference.count = 10 + i;
-        surface->format = 20 + i;
-        surface->nr_samples = 30 + i;
-        surface->first_layer = 40 + i;
-        surface->last_layer = 50 + i;
-        surface->level = 60 + i;
+        surface->reference.count = WC_PAST_16_BITS + 10 + i;
+        surface->format = WC_PAST_8_BITS + 20 + i;
+        surface->nr_samples = WC_PAST_8_BITS + 30 + i;
+        surface->first_layer = WC_PAST_8_BITS + 40 + i;
+        surface->last_layer = WC_PAST_8_BITS + 50 + i;
+        surface->level = WC_PAST_16_BITS + 60 + i;
         surface->texture = i == 0 ? a : i == 1 ? b : NULL;
     }
-    framebuffer->zsbuf.reference.count = 70;
-    framebuffer->zsbuf.format = 71;
-    framebuffer->zsbuf.nr_samples = 72;
-    framebuffer->zsbuf.first_layer = 73;
-    framebuffer->zsbuf.last_layer = 74;
-    framebuffer->zsbuf.level = 75;
+    framebuffer->zsbuf.reference.count = WC_PAST_16_BITS + 70;
+    framebuffer->zsbuf.format = WC_PAST_8_BITS + 71;
+    framebuffer->zsbuf.nr_samples = WC_PAST_8_BITS + 72;
+    framebuffer->zsbuf.first_layer = WC_PAST_8_BITS + 73;
+    framebuffer->zsbuf.last_layer = WC_PAST_8_BITS + 74;
+    framebuffer->zsbuf.level = WC_PAST_16_BITS + 75;
     framebuffer->zsbuf.texture = b;
     framebuffer->resolve = a;
 }
