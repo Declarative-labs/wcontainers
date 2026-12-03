@@ -85,8 +85,6 @@ struct Coded {
     /// (`Indirect`): a structure holding any crosses only as a structure passed in, each such field followed by the
     /// serving glue and pointed at a copy of the calling glue's own.
     indirect: Vec<Indirect>,
-    /// The top trait the record is generic over (it holds an object), its decoder and encoder generic over it.
-    generic: Option<String>,
 }
 
 /// A field of a structure passed in that points at memory of its own, or is an object, at any depth of the structures it
@@ -590,7 +588,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             let _ = writeln!(text, "pub fn encode_{ident}{encode_bound}(value: &{encode_typed}, bytes: &mut [u8]) {{\n{unwritten}{encode}}}\n");
         }
         self.codecs.borrow_mut().push_str(&text);
-        let coded = Coded { size, mirror, ident: ident.to_string(), path: path.to_string(), decode_only, texts, fields: rust_fields, addresses, indirect, generic };
+        let coded = Coded { size, mirror, ident: ident.to_string(), path: path.to_string(), decode_only, texts, fields: rust_fields, addresses, indirect };
         self.coded.borrow_mut().insert(ident.to_string(), Some(coded.clone()));
         Some(coded)
     }
@@ -1353,7 +1351,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             return Ok(Part::StructIn { optional: param.is_optional, coded });
         }
         if named_key.as_ref().is_some_and(|k| *k == key(GUID.0, GUID.1)) {
-            let coded = Coded { size: 16, mirror: "GuidLayout".to_string(), ident: "guid".to_string(), path: self.g.guid_path(NOWHERE), decode_only: false, texts: Vec::new(), fields: Vec::new(), addresses: Vec::new(), indirect: Vec::new(), generic: None };
+            let coded = Coded { size: 16, mirror: "GuidLayout".to_string(), ident: "guid".to_string(), path: self.g.guid_path(NOWHERE), decode_only: false, texts: Vec::new(), fields: Vec::new(), addresses: Vec::new(), indirect: Vec::new() };
             if is_out {
                 return Ok(Part::StructOut { coded });
             }
