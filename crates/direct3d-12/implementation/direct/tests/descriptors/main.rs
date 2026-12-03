@@ -2825,6 +2825,42 @@ fn the_calling_glue_passes_an_address_only_with_the_same_device_on_both_sides() 
             "method {method}: no device on either side"
         );
     }
+    // A stream output's two addresses are each compared: one of another device refuses the call.
+    let stream = |list: &SystemGraphicsCommandList<SystemDirect3D12>,
+                  output: &SystemResource<SystemDirect3D12>,
+                  filled: &SystemResource<SystemDirect3D12>| {
+        received_by_the_system(|| {
+            list.so_set_targets(
+                0,
+                &[StreamOutputBufferView {
+                    buffer_location: Some(ga(output, 16)),
+                    size_in_bytes: 16,
+                    buffer_filled_size_location: Some(ga(filled, 128)),
+                }],
+            )
+        })
+    };
+    let none: [u64; 0] = [];
+    assert_eq!(
+        stream(&list, &mine, &theirs),
+        none,
+        "its filled size in another device's buffer"
+    );
+    assert_eq!(
+        stream(&list, &theirs, &mine),
+        none,
+        "its output in another device's buffer"
+    );
+    assert_eq!(
+        stream(&theirs_list, &mine, &theirs),
+        none,
+        "another device's list, its filled size its own"
+    );
+    assert_eq!(
+        stream(&theirs_list, &theirs, &mine),
+        none,
+        "another device's list, its output its own"
+    );
 }
 
 #[test]
