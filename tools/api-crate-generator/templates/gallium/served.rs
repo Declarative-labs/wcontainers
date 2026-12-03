@@ -1011,8 +1011,8 @@ fn programs_made_bound_and_given_back() {
 
 /// Every program a driver must refuse is refused, and given back where the driver owns it.
 ///
-/// No structure, another form (its maker keeps the program), no program, another stage, more than 128 outputs: none
-/// reaches the implementation. All 128, each numbered, are taken as given. Nothing is left. A process of its own.
+/// No structure, another form (its maker keeps the program), no program, another stage, more than 128 outputs (129,
+/// 65,664, which a copy through 8 or 16 bits would read as 128, and u32::MAX): none reaches the implementation. All 128, each numbered, are taken as given. Nothing is left. A process of its own.
 #[test]
 fn programs_refused_and_given_back() {
     panicking_runs(&["refused programs".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
@@ -1094,7 +1094,7 @@ fn program_run(run: &str) -> Option<Result<(), String>> {
                         }
                     }
                     if which != COMPUTE {
-                        refused.extend([("one output past", true, NIR, program_of(stage), Filled::Zero, STREAMED_OUTPUTS + 1), ("u32::MAX outputs", true, NIR, program_of(stage), Filled::Zero, u32::MAX)]);
+                        refused.extend([("one output past", true, NIR, program_of(stage), Filled::Zero, STREAMED_OUTPUTS + 1), ("one output past by a 16-bit wrap", true, NIR, program_of(stage), Filled::Zero, (1 << u16::BITS) + STREAMED_OUTPUTS), ("u32::MAX outputs", true, NIR, program_of(stage), Filled::Zero, u32::MAX)]);
                     }
                     for (what, given, form, program, filled, outputs) in refused {
                         let before = log.calls().len();

@@ -145,3 +145,46 @@ pub fn take_screen<S: Any + Send + Sync>(key: usize) -> Option<Arc<S>> {
     drop(screens);
     served.downcast::<S>().ok()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::{Map, Shield, keep_screen, screen, take_screen};
+
+    /// A key no call handed out.
+    const NEVER_HANDED_OUT: usize = usize::MAX;
+
+    /// Taking a key not held out of a map answers none and leaves the map as it was; so does taking an object another
+    /// call holds at this moment, which stays. A key held is taken out alone, by `take` and by `remove`.
+    #[test]
+    fn keys_not_held_take_nothing_out() {
+        let map = Map::default();
+        let first = map.insert("first");
+        let second = map.insert("second");
+        assert!(map.take(NEVER_HANDED_OUT).is_none(), "take: a key not held");
+        assert!(map.remove(NEVER_HANDED_OUT).is_none(), "remove: a key not held");
+        let in_call = map.get(first);
+        assert!(map.take(first).is_none(), "take: an object another call holds");
+        drop(in_call);
+        assert_eq!(map.get(first).map(|held| *held.get()), Some("first"), "the first still held");
+        assert_eq!(map.get(second).map(|held| *held.get()), Some("second"), "the second still held");
+        assert_eq!(map.take(first).map(Shield::into_inner), Some("first"), "take: the first");
+        assert!(map.get(first).is_none(), "the first taken out");
+        assert_eq!(map.get(second).map(|held| *held.get()), Some("second"), "the second still held after the first");
+        assert_eq!(map.remove(second).map(|held| *held.get()), Some("second"), "remove: the second");
+        assert!(map.get(second).is_none(), "the second taken out");
+    }
+
+    /// Taking out a screen not served, or one served of another type, answers none and leaves it served; its own type
+    /// takes it out.
+    #[test]
+    fn screens_not_served_take_nothing_out() {
+        let key = keep_screen(Arc::new(7_u32));
+        assert!(take_screen::<u32>(NEVER_HANDED_OUT).is_none(), "a key not served");
+        assert!(take_screen::<u64>(key).is_none(), "a screen of another type");
+        assert_eq!(screen::<u32>(key).as_deref(), Some(&7), "still served");
+        assert_eq!(take_screen::<u32>(key).as_deref(), Some(&7), "its own type takes it out");
+        assert!(screen::<u32>(key).is_none(), "no longer served");
+    }
+}

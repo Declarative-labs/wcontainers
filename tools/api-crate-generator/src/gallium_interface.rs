@@ -374,8 +374,8 @@ impl Structures<'_> {
 }
 
 /// For the hostile C caller (caller.c) and its test (tests/served.rs): C assignments that set every field of Mesa's
-/// structure `name` the trait carries, through `path` (`blend.`), to a value of its own (each value its counter's next,
-/// within the field's width: a bit-field of one bit is 1), the Debug text of the owned structure the trait must
+/// structure `name` the trait carries, through `path` (`blend.`), to a value of its own (each value from its counter's
+/// next, within the field's width and past every narrower C type: a bit-field of one bit is 1), the Debug text of the owned structure the trait must
 /// receive for it, and the owned structure as a Rust expression (in a crate that names the trait's types). The fields
 /// left out are left zero by the caller's memset.
 pub fn filled(header: &Header, name: &str, path: &str, counter: &mut u64) -> Result<(String, String, String), String> {
@@ -428,12 +428,13 @@ impl Structures<'_> {
             return Ok((format!("[{}]", items.join(", ")), format!("[{}]", rust_items.join(", "))));
         }
         if nested == Some("pipe_color_union") {
-            // A union of four words (pipe_color_union): its words.
+            // A union of four words (pipe_color_union): its words, each past every narrower type.
             let mut words = Vec::new();
             for at in 0..4 {
                 *counter += 1;
-                let _ = writeln!(assignments, "    {place}.ui[{at}] = {}u;", 1000 + *counter);
-                words.push((1000 + *counter).to_string());
+                let word = past_narrower(u32::BITS) + *counter;
+                let _ = writeln!(assignments, "    {place}.ui[{at}] = {word}u;");
+                words.push(word.to_string());
             }
             let words = format!("[{}]", words.join(", "));
             return Ok((words.clone(), words));
@@ -444,12 +445,19 @@ impl Structures<'_> {
         *counter += 1;
         // (A count of the structure's own array counts all of it: COUNTS refuses one past it.)
         let length = crate::gallium_glue::COUNTS.iter().find(|(counting, count, _)| *counting == structure && *count == field).and_then(|(_, _, array)| self.header.structures.get(structure)?.iter().find(|candidate| candidate.name == *array)?.array.as_deref().and_then(|length| self.length(length)));
-        let value = match (length, width) {
-            (Some(length), _) => u64::try_from(length).unwrap_or(u64::MAX),
-            (None, Some(bits)) if bits < 32 => 1 + *counter % ((1_u64 << bits) - 1),
-            (None, _) => 1000 + *counter,
-        };
         let numeric = element.trim();
+        // (A number wider than a byte takes a value past every narrower type, so that a copy through one loses it.)
+        let value = match (length, width.or_else(|| number_bits(numeric))) {
+            (Some(length), _) => u64::try_from(length).unwrap_or(u64::MAX),
+            (None, Some(bits)) => {
+                // (A whole signed number's most is one bit narrower; a declared value may be signed. A bit-field's
+                // values are all within its width.)
+                let signed = width.is_none() && (numeric.starts_with('i') || numeric.starts_with("values::"));
+                let (least, most) = (past_narrower(bits), u64::MAX >> (64 - bits.clamp(1, 64) + u32::from(signed)));
+                least + *counter % (most - least + 1)
+            }
+            (None, None) => 1000 + *counter,
+        };
         let (c, debug, rust) = match numeric {
             "f32" | "f64" => (format!("{value}.25f"), format!("{value}.25"), format!("{value}.25")),
             // Flags change every second field, so that both values cross the glue (the two vertex elements, six fields
@@ -475,6 +483,30 @@ pub(crate) const HELD_IN_FILLED: &[&str] = &["pipe_mesh_caps"];
 
 /// Mesa's defaults of pipe_caps (u_init_pipe_screen_caps), one field a line.
 const CAPS_DEFAULTS: &str = include_str!("../inputs/gallium/caps-defaults.txt");
+
+/// The bits of a whole number of a Rust type the filling gives a value: a declared value's are its number's (every one
+/// of values.rs is 32 bits); None for any other type.
+fn number_bits(ty: &str) -> Option<u32> {
+    match ty {
+        "u8" | "i8" => Some(u8::BITS),
+        "u16" | "i16" => Some(u16::BITS),
+        "u32" | "i32" => Some(u32::BITS),
+        "u64" | "i64" => Some(u64::BITS),
+        declared if declared.starts_with("values::") => Some(u32::BITS),
+        _ => None,
+    }
+}
+
+/// The least value a number `bits` wide holds that no narrower C type holds (2^8 past 8 bits, 2^16 past 16, 2^32 past
+/// 32); 1 for 8 or fewer, the least value that is not zero.
+fn past_narrower(bits: u32) -> u64 {
+    match bits {
+        0..=8 => 1,
+        9..=16 => 1 << u8::BITS,
+        17..=32 => 1 << u16::BITS,
+        _ => 1 << u32::BITS,
+    }
+}
 
 /// Whether a Rust type is one of the numbers `number` gives.
 fn is_number(ty: &str) -> bool {
@@ -940,15 +972,17 @@ mod tests {
         assert!(structures.text.contains("            graphics: true,\n"), "{}", structures.text);
     }
 
-    /// The caller's filling: a bit-field of 32 bits takes the counter's value whole, a narrower one a value within it;
-    /// flags change every second field, so that both values cross.
+    /// The caller's filling: each number a value within its width (a bit-field's, else its type's; a signed one's below
+    /// its sign) that no narrower C type holds (2^8 and more past 8 bits, 2^16 past 16, 2^32 past 32), so that a copy
+    /// through a narrower type loses it; one of 8 bits or fewer a value within it that is not zero; flags change every
+    /// second field, so that both values cross.
     #[test]
     fn filled_values_fit_their_fields() {
-        let header = read(&["struct s { unsigned a:32; unsigned b:3; bool c; bool d; bool e; bool f; };".to_string()]);
+        let header = read(&["struct s { unsigned a:32; unsigned b:3; bool c; bool d; bool e; bool f; unsigned g:12; uint16_t h; uint64_t i; int j; };".to_string()]);
         let mut counter = 0;
         let (assignments, debug, rust) = filled(&header, "s", "x->", &mut counter).expect("filled");
-        assert_eq!(assignments, "    x->a = 1001;\n    x->b = 3;\n    x->c = 1;\n    x->d = 0;\n    x->e = 0;\n    x->f = 1;\n");
-        assert_eq!(debug, "S { a: 1001, b: 3, c: true, d: false, e: false, f: true }");
+        assert_eq!(assignments, "    x->a = 65537;\n    x->b = 3;\n    x->c = 1;\n    x->d = 0;\n    x->e = 0;\n    x->f = 1;\n    x->g = 263;\n    x->h = 264;\n    x->i = 4294967305;\n    x->j = 65546;\n");
+        assert_eq!(debug, "S { a: 65537, b: 3, c: true, d: false, e: false, f: true, g: 263, h: 264, i: 4294967305, j: 65546 }");
         assert_eq!(rust, debug);
     }
 }
