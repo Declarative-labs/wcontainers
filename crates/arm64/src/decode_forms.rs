@@ -220,6 +220,11 @@ fn identity(crm: u32, op2: u32) -> Option<u64> {
         (0, _) | (1, _) => return None,
         (4, 0) => PROCESSOR_FEATURES_0,
         (6, 0) => INSTRUCTION_SET_0,
+        // Fields that say a feature is not there with a value other than 0, as Linux shows them of every CPU:
+        // ID_AA64DFR0_EL1 DebugVer 6 (Armv8 debug); ID_AA64MMFR0_EL1 TGran64 and TGran4 0xf (not supported),
+        // TGran16_2, TGran64_2 and TGran4_2 1 (as stage 1).
+        (5, 0) => 6,
+        (7, 0) => 0xf << 24 | 0xf << 28 | 1 << 32 | 1 << 36 | 1 << 40,
         // Every other register of the space is a feature register with nothing we present, or reserved.
         _ => 0,
     })

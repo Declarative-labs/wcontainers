@@ -734,10 +734,58 @@ fn simulate(
     let snapshot = MemorySnapshot {
         mutations: memory.as_slice(),
     };
+    let at = processor.program_counter;
     let Ok(after) = precise.simulate(processor, snapshot, &mut changes);
     *processor = after.processor;
     memory.extend(changes.into_iter().map(MemoryDelta::into_owned));
+    // A read EL1 traps that Linux answers: the register gets the answer, the run goes on after the word.
+    if let Some(Exception::SystemAccessTrapped(access)) = processor.exception
+        && let Some(value) = linux_emulates(&access)
+    {
+        processor.exception = None;
+        if let Some(x) = processor
+            .general_purpose_registers
+            .get_mut(usize::from(access.rt))
+        {
+            *x = value;
+        }
+        processor.program_counter = at + 4;
+    }
     processor.exception.take()
+}
+
+/// What Linux answers for a read at EL0 of a register EL1 traps, for the CPU we present; `None` where it answers
+/// none (SIGILL). From Linux's documentation (arch/arm64/cpu-feature-registers): it emulates `mrs` of op0 3, op1 0,
+/// CRn 0, CRm 0 or 2 to 7. Of CRm 0 it answers MIDR_EL1 (op2 0, the one we present: Arm, part 0xd08, r0p3), MPIDR_EL1
+/// (op2 5, bit 31 only) and REVIDR_EL1 (op2 6, 0), and no other. In the rest, a field of a feature we present
+/// (FEAT_FP, FEAT_AdvSIMD, FEAT_CRC32, FEAT_LSE) holds that feature's value from the Arm ARM, and every other field
+/// the value that says a feature is not there, which for some fields is not 0. Linux 7.0 on the ARM64 machine shows
+/// those (MEASURED, run 21): ID_AA64PFR0_EL1 EL0 and EL1 1 (64-bit only), ID_AA64DFR0_EL1 DebugVer 6 (Armv8 debug),
+/// ID_AA64MMFR0_EL1 TGran4 and TGran64 0xf (not supported), TGran16_2, TGran64_2 and TGran4_2 1 (as stage 1).
+fn linux_emulates(access: &wcontainers_processor_architecture_arm64::SystemAccess) -> Option<u64> {
+    use wcontainers_processor_architecture_arm64::AccessDirection;
+    if access.direction != AccessDirection::Read
+        || (access.op0, access.op1, access.crn) != (3, 0, 0)
+        || access.crm == 1
+    {
+        return None;
+    }
+    Some(match (access.crm, access.op2) {
+        (0, 0) => 0x41 << 24 | 0xf << 16 | 0xd08 << 4 | 3,
+        (0, 5) => 1 << 31,
+        (0, 6) => 0,
+        (0, _) => return None,
+        // ID_AA64PFR0_EL1: EL0 [3:0] and EL1 [7:4] 1; FP [19:16] and AdvSIMD [23:20] 0, implemented.
+        (4, 0) => 1 | 1 << 4,
+        // ID_AA64DFR0_EL1: DebugVer [3:0] 6.
+        (5, 0) => 6,
+        // ID_AA64ISAR0_EL1: CRC32 [19:16] 1, Atomic [23:20] 2.
+        (6, 0) => 1 << 16 | 2 << 20,
+        // ID_AA64MMFR0_EL1: TGran64 [27:24] and TGran4 [31:28] 0xf; TGran16_2 [35:32], TGran64_2 [39:36] and
+        // TGran4_2 [43:40] 1.
+        (7, 0) => 0xf << 24 | 0xf << 28 | 1 << 32 | 1 << 36 | 1 << 40,
+        _ => 0,
+    })
 }
 
 /// What an instruction the model lists but knows no behavior of does at EL0 on the CPU we present, as Linux sets up
@@ -758,12 +806,16 @@ fn simulate(
 fn at_el0(word: u32, processor: &mut Processor<()>, memory: &mut Memory) -> Option<Exception> {
     use wcontainers_processor_architecture_arm64::{AccessDirection, FaultStatus};
     let undefined = Some(Exception::UndefinedInstruction);
-    if word & 0xffff_f01f == 0xd503_201f {
+    // Which of the four the model's list says the word is.
+    let mnemonic = listed(word)
+        .and_then(|i| i.to_every_level())
+        .and_then(|i| i.to_record())
+        .map(|r| r.mnemonic);
+    if mnemonic == Some("hint") {
         processor.program_counter += 4;
         return None;
     }
-    // SYS is op0 01 and L 0 (bits 21 to 19 001); MSR (immediate) has op0 00 and SYSL L 1.
-    let sys = word >> 19 & 7 == 1;
+    let sys = mnemonic == Some("sys");
     let (op1, crn, crm, op2) = (
         word >> 16 & 7,
         word >> 12 & 15,
@@ -2878,6 +2930,132 @@ fn dc_zva_zeroes_its_documented_block_and_a_fault_is_at_the_address_in_xt() {
         &ALL_WAYS,
         |_| Ends::Fault,
     )]);
+}
+
+/// A `SYS` ONE FIELD AWAY FROM A CACHE OPERATION EL0 MAY USE raises an undefined instruction at EL0 (Arm ARM: no such
+/// operation, one of EL1's, or one of a feature we do not present), in the guest's run ([`at_el0`]) and in every way:
+/// each of op1, CRn, CRm and op2 of `dc zva` (3, 7, 4, 1) and of `dc cvau` (3, 7, 11, 1) changed, Xt x1 on the data.
+#[test]
+fn a_sys_one_field_from_a_cache_operation_raises_an_undefined_instruction() {
+    for (name, word) in [
+        ("sys #3, c7, c4, #5", 0xd50b_74a1),
+        ("sys #3, c7, c4, #3 (dc gva)", 0xd50b_7461),
+        ("sys #0, c7, c4, #1", 0xd508_7421),
+        ("sys #7, c7, c4, #1", 0xd50f_7421),
+        ("sys #3, c8, c4, #1", 0xd50b_8421),
+        ("sys #3, c15, c4, #1", 0xd50b_f421),
+        ("sys #3, c7, c12, #1 (dc cvap)", 0xd50b_7c21),
+        ("sys #3, c7, c11, #2", 0xd50b_7b41),
+        ("sys #0, c7, c11, #1", 0xd508_7b21),
+        ("sys #3, c8, c11, #1", 0xd50b_8b21),
+        ("sys #3, c2, c0, #0, xzr", 0xd50b_201f),
+    ] {
+        let p = program(name, &[word]);
+        assert_eq!(
+            guest_ending(&chips().0, &p).1,
+            Some(Some(Exception::UndefinedInstruction)),
+            "{name}"
+        );
+        for way in ALL_WAYS {
+            let found = agreement(&p, &way);
+            assert!(
+                matches!(found, Agreement::Agrees(0, "at EL0")),
+                "{name} {way:?}: {found:?}"
+            );
+        }
+    }
+}
+
+/// AN ID REGISTER READS AS LINUX SHOWS IT FOR THE CPU WE PRESENT, `mrs x21` of each register of op0 3, op1 0, CRn 0,
+/// in the guest's run and in every way. What Linux 7.0 on the ARM64 machine (Neoverse V2) gave, MEASURED in run 21,
+/// is the value for every register that holds no field of a feature: MPIDR_EL1 0x80000000, REVIDR_EL1 0,
+/// ID_AA64DFR0_EL1 6, ID_AA64MMFR0_EL1 0x00000111ff000000, 0 for each other register of CRm 2 to 7, SIGILL for CRm 1
+/// and for CRm 0 op2 1 to 4 and 7. Where the machine's CPU has features we do not present, the value is the measured
+/// one with those fields at "not implemented": ID_AA64PFR0_EL1 0x11 (measured 0x0001000100110011: FP and AdvSIMD 1
+/// for FEAT_FP16, SVE and DIT 1), ID_AA64ISAR0_EL1 0x210000 (measured 0x1021100110212120: CRC32 1 and Atomic 2 kept),
+/// ID_AA64PFR1_EL1, ID_AA64ISAR1_EL1, ID_AA64MMFR2_EL1 and ID_AA64ZFR0_EL1 0 (measured 0x101, 0x0011101101211052,
+/// 0x0000000100000000, 0x0000100100110021: BTI, MTE, pointer authentication, LSE2, SVE and others). MIDR_EL1 is the
+/// one we present, 0x410fd083. Outside that space Linux answers no read and no write (SIGILL): op1 1 (CCSIDR_EL1)
+/// and CRn 1 (SCTLR_EL1) MEASURED, op0 2 (MDSCR_EL1) by the documentation, and `msr` of ID_AA64PFR0_EL1, a register
+/// the Arm ARM makes read-only.
+#[test]
+fn an_id_register_reads_as_linux_shows_it_for_the_cpu_we_present() {
+    for (name, word) in [
+        ("mrs x21, ccsidr_el1", 0xd539_0015),
+        ("mrs x21, sctlr_el1", 0xd538_1015),
+        ("mrs x21, mdscr_el1", 0xd530_0255),
+        ("msr id_aa64pfr0_el1, x21", 0xd518_0415),
+    ] {
+        let p = program(name, &[word]);
+        let ending = guest_ending(&chips().0, &p).1;
+        assert_eq!(trap_kind(&ending), Some(Stopping::Illegal), "{name}");
+        each(&[(p, &ALL_WAYS, |_| Ends::Call(TRAP))]);
+    }
+    let shown = |crm: u32, op2: u32| -> Option<u64> {
+        match (crm, op2) {
+            (0, 0) => Some(0x410f_d083),
+            (0, 5) => Some(0x8000_0000),
+            (0, 6) => Some(0),
+            (0, _) | (1, _) => None,
+            (4, 0) => Some(0x11),
+            (5, 0) => Some(6),
+            (6, 0) => Some(0x0021_0000),
+            (7, 0) => Some(0x0000_0111_ff00_0000),
+            _ => Some(0),
+        }
+    };
+    for crm in 0..8 {
+        for op2 in 0..8 {
+            let word = 0xd538_0015 | crm << 8 | op2 << 5;
+            let p = program("mrs x21, an id register", &[word]);
+            let what = format!("CRm {crm} op2 {op2}");
+            let guests = guests_of(&p);
+            let (states, ending) = guest_ending(&chips().0, &p);
+            match shown(crm, op2) {
+                Some(value) => {
+                    assert_eq!(ending, None, "{what}");
+                    assert_eq!(states.last().map(|s| s.x[21]), Some(value), "{what}");
+                }
+                None => assert_eq!(trap_kind(&ending), Some(Stopping::Illegal), "{what}"),
+            }
+            for way in ALL_WAYS {
+                let k = match agreement(&p, &way) {
+                    Agreement::Agrees(k, _) => k,
+                    Agreement::Differs(message) => panic!("{what} {way:?}: {message}"),
+                };
+                let ran = run_against(&p, &way, &translation(&p, &way), &guests[k]);
+                match shown(crm, op2) {
+                    Some(value) => {
+                        assert_eq!(ran.left, Left::Exit(GUEST + 4), "{what} {way:?}");
+                        let last = ran.guest.last().map(|s| s.x[21]);
+                        assert_eq!(last, Some(value), "{what} {way:?}");
+                    }
+                    None => assert_eq!(ran.left, Left::Call(TRAP), "{what} {way:?}"),
+                }
+            }
+        }
+    }
+}
+
+/// [`is_event`] at the targets that tell its rule from its neighbours: a branch to its own word counts, to the next
+/// does not; `b` forward by 2 to the 24th words (bit 24 of imm26 set, bit 25 clear) does not; `b` back 2 words from
+/// address 8 reaches address 0 and counts; `b.eq` and `tbz` back one word count, forward one do not.
+#[test]
+fn an_event_is_a_branch_to_its_own_word_or_below() {
+    for (word, at, event) in [
+        (0x1400_0000, GUEST, true),
+        (0x1400_0001, GUEST, false),
+        (0x1500_0000, GUEST, false),
+        (0x17ff_ffff, GUEST, true),
+        (0x17ff_fffe, 8, true),
+        (0x54ff_ffe0, GUEST, true),
+        (0x5400_0020, GUEST, false),
+        (0x3607_ffe0, GUEST, true),
+        (0x3600_0020, GUEST, false),
+        (0x9400_0001, GUEST, true),
+    ] {
+        assert_eq!(is_event(word, at), event, "{word:#010x} at {at:#x}");
+    }
 }
 
 /// THE ZERO REGISTER WHERE A STOP NAMES IT: `blr xzr` goes to address 0 with x30 the word after it; `stxr wzr, x2, [x1]`
