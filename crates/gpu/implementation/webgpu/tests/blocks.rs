@@ -1172,3 +1172,112 @@ fn new_decoded_textures_sample_as_their_zero_blocks() {
     }
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// Copies of several layers into a BC texture, from an uncompressed texture and from a buffer,
+/// keep every layer's blocks; copies of no rows or no layers change nothing.
+///
+/// Natively and decoded: a BC1 texture of 8 by 8 texels (2 by 2 blocks) in 3 layers takes layers
+/// 1 and 2 from an `rg32uint` texture of 2 by 2 texels in 2 layers (a texel a block), then layers
+/// 0 and 1 from a buffer, rows 256 bytes apart and layers 3 rows apart. Then copies from the buffer
+/// of no rows and of no layers. Every layer reads back as the model holds it.
+#[test]
+fn copies_of_several_layers_keep_each_layers_blocks() {
+    for (route, features) in [
+        ("natively", wgpu::Features::empty()),
+        ("decoded", wgpu::Features::TEXTURE_COMPRESSION_BC),
+    ] {
+        let mut rng = fastrand::Rng::with_seed(0x1a7e);
+        let mut b = device_without(features);
+        let b = &mut b;
+        let t = bc1_texture(b, (8, 8, 3, 1), false);
+        let mut held = Held::default();
+        let u = b
+            .create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format: Format::Rg32Uint,
+                width: 2,
+                height: 2,
+                depth_or_layers: 2,
+                mip_levels: 1,
+                samples: 1,
+                usage: TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+                cube: false,
+                reinterpret: false,
+            })
+            .unwrap();
+        let whole = |layer, layers| Blocks {
+            mip: 0,
+            layer,
+            at: (0, 0),
+            layers,
+            cols: 2,
+            rows: 2,
+        };
+        let texel_data = solid_data(&mut rng, &whole(0, 2), 16, 2);
+        let two = Extent {
+            width: 2,
+            height: 2,
+            depth_or_layers: 2,
+        };
+        b.write_texture(
+            &whole(0, 2).region(&u, false),
+            two,
+            &texel_data,
+            16,
+            2,
+            WriteMode::Ordered,
+        );
+        b.copy_texture(
+            &whole(0, 2).region(&u, false),
+            &whole(1, 2).region(&t, false),
+            two,
+        );
+        held.put(&whole(1, 2), &texel_data, 16, 2);
+        let into = whole(0, 2);
+        let data = solid_data(&mut rng, &into, 256, 3);
+        let source = copy_buffer(b, data.len().next_multiple_of(4) as u64);
+        let mut padded = data.clone();
+        padded.resize(data.len().next_multiple_of(4), 0);
+        b.write_buffer(&source, 0, &padded, WriteMode::Ordered);
+        let at = CopyBufferTexture {
+            buffer: &source,
+            offset: 0,
+            row_pitch: 256,
+            rows_per_layer: 3,
+        };
+        let eight = Extent {
+            width: 8,
+            height: 8,
+            depth_or_layers: 2,
+        };
+        b.copy_buffer_to_texture(&at, &into.region(&t, false), eight);
+        held.put(&into, &data, 256, 3);
+        for nothing in [
+            Extent {
+                width: 8,
+                height: 0,
+                depth_or_layers: 1,
+            },
+            Extent {
+                width: 8,
+                height: 8,
+                depth_or_layers: 0,
+            },
+        ] {
+            b.copy_buffer_to_texture(&at, &whole(2, 1).region(&t, false), nothing);
+        }
+        for layer in 0..3 {
+            let one = whole(layer, 1);
+            let src = ReadSource::Texture {
+                region: one.region(&t, false),
+                extent: Extent {
+                    width: 8,
+                    height: 8,
+                    depth_or_layers: 1,
+                },
+            };
+            assert_eq!(read(b, &src, 32), held.take(&one), "{route}: layer {layer}");
+        }
+        assert_eq!(b.status(), DeviceStatus::Ok, "{route}");
+    }
+}

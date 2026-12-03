@@ -303,6 +303,32 @@ fn a_read_back_the_host_answers_submits_nothing() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// A buffer no recorded work uses is destroyed at once, though other work is being recorded.
+#[test]
+fn a_buffer_no_recorded_work_uses_goes_at_once() {
+    use wcontainers_gpu::Object;
+    let mut b = device();
+    let made = |b: &mut B| {
+        b.create_buffer(&BufferDesc {
+            size: 16,
+            usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST,
+            intent: MapIntent::Rarely,
+        })
+        .unwrap()
+    };
+    let (x, y, z) = (made(&mut b), made(&mut b), made(&mut b));
+    b.submit();
+    b.copy_buffer(&y, 0, &z, 0, 16);
+    let raw = crate::buffer_of(&b, &x).unwrap().raw.borrow().clone();
+    b.destroy(Object::Buffer(x));
+    b.queue.write_buffer(&raw, 0, &[1; 4]);
+    b.submit();
+    assert_eq!(
+        b.status(),
+        DeviceStatus::Lost(wcontainers_gpu::error::LossReason::Error)
+    );
+}
+
 /// A buffer destroyed while recorded work uses it is destroyed at the submit of that work.
 ///
 /// Its storage takes a write from the queue until that submit; after it, a write into the storage
@@ -333,4 +359,74 @@ fn a_buffer_destroyed_in_recorded_work_goes_at_the_submit() {
         DeviceStatus::Lost(wcontainers_gpu::error::LossReason::Error),
         "after it"
     );
+}
+
+/// A draw into a pass with no attachments takes the pipeline `prepare` made for no targets.
+///
+/// Prepared with no colour or depth target and one sample, a triangle list drawn in an empty pass
+/// of 4 by 4 builds no pipeline (`PipelineMiss` unchanged).
+#[test]
+fn a_prepared_pipeline_for_no_targets_serves_an_empty_pass() {
+    use wcontainers_gpu::{PrepareDesc, draw::EmptyPass, slow::SlowPath, state::TargetLayout};
+    let mut b = device();
+    let program = draw::program(&mut b, WHITE_WGSL).unwrap();
+    let blend = b.create_blend(&draw::opaque()).unwrap();
+    let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
+    let raster = b.create_raster(&draw::solid()).unwrap();
+    let layout = b.create_vertex_layout(&draw::layout(&[], &[])).unwrap();
+    b.prepare(&PrepareDesc {
+        program: &program,
+        blend: &blend,
+        depth_stencil: &depth_stencil,
+        raster: &raster,
+        vertex_layout: &layout,
+        targets: TargetLayout {
+            colors: Default::default(),
+            depth_stencil: None,
+            samples: 1,
+        },
+        topology: Topology::TriangleList,
+        layouts: Default::default(),
+    });
+    let misses = b.slow_paths().counts[SlowPath::PipelineMiss as usize];
+    b.begin_pass(&PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: Some(EmptyPass {
+            width: 4,
+            height: 4,
+            samples: 1,
+        }),
+        occlusion: None,
+    });
+    b.draw(&DrawCall {
+        program: &program,
+        blend: &blend,
+        depth_stencil: &depth_stencil,
+        raster: &raster,
+        vertex_layout: &layout,
+        bindings: [None; 4],
+        vertex_buffers: &[],
+        index: None,
+        topology: Topology::TriangleList,
+        restart: false,
+        viewports: &[],
+        scissors: &[],
+        blend_constant: [0; 4],
+        stencil_reference: [0; 2],
+        immediates: &[],
+        range: DrawRange::Vertices {
+            first: 0,
+            count: 3,
+            first_instance: 0,
+            instances: 1,
+        },
+    });
+    b.end_pass();
+    b.submit();
+    assert_eq!(
+        b.slow_paths().counts[SlowPath::PipelineMiss as usize],
+        misses
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok);
 }
