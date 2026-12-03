@@ -577,7 +577,8 @@ impl Writer<'_, '_> {
                     let heap_type = self.heap_type_value(*heap_type);
                     let address = |value: &str| format!("crate::heaps::system_descriptor({value}.heap.descriptors.as_deref(), {value}.heap.device.as_ref().map(|device| device.raw()), {device}, {heap_type}, {value}.index)");
                     if *gpu {
-                        // A GPU descriptor handle is a UINT64 by value (src/glue.rs refuses one by pointer).
+                        // A GPU descriptor handle is a UINT64 by value in every method of d3d12.h; one by pointer would pass
+                        // this value where the entry's type is a pointer, which does not compile.
                         let _ = writeln!(body, "        let Some({name}_address) = crate::heaps::system_gpu_descriptor({name}.heap.descriptors.as_deref(), {name}.heap.device.as_ref().map(|device| device.raw()), {device}, {name}.index) else {{ {fail} }};");
                         args.push(format!("{name}_address"));
                     } else if *by_pointer {

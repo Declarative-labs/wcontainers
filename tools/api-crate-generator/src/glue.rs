@@ -900,9 +900,6 @@ impl<'g, 'a> Writer<'g, 'a> {
         if let Some((heap_type, list, gpu)) = self.g.descriptor_of(place, &param.name) {
             return Ok(Some(match list {
                 Some((count, range, most)) => Part::Descriptors { count: position(count)?, range: position(range)?, heap_type, most: self.g.descriptor_constant(most).ok_or("the descriptor line's API")? },
-                // A GPU descriptor handle is a UINT64 by value in every method of d3d12.h: no glue is written for one by
-                // pointer.
-                None if gpu && pointee(&param.ty).is_some() => return Err(format!("{}: a GPU descriptor by pointer, which the descriptor line does not carry", param.name)),
                 None => Part::Descriptor { heap_type, by_pointer: pointee(&param.ty).is_some(), optional: param.is_optional, gpu },
             }));
         }
