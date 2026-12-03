@@ -1073,7 +1073,8 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
         };
         // Copies follow WebGPU's rules whatever the adapter has: `depth24plus` is never copied.
         let copies = wgpu::TextureUsages::COPY_SRC.union(wgpu::TextureUsages::COPY_DST);
-        let mut u = (ff.allowed_usages - copies).union(guaranteed.allowed_usages & copies);
+        let mut u = (ff.allowed_usages.difference(copies))
+            .union(guaranteed.allowed_usages.intersection(copies));
         let mut flags = ff.flags;
         // Filtering and blending follow the device's features, as wgpu validates them, whatever
         // the adapter's flags say: 32-bit floats filter only with float32-filterable and blend
@@ -1204,11 +1205,12 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
             }
         }
         formats.uses[i] = uses;
+        // Each count is a distinct power of two: their sum is the set of their bits.
         formats.samples[i] = flags
             .supported_sample_counts()
             .into_iter()
             .filter_map(|count| u8::try_from(count).ok())
-            .fold(0, |samples, count| samples | count);
+            .sum::<u8>();
     }
     let limits = Limits {
         max_texture_2d: l.max_texture_dimension_2d,

@@ -174,6 +174,36 @@ fn float32_filters_and_blends_only_with_its_features() {
     }
 }
 
+/// `bgra8unorm` is stored into only on a device with bgra8unorm-storage, whatever the adapter's
+/// own format features say.
+#[test]
+fn bgra8unorm_is_stored_into_only_with_its_feature() {
+    let storage = FormatUse::STORAGE_READ | FormatUse::STORAGE_WRITE;
+    let feature = wgpu::Features::BGRA8UNORM_STORAGE;
+    for (without, has) in [(feature, false), (wgpu::Features::empty(), true)] {
+        let b = pollster::block_on(draw::device_without(&draw::instance(backends()), without))
+            .expect("a GPU adapter")
+            .0;
+        if has && !b.device.features().contains(feature) {
+            eprintln!("the adapter lacks bgra8unorm-storage: nothing more to check");
+            continue;
+        }
+        let i = Format::Bgra8Unorm as usize;
+        let uses = b.caps().formats.uses[i];
+        assert_eq!(
+            uses.contains(FormatUse::STORAGE_WRITE),
+            has,
+            "with it {has}"
+        );
+        assert_eq!(uses.intersects(storage), has, "any storage, with it {has}");
+        assert_eq!(
+            b.usages[i].contains(wgpu::TextureUsages::STORAGE_BINDING),
+            has,
+            "made with storage, with it {has}"
+        );
+    }
+}
+
 /// The device takes the adapter's highest limits, and says a CPU adapter is software.
 ///
 /// Stated from the adapter's own report through wgpu, which shares no code with the back end.
