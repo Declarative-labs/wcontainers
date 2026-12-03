@@ -60,7 +60,7 @@ impl Depth24 {
         // The 24-bit step 0.1 is stored as, one above; read back within one step, as programs read
         // 24-bit depth.
         let step = (f64::from(base) * max).round() + 1.0;
-        if (f64::from(read) * max - step).abs() < STEP_TOLERANCE {
+        if (-STEP_TOLERANCE..STEP_TOLERANCE).contains(&(f64::from(read) * max - step)) {
             Depth24::Unorm(read)
         } else if read.to_bits() == base.to_bits() + 1 {
             Depth24::Float(read)
@@ -272,6 +272,24 @@ mod tests {
             PROBE_DEPTH,
         ] {
             assert_eq!(Depth24::of(other), Depth24::Other(other), "{other}");
+        }
+        let below = ((step - 0.9) / max) as f32;
+        assert_eq!(Depth24::of(below), Depth24::Unorm(below));
+    }
+
+    /// Only a 24-bit reading whose last bit is 0 says the device samples by the product.
+    #[test]
+    fn only_an_even_unorm_reading_is_sampled_by_product() {
+        let even = f32::from_bits(0x3dcc_cccc);
+        let odd = f32::from_bits(0x3dcc_cccd);
+        let cases = [
+            (Depth24::Unorm(even), true),
+            (Depth24::Unorm(odd), false),
+            (Depth24::Float(even), false),
+            (Depth24::Other(even), false),
+        ];
+        for (reading, product) in cases {
+            assert_eq!(reading.sampled_by_product(), product, "{reading:?}");
         }
     }
 }
