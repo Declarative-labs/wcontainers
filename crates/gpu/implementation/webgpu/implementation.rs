@@ -1548,11 +1548,11 @@ impl Gpu for WebGpu {
             view_formats: srgb_twin.as_slice(),
         });
         let number = self.id();
+        let decoded = held != desc.format && packed::held(desc.format).is_none();
         let made = HeldTexture(Rc::new(TextureObj {
             desc: *desc,
             held,
-            blocks: (held != desc.format && packed::held(desc.format).is_none())
-                .then(|| RefCell::new(blocks::zeroed(desc))),
+            blocks: decoded.then(|| RefCell::new(blocks::zeroed(desc))),
             raw: RefCell::new(raw),
             generation: Cell::new(0),
             used_in: Cell::new(0),
@@ -1560,7 +1560,11 @@ impl Gpu for WebGpu {
             lead_in: Cell::new(0),
         }));
         self.objects.textures.insert(number, made);
-        Ok(Texture(number))
+        let texture = Texture(number);
+        if decoded {
+            blocks::show_zero_blocks(self, &texture, desc);
+        }
+        Ok(texture)
     }
 
     fn create_view(
