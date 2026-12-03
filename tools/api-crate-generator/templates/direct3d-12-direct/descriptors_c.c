@@ -21,10 +21,18 @@
    SetComputeRootConstantBufferView 37, SetGraphicsRootConstantBufferView 38, SetComputeRootUnorderedAccessView 41,
    IASetIndexBuffer 43, IASetVertexBuffers 44, SOSetTargets 45. The stand-in's buffers are heap blocks of exactly their
    width, at the address the stand-in answers, and it reads every byte the system reads from each address it is passed: an
-   address past its buffer is an AddressSanitizer report. */
+   address past its buffer is an AddressSanitizer report.
 
+   The pipeline state descriptions (d3d12.h): ID3D12Device CreateGraphicsPipelineState 10, CreateComputePipelineState 11,
+   CreateRootSignature 16; ID3D12GraphicsCommandList CopyTextureRegion 16. The caller lays each description out with this
+   file's own declarations of d3d12.h's structures; the stand-in reads every byte each of their pointers names (exactly the
+   count or length the description states: a byte past it is an AddressSanitizer report) and writes all it was passed as
+   one text, for the test to compare. */
+
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -81,6 +89,108 @@ typedef struct {
     uint64_t size;
     uint64_t filled;
 } STREAM_OUTPUT_BUFFER_VIEW;
+
+/* D3D12_SHADER_BYTECODE, D3D12_SO_DECLARATION_ENTRY, D3D12_STREAM_OUTPUT_DESC, D3D12_RENDER_TARGET_BLEND_DESC,
+   D3D12_BLEND_DESC, D3D12_RASTERIZER_DESC, D3D12_DEPTH_STENCILOP_DESC, D3D12_DEPTH_STENCIL_DESC, D3D12_INPUT_ELEMENT_DESC,
+   D3D12_INPUT_LAYOUT_DESC, D3D12_CACHED_PIPELINE_STATE, D3D12_GRAPHICS_PIPELINE_STATE_DESC and
+   D3D12_COMPUTE_PIPELINE_STATE_DESC, field by field as d3d12.h declares them. */
+typedef struct {
+    const void *code;
+    size_t length;
+} SHADER_BYTECODE;
+typedef struct {
+    uint32_t stream;
+    const char *name;
+    uint32_t index;
+    uint8_t start;
+    uint8_t count;
+    uint8_t slot;
+} SO_ENTRY;
+typedef struct {
+    const SO_ENTRY *entries;
+    uint32_t entry_count;
+    const uint32_t *strides;
+    uint32_t stride_count;
+    uint32_t rasterized;
+} STREAM_OUTPUT_DESC;
+typedef struct {
+    int32_t blend_enable, logic_op_enable, src, dest, op, src_alpha, dest_alpha, op_alpha, logic_op;
+    uint8_t write_mask;
+} RT_BLEND;
+typedef struct {
+    int32_t alpha_to_coverage, independent;
+    RT_BLEND targets[8];
+} BLEND_DESC;
+typedef struct {
+    int32_t fill, cull, front_ccw, depth_bias;
+    float clamp, slope;
+    int32_t clip, multisample, antialiased;
+    uint32_t forced;
+    int32_t conservative;
+} RASTERIZER_DESC;
+typedef struct {
+    int32_t fail, depth_fail, pass, func;
+} STENCIL_OP;
+typedef struct {
+    int32_t enable, write_mask, func, stencil_enable;
+    uint8_t read_mask, stencil_write_mask;
+    STENCIL_OP front, back;
+} DEPTH_STENCIL_DESC;
+typedef struct {
+    const char *name;
+    uint32_t index;
+    int32_t format;
+    uint32_t slot, offset;
+    int32_t classification;
+    uint32_t rate;
+} INPUT_ELEMENT;
+typedef struct {
+    const INPUT_ELEMENT *elements;
+    uint32_t count;
+} INPUT_LAYOUT;
+typedef struct {
+    const void *blob;
+    size_t length;
+} CACHED_PSO;
+typedef struct {
+    void *root;
+    SHADER_BYTECODE vs, ps, ds, hs, gs;
+    STREAM_OUTPUT_DESC so;
+    BLEND_DESC blend;
+    uint32_t sample_mask;
+    RASTERIZER_DESC raster;
+    DEPTH_STENCIL_DESC depth;
+    INPUT_LAYOUT layout;
+    int32_t strip_cut, topology;
+    uint32_t rt_count;
+    int32_t rtv[8];
+    int32_t dsv;
+    uint32_t sample_count, sample_quality;
+    uint32_t node_mask;
+    CACHED_PSO cached;
+    int32_t flags;
+} GRAPHICS_PSO_DESC;
+typedef struct {
+    void *root;
+    SHADER_BYTECODE cs;
+    uint32_t node_mask;
+    CACHED_PSO cached;
+    int32_t flags;
+} COMPUTE_PSO_DESC;
+/* D3D12_TEXTURE_COPY_LOCATION: the resource, the type, and the union of a placed footprint (an offset and
+   D3D12_SUBRESOURCE_FOOTPRINT) or a subresource index. */
+typedef struct {
+    void *resource;
+    int32_t type;
+    union {
+        struct {
+            uint64_t offset;
+            int32_t format;
+            uint32_t width, height, depth, row_pitch;
+        } footprint;
+        uint32_t subresource;
+    } at;
+} COPY_LOCATION;
 
 /* ---- The caller of the serving glue. ---- */
 
@@ -236,10 +346,83 @@ void addr_stream_output(void *list, uint32_t start, uint64_t address, uint64_t s
     free(view);
 }
 
+/* CreateRootSignature (node 1) of four bytes. */
+HRESULT pso_create_root_signature(void *device, const uint8_t *riid, void **out) {
+    static const uint8_t BLOB[4] = {1, 2, 3, 4};
+    return SLOT(device, 16, HRESULT(*)(void *, uint32_t, const void *, size_t, const uint8_t *, void **))(device, 1, BLOB, sizeof BLOB, riid, out);
+}
+
+/* The test's graphics pipeline state description (descriptors.rs `graphics_desc` states the same values), its root
+   signature `root`; `variant` breaks one part: 1 the strides' count past the glue's limit, 2 two input elements at null, 3
+   no strides at an address nothing may read, 4 an element's semantic name null, 5 three bytes of vertex shader at null. */
+HRESULT pso_create_graphics(void *device, void *root, int variant, const uint8_t *riid, void **out) {
+    static const uint8_t VS[3] = {0x11, 0x12, 0x13}, PS[2] = {0x21, 0x22}, HS[1] = {0x41}, CACHED[4] = {0x77, 0x88, 0x99, 0xaa};
+    SO_ENTRY entries[2] = {{1, "SV_Position", 2, 0, 4, 0}, {0, "TEXCOORD", 1, 1, 2, 1}};
+    uint32_t strides[2] = {16, 20};
+    INPUT_ELEMENT elements[2] = {{"POSITION", 0, 6, 0, 0, 0, 0}, {"COLOR", 1, 28, 1, 12, 1, 2}};
+    GRAPHICS_PSO_DESC desc;
+    memset(&desc, 0, sizeof desc);
+    desc.root = root;
+    desc.vs = (SHADER_BYTECODE){VS, sizeof VS};
+    desc.ps = (SHADER_BYTECODE){PS, sizeof PS};
+    desc.hs = (SHADER_BYTECODE){HS, sizeof HS};
+    desc.so = (STREAM_OUTPUT_DESC){entries, 2, strides, 2, 3};
+    desc.blend.alpha_to_coverage = 1;
+    desc.blend.independent = 1;
+    for (int32_t at = 0; at < 8; at++)
+        desc.blend.targets[at] = (RT_BLEND){at % 2, 0, 1 + at, 2 + at, 1 + at % 5, 3 + at, 4 + at, 1 + (at + 1) % 5, at, (uint8_t)(1u << at)};
+    desc.sample_mask = 0xfffffff0u;
+    desc.raster = (RASTERIZER_DESC){3, 2, 1, -5, 0.5f, 1.25f, 1, 0, 1, 4, 1};
+    desc.depth = (DEPTH_STENCIL_DESC){1, 1, 4, 1, 0xf0, 0x0f, {2, 3, 4, 5}, {6, 7, 8, 1}};
+    desc.layout = (INPUT_LAYOUT){elements, 2};
+    desc.strip_cut = 1;
+    desc.topology = 3;
+    desc.rt_count = 2;
+    desc.rtv[0] = 28;
+    desc.rtv[1] = 87;
+    desc.dsv = 40;
+    desc.sample_count = 1;
+    desc.node_mask = 1;
+    desc.cached = (CACHED_PSO){CACHED, sizeof CACHED};
+    if (variant == 1) desc.so.stride_count = (1u << 16) + 1;
+    if (variant == 2) desc.layout.elements = NULL;
+    if (variant == 3) desc.so = (STREAM_OUTPUT_DESC){entries, 2, (const uint32_t *)(uintptr_t)16, 0, 3};
+    if (variant == 4) elements[1].name = NULL;
+    if (variant == 5) desc.vs.code = NULL;
+    return SLOT(device, 10, HRESULT(*)(void *, const GRAPHICS_PSO_DESC *, const uint8_t *, void **))(device, &desc, riid, out);
+}
+
+/* The test's compute pipeline state description (descriptors.rs `compute_desc`), its root signature `root`. */
+HRESULT pso_create_compute(void *device, void *root, const uint8_t *riid, void **out) {
+    static const uint8_t CS[2] = {0x51, 0x52}, CACHED[1] = {0x66};
+    COMPUTE_PSO_DESC desc = {root, {CS, sizeof CS}, 1, {CACHED, sizeof CACHED}, 0};
+    return SLOT(device, 11, HRESULT(*)(void *, const COMPUTE_PSO_DESC *, const uint8_t *, void **))(device, &desc, riid, out);
+}
+
+/* CopyTextureRegion from subresource 2 of `source` to the placed footprint of `destination` (offset 256, R8G8B8A8_UNORM
+   28, 4 x 2 x 1, rows 256 apart), at (1, 2, 0), the whole subresource. */
+void pso_copy_texture_region(void *list, void *destination, void *source) {
+    COPY_LOCATION dst, src;
+    memset(&dst, 0, sizeof dst);
+    memset(&src, 0, sizeof src);
+    dst.resource = destination;
+    dst.type = 1;
+    dst.at.footprint.offset = 256;
+    dst.at.footprint.format = 28;
+    dst.at.footprint.width = 4;
+    dst.at.footprint.height = 2;
+    dst.at.footprint.depth = 1;
+    dst.at.footprint.row_pitch = 256;
+    src.resource = source;
+    src.type = 0;
+    src.at.subresource = 2;
+    SLOT(list, 16, void (*)(void *, const COPY_LOCATION *, uint32_t, uint32_t, uint32_t, const COPY_LOCATION *, const void *))(list, &dst, 1, 2, 0, &src, NULL);
+}
+
 /* ---- The stand-in d3d12.dll. ---- */
 
 /* The kinds of the stand-in's objects. */
-enum { DEVICE, HEAP, LIST, ALLOCATOR, RESOURCE };
+enum { DEVICE, HEAP, LIST, ALLOCATOR, RESOURCE, ROOT, PIPELINE };
 
 /* Each heap type's increment (D3D12_DESCRIPTOR_HEAP_TYPE: CBV_SRV_UAV, SAMPLER, RTV, DSV): none the serving glue's 32, and
    each its own, so that a glue using another type's increment or its own is seen. */
@@ -276,6 +459,9 @@ static uint32_t OM_COUNT;
 static int32_t OM_RANGE;
 static uint64_t OM_DEPTH;
 static int OM_HANDLES_NULL;
+/* What the last pipeline state creation or texture copy was passed, as one text, and how many such calls came. */
+static char PIPELINE_TEXT[4096];
+static uint32_t PIPELINE_CALLS;
 /* The kind the next object a creation makes is (negative: the creation's own), and whether the next heap answers a start
    of zero. */
 static int NEXT_KIND = -1;
@@ -514,6 +700,107 @@ static void stream_output(void *self, uint32_t start, uint32_t count, const STRE
     }
 }
 
+/* Appends to the pipeline text. */
+static void say(const char *format, ...) {
+    size_t used = strlen(PIPELINE_TEXT);
+    va_list arguments;
+    va_start(arguments, format);
+    vsnprintf(PIPELINE_TEXT + used, sizeof PIPELINE_TEXT - used, format, arguments);
+    va_end(arguments);
+}
+
+/* `length` bytes from `bytes`, each read, as `[a,b,...]`; `null` for a null pointer. */
+static void say_bytes(const char *name, const void *bytes, size_t length) {
+    if (!bytes) {
+        say(" %s=null/%zu", name, length);
+        return;
+    }
+    say(" %s=[", name);
+    for (size_t at = 0; at < length; at++) say(at ? ",%u" : "%u", ((const volatile uint8_t *)bytes)[at]);
+    say("]");
+}
+
+static HRESULT create_root(void *self, uint32_t node, const void *blob, size_t length, const uint8_t *riid, void **out) {
+    (void)self, (void)node, (void)blob, (void)length, (void)riid;
+    *out = made(ROOT);
+    return S_OK;
+}
+
+static HRESULT create_graphics(void *self, const GRAPHICS_PSO_DESC *desc, const uint8_t *riid, void **out) {
+    (void)self, (void)riid;
+    PIPELINE_CALLS++;
+    PIPELINE_TEXT[0] = 0;
+    say("root=%llx", (unsigned long long)(uintptr_t)desc->root);
+    say_bytes("vs", desc->vs.code, desc->vs.length);
+    say_bytes("ps", desc->ps.code, desc->ps.length);
+    say_bytes("ds", desc->ds.code, desc->ds.length);
+    say_bytes("hs", desc->hs.code, desc->hs.length);
+    say_bytes("gs", desc->gs.code, desc->gs.length);
+    say(" so=%s", desc->so.entries ? "" : "null");
+    for (uint32_t at = 0; at < desc->so.entry_count; at++) {
+        const SO_ENTRY *entry = &desc->so.entries[at];
+        say("(%u %s %u %u %u %u)", entry->stream, entry->name, entry->index, entry->start, entry->count, entry->slot);
+    }
+    say(" strides=%s", desc->so.strides ? "" : "null");
+    for (uint32_t at = 0; at < desc->so.stride_count; at++) say("%u,", desc->so.strides[at]);
+    say(" rasterized=%u blend=%d,%d", desc->so.rasterized, desc->blend.alpha_to_coverage, desc->blend.independent);
+    for (int at = 0; at < 8; at++) {
+        const RT_BLEND *target = &desc->blend.targets[at];
+        say("(%d %d %d %d %d %d %d %d %d %u)", target->blend_enable, target->logic_op_enable, target->src, target->dest, target->op, target->src_alpha,
+            target->dest_alpha, target->op_alpha, target->logic_op, target->write_mask);
+    }
+    const RASTERIZER_DESC *r = &desc->raster;
+    say(" mask=%x raster=%d,%d,%d,%d,%g,%g,%d,%d,%d,%u,%d", desc->sample_mask, r->fill, r->cull, r->front_ccw, r->depth_bias, (double)r->clamp,
+        (double)r->slope, r->clip, r->multisample, r->antialiased, r->forced, r->conservative);
+    const DEPTH_STENCIL_DESC *d = &desc->depth;
+    say(" depth=%d,%d,%d,%d,%u,%u,(%d %d %d %d),(%d %d %d %d)", d->enable, d->write_mask, d->func, d->stencil_enable, d->read_mask, d->stencil_write_mask,
+        d->front.fail, d->front.depth_fail, d->front.pass, d->front.func, d->back.fail, d->back.depth_fail, d->back.pass, d->back.func);
+    say(" layout=%s", desc->layout.elements ? "" : "null");
+    for (uint32_t at = 0; at < desc->layout.count; at++) {
+        const INPUT_ELEMENT *element = &desc->layout.elements[at];
+        say("(%s %u %d %u %u %d %u)", element->name, element->index, element->format, element->slot, element->offset, element->classification,
+            element->rate);
+    }
+    say(" cut=%d topology=%d targets=%u rtv=", desc->strip_cut, desc->topology, desc->rt_count);
+    for (int at = 0; at < 8; at++) say("%d,", desc->rtv[at]);
+    say(" dsv=%d sample=%u,%u node=%u", desc->dsv, desc->sample_count, desc->sample_quality, desc->node_mask);
+    say_bytes("cached", desc->cached.blob, desc->cached.length);
+    say(" flags=%d", desc->flags);
+    *out = made(PIPELINE);
+    return S_OK;
+}
+
+static HRESULT create_compute(void *self, const COMPUTE_PSO_DESC *desc, const uint8_t *riid, void **out) {
+    (void)self, (void)riid;
+    PIPELINE_CALLS++;
+    PIPELINE_TEXT[0] = 0;
+    say("root=%llx", (unsigned long long)(uintptr_t)desc->root);
+    say_bytes("cs", desc->cs.code, desc->cs.length);
+    say(" node=%u", desc->node_mask);
+    say_bytes("cached", desc->cached.blob, desc->cached.length);
+    say(" flags=%d", desc->flags);
+    *out = made(PIPELINE);
+    return S_OK;
+}
+
+static void say_location(const char *name, const COPY_LOCATION *location) {
+    say(" %s=%llx,%d,", name, (unsigned long long)(uintptr_t)location->resource, location->type);
+    if (location->type == 1)
+        say("%llu,%d,%u,%u,%u,%u", (unsigned long long)location->at.footprint.offset, location->at.footprint.format, location->at.footprint.width,
+            location->at.footprint.height, location->at.footprint.depth, location->at.footprint.row_pitch);
+    else
+        say("%u", location->at.subresource);
+}
+
+static void copy_texture_region(void *self, const COPY_LOCATION *dst, uint32_t x, uint32_t y, uint32_t z, const COPY_LOCATION *src, const void *box) {
+    (void)self;
+    PIPELINE_CALLS++;
+    PIPELINE_TEXT[0] = 0;
+    say("at=%u,%u,%u box=%s", x, y, z, box ? "given" : "null");
+    say_location("dst", dst);
+    say_location("src", src);
+}
+
 static void tables(void) {
     static int done;
     if (done) return;
@@ -545,6 +832,10 @@ static void tables(void) {
     LIST_TABLE[43] = (Entry)index_buffer;
     LIST_TABLE[44] = (Entry)vertex_buffers;
     LIST_TABLE[45] = (Entry)stream_output;
+    DEVICE_TABLE[10] = (Entry)create_graphics;
+    DEVICE_TABLE[11] = (Entry)create_compute;
+    DEVICE_TABLE[16] = (Entry)create_root;
+    LIST_TABLE[16] = (Entry)copy_texture_region;
 }
 
 /* D3D12CreateDevice of the stand-in: a device (or the kind `standin_answer_next` named). */
@@ -555,7 +846,11 @@ HRESULT standin_create_device(void *adapter, int32_t level, const uint8_t *riid,
     return S_OK;
 }
 
-/* The next object a creation makes is of `kind` (DEVICE 0, HEAP 1, LIST 2, ALLOCATOR 3, RESOURCE 4). */
+/* What the last pipeline state creation or texture copy was passed, as one text, and how many such calls came. */
+const char *standin_pipeline_text(void) { return PIPELINE_TEXT; }
+uint32_t standin_pipeline_calls(void) { return PIPELINE_CALLS; }
+
+/* The next object a creation makes is of `kind` (DEVICE 0, HEAP 1, LIST 2, ALLOCATOR 3, RESOURCE 4, ROOT 5, PIPELINE 6). */
 void standin_answer_next(int kind) { NEXT_KIND = kind; }
 
 /* The GPU address a resource of the stand-in's answers, its memory's address. */

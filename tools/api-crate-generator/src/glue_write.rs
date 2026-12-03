@@ -298,7 +298,7 @@ impl Writer<'_, '_> {
                         // Its fields that point at memory of its own, or are objects (src/glue.rs `Indirect`; a structure
                         // given, never optional): each followed once.
                         let _ = writeln!(inner, "            let mut {name} = {};", fail(name, "E_INVALIDARG"));
-                        self.indirect_read(&mut inner, coded, name, place, metadata, api_type, status, &mut call_device);
+                        self.indirect_read(&mut inner, coded, name, place, metadata, api_type, status);
                         args.push(format!("&{name}"));
                     } else if *optional {
                         let _ = writeln!(inner, "            if !{name}_read && !{name}_null {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { "None" });
@@ -1252,6 +1252,15 @@ impl Writer<'_, '_> {
         }
     }
 
+    /// The device a serving entry's call is of, as an expression of an `Option<Counted>` (the same as `bind_call_device`
+    /// binds), for one comparison.
+    fn call_device_now(&self, place: &str) -> &'static str {
+        let (device_kind, _) = self.descriptor_kinds(self.current.get()).unwrap_or((usize::MAX, usize::MAX));
+        let interface = place.split("::").next().unwrap_or_default();
+        let of_device = self.g.interface_api.keys().find(|k| k.1 == interface).and_then(|k| self.g.kind_of.get(k)) == Some(&device_kind);
+        if of_device { "crate::heaps::identity_of(&found)" } else { "related_of(&found, crate::heaps::DEVICE_ROLE, 0)" }
+    }
+
     /// The type of the GPU address line's resource kind, of the API typed `api_type`.
     fn address_resource_type(&self, api_type: &str) -> String {
         self.address_kinds(self.current.get()).map_or_else(String::new, |(_, resource)| self.kind_type(resource, api_type))
@@ -1280,7 +1289,7 @@ impl Writer<'_, '_> {
     /// or null, and an object the descriptor line judges by its device only of the call's device (heaps.rs `owned_by`).
     /// Anything else refuses the call before the implementation is asked.
     #[allow(clippy::too_many_arguments, reason = "the structure's own parts")]
-    fn indirect_read(&self, inner: &mut String, coded: &super::Coded, name: &str, place: &str, metadata: &str, api_type: &str, status: bool, call_device: &mut bool) {
+    fn indirect_read(&self, inner: &mut String, coded: &super::Coded, name: &str, place: &str, metadata: &str, api_type: &str, status: bool) {
         let fail = |expression: &str| if status { format!("{expression}.ok_or(E_INVALIDARG)?") } else { format!("{expression}?") };
         let refused = if status { "Err(E_INVALIDARG)" } else { "None" };
         let judged = self.descriptor_device_kinds(self.current.get());
@@ -1296,9 +1305,9 @@ impl Writer<'_, '_> {
                 let _ = writeln!(inner, "            let {at_name}_address = get_usize(&{name}_bytes, {offsets}.0);");
                 let _ = writeln!(inner, "            let {at_name}_found = if {at_name}_address == 0 {{ None }} else {{ Some({}) }};", fail(&format!("object::<{kind_type}>(KEY, {at_name}_address)")));
                 if judged.contains(kind) {
-                    // Of the call's device only (the descriptor line's owners).
-                    self.bind_call_device(inner, place, call_device);
-                    let _ = writeln!(inner, "            if {at_name}_found.as_ref().is_some_and(|found| !crate::heaps::owned_by(found, call_device.as_ref())) {{ return {refused}; }}");
+                    // Of the call's device only (the descriptor line's owners), the device held for the comparison alone: the
+                    // call holds no reference of it while the implementation runs.
+                    let _ = writeln!(inner, "            if {at_name}_found.as_ref().is_some_and(|held| !crate::heaps::owned_by(held, {}.as_ref())) {{ return {refused}; }}", self.call_device_now(place));
                 }
                 let _ = writeln!(inner, "            {name}.{rust} = {at_name}_found.as_ref().map(|found| found.value());");
                 continue;
