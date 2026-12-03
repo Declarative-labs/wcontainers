@@ -214,11 +214,8 @@ fn bc6h_mode_11_blocks_decode_each_texel_by_its_weight() {
     let (e0, e1) = ([0u32, 512, 1023], [1023u32, 512, 100]);
     let mut bits = Bits::default();
     bits.put(0b00011, 5);
-    for c in 0..3 {
-        bits.put(e0[c], 10);
-    }
-    for c in 0..3 {
-        bits.put(e1[c], 10);
+    for &v in e0.iter().chain(&e1) {
+        bits.put(v, 10);
     }
     let block = bits.indices(EACH_ITS_OWN);
     let unquantize = |x: u32| match x {

@@ -58,20 +58,20 @@ pub(crate) fn zeroed(desc: &TextureDesc) -> Vec<Vec<u8>> {
 }
 
 /// Gives a new texture held decoded the texels its zero blocks decode to, where those are not
-/// zero: BC1's opaque black and BC6H's alpha of one.
+/// zero: BC1's opaque black and BC6H's alpha of one. Every texel of a zero block is the same.
 pub(crate) fn show_zero_blocks(gpu: &mut WebGpu, texture: &Texture, desc: &TextureDesc) {
     let Some(held) = decoded(desc.format) else {
         return;
     };
     let bytes = FORMAT_FACTS[desc.format as usize].block.2 as usize;
     let mut texels = [0u8; BLOCK_TEXELS * WIDEST_DECODED];
-    let texel_bytes = BLOCK_TEXELS * FORMAT_FACTS[held as usize].block.2 as usize;
     decode_block(desc.format, &vec![0; bytes], &mut texels);
-    if texels[..texel_bytes].iter().all(|&b| b == 0) {
+    if texels == [0; BLOCK_TEXELS * WIDEST_DECODED] {
         return;
     }
+    let texel = FORMAT_FACTS[held as usize].block.2;
     for mip in 0..desc.mip_levels {
-        let (cols, rows, slices) = level(desc, mip);
+        let (_, _, slices) = level(desc, mip);
         let layers = if desc.dimension == TextureDimension::D3 {
             slices
         } else {
@@ -90,15 +90,17 @@ pub(crate) fn show_zero_blocks(gpu: &mut WebGpu, texture: &Texture, desc: &Textu
             origin: Default::default(),
             stencil: false,
         };
-        let zeros = vec![0; (cols * rows * layers) as usize * bytes];
-        let pitch = cols * bytes as u32;
-        write_blocks(
+        let all = texels[..texel as usize].repeat((extent.width * extent.height * layers) as usize);
+        gpu.record_slow_path(SlowPath::BlockDecoded);
+        let src = WriteSource::Owned(&all);
+        let pitch = extent.width * texel;
+        write_texels(
             gpu,
             &region,
             extent,
-            &zeros,
+            &src,
             pitch,
-            rows,
+            extent.height,
             WriteMode::Ordered,
         );
     }

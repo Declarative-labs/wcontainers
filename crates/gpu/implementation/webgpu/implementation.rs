@@ -776,8 +776,7 @@ impl WebGpu {
             .union(wgpu::Features::PRIMITIVE_INDEX)
             .union(wgpu::Features::IMMEDIATES);
         wgpu::DeviceDescriptor {
-            label: None,
-            required_features: adapter.features() & wanted,
+            required_features: adapter.features().intersection(wanted),
             required_limits: adapter.limits(),
             ..Default::default()
         }

@@ -1130,3 +1130,45 @@ fn decoded_regions_off_edges_or_past_the_texture_fail_the_device() {
         assert_eq!(b.status(), want, "{what}");
     }
 }
+
+/// A new decoded texture samples as its zero blocks decode, and costs a write only where they
+/// decode to more than zero.
+///
+/// Zero blocks decode to opaque black in BC1 (both endpoints black, index 0 the first) and to
+/// black with alpha one in BC6H (whose texels have no alpha); in BC2 to BC5 to zero (BC4 and BC5
+/// loaded with alpha one, having none), and in BC7 to zero (mode bits all zero name no mode,
+/// which decodes to zero). A texture of 3 levels whose
+/// zero blocks decode to more than zero writes each level once (`BlockDecoded`), the others none.
+#[test]
+fn new_decoded_textures_sample_as_their_zero_blocks() {
+    let mut b = device_without(wgpu::Features::TEXTURE_COMPRESSION_BC);
+    for format in FORMATS {
+        let opaque = matches!(
+            format,
+            Format::Bc1RgbaUnorm
+                | Format::Bc1RgbaUnormSrgb
+                | Format::Bc6hRgbUfloat
+                | Format::Bc6hRgbFloat
+        );
+        let before = b.slow_paths().counts[SlowPath::BlockDecoded as usize];
+        let t = bc_texture(&mut b, format, LEVELS);
+        let writes = b.slow_paths().counts[SlowPath::BlockDecoded as usize] - before;
+        assert_eq!(
+            writes,
+            if opaque { u64::from(LEVELS) } else { 0 },
+            "{format:?}"
+        );
+        // BC4 and BC5 have no alpha either: a load gives one, as for any format without it.
+        let no_alpha = matches!(
+            format,
+            Format::Bc4RUnorm | Format::Bc4RSnorm | Format::Bc5RgUnorm | Format::Bc5RgSnorm
+        );
+        let texel: [f32; 4] = [0.0, 0.0, 0.0, if opaque || no_alpha { 1.0 } else { 0.0 }];
+        for mip in 0..LEVELS {
+            let got = load_level(&mut b, &t, format, mip);
+            let texels = (size(SIZE.0, mip) * size(SIZE.1, mip)) as usize;
+            assert_eq!(got, texel.repeat(texels), "{format:?} level {mip}");
+        }
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
