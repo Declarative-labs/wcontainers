@@ -4,7 +4,7 @@
 //! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
 
 use super::draw;
-use super::writes::{device, finish, read_buffer_back, words};
+use super::writes::{self, device, finish, read_buffer_back, words};
 
 use wcontainers_gpu::{
     Gpu, MAX_BINDING_SETS,
@@ -123,14 +123,10 @@ var<immediate> value: vec4u;
     out[3] = value.w;
 }";
 
-/// A storage buffer of `size` zero bytes a program writes and a read back reads.
+/// A storage buffer of `size` bytes a program writes and a read back reads (every test here writes
+/// each word it reads back).
 fn output(b: &mut WebGpu, size: usize) -> <WebGpu as Gpu>::Buffer {
-    draw::buffer(
-        b,
-        &vec![0; size],
-        BufferUsage::STORAGE | BufferUsage::COPY_SRC,
-    )
-    .unwrap()
+    writes::buffer(b, size as u64, BufferUsage::STORAGE, MapIntent::Rarely)
 }
 
 /// The binding of `buffer` whole as the writable storage at `binding`, for the compute stage.
