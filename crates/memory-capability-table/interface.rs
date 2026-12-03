@@ -78,6 +78,9 @@ pub trait MemoryCapabilityTable<MemoryView: VolatileBytes>: CapabilityTable<
     MemoryShard<MemoryView>,
     MemoryShard<MemoryView>,
     MemoryError,
+    MemoryError,
+    MemoryError,
+    MemoryError,
 > + GuestMemoryAccess<MemoryView> {
     proof fn lemma_shards_are_disjoint(&self)
         ensures
@@ -87,6 +90,44 @@ pub trait MemoryCapabilityTable<MemoryView: VolatileBytes>: CapabilityTable<
     proof fn lemma_reached_shards_are_held(&self)
         ensures
             self.shards() == self.state(),
+    ;
+
+    type PageTable<'table>: GuestMemoryAccess<MemoryView> where Self: 'table;
+
+    /// An upper bound on the old shards that a processor might still use, each with the address it started at.
+    spec fn translation_lookaside_buffer(&self) -> Set<(u64, MemoryShard<MemoryView>)>;
+
+    proof fn lemma_change_keeps_translation_lookaside_buffer(&self, after: &Self)
+        requires
+            self.ensures_on_change(after),
+        ensures
+            keeps_translation_lookaside_buffer(
+                self.state(),
+                self.translation_lookaside_buffer(),
+                after.state(),
+                after.translation_lookaside_buffer(),
+            ),
+    ;
+
+    /// Lends the page table, which a processor reads the table's memory through for one instruction.
+    // TODO: state the tie between a lent page table and its table: what a processor reaches through it is
+    // always in the table's shards or in its translation lookaside buffer, also in the middle of a change.
+    fn page_table(&self) -> (page_table: Self::PageTable<'_>)
+        ensures
+            page_table.shards() == self.state(),
+    ;
+
+    /// Takes every old shard that overlaps the ranges out of the buffer, and returns only once no processor can still use one.
+    // TODO: state that no page table lent before the call still reaches such a shard when it returns.
+    fn invalidate_translation_lookaside_buffer(&mut self, ranges: &[AddressRange])
+        ensures
+            final(self).state() == old(self).state(),
+            final(self).translation_lookaside_buffer().subset_of(
+                old(self).translation_lookaside_buffer(),
+            ),
+            forall|start: u64, shard: MemoryShard<MemoryView>| #[trigger]
+                final(self).translation_lookaside_buffer().contains((start, shard))
+                    ==> shard_is_outside_ranges(start, shard, ranges@),
     ;
 
     /// Looks up the shard that contains an address, with the address the shard starts at.
@@ -115,6 +156,7 @@ pub trait MemoryCapabilityTable<MemoryView: VolatileBytes>: CapabilityTable<
         SetPermissionsError,
     >)
         ensures
+            old(self).ensures_on_change(final(self)),
             ({
                 let before = old(self).state();
                 let after = final(self).state();
@@ -140,6 +182,7 @@ pub trait MemoryCapabilityTable<MemoryView: VolatileBytes>: CapabilityTable<
     /// Splits a shard `offset` bytes in, into two views of its allocation with its permissions.
     fn split(&mut self, address: &u64, offset: u64) -> (split: Result<(), SplitError>)
         ensures
+            old(self).ensures_on_change(final(self)),
             ({
                 let before = old(self).state();
                 let after = final(self).state();
@@ -180,6 +223,39 @@ pub trait MemoryCapabilityTable<MemoryView: VolatileBytes>: CapabilityTable<
                 }
             }),
     ;
+}
+
+/// A range of `length` addresses from `address`.
+#[derive(Clone, Copy)]
+pub struct AddressRange {
+    pub address: u64,
+    pub length: u64,
+}
+
+/// Whether no address is both in a shard that starts at `start` and in one of the ranges.
+pub open spec fn shard_is_outside_ranges<MemoryView: VolatileBytes>(
+    start: u64,
+    shard: MemoryShard<MemoryView>,
+    ranges: Seq<AddressRange>,
+) -> bool {
+    forall|index: int, address: u64|
+        #![trigger ranges[index], contains_address(start, shard, address)]
+        0 <= index < ranges.len() && contains_address(start, shard, address) ==> !(
+        ranges[index].address <= address < ranges[index].address + ranges[index].length)
+}
+
+/// Whether every shard that a change took out of the table, or that was in the buffer before it, is in the buffer after it.
+pub open spec fn keeps_translation_lookaside_buffer<MemoryView: VolatileBytes>(
+    before: Map<u64, MemoryShard<MemoryView>>,
+    buffer_before: Set<(u64, MemoryShard<MemoryView>)>,
+    after: Map<u64, MemoryShard<MemoryView>>,
+    buffer_after: Set<(u64, MemoryShard<MemoryView>)>,
+) -> bool {
+    forall|start: u64, shard: MemoryShard<MemoryView>|
+        ((before.contains_key(start) && before.index(start) == shard) || buffer_before.contains(
+            (start, shard),
+        )) && !(after.contains_key(start) && after.index(start) == shard)
+            ==> #[trigger] buffer_after.contains((start, shard))
 }
 
 pub open spec fn shards_are_disjoint<MemoryView: VolatileBytes>(
