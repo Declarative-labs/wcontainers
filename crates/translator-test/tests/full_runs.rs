@@ -2933,8 +2933,10 @@ fn set_x6_and_x7(ops: &mut Ops, x6: u64, x7: u64) {
     );
 }
 
-/// A loop counted by a register step: x6 is `step` and x7 four times it, x5 starts at 0 (`up`) or at x7, and each turn
-/// moves x5 by x6 (`add` up, `sub` down), loads at x4 and moves x4 up by 8, then runs `compare`.
+/// A loop counted by a register step in x6.
+///
+/// x6 is `step` and x7 four times it, x5 starts at 0 (`up`) or at x7, and each turn moves x5 by x6 (`add` up, `sub`
+/// down), loads at x4 and moves x4 up by 8, then runs `compare`.
 fn counted_by_x6(step: u64, up: bool, compare: fn(&mut Ops, DynamicLabel)) -> Vec<u8> {
     assembled(|ops| {
         let top = ops.new_dynamic_label();
@@ -3152,7 +3154,7 @@ fn a_counter_that_never_meets_its_bound_gets_no_proof() {
     ]);
 }
 
-/// A counter or a bound outside the values a proof works with gets no proof.
+/// Out-of-range counters and bounds are refused.
 ///
 /// Up by 4 from 0, leaving at its top at 2^64 - 1 or more (unsigned, the count after the comparison): the counter never
 /// gets there, so the loop does not stop, and from 16 bytes below [`STACK`] the third load faults, checked, at
@@ -3333,7 +3335,7 @@ fn a_register_that_moves_other_than_once_a_turn_gives_no_proof() {
 /// page, which allows reading), the proof fails at the entry and the first load faults, checked, at its address.
 #[test]
 fn an_address_outside_the_table_is_never_proven() {
-    /// 2^44: as a page number (2^32), it is 0 when cut to 32 bits.
+    /// An offset of 2^44 bytes, whose page number cut to 32 bits is 0.
     const FAR: i64 = 1 << 44;
     let code = four_turns(|ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4]));
     let from_stack = |address: u64| address.wrapping_sub(STACK).cast_signed();
