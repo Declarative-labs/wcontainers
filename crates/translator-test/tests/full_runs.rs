@@ -3342,14 +3342,23 @@ fn every_index_bound_covers_exactly_its_values() {
 
 /// Every remaining kind of counter, step and moving base reads its turns and steps as the instructions do.
 ///
-/// A 32-bit count that wraps to 0 (from 2^32 - 4, `b.ne`), a count below 16 by steps of 4, a base that moves with an
+/// A count to 16 by steps of 4 up (`b.ne`), a 32-bit count that wraps to 0 (from 2^32 - 4, `b.ne`), a count below 16
+/// by steps of 4, a base that moves with an
 /// index that does not change (the step is the base's, not scaled as the index), and a 64-bit count by a register
 /// step of 2^32 + 1 compared at 32 bits (a step of 1 there) each turn four times and get a proof of exactly the bytes
 /// the turns touch. A base moved by a register step of 2^32 + 8 moves too far to prove: from 16 bytes below
 /// [`STACK`] the proof fails and the second load faults, checked, 2^32 + 8 bytes above the first.
 #[test]
 fn every_remaining_step_kind_gives_exactly_its_turns() {
-    let rows: [(&'static str, Vec<u8>); 4] = [
+    let rows: [(&'static str, Vec<u8>); 5] = [
+        (
+            "not equal, up by 4 from 0 to 16 (b.ne)",
+            counted_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movz x5, #0),
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #4),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #16 ; b.ne =>top),
+            ),
+        ),
         (
             "a 32-bit count up from 2^32 - 4 to 0, wrapping (b.ne)",
             counted_after(
