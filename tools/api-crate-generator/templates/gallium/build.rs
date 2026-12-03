@@ -26,7 +26,7 @@ const FLAGS_FROM: &str = "u_screen.c";
 const CLANG_ARGS: &str = "WC_GALLIUM_CLANG_ARGS";
 const ARGUMENT_SEPARATOR: &str = "\u{1f}";
 /// Folders of the Mesa tree, each under both its source and its build folder (generated headers).
-const INCLUDES: &[&str] = &["include", "src", "src/gallium/include", "src/gallium/auxiliary", "src/util"];
+const INCLUDES: &[&str] = &["include", "src", "src/compiler", "src/compiler/nir", "src/gallium/include", "src/gallium/auxiliary", "src/util"];
 
 fn main() {
     println!("{CHECK_CFG}");

@@ -442,9 +442,12 @@ impl Structures<'_> {
             return self.filled(inner, &format!("{place}."), counter, assignments);
         }
         *counter += 1;
-        let value = match width {
-            Some(bits) if bits < 32 => 1 + *counter % ((1_u64 << bits) - 1),
-            _ => 1000 + *counter,
+        // (A count of the structure's own array counts all of it: COUNTS refuses one past it.)
+        let length = crate::gallium_glue::COUNTS.iter().find(|(counting, count, _)| *counting == structure && *count == field).and_then(|(_, _, array)| self.header.structures.get(structure)?.iter().find(|candidate| candidate.name == *array)?.array.as_deref().and_then(|length| self.length(length)));
+        let value = match (length, width) {
+            (Some(length), _) => u64::try_from(length).unwrap_or(u64::MAX),
+            (None, Some(bits)) if bits < 32 => 1 + *counter % ((1_u64 << bits) - 1),
+            (None, _) => 1000 + *counter,
         };
         let numeric = element.trim();
         let (c, debug, rust) = match numeric {

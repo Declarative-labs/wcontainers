@@ -507,9 +507,11 @@ const UNION_SELECTED: &[UnionSelected] = &[
 ///
 /// The owned structure is refused where the count is past the array's length, so no implementation reads entries Mesa
 /// does not have.
-const COUNTS: &[(&str, &str, &str)] = &[
+pub(crate) const COUNTS: &[(&str, &str, &str)] = &[
     // ("multiple color buffers for multiple render targets", p_state.h:442: nr_cbufs of the PIPE_MAX_COLOR_BUFS cbufs.)
     ("pipe_framebuffer_state", "nr_cbufs", "cbufs"),
+    // (p_state.h:281 to 291: num_outputs of the PIPE_MAX_SO_OUTPUTS outputs.)
+    ("pipe_stream_output_info", "num_outputs", "output"),
 ];
 
 /// The rows of `rows` (as COUNTS) for structure `name` that name a count or an array it has not, each as a failure.
@@ -603,8 +605,9 @@ pub fn generate(header: &Header, written: &BTreeSet<String>, values: &crate::gal
     let (fills_c, fills_rust) = caller_fills(header)?;
     let (resource_c, resource_rust) = resource_fills(header)?;
     let (caps_c, caps_checks, _) = caps_filled(header)?;
-    write(direct.join("caller.c"), &format!("{HEADER_C}{}", include_str!("../templates/gallium/caller.c").replace("/* FILLED */\n", &fills_c).replace("/* CAPS FILLED */\n", &caps_c).replace("/* RESOURCE FILLED */\n", &resource_c)))?;
-    write(direct.join("tests").join("served.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/served.rs").replace("// FILLED\n", &fills_rust).replace("// CAPS CHECKS\n", &caps_checks).replace("// RESOURCE FILLED\n", &resource_rust)))?;
+    let (programs_c, programs_rust) = program_fills(header)?;
+    write(direct.join("caller.c"), &format!("{HEADER_C}{}", include_str!("../templates/gallium/caller.c").replace("/* FILLED */\n", &fills_c).replace("/* CAPS FILLED */\n", &caps_c).replace("/* RESOURCE FILLED */\n", &resource_c).replace("/* PROGRAMS FILLED */\n", &programs_c)))?;
+    write(direct.join("tests").join("served.rs"), &format!("{HEADER_RUST}{}", include_str!("../templates/gallium/served.rs").replace("// FILLED\n", &fills_rust).replace("// CAPS CHECKS\n", &caps_checks).replace("// RESOURCE FILLED\n", &resource_rust).replace("// PROGRAMS FILLED\n", &programs_rust)))?;
     // The plant list goes beside the crates written, never into a crate: only source is kept in the repository.
     let plants = crate_folder.ancestors().nth(2).ok_or("the crate's folder is under <out>/crates")?.join("plants");
     std::fs::create_dir_all(&plants).map_err(|error| error.to_string())?;
@@ -662,6 +665,25 @@ fn caller_fills(header: &Header) -> Result<(String, String), String> {
         let _ = writeln!(rust, "    {:?},", format!("{call} {received}"));
     }
     rust.push_str("];\n");
+    Ok((c, rust))
+}
+
+/// The plain data beside a program, each structure that carries one (C function, Rust constant, structure).
+const PROGRAM_FILLS: &[(&str, &str, &str)] = &[("filled_shader_state", "SHADER_FILLED", "pipe_shader_state"), ("filled_compute_state", "COMPUTE_FILLED", "pipe_compute_state")];
+
+/// The hostile caller's plain data beside a program, every field the trait carries a value of its own (caller.c's
+/// `filled_shader_state` and `filled_compute_state`, which leave the program to their caller), and the owned structure
+/// each must reach the implementation as (tests/served.rs's `SHADER_FILLED` and `COMPUTE_FILLED`).
+fn program_fills(header: &Header) -> Result<(String, String), String> {
+    // (Past every value the resource template takes.)
+    let mut counter = 7000_u64;
+    let mut c = String::from("/* The plain data beside a program with every field the trait carries set to a value of its own (written by the\n * generator, which states in tests/served.rs the structure the implementation must receive); the program is the\n * caller's to set. */\n");
+    let mut rust = String::new();
+    for (function, constant, structure) in PROGRAM_FILLS {
+        let (assignments, debug, _) = crate::gallium_interface::filled(header, structure, "state->", &mut counter)?;
+        let _ = writeln!(c, "static void {function}(struct {structure} *state)\n{{\n    memset(state, 0, sizeof *state);\n{assignments}}}\n");
+        let _ = writeln!(rust, "/// The `{structure}` caller.c's `{function}` fills, as the implementation must receive it.\nconst {constant}: &str = {debug:?};\n");
+    }
     Ok((c, rust))
 }
 

@@ -10,7 +10,9 @@
 #include "pipe/p_defines.h"
 #include "pipe/p_screen.h"
 #include "pipe/p_state.h"
+#include "compiler/nir/nir.h"
 #include "util/blend.h"
+#include "util/ralloc.h"
 #include "util/u_screen.h"
 
 int wc_caller_cases(void);
@@ -41,6 +43,11 @@ int wc_caller_mixed_view(uintptr_t address);
 uintptr_t wc_caller_context(uintptr_t address);
 void wc_caller_context_destroy(uintptr_t context);
 int wc_caller_slots(uintptr_t context, int call, uint32_t start, uint32_t count, uint32_t unbind);
+uintptr_t wc_caller_program(int32_t stage);
+void wc_caller_program_free(uintptr_t program);
+uintptr_t wc_caller_program_create(uintptr_t context, int which, int given, uint32_t form, uintptr_t program, int filled, uint32_t num_outputs);
+void wc_caller_program_bind(uintptr_t context, int which, uintptr_t state);
+void wc_caller_program_delete(uintptr_t context, int which, uintptr_t state);
 /* serve.c's: how many objects of C's (contexts, resources, sampler views) the screen at `address` holds. */
 size_t wc_gallium_held(uintptr_t address);
 /* serve.c's: asks for its allocation `count` from now on this thread to be refused (negative: none). */
@@ -941,6 +948,17 @@ int wc_caller_framebuffer(uintptr_t first, uintptr_t second)
 /* States of every kind, a resource and a view of it made and never given back, then the context destroyed, a second
  * context never destroyed, and the screen destroyed: the implementation's values, and what serve.c holds for them, end
  * with the screen. 0 when each was made; the screen is destroyed. */
+/* One program of each stage made through `ctx` and never given back: 1 when each is made. */
+static int left_programs(struct pipe_context *ctx)
+{
+    static const mesa_shader_stage stages[] = {MESA_SHADER_VERTEX, MESA_SHADER_FRAGMENT, MESA_SHADER_GEOMETRY, MESA_SHADER_TESS_CTRL, MESA_SHADER_TESS_EVAL, MESA_SHADER_COMPUTE};
+    for (int which = 0; which < 6; which++) {
+        if (!wc_caller_program_create((uintptr_t)ctx, which, 1, PIPE_SHADER_IR_NIR, wc_caller_program(stages[which]), 1, 0))
+            return 0;
+    }
+    return 1;
+}
+
 int wc_caller_left_behind(uintptr_t address)
 {
     struct pipe_screen *screen = (struct pipe_screen *)address;
@@ -961,7 +979,8 @@ int wc_caller_left_behind(uintptr_t address)
     struct pipe_resource *resource = NULL;
     if (!made_blend(ctx) || !made_rasterizer(ctx) || !made_sampler(ctx, 0.0f, 1.0f) || !made_sampler(ctx, 1.0f, 2.0f) ||
         !ctx->create_depth_stencil_alpha_state(ctx, &depth) || !ctx->create_vertex_elements_state(ctx, 1, &element) ||
-        !(resource = screen->resource_create(screen, &templat)) || !ctx->create_sampler_view(ctx, resource, &view_templat))
+        !(resource = screen->resource_create(screen, &templat)) || !ctx->create_sampler_view(ctx, resource, &view_templat) ||
+        !left_programs(ctx))
         status = 2;
     ctx->destroy(ctx);
     if (!screen->context_create(screen, NULL, 0))
@@ -1066,4 +1085,123 @@ int wc_caller_two_screens(uintptr_t first, uintptr_t second)
     ctx->destroy(ctx);
     one->destroy(one);
     return 0;
+}
+
+/* PROGRAMS FILLED */
+
+/* A program of the stage `stage` (a mesa_shader_stage) as st/mesa gives a driver one: a nir_shader of its own, with no
+ * parent, as an address. */
+uintptr_t wc_caller_program(int32_t stage)
+{
+    static const nir_shader_compiler_options options;
+    return (uintptr_t)nir_shader_create(NULL, (mesa_shader_stage)stage, &options);
+}
+
+/* A program no driver took given back by its maker. */
+void wc_caller_program_free(uintptr_t program)
+{
+    ralloc_free((void *)program);
+}
+
+/* A program made through the context at `context` by its maker `which` (0 to 5: create_vs_state, create_fs_state,
+ * create_gs_state, create_tcs_state, create_tes_state, create_compute_state): no structure where `given` is 0; else one
+ * of the form `form` (an enum pipe_shader_ir, or a value of none) carrying `program`, its plain data caller.c's own
+ * (`filled`) or zero with `num_outputs` streamed outputs counted. The state made as an address, or 0. */
+uintptr_t wc_caller_program_create(uintptr_t context, int which, int given, uint32_t form, uintptr_t program, int filled, uint32_t num_outputs)
+{
+    struct pipe_context *ctx = (struct pipe_context *)context;
+    if (which == 5) {
+        struct pipe_compute_state compute;
+        if (filled)
+            filled_compute_state(&compute);
+        else
+            memset(&compute, 0, sizeof compute);
+        compute.ir_type = (enum pipe_shader_ir)form;
+        compute.prog = (const void *)program;
+        return (uintptr_t)ctx->create_compute_state(ctx, given ? &compute : NULL);
+    }
+    struct pipe_shader_state state;
+    if (filled) {
+        filled_shader_state(&state);
+    } else {
+        memset(&state, 0, sizeof state);
+        state.stream_output.num_outputs = num_outputs;
+    }
+    state.type = (enum pipe_shader_ir)form;
+    state.ir.nir = (struct nir_shader *)program;
+    const struct pipe_shader_state *passed = given ? &state : NULL;
+    switch (which) {
+    case 0:
+        return (uintptr_t)ctx->create_vs_state(ctx, passed);
+    case 1:
+        return (uintptr_t)ctx->create_fs_state(ctx, passed);
+    case 2:
+        return (uintptr_t)ctx->create_gs_state(ctx, passed);
+    case 3:
+        return (uintptr_t)ctx->create_tcs_state(ctx, passed);
+    case 4:
+        return (uintptr_t)ctx->create_tes_state(ctx, passed);
+    default:
+        return 0;
+    }
+}
+
+/* The program `state` (an address, 0 for none) bound through the context at `context` by the binder `which` (as
+ * wc_caller_program_create's makers, bind_*_state). */
+void wc_caller_program_bind(uintptr_t context, int which, uintptr_t state)
+{
+    struct pipe_context *ctx = (struct pipe_context *)context;
+    void *bound = (void *)state;
+    switch (which) {
+    case 0:
+        ctx->bind_vs_state(ctx, bound);
+        break;
+    case 1:
+        ctx->bind_fs_state(ctx, bound);
+        break;
+    case 2:
+        ctx->bind_gs_state(ctx, bound);
+        break;
+    case 3:
+        ctx->bind_tcs_state(ctx, bound);
+        break;
+    case 4:
+        ctx->bind_tes_state(ctx, bound);
+        break;
+    case 5:
+        ctx->bind_compute_state(ctx, bound);
+        break;
+    default:
+        break;
+    }
+}
+
+/* The program `state` (an address) given back through the context at `context` by the pointer `which` (as
+ * wc_caller_program_create's makers, delete_*_state). */
+void wc_caller_program_delete(uintptr_t context, int which, uintptr_t state)
+{
+    struct pipe_context *ctx = (struct pipe_context *)context;
+    void *given = (void *)state;
+    switch (which) {
+    case 0:
+        ctx->delete_vs_state(ctx, given);
+        break;
+    case 1:
+        ctx->delete_fs_state(ctx, given);
+        break;
+    case 2:
+        ctx->delete_gs_state(ctx, given);
+        break;
+    case 3:
+        ctx->delete_tcs_state(ctx, given);
+        break;
+    case 4:
+        ctx->delete_tes_state(ctx, given);
+        break;
+    case 5:
+        ctx->delete_compute_state(ctx, given);
+        break;
+    default:
+        break;
+    }
 }

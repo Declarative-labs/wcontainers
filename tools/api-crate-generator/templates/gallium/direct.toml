@@ -20,6 +20,9 @@ hostile = []
 
 [dependencies]
 wcontainers-gallium = { path = "../.." }
+# The programs Mesa gives a driver are the Mesa compiler bridge's received programs; Mesa itself is linked by the program
+# the glue is linked into (the tests take it through the recording's standalone bridge).
+wcontainers-mesa-compiler-direct = { path = "../../../mesa-compiler/implementation/direct", default-features = false }
 
 [dev-dependencies]
 wcontainers-gallium-recording = { path = "../recording" }

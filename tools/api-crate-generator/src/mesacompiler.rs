@@ -742,6 +742,10 @@ fn convert(kind: &FieldKind, place: &str) -> String {
 }
 
 /// The parameter of a mirror's `owned` that makes a shader by stage of the caller's stage (`owning_prepared`).
+/// The bridge's shaders by stage that Mesa's frontend hands a driver (`pipe_shader_state.ir.nir`): a Mesa driver's
+/// serving glue takes them (crates/gallium's direct crate), each `taking`.
+const GIVEN_TO_DRIVERS: &[&str] = &["wc_received"];
+
 fn owning_parameter(handle: &str) -> String {
     format!("owning_{}", handle.trim_start_matches("wc_"))
 }
@@ -1105,6 +1109,14 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         } else {
             "\n"
         };
+        // A shader Mesa's frontend hands a driver: one the driver's serving glue takes, unsafe as only its caller knows the
+        // shader is its own and of the stage.
+        let given = if GIVEN_TO_DRIVERS.contains(&handle.as_str()) {
+            marks += 1;
+            format!("\n    /// Takes a shader Mesa's frontend gave a driver, which the driver owns from then on; None for null.\n    ///\n    /// p_state.h:300: \"the driver takes ownership of the nir_shader\"; a `struct {handle}` is that `nir_shader` (bridge.h).\n    ///\n    /// # Safety\n    ///\n    /// `nir` is null or a `nir_shader` of the stage `S` names, which the caller owns and gives up here: nothing else frees\n    /// or uses it after.\n    #[expect(unsafe_code, reason = \"p_state.h:300: a driver owns the nir_shader Mesa gives it; only the caller knows the shader is its own and of the stage S names\")]\n    pub unsafe fn taking(nir: *mut c_void) -> Option<Self> {{\n        Self::owning(nir)\n    }}\n")
+        } else {
+            String::new()
+        };
         let said = comments.get(&format!("struct {handle}")).cloned().unwrap_or_else(|| format!("The bridge's `struct {handle}`, owned"));
         // A shader by stage is one type a stage; any other one type.
         let kinds: Vec<(String, String, String)> = if by_stage(handle) {
@@ -1123,7 +1135,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
             let ty = type_name(handle);
             let _ = writeln!(
                 glue_types,
-                "/// A `struct {handle}` the bridge made, of the stage `S` names, given back by `{handle}_free` when dropped. Not `Send`:\n/// no fact of the bridge's is relied on for a shader moved between threads.\n#[derive(Debug)]\npub struct {ty}<S> {{\n    nir: NonNull<c_void>,\n    _stage: PhantomData<fn() -> S>,\n    _thread: PhantomData<*const ()>,\n}}\n\nimpl<S> {ty}<S> {{\n    /// Takes a shader the bridge made; None for null.\n    fn owning(nir: *mut c_void) -> Option<{ty}<S>> {{\n        NonNull::new(nir).map(|nir| {ty} {{ nir, _stage: PhantomData, _thread: PhantomData }})\n    }}{into_raw}}}\n\nimpl<S> Drop for {ty}<S> {{\n    fn drop(&mut self) {{\n        #[expect(unsafe_code, reason = \"bridge.h: {handle}_free gives back a {handle} the bridge made, of any stage\")]\n        // SAFETY: the shader is ours alone (made by the bridge, never shared), given back once, here.\n        unsafe {{ {handle}_free(self.nir.as_ptr()) }};\n    }}\n}}\n"
+                "/// A `struct {handle}` the bridge made, of the stage `S` names, given back by `{handle}_free` when dropped. Not `Send`:\n/// no fact of the bridge's is relied on for a shader moved between threads.\n#[derive(Debug)]\npub struct {ty}<S> {{\n    nir: NonNull<c_void>,\n    _stage: PhantomData<fn() -> S>,\n    _thread: PhantomData<*const ()>,\n}}\n\nimpl<S> {ty}<S> {{\n    /// Takes a shader the bridge made; None for null.\n    fn owning(nir: *mut c_void) -> Option<{ty}<S>> {{\n        NonNull::new(nir).map(|nir| {ty} {{ nir, _stage: PhantomData, _thread: PhantomData }})\n    }}{into_raw}{given}}}\n\nimpl<S> Drop for {ty}<S> {{\n    fn drop(&mut self) {{\n        #[expect(unsafe_code, reason = \"bridge.h: {handle}_free gives back a {handle} the bridge made, of any stage\")]\n        // SAFETY: the shader is ours alone (made by the bridge, never shared), given back once, here.\n        unsafe {{ {handle}_free(self.nir.as_ptr()) }};\n    }}\n}}\n"
             );
             marks += 1;
             for (alias, said, of_stage) in kinds {
