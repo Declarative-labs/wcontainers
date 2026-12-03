@@ -516,8 +516,7 @@ pub fn vertex_and_instance_numbers_include_the_bases() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// One draw of [`streams_read_at_their_offsets`]: its range, its streams' buffers and binding offsets,
-/// and its index buffer, offset and format.
+/// One draw of [`streams_read_at_their_offsets`]: range, instances, streams and index binding.
 struct OffsetDraw {
     vertices: Range,
     first_instance: u32,
@@ -527,18 +526,10 @@ struct OffsetDraw {
     index: Option<(usize, u64)>,
 }
 
-/// Each draw of one pass reads its streams and its indices from its own bindings' offsets, whatever
-/// the draw before it bound: a stream runs from its binding's offset (`draw::DrawRange`), its element
-/// `k` at `k` times the stride, each attribute at its offset in the element.
+/// Each draw of one pass reads its streams and indices from its own bindings' offsets.
 ///
-/// The layout reads location 1 (per vertex) at byte 4 of an 8-byte element and location 2 (per
-/// instance, stepping every 2 instances) at byte 8 of a 12-byte element. Word `j` of per-vertex buffer
-/// A holds 1000 + `j`, of B 2000 + `j`, of the per-instance buffer 3000 + `j`. So per-vertex element
-/// `k` bound at byte `o` reads 1000 (or 2000) + `o`/4 + 2`k` + 1, and per-instance element `e` reads
-/// 3000 + `o`/4 + 3`e` + 2, `e` = `first_instance` + (`i` - `first_instance`) / 2. Eight draws of
-/// points into one 8 by 4 target, each to pixels no other draw writes: A at 0, at 16, at 0 again; B at
-/// 0; instances 1 to 3; and three indexed draws (16-bit at byte 2, 32-bit at byte 4, the 16-bit buffer
-/// again at byte 0) with base vertices and first instances.
+/// A stream runs from its binding's offset (`draw::DrawRange`), element `k` at `k` strides, each
+/// attribute at its offset in the element. Eight point draws write pixels no other draw writes.
 pub fn streams_read_at_their_offsets() {
     let mut b = host::make();
     let vs = b
@@ -577,6 +568,8 @@ pub fn streams_read_at_their_offsets() {
         offset: 8,
         format: VertexFormat::Uint32x1,
     });
+    // Location 1 per vertex at byte 4 of an 8-byte element; location 2 per instance, stepping every
+    // 2 instances, at byte 8 of a 12-byte element.
     let layout = b.create_vertex_layout(&desc).expect("create_vertex_layout");
     let blend = b
         .create_blend(&BlendDesc {
@@ -615,6 +608,9 @@ pub fn streams_read_at_their_offsets() {
             sample_mask: u32::MAX,
         })
         .expect("create_raster");
+    // Word j of per-vertex buffer A holds 1000 + j, of B 2000 + j, of the per-instance buffer
+    // 3000 + j: per-vertex element k bound at byte o reads 1000 (or 2000) + o/4 + 2k + 1, and
+    // per-instance element e reads 3000 + o/4 + 3e + 2, e = first_instance + (i - first_instance) / 2.
     let per_vertex = [1000, 2000].map(|base| {
         buffer(
             &mut b,
@@ -657,6 +653,8 @@ pub fn streams_read_at_their_offsets() {
         }
     };
     let vertices = |first, count| Range::Vertices { first, count };
+    // A at 0, at 16, at 0 again; B at 0; instances 1 to 3; then three indexed draws (16-bit at byte
+    // 2, 32-bit at byte 4, the 16-bit buffer again at byte 0) with base vertices and first instances.
     let draws = [
         (vertices(0, 2), 0, 1, (0, 0), 0, None),
         (vertices(2, 2), 0, 1, (0, 16), 0, None),
@@ -855,8 +853,7 @@ pub fn streams_read_at_their_offsets() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// A triangle covering the viewport, writing what its uniform blocks hold: `two` the first block
-/// times 16 plus the second, `one` the first, `wide` the second half of a 32-byte block.
+/// Writes the uniform blocks: `two` first * 16 + second, `one` first, `wide` a 32-byte block's end.
 const BLOCKS: &str = "
 struct Four { v: vec4<u32> }
 struct Eight { skipped: vec4<u32>, v: vec4<u32> }
@@ -872,13 +869,9 @@ struct Eight { skipped: vec4<u32>, v: vec4<u32> }
 @fragment fn wide() -> @location(0) vec4<u32> { return late.v; }
 ";
 
-/// Each draw reads every uniform block from its own buffer and range, whatever the draw before it
-/// bound, into the pixel its viewport names (the viewport's x and y count from the top left).
+/// Each draw reads every uniform block from its own buffer and range.
 ///
-/// X holds the words 1 to 8, Y 10, 20, 30, 40, Z 100, 200, 300, 400. Pixel (0, 0): `two` with Y then
-/// Z, (10, 20, 30, 40) * 16 + (100, 200, 300, 400) = (260, 520, 780, 1040). Pixel (1, 0): `two`
-/// with Z then Y, (1610, 3220, 4830, 6440). Pixel (0, 1): `one` with the first 16 bytes of X,
-/// (1, 2, 3, 4). Pixel (1, 1): `wide` with all 32 bytes of X, its second half (5, 6, 7, 8).
+/// A draw writes the pixel its viewport starts at, x and y counted from the top left.
 pub fn uniform_blocks_read_their_own_buffers_and_ranges() {
     use crate::kit::{self, Kit};
     let mut b = host::make();
@@ -933,6 +926,9 @@ pub fn uniform_blocks_read_their_own_buffers_and_ranges() {
         .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
         .collect();
     assert_eq!(b.status(), DeviceStatus::Ok);
+    // X holds 1 to 8, Y 10, 20, 30, 40, Z 100, 200, 300, 400. (0, 0): `two` with Y then Z, Y * 16 + Z;
+    // (1, 0): `two` with Z then Y; (0, 1): `one` with X's first 16 bytes, 1 to 4; (1, 1): `wide` with
+    // all 32 bytes of X, its second half 5 to 8.
     let want = [
         [260, 520, 780, 1040],
         [1610, 3220, 4830, 6440],
@@ -954,9 +950,10 @@ const LEVEL_ONE: &str = "
 }
 ";
 
-/// A sampled view reads only its own levels: level 1 of a two-level view of a two-level texture is
-/// the texture's level 1 (200 in every byte), and of a view of level 0 alone it is clamped to the
-/// view's last level, the texture's level 0 (10 in every byte), as WebGPU clamps a level past a view.
+/// A sampled view reads only its own levels.
+///
+/// Level 1 of a two-level view is the texture's level 1 (200 in every byte); of a view of level 0
+/// alone it is clamped to that view's last level, the texture's level 0 (10), as WebGPU clamps it.
 pub fn sampled_views_read_only_their_levels() {
     use crate::kit::{self, Kit};
     let mut b = host::make();
@@ -1056,8 +1053,9 @@ fn corner(v: u32) -> vec4<f32> {
 @fragment fn fs(o: O) -> @location(0) vec4<u32> { return vec4<u32>(o.n, 0u, 0u, 1u); }
 ";
 
-/// A draw with no streams draws after the buffer of an earlier draw's stream is destroyed: pixel 0
-/// shows that stream's value 7, pixel 1 the second draw's 9. WebGL refuses a draw while an
+/// A draw with no streams draws after an earlier draw's stream buffer is destroyed.
+///
+/// Pixel 0 shows that stream's 7, pixel 1 the second draw's 9. WebGL refuses a draw while an
 /// attribute is on with no buffer, so the earlier stream must be off.
 pub fn a_draw_without_streams_after_a_streams_buffer_is_destroyed() {
     use crate::kit::{self, Kit};
@@ -1136,10 +1134,10 @@ const WHITE: &str = "
 @fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }
 ";
 
-/// The blend constant weighs each channel by its own component: white times the constant
-/// (0.2, 0.4, 0.6, 0.8) is (51, 102, 153, 204) in `rgba8unorm`, within one step (the GPU's blend may
-/// round either way); then (0.8, 0.6, 0.4, 0.2) in the next draw of the same pass, as
-/// (204, 153, 102, 51) in the second pixel.
+/// The blend constant weighs each channel by its own component.
+///
+/// White times (0.2, 0.4, 0.6, 0.8) is (51, 102, 153, 204) in `rgba8unorm`, within one step (a
+/// blend may round either way); the next draw's (0.8, 0.6, 0.4, 0.2) gives (204, 153, 102, 51).
 pub fn blend_constants_weigh_each_channel() {
     use crate::kit::{self, Kit};
     let mut b = host::make();
@@ -1172,10 +1170,10 @@ pub fn blend_constants_weigh_each_channel() {
     assert!(close, "got {got:?}, want {want:?}");
 }
 
-/// Vertex `v` of instance `i` is corner `v` mod 3 of a small triangle in the pixel
-/// ((`v` - 1) / 3 mod 8, `i` mod 4) of an 8 by 4 target, covering that pixel's centre alone, and
-/// writes ((`v` - 1) / 3, `i`, 0, 1). Vertices 3`m` + 1 to 3`m` + 3 make one triangle writing `m`,
-/// whichever vertex is the provoking one.
+/// Vertex `v` of instance `i` writes ((`v` - 1) / 3, `i`, 0, 1) into one pixel of an 8 by 4 target.
+///
+/// It is corner `v` mod 3 of a small triangle covering the centre of pixel ((`v` - 1) / 3 mod 8,
+/// `i` mod 4) alone, so vertices 3`m` + 1 to 3`m` + 3 write `m` whichever vertex provokes.
 const BLOCKS_OF_THREE: &str = "
 struct O { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) n: vec4<u32> }
 @vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> O {
@@ -1188,21 +1186,10 @@ struct O { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) n: v
 @fragment fn fs(o: O) -> @location(0) vec4<u32> { return o.n; }
 ";
 
-/// Fans and indexed draws whose indices are rewritten keep their vertex and instance numbers
-/// (`DrawRange`'s rule: first plus place, or index plus base vertex; first instance plus place),
-/// in one pass:
+/// Fans and indexed draws whose indices are rewritten keep their vertex and instance numbers.
 ///
-/// - a fan of vertices 4 to 6, instances 2 and 3: block 1 in pixels (1, 2) and (1, 3);
-/// - a fan of the guest's 16-bit indices 7, 8, 9, instance 1: block 2 in (2, 1);
-/// - a fan of 10, 11, 12, instance 0 (the ring's second part): block 3 in (3, 0);
-/// - a fan of 65533, 65534, 65535 without restart (rewritten as 32-bit), instances 3 and 4:
-///   block 21844 in (4, 3) and (4, 0);
-/// - an indexed list of 65533, 65534, 65535 at byte 0 of a buffer, without restart (rewritten),
-///   instances 1 and 2: block 21844 in (4, 1) and (4, 2);
-/// - its indices 3 to 5, 65535, 65533, 65534, with base vertex 3 (rewritten again, the ring's next
-///   part), instance 0: vertices 65538, 65536, 65537, block 21845 in (5, 0).
-///
-/// Every other pixel keeps its clear value.
+/// The numbers follow `DrawRange`'s rule: first plus place, or index plus base vertex; first
+/// instance plus place. Each draw writes only pixels no other draw writes.
 pub fn fans_and_rewritten_indices_keep_their_numbers() {
     use crate::kit::{self, Kit};
     let mut b = host::make();
@@ -1221,6 +1208,9 @@ pub fn fans_and_rewritten_indices_keep_their_numbers() {
     // Each draw's vertex numbers and its first instance and instances.
     let mut drawn: Vec<(Vec<u32>, u32, u32)> = Vec::new();
     b.begin_pass(&kit::pass(&v, [u32::MAX; 4], None));
+    // A fan of vertices 4 to 6, instances 2 and 3; fans of the guest's 16-bit indices 7, 8, 9
+    // (instance 1) and 10, 11, 12 (instance 0, the ring's second part); a fan of 65533, 65534,
+    // 65535 without restart (rewritten as 32-bit), instances 3 and 4.
     let fans = [
         (None, 0, 2, 2),
         (Some([7, 8, 9]), 0, 1, 1),
@@ -1252,6 +1242,8 @@ pub fn fans_and_rewritten_indices_keep_their_numbers() {
         };
         drawn.push((vertices, first_instance, instances));
     }
+    // An indexed list of 65533, 65534, 65535 without restart (rewritten), instances 1 and 2; then
+    // 65535, 65533, 65534 with base vertex 3 (rewritten again, the ring's next part), instance 0.
     for (first, base_vertex, first_instance, instances) in [(0u32, 0i32, 1u32, 2u32), (3, 3, 0, 1)]
     {
         b.draw(&DrawCall {
@@ -9274,11 +9266,11 @@ pub fn immediates_reach_both_stages() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// The members of the three immediates structs of [`immediates_of_every_type_reach_the_program`]:
-/// name, scalar kind (`f`, `i` or `u`), columns (1 for a scalar or vector), rows (components) and
-/// byte offset by WGSL's layout rules (a vector of 2 aligned to 8, of 3 or 4 to 16; a matrix's
-/// columns aligned as its column vector).
-const IMMEDIATE_MEMBERS: [&[(&str, char, usize, usize, usize)]; 3] = [
+/// The members of the immediates structs of [`immediates_of_every_type_reach_the_program`].
+///
+/// Each is name, kind (`f`, `i` or `u`), columns (1 for a vector), rows and byte offset by WGSL's
+/// layout: a vector of 2 aligned to 8, of 3 or 4 to 16; a matrix's columns as its column vector.
+const IMMEDIATE_MEMBERS: &[&[(&str, char, usize, usize, usize)]] = &[
     &[
         ("f1", 'f', 1, 1, 0),
         ("i1", 'i', 1, 1, 4),
@@ -9308,8 +9300,9 @@ const IMMEDIATE_MEMBERS: [&[(&str, char, usize, usize, usize)]; 3] = [
     ],
 ];
 
-/// The word an immediates test puts at byte `at` for a member of `kind`: a float `at`/4 + 0.5, a
-/// signed -(`at`/4) - 1, an unsigned 7000 + `at`/4, each as its bits.
+/// The word an immediates test puts at byte `at` for a member of `kind`, as its bits.
+///
+/// A float is `at`/4 + 0.5, a signed integer -(`at`/4) - 1, an unsigned one 7000 + `at`/4.
 fn immediate_word(kind: char, at: usize) -> u32 {
     let n = (at / 4) as u32;
     match kind {
@@ -9319,12 +9312,10 @@ fn immediate_word(kind: char, at: usize) -> u32 {
     }
 }
 
-/// Immediates of every type set_immediates writes (scalars and vectors of 1 to 4 floats, signed and
-/// unsigned integers, and the nine float matrix shapes) reach the program at the offsets WGSL's
-/// layout gives them. Three programs, one per struct of [`IMMEDIATE_MEMBERS`], each draw one row
-/// of a 12 by 3 `rgba32uint` target in one pass; pixel `x` of a row shows words 4`x` to 4`x` + 3 of
-/// its struct's members in order (matrices column by column), then zeros. Each word is
-/// [`immediate_word`] of the byte it lies at.
+/// Immediates of every type reach the program at the offsets WGSL's layout gives them.
+///
+/// Scalars and vectors of 1 to 4 floats, signed and unsigned integers, and the nine float matrix
+/// shapes: one program per struct of [`IMMEDIATE_MEMBERS`], each drawing one row of the target.
 pub fn immediates_of_every_type_reach_the_program() {
     use crate::kit::{self, Kit};
     let mut b = host::make();
@@ -9333,6 +9324,8 @@ pub fn immediates_of_every_type_reach_the_program() {
     let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
     let t = kit::texture(&mut b, TextureDimension::D2, f, [12, 3, 1], 1, usage, false);
     let target = kit::target(&mut b, &t, f, 0, 0);
+    // Pixel x of a row shows words 4x to 4x + 3 of its struct's members in order (matrices column
+    // by column), then zeros; each word is immediate_word of the byte it lies at.
     let mut want = Vec::new();
     let mut draws = Vec::new();
     for members in IMMEDIATE_MEMBERS {
