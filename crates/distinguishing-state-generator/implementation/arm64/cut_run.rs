@@ -3047,8 +3047,16 @@ const FAMILIES: [(&str, &str, Instruction<Infallible>); 78] = [
     // And an instruction of each rule that reads these facts with more: the PSTATE control an MSR (immediate)
     // writes, FPCR where a compare compares nothing, and FFR as the offset of a first-fault load.
     ("word", "UnsignedImmediate", Instruction::MsrImmediate),
-    ("condition_holds", "Condition and ConditionFlags", Instruction::FccmpSingle),
-    ("moved", "AccessPlacement", Instruction::Ldff1bGatherImmediate32),
+    (
+        "condition_holds",
+        "Condition and ConditionFlags",
+        Instruction::FccmpSingle,
+    ),
+    (
+        "moved",
+        "AccessPlacement",
+        Instruction::Ldff1bGatherImmediate32,
+    ),
 ];
 
 /// Every fact the generator learns, from every operand kind that can set it, decides the states: for one instruction
