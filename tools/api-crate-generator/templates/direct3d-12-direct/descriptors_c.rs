@@ -862,6 +862,57 @@ fn a_list_any_method_of_the_device_makes_passes_the_devices_descriptors_through_
 }
 
 #[test]
+fn an_object_any_method_of_the_device_makes_while_the_device_is_released_is_refused_through_both_glues() {
+    use wcontainers_component_object_model::constants::E_NOINTERFACE as REFUSED;
+    use wcontainers_direct3d_12::enumerations as kinds;
+    use wcontainers_direct3d_12::structures as data;
+    use wcontainers_direct3d_12_direct::SystemCommandAllocator;
+    // Each method of the device that hands out an object, asked for a list (and the line's makers for their own kind),
+    // while the device's last reference is released during the call: the object has no device to record, and the
+    // serving glue refuses it (E_NOINTERFACE) and gives it back.
+    let api = wcontainers_direct3d_12_direct::served(Recorder);
+    let list_id = &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST;
+    let queue = data::CommandQueueDesc { type_: CommandListType(0), priority: 0, flags: kinds::CommandQueueFlags(0), node_mask: 0 };
+    let properties = data::HeapProperties { type_: kinds::HeapType(2), cpu_page_property: kinds::CpuPageProperty(0), memory_pool_preference: kinds::MemoryPool(0), creation_node_mask: 1, visible_node_mask: 1 };
+    let buffer = data::ResourceDesc {
+        dimension: kinds::ResourceDimension(BUFFER),
+        alignment: 0,
+        width: 256,
+        height: 1,
+        depth_or_array_size: 1,
+        mip_levels: 1,
+        format: wcontainers_directx_graphics_infrastructure::enumerations::Format(0),
+        sample_desc: wcontainers_directx_graphics_infrastructure::structures::SampleDesc { count: 1, quality: 0 },
+        layout: kinds::TextureLayout(1),
+        flags: kinds::ResourceFlags(0),
+    };
+    let queries = data::QueryHeapDesc { type_: kinds::QueryHeapType(0), count: 1, node_mask: 0 };
+    type Make<'a> = dyn Fn(&SystemDevice<SystemDirect3D12>, &SystemCommandAllocator<SystemDirect3D12>) -> Result<UnknownObject<SystemDirect3D12>, wcontainers_component_object_model::structures::HResult> + 'a;
+    let makers: [(&'static str, Box<Make<'_>>); 10] = [
+        ("ID3D12Device::CreateCommandQueue", Box::new(|device, _| device.create_command_queue(&queue, list_id))),
+        ("ID3D12Device::CreateCommandAllocator", Box::new(|device, _| device.create_command_allocator(CommandListType(0), list_id))),
+        ("ID3D12Device::CreateCommandList", Box::new(|device, allocator| device.create_command_list(0, CommandListType(0), allocator, None, list_id))),
+        ("ID3D12Device::CreateDescriptorHeap", Box::new(|device, _| device.create_descriptor_heap(&desc(RTV, 1), list_id))),
+        ("ID3D12Device::CreateDescriptorHeap", Box::new(|device, _| device.create_descriptor_heap(&desc(RTV, 1), &ids::IID_ID3D12_DESCRIPTOR_HEAP))),
+        ("ID3D12Device::CreateRootSignature", Box::new(|device, _| device.create_root_signature(0, &[1, 2, 3], list_id))),
+        ("ID3D12Device::CreateCommittedResource", Box::new(|device, _| device.create_committed_resource(&properties, kinds::HeapFlags(0), &buffer, kinds::ResourceStates(0), None, list_id))),
+        ("ID3D12Device::CreateCommittedResource", Box::new(|device, _| device.create_committed_resource(&properties, kinds::HeapFlags(0), &buffer, kinds::ResourceStates(0), None, &ids::IID_ID3D12_RESOURCE))),
+        ("ID3D12Device::CreateFence", Box::new(|device, _| device.create_fence(0, kinds::FenceFlags(0), list_id))),
+        ("ID3D12Device::CreateQueryHeap", Box::new(|device, _| device.create_query_heap(&queries, list_id))),
+    ];
+    for (place, make) in &makers {
+        let device = system_device(&api);
+        let Ok(UnknownObject::CommandAllocator(allocator)) = device.create_command_allocator(CommandListType(0), &ids::IID_ID3D12_COMMAND_ALLOCATOR) else { panic!("an allocator") };
+        let address = device.raw().expose_provenance();
+        during_next(place, move || assert_eq!(release(core::ptr::with_exposed_provenance_mut(address)), 0, "the device's last reference"));
+        let made = make(&device, &allocator);
+        // The device's one reference was the calling glue's, released during the call.
+        core::mem::forget(device);
+        assert!(matches!(made, Err(status) if status == REFUSED), "{place}: refused");
+    }
+}
+
+#[test]
 fn the_system_is_passed_a_shader_visible_heaps_gpu_start_plus_the_index_times_its_increment() {
     let api = system();
     let device = system_device(&api);
@@ -1100,6 +1151,11 @@ fn a_gpu_address_past_its_buffer_or_of_no_live_buffer_is_refused_before_the_impl
     for (address, what) in [(s + 256, "at its width"), (s - 1, "below it"), (s + 300, "between it and the next range"), (0, "null"), (u64::MAX, "the largest"), (ADDRESS_BASE - 1, "below every range")] {
         assert_eq!(root_view(list, GRAPHICS_CBV, 0, address), none, "{what}");
     }
+    // A root view reads at least one byte: none at the buffer's width, for each of the three.
+    for slot in [COMPUTE_CBV, GRAPHICS_CBV, COMPUTE_UAV] {
+        assert_eq!(root_view(list, slot, 0, s + 256), none, "slot {slot} at its width");
+        assert_eq!(root_view(list, slot, 0, s + 255).len(), 1, "slot {slot} at its last byte");
+    }
     assert_eq!(vertex(list, 0, &[(s + 16, 32), (s + 255, 2)]), none, "the second view's second byte past its buffer");
     assert_eq!(vertex(list, 0, &[(s + 16, 241)]), none, "241 bytes from 16 of 256");
     assert_eq!(index(list, Some((s + 1, 256))), none, "256 bytes from 1 of 256");
@@ -1256,6 +1312,8 @@ fn the_calling_glue_refuses_an_address_past_its_buffer_of_another_device_or_reso
     let none: [u64; 0] = [];
     let cbv = |list: &SystemGraphicsCommandList<SystemDirect3D12>, address: GpuAddress<'_, SystemDirect3D12>| received_by_the_system(|| list.set_graphics_root_constant_buffer_view(0, address));
     assert_eq!(cbv(&list, ga(&buffer, 256)), none, "at its width");
+    assert_eq!(received_by_the_system(|| list.set_compute_root_constant_buffer_view(0, ga(&buffer, 256))), none, "a compute view at its width");
+    assert_eq!(received_by_the_system(|| list.set_compute_root_unordered_access_view(0, ga(&buffer, 256))), none, "an unordered access view at its width");
     assert_eq!(cbv(&list, ga(&buffer, u64::MAX)), none);
     let past = [VertexBufferView { buffer_location: ga(&buffer, 16), size_in_bytes: 241, stride_in_bytes: 8 }];
     assert_eq!(received_by_the_system(|| list.ia_set_vertex_buffers(0, &past)), none, "241 bytes from 16 of 256");
