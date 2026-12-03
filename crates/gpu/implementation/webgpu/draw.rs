@@ -1621,14 +1621,8 @@ fn draw_in(
             .ok_or("a draw lacks a binding set its program reads")?;
         let held = last.groups[i].as_ref();
         let same_set = held.is_some_and(|l| Rc::ptr_eq(&l.set, set));
-        let group = match held {
-            Some(l)
-                if same_set && l.group.layout == gl.id && l.group.epoch.get() == gpu.bind_epoch =>
-            {
-                l.group.clone()
-            }
-            _ => set_group(gpu, set, gl)?,
-        };
+        // The set's group for this layout, made again only where the set changed since.
+        let group = set_group(gpu, set, gl)?;
         let mut offsets = [0; MAX_GROUP_DYNAMIC];
         let count = set.offsets(&group, &mut offsets);
         let bound = held.is_some_and(|l| {
@@ -1736,9 +1730,7 @@ fn draw_in(
         last.stencil_reference = Some(call.stencil_reference[0]);
     }
     let n = call.immediates.len().min(layout.immediates);
-    if n > 0 {
-        rp.set_immediates(0, &words(&call.immediates[..n]));
-    }
+    rp.set_immediates(0, &words(&call.immediates[..n]));
     if let Some((p, base)) = piece {
         let instance = p.instance..p.instance + 1;
         match base {
@@ -1853,9 +1845,7 @@ pub(crate) fn dispatch_impl(
         cp.set_bind_group(*i, &g.group.raw, &offsets[..*count]);
     }
     let n = call.immediates.len().min(layout.immediates);
-    if n > 0 {
-        cp.set_immediates(0, &words(&call.immediates[..n]));
-    }
+    cp.set_immediates(0, &words(&call.immediates[..n]));
     match (&call.groups, indirect) {
         (_, Some((args, offset))) => cp.dispatch_workgroups_indirect(&args, offset),
         (DispatchGroups::Direct([x, y, z]), None) => cp.dispatch_workgroups(*x, *y, *z),
