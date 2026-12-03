@@ -1,3 +1,5 @@
+//! What the back end declares of formats, limits and its adapter.
+//!
 //! What the back end declares of each format, its limits and its adapter, stated from WebGPU's
 //! format table, the adapter's own report and the Vulkan loader's rules.
 //!
@@ -25,6 +27,8 @@ fn backends() -> wgpu::Backends {
     }
 }
 
+/// A device with only WebGPU's guaranteed format features.
+///
 /// The device made without the adapter's own format features, BC, `bgra8unorm` storage and the
 /// float32 filtering and blending features.
 fn guaranteed() -> WebGpu {
@@ -38,6 +42,8 @@ fn guaranteed() -> WebGpu {
         .0
 }
 
+/// Formats declare WebGPU's guarantees and the back end's additions.
+///
 /// Each format's uses, sample counts (a bit a count) and the WebGPU usages its textures are made
 /// with, on a device with only WebGPU's guarantees.
 #[test]
@@ -145,6 +151,8 @@ fn formats_declare_what_webgpu_guarantees_and_the_back_end_adds() {
     assert!(differ.is_empty(), "{differ:#?}");
 }
 
+/// 32-bit floats filter and blend only with their device features.
+///
 /// 32-bit floats filter and blend only on a device with float32-filterable and float32-blendable,
 /// whatever the adapter's own format features say.
 ///
@@ -174,6 +182,8 @@ fn float32_filters_and_blends_only_with_its_features() {
     }
 }
 
+/// `bgra8unorm` takes storage only with its device feature.
+///
 /// `bgra8unorm` is stored into only on a device with bgra8unorm-storage, whatever the adapter's
 /// own format features say.
 #[test]
@@ -270,7 +280,11 @@ fn lavapipe_is_taken_only_where_the_loader_names_it() {
     }
     let named = ["VK_DRIVER_FILES", "VK_ICD_FILENAMES"]
         .iter()
-        .find_map(|v| std::env::var(v).ok().filter(|f| f.contains("lvp_icd")));
+        .find_map(|v| {
+            std::env::var(v)
+                .ok()
+                .filter(|f| f.contains(crate::LAVAPIPE_MANIFEST))
+        });
     let Some(manifest) = named else {
         eprintln!("lavapipe is not named here: nothing to check");
         return;
@@ -306,6 +320,8 @@ fn lavapipe_is_taken_only_where_the_loader_names_it() {
     );
 }
 
+/// Textures are made with the WebGPU usages their uses need.
+///
 /// Each texture is made with the WebGPU usages its own uses ask, the copies its format allows,
 /// and what the back end's slow paths need of it.
 ///

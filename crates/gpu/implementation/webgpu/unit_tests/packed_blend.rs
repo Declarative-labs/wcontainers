@@ -11,8 +11,8 @@
 //!
 //! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
 
-use super::draw;
 use super::writes::device;
+use super::{TARGET_SIDE, draw};
 
 use wcontainers_gpu::{
     Gpu,
@@ -24,9 +24,6 @@ use wcontainers_gpu::{
     state::{BlendComponent, BlendFactor, BlendOp, IndexFormat, Topology},
 };
 use wcontainers_gpu_webgpu::WebGpu;
-
-/// The target's side in texels.
-const SIDE: u32 = 4;
 
 /// What each fragment adds, in steps of each channel's bits.
 const STEP_PART: f32 = 0.7;
@@ -253,7 +250,7 @@ fn each_primitive_blends_with_what_the_last_left_rounded() {
     for case in cases() {
         let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
         let (target, view) =
-            draw::texture_2d(&mut b, Format::B5g6r5Unorm, SIDE, SIDE, usage).unwrap();
+            draw::texture_2d(&mut b, Format::B5g6r5Unorm, TARGET_SIDE, TARGET_SIDE, usage).unwrap();
         let index_buffer = case.indices.as_ref().map(|i| {
             let usage = BufferUsage::INDEX | BufferUsage::COPY_SRC;
             draw::buffer(&mut b, &i.bytes(), usage).unwrap()
@@ -337,15 +334,15 @@ fn each_primitive_blends_with_what_the_last_left_rounded() {
                 stencil: false,
             },
             extent: Extent {
-                width: SIDE,
-                height: SIDE,
+                width: TARGET_SIDE,
+                height: TARGET_SIDE,
                 depth_or_layers: 1,
             },
         };
         let rb = b.read_back(&source).unwrap();
         b.submit();
         b.wait_read(&rb);
-        let mut bytes = vec![0; (SIDE * SIDE * 2) as usize];
+        let mut bytes = vec![0; (TARGET_SIDE * TARGET_SIDE * 2) as usize];
         b.finish_read(rb, &mut bytes);
         let got: Vec<u16> = bytes
             .as_chunks::<2>()
@@ -353,7 +350,7 @@ fn each_primitive_blends_with_what_the_last_left_rounded() {
             .iter()
             .map(|c| u16::from_le_bytes(*c))
             .collect();
-        let want = vec![texel(case.primitives); (SIDE * SIDE) as usize];
+        let want = vec![texel(case.primitives); (TARGET_SIDE * TARGET_SIDE) as usize];
         assert_eq!(got, want, "{}", case.name);
         assert_eq!(b.status(), DeviceStatus::Ok, "{}", case.name);
         assert_eq!(
@@ -365,6 +362,8 @@ fn each_primitive_blends_with_what_the_last_left_rounded() {
     }
 }
 
+/// Blends reading a packed slot split the pass between primitives.
+///
 /// A blend that reads the target in a packed slot splits the pass between primitives; one that
 /// does not, or reads only an unpacked slot, does not.
 ///
@@ -460,9 +459,10 @@ struct Out {{ @location(0) a: vec4f, @location(1) b: vec4f }}
         desc.targets[1].blend = slot1;
         let blend = b.create_blend(&desc).unwrap();
         let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
-        let (_, plain) = draw::texture_2d(&mut b, Format::Rgba8Unorm, SIDE, SIDE, usage).unwrap();
+        let (_, plain) =
+            draw::texture_2d(&mut b, Format::Rgba8Unorm, TARGET_SIDE, TARGET_SIDE, usage).unwrap();
         let (packed, packed_view) =
-            draw::texture_2d(&mut b, Format::B5g6r5Unorm, SIDE, SIDE, usage).unwrap();
+            draw::texture_2d(&mut b, Format::B5g6r5Unorm, TARGET_SIDE, TARGET_SIDE, usage).unwrap();
         let mut pass = PassDesc {
             colors: Default::default(),
             depth: None,
@@ -515,18 +515,18 @@ struct Out {{ @location(0) a: vec4f, @location(1) b: vec4f }}
                 stencil: false,
             },
             extent: Extent {
-                width: SIDE,
-                height: SIDE,
+                width: TARGET_SIDE,
+                height: TARGET_SIDE,
                 depth_or_layers: 1,
             },
         };
         let rb = b.read_back(&source).unwrap();
         b.submit();
         b.wait_read(&rb);
-        let mut bytes = vec![0; (SIDE * SIDE * 2) as usize];
+        let mut bytes = vec![0; (TARGET_SIDE * TARGET_SIDE * 2) as usize];
         b.finish_read(rb, &mut bytes);
         if let Some(n) = steps {
-            let want: Vec<u8> = (0..SIDE * SIDE)
+            let want: Vec<u8> = (0..TARGET_SIDE * TARGET_SIDE)
                 .flat_map(|_| texel(n).to_le_bytes())
                 .collect();
             assert_eq!(bytes, want, "{what}: slot 1");

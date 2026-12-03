@@ -57,6 +57,8 @@ pub(crate) fn zeroed(desc: &TextureDesc) -> Vec<Vec<u8>> {
         .collect()
 }
 
+/// Shows a new decoded texture as its zero blocks decode.
+///
 /// Gives a new texture held decoded the texels its zero blocks decode to, where those are not
 /// zero: BC1's opaque black and BC6H's alpha of one. Every texel of a zero block is the same.
 pub(crate) fn show_zero_blocks(gpu: &mut WebGpu, texture: &Texture, desc: &TextureDesc) {

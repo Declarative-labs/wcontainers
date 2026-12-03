@@ -1,3 +1,5 @@
+//! Colour clears keep their bits, drawn only where they must be.
+//!
 //! Colour clears keep every bit of their value, and are drawn only where the API's clear would
 //! change it.
 //!
@@ -23,6 +25,8 @@ use wcontainers_gpu::{
 };
 use wcontainers_gpu_webgpu::WebGpu;
 
+/// Clears a target and answers its words and the clears drawn.
+///
 /// Clears a 2 by 2 target of `format` to `bits` and answers its texels' words and the clears drawn
 /// (integer, float).
 fn clear(b: &mut WebGpu, format: Format, bits: [u32; 4]) -> (Vec<u32>, (u64, u64)) {

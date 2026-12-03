@@ -9,6 +9,8 @@
 use crate::blocks::{decode_block, decoded};
 use wcontainers_gpu::format::Format;
 
+/// A 5:6:5 colour's channels as 8-bit UNORM values.
+///
 /// A 5:6:5 colour's eight-bit channels: each UNORM value converted to 8 bits, rounded to nearest
 /// (the UNORM conversion rule of Direct3D's and Vulkan's format pages).
 fn expand(c: u16) -> [u8; 3] {

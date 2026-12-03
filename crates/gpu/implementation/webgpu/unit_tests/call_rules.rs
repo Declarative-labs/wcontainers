@@ -1,3 +1,5 @@
+//! Refused calls, level views, destroys and costs the interface states.
+//!
 //! Calls the interface refuses, the size a view of a level draws at, and a read back the host
 //! answers costing no submit.
 //!
@@ -34,7 +36,7 @@ const WHITE_WGSL: &str = "
 }
 ";
 
-/// Capturing vertices is absent: WebGPU has no transform feedback.
+/// WebGPU has no transform feedback: capturing vertices is absent.
 #[test]
 fn capturing_vertices_is_absent() {
     let mut b = device();

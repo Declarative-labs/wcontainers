@@ -50,6 +50,9 @@ mod pulled;
 #[path = "tests/scenes/queries.rs"]
 mod queries;
 
+/// The side in texels of the square targets the draw tests draw into.
+const TARGET_SIDE: u32 = 4;
+
 mod arena_ranges;
 mod arena_slices;
 mod bc_blocks;

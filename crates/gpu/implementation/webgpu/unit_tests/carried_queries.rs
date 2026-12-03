@@ -244,6 +244,8 @@ fn spare_slots_given_back_are_taken_again() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// Slots given back wait for their pass part to end.
+///
 /// A slot given back in an open pass part is taken again only after that part, also on a
 /// further page.
 ///

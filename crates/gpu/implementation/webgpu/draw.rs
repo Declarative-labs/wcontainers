@@ -58,6 +58,8 @@ pub(crate) struct Counters {
     /// Query rings made, which resolved query results are taken from as staged bytes are from
     /// the staging ring.
     pub(crate) query_rings: u64,
+    /// Bytes the edge program merged into words, and the pieces it took.
+    ///
     /// Bytes of buffer copies merged into their words by the edge program, and the pieces it
     /// merged them in (edge.rs).
     pub(crate) edge_bytes: u64,
@@ -1409,6 +1411,8 @@ fn streams_inside(gpu: &WebGpu, call: &DrawCall<'_, WebGpu>) -> Result<(), &'sta
     Ok(())
 }
 
+/// The primitives of a draw, each drawn alone, with its base vertex.
+///
 /// The primitives of a draw, each drawn alone, with the base vertex of an indexed draw.
 /// Indirect arguments, and a strip's indices where it restarts, are read back first, which ends
 /// the pass part and waits. None when the read failed.

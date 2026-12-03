@@ -503,6 +503,8 @@ impl QuerySetObj {
         }
     }
 
+    /// Frees the slots given back in the pass part that just ended.
+    ///
     /// Frees the slots given back while the pass part that just ended was open. Every spare slot
     /// is taken after a split, which settles first: a pass begins on page 0, whose slots are all
     /// own slots wherever a query has another own page.

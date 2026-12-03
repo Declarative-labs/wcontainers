@@ -1,4 +1,4 @@
-//! Buffer copies not in whole words: exact bytes, and the words the edge program merges.
+//! Unaligned buffer copies: exact bytes, and the edge cost.
 //!
 //! WebGPU copies whole words at word offsets (`COPY_BUFFER_ALIGNMENT`, 4). A copy whose source and
 //! destination sit at the same place in a word is copied natively but for its edges: the bytes up
@@ -21,11 +21,8 @@ use wcontainers_gpu::{
 };
 use wcontainers_gpu_webgpu::WebGpu;
 
-/// A word.
-const WORD: u64 = 4;
-
-/// Invocations of the edge program's workgroups.
-const GROUP: u64 = 64;
+use crate::GROUP;
+use wcontainers_gpu::STORAGE_WORD as WORD;
 
 /// The largest piece the edge program merges on a device with `limits`.
 fn largest_piece(limits: &wgpu::Limits) -> u64 {
@@ -36,6 +33,8 @@ fn largest_piece(limits: &wgpu::Limits) -> u64 {
     groups.min(window) / WORD * WORD
 }
 
+/// Copies between two buffers, checked on the host; answers the edge cost.
+///
 /// Copies `size` bytes from `src_at` to `dst_at` between two buffers of `total` bytes, the source
 /// counting up and the destination 0xee; checks the bytes against the copy done on the host and
 /// answers the edge bytes and pieces the copy took.

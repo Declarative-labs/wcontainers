@@ -1,3 +1,5 @@
+//! A converted vertex stream is built where it fits one storage binding.
+//!
 //! A converted vertex stream is built where its bytes fit one storage binding, and every element
 //! of it is converted.
 //!
@@ -26,7 +28,7 @@ use wcontainers_gpu_webgpu::WebGpu;
 /// The storage binding the device is made with.
 const BINDING: u64 = 1 << 20;
 /// Bytes from one element to the next, and those an element's attribute takes.
-const STRIDE: u64 = 4;
+const ELEMENT_STRIDE: u64 = 4;
 const SPAN: u64 = 3;
 
 /// Two points, each carrying its element's attribute into its own texel.
@@ -38,18 +40,20 @@ struct O { @builtin(position) p: vec4f, @location(0) @interpolate(flat) v: vec4u
 @fragment fn ps(i: O) -> @location(0) vec4u { return i.v; }
 ";
 
-/// Element `k`'s three bytes.
+/// The three bytes of element `k`.
 fn element(k: u64) -> [u8; 3] {
     [(k % 251) as u8, (k / 251 % 251) as u8, 7]
 }
 
+/// Draws a stream's last two elements; answers their texels.
+///
 /// Draws the last two elements of a stream from `offset` to the end of a buffer of `size`
 /// bytes; answers their texels, or None when the device failed.
 fn last_two(b: &mut WebGpu, size: u64, offset: u64) -> Option<Vec<u32>> {
-    let count = (size - offset - SPAN) / STRIDE + 1;
+    let count = (size - offset - SPAN) / ELEMENT_STRIDE + 1;
     let mut bytes = vec![0u8; size as usize];
     for k in 0..count {
-        let at = (offset + k * STRIDE) as usize;
+        let at = (offset + k * ELEMENT_STRIDE) as usize;
         bytes[at..at + SPAN as usize].copy_from_slice(&element(k));
     }
     let buffer = draw::buffer(b, &bytes, BufferUsage::VERTEX).unwrap();
@@ -59,7 +63,7 @@ fn last_two(b: &mut WebGpu, size: u64, offset: u64) -> Option<Vec<u32>> {
     let raster = b.create_raster(&draw::solid()).unwrap();
     let layout = b
         .create_vertex_layout(&draw::layout(
-            &[(STRIDE as u32, StepMode::Vertex)],
+            &[(ELEMENT_STRIDE as u32, StepMode::Vertex)],
             &[(0, 0, VertexFormat::Uint8x3)],
         ))
         .unwrap();
@@ -155,12 +159,12 @@ fn a_converted_stream_is_built_where_it_fits_one_binding() {
     let into = (align / 2).next_multiple_of(4);
     let offset = (2 << 20) + into;
     // The binding runs from `offset - into`: the stream's bytes up to its last element's end are
-    // `into + (count - 1) * STRIDE + SPAN`, which a buffer ending `BINDING - into` bytes after the
+    // `into + (count - 1) * ELEMENT_STRIDE + SPAN`, which a buffer ending `BINDING - into` bytes after the
     // offset (rounded down to the last whole element) keeps within the binding.
     let fits = offset + BINDING - into;
-    let reach = |size: u64| into + (size - offset - SPAN) / STRIDE * STRIDE + SPAN;
+    let reach = |size: u64| into + (size - offset - SPAN) / ELEMENT_STRIDE * ELEMENT_STRIDE + SPAN;
     assert!(reach(fits) <= BINDING && reach(fits + 4) > BINDING);
-    let count = (fits - offset - SPAN) / STRIDE + 1;
+    let count = (fits - offset - SPAN) / ELEMENT_STRIDE + 1;
     let want: Vec<u32> = [count - 2, count - 1]
         .iter()
         .flat_map(|&k| {

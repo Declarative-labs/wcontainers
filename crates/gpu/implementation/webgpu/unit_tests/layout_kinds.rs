@@ -1,3 +1,5 @@
+//! The bind group layout a program's reads make.
+//!
 //! The bind group layout a program's reads make: one kind a slot, write-only storage textures,
 //! and samplers paired with unfilterable textures in any texture slot.
 //!
@@ -115,7 +117,7 @@ fn read(b: &mut B, texture: &<B as Gpu>::Texture, bytes: usize) -> Vec<u8> {
     out
 }
 
-/// Two stages binding one slot as different kinds fail the device at the draw.
+/// One slot bound as two kinds by two stages fails the device.
 ///
 /// The vertex stage reads slot 32 of set 0 as a texture. A fragment stage reading it as a
 /// texture too draws; one reading it as a uniform buffer fails the device.
@@ -169,6 +171,8 @@ fn two_stages_binding_one_slot_as_different_kinds_fail_the_device() {
     }
 }
 
+/// A store-only storage texture is bound write-only.
+///
 /// A storage texture a program only stores into is bound write-only, so a format WebGPU does not
 /// read and write in one program (`rgba8unorm`) takes it.
 ///
@@ -213,6 +217,8 @@ fn a_store_only_storage_texture_is_bound_write_only() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// A sampler with an unfilterable texture in a later slot is non-filtering.
+///
 /// A sampler paired with an unfilterable texture in the second texture slot is bound
 /// non-filtering, so the draw is taken and reads the texel.
 ///

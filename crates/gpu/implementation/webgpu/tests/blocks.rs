@@ -593,12 +593,16 @@ fn bc_textures_read_back_as_written_natively_and_decoded() {
     sample_and_read_back(|_| false);
 }
 
+/// A model of the BC1 blocks a texture holds, by place.
+///
 /// BC1 blocks by (level, layer or 3D slice, block row, block column), all zero until written:
 /// the blocks a texture holds as WebGPU's copy rules place them, kept with no code of the back
 /// end's.
 #[derive(Default, Clone)]
 struct Held(std::collections::BTreeMap<(u32, u32, u32, u32), [u8; 8]>);
 
+/// A region of a texture in blocks.
+///
 /// A region in blocks: level, first layer (or slice), first block column and row, then layers,
 /// columns and rows.
 #[derive(Clone, Copy, Debug)]
@@ -665,6 +669,8 @@ fn solid(colour: u16) -> [u8; 8] {
     [lo, hi, lo, hi, 0, 0, 0, 0]
 }
 
+/// Solid blocks of fresh colours laid out for a region.
+///
 /// Solid blocks of fresh colours for `area`, rows `pitch` bytes apart and layers `per_layer`
 /// rows apart, the bytes between them 0xee.
 fn solid_data(rng: &mut fastrand::Rng, area: &Blocks, pitch: u32, per_layer: u32) -> Vec<u8> {
@@ -727,6 +733,8 @@ fn texels(area: &Blocks, size: (u32, u32)) -> Extent {
     }
 }
 
+/// BC1 blocks land where WebGPU's copy rules place them.
+///
 /// Writes, copies and read backs of parts of BC1 levels and layers keep each block where
 /// WebGPU's copy rules place it, natively and decoded.
 ///
@@ -1081,6 +1089,8 @@ fn decoded_3d_blocks_are_kept_slice_by_slice() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// Off-edge or past-the-texture regions of a decoded texture fail the device.
+///
 /// Regions of a decoded texture off block edges or past its levels, layers or slices fail the
 /// device.
 ///
@@ -1131,6 +1141,8 @@ fn decoded_regions_off_edges_or_past_the_texture_fail_the_device() {
     }
 }
 
+/// A new decoded texture samples as its zero blocks decode.
+///
 /// A new decoded texture samples as its zero blocks decode, and costs a write only where they
 /// decode to more than zero.
 ///
@@ -1173,6 +1185,8 @@ fn new_decoded_textures_sample_as_their_zero_blocks() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// Copies of several layers keep each layer; empty copies change nothing.
+///
 /// Copies of several layers into a BC texture, from an uncompressed texture and from a buffer,
 /// keep every layer's blocks; copies of no rows or no layers change nothing.
 ///

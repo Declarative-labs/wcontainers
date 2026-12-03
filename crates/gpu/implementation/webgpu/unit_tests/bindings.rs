@@ -24,6 +24,9 @@ use wcontainers_gpu::{
 };
 use wcontainers_gpu_webgpu::WebGpu;
 
+/// The draws of the tests that rename a buffer before each draw.
+const DRAWS: u32 = 3;
+
 fn device() -> WebGpu {
     let backends = match std::env::var("WEBGPU_API").as_deref() {
         Ok("dx12") => wgpu::Backends::DX12,
@@ -116,7 +119,6 @@ fn constants_rewritten_per_draw_make_no_bind_group_per_draw() {
 #[test]
 #[ignore = "a known failure: the uniform arena takes only buffers whose usage is uniform alone"]
 fn constants_as_the_direct3d_11_front_makes_them_rewritten_per_draw_make_no_bind_group_per_draw() {
-    const DRAWS: u32 = 3;
     let mut b = device();
     let k = kit(&mut b, Format::Rgba8Unorm, DRAWS, &draw::opaque());
     let ub = b
@@ -1202,7 +1204,6 @@ fn own_constants(b: &mut WebGpu) -> <WebGpu as Gpu>::Buffer {
 /// checks the sets again (the bind epoch moves once a rename).
 #[test]
 fn a_uniform_renamed_before_each_of_three_draws_is_read_from_its_newest_storage() {
-    const DRAWS: u32 = 3;
     let mut b = device();
     let k = kit(&mut b, Format::Rgba8Unorm, DRAWS, &draw::opaque());
     let ub = own_constants(&mut b);
@@ -1229,7 +1230,6 @@ fn a_uniform_renamed_before_each_of_three_draws_is_read_from_its_newest_storage(
 #[test]
 fn a_vertex_buffer_renamed_before_each_of_three_draws_is_read_from_its_newest_storage() {
     use wcontainers_gpu::draw::VertexBinding;
-    const DRAWS: u32 = 3;
     let mut b = device();
     let k = Kit {
         program: draw::program(&mut b, VERTEX_COLOR_WGSL).unwrap(),
@@ -1372,6 +1372,8 @@ fn bind_groups_not_bound_since_the_last_pruning_go_at_the_next() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// Bind groups are pruned past twice the last kept; live ones stay.
+///
 /// The bind group table is pruned only once it holds more than twice what the last pruning kept,
 /// and a pruning keeps the groups a live set holds.
 ///

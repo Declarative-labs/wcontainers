@@ -1,3 +1,5 @@
+//! A draw's state as the interface states it.
+//!
 //! A draw's state as the interface states it: what it refuses, the scissor only where the raster
 //! block turns it on, the blend constant of each draw, indirect arguments at their offset, and a
 //! set read by two programs whose layouts differ.
@@ -8,8 +10,8 @@
 //!
 //! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
 
-use super::draw;
 use super::writes::device;
+use super::{TARGET_SIDE, draw};
 
 use wcontainers_gpu::{
     Gpu,
@@ -29,9 +31,6 @@ use wcontainers_gpu::{
 use wcontainers_gpu_webgpu::WebGpu;
 
 type B = WebGpu;
-
-/// The target's side in texels.
-const SIDE: u32 = 4;
 
 /// What one triangle adds to each channel, in 255ths.
 const ADDS: u8 = 16;
@@ -84,7 +83,8 @@ fn blend_of(b: &mut B, src: BlendFactor, dst: BlendFactor) -> <B as Gpu>::Blend 
 
 fn rig(b: &mut B, source: &str, scissor: bool) -> Rig {
     let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
-    let (target, view) = draw::texture_2d(b, Format::Rgba8Unorm, SIDE, SIDE, usage).unwrap();
+    let (target, view) =
+        draw::texture_2d(b, Format::Rgba8Unorm, TARGET_SIDE, TARGET_SIDE, usage).unwrap();
     let mut raster = draw::solid();
     raster.scissor = scissor;
     Rig {
@@ -153,19 +153,21 @@ fn texels(b: &mut B, r: &Rig) -> Vec<[u8; 4]> {
             stencil: false,
         },
         extent: Extent {
-            width: SIDE,
-            height: SIDE,
+            width: TARGET_SIDE,
+            height: TARGET_SIDE,
             depth_or_layers: 1,
         },
     };
     let rb = b.read_back(&source).unwrap();
     b.submit();
     b.wait_read(&rb);
-    let mut bytes = vec![0; (SIDE * SIDE * 4) as usize];
+    let mut bytes = vec![0; (TARGET_SIDE * TARGET_SIDE * 4) as usize];
     b.finish_read(rb, &mut bytes);
     bytes.as_chunks::<4>().0.to_vec()
 }
 
+/// Draws past their limits fail the device; at the limits they are taken.
+///
 /// Draws with too many immediates, viewports, scissors or stencil references fail the device; at
 /// the limits they are taken.
 ///
@@ -186,8 +188,8 @@ fn draws_past_their_limits_fail_the_device() {
     let all = ScissorRect {
         x: 0,
         y: 0,
-        width: SIDE,
-        height: SIDE,
+        width: TARGET_SIDE,
+        height: TARGET_SIDE,
     };
     let limit = device().caps().limits.immediate_bytes as usize;
     let at_limit = vec![0u8; limit];
@@ -247,9 +249,9 @@ fn the_scissor_cuts_only_where_the_raster_turns_it_on() {
         });
         b.end_pass();
         let got = texels(&mut b, &r);
-        let want: Vec<[u8; 4]> = (0..SIDE * SIDE)
+        let want: Vec<[u8; 4]> = (0..TARGET_SIDE * TARGET_SIDE)
             .map(|i| {
-                let (x, y) = (i % SIDE, i / SIDE);
+                let (x, y) = (i % TARGET_SIDE, i / TARGET_SIDE);
                 let inside = x == 2 && (1..3).contains(&y);
                 [if inside || !on { ADDS } else { 0 }; 4]
             })
@@ -274,7 +276,7 @@ fn each_draw_blends_with_its_own_constant() {
     let rows = |y| ScissorRect {
         x: 0,
         y,
-        width: SIDE,
+        width: TARGET_SIDE,
         height: 1,
     };
     begin(&mut b, &r);
@@ -288,14 +290,14 @@ fn each_draw_blends_with_its_own_constant() {
     b.end_pass();
     let got = texels(&mut b, &r);
     let byte = |c: [f32; 4]| c.map(|v| (v * 255.0).round() as u8);
-    let want: Vec<[u8; 4]> = (0..SIDE * SIDE)
-        .map(|i| byte(if i / SIDE < 2 { first } else { second }))
+    let want: Vec<[u8; 4]> = (0..TARGET_SIDE * TARGET_SIDE)
+        .map(|i| byte(if i / TARGET_SIDE < 2 { first } else { second }))
         .collect();
     assert_eq!(got, want);
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// Indirect arguments are read at their offset in the buffer.
+/// A draw reads indirect arguments at their offset in the buffer.
 ///
 /// Words before the arguments ask for 3 triangles, the arguments for 2 (indirect) or for 1
 /// triangle in each of 2 instances (indexed indirect, base vertex 3): the target holds two
@@ -348,7 +350,11 @@ fn indirect_arguments_are_read_at_their_offset() {
         });
         b.end_pass();
         let got = texels(&mut b, &r);
-        assert_eq!(got, vec![[2 * ADDS; 4]; (SIDE * SIDE) as usize], "{what}");
+        assert_eq!(
+            got,
+            vec![[2 * ADDS; 4]; (TARGET_SIDE * TARGET_SIDE) as usize],
+            "{what}"
+        );
     }
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
@@ -428,6 +434,9 @@ fn one_set_read_by_two_layouts_binds_a_group_of_each() {
     }
     b.end_pass();
     let got = texels(&mut b, &r);
-    assert_eq!(got, vec![[0, 255, 0, 255]; (SIDE * SIDE) as usize]);
+    assert_eq!(
+        got,
+        vec![[0, 255, 0, 255]; (TARGET_SIDE * TARGET_SIDE) as usize]
+    );
     assert_eq!(b.status(), DeviceStatus::Ok);
 }

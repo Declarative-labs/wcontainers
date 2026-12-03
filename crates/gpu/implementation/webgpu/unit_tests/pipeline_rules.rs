@@ -162,6 +162,8 @@ fn words(b: &mut B, texture: &<B as Gpu>::Texture, bytes: usize) -> Vec<u32> {
         .collect()
 }
 
+/// Blending into an integer target is ignored.
+///
 /// A blend on an integer target is ignored, as in every API: two adding draws of (3, 5, 7, 9)
 /// into `rgba32uint` leave (3, 5, 7, 9).
 #[test]
@@ -204,6 +206,8 @@ fn blending_an_unblendable_format_is_refused_before_a_pipeline() {
     assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));
 }
 
+/// A draw with no colour target has no fragment stage.
+///
 /// A draw with no colour target and no fragment program has no fragment stage: no program
 /// writing nothing is made for it, while one into a colour target is.
 #[test]
@@ -314,7 +318,7 @@ fn a_storage_buffer_is_read_at_its_offset() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// Depth bias moves triangles only.
+/// Only triangles are moved by depth bias.
 ///
 /// With a constant bias of 1000 steps (slope 0), into `depth32float` cleared to 0 with depth
 /// always passing: points and a triangle at depth 0.5. The points leave 0.5; the triangle leaves
