@@ -64,6 +64,8 @@ pub(crate) struct Counters {
     /// merged them in (edge.rs).
     pub(crate) edge_bytes: u64,
     pub(crate) edge_pieces: u64,
+    /// Dispatches of the program converting vertex streams (vertex.rs).
+    pub(crate) conversion_dispatches: u64,
 }
 
 /// An immutable block, made once per distinct value.

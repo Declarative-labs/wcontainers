@@ -172,11 +172,19 @@ fn a_converted_stream_is_built_where_it_fits_one_binding() {
             [u32::from(x), u32::from(y), u32::from(z), 1]
         })
         .collect();
+    let before = b.counters().conversion_dispatches;
     assert_eq!(
         last_two(&mut b, fits, offset),
         Some(want),
         "the largest that fits"
     );
+    // Whole workgroups of 64 elements in one dispatch (within the device's per-dimension limit),
+    // then one for the rest.
+    let whole = count / 64;
+    assert!(whole <= u64::from(b.device.limits().max_compute_workgroups_per_dimension));
+    let dispatches = u64::from(whole > 0) + u64::from(!count.is_multiple_of(64));
+    let made = b.counters().conversion_dispatches - before;
+    assert_eq!(made, dispatches, "dispatches");
     let mut b = make();
     assert_eq!(last_two(&mut b, fits + 4, offset), None, "4 bytes more");
     assert_eq!(b.status(), DeviceStatus::Lost(LossReason::Error));

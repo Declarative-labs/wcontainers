@@ -441,6 +441,7 @@ fn convert_stream(
         if groups == 0 {
             continue;
         }
+        gpu.counters.conversion_dispatches += 1;
         let mut params = Vec::with_capacity(PARAMS);
         let head = [
             (at - start) as u32,
