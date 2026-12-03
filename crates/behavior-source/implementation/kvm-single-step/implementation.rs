@@ -269,12 +269,10 @@ fn to_next(start: u64, found: (Option<Exception>, u64)) -> Option<u64> {
     }
 }
 
-/// Gives the processor after exactly one instruction, from the run as given with a breakpoint where `found` leads.
+/// Gives the processor after exactly one instruction, from the run with a breakpoint where `found` leads.
 ///
-/// It refuses where that run did not end as `found`, the exception and program counter the run that can fetch nothing
-/// after the instruction ended with, says one instruction ends. Where it leads to an address, the run ends there after
-/// the step, or at the breakpoint or a faulting fetch once the CPU went on; where it leads nowhere, the run ends as
-/// `found`.
+/// `found` is where the run that can fetch nothing after the instruction ended. The run must end where that leads, with
+/// no exception or one taken there before anything ran, or as `found` where it leads nowhere; else it is refused.
 fn to_one_instruction(
     start: u64,
     found: (Option<Exception>, u64),

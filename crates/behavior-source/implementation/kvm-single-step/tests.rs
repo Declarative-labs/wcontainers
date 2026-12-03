@@ -2732,8 +2732,7 @@ const ATOMIC_SIGNED_MAXIMUM_SAME: u32 = 0xB825_4047;
 /// [STXR W11, W5, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/STXR--Store-exclusive-register-).
 const STORE_EXCLUSIVE: u32 = 0x880B_7C45;
 
-/// An instruction that leaves its own page as the state holds it reports no change there, though against a page of
-/// zeros it would change it.
+/// Writes of the bytes the own page already holds report no change, though each changes a page of zeros.
 ///
 /// Each value is the one the Arm manual gives. X2 holds the address after the instruction, where the words are
 /// 0x1111_1111, 0, 0x2222_2222 and 0; X5 holds 0x1111_1111, X6 and X7 0, X8 and X9 0x5555_5555 and 0x6666_6666, X10
