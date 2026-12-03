@@ -48,6 +48,8 @@ mod guest_layout;
 mod machine;
 #[cfg(test)]
 mod paging_tests;
+#[cfg(test)]
+mod resolving_tests;
 mod slot;
 #[cfg(test)]
 mod status_tests;
@@ -1217,7 +1219,8 @@ fn resolve_memory(
 }
 
 /// Writes into `latest` the addresses the reaches cover, in address order and apart, each run with the latest change
-/// that reaches it, in time that grows with the number of reaches and never with the addresses they cover.
+/// that reaches it and as long as that change stays the latest, in time that grows with the number of reaches and
+/// never with the addresses they cover.
 fn find_latest(
     reaches: &mut Vec<Reach>,
     bounds: &mut Vec<u64>,
