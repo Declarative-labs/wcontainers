@@ -1639,9 +1639,8 @@ fn draw_in(
             });
         }
     }
-    if last.vertex.len() < call.vertex_buffers.len() {
-        last.vertex.resize(call.vertex_buffers.len(), None);
-    }
+    last.vertex
+        .resize(last.vertex.len().max(call.vertex_buffers.len()), None);
     for (slot, vb) in call.vertex_buffers.iter().enumerate() {
         let Some(vb) = vb else { continue };
         if let Some((_, id, shadow)) = shadows.iter().find(|s| s.0 == slot) {
