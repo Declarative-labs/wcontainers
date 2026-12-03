@@ -76,10 +76,8 @@ enum Served {
     BindCounted(&'static str, &'static str),
     /// A program made from Mesa's `nir_shader` of one stage, which the driver owns once given, and plain data beside it.
     ///
-    /// (kind, structure, Mesa's stage, mesa-compiler's received type of that stage).
-    ///
-    /// C refuses a structure carrying no NIR, or none, and gives back a program of another stage. Rust takes the program
-    /// first, so every refusal after gives it back as it drops (p_state.h:300).
+    /// (kind, structure, Mesa's stage, mesa-compiler's received type of that stage). C gives back a program of another
+    /// stage; Rust takes it first, so a refusal gives it back as it drops (p_state.h:300).
     MakeProgram(&'static str, &'static str, &'static str, &'static str),
 }
 
