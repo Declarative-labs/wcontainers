@@ -1155,3 +1155,27 @@ fn writes_not_in_whole_words_are_each_staged_once() {
     assert_eq!(finish(&mut b, rb, 16), want);
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// The frame report names each slow path taken with its count, and no path not taken.
+#[test]
+fn the_frame_report_names_the_slow_paths_taken() {
+    let mut b = device();
+    let p = draw::prepare(&mut b, scene::Scene::Triangle, draw::Twist::None).unwrap();
+    let t = draw::targets(&mut b, None).unwrap();
+    let vertices: Vec<u8> = bytemuck::cast_slice(&scene::TRIANGLE).to_vec();
+    draw::begin(&mut b, &t, true);
+    for _ in 0..2 {
+        draw::draw(&mut b, &p);
+        b.write_buffer(&p.vertices, 0, &vertices, WriteMode::Ordered);
+    }
+    b.end_pass();
+    b.submit();
+    let report = b.frame_report();
+    assert_eq!(b.slow_paths().counts[SlowPath::WriteSplitPass as usize], 2);
+    assert!(report.contains(" WriteSplitPass=2"), "{report}");
+    assert_eq!(
+        b.slow_paths().counts[SlowPath::PatternClearCopied as usize],
+        0
+    );
+    assert!(!report.contains("PatternClearCopied"), "{report}");
+}
