@@ -158,47 +158,82 @@ pub open spec fn stated_effect<L>(instruction: Instruction<Infallible>, processo
     if instruction is MrsCtrEl0 || instruction is LevelSpecific {
         None
     } else {
-        match decoded_documented(fixed_bits(instruction)) {
-            Some(DocumentedOperation::Integer(operation)) => Some(
-                match integer_effect(processor, word, listed_operands(instruction), operation) {
-                    Ok((write, flags)) => Ok(StatedEffect { write, flags, target: None, opens_exclusive_monitor: false, vector: None }),
-                    Err(exception) => Err(exception),
-                },
-            ),
-            Some(DocumentedOperation::Branch(operation)) => Some(
-                match branch_effect(processor, word, listed_operands(instruction), operation) {
-                    Ok((write, target)) => Ok(StatedEffect { write, flags: None, target, opens_exclusive_monitor: false, vector: None }),
-                    Err(exception) => Err(exception),
-                },
-            ),
-            Some(DocumentedOperation::PointerAuthentication(operation)) => Some(
-                match pointer_authentication_effect(processor, word, operation) {
-                    Ok(write) => Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector: None }),
-                    Err(exception) => Err(exception),
-                },
-            ),
-            // CLREX only opens the exclusive monitor.
-            Some(DocumentedOperation::NoOperation) => Some(Ok(StatedEffect {
+        operation_effect(
+            decoded_documented(fixed_bits(instruction)),
+            instruction is Clrex,
+            listed_operands(instruction),
+            processor,
+            word,
+        )
+    }
+}
+
+/// What the documented operation does with this word and the instruction's listed operands, where its family's
+/// simulation is proven; `clrex` where the instruction is CLREX.
+pub open spec fn operation_effect<L>(
+    operation: Option<DocumentedOperation>,
+    clrex: bool,
+    operands: Seq<crate::operand::Operand>,
+    processor: Processor<L>,
+    word: u32,
+) -> Option<Result<StatedEffect, Exception>> {
+    match operation {
+        Some(DocumentedOperation::Integer(operation)) => Some(
+            match integer_effect(processor, word, operands, operation) {
+                Ok((write, flags)) => Ok(StatedEffect { write, flags, target: None, opens_exclusive_monitor: false, vector: None }),
+                Err(exception) => Err(exception),
+            },
+        ),
+        Some(DocumentedOperation::Branch(operation)) => Some(
+            match branch_effect(processor, word, operands, operation) {
+                Ok((write, target)) => Ok(StatedEffect { write, flags: None, target, opens_exclusive_monitor: false, vector: None }),
+                Err(exception) => Err(exception),
+            },
+        ),
+        Some(DocumentedOperation::PointerAuthentication(operation)) => Some(
+            match pointer_authentication_effect(processor, word, operation) {
+                Ok(write) => Ok(StatedEffect { write, flags: None, target: None, opens_exclusive_monitor: false, vector: None }),
+                Err(exception) => Err(exception),
+            },
+        ),
+        // CLREX only opens the exclusive monitor.
+        Some(DocumentedOperation::NoOperation) => Some(Ok(StatedEffect {
+            write: None,
+            flags: None,
+            target: None,
+            opens_exclusive_monitor: clrex,
+            vector: None,
+        })),
+        Some(DocumentedOperation::Cryptography(operation)) => match cryptography_effect(processor, word, operation) {
+            Some(vector) => Some(Ok(StatedEffect {
                 write: None,
                 flags: None,
                 target: None,
-                opens_exclusive_monitor: instruction is Clrex,
-                vector: None,
+                opens_exclusive_monitor: false,
+                vector: Some(vector),
             })),
-            Some(DocumentedOperation::Cryptography(operation)) => match cryptography_effect(processor, word, operation) {
-                Some(vector) => Some(Ok(StatedEffect {
-                    write: None,
-                    flags: None,
-                    target: None,
-                    opens_exclusive_monitor: false,
-                    vector: Some(vector),
-                })),
-                None => None,
-            },
-            Some(DocumentedOperation::Undefined) => Some(Err(Exception::UndefinedInstruction)),
-            Some(DocumentedOperation::SupervisorCall) => Some(Err(Exception::SupervisorCall { immediate: IMM16.value(word) as u16 })),
-            _ => None,
-        }
+            None => None,
+        },
+        Some(DocumentedOperation::Undefined) => Some(Err(Exception::UndefinedInstruction)),
+        Some(DocumentedOperation::SupervisorCall) => Some(Err(Exception::SupervisorCall { immediate: IMM16.value(word) as u16 })),
+        _ => None,
+    }
+}
+
+/// Whether the outcome and the processor after it are those the stated effect gives: none, changing nothing, where
+/// none is stated; the exception, changing nothing; or the effect applied, with where the next instruction is when it
+/// branches.
+pub open spec fn is_stated_outcome<L>(
+    effect: Option<Result<StatedEffect, Exception>>,
+    before: Processor<L>,
+    after: Processor<L>,
+    outcome: Option<Result<Option<u64>, Exception>>,
+) -> bool {
+    match effect {
+        None => outcome is None && after == before,
+        Some(Err(exception)) => outcome == Some(Err::<Option<u64>, Exception>(exception)) && after == before,
+        Some(Ok(effect)) => outcome == Some(Ok::<Option<u64>, Exception>(effect.target))
+            && stated_applied(monitor_set(before, effect), effect, after),
     }
 }
 
@@ -222,25 +257,40 @@ pub open spec fn stated_applied<L>(before: Processor<L>, effect: StatedEffect, a
 }
 
 /// Applies the documented instruction encoded in the word where its family's simulation is proven, and gives where the
-/// next instruction is when it branches; changes nothing when it returns an exception or none. Each family is one call
-/// whose postcondition states that family's part of [`stated_effect`], so a wrong outcome fails there.
+/// next instruction is when it branches; changes nothing when it returns an exception or none.
 pub fn simulate_stated<LevelSpecific>(
     instruction: Instruction<Infallible>,
     processor: &mut Processor<LevelSpecific>,
     word: u32,
 ) -> (outcome: Option<Result<Option<u64>, Exception>>)
     ensures
-        match stated_effect(instruction, *old(processor), word) {
-            None => outcome is None && *final(processor) == *old(processor),
-            Some(Err(exception)) => outcome == Some(Err::<Option<u64>, Exception>(exception)) && *final(processor) == *old(processor),
-            Some(Ok(effect)) => outcome == Some(Ok::<Option<u64>, Exception>(effect.target))
-                && stated_applied(monitor_set(*old(processor), effect), effect, *final(processor)),
-        },
+        is_stated_outcome(stated_effect(instruction, *old(processor), word), *old(processor), *final(processor), outcome),
 {
     let encoding = to_listed_encoding(instruction)?;
-    match to_documented_operation(instruction) {
-        Some(DocumentedOperation::Integer(operation)) => Some(simulate_integer_outcome(processor, word, encoding.operands, operation)),
-        Some(DocumentedOperation::Branch(operation)) => Some(simulate_branch(processor, word, encoding.operands, operation)),
+    simulate_operation(instruction, to_documented_operation(instruction), encoding.operands, processor, word)
+}
+
+/// The documented operation applied: each family is one call whose postcondition states that family's part of
+/// [`operation_effect`], so a wrong outcome fails there, and the operations are matched apart from the encodings, so a
+/// wrong arm fails here.
+fn simulate_operation<LevelSpecific>(
+    instruction: Instruction<Infallible>,
+    operation: Option<DocumentedOperation>,
+    operands: &[crate::operand::Operand],
+    processor: &mut Processor<LevelSpecific>,
+    word: u32,
+) -> (outcome: Option<Result<Option<u64>, Exception>>)
+    ensures
+        is_stated_outcome(
+            operation_effect(operation, instruction is Clrex, operands@, *old(processor), word),
+            *old(processor),
+            *final(processor),
+            outcome,
+        ),
+{
+    match operation {
+        Some(DocumentedOperation::Integer(operation)) => Some(simulate_integer_outcome(processor, word, operands, operation)),
+        Some(DocumentedOperation::Branch(operation)) => Some(simulate_branch(processor, word, operands, operation)),
         Some(DocumentedOperation::PointerAuthentication(operation)) => Some(
             simulate_pointer_authentication_outcome(processor, word, operation),
         ),
