@@ -38,6 +38,7 @@ fn a_descriptor_past_the_heap_of_another_type_or_device_or_of_no_record_is_refus
     assert_eq!(system_descriptor(Some(&record), Some(device), Some(other), 2, 1), None, "a call of another device");
     assert_eq!(system_descriptor(Some(&record), None, Some(device), 2, 1), None, "a heap no device made");
     assert_eq!(system_descriptor(Some(&record), Some(device), None, 2, 1), None, "a call of an object no device made");
+    assert_eq!(system_descriptor(Some(&record), None, None, 2, 1), None, "no device on either side");
     assert_eq!(system_descriptor(None, Some(device), Some(device), 2, 1), None, "a heap the glue did not record");
 }
 

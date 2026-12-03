@@ -295,6 +295,8 @@ pub enum Exception {
     /// - The serving glue numbers each heap `made_by` serves and answers `start` and `increment` itself, never asking the
     ///   implementation (both are left out of the trait): its own addresses, decoded back to (heap, index) and refused for
     ///   an address that is no descriptor, a heap no longer alive, of another device or type, or an index past its count.
+    ///   A device not recorded or no longer alive, the heap's or the call's, is no device, and refused. A list or a heap
+    ///   `made_by` makes is served only with its device recorded: where the call has none (an export), it is refused.
     Descriptors { handle: &'static str, heap: &'static str, device: &'static str, made_by: &'static str, desc: &'static str, start: &'static str, increment: &'static str },
     /// `method`'s `param` is a descriptor (or, with `list`, the first of a list of them) of a heap of type `heap_type`
     /// (D3D12_DESCRIPTOR_HEAP_TYPE), as the method's documentation states. With `list` = (count, range, most): the list's

@@ -3,8 +3,9 @@
 //! d3d12.h's documentation of each method and the serving glue's own addresses (descriptors.rs), never from the glues' code:
 //!
 //! - the serving glue, called by C as d3d12.dll is, over the recorder: a descriptor reaches the implementation as its heap
-//!   and index; an address that is no descriptor, an index past the heap's count, a heap of another type or device, and a
-//!   heap no longer alive are each refused before the implementation is asked;
+//!   and index; an address that is no descriptor, an index past the heap's count, a heap of another type or device, a
+//!   heap no longer alive, and a call or heap whose device is no longer alive are each refused before the implementation is
+//!   asked; a list the export D3D12CreateDevice would serve with no device is refused (E_NOINTERFACE);
 //! - the calling glue, over a stand-in d3d12.dll in C: a descriptor reaches the system as the heap's start plus the index
 //!   times the device's increment for its type, the stand-in's own; a heap the glue did not record, of another device or
 //!   type, an index past the count, and an object no device made are each refused before the system is called. The
@@ -22,7 +23,7 @@ use wcontainers_direct3d_12::enumerations::{CommandListType, DescriptorHeapFlags
 use wcontainers_direct3d_12::structures::DescriptorHeapDesc;
 use wcontainers_direct3d_12::{Descriptor, Device as _, Direct3D12 as _, GraphicsCommandList as _, UnknownObject};
 use wcontainers_direct3d_12_direct::{Library, SystemDescriptorHeap, SystemDevice, SystemDirect3D12, SystemGraphicsCommandList, exports, heaps_numbered};
-use wcontainers_direct3d_12_recorder::{Recorder, answer_next, arguments_logged, arguments_since, calls};
+use wcontainers_direct3d_12_recorder::{Recorder, answer_next, arguments_logged, arguments_since, calls, live};
 use wcontainers_direct3d_common::enumerations::FeatureLevel;
 
 #[expect(unsafe_code, reason = "descriptors.c, which build.rs compiles under the c-caller feature")]
@@ -74,8 +75,9 @@ const STAND_IN_DSV: u64 = 40;
 /// The stand-in's kinds of object (descriptors.c).
 const STAND_IN_HEAP: i32 = 1;
 const STAND_IN_LIST: i32 = 2;
-/// E_INVALIDARG, as C receives it.
+/// E_INVALIDARG and E_NOINTERFACE, as C receives them.
 const E_INVALIDARG: i32 = wcontainers_component_object_model::constants::E_INVALIDARG.0;
+const E_NOINTERFACE: i32 = wcontainers_component_object_model::constants::E_NOINTERFACE.0;
 
 fn iid(guid: &Guid) -> [u8; 16] {
     guid_bytes(guid)
@@ -370,6 +372,82 @@ fn a_list_refuses_a_descriptor_past_its_heap_of_another_type_or_device_and_more_
     assert_eq!(om_set(list, 9, &[b], true, None), none, "a range of nine");
     let eight: Vec<(u64, u32)> = (0..8).map(|at| (7074, at)).collect();
     assert_eq!(om_set(list, 8, &[b], true, None), om_line(&eight, None), "a range of eight, the most");
+}
+
+/// What the recorder logs for a clear of descriptor `index` of the heap `identity`, with descriptors.c's color.
+fn clear_line(identity: u64, index: u32) -> Vec<String> {
+    vec![format!("ID3D12GraphicsCommandList::ClearRenderTargetView(render_target_view=\"#direct3d_12::DescriptorHeap@{identity} at {index}\", color_rgba=[0.25, 0.5, 0.75, 1.0], rects=[])")]
+}
+
+// Owners: a descriptor passes only when its heap's device and the call's device are the same, both alive. Each refusal is
+// stated for the three cases, same device, another device and no device (none recorded, or none alive).
+
+#[test]
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn the_export_refuses_a_list_it_would_serve_with_no_device() {
+    // D3D12CreateDevice's riid is "the GUID for the device interface" (d3d12.h); a list answered for it would have no device
+    // to judge its descriptors by: refused, the out-pointer written null, the implementation's list given back.
+    let served = Served::new();
+    let asked = calls("D3D12CreateDevice").len();
+    let before = live();
+    let mut list: Raw = core::ptr::without_provenance_mut(1);
+    // SAFETY: `create` is the serving glue's export D3D12CreateDevice; the id and the out-pointer are ours.
+    let status = unsafe { desc_create_device(served.create, iid(&ids::IID_ID3D12_GRAPHICS_COMMAND_LIST).as_ptr(), &raw mut list) };
+    assert_eq!(calls("D3D12CreateDevice").len(), asked + 1, "the implementation was asked, and answered a list");
+    assert_eq!(status, E_NOINTERFACE);
+    assert!(list.is_null(), "nothing served");
+    assert_eq!(live(), before, "the implementation's list given back");
+    let device = served.device();
+    assert!(!device.is_null(), "a device is still served");
+    assert_eq!(release(device), 0);
+}
+
+#[test]
+fn a_list_whose_device_is_gone_has_no_owner_and_refuses_every_descriptor() {
+    let served = Served::new();
+    let gone = served.device();
+    let device = served.device();
+    let orphan = list(gone);
+    let own = heap(gone, RTV, 2, 7081);
+    let rtv = heap(device, RTV, 2, 7082);
+    let dsv = heap(device, DSV, 2, 7083);
+    let (o, r, d) = (start(own), start(rtv), start(dsv));
+    assert_eq!(clear(orphan, o + SERVED_INCREMENT), clear_line(7081, 1), "same device, alive");
+    assert_eq!(clear(orphan, r + SERVED_INCREMENT), Vec::<String>::new(), "another device");
+    assert_eq!(release(gone), 0, "the device's last reference: its list and heap hold none");
+    let none: Vec<String> = Vec::new();
+    assert_eq!(clear(orphan, r + SERVED_INCREMENT), none, "a live device's heap cleared by a list with no device");
+    assert_eq!(om_set(orphan, 1, &[r], false, None), none, "as a render target");
+    assert_eq!(om_set(orphan, 2, &[r], true, None), none, "as a range of render targets");
+    assert_eq!(om_set(orphan, 0, &[], false, Some(d + SERVED_INCREMENT)), none, "as the depth stencil view's");
+    assert_eq!(clear(orphan, o + SERVED_INCREMENT), none, "its own heap: no device on either side");
+    assert_eq!(om_set(orphan, 1, &[o], false, None), none, "the same as a render target");
+    let alive = list(device);
+    assert_eq!(clear(alive, r + SERVED_INCREMENT), clear_line(7082, 1), "the same descriptors pass on a list of their device");
+    assert_eq!(om_set(alive, 2, &[r], true, Some(d + SERVED_INCREMENT)), om_line(&[(7082, 0), (7082, 1)], Some((7083, 1))));
+}
+
+#[test]
+fn a_heap_whose_device_is_gone_has_no_owner_and_is_refused_to_every_device() {
+    let served = Served::new();
+    let gone = served.device();
+    let device = served.device();
+    let alive = list(device);
+    let theirs = heap(gone, RTV, 2, 7091);
+    let their_dsv = heap(gone, DSV, 2, 7092);
+    let their_srv = heap(gone, CBV_SRV_UAV, 2, 7093);
+    let rtv = heap(device, RTV, 1, 7094);
+    let (t, td, ts, r) = (start(theirs), start(their_dsv), start(their_srv), start(rtv));
+    assert_eq!(create_rtv(gone, t + SERVED_INCREMENT), rtv_line(7091, 1), "same device, alive");
+    assert_eq!(create_rtv(device, t + SERVED_INCREMENT), Vec::<String>::new(), "another device");
+    assert_eq!(release(gone), 0, "the device's last reference: its heaps hold none");
+    let none: Vec<String> = Vec::new();
+    assert_eq!(create_rtv(device, t + SERVED_INCREMENT), none, "a render target view into a heap with no device");
+    assert_eq!(create_srv(device, ts + SERVED_INCREMENT), none, "a shader resource view into one");
+    assert_eq!(clear(alive, t + SERVED_INCREMENT), none, "cleared by a list of a live device");
+    assert_eq!(om_set(alive, 1, &[t], false, None), none, "as a render target");
+    assert_eq!(om_set(alive, 1, &[r], false, Some(td + SERVED_INCREMENT)), none, "as the depth stencil view's");
+    assert_eq!(om_set(alive, 1, &[r], false, None), om_line(&[(7094, 0)], None), "its own device's heap still passes");
 }
 
 // ---- The calling glue, over the stand-in.

@@ -811,7 +811,10 @@ impl Writer<'_, '_> {
                             // making method made (a heap another method made has no number, and no descriptor of it passes).
                             let heap_elsewhere = self.descriptor_kinds(api_of).is_some_and(|(_, heap)| heap == kind) && made_heap.is_none();
                             let judged = self.descriptor_device_kinds(api_of).contains(&kind) && !heap_elsewhere;
-                            let mut made_record = if device_maker && judged { "this_weak.map_or_else(record, |weak| record_related(crate::heaps::DEVICE_ROLE, weak))".to_string() } else { "record()".to_string() };
+                            // A judged kind is served only with its device recorded: refused where the call has none (an
+                            // export, a method of another kind, or a device no longer alive).
+                            let device = if device_maker { "this_weak" } else { "None" };
+                            let mut made_record = if judged { fail(&format!("crate::heaps::device_record({device})"), "E_NOINTERFACE") } else { "record()".to_string() };
                             let mut entered = String::new();
                             // A heap the descriptor line's making method made: its description and number recorded, and the
                             // heap entered in the numbering once served.
