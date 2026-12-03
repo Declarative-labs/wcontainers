@@ -1491,6 +1491,50 @@ fn a_page_the_access_does_not_reach_takes_one_permission() {
     );
 }
 
+/// The states come grouped by what their data pages hold and allow: the states with one permission of each data page
+/// and one fill are consecutive, so a run never comes back to data pages it has left.
+#[test]
+fn the_states_come_grouped_by_what_their_data_pages_hold_and_allow() {
+    let (mut grouped, mut checked) = (0, 0);
+    for instruction in Arm64::<User>::list_instructions() {
+        let types: Vec<_> = Arm64InputDomain.list_operand_types(instruction).collect();
+        let pages: Vec<usize> = [
+            OperandType::DataPagePermission(DataPage::Lower),
+            OperandType::DataPagePermission(DataPage::Upper),
+            OperandType::MemoryFill,
+        ]
+        .into_iter()
+        .filter_map(|wanted| types.iter().position(|t| *t == wanted))
+        .collect();
+        if pages.is_empty() {
+            continue;
+        }
+        let Ok(operands) =
+            CriticalValueCut::default().generate_operands_within(instruction, usize::MAX)
+        else {
+            panic!("{instruction:?}: an unbounded walk stops");
+        };
+        let mut left: Vec<Vec<OperandValue>> = Vec::new();
+        let mut current: Option<Vec<OperandValue>> = None;
+        for state in &operands {
+            let key: Vec<OperandValue> = pages.iter().map(|page| state[*page]).collect();
+            if current.as_ref() == Some(&key) {
+                continue;
+            }
+            assert!(
+                !left.contains(&key),
+                "{instruction:?}: the data pages {key:?} come back after others"
+            );
+            left.extend(current.replace(key));
+        }
+        checked += 1;
+        if !left.is_empty() {
+            grouped += 1;
+        }
+    }
+    assert!(grouped > 0, "{grouped} of {checked}");
+}
+
 /// The fields of the offset a load or store adds to its base, as its record lists them: an immediate's, a split
 /// immediate's, or a register's with its extension.
 fn to_offset_fields(instruction: Instruction<Infallible>) -> Vec<Field> {
