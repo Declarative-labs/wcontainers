@@ -4,8 +4,8 @@
 
 use std::borrow::Cow;
 
-use aarch64_cpu::registers::ESR_EL1;
 use aarch64_cpu::registers::ESR_EL1::EC::Value as Class;
+use aarch64_cpu::registers::{ESR_EL1, MDSCR_EL1};
 use wcontainers_abi::PAGE_SIZE;
 use wcontainers_behavior_source::BehaviorSource;
 use wcontainers_processor_architecture::{ExecutionState, MemoryDelta, ProcessorArchitecture};
@@ -19,11 +19,12 @@ use crate::guest_layout::{HANDLER_HALF, linear};
 use crate::machine::{Register, goes_on};
 use crate::syndrome::{to_exception, to_syndrome};
 use crate::{
-    ARENA, ARENA_START, BOOT_MAP, EntryPath, HANDLER, HANDLER_CODE, HANDLER_STACK, KEPT_ENTRIES,
-    KvmSingleStepMachine, MOST_CHANGES_PAIRED, MappedRange, MemoryLoading, Reach, Refusal,
-    Resolved, UNMAPPED_TABLES, WINDOW_BYTES, count_resident_pages, count_tables, find_latest,
-    join_across_windows, release_excess_room, resolve_memory, to_page_entry, to_table_entry,
-    to_unmapped_entry, unmapped_table, untrapping_sme,
+    ARENA, ARENA_START, BOOT_MAP, BREAKPOINT_AT_EL0, EntryPath, HANDLER, HANDLER_CODE,
+    HANDLER_STACK, KEPT_ENTRIES, KvmSingleStepMachine, MOST_CHANGES_PAIRED, MappedRange,
+    MemoryLoading, NO_BREAKPOINT, Reach, Refusal, Resolved, UNMAPPED_TABLES, WINDOW_BYTES,
+    count_resident_pages, count_tables, find_latest, join_across_windows, release_excess_room,
+    resolve_memory, to_page_entry, to_table_entry, to_unmapped_entry, unmapped_table,
+    untrapping_sme,
 };
 
 /// Class-specific bits that each name something in some class: none, a level 0 write fault, the most a BRK comment
@@ -2731,6 +2732,16 @@ const ATOMIC_UNSIGNED_MAXIMUM_SAME: u32 = 0xB825_6047;
 const ATOMIC_SIGNED_MAXIMUM_SAME: u32 = 0xB825_4047;
 /// [STXR W11, W5, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/STXR--Store-exclusive-register-).
 const STORE_EXCLUSIVE: u32 = 0x880B_7C45;
+/// [STLXR W11, W5, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/STLXR--Store-release-exclusive-register-).
+const STORE_RELEASE_EXCLUSIVE: u32 = 0x880B_FC45;
+/// [STXP W11, W5, W7, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/STXP--Store-exclusive-pair-of-registers-).
+const STORE_EXCLUSIVE_PAIR: u32 = 0x882B_1C45;
+/// [STR Z0, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/SVE-Instructions/STR--vector---Store-vector-register-).
+const STORE_SAME_SCALABLE_VECTOR: u32 = 0xE580_4040;
+/// [ST1W](https://developer.arm.com/documentation/ddi0602/latest/SVE-Instructions/ST1W--scalar-plus-immediate---Contiguous-store-words-from-vector--immediate-index--) of Z0's words under P0 to \[X2\].
+const STORE_SAME_WORDS_UNDER_PREDICATE: u32 = 0xE540_E040;
+/// P0 with each word's element on at the shortest vector length: the lowest of each four bits, one a byte.
+const EVERY_WORD: u16 = 0x1111;
 
 /// Writes of the bytes the own page already holds report no change, though each changes a page of zeros.
 ///
@@ -2739,8 +2750,9 @@ const STORE_EXCLUSIVE: u32 = 0x880B_7C45;
 /// 0x33_1111_1111, and V0 the sixteen bytes. STR, STRB, STP, STLR and STR Q0 store the bytes already there. CAS
 /// compares 0 with 0x1111_1111, stores nothing and loads 0x1111_1111 into W6; CASP compares 0, 0 with 0x1111_1111, 0,
 /// stores nothing and loads the pair into W6 and W7. SWP stores 0x1111_1111 over itself, and LDSET, LDUMAX and LDSMAX
-/// leave 0x1111_1111 as it is; each loads it into W7. STXR with the monitor open stores nothing and gives W11 1. STR
-/// X10 changes only the byte after the first word, to 0x33. Each leads to the next word.
+/// leave 0x1111_1111 as it is; each loads it into W7. STXR, STLXR and STXP with the monitor open store nothing and give
+/// W11 1. Where the chip has SVE, at the shortest vector length, STR Z0 and ST1W with P0 on for each word store the
+/// sixteen bytes V0 holds. STR X10 changes only the byte after the first word, to 0x33. Each leads to the next word.
 #[test]
 #[ignore = "needs KVM"]
 fn an_instruction_that_leaves_its_own_page_as_the_state_holds_it_reports_no_change_there() {
@@ -2783,6 +2795,25 @@ fn an_instruction_that_leaves_its_own_page_as_the_state_holds_it_reports_no_chan
                 [0, 0, EXCLUSIVE_FAILED],
             ),
             (
+                "stlxr fails",
+                STORE_RELEASE_EXCLUSIVE,
+                none(),
+                [0, 0, EXCLUSIVE_FAILED],
+            ),
+            (
+                "stxp fails",
+                STORE_EXCLUSIVE_PAIR,
+                none(),
+                [0, 0, EXCLUSIVE_FAILED],
+            ),
+            ("str z0 same", STORE_SAME_SCALABLE_VECTOR, none(), [0, 0, 0]),
+            (
+                "st1w same",
+                STORE_SAME_WORDS_UNDER_PREDICATE,
+                none(),
+                [0, 0, 0],
+            ),
+            (
                 "str one byte different",
                 STORE_ONE_BYTE_DIFFERENT,
                 vec![(second_word, vec![0x33])],
@@ -2794,6 +2825,10 @@ fn an_instruction_that_leaves_its_own_page_as_the_state_holds_it_reports_no_chan
                 let mut chip = to_machine(loading);
                 chip.entry_path = entry_path;
                 for (name, word, changed, loaded) in &cases {
+                    let scalable = [STORE_SAME_SCALABLE_VECTOR, STORE_SAME_WORDS_UNDER_PREDICATE];
+                    if scalable.contains(word) && !chip.scalable_vectors {
+                        continue;
+                    }
                     let words: Vec<u32> = [*word].into_iter().chain(OWN_PAGE_WORDS).collect();
                     let mut state = to_program(CODE, &words, CODE..CODE + PAGE_SIZE);
                     state.memory_mutations[0] = to_permission(
@@ -2810,6 +2845,9 @@ fn an_instruction_that_leaves_its_own_page_as_the_state_holds_it_reports_no_chan
                     registers[9] = PAIR_STORED[1];
                     registers[10] = ONE_BYTE_DIFFERENT;
                     state.processor.vector_registers[0] = own_bytes;
+                    if chip.scalable_vectors {
+                        state.processor.predicate_registers[0] = EVERY_WORD;
+                    }
                     let own = state.memory_mutations.len();
                     let after = to_after(&mut chip, state);
                     let mut changes: Vec<(u64, Vec<u8>)> = after.memory_mutations[own..]
@@ -2839,6 +2877,137 @@ fn an_instruction_that_leaves_its_own_page_as_the_state_holds_it_reports_no_chan
                     );
                 }
             }
+        }
+    });
+}
+
+/// DBGBCR0_EL1 for a breakpoint at EL0 alone on an A64 instruction.
+///
+/// [DBGBCR0_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/DBGBCR-n--EL1--Debug-Breakpoint-Control-Registers)
+/// holds E (bit 0) 1, PMC (bits 2:1) 0b10, BAS (bits 8:5) 0b1111, and every other field 0, BT an unlinked address
+/// match among them.
+const EL0_INSTRUCTION_BREAKPOINT: u64 = 0b1_1110_0101;
+/// BAS of DBGBCR0_EL1, bits 8:5, which reads as all ones where no exception level has AArch32.
+const BYTE_ADDRESS_SELECT: u64 = 0b1111 << 5;
+/// The value of an exception level's field of ID_AA64PFR0_EL1 where the level runs AArch32 as well as AArch64.
+///
+/// [ID_AA64PFR0_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/ID-AA64PFR0-EL1--AArch64-Processor-Feature-Register-0)
+/// holds a 4-bit field for each of EL0 to EL3, in bits 3:0 to 15:12.
+const AARCH32_TOO: u64 = 0b0010;
+/// Bits of each exception level's field in ID_AA64PFR0_EL1.
+const LEVEL_FIELD_BITS: u32 = 4;
+/// EL0 to EL3.
+const EXCEPTION_LEVELS: u32 = 4;
+
+/// The breakpoint put on is the one the Arm manual gives for EL0 alone on an A64 instruction.
+///
+/// The one taken off has every field 0.
+#[test]
+fn the_breakpoint_controls_hold_the_fields_the_arm_manual_gives() {
+    assert_eq!(
+        (BREAKPOINT_AT_EL0, NO_BREAKPOINT),
+        (EL0_INSTRUCTION_BREAKPOINT, u64::MIN)
+    );
+}
+
+/// Breakpoint 0 is on at EL0 alone where the instruction leads, and off where it leads nowhere.
+///
+/// After a state whose instruction leads to the next word, it is on at that word; after one whose instruction leads
+/// nowhere, its control register holds E and PMC 0, so it matches nothing. NOP leads to the next word; SVC takes its exception after itself. The register reads back as written but for BAS,
+/// which reads as all ones where no exception level has AArch32, as on a Neoverse V2.
+#[test]
+#[ignore = "needs KVM"]
+fn breakpoint_0_is_on_at_el0_where_the_instruction_leads_and_off_where_it_leads_nowhere() {
+    within_deadline(|| {
+        let read = |chip: &KvmSingleStepMachine, register| match chip.machine.get(register) {
+            Ok(value) => value,
+            Err(error) => panic!("{register:?}: {error:?}"),
+        };
+        let code = CODE..CODE + PAGE_SIZE;
+        for loading in LOADINGS {
+            for entry_path in ENTRY_PATHS {
+                let mut chip = to_machine(loading);
+                chip.entry_path = entry_path;
+                let features = read(&chip, Register::ProcessorFeatures);
+                let has_aarch32 = (0..EXCEPTION_LEVELS)
+                    .any(|level| (features >> (level * LEVEL_FIELD_BITS)) & FIELD == AARCH32_TOO);
+                let off = if has_aarch32 {
+                    u64::MIN
+                } else {
+                    BYTE_ADDRESS_SELECT
+                };
+                to_after(
+                    &mut chip,
+                    to_program(CODE, &[NO_OPERATION, BREAKPOINT], code.clone()),
+                );
+                let observed = (
+                    read(&chip, Register::BreakpointControl),
+                    read(&chip, Register::BreakpointAddress),
+                );
+                println!("{loading:?} {entry_path:?} nop: {observed:#x?}");
+                assert_eq!(
+                    observed,
+                    (EL0_INSTRUCTION_BREAKPOINT, CODE + 4),
+                    "{loading:?} {entry_path:?}"
+                );
+                to_after(
+                    &mut chip,
+                    to_program(CODE, &[SUPERVISOR_CALL, BREAKPOINT], code.clone()),
+                );
+                assert_eq!(
+                    read(&chip, Register::BreakpointControl),
+                    off,
+                    "{loading:?} {entry_path:?} svc, AArch32 {has_aarch32}"
+                );
+            }
+        }
+    });
+}
+
+/// A run that ends past where the instruction leads is refused, and nothing is written.
+///
+/// That is a run as given that ends other than where the run that found the next address leads.
+///
+/// MDSCR_EL1 with SS set and MDE clear keeps software step on and turns breakpoints off, so breakpoint 0 at the next
+/// word stops nothing. A chip that lets the next instruction run under a step over CPP RCTX, as a Neoverse V2 does,
+/// then runs MOV X0, #5 too and ends at the word after it with no exception, while the run that can fetch nothing after
+/// CPP RCTX leads to the next word. Where the chip traps CPP RCTX at EL0, both runs end at it alike and the state runs.
+#[test]
+#[ignore = "needs KVM"]
+fn a_run_that_goes_on_past_where_the_instruction_leads_is_refused() {
+    within_deadline(|| {
+        let state = to_program(
+            CODE,
+            &[RESTRICT_PREFETCH_PREDICTION, MOVE_FIVE, BREAKPOINT],
+            CODE..CODE + PAGE_SIZE,
+        );
+        let breakpoints_off = |chip: &mut KvmSingleStepMachine| {
+            if let Err(error) = chip
+                .machine
+                .set(Register::DebugControl, MDSCR_EL1::SS::SET.value)
+            {
+                panic!("MDSCR_EL1: {error:?}");
+            }
+        };
+        for loading in LOADINGS {
+            let (exception, ..) = run_on(&mut to_machine(loading), &state);
+            if matches!(exception, Some(Exception::SystemAccessTrapped(_))) {
+                println!("{loading:?}: the chip traps CPP RCTX at EL0");
+                continue;
+            }
+            let refusal = to_error(loading, breakpoints_off, &state);
+            println!("{loading:?}: {refusal:x?}");
+            assert!(
+                matches!(
+                    refusal,
+                    Refusal::NotOneInstruction {
+                        next: Some(next),
+                        program_counter,
+                        exception: None,
+                    } if next == CODE + 4 && program_counter == CODE + 8
+                ),
+                "{loading:?}: {refusal:x?}"
+            );
         }
     });
 }

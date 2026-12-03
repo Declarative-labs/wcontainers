@@ -159,9 +159,8 @@ fn untrapping_sme(cpacr: u64, features1: u64) -> u64 {
 ///
 /// [DBGBCR0_EL1](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/DBGBCR-n--EL1--Debug-Breakpoint-Control-Registers)
 /// has E (bit 0) set, PMC (bits 2:1) 0b10, BAS (bits 8:5) 0b1111, and BT (bits 23:20, an unlinked address match) and
-/// every other field 0. The fields lie apart, so each sum is of bits that do not meet. No run here tells PMC 0b10 from
-/// 0b11, which adds EL1, where MDSCR_EL1.KDE clear keeps a breakpoint from being taken; nor BAS 0b1111, the only value
-/// the Arm manual gives an A64 breakpoint, from 0b0000, which a Neoverse V2 matches alike.
+/// every other field 0. The fields lie apart, so each sum is of bits that do not meet. BAS 0b1111 is the only value the
+/// Arm manual gives an A64 breakpoint; where no exception level has AArch32, as on a Neoverse V2, BAS is RES1.
 const BREAKPOINT_AT_EL0: u64 = 1 + (0b10 << 1) + (0b1111 << 5);
 /// DBGBCR0_EL1 with every field 0, E among them, so that breakpoint 0 matches nothing.
 ///
