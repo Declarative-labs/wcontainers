@@ -135,6 +135,40 @@ fn is_first_register_choice(types: &[OperandType], state: &[OperandValue]) -> bo
     })
 }
 
+/// The field a register number operand encodes; none for any other operand.
+const fn to_register_number_field(operand_type: OperandType) -> Option<Field> {
+    match operand_type {
+        OperandType::RegisterNumber(field)
+        | OperandType::VectorRegisterNumber(field)
+        | OperandType::ScalableVectorNumber { field, .. }
+        | OperandType::VectorListNumber(field)
+        | OperandType::PredicateRegisterNumber(field)
+        | OperandType::PredicateNumber(field) => Some(field),
+        _ => None,
+    }
+}
+
+/// No two register number operands of a listed instruction encode one field, so each register operand's number is
+/// chosen alone.
+#[test]
+fn no_two_register_operands_of_an_instruction_encode_one_field() {
+    let mut operands = 0;
+    for instruction in Arm64::<User>::list_instructions() {
+        let fields: Vec<Field> = Arm64InputDomain
+            .list_operand_types(instruction)
+            .filter_map(to_register_number_field)
+            .collect();
+        for (place, field) in fields.iter().enumerate() {
+            assert!(
+                !fields[place + 1..].contains(field),
+                "{instruction:?}: {fields:?}"
+            );
+        }
+        operands += fields.len();
+    }
+    assert!(operands > 0);
+}
+
 /// The bits of [FPCR](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/FPCR--Floating-point-Control-Register)
 /// a Neoverse V2 holds: AHP (26), DN (25), FZ (24), RMode (23:22) and FZ16 (19).
 const NEOVERSE_V2_FPCR_BITS: u64 = (1 << 26) | (1 << 25) | (1 << 24) | (0b11 << 22) | (1 << 19);

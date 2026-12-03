@@ -1114,45 +1114,34 @@ impl Cut {
 
 /// Each choice of register numbers, as the value of each register operand: first every operand names a register of
 /// its own, then each names each special register of its kind while the others keep theirs, then each two of a kind
-/// name one register, an ordinary one and each special one. Operands that encode one field name one register. The
-/// kinds are the general-purpose, the vector and the predicate registers. An instruction with no register operand has
-/// one choice, which names none.
+/// name one register, an ordinary one and each special one. The kinds are the general-purpose, the vector and the
+/// predicate registers. An instruction with no register operand has one choice, which names none.
 ///
 /// # Panics
 ///
-/// When an instruction names more registers of a kind than the domain gives distinct numbers, or when two operands that
-/// encode one field take different register numbers.
+/// When an instruction names more registers of a kind than the domain gives distinct numbers, or when one operand of a
+/// kind takes a number another of the kind has no value for.
 fn to_register_assignments(
     domain: Arm64InputDomain,
     types: &[OperandType],
     values: &[Vec<OperandValue>],
 ) -> Vec<Vec<(usize, usize)>> {
-    let field = |operand_type: OperandType| match operand_type {
-        OperandType::RegisterNumber(field) => Some((field, RegisterKind::General)),
-        OperandType::VectorRegisterNumber(field)
-        | OperandType::ScalableVectorNumber { field, .. }
-        | OperandType::VectorListNumber(field) => Some((field, RegisterKind::Vector)),
-        OperandType::PredicateRegisterNumber(field) | OperandType::PredicateNumber(field) => {
-            Some((field, RegisterKind::Predicate))
+    let kind = |operand_type: OperandType| match operand_type {
+        OperandType::RegisterNumber(_) => Some(RegisterKind::General),
+        OperandType::VectorRegisterNumber(_)
+        | OperandType::ScalableVectorNumber { .. }
+        | OperandType::VectorListNumber(_) => Some(RegisterKind::Vector),
+        OperandType::PredicateRegisterNumber(_) | OperandType::PredicateNumber(_) => {
+            Some(RegisterKind::Predicate)
         }
         _ => None,
     };
-    // The first operand of each field, with its kind, and each register operand with the place of its field there.
-    let mut named: Vec<(usize, Field, RegisterKind)> = Vec::new();
-    let mut places: Vec<(usize, usize)> = Vec::new();
-    for (index, operand_type) in types.iter().enumerate() {
-        let Some((field, kind)) = field(*operand_type) else {
-            continue;
-        };
-        let place = match named.iter().position(|(_, other, _)| *other == field) {
-            Some(place) => place,
-            None => {
-                named.push((index, field, kind));
-                named.len() - 1
-            }
-        };
-        places.push((index, place));
-    }
+    // Each register operand, with its kind.
+    let named: Vec<(usize, RegisterKind)> = types
+        .iter()
+        .enumerate()
+        .filter_map(|(index, operand_type)| kind(*operand_type).map(|kind| (index, kind)))
+        .collect();
     let distinct = |index: usize| -> Vec<OperandValue> {
         domain
             .generate_distinct_register_numbers(types[index])
@@ -1168,7 +1157,7 @@ fn to_register_assignments(
     let mut used = [0_usize; REGISTER_KINDS];
     let base: Vec<OperandValue> = named
         .iter()
-        .map(|(index, _, kind)| {
+        .map(|(index, kind)| {
             let own = distinct(*index);
             let place = &mut used[*kind as usize];
             let Some(number) = own.get(*place).copied() else {
@@ -1179,15 +1168,15 @@ fn to_register_assignments(
         })
         .collect();
     let mut assignments = vec![base.clone()];
-    for (place, (index, _, _)) in named.iter().enumerate() {
+    for (place, (index, _)) in named.iter().enumerate() {
         for number in special(*index) {
             let mut assignment = base.clone();
             assignment[place] = number;
             assignments.push(assignment);
         }
     }
-    for (first, (index, _, kind)) in named.iter().enumerate() {
-        for (second, (_, _, other)) in named.iter().enumerate().skip(first + 1) {
+    for (first, (index, kind)) in named.iter().enumerate() {
+        for (second, (_, other)) in named.iter().enumerate().skip(first + 1) {
             if kind != other {
                 continue;
             }
@@ -1208,14 +1197,12 @@ fn to_register_assignments(
     unique
         .into_iter()
         .map(|assignment| {
-            places
+            named
                 .iter()
-                .map(|&(index, place)| {
-                    let Some(value) = values[index]
-                        .iter()
-                        .position(|value| *value == assignment[place])
-                    else {
-                        panic!("operands that encode one field take the same register numbers in {types:?}")
+                .zip(assignment)
+                .map(|(&(index, _), number)| {
+                    let Some(value) = values[index].iter().position(|value| *value == number) else {
+                        panic!("register number {number:?} is not a value of operand {index} in {types:?}")
                     };
                     (index, value)
                 })
