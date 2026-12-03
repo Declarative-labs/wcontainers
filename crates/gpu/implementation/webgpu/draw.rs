@@ -1661,10 +1661,9 @@ fn draw_in(
         let b = buffer_of(gpu, vb.buffer).ok_or(GpuError::GONE)?;
         let now = Some((b.id, b.generation.get(), vb.offset));
         if last.vertex[slot] != now {
-            rp.set_vertex_buffer(
-                slot as u32,
-                b.raw.borrow().slice(b.base.get() + vb.offset..),
-            );
+            // The arena holds uniform-only buffers alone (its usage has no VERTEX, INDEX or
+            // INDIRECT), so vertex, index and indirect buffers start at byte 0 of their storage.
+            rp.set_vertex_buffer(slot as u32, b.raw.borrow().slice(vb.offset..));
             b.used_in.set(gpu.serial);
             last.vertex[slot] = now;
         }
@@ -1673,7 +1672,7 @@ fn draw_in(
         let b = buffer_of(gpu, i.buffer).ok_or(GpuError::GONE)?;
         let now = Some((b.id, b.generation.get(), i.offset, format));
         if last.index != now {
-            rp.set_index_buffer(b.raw.borrow().slice(b.base.get() + i.offset..), format);
+            rp.set_index_buffer(b.raw.borrow().slice(i.offset..), format);
             b.used_in.set(gpu.serial);
             last.index = now;
         }
@@ -1765,12 +1764,12 @@ fn draw_in(
         DrawRange::Indirect { args, offset } => {
             let args = buffer_of(gpu, args).ok_or(GpuError::GONE)?;
             args.used_in.set(gpu.serial);
-            rp.draw_indirect(&args.raw.borrow(), args.base.get() + offset);
+            rp.draw_indirect(&args.raw.borrow(), *offset);
         }
         DrawRange::IndexedIndirect { args, offset } => {
             let args = buffer_of(gpu, args).ok_or(GpuError::GONE)?;
             args.used_in.set(gpu.serial);
-            rp.draw_indexed_indirect(&args.raw.borrow(), args.base.get() + offset);
+            rp.draw_indexed_indirect(&args.raw.borrow(), *offset);
         }
     }
     Ok(())
@@ -1835,7 +1834,8 @@ pub(crate) fn dispatch_impl(
         DispatchGroups::Indirect { args, offset } => {
             let args = buffer_of(gpu, args).ok_or(GpuError::Invalid(GpuError::GONE))?;
             args.used_in.set(gpu.serial);
-            Some((args.raw.borrow().clone(), args.base.get() + offset))
+            // Never in the arena, so at byte 0 of its storage (draw_in).
+            Some((args.raw.borrow().clone(), *offset))
         }
         DispatchGroups::Direct(_) => None,
     };

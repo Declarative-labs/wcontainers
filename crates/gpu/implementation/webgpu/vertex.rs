@@ -415,7 +415,8 @@ fn convert_stream(
         return Ok(shadow);
     }
     let raw = src.raw.borrow().clone();
-    let at = src.base.get() + offset;
+    // A vertex buffer is never in the arena, so it starts at byte 0 of its storage.
+    let at = offset;
     let limits = gpu.device.limits();
     let start = at & !(u64::from(limits.min_storage_buffer_offset_alignment) - 1);
     // WebGPU's limit is a whole number of words, as a binding's size must be.
