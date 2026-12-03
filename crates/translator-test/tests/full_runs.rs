@@ -3195,8 +3195,8 @@ fn a_counter_or_bound_outside_its_domain_gets_no_proof() {
 /// A counter already past its bound at the entry is proven for one turn only when it is past by less than a step.
 ///
 /// Up by 4 from 0 while below 2 and down by 4 from 4 while above 2 run one turn, and the proof covers exactly its load.
-/// Up by one from 5 while below 4 and down by one from 1 while above 4 also run one turn, but are past by a step or
-/// more, so the proof fails at the entry; the one load finishes, and a byte higher it faults, checked, at [`STACK`].
+/// Up by one from 5 while below 4, down by one from 1 while above 4, up by 4 from 2 while below 2 and down by 4 from 6
+/// while above 6 also run one turn, but are past by a step or more, so the proof fails at the entry; the one load finishes, and a byte higher it faults, checked, at [`STACK`].
 #[test]
 fn a_counter_past_its_bound_is_proven_only_within_a_step() {
     let finished = Stopped::Finished(0);
@@ -3226,6 +3226,24 @@ fn a_counter_past_its_bound_is_proven_only_within_a_step() {
                 |ops| dynasm!(ops ; .arch aarch64 ; movz x5, #5),
                 |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #1),
                 |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #4 ; b.lo =>top),
+            ),
+            runs: refused.clone(),
+        },
+        StatedRuns {
+            place: "up by 4 from 2 while below 2 (b.lo), past by exactly a step",
+            code: counted_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movz x5, #2),
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #4),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #2 ; b.lo =>top),
+            ),
+            runs: refused.clone(),
+        },
+        StatedRuns {
+            place: "down by 4 from 6 while above 6 (b.hi), past by exactly a step",
+            code: counted_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movz x5, #6),
+                |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #4),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #6 ; b.hi =>top),
             ),
             runs: refused.clone(),
         },
@@ -3371,7 +3389,7 @@ fn proven_beside_allowed_bytes(code: &[u8], address: u64) -> (Stopped, u64) {
 /// With every byte between the thread state and the permission table allowing everything and the page at address 0
 /// allowing reading, four loads at x4 from 4 bytes below 2^63 (so the last byte is past 2^63, below 0 as a signed
 /// number) and from 8 bytes below address 0 still fail the proof at the entry, and the first load faults, checked, at
-/// its address.
+/// its address; from address 0 itself the proof holds and the loads finish.
 #[test]
 fn no_proof_reads_beside_the_table() {
     let code = four_turns(|ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4]));
@@ -3381,9 +3399,14 @@ fn no_proof_reads_beside_the_table() {
         [
             proven_beside_allowed_bytes(&code, below_half),
             proven_beside_allowed_bytes(&code, below_0),
+            proven_beside_allowed_bytes(&code, 0),
         ],
-        [(read_fault(below_half), 1), (read_fault(below_0), 1)],
-        "from 4 bytes below 2^63, then from 8 bytes below 0",
+        [
+            (read_fault(below_half), 1),
+            (read_fault(below_0), 1),
+            (Stopped::Finished(0), 0),
+        ],
+        "from 4 bytes below 2^63, from 8 bytes below 0, then from 0",
     );
 }
 
@@ -3563,7 +3586,7 @@ fn counted_after(
 /// Every kind of counter and bound a counting exit can have gives exactly its turns, and every other kind gives none.
 ///
 /// A bound in a register the loop does not change, on either side of the comparison, 32-bit counts compared at 32 bits
-/// (unsigned and signed, and with a bound register whose top half is set), counters and bounds far beyond 32 bits (unsigned above, signed above and below), and a count
+/// (unsigned and signed, with a bound register whose top half is set, from 2^31, and up to 2^32 - 1), counters and bounds far beyond 32 bits (unsigned above, signed above and below), and a count
 /// to a bound it equals (from below 0, and by steps of 4) each turn four times and get a proof of exactly the bytes the
 /// turns touch. A bound that moves too, a 32-bit count compared at 64 bits, and a counter a load sets (its write back
 /// moves only the base) get no counting exit, so their moving load has no proof and a run a byte past either bound
@@ -3571,7 +3594,7 @@ fn counted_after(
 /// four turns; from a byte below the allowed page that proof fails at the entry and the first load faults, checked.
 #[test]
 fn every_counter_and_bound_kind_gives_exactly_its_turns() {
-    let rows: [(&'static str, Vec<u8>, u64); 14] = [
+    let rows: [(&'static str, Vec<u8>, u64); 16] = [
         (
             "a bound in a register after the counter (cmp x5, x6, b.lo)",
             counted_after(
@@ -3624,6 +3647,30 @@ fn every_counter_and_bound_kind_gives_exactly_its_turns() {
                     set_x6_and_x7(ops, MOST_TURNS + 4, 0);
                     dynasm!(ops ; .arch aarch64 ; movz w5, #0);
                 },
+                |ops| dynasm!(ops ; .arch aarch64 ; add w5, w5, #1),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp w5, w6 ; b.lo =>top),
+            ),
+            1,
+        ),
+        (
+            "a 32-bit unsigned count from 2^31 while below 2^31 + 4 (b.lo)",
+            counted_after(
+                |ops| {
+                    dynasm!(ops ; .arch aarch64
+                        ; movz w5, #0x8000, lsl #16
+                        ; movz w6, #4
+                        ; movk w6, #0x8000, lsl #16
+                    );
+                },
+                |ops| dynasm!(ops ; .arch aarch64 ; add w5, w5, #1),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp w5, w6 ; b.lo =>top),
+            ),
+            1,
+        ),
+        (
+            "a 32-bit count from 2^32 - 5 while below 2^32 - 1, its largest value (b.lo)",
+            counted_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movn w5, #4 ; movn w6, #0),
                 |ops| dynasm!(ops ; .arch aarch64 ; add w5, w5, #1),
                 |ops, top| dynasm!(ops ; .arch aarch64 ; cmp w5, w6 ; b.lo =>top),
             ),
@@ -3863,7 +3910,8 @@ fn index_loaded(load: fn(&mut Ops)) -> Vec<u8> {
 /// its first turn comes in with no guard) bound nothing, and their proofs cover only their loads of x6. From 1 below
 /// [`STACK`] with only the page above allowed, the load of x6 faults there, checked. A 32-bit guard bounds an index a
 /// 4-byte load set in its block, and so does a guard below 4 when the index is 4 at the loop's entry (the bound, not
-/// that value, places the bytes). A signed guard lets the index -1 through, and a 32-bit guard lets through the
+/// that value, places the bytes); a guard at most 3 bounds it as one below 4 does. A signed guard (below 4, or at
+/// most 3) lets the index -1 through, and a 32-bit guard lets through the
 /// 64-bit index 2^32 that a load sets in its block or in the block before: none of them bounds anything, so the
 /// access is checked and faults at x4 less 8, or at x4 plus 2^35.
 #[test]
@@ -4003,6 +4051,27 @@ fn every_index_bound_covers_exactly_its_values() {
             runs: vec![(0, 0, (read_fault(STACK + (1 << 35)), 0))],
         },
         StatedRuns {
+            place: "a guard at most 3 (cmp x6, #3, b.hi past the access)",
+            code: switch_guarded(
+                |ops, skip| dynasm!(ops ; .arch aarch64 ; cmp x6, #3 ; b.hi =>skip),
+            ),
+            runs: vec![
+                (-32, -1, (finished, 0)),
+                (-31, -1, (finished, 1)),
+                (0, 0, (finished, 0)),
+                below(1),
+            ],
+        },
+        StatedRuns {
+            place: "a signed guard at most 3 (b.gt past the access), the index -1",
+            code: switch_guarded_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movn x7, #0 ; str x7, [x4]),
+                |ops| dynasm!(ops ; .arch aarch64 ; ldr x6, [x4]),
+                |ops, skip| dynasm!(ops ; .arch aarch64 ; cmp x6, #3 ; b.gt =>skip),
+            ),
+            runs: vec![(0, 0, (read_fault(STACK - 8), 0))],
+        },
+        StatedRuns {
             place: "a guard below 4 with the index 4 at the loop's entry",
             code: switch_guarded_after(
                 |ops| dynasm!(ops ; .arch aarch64 ; movz x6, #4),
@@ -4025,7 +4094,9 @@ fn every_index_bound_covers_exactly_its_values() {
 /// by steps of 4, a base that moves with an
 /// index that does not change (the step is the base's, not scaled as the index), and a 64-bit count by a register
 /// step of 2^32 + 1 compared at 32 bits (a step of 1 there) each turn four times and get a proof of exactly the bytes
-/// the turns touch; so does a moving base with a fixed index of 1, whose loads are 8 bytes up. A base moved by a register step of 2^32 + 8 moves too far to prove: from 16 bytes below
+/// the turns touch; so do a moving base with a fixed index of 1, whose loads are 8 bytes up, a moving index moved
+/// before its load (8 bytes up too), a 64-bit index moved by 2^32 + 1 but read as 32 bits (a step of 1 there), and two
+/// loads through one base with the higher one first (64 bytes from x4). A base moved by a register step of 2^32 + 8 moves too far to prove: from 16 bytes below
 /// [`STACK`] the proof fails and the second load faults, checked, 2^32 + 8 bytes above the first.
 #[test]
 fn every_remaining_step_kind_gives_exactly_its_turns() {
@@ -4101,6 +4172,57 @@ fn every_remaining_step_kind_gives_exactly_its_turns() {
             );
         }),
         runs: at_both_bounds(-40, -8, 1),
+    });
+    loops.push(StatedRuns {
+        place: "a moving 64-bit index moved before its load (add x6, x6, #1, ldr x2, [x4, x6, lsl #3])",
+        code: assembled(|ops| {
+            let top = ops.new_dynamic_label();
+            dynasm!(ops ; .arch aarch64
+                ; movz x5, #4
+                ; movz x6, #0
+                ; =>top
+                ; add x6, x6, #1
+                ; ldr x2, [x4, x6, lsl #3]
+                ; subs x5, x5, #1
+                ; b.ne =>top
+            );
+        }),
+        runs: at_both_bounds(-40, -8, 1),
+    });
+    loops.push(StatedRuns {
+        place: "a 64-bit index moved by 2^32 + 1 and read as 32 bits (ldr x2, [x4, w6, uxtw #3])",
+        code: assembled(|ops| {
+            let top = ops.new_dynamic_label();
+            set_x6_and_x7(ops, 0, MOST_TURNS + 1);
+            dynasm!(ops ; .arch aarch64
+                ; movz x5, #4
+                ; =>top
+                ; ldr x2, [x4, w6, uxtw #3]
+                ; add x6, x6, x7
+                ; subs x5, x5, #1
+                ; b.ne =>top
+            );
+        }),
+        runs: at_both_bounds(-32, 0, 1),
+    });
+    loops.push(StatedRuns {
+        place: "two loads through one base, the higher first, 16 bytes a turn",
+        code: assembled(|ops| {
+            let top = ops.new_dynamic_label();
+            dynasm!(ops ; .arch aarch64
+                ; movz x5, #4
+                ; =>top
+                ; ldr x3, [x4, #8]
+                ; ldr x2, [x4]
+                ; add x4, x4, #16
+                ; subs x5, x5, #1
+                ; b.ne =>top
+            );
+        }),
+        runs: vec![
+            (-64, -1, (Stopped::Finished(0), 0)),
+            (0, 0, (Stopped::Finished(0), 0)),
+        ],
     });
     let far = (1 << u32::BITS) + 8;
     loops.push(StatedRuns {
