@@ -888,20 +888,22 @@ fn an_object_any_method_of_the_device_makes_while_the_device_is_released_is_refu
     };
     let queries = data::QueryHeapDesc { type_: kinds::QueryHeapType(0), count: 1, node_mask: 0 };
     type Make<'a> = dyn Fn(&SystemDevice<SystemDirect3D12>, &SystemCommandAllocator<SystemDirect3D12>) -> Result<UnknownObject<SystemDirect3D12>, wcontainers_component_object_model::structures::HResult> + 'a;
+    // Each asked for a list, then for a root signature (a kind the descriptor line judges by its device too).
+    for riid in [list_id, &ids::IID_ID3D12_ROOT_SIGNATURE] {
     let makers: [(&'static str, Box<Make<'_>>); 13] = [
-        ("ID3D12Device::CreateCommandQueue", Box::new(|device, _| device.create_command_queue(&queue, list_id))),
-        ("ID3D12Device::CreateCommandAllocator", Box::new(|device, _| device.create_command_allocator(CommandListType(0), list_id))),
-        ("ID3D12Device::CreateCommandList", Box::new(|device, allocator| device.create_command_list(0, CommandListType(0), allocator, None, list_id))),
-        ("ID3D12Device::CreateDescriptorHeap", Box::new(|device, _| device.create_descriptor_heap(&desc(RTV, 1), list_id))),
+        ("ID3D12Device::CreateCommandQueue", Box::new(|device, _| device.create_command_queue(&queue, riid))),
+        ("ID3D12Device::CreateCommandAllocator", Box::new(|device, _| device.create_command_allocator(CommandListType(0), riid))),
+        ("ID3D12Device::CreateCommandList", Box::new(|device, allocator| device.create_command_list(0, CommandListType(0), allocator, None, riid))),
+        ("ID3D12Device::CreateDescriptorHeap", Box::new(|device, _| device.create_descriptor_heap(&desc(RTV, 1), riid))),
         ("ID3D12Device::CreateDescriptorHeap", Box::new(|device, _| device.create_descriptor_heap(&desc(RTV, 1), &ids::IID_ID3D12_DESCRIPTOR_HEAP))),
-        ("ID3D12Device::CreateRootSignature", Box::new(|device, _| device.create_root_signature(0, &[1, 2, 3], list_id))),
+        ("ID3D12Device::CreateRootSignature", Box::new(|device, _| device.create_root_signature(0, &[1, 2, 3], riid))),
         ("ID3D12Device::CreateRootSignature", Box::new(|device, _| device.create_root_signature(0, &[1, 2, 3], &ids::IID_ID3D12_ROOT_SIGNATURE))),
-        ("ID3D12Device::CreateGraphicsPipelineState", Box::new(|device, _| device.create_graphics_pipeline_state(&graphics_desc(None), list_id))),
-        ("ID3D12Device::CreateComputePipelineState", Box::new(|device, _| device.create_compute_pipeline_state(&compute_desc(None), list_id))),
-        ("ID3D12Device::CreateCommittedResource", Box::new(|device, _| device.create_committed_resource(&properties, kinds::HeapFlags(0), &buffer, kinds::ResourceStates(0), None, list_id))),
+        ("ID3D12Device::CreateGraphicsPipelineState", Box::new(|device, _| device.create_graphics_pipeline_state(&graphics_desc(None), riid))),
+        ("ID3D12Device::CreateComputePipelineState", Box::new(|device, _| device.create_compute_pipeline_state(&compute_desc(None), riid))),
+        ("ID3D12Device::CreateCommittedResource", Box::new(|device, _| device.create_committed_resource(&properties, kinds::HeapFlags(0), &buffer, kinds::ResourceStates(0), None, riid))),
         ("ID3D12Device::CreateCommittedResource", Box::new(|device, _| device.create_committed_resource(&properties, kinds::HeapFlags(0), &buffer, kinds::ResourceStates(0), None, &ids::IID_ID3D12_RESOURCE))),
-        ("ID3D12Device::CreateFence", Box::new(|device, _| device.create_fence(0, kinds::FenceFlags(0), list_id))),
-        ("ID3D12Device::CreateQueryHeap", Box::new(|device, _| device.create_query_heap(&queries, list_id))),
+        ("ID3D12Device::CreateFence", Box::new(|device, _| device.create_fence(0, kinds::FenceFlags(0), riid))),
+        ("ID3D12Device::CreateQueryHeap", Box::new(|device, _| device.create_query_heap(&queries, riid))),
     ];
     for (place, make) in &makers {
         let device = system_device(&api);
@@ -912,6 +914,7 @@ fn an_object_any_method_of_the_device_makes_while_the_device_is_released_is_refu
         // The device's one reference was the calling glue's, released during the call.
         core::mem::forget(device);
         assert!(matches!(made, Err(status) if status == REFUSED), "{place}: refused");
+    }
     }
 }
 
@@ -1449,7 +1452,7 @@ fn a_gpu_address_passes_through_both_glues_as_its_buffer_and_offset() {
 unsafe extern "C" {
     fn pso_create_root_signature(device: Raw, riid: *const u8, out: *mut Raw) -> i32;
     fn pso_create_graphics(device: Raw, root: Raw, variant: i32, riid: *const u8, out: *mut Raw) -> i32;
-    fn pso_create_compute(device: Raw, root: Raw, riid: *const u8, out: *mut Raw) -> i32;
+    fn pso_create_compute(device: Raw, root: Raw, variant: i32, riid: *const u8, out: *mut Raw) -> i32;
     fn pso_copy_texture_region(list: Raw, destination: Raw, source: Raw);
     fn standin_pipeline_text() -> *const core::ffi::c_char;
     fn standin_pipeline_calls() -> u32;
@@ -1588,13 +1591,14 @@ fn graphics(device: Raw, root: Raw, variant: i32) -> (i32, Vec<String>) {
     (status, received)
 }
 
-/// CreateComputePipelineState through the serving glue: its status, and what the recorder received.
-fn compute(device: Raw, root: Raw) -> (i32, Vec<String>) {
+/// CreateComputePipelineState through the serving glue (descriptors.c's `variant`): its status, and what the recorder
+/// received.
+fn compute(device: Raw, root: Raw, variant: i32) -> (i32, Vec<String>) {
     let mut status = 0;
     let mut made: Raw = null_mut();
     #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
     // SAFETY: as `graphics`.
-    let received = received_by_the_implementation(|| status = unsafe { pso_create_compute(device, root, iid(&ids::IID_ID3D12_PIPELINE_STATE).as_ptr(), &raw mut made) });
+    let received = received_by_the_implementation(|| status = unsafe { pso_create_compute(device, root, variant, iid(&ids::IID_ID3D12_PIPELINE_STATE).as_ptr(), &raw mut made) });
     if !made.is_null() {
         let _ = release(made);
     }
@@ -1633,7 +1637,59 @@ fn a_pipeline_state_description_reaches_the_implementation_as_c_laid_it_out() {
         let _ = device.create_compute_pipeline_state(&compute_desc(root), &ids::IID_ID3D12_PIPELINE_STATE);
     });
     let root = root_signature(device, 7602);
-    assert_eq!(compute(device, root), (0, wanted), "a compute description, every field");
+    assert_eq!(compute(device, root, 0), (0, wanted), "a compute description, every field");
+    let none = received_directly(None, |device, _| {
+        let _ = device.create_compute_pipeline_state(&compute_desc(None), &ids::IID_ID3D12_PIPELINE_STATE);
+    });
+    assert_eq!(compute(device, null_mut(), 0), (0, none), "a compute description with no root signature: none");
+}
+
+#[test]
+fn every_list_of_a_description_may_be_empty_and_is_read_only_when_it_is_not() {
+    use wcontainers_direct3d_12::structures::{CachedPipelineState, ShaderBytecode};
+    /// `graphics_desc` with every list empty.
+    fn empty(root: Option<&<Recorder as wcontainers_direct3d_12::Direct3D12>::RootSignature>) -> wcontainers_direct3d_12::structures::GraphicsPipelineStateDesc<'_, Recorder> {
+        let mut desc = graphics_desc::<Recorder>(root);
+        for shader in [&mut desc.vs, &mut desc.ps, &mut desc.ds, &mut desc.hs, &mut desc.gs] {
+            *shader = ShaderBytecode { shader_bytecode: Vec::new() };
+        }
+        desc.stream_output.so_declaration = Vec::new();
+        desc.stream_output.buffer_strides = Vec::new();
+        desc.input_layout.input_element_descs = Vec::new();
+        desc.cached_pso = CachedPipelineState { cached_blob: Vec::new() };
+        desc
+    }
+    let served = Served::new();
+    let device = served.device();
+    let root = root_signature(device, 7641);
+    let wanted = received_directly(Some(7641), |device, root| {
+        let _ = device.create_graphics_pipeline_state(&empty(root), &ids::IID_ID3D12_PIPELINE_STATE);
+    });
+    assert_eq!(graphics(device, root, 6), (0, wanted.clone()), "every list empty, at null");
+    assert_eq!(graphics(device, root, 7), (0, wanted), "every list empty, at an address nothing may read: none read");
+    let wanted = received_directly(Some(7641), |device, root| {
+        let desc = compute_desc::<Recorder>(root);
+        let desc = wcontainers_direct3d_12::structures::ComputePipelineStateDesc { cs: ShaderBytecode { shader_bytecode: Vec::new() }, cached_pso: CachedPipelineState { cached_blob: Vec::new() }, ..desc };
+        let _ = device.create_compute_pipeline_state(&desc, &ids::IID_ID3D12_PIPELINE_STATE);
+    });
+    assert_eq!(compute(device, root, 1), (0, wanted), "a compute description, both lists empty");
+}
+
+#[test]
+fn each_list_past_the_glues_limit_or_at_null_with_a_count_is_refused() {
+    let served = Served::new();
+    let device = served.device();
+    let root = root_signature(device, 7651);
+    let none: Vec<String> = Vec::new();
+    let lists = ["VS", "PS", "DS", "HS", "GS", "stream output entries", "strides", "input elements", "cached state"];
+    for (at, list) in (0..).zip(lists) {
+        assert_eq!(graphics(device, root, 100 + at), (E_INVALIDARG, none.clone()), "{list}: one past the glue's limit (1 << 16), never read");
+        assert_eq!(graphics(device, root, 200 + at), (E_INVALIDARG, none.clone()), "{list}: one long, at null");
+    }
+    for (at, list) in (0..).zip(["CS", "cached state"]) {
+        assert_eq!(compute(device, root, 100 + at), (E_INVALIDARG, none.clone()), "compute {list}: one past the glue's limit, never read");
+        assert_eq!(compute(device, root, 200 + at), (E_INVALIDARG, none.clone()), "compute {list}: one long, at null");
+    }
 }
 
 #[test]
@@ -1662,16 +1718,16 @@ fn a_root_signature_passes_only_with_the_same_device_on_both_sides_alive() {
     // Same device: passes (the first test compares every field).
     let mine = root_signature(device, 7621);
     assert_eq!(graphics(device, mine, 0).1.len(), 1, "the same device's root signature");
-    assert_eq!(compute(device, mine).1.len(), 1, "the same device's root signature, compute");
+    assert_eq!(compute(device, mine, 0).1.len(), 1, "the same device's root signature, compute");
     // Another device's: refused before the implementation.
     let theirs = root_signature(other, 7622);
     assert_eq!(graphics(device, theirs, 0), (E_INVALIDARG, none.clone()), "another device's root signature");
-    assert_eq!(compute(device, theirs), (E_INVALIDARG, none.clone()), "another device's root signature, compute");
+    assert_eq!(compute(device, theirs, 0), (E_INVALIDARG, none.clone()), "another device's root signature, compute");
     // A device no longer alive (a root signature does not hold its device): no owner, refused to every device.
     let orphan = root_signature(gone, 7623);
     assert_eq!(release(gone), 0, "the device's last reference");
     assert_eq!(graphics(device, orphan, 0), (E_INVALIDARG, none.clone()), "a root signature whose device is gone");
-    assert_eq!(compute(other, orphan), (E_INVALIDARG, none.clone()), "a root signature whose device is gone, compute");
+    assert_eq!(compute(other, orphan, 0), (E_INVALIDARG, none.clone()), "a root signature whose device is gone, compute");
     // An object that is no root signature of the serving glue's.
     let heap = heap(device, RTV, 1, 7624);
     assert_eq!(graphics(device, heap, 0), (E_INVALIDARG, none), "a heap passed as a root signature");
