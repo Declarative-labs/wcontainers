@@ -52,6 +52,7 @@ unsafe extern "C" {
     fn wc_caller_program_create(context: usize, which: i32, given: i32, form: u32, program: usize, filled: i32, num_outputs: u32) -> usize;
     fn wc_caller_program_bind(context: usize, which: i32, state: usize);
     fn wc_caller_program_delete(context: usize, which: i32, state: usize);
+    fn wc_caller_draw(context: usize, draw: *const CallerDraw);
 }
 
 /// Whether memory nothing reaches is left now (LeakSanitizer's check, in a build with it; never in one without).
@@ -121,23 +122,23 @@ const EXPECTED: &[&[&str]] = &[
 const FILLED: &[&str] = &[
     "create_blend_state arg1 BlendState { independent_blend_enable: 1, logicop_enable: 1, logicop_func: Logicop(4), dither: 1, alpha_to_coverage: 1, alpha_to_coverage_dither: 1, alpha_to_one: 1, max_rt: 2, advanced_blend_func: 10, blend_coherent: 1, is_yuv: 1, rt: [RtBlendState { blend_enable: 1, rgb_func: 7, rgb_src_factor: Blendfactor(15), rgb_dst_factor: Blendfactor(16), alpha_func: 3, alpha_src_factor: Blendfactor(18), alpha_dst_factor: Blendfactor(19), colormask: 5 }, RtBlendState { blend_enable: 1, rgb_func: 1, rgb_src_factor: Blendfactor(23), rgb_dst_factor: Blendfactor(24), alpha_func: 4, alpha_src_factor: Blendfactor(26), alpha_dst_factor: Blendfactor(27), colormask: 13 }, RtBlendState { blend_enable: 1, rgb_func: 2, rgb_src_factor: Blendfactor(31), rgb_dst_factor: Blendfactor(1), alpha_func: 5, alpha_src_factor: Blendfactor(3), alpha_dst_factor: Blendfactor(4), colormask: 6 }, RtBlendState { blend_enable: 1, rgb_func: 3, rgb_src_factor: Blendfactor(8), rgb_dst_factor: Blendfactor(9), alpha_func: 6, alpha_src_factor: Blendfactor(11), alpha_dst_factor: Blendfactor(12), colormask: 14 }, RtBlendState { blend_enable: 1, rgb_func: 4, rgb_src_factor: Blendfactor(16), rgb_dst_factor: Blendfactor(17), alpha_func: 7, alpha_src_factor: Blendfactor(19), alpha_dst_factor: Blendfactor(20), colormask: 7 }, RtBlendState { blend_enable: 1, rgb_func: 5, rgb_src_factor: Blendfactor(24), rgb_dst_factor: Blendfactor(25), alpha_func: 1, alpha_src_factor: Blendfactor(27), alpha_dst_factor: Blendfactor(28), colormask: 15 }, RtBlendState { blend_enable: 1, rgb_func: 6, rgb_src_factor: Blendfactor(1), rgb_dst_factor: Blendfactor(2), alpha_func: 2, alpha_src_factor: Blendfactor(4), alpha_dst_factor: Blendfactor(5), colormask: 8 }, RtBlendState { blend_enable: 1, rgb_func: 7, rgb_src_factor: Blendfactor(9), rgb_dst_factor: Blendfactor(10), alpha_func: 3, alpha_src_factor: Blendfactor(12), alpha_dst_factor: Blendfactor(13), colormask: 1 }] }",
     "create_depth_stencil_alpha_state arg1 DepthStencilAlphaState { stencil: [StencilState { enabled: 1, func: CompareFunc(1), fail_op: StencilOp(2), zpass_op: StencilOp(3), zfail_op: StencilOp(4), valuemask: 82, writemask: 83 }, StencilState { enabled: 1, func: CompareFunc(1), fail_op: StencilOp(2), zpass_op: StencilOp(3), zfail_op: StencilOp(4), valuemask: 89, writemask: 90 }], alpha_enabled: 1, alpha_func: CompareFunc(1), depth_enabled: 1, depth_writemask: 1, depth_func: CompareFunc(4), depth_bounds_test: 1, alpha_ref_value: 1096.25, depth_bounds_min: 1097.25, depth_bounds_max: 1098.25 }",
-    "create_rasterizer_state arg1 RasterizerState { flatshade: 1, light_twoside: 1, clamp_vertex_color: 1, clamp_fragment_color: 1, front_ccw: 1, cull_face: 3, fill_front: 1, fill_back: 2, offset_point: 1, offset_line: 1, offset_tri: 1, scissor: 1, poly_smooth: 1, poly_stipple_enable: 1, point_smooth: 1, sprite_coord_mode: SpriteCoordMode(1), point_quad_rasterization: 1, point_line_tri_clip: 1, point_size_per_vertex: 1, multisample: 1, no_ms_sample_mask_out: 1, force_persample_interp: 1, line_smooth: 1, line_stipple_enable: 1, line_last_pixel: 1, line_rectangular: 1, conservative_raster_mode: ConservativeRasterMode(3), flatshade_first: 1, half_pixel_center: 1, bottom_edge_rule: 1, subpixel_precision_x: 10, subpixel_precision_y: 11, rasterizer_discard: 1, rasterization_stream: 1, tile_raster_order_fixed: 1, tile_raster_order_increasing_x: 1, tile_raster_order_increasing_y: 1, depth_clip_near: 1, depth_clip_far: 1, depth_clamp: 1, clip_halfz: 1, offset_units_unscaled: 1, unclamped_fragment_depth_values: 1, clip_plane_enable: 143, representative_fragment_test: 1, line_stipple_factor: 145, line_stipple_pattern: 401, sprite_coord_enable: 402, line_width: 1147.25, point_size: 1148.25, offset_units: 1149.25, offset_scale: 1150.25, offset_clamp: 1151.25, conservative_raster_dilate: 1152.25 }",
-    "create_sampler_state arg1 SamplerState { wrap_s: TexWrap(7), wrap_t: TexWrap(1), wrap_r: TexWrap(2), min_img_filter: TexFilter(1), min_mip_filter: TexMipfilter(2), mag_img_filter: TexFilter(1), compare_mode: TexCompare(1), compare_func: CompareFunc(7), unnormalized_coords: 1, max_anisotropy: 8, seamless_cube_map: 1, border_color_is_integer: 1, reduction_mode: TexReductionMode(1), pad: 12, lod_bias: 1167.25, min_lod: 1168.25, max_lod: 1169.25, border_color: [65706, 65707, 65708, 65709], border_color_format: Format(65710) }",
-    "create_sampler_state arg1 SamplerState { wrap_s: TexWrap(1), wrap_t: TexWrap(2), wrap_r: TexWrap(3), min_img_filter: TexFilter(1), min_mip_filter: TexMipfilter(3), mag_img_filter: TexFilter(1), compare_mode: TexCompare(1), compare_func: CompareFunc(1), unnormalized_coords: 1, max_anisotropy: 30, seamless_cube_map: 1, border_color_is_integer: 1, reduction_mode: TexReductionMode(2), pad: 3, lod_bias: 1189.25, min_lod: 1190.25, max_lod: 1191.25, border_color: [65728, 65729, 65730, 65731], border_color_format: Format(65732) }",
-    "create_vertex_elements_state arg2 [VertexElement { src_offset: 453, vertex_buffer_index: 72, dual_slot: true, src_format: 1, src_stride: 65737, instance_divisor: 65738 }, VertexElement { src_offset: 459, vertex_buffer_index: 78, dual_slot: false, src_format: 7, src_stride: 65743, instance_divisor: 65744 }]",
+    "create_rasterizer_state arg1 RasterizerState { flatshade: 1, light_twoside: 1, clamp_vertex_color: 1, clamp_fragment_color: 1, front_ccw: 1, cull_face: 3, fill_front: 1, fill_back: 2, offset_point: 1, offset_line: 1, offset_tri: 1, scissor: 1, poly_smooth: 1, poly_stipple_enable: 1, point_smooth: 1, sprite_coord_mode: SpriteCoordMode(1), point_quad_rasterization: 1, point_line_tri_clip: 1, point_size_per_vertex: 1, multisample: 1, no_ms_sample_mask_out: 1, force_persample_interp: 1, line_smooth: 1, line_stipple_enable: 1, line_last_pixel: 1, line_rectangular: 1, conservative_raster_mode: ConservativeRasterMode(3), flatshade_first: 1, half_pixel_center: 1, bottom_edge_rule: 1, subpixel_precision_x: 10, subpixel_precision_y: 11, rasterizer_discard: 1, rasterization_stream: 1, tile_raster_order_fixed: 1, tile_raster_order_increasing_x: 1, tile_raster_order_increasing_y: 1, depth_clip_near: 1, depth_clip_far: 1, depth_clamp: 1, clip_halfz: 1, offset_units_unscaled: 1, unclamped_fragment_depth_values: 1, clip_plane_enable: 143, representative_fragment_test: 1, line_stipple_factor: 145, line_stipple_pattern: 401, sprite_coord_enable: 33170, line_width: 1147.25, point_size: 1148.25, offset_units: 1149.25, offset_scale: 1150.25, offset_clamp: 1151.25, conservative_raster_dilate: 1152.25 }",
+    "create_sampler_state arg1 SamplerState { wrap_s: TexWrap(7), wrap_t: TexWrap(1), wrap_r: TexWrap(2), min_img_filter: TexFilter(1), min_mip_filter: TexMipfilter(2), mag_img_filter: TexFilter(1), compare_mode: TexCompare(1), compare_func: CompareFunc(7), unnormalized_coords: 1, max_anisotropy: 8, seamless_cube_map: 1, border_color_is_integer: 1, reduction_mode: TexReductionMode(1), pad: 12, lod_bias: 1167.25, min_lod: 1168.25, max_lod: 1169.25, border_color: [65706, 65707, 65708, 65709], border_color_format: Format(2147549358) }",
+    "create_sampler_state arg1 SamplerState { wrap_s: TexWrap(1), wrap_t: TexWrap(2), wrap_r: TexWrap(3), min_img_filter: TexFilter(1), min_mip_filter: TexMipfilter(3), mag_img_filter: TexFilter(1), compare_mode: TexCompare(1), compare_func: CompareFunc(1), unnormalized_coords: 1, max_anisotropy: 30, seamless_cube_map: 1, border_color_is_integer: 1, reduction_mode: TexReductionMode(2), pad: 3, lod_bias: 1189.25, min_lod: 1190.25, max_lod: 1191.25, border_color: [65728, 65729, 65730, 65731], border_color_format: Format(2147549380) }",
+    "create_vertex_elements_state arg2 [VertexElement { src_offset: 33221, vertex_buffer_index: 72, dual_slot: true, src_format: 1, src_stride: 2147549385, instance_divisor: 2147549386 }, VertexElement { src_offset: 33227, vertex_buffer_index: 78, dual_slot: false, src_format: 7, src_stride: 2147549391, instance_divisor: 2147549392 }]",
     "set_blend_color arg1 BlendColor { color: [1209.25, 1210.25, 1211.25, 1212.25] }",
     "set_stencil_ref ref_ StencilRef { ref_value: [14, 15] }",
     "set_clip_state arg1 ClipState { ucp: [[1215.25, 1216.25, 1217.25, 1218.25], [1219.25, 1220.25, 1221.25, 1222.25], [1223.25, 1224.25, 1225.25, 1226.25], [1227.25, 1228.25, 1229.25, 1230.25], [1231.25, 1232.25, 1233.25, 1234.25], [1235.25, 1236.25, 1237.25, 1238.25], [1239.25, 1240.25, 1241.25, 1242.25], [1243.25, 1244.25, 1245.25, 1246.25]] }",
-    "set_polygon_stipple arg1 PolyStipple { stipple: [65783, 65784, 65785, 65786, 65787, 65788, 65789, 65790, 65791, 65792, 65793, 65794, 65795, 65796, 65797, 65798, 65799, 65800, 65801, 65802, 65803, 65804, 65805, 65806, 65807, 65808, 65809, 65810, 65811, 65812, 65813, 65814] }",
-    "set_scissor_states start_slot 5 arg3 [ScissorState { minx: 65815, miny: 65816, maxx: 65817, maxy: 65818 }, ScissorState { minx: 65819, miny: 65820, maxx: 65821, maxy: 65822 }]",
+    "set_polygon_stipple arg1 PolyStipple { stipple: [2147549431, 2147549432, 2147549433, 2147549434, 2147549435, 2147549436, 2147549437, 2147549438, 2147549439, 2147549440, 2147549441, 2147549442, 2147549443, 2147549444, 2147549445, 2147549446, 2147549447, 2147549448, 2147549449, 2147549450, 2147549451, 2147549452, 2147549453, 2147549454, 2147549455, 2147549456, 2147549457, 2147549458, 2147549459, 2147549460, 2147549461, 2147549462] }",
+    "set_scissor_states start_slot 5 arg3 [ScissorState { minx: 2147549463, miny: 2147549464, maxx: 2147549465, maxy: 2147549466 }, ScissorState { minx: 2147549467, miny: 2147549468, maxx: 2147549469, maxy: 2147549470 }]",
     "set_viewport_states start_slot 6 arg3 [ViewportState { scale: [1287.25, 1288.25, 1289.25], translate: [1290.25, 1291.25, 1292.25], swizzle_x: ViewportSwizzle(39), swizzle_y: ViewportSwizzle(40), swizzle_z: ViewportSwizzle(41), swizzle_w: ViewportSwizzle(42) }, ViewportState { scale: [1297.25, 1298.25, 1299.25], translate: [1300.25, 1301.25, 1302.25], swizzle_x: ViewportSwizzle(49), swizzle_y: ViewportSwizzle(50), swizzle_z: ViewportSwizzle(51), swizzle_w: ViewportSwizzle(52) }]",
 ];
 /// What each check of caller.c's `resource_as_templated` holds, by its number less one.
 const RESOURCE_CHECKS: &[&str] = &[
-    "made->width0 = 70537",
-    "made->height0 = 70538",
-    "made->depth0 = 5259",
-    "made->array_size = 5260",
+    "made->width0 = 2147554185u",
+    "made->height0 = 2147554186u",
+    "made->depth0 = 38027u",
+    "made->array_size = 38028u",
     "made->format = 5261",
     "made->target = 162",
     "made->last_level = 8",
@@ -146,12 +147,12 @@ const RESOURCE_CHECKS: &[&str] = &[
     "made->nr_sparse_levels = 11",
     "made->compression_rate = 2",
     "made->usage = 3",
-    "made->bind = 70549",
-    "made->flags = 70550",
+    "made->bind = 2147554197u",
+    "made->flags = 2147554198u",
 ];
 
 /// The call a resource made from caller.c's `filled_resource` must reach the implementation as.
-const RESOURCE_FILLED: &str = "resource_create templat ResourceTemplate { width0: 70537, height0: 70538, depth0: 5259, array_size: 5260, format: Format(5261), target: TextureTarget(162), last_level: 8, nr_samples: 9, nr_storage_samples: 10, nr_sparse_levels: 11, compression_rate: 2, usage: ResourceUsage(3), bind: 70549, flags: 70550 }";
+const RESOURCE_FILLED: &str = "resource_create templat ResourceTemplate { width0: 2147554185, height0: 2147554186, depth0: 38027, array_size: 38028, format: Format(5261), target: TextureTarget(162), last_level: 8, nr_samples: 9, nr_storage_samples: 10, nr_sparse_levels: 11, compression_rate: 2, usage: ResourceUsage(3), bind: 2147554197, flags: 2147554198 }";
 /// How every case makes its context: caller.c's private pointer (0x5a5a) and PIPE_CONTEXT_ROBUST_BUFFER_ACCESS (1 << 2).
 const CONTEXT_CREATED: &str = "context_create priv_ 23130 flags 4";
 
@@ -307,23 +308,23 @@ fn caps_are_mesas_defaults() {
 
 /// What each check of caller.c's `wc_caller_caps_filled` holds, by its number less one.
 const CAPS_CHECKS: &[&str] = &[
-    "seed 0: screen->shader_caps[0].max_instructions = 65537",
-    "seed 0: screen->shader_caps[0].max_alu_instructions = 65538",
-    "seed 0: screen->shader_caps[0].max_tex_instructions = 65539",
-    "seed 0: screen->shader_caps[0].max_tex_indirections = 65540",
-    "seed 0: screen->shader_caps[0].max_control_flow_depth = 65541",
-    "seed 0: screen->shader_caps[0].max_inputs = 65542",
-    "seed 0: screen->shader_caps[0].max_outputs = 65543",
-    "seed 0: screen->shader_caps[0].max_const_buffer0_size = 65544",
-    "seed 0: screen->shader_caps[0].max_const_buffers = 65545",
-    "seed 0: screen->shader_caps[0].max_temps = 65546",
-    "seed 0: screen->shader_caps[0].max_texture_samplers = 65547",
-    "seed 0: screen->shader_caps[0].max_sampler_views = 65548",
-    "seed 0: screen->shader_caps[0].max_shader_buffers = 65549",
-    "seed 0: screen->shader_caps[0].max_shader_images = 65550",
-    "seed 0: screen->shader_caps[0].max_hw_atomic_counters = 65551",
-    "seed 0: screen->shader_caps[0].max_hw_atomic_counter_buffers = 65552",
-    "seed 0: screen->shader_caps[0].supported_irs = 65553",
+    "seed 0: screen->shader_caps[0].max_instructions = 2147549185u",
+    "seed 0: screen->shader_caps[0].max_alu_instructions = 2147549186u",
+    "seed 0: screen->shader_caps[0].max_tex_instructions = 2147549187u",
+    "seed 0: screen->shader_caps[0].max_tex_indirections = 2147549188u",
+    "seed 0: screen->shader_caps[0].max_control_flow_depth = 2147549189u",
+    "seed 0: screen->shader_caps[0].max_inputs = 2147549190u",
+    "seed 0: screen->shader_caps[0].max_outputs = 2147549191u",
+    "seed 0: screen->shader_caps[0].max_const_buffer0_size = 2147549192u",
+    "seed 0: screen->shader_caps[0].max_const_buffers = 2147549193u",
+    "seed 0: screen->shader_caps[0].max_temps = 2147549194u",
+    "seed 0: screen->shader_caps[0].max_texture_samplers = 2147549195u",
+    "seed 0: screen->shader_caps[0].max_sampler_views = 2147549196u",
+    "seed 0: screen->shader_caps[0].max_shader_buffers = 2147549197u",
+    "seed 0: screen->shader_caps[0].max_shader_images = 2147549198u",
+    "seed 0: screen->shader_caps[0].max_hw_atomic_counters = 2147549199u",
+    "seed 0: screen->shader_caps[0].max_hw_atomic_counter_buffers = 2147549200u",
+    "seed 0: screen->shader_caps[0].supported_irs = 2147549201u",
     "seed 0: screen->shader_caps[0].cont_supported = 1",
     "seed 0: screen->shader_caps[0].indirect_temp_addr = 1",
     "seed 0: screen->shader_caps[0].indirect_const_addr = 0",
@@ -339,23 +340,23 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 0: screen->shader_caps[0].glsl_16bit_load_dst = 1",
     "seed 0: screen->shader_caps[0].tgsi_sqrt_supported = 1",
     "seed 0: screen->shader_caps[0].tgsi_any_inout_decl_range = 0",
-    "seed 0: screen->shader_caps[1].max_instructions = 65569",
-    "seed 0: screen->shader_caps[1].max_alu_instructions = 65570",
-    "seed 0: screen->shader_caps[1].max_tex_instructions = 65571",
-    "seed 0: screen->shader_caps[1].max_tex_indirections = 65572",
-    "seed 0: screen->shader_caps[1].max_control_flow_depth = 65573",
-    "seed 0: screen->shader_caps[1].max_inputs = 65574",
-    "seed 0: screen->shader_caps[1].max_outputs = 65575",
-    "seed 0: screen->shader_caps[1].max_const_buffer0_size = 65576",
-    "seed 0: screen->shader_caps[1].max_const_buffers = 65577",
-    "seed 0: screen->shader_caps[1].max_temps = 65578",
-    "seed 0: screen->shader_caps[1].max_texture_samplers = 65579",
-    "seed 0: screen->shader_caps[1].max_sampler_views = 65580",
-    "seed 0: screen->shader_caps[1].max_shader_buffers = 65581",
-    "seed 0: screen->shader_caps[1].max_shader_images = 65582",
-    "seed 0: screen->shader_caps[1].max_hw_atomic_counters = 65583",
-    "seed 0: screen->shader_caps[1].max_hw_atomic_counter_buffers = 65584",
-    "seed 0: screen->shader_caps[1].supported_irs = 65585",
+    "seed 0: screen->shader_caps[1].max_instructions = 2147549217u",
+    "seed 0: screen->shader_caps[1].max_alu_instructions = 2147549218u",
+    "seed 0: screen->shader_caps[1].max_tex_instructions = 2147549219u",
+    "seed 0: screen->shader_caps[1].max_tex_indirections = 2147549220u",
+    "seed 0: screen->shader_caps[1].max_control_flow_depth = 2147549221u",
+    "seed 0: screen->shader_caps[1].max_inputs = 2147549222u",
+    "seed 0: screen->shader_caps[1].max_outputs = 2147549223u",
+    "seed 0: screen->shader_caps[1].max_const_buffer0_size = 2147549224u",
+    "seed 0: screen->shader_caps[1].max_const_buffers = 2147549225u",
+    "seed 0: screen->shader_caps[1].max_temps = 2147549226u",
+    "seed 0: screen->shader_caps[1].max_texture_samplers = 2147549227u",
+    "seed 0: screen->shader_caps[1].max_sampler_views = 2147549228u",
+    "seed 0: screen->shader_caps[1].max_shader_buffers = 2147549229u",
+    "seed 0: screen->shader_caps[1].max_shader_images = 2147549230u",
+    "seed 0: screen->shader_caps[1].max_hw_atomic_counters = 2147549231u",
+    "seed 0: screen->shader_caps[1].max_hw_atomic_counter_buffers = 2147549232u",
+    "seed 0: screen->shader_caps[1].supported_irs = 2147549233u",
     "seed 0: screen->shader_caps[1].cont_supported = 1",
     "seed 0: screen->shader_caps[1].indirect_temp_addr = 1",
     "seed 0: screen->shader_caps[1].indirect_const_addr = 0",
@@ -371,23 +372,23 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 0: screen->shader_caps[1].glsl_16bit_load_dst = 1",
     "seed 0: screen->shader_caps[1].tgsi_sqrt_supported = 1",
     "seed 0: screen->shader_caps[1].tgsi_any_inout_decl_range = 0",
-    "seed 0: screen->shader_caps[2].max_instructions = 65601",
-    "seed 0: screen->shader_caps[2].max_alu_instructions = 65602",
-    "seed 0: screen->shader_caps[2].max_tex_instructions = 65603",
-    "seed 0: screen->shader_caps[2].max_tex_indirections = 65604",
-    "seed 0: screen->shader_caps[2].max_control_flow_depth = 65605",
-    "seed 0: screen->shader_caps[2].max_inputs = 65606",
-    "seed 0: screen->shader_caps[2].max_outputs = 65607",
-    "seed 0: screen->shader_caps[2].max_const_buffer0_size = 65608",
-    "seed 0: screen->shader_caps[2].max_const_buffers = 65609",
-    "seed 0: screen->shader_caps[2].max_temps = 65610",
-    "seed 0: screen->shader_caps[2].max_texture_samplers = 65611",
-    "seed 0: screen->shader_caps[2].max_sampler_views = 65612",
-    "seed 0: screen->shader_caps[2].max_shader_buffers = 65613",
-    "seed 0: screen->shader_caps[2].max_shader_images = 65614",
-    "seed 0: screen->shader_caps[2].max_hw_atomic_counters = 65615",
-    "seed 0: screen->shader_caps[2].max_hw_atomic_counter_buffers = 65616",
-    "seed 0: screen->shader_caps[2].supported_irs = 65617",
+    "seed 0: screen->shader_caps[2].max_instructions = 2147549249u",
+    "seed 0: screen->shader_caps[2].max_alu_instructions = 2147549250u",
+    "seed 0: screen->shader_caps[2].max_tex_instructions = 2147549251u",
+    "seed 0: screen->shader_caps[2].max_tex_indirections = 2147549252u",
+    "seed 0: screen->shader_caps[2].max_control_flow_depth = 2147549253u",
+    "seed 0: screen->shader_caps[2].max_inputs = 2147549254u",
+    "seed 0: screen->shader_caps[2].max_outputs = 2147549255u",
+    "seed 0: screen->shader_caps[2].max_const_buffer0_size = 2147549256u",
+    "seed 0: screen->shader_caps[2].max_const_buffers = 2147549257u",
+    "seed 0: screen->shader_caps[2].max_temps = 2147549258u",
+    "seed 0: screen->shader_caps[2].max_texture_samplers = 2147549259u",
+    "seed 0: screen->shader_caps[2].max_sampler_views = 2147549260u",
+    "seed 0: screen->shader_caps[2].max_shader_buffers = 2147549261u",
+    "seed 0: screen->shader_caps[2].max_shader_images = 2147549262u",
+    "seed 0: screen->shader_caps[2].max_hw_atomic_counters = 2147549263u",
+    "seed 0: screen->shader_caps[2].max_hw_atomic_counter_buffers = 2147549264u",
+    "seed 0: screen->shader_caps[2].supported_irs = 2147549265u",
     "seed 0: screen->shader_caps[2].cont_supported = 1",
     "seed 0: screen->shader_caps[2].indirect_temp_addr = 1",
     "seed 0: screen->shader_caps[2].indirect_const_addr = 0",
@@ -403,23 +404,23 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 0: screen->shader_caps[2].glsl_16bit_load_dst = 1",
     "seed 0: screen->shader_caps[2].tgsi_sqrt_supported = 1",
     "seed 0: screen->shader_caps[2].tgsi_any_inout_decl_range = 0",
-    "seed 0: screen->shader_caps[3].max_instructions = 65633",
-    "seed 0: screen->shader_caps[3].max_alu_instructions = 65634",
-    "seed 0: screen->shader_caps[3].max_tex_instructions = 65635",
-    "seed 0: screen->shader_caps[3].max_tex_indirections = 65636",
-    "seed 0: screen->shader_caps[3].max_control_flow_depth = 65637",
-    "seed 0: screen->shader_caps[3].max_inputs = 65638",
-    "seed 0: screen->shader_caps[3].max_outputs = 65639",
-    "seed 0: screen->shader_caps[3].max_const_buffer0_size = 65640",
-    "seed 0: screen->shader_caps[3].max_const_buffers = 65641",
-    "seed 0: screen->shader_caps[3].max_temps = 65642",
-    "seed 0: screen->shader_caps[3].max_texture_samplers = 65643",
-    "seed 0: screen->shader_caps[3].max_sampler_views = 65644",
-    "seed 0: screen->shader_caps[3].max_shader_buffers = 65645",
-    "seed 0: screen->shader_caps[3].max_shader_images = 65646",
-    "seed 0: screen->shader_caps[3].max_hw_atomic_counters = 65647",
-    "seed 0: screen->shader_caps[3].max_hw_atomic_counter_buffers = 65648",
-    "seed 0: screen->shader_caps[3].supported_irs = 65649",
+    "seed 0: screen->shader_caps[3].max_instructions = 2147549281u",
+    "seed 0: screen->shader_caps[3].max_alu_instructions = 2147549282u",
+    "seed 0: screen->shader_caps[3].max_tex_instructions = 2147549283u",
+    "seed 0: screen->shader_caps[3].max_tex_indirections = 2147549284u",
+    "seed 0: screen->shader_caps[3].max_control_flow_depth = 2147549285u",
+    "seed 0: screen->shader_caps[3].max_inputs = 2147549286u",
+    "seed 0: screen->shader_caps[3].max_outputs = 2147549287u",
+    "seed 0: screen->shader_caps[3].max_const_buffer0_size = 2147549288u",
+    "seed 0: screen->shader_caps[3].max_const_buffers = 2147549289u",
+    "seed 0: screen->shader_caps[3].max_temps = 2147549290u",
+    "seed 0: screen->shader_caps[3].max_texture_samplers = 2147549291u",
+    "seed 0: screen->shader_caps[3].max_sampler_views = 2147549292u",
+    "seed 0: screen->shader_caps[3].max_shader_buffers = 2147549293u",
+    "seed 0: screen->shader_caps[3].max_shader_images = 2147549294u",
+    "seed 0: screen->shader_caps[3].max_hw_atomic_counters = 2147549295u",
+    "seed 0: screen->shader_caps[3].max_hw_atomic_counter_buffers = 2147549296u",
+    "seed 0: screen->shader_caps[3].supported_irs = 2147549297u",
     "seed 0: screen->shader_caps[3].cont_supported = 1",
     "seed 0: screen->shader_caps[3].indirect_temp_addr = 1",
     "seed 0: screen->shader_caps[3].indirect_const_addr = 0",
@@ -435,23 +436,23 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 0: screen->shader_caps[3].glsl_16bit_load_dst = 1",
     "seed 0: screen->shader_caps[3].tgsi_sqrt_supported = 1",
     "seed 0: screen->shader_caps[3].tgsi_any_inout_decl_range = 0",
-    "seed 0: screen->shader_caps[4].max_instructions = 65665",
-    "seed 0: screen->shader_caps[4].max_alu_instructions = 65666",
-    "seed 0: screen->shader_caps[4].max_tex_instructions = 65667",
-    "seed 0: screen->shader_caps[4].max_tex_indirections = 65668",
-    "seed 0: screen->shader_caps[4].max_control_flow_depth = 65669",
-    "seed 0: screen->shader_caps[4].max_inputs = 65670",
-    "seed 0: screen->shader_caps[4].max_outputs = 65671",
-    "seed 0: screen->shader_caps[4].max_const_buffer0_size = 65672",
-    "seed 0: screen->shader_caps[4].max_const_buffers = 65673",
-    "seed 0: screen->shader_caps[4].max_temps = 65674",
-    "seed 0: screen->shader_caps[4].max_texture_samplers = 65675",
-    "seed 0: screen->shader_caps[4].max_sampler_views = 65676",
-    "seed 0: screen->shader_caps[4].max_shader_buffers = 65677",
-    "seed 0: screen->shader_caps[4].max_shader_images = 65678",
-    "seed 0: screen->shader_caps[4].max_hw_atomic_counters = 65679",
-    "seed 0: screen->shader_caps[4].max_hw_atomic_counter_buffers = 65680",
-    "seed 0: screen->shader_caps[4].supported_irs = 65681",
+    "seed 0: screen->shader_caps[4].max_instructions = 2147549313u",
+    "seed 0: screen->shader_caps[4].max_alu_instructions = 2147549314u",
+    "seed 0: screen->shader_caps[4].max_tex_instructions = 2147549315u",
+    "seed 0: screen->shader_caps[4].max_tex_indirections = 2147549316u",
+    "seed 0: screen->shader_caps[4].max_control_flow_depth = 2147549317u",
+    "seed 0: screen->shader_caps[4].max_inputs = 2147549318u",
+    "seed 0: screen->shader_caps[4].max_outputs = 2147549319u",
+    "seed 0: screen->shader_caps[4].max_const_buffer0_size = 2147549320u",
+    "seed 0: screen->shader_caps[4].max_const_buffers = 2147549321u",
+    "seed 0: screen->shader_caps[4].max_temps = 2147549322u",
+    "seed 0: screen->shader_caps[4].max_texture_samplers = 2147549323u",
+    "seed 0: screen->shader_caps[4].max_sampler_views = 2147549324u",
+    "seed 0: screen->shader_caps[4].max_shader_buffers = 2147549325u",
+    "seed 0: screen->shader_caps[4].max_shader_images = 2147549326u",
+    "seed 0: screen->shader_caps[4].max_hw_atomic_counters = 2147549327u",
+    "seed 0: screen->shader_caps[4].max_hw_atomic_counter_buffers = 2147549328u",
+    "seed 0: screen->shader_caps[4].supported_irs = 2147549329u",
     "seed 0: screen->shader_caps[4].cont_supported = 1",
     "seed 0: screen->shader_caps[4].indirect_temp_addr = 1",
     "seed 0: screen->shader_caps[4].indirect_const_addr = 0",
@@ -467,23 +468,23 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 0: screen->shader_caps[4].glsl_16bit_load_dst = 1",
     "seed 0: screen->shader_caps[4].tgsi_sqrt_supported = 1",
     "seed 0: screen->shader_caps[4].tgsi_any_inout_decl_range = 0",
-    "seed 0: screen->shader_caps[5].max_instructions = 65697",
-    "seed 0: screen->shader_caps[5].max_alu_instructions = 65698",
-    "seed 0: screen->shader_caps[5].max_tex_instructions = 65699",
-    "seed 0: screen->shader_caps[5].max_tex_indirections = 65700",
-    "seed 0: screen->shader_caps[5].max_control_flow_depth = 65701",
-    "seed 0: screen->shader_caps[5].max_inputs = 65702",
-    "seed 0: screen->shader_caps[5].max_outputs = 65703",
-    "seed 0: screen->shader_caps[5].max_const_buffer0_size = 65704",
-    "seed 0: screen->shader_caps[5].max_const_buffers = 65705",
-    "seed 0: screen->shader_caps[5].max_temps = 65706",
-    "seed 0: screen->shader_caps[5].max_texture_samplers = 65707",
-    "seed 0: screen->shader_caps[5].max_sampler_views = 65708",
-    "seed 0: screen->shader_caps[5].max_shader_buffers = 65709",
-    "seed 0: screen->shader_caps[5].max_shader_images = 65710",
-    "seed 0: screen->shader_caps[5].max_hw_atomic_counters = 65711",
-    "seed 0: screen->shader_caps[5].max_hw_atomic_counter_buffers = 65712",
-    "seed 0: screen->shader_caps[5].supported_irs = 65713",
+    "seed 0: screen->shader_caps[5].max_instructions = 2147549345u",
+    "seed 0: screen->shader_caps[5].max_alu_instructions = 2147549346u",
+    "seed 0: screen->shader_caps[5].max_tex_instructions = 2147549347u",
+    "seed 0: screen->shader_caps[5].max_tex_indirections = 2147549348u",
+    "seed 0: screen->shader_caps[5].max_control_flow_depth = 2147549349u",
+    "seed 0: screen->shader_caps[5].max_inputs = 2147549350u",
+    "seed 0: screen->shader_caps[5].max_outputs = 2147549351u",
+    "seed 0: screen->shader_caps[5].max_const_buffer0_size = 2147549352u",
+    "seed 0: screen->shader_caps[5].max_const_buffers = 2147549353u",
+    "seed 0: screen->shader_caps[5].max_temps = 2147549354u",
+    "seed 0: screen->shader_caps[5].max_texture_samplers = 2147549355u",
+    "seed 0: screen->shader_caps[5].max_sampler_views = 2147549356u",
+    "seed 0: screen->shader_caps[5].max_shader_buffers = 2147549357u",
+    "seed 0: screen->shader_caps[5].max_shader_images = 2147549358u",
+    "seed 0: screen->shader_caps[5].max_hw_atomic_counters = 2147549359u",
+    "seed 0: screen->shader_caps[5].max_hw_atomic_counter_buffers = 2147549360u",
+    "seed 0: screen->shader_caps[5].supported_irs = 2147549361u",
     "seed 0: screen->shader_caps[5].cont_supported = 1",
     "seed 0: screen->shader_caps[5].indirect_temp_addr = 1",
     "seed 0: screen->shader_caps[5].indirect_const_addr = 0",
@@ -499,23 +500,23 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 0: screen->shader_caps[5].glsl_16bit_load_dst = 1",
     "seed 0: screen->shader_caps[5].tgsi_sqrt_supported = 1",
     "seed 0: screen->shader_caps[5].tgsi_any_inout_decl_range = 0",
-    "seed 0: screen->shader_caps[6].max_instructions = 65729",
-    "seed 0: screen->shader_caps[6].max_alu_instructions = 65730",
-    "seed 0: screen->shader_caps[6].max_tex_instructions = 65731",
-    "seed 0: screen->shader_caps[6].max_tex_indirections = 65732",
-    "seed 0: screen->shader_caps[6].max_control_flow_depth = 65733",
-    "seed 0: screen->shader_caps[6].max_inputs = 65734",
-    "seed 0: screen->shader_caps[6].max_outputs = 65735",
-    "seed 0: screen->shader_caps[6].max_const_buffer0_size = 65736",
-    "seed 0: screen->shader_caps[6].max_const_buffers = 65737",
-    "seed 0: screen->shader_caps[6].max_temps = 65738",
-    "seed 0: screen->shader_caps[6].max_texture_samplers = 65739",
-    "seed 0: screen->shader_caps[6].max_sampler_views = 65740",
-    "seed 0: screen->shader_caps[6].max_shader_buffers = 65741",
-    "seed 0: screen->shader_caps[6].max_shader_images = 65742",
-    "seed 0: screen->shader_caps[6].max_hw_atomic_counters = 65743",
-    "seed 0: screen->shader_caps[6].max_hw_atomic_counter_buffers = 65744",
-    "seed 0: screen->shader_caps[6].supported_irs = 65745",
+    "seed 0: screen->shader_caps[6].max_instructions = 2147549377u",
+    "seed 0: screen->shader_caps[6].max_alu_instructions = 2147549378u",
+    "seed 0: screen->shader_caps[6].max_tex_instructions = 2147549379u",
+    "seed 0: screen->shader_caps[6].max_tex_indirections = 2147549380u",
+    "seed 0: screen->shader_caps[6].max_control_flow_depth = 2147549381u",
+    "seed 0: screen->shader_caps[6].max_inputs = 2147549382u",
+    "seed 0: screen->shader_caps[6].max_outputs = 2147549383u",
+    "seed 0: screen->shader_caps[6].max_const_buffer0_size = 2147549384u",
+    "seed 0: screen->shader_caps[6].max_const_buffers = 2147549385u",
+    "seed 0: screen->shader_caps[6].max_temps = 2147549386u",
+    "seed 0: screen->shader_caps[6].max_texture_samplers = 2147549387u",
+    "seed 0: screen->shader_caps[6].max_sampler_views = 2147549388u",
+    "seed 0: screen->shader_caps[6].max_shader_buffers = 2147549389u",
+    "seed 0: screen->shader_caps[6].max_shader_images = 2147549390u",
+    "seed 0: screen->shader_caps[6].max_hw_atomic_counters = 2147549391u",
+    "seed 0: screen->shader_caps[6].max_hw_atomic_counter_buffers = 2147549392u",
+    "seed 0: screen->shader_caps[6].supported_irs = 2147549393u",
     "seed 0: screen->shader_caps[6].cont_supported = 1",
     "seed 0: screen->shader_caps[6].indirect_temp_addr = 1",
     "seed 0: screen->shader_caps[6].indirect_const_addr = 0",
@@ -531,23 +532,23 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 0: screen->shader_caps[6].glsl_16bit_load_dst = 1",
     "seed 0: screen->shader_caps[6].tgsi_sqrt_supported = 1",
     "seed 0: screen->shader_caps[6].tgsi_any_inout_decl_range = 0",
-    "seed 0: screen->shader_caps[7].max_instructions = 65761",
-    "seed 0: screen->shader_caps[7].max_alu_instructions = 65762",
-    "seed 0: screen->shader_caps[7].max_tex_instructions = 65763",
-    "seed 0: screen->shader_caps[7].max_tex_indirections = 65764",
-    "seed 0: screen->shader_caps[7].max_control_flow_depth = 65765",
-    "seed 0: screen->shader_caps[7].max_inputs = 65766",
-    "seed 0: screen->shader_caps[7].max_outputs = 65767",
-    "seed 0: screen->shader_caps[7].max_const_buffer0_size = 65768",
-    "seed 0: screen->shader_caps[7].max_const_buffers = 65769",
-    "seed 0: screen->shader_caps[7].max_temps = 65770",
-    "seed 0: screen->shader_caps[7].max_texture_samplers = 65771",
-    "seed 0: screen->shader_caps[7].max_sampler_views = 65772",
-    "seed 0: screen->shader_caps[7].max_shader_buffers = 65773",
-    "seed 0: screen->shader_caps[7].max_shader_images = 65774",
-    "seed 0: screen->shader_caps[7].max_hw_atomic_counters = 65775",
-    "seed 0: screen->shader_caps[7].max_hw_atomic_counter_buffers = 65776",
-    "seed 0: screen->shader_caps[7].supported_irs = 65777",
+    "seed 0: screen->shader_caps[7].max_instructions = 2147549409u",
+    "seed 0: screen->shader_caps[7].max_alu_instructions = 2147549410u",
+    "seed 0: screen->shader_caps[7].max_tex_instructions = 2147549411u",
+    "seed 0: screen->shader_caps[7].max_tex_indirections = 2147549412u",
+    "seed 0: screen->shader_caps[7].max_control_flow_depth = 2147549413u",
+    "seed 0: screen->shader_caps[7].max_inputs = 2147549414u",
+    "seed 0: screen->shader_caps[7].max_outputs = 2147549415u",
+    "seed 0: screen->shader_caps[7].max_const_buffer0_size = 2147549416u",
+    "seed 0: screen->shader_caps[7].max_const_buffers = 2147549417u",
+    "seed 0: screen->shader_caps[7].max_temps = 2147549418u",
+    "seed 0: screen->shader_caps[7].max_texture_samplers = 2147549419u",
+    "seed 0: screen->shader_caps[7].max_sampler_views = 2147549420u",
+    "seed 0: screen->shader_caps[7].max_shader_buffers = 2147549421u",
+    "seed 0: screen->shader_caps[7].max_shader_images = 2147549422u",
+    "seed 0: screen->shader_caps[7].max_hw_atomic_counters = 2147549423u",
+    "seed 0: screen->shader_caps[7].max_hw_atomic_counter_buffers = 2147549424u",
+    "seed 0: screen->shader_caps[7].supported_irs = 2147549425u",
     "seed 0: screen->shader_caps[7].cont_supported = 1",
     "seed 0: screen->shader_caps[7].indirect_temp_addr = 1",
     "seed 0: screen->shader_caps[7].indirect_const_addr = 0",
@@ -771,105 +772,105 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 0: screen->caps.polygon_stipple = 1",
     "seed 0: screen->caps.disable_custom_border_color_caching = 1",
     "seed 0: screen->caps.needs_split_planar_samplers = 0",
-    "seed 0: screen->caps.accelerated = 66001",
-    "seed 0: screen->caps.min_texel_offset = 66002",
-    "seed 0: screen->caps.max_texel_offset = 66003",
-    "seed 0: screen->caps.min_texture_gather_offset = 66004",
-    "seed 0: screen->caps.max_texture_gather_offset = 66005",
-    "seed 0: screen->caps.max_dual_source_render_targets = 66006",
-    "seed 0: screen->caps.max_render_targets = 66007",
-    "seed 0: screen->caps.max_texture_2d_size = 66008",
-    "seed 0: screen->caps.max_texture_3d_levels = 66009",
-    "seed 0: screen->caps.max_texture_cube_levels = 66010",
-    "seed 0: screen->caps.max_stream_output_buffers = 66011",
-    "seed 0: screen->caps.max_texture_array_layers = 66012",
-    "seed 0: screen->caps.max_stream_output_separate_components = 66013",
-    "seed 0: screen->caps.max_stream_output_interleaved_components = 66014",
-    "seed 0: screen->caps.glsl_feature_level = 66015",
-    "seed 0: screen->caps.glsl_feature_level_compatibility = 66016",
-    "seed 0: screen->caps.essl_feature_level = 66017",
-    "seed 0: screen->caps.constant_buffer_offset_alignment = 66018",
-    "seed 0: screen->caps.timer_resolution = 66019",
-    "seed 0: screen->caps.min_map_buffer_alignment = 66020",
-    "seed 0: screen->caps.texture_buffer_offset_alignment = 66021",
-    "seed 0: screen->caps.linear_image_pitch_alignment = 66022",
-    "seed 0: screen->caps.linear_image_base_address_alignment = 66023",
-    "seed 0: screen->caps.texture_transfer_modes = 66024",
-    "seed 0: screen->caps.texture_border_color_quirk = 66025",
-    "seed 0: screen->caps.max_texel_buffer_elements = 66026",
-    "seed 0: screen->caps.max_viewports = 66027",
-    "seed 0: screen->caps.max_geometry_output_vertices = 66028",
-    "seed 0: screen->caps.max_geometry_total_output_components = 66029",
-    "seed 0: screen->caps.max_texture_gather_components = 66030",
-    "seed 0: screen->caps.max_vertex_streams = 66031",
-    "seed 0: screen->caps.vendor_id = 66032",
-    "seed 0: screen->caps.device_id = 66033",
-    "seed 0: screen->caps.video_memory = 66034",
-    "seed 0: screen->caps.max_vertex_attrib_stride = 66035",
-    "seed 0: screen->caps.max_shader_patch_varyings = 66036",
-    "seed 0: screen->caps.shader_buffer_offset_alignment = 66037",
-    "seed 0: screen->caps.pci_group = 66038",
-    "seed 0: screen->caps.pci_bus = 66039",
-    "seed 0: screen->caps.pci_device = 66040",
-    "seed 0: screen->caps.pci_function = 66041",
-    "seed 0: screen->caps.max_window_rectangles = 66042",
-    "seed 0: screen->caps.viewport_subpixel_bits = 66043",
-    "seed 0: screen->caps.rasterizer_subpixel_bits = 66044",
-    "seed 0: screen->caps.mixed_color_depth_bits = 66045",
-    "seed 0: screen->caps.fbfetch = 66046",
-    "seed 0: screen->caps.blend_equation_advanced = 66047",
-    "seed 0: screen->caps.sparse_buffer_page_size = 66048",
-    "seed 0: screen->caps.max_combined_shader_output_resources = 66049",
-    "seed 0: screen->caps.framebuffer_msaa_constraints = 66050",
-    "seed 0: screen->caps.context_priority_mask = 66051",
-    "seed 0: screen->caps.constbuf0_flags = 66052",
-    "seed 0: screen->caps.max_conservative_raster_subpixel_precision_bias = 66053",
-    "seed 0: screen->caps.max_gs_invocations = 66054",
-    "seed 0: screen->caps.max_shader_buffer_size = 66055",
-    "seed 0: screen->caps.max_combined_shader_buffers = 66056",
-    "seed 0: screen->caps.max_combined_image_uniforms = 66057",
-    "seed 0: screen->caps.max_combined_hw_atomic_counters = 66058",
-    "seed 0: screen->caps.max_combined_hw_atomic_counter_buffers = 66059",
-    "seed 0: screen->caps.max_texture_upload_memory_budget = 66060",
-    "seed 0: screen->caps.max_vertex_element_src_offset = 66061",
-    "seed 0: screen->caps.max_varyings = 66062",
-    "seed 0: screen->caps.ignored_output_varyings[0] = 4294967823",
-    "seed 0: screen->caps.ignored_output_varyings[1] = 4294967824",
-    "seed 0: screen->caps.ignored_output_varyings[2] = 4294967825",
-    "seed 0: screen->caps.ignored_output_varyings[3] = 4294967826",
-    "seed 0: screen->caps.ignored_output_varyings[4] = 4294967827",
-    "seed 0: screen->caps.ignored_output_varyings[5] = 4294967828",
-    "seed 0: screen->caps.ignored_output_varyings[6] = 4294967829",
-    "seed 0: screen->caps.ignored_output_varyings[7] = 4294967830",
-    "seed 0: screen->caps.dmabuf = 66071",
-    "seed 0: screen->caps.clip_planes = 66072",
-    "seed 0: screen->caps.max_vertex_buffers = 66073",
-    "seed 0: screen->caps.gl_begin_end_buffer_size = 66074",
-    "seed 0: screen->caps.glsl_zero_init = 66075",
-    "seed 0: screen->caps.max_texture_mb = 66076",
-    "seed 0: screen->caps.supported_prim_modes = 66077",
-    "seed 0: screen->caps.supported_prim_modes_with_restart = 66078",
-    "seed 0: screen->caps.max_sparse_texture_size = 66079",
-    "seed 0: screen->caps.max_sparse_3d_texture_size = 66080",
-    "seed 0: screen->caps.max_sparse_array_texture_layers = 66081",
-    "seed 0: screen->caps.max_constant_buffer_size = 66082",
-    "seed 0: screen->caps.query_timestamp_bits = 66083",
-    "seed 0: screen->caps.shader_subgroup_size = 66084",
-    "seed 0: screen->caps.shader_subgroup_supported_stages = 66085",
-    "seed 0: screen->caps.shader_subgroup_supported_features = 66086",
-    "seed 0: screen->caps.shader_pixel_local_storage_size = 66087",
-    "seed 0: screen->caps.shader_pixel_local_storage_fast_size = 66088",
-    "seed 0: screen->caps.multiview = 66089",
-    "seed 0: screen->caps.max_label_length = 66090",
-    "seed 0: screen->caps.max_timeline_semaphore_difference = 4294967851",
-    "seed 0: screen->caps.map_client_pointer = 66092",
-    "seed 0: screen->caps.min_vma = 4294967853",
-    "seed 0: screen->caps.max_vma = 4294967854",
-    "seed 0: screen->caps.hw_clear_buffer_sizes = 815",
-    "seed 0: screen->caps.device_type = 66096",
-    "seed 0: screen->caps.vertex_input_alignment = 66097",
-    "seed 0: screen->caps.endianness = 66098",
-    "seed 0: screen->caps.point_size_fixed = 66099",
+    "seed 0: screen->caps.accelerated = -66001",
+    "seed 0: screen->caps.min_texel_offset = -66002",
+    "seed 0: screen->caps.max_texel_offset = -66003",
+    "seed 0: screen->caps.min_texture_gather_offset = -66004",
+    "seed 0: screen->caps.max_texture_gather_offset = -66005",
+    "seed 0: screen->caps.max_dual_source_render_targets = 2147549654u",
+    "seed 0: screen->caps.max_render_targets = 2147549655u",
+    "seed 0: screen->caps.max_texture_2d_size = 2147549656u",
+    "seed 0: screen->caps.max_texture_3d_levels = 2147549657u",
+    "seed 0: screen->caps.max_texture_cube_levels = 2147549658u",
+    "seed 0: screen->caps.max_stream_output_buffers = 2147549659u",
+    "seed 0: screen->caps.max_texture_array_layers = 2147549660u",
+    "seed 0: screen->caps.max_stream_output_separate_components = 2147549661u",
+    "seed 0: screen->caps.max_stream_output_interleaved_components = 2147549662u",
+    "seed 0: screen->caps.glsl_feature_level = 2147549663u",
+    "seed 0: screen->caps.glsl_feature_level_compatibility = 2147549664u",
+    "seed 0: screen->caps.essl_feature_level = 2147549665u",
+    "seed 0: screen->caps.constant_buffer_offset_alignment = 2147549666u",
+    "seed 0: screen->caps.timer_resolution = 2147549667u",
+    "seed 0: screen->caps.min_map_buffer_alignment = 2147549668u",
+    "seed 0: screen->caps.texture_buffer_offset_alignment = 2147549669u",
+    "seed 0: screen->caps.linear_image_pitch_alignment = 2147549670u",
+    "seed 0: screen->caps.linear_image_base_address_alignment = 2147549671u",
+    "seed 0: screen->caps.texture_transfer_modes = 2147549672u",
+    "seed 0: screen->caps.texture_border_color_quirk = 2147549673u",
+    "seed 0: screen->caps.max_texel_buffer_elements = 2147549674u",
+    "seed 0: screen->caps.max_viewports = 2147549675u",
+    "seed 0: screen->caps.max_geometry_output_vertices = 2147549676u",
+    "seed 0: screen->caps.max_geometry_total_output_components = 2147549677u",
+    "seed 0: screen->caps.max_texture_gather_components = 2147549678u",
+    "seed 0: screen->caps.max_vertex_streams = 2147549679u",
+    "seed 0: screen->caps.vendor_id = 2147549680u",
+    "seed 0: screen->caps.device_id = 2147549681u",
+    "seed 0: screen->caps.video_memory = 2147549682u",
+    "seed 0: screen->caps.max_vertex_attrib_stride = 2147549683u",
+    "seed 0: screen->caps.max_shader_patch_varyings = 2147549684u",
+    "seed 0: screen->caps.shader_buffer_offset_alignment = 2147549685u",
+    "seed 0: screen->caps.pci_group = 2147549686u",
+    "seed 0: screen->caps.pci_bus = 2147549687u",
+    "seed 0: screen->caps.pci_device = 2147549688u",
+    "seed 0: screen->caps.pci_function = 2147549689u",
+    "seed 0: screen->caps.max_window_rectangles = 2147549690u",
+    "seed 0: screen->caps.viewport_subpixel_bits = 2147549691u",
+    "seed 0: screen->caps.rasterizer_subpixel_bits = 2147549692u",
+    "seed 0: screen->caps.mixed_color_depth_bits = 2147549693u",
+    "seed 0: screen->caps.fbfetch = 2147549694u",
+    "seed 0: screen->caps.blend_equation_advanced = 2147549695u",
+    "seed 0: screen->caps.sparse_buffer_page_size = 2147549696u",
+    "seed 0: screen->caps.max_combined_shader_output_resources = 2147549697u",
+    "seed 0: screen->caps.framebuffer_msaa_constraints = 2147549698u",
+    "seed 0: screen->caps.context_priority_mask = 2147549699u",
+    "seed 0: screen->caps.constbuf0_flags = 2147549700u",
+    "seed 0: screen->caps.max_conservative_raster_subpixel_precision_bias = 2147549701u",
+    "seed 0: screen->caps.max_gs_invocations = 2147549702u",
+    "seed 0: screen->caps.max_shader_buffer_size = 2147549703u",
+    "seed 0: screen->caps.max_combined_shader_buffers = 2147549704u",
+    "seed 0: screen->caps.max_combined_image_uniforms = 2147549705u",
+    "seed 0: screen->caps.max_combined_hw_atomic_counters = 2147549706u",
+    "seed 0: screen->caps.max_combined_hw_atomic_counter_buffers = 2147549707u",
+    "seed 0: screen->caps.max_texture_upload_memory_budget = 2147549708u",
+    "seed 0: screen->caps.max_vertex_element_src_offset = 2147549709u",
+    "seed 0: screen->caps.max_varyings = 2147549710u",
+    "seed 0: screen->caps.ignored_output_varyings[0] = 9223372041149743631ull",
+    "seed 0: screen->caps.ignored_output_varyings[1] = 9223372041149743632ull",
+    "seed 0: screen->caps.ignored_output_varyings[2] = 9223372041149743633ull",
+    "seed 0: screen->caps.ignored_output_varyings[3] = 9223372041149743634ull",
+    "seed 0: screen->caps.ignored_output_varyings[4] = 9223372041149743635ull",
+    "seed 0: screen->caps.ignored_output_varyings[5] = 9223372041149743636ull",
+    "seed 0: screen->caps.ignored_output_varyings[6] = 9223372041149743637ull",
+    "seed 0: screen->caps.ignored_output_varyings[7] = 9223372041149743638ull",
+    "seed 0: screen->caps.dmabuf = 2147549719u",
+    "seed 0: screen->caps.clip_planes = 2147549720u",
+    "seed 0: screen->caps.max_vertex_buffers = 2147549721u",
+    "seed 0: screen->caps.gl_begin_end_buffer_size = 2147549722u",
+    "seed 0: screen->caps.glsl_zero_init = 2147549723u",
+    "seed 0: screen->caps.max_texture_mb = 2147549724u",
+    "seed 0: screen->caps.supported_prim_modes = 2147549725u",
+    "seed 0: screen->caps.supported_prim_modes_with_restart = 2147549726u",
+    "seed 0: screen->caps.max_sparse_texture_size = 2147549727u",
+    "seed 0: screen->caps.max_sparse_3d_texture_size = 2147549728u",
+    "seed 0: screen->caps.max_sparse_array_texture_layers = 2147549729u",
+    "seed 0: screen->caps.max_constant_buffer_size = 2147549730u",
+    "seed 0: screen->caps.query_timestamp_bits = 2147549731u",
+    "seed 0: screen->caps.shader_subgroup_size = 2147549732u",
+    "seed 0: screen->caps.shader_subgroup_supported_stages = 2147549733u",
+    "seed 0: screen->caps.shader_subgroup_supported_features = 2147549734u",
+    "seed 0: screen->caps.shader_pixel_local_storage_size = 2147549735u",
+    "seed 0: screen->caps.shader_pixel_local_storage_fast_size = 2147549736u",
+    "seed 0: screen->caps.multiview = 2147549737u",
+    "seed 0: screen->caps.max_label_length = 2147549738u",
+    "seed 0: screen->caps.max_timeline_semaphore_difference = 9223372041149743659ull",
+    "seed 0: screen->caps.map_client_pointer = 2147549740u",
+    "seed 0: screen->caps.min_vma = 9223372041149743661ull",
+    "seed 0: screen->caps.max_vma = 9223372041149743662ull",
+    "seed 0: screen->caps.hw_clear_buffer_sizes = 33583u",
+    "seed 0: screen->caps.device_type = 2147549744u",
+    "seed 0: screen->caps.vertex_input_alignment = 2147549745u",
+    "seed 0: screen->caps.endianness = 2147549746u",
+    "seed 0: screen->caps.point_size_fixed = 2147549747u",
     "seed 0: screen->caps.min_line_width = 1564.25f",
     "seed 0: screen->caps.min_line_width_aa = 1565.25f",
     "seed 0: screen->caps.max_line_width = 1566.25f",
@@ -885,77 +886,77 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 0: screen->caps.min_conservative_raster_dilate = 1576.25f",
     "seed 0: screen->caps.max_conservative_raster_dilate = 1577.25f",
     "seed 0: screen->caps.conservative_raster_dilate_granularity = 1578.25f",
-    "seed 0: screen->caps.mesh.max_task_work_group_total_count = 66115",
-    "seed 0: screen->caps.mesh.max_mesh_work_group_total_count = 66116",
-    "seed 0: screen->caps.mesh.max_mesh_work_group_invocations = 66117",
-    "seed 0: screen->caps.mesh.max_task_work_group_invocations = 66118",
-    "seed 0: screen->caps.mesh.max_task_payload_size = 66119",
-    "seed 0: screen->caps.mesh.max_task_shared_memory_size = 66120",
-    "seed 0: screen->caps.mesh.max_mesh_shared_memory_size = 66121",
-    "seed 0: screen->caps.mesh.max_task_payload_and_shared_memory_size = 66122",
-    "seed 0: screen->caps.mesh.max_mesh_payload_and_shared_memory_size = 66123",
-    "seed 0: screen->caps.mesh.max_mesh_output_memory_size = 66124",
-    "seed 0: screen->caps.mesh.max_mesh_payload_and_output_memory_size = 66125",
-    "seed 0: screen->caps.mesh.max_mesh_output_vertices = 66126",
-    "seed 0: screen->caps.mesh.max_mesh_output_primitives = 66127",
-    "seed 0: screen->caps.mesh.max_mesh_output_components = 66128",
-    "seed 0: screen->caps.mesh.max_mesh_output_layers = 66129",
-    "seed 0: screen->caps.mesh.max_mesh_multiview_view_count = 66130",
-    "seed 0: screen->caps.mesh.mesh_output_per_vertex_granularity = 66131",
-    "seed 0: screen->caps.mesh.mesh_output_per_primitive_granularity = 66132",
-    "seed 0: screen->caps.mesh.max_preferred_task_work_group_invocations = 66133",
-    "seed 0: screen->caps.mesh.max_preferred_mesh_work_group_invocations = 66134",
+    "seed 0: screen->caps.mesh.max_task_work_group_total_count = 2147549763u",
+    "seed 0: screen->caps.mesh.max_mesh_work_group_total_count = 2147549764u",
+    "seed 0: screen->caps.mesh.max_mesh_work_group_invocations = 2147549765u",
+    "seed 0: screen->caps.mesh.max_task_work_group_invocations = 2147549766u",
+    "seed 0: screen->caps.mesh.max_task_payload_size = 2147549767u",
+    "seed 0: screen->caps.mesh.max_task_shared_memory_size = 2147549768u",
+    "seed 0: screen->caps.mesh.max_mesh_shared_memory_size = 2147549769u",
+    "seed 0: screen->caps.mesh.max_task_payload_and_shared_memory_size = 2147549770u",
+    "seed 0: screen->caps.mesh.max_mesh_payload_and_shared_memory_size = 2147549771u",
+    "seed 0: screen->caps.mesh.max_mesh_output_memory_size = 2147549772u",
+    "seed 0: screen->caps.mesh.max_mesh_payload_and_output_memory_size = 2147549773u",
+    "seed 0: screen->caps.mesh.max_mesh_output_vertices = 2147549774u",
+    "seed 0: screen->caps.mesh.max_mesh_output_primitives = 2147549775u",
+    "seed 0: screen->caps.mesh.max_mesh_output_components = 2147549776u",
+    "seed 0: screen->caps.mesh.max_mesh_output_layers = 2147549777u",
+    "seed 0: screen->caps.mesh.max_mesh_multiview_view_count = 2147549778u",
+    "seed 0: screen->caps.mesh.mesh_output_per_vertex_granularity = 2147549779u",
+    "seed 0: screen->caps.mesh.mesh_output_per_primitive_granularity = 2147549780u",
+    "seed 0: screen->caps.mesh.max_preferred_task_work_group_invocations = 2147549781u",
+    "seed 0: screen->caps.mesh.max_preferred_mesh_work_group_invocations = 2147549782u",
     "seed 0: screen->caps.mesh.mesh_prefers_local_invocation_vertex_output = 1",
     "seed 0: screen->caps.mesh.mesh_prefers_local_invocation_primitive_output = 0",
     "seed 0: screen->caps.mesh.mesh_prefers_compact_vertex_output = 0",
     "seed 0: screen->caps.mesh.mesh_prefers_compact_primitive_output = 1",
-    "seed 0: screen->caps.mesh.max_task_work_group_count[0] = 66139",
-    "seed 0: screen->caps.mesh.max_task_work_group_count[1] = 66140",
-    "seed 0: screen->caps.mesh.max_task_work_group_count[2] = 66141",
-    "seed 0: screen->caps.mesh.max_mesh_work_group_count[0] = 66142",
-    "seed 0: screen->caps.mesh.max_mesh_work_group_count[1] = 66143",
-    "seed 0: screen->caps.mesh.max_mesh_work_group_count[2] = 66144",
-    "seed 0: screen->caps.mesh.max_task_work_group_size[0] = 66145",
-    "seed 0: screen->caps.mesh.max_task_work_group_size[1] = 66146",
-    "seed 0: screen->caps.mesh.max_task_work_group_size[2] = 66147",
-    "seed 0: screen->caps.mesh.max_mesh_work_group_size[0] = 66148",
-    "seed 0: screen->caps.mesh.max_mesh_work_group_size[1] = 66149",
-    "seed 0: screen->caps.mesh.max_mesh_work_group_size[2] = 66150",
+    "seed 0: screen->caps.mesh.max_task_work_group_count[0] = 2147549787u",
+    "seed 0: screen->caps.mesh.max_task_work_group_count[1] = 2147549788u",
+    "seed 0: screen->caps.mesh.max_task_work_group_count[2] = 2147549789u",
+    "seed 0: screen->caps.mesh.max_mesh_work_group_count[0] = 2147549790u",
+    "seed 0: screen->caps.mesh.max_mesh_work_group_count[1] = 2147549791u",
+    "seed 0: screen->caps.mesh.max_mesh_work_group_count[2] = 2147549792u",
+    "seed 0: screen->caps.mesh.max_task_work_group_size[0] = 2147549793u",
+    "seed 0: screen->caps.mesh.max_task_work_group_size[1] = 2147549794u",
+    "seed 0: screen->caps.mesh.max_task_work_group_size[2] = 2147549795u",
+    "seed 0: screen->caps.mesh.max_mesh_work_group_size[0] = 2147549796u",
+    "seed 0: screen->caps.mesh.max_mesh_work_group_size[1] = 2147549797u",
+    "seed 0: screen->caps.mesh.max_mesh_work_group_size[2] = 2147549798u",
     "seed 0: screen->caps.mesh.pipeline_statistic_queries = 1",
-    "seed 0: screen->compute_caps.address_bits = 66152",
-    "seed 0: screen->compute_caps.grid_dimension = 66153",
-    "seed 0: screen->compute_caps.max_grid_size[0] = 66154",
-    "seed 0: screen->compute_caps.max_grid_size[1] = 66155",
-    "seed 0: screen->compute_caps.max_grid_size[2] = 66156",
-    "seed 0: screen->compute_caps.max_block_size[0] = 66157",
-    "seed 0: screen->compute_caps.max_block_size[1] = 66158",
-    "seed 0: screen->compute_caps.max_block_size[2] = 66159",
-    "seed 0: screen->compute_caps.max_threads_per_block = 66160",
-    "seed 0: screen->compute_caps.max_local_size = 66161",
-    "seed 0: screen->compute_caps.max_clock_frequency = 66162",
-    "seed 0: screen->compute_caps.max_compute_units = 66163",
-    "seed 0: screen->compute_caps.max_subgroups = 66164",
-    "seed 0: screen->compute_caps.subgroup_sizes = 66165",
-    "seed 0: screen->compute_caps.max_variable_threads_per_block = 66166",
-    "seed 0: screen->compute_caps.max_mem_alloc_size = 4294967927",
-    "seed 0: screen->compute_caps.max_global_size = 4294967928",
-    "seed 1: screen->shader_caps[0].max_instructions = 65539",
-    "seed 1: screen->shader_caps[0].max_alu_instructions = 65540",
-    "seed 1: screen->shader_caps[0].max_tex_instructions = 65541",
-    "seed 1: screen->shader_caps[0].max_tex_indirections = 65542",
-    "seed 1: screen->shader_caps[0].max_control_flow_depth = 65543",
-    "seed 1: screen->shader_caps[0].max_inputs = 65544",
-    "seed 1: screen->shader_caps[0].max_outputs = 65545",
-    "seed 1: screen->shader_caps[0].max_const_buffer0_size = 65546",
-    "seed 1: screen->shader_caps[0].max_const_buffers = 65547",
-    "seed 1: screen->shader_caps[0].max_temps = 65548",
-    "seed 1: screen->shader_caps[0].max_texture_samplers = 65549",
-    "seed 1: screen->shader_caps[0].max_sampler_views = 65550",
-    "seed 1: screen->shader_caps[0].max_shader_buffers = 65551",
-    "seed 1: screen->shader_caps[0].max_shader_images = 65552",
-    "seed 1: screen->shader_caps[0].max_hw_atomic_counters = 65553",
-    "seed 1: screen->shader_caps[0].max_hw_atomic_counter_buffers = 65554",
-    "seed 1: screen->shader_caps[0].supported_irs = 65555",
+    "seed 0: screen->compute_caps.address_bits = 2147549800u",
+    "seed 0: screen->compute_caps.grid_dimension = 2147549801u",
+    "seed 0: screen->compute_caps.max_grid_size[0] = 2147549802u",
+    "seed 0: screen->compute_caps.max_grid_size[1] = 2147549803u",
+    "seed 0: screen->compute_caps.max_grid_size[2] = 2147549804u",
+    "seed 0: screen->compute_caps.max_block_size[0] = 2147549805u",
+    "seed 0: screen->compute_caps.max_block_size[1] = 2147549806u",
+    "seed 0: screen->compute_caps.max_block_size[2] = 2147549807u",
+    "seed 0: screen->compute_caps.max_threads_per_block = 2147549808u",
+    "seed 0: screen->compute_caps.max_local_size = 2147549809u",
+    "seed 0: screen->compute_caps.max_clock_frequency = 2147549810u",
+    "seed 0: screen->compute_caps.max_compute_units = 2147549811u",
+    "seed 0: screen->compute_caps.max_subgroups = 2147549812u",
+    "seed 0: screen->compute_caps.subgroup_sizes = 2147549813u",
+    "seed 0: screen->compute_caps.max_variable_threads_per_block = 2147549814u",
+    "seed 0: screen->compute_caps.max_mem_alloc_size = 9223372041149743735ull",
+    "seed 0: screen->compute_caps.max_global_size = 9223372041149743736ull",
+    "seed 1: screen->shader_caps[0].max_instructions = 2147549187u",
+    "seed 1: screen->shader_caps[0].max_alu_instructions = 2147549188u",
+    "seed 1: screen->shader_caps[0].max_tex_instructions = 2147549189u",
+    "seed 1: screen->shader_caps[0].max_tex_indirections = 2147549190u",
+    "seed 1: screen->shader_caps[0].max_control_flow_depth = 2147549191u",
+    "seed 1: screen->shader_caps[0].max_inputs = 2147549192u",
+    "seed 1: screen->shader_caps[0].max_outputs = 2147549193u",
+    "seed 1: screen->shader_caps[0].max_const_buffer0_size = 2147549194u",
+    "seed 1: screen->shader_caps[0].max_const_buffers = 2147549195u",
+    "seed 1: screen->shader_caps[0].max_temps = 2147549196u",
+    "seed 1: screen->shader_caps[0].max_texture_samplers = 2147549197u",
+    "seed 1: screen->shader_caps[0].max_sampler_views = 2147549198u",
+    "seed 1: screen->shader_caps[0].max_shader_buffers = 2147549199u",
+    "seed 1: screen->shader_caps[0].max_shader_images = 2147549200u",
+    "seed 1: screen->shader_caps[0].max_hw_atomic_counters = 2147549201u",
+    "seed 1: screen->shader_caps[0].max_hw_atomic_counter_buffers = 2147549202u",
+    "seed 1: screen->shader_caps[0].supported_irs = 2147549203u",
     "seed 1: screen->shader_caps[0].cont_supported = 0",
     "seed 1: screen->shader_caps[0].indirect_temp_addr = 0",
     "seed 1: screen->shader_caps[0].indirect_const_addr = 1",
@@ -971,23 +972,23 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 1: screen->shader_caps[0].glsl_16bit_load_dst = 0",
     "seed 1: screen->shader_caps[0].tgsi_sqrt_supported = 0",
     "seed 1: screen->shader_caps[0].tgsi_any_inout_decl_range = 1",
-    "seed 1: screen->shader_caps[1].max_instructions = 65571",
-    "seed 1: screen->shader_caps[1].max_alu_instructions = 65572",
-    "seed 1: screen->shader_caps[1].max_tex_instructions = 65573",
-    "seed 1: screen->shader_caps[1].max_tex_indirections = 65574",
-    "seed 1: screen->shader_caps[1].max_control_flow_depth = 65575",
-    "seed 1: screen->shader_caps[1].max_inputs = 65576",
-    "seed 1: screen->shader_caps[1].max_outputs = 65577",
-    "seed 1: screen->shader_caps[1].max_const_buffer0_size = 65578",
-    "seed 1: screen->shader_caps[1].max_const_buffers = 65579",
-    "seed 1: screen->shader_caps[1].max_temps = 65580",
-    "seed 1: screen->shader_caps[1].max_texture_samplers = 65581",
-    "seed 1: screen->shader_caps[1].max_sampler_views = 65582",
-    "seed 1: screen->shader_caps[1].max_shader_buffers = 65583",
-    "seed 1: screen->shader_caps[1].max_shader_images = 65584",
-    "seed 1: screen->shader_caps[1].max_hw_atomic_counters = 65585",
-    "seed 1: screen->shader_caps[1].max_hw_atomic_counter_buffers = 65586",
-    "seed 1: screen->shader_caps[1].supported_irs = 65587",
+    "seed 1: screen->shader_caps[1].max_instructions = 2147549219u",
+    "seed 1: screen->shader_caps[1].max_alu_instructions = 2147549220u",
+    "seed 1: screen->shader_caps[1].max_tex_instructions = 2147549221u",
+    "seed 1: screen->shader_caps[1].max_tex_indirections = 2147549222u",
+    "seed 1: screen->shader_caps[1].max_control_flow_depth = 2147549223u",
+    "seed 1: screen->shader_caps[1].max_inputs = 2147549224u",
+    "seed 1: screen->shader_caps[1].max_outputs = 2147549225u",
+    "seed 1: screen->shader_caps[1].max_const_buffer0_size = 2147549226u",
+    "seed 1: screen->shader_caps[1].max_const_buffers = 2147549227u",
+    "seed 1: screen->shader_caps[1].max_temps = 2147549228u",
+    "seed 1: screen->shader_caps[1].max_texture_samplers = 2147549229u",
+    "seed 1: screen->shader_caps[1].max_sampler_views = 2147549230u",
+    "seed 1: screen->shader_caps[1].max_shader_buffers = 2147549231u",
+    "seed 1: screen->shader_caps[1].max_shader_images = 2147549232u",
+    "seed 1: screen->shader_caps[1].max_hw_atomic_counters = 2147549233u",
+    "seed 1: screen->shader_caps[1].max_hw_atomic_counter_buffers = 2147549234u",
+    "seed 1: screen->shader_caps[1].supported_irs = 2147549235u",
     "seed 1: screen->shader_caps[1].cont_supported = 0",
     "seed 1: screen->shader_caps[1].indirect_temp_addr = 0",
     "seed 1: screen->shader_caps[1].indirect_const_addr = 1",
@@ -1003,23 +1004,23 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 1: screen->shader_caps[1].glsl_16bit_load_dst = 0",
     "seed 1: screen->shader_caps[1].tgsi_sqrt_supported = 0",
     "seed 1: screen->shader_caps[1].tgsi_any_inout_decl_range = 1",
-    "seed 1: screen->shader_caps[2].max_instructions = 65603",
-    "seed 1: screen->shader_caps[2].max_alu_instructions = 65604",
-    "seed 1: screen->shader_caps[2].max_tex_instructions = 65605",
-    "seed 1: screen->shader_caps[2].max_tex_indirections = 65606",
-    "seed 1: screen->shader_caps[2].max_control_flow_depth = 65607",
-    "seed 1: screen->shader_caps[2].max_inputs = 65608",
-    "seed 1: screen->shader_caps[2].max_outputs = 65609",
-    "seed 1: screen->shader_caps[2].max_const_buffer0_size = 65610",
-    "seed 1: screen->shader_caps[2].max_const_buffers = 65611",
-    "seed 1: screen->shader_caps[2].max_temps = 65612",
-    "seed 1: screen->shader_caps[2].max_texture_samplers = 65613",
-    "seed 1: screen->shader_caps[2].max_sampler_views = 65614",
-    "seed 1: screen->shader_caps[2].max_shader_buffers = 65615",
-    "seed 1: screen->shader_caps[2].max_shader_images = 65616",
-    "seed 1: screen->shader_caps[2].max_hw_atomic_counters = 65617",
-    "seed 1: screen->shader_caps[2].max_hw_atomic_counter_buffers = 65618",
-    "seed 1: screen->shader_caps[2].supported_irs = 65619",
+    "seed 1: screen->shader_caps[2].max_instructions = 2147549251u",
+    "seed 1: screen->shader_caps[2].max_alu_instructions = 2147549252u",
+    "seed 1: screen->shader_caps[2].max_tex_instructions = 2147549253u",
+    "seed 1: screen->shader_caps[2].max_tex_indirections = 2147549254u",
+    "seed 1: screen->shader_caps[2].max_control_flow_depth = 2147549255u",
+    "seed 1: screen->shader_caps[2].max_inputs = 2147549256u",
+    "seed 1: screen->shader_caps[2].max_outputs = 2147549257u",
+    "seed 1: screen->shader_caps[2].max_const_buffer0_size = 2147549258u",
+    "seed 1: screen->shader_caps[2].max_const_buffers = 2147549259u",
+    "seed 1: screen->shader_caps[2].max_temps = 2147549260u",
+    "seed 1: screen->shader_caps[2].max_texture_samplers = 2147549261u",
+    "seed 1: screen->shader_caps[2].max_sampler_views = 2147549262u",
+    "seed 1: screen->shader_caps[2].max_shader_buffers = 2147549263u",
+    "seed 1: screen->shader_caps[2].max_shader_images = 2147549264u",
+    "seed 1: screen->shader_caps[2].max_hw_atomic_counters = 2147549265u",
+    "seed 1: screen->shader_caps[2].max_hw_atomic_counter_buffers = 2147549266u",
+    "seed 1: screen->shader_caps[2].supported_irs = 2147549267u",
     "seed 1: screen->shader_caps[2].cont_supported = 0",
     "seed 1: screen->shader_caps[2].indirect_temp_addr = 0",
     "seed 1: screen->shader_caps[2].indirect_const_addr = 1",
@@ -1035,23 +1036,23 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 1: screen->shader_caps[2].glsl_16bit_load_dst = 0",
     "seed 1: screen->shader_caps[2].tgsi_sqrt_supported = 0",
     "seed 1: screen->shader_caps[2].tgsi_any_inout_decl_range = 1",
-    "seed 1: screen->shader_caps[3].max_instructions = 65635",
-    "seed 1: screen->shader_caps[3].max_alu_instructions = 65636",
-    "seed 1: screen->shader_caps[3].max_tex_instructions = 65637",
-    "seed 1: screen->shader_caps[3].max_tex_indirections = 65638",
-    "seed 1: screen->shader_caps[3].max_control_flow_depth = 65639",
-    "seed 1: screen->shader_caps[3].max_inputs = 65640",
-    "seed 1: screen->shader_caps[3].max_outputs = 65641",
-    "seed 1: screen->shader_caps[3].max_const_buffer0_size = 65642",
-    "seed 1: screen->shader_caps[3].max_const_buffers = 65643",
-    "seed 1: screen->shader_caps[3].max_temps = 65644",
-    "seed 1: screen->shader_caps[3].max_texture_samplers = 65645",
-    "seed 1: screen->shader_caps[3].max_sampler_views = 65646",
-    "seed 1: screen->shader_caps[3].max_shader_buffers = 65647",
-    "seed 1: screen->shader_caps[3].max_shader_images = 65648",
-    "seed 1: screen->shader_caps[3].max_hw_atomic_counters = 65649",
-    "seed 1: screen->shader_caps[3].max_hw_atomic_counter_buffers = 65650",
-    "seed 1: screen->shader_caps[3].supported_irs = 65651",
+    "seed 1: screen->shader_caps[3].max_instructions = 2147549283u",
+    "seed 1: screen->shader_caps[3].max_alu_instructions = 2147549284u",
+    "seed 1: screen->shader_caps[3].max_tex_instructions = 2147549285u",
+    "seed 1: screen->shader_caps[3].max_tex_indirections = 2147549286u",
+    "seed 1: screen->shader_caps[3].max_control_flow_depth = 2147549287u",
+    "seed 1: screen->shader_caps[3].max_inputs = 2147549288u",
+    "seed 1: screen->shader_caps[3].max_outputs = 2147549289u",
+    "seed 1: screen->shader_caps[3].max_const_buffer0_size = 2147549290u",
+    "seed 1: screen->shader_caps[3].max_const_buffers = 2147549291u",
+    "seed 1: screen->shader_caps[3].max_temps = 2147549292u",
+    "seed 1: screen->shader_caps[3].max_texture_samplers = 2147549293u",
+    "seed 1: screen->shader_caps[3].max_sampler_views = 2147549294u",
+    "seed 1: screen->shader_caps[3].max_shader_buffers = 2147549295u",
+    "seed 1: screen->shader_caps[3].max_shader_images = 2147549296u",
+    "seed 1: screen->shader_caps[3].max_hw_atomic_counters = 2147549297u",
+    "seed 1: screen->shader_caps[3].max_hw_atomic_counter_buffers = 2147549298u",
+    "seed 1: screen->shader_caps[3].supported_irs = 2147549299u",
     "seed 1: screen->shader_caps[3].cont_supported = 0",
     "seed 1: screen->shader_caps[3].indirect_temp_addr = 0",
     "seed 1: screen->shader_caps[3].indirect_const_addr = 1",
@@ -1067,23 +1068,23 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 1: screen->shader_caps[3].glsl_16bit_load_dst = 0",
     "seed 1: screen->shader_caps[3].tgsi_sqrt_supported = 0",
     "seed 1: screen->shader_caps[3].tgsi_any_inout_decl_range = 1",
-    "seed 1: screen->shader_caps[4].max_instructions = 65667",
-    "seed 1: screen->shader_caps[4].max_alu_instructions = 65668",
-    "seed 1: screen->shader_caps[4].max_tex_instructions = 65669",
-    "seed 1: screen->shader_caps[4].max_tex_indirections = 65670",
-    "seed 1: screen->shader_caps[4].max_control_flow_depth = 65671",
-    "seed 1: screen->shader_caps[4].max_inputs = 65672",
-    "seed 1: screen->shader_caps[4].max_outputs = 65673",
-    "seed 1: screen->shader_caps[4].max_const_buffer0_size = 65674",
-    "seed 1: screen->shader_caps[4].max_const_buffers = 65675",
-    "seed 1: screen->shader_caps[4].max_temps = 65676",
-    "seed 1: screen->shader_caps[4].max_texture_samplers = 65677",
-    "seed 1: screen->shader_caps[4].max_sampler_views = 65678",
-    "seed 1: screen->shader_caps[4].max_shader_buffers = 65679",
-    "seed 1: screen->shader_caps[4].max_shader_images = 65680",
-    "seed 1: screen->shader_caps[4].max_hw_atomic_counters = 65681",
-    "seed 1: screen->shader_caps[4].max_hw_atomic_counter_buffers = 65682",
-    "seed 1: screen->shader_caps[4].supported_irs = 65683",
+    "seed 1: screen->shader_caps[4].max_instructions = 2147549315u",
+    "seed 1: screen->shader_caps[4].max_alu_instructions = 2147549316u",
+    "seed 1: screen->shader_caps[4].max_tex_instructions = 2147549317u",
+    "seed 1: screen->shader_caps[4].max_tex_indirections = 2147549318u",
+    "seed 1: screen->shader_caps[4].max_control_flow_depth = 2147549319u",
+    "seed 1: screen->shader_caps[4].max_inputs = 2147549320u",
+    "seed 1: screen->shader_caps[4].max_outputs = 2147549321u",
+    "seed 1: screen->shader_caps[4].max_const_buffer0_size = 2147549322u",
+    "seed 1: screen->shader_caps[4].max_const_buffers = 2147549323u",
+    "seed 1: screen->shader_caps[4].max_temps = 2147549324u",
+    "seed 1: screen->shader_caps[4].max_texture_samplers = 2147549325u",
+    "seed 1: screen->shader_caps[4].max_sampler_views = 2147549326u",
+    "seed 1: screen->shader_caps[4].max_shader_buffers = 2147549327u",
+    "seed 1: screen->shader_caps[4].max_shader_images = 2147549328u",
+    "seed 1: screen->shader_caps[4].max_hw_atomic_counters = 2147549329u",
+    "seed 1: screen->shader_caps[4].max_hw_atomic_counter_buffers = 2147549330u",
+    "seed 1: screen->shader_caps[4].supported_irs = 2147549331u",
     "seed 1: screen->shader_caps[4].cont_supported = 0",
     "seed 1: screen->shader_caps[4].indirect_temp_addr = 0",
     "seed 1: screen->shader_caps[4].indirect_const_addr = 1",
@@ -1099,23 +1100,23 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 1: screen->shader_caps[4].glsl_16bit_load_dst = 0",
     "seed 1: screen->shader_caps[4].tgsi_sqrt_supported = 0",
     "seed 1: screen->shader_caps[4].tgsi_any_inout_decl_range = 1",
-    "seed 1: screen->shader_caps[5].max_instructions = 65699",
-    "seed 1: screen->shader_caps[5].max_alu_instructions = 65700",
-    "seed 1: screen->shader_caps[5].max_tex_instructions = 65701",
-    "seed 1: screen->shader_caps[5].max_tex_indirections = 65702",
-    "seed 1: screen->shader_caps[5].max_control_flow_depth = 65703",
-    "seed 1: screen->shader_caps[5].max_inputs = 65704",
-    "seed 1: screen->shader_caps[5].max_outputs = 65705",
-    "seed 1: screen->shader_caps[5].max_const_buffer0_size = 65706",
-    "seed 1: screen->shader_caps[5].max_const_buffers = 65707",
-    "seed 1: screen->shader_caps[5].max_temps = 65708",
-    "seed 1: screen->shader_caps[5].max_texture_samplers = 65709",
-    "seed 1: screen->shader_caps[5].max_sampler_views = 65710",
-    "seed 1: screen->shader_caps[5].max_shader_buffers = 65711",
-    "seed 1: screen->shader_caps[5].max_shader_images = 65712",
-    "seed 1: screen->shader_caps[5].max_hw_atomic_counters = 65713",
-    "seed 1: screen->shader_caps[5].max_hw_atomic_counter_buffers = 65714",
-    "seed 1: screen->shader_caps[5].supported_irs = 65715",
+    "seed 1: screen->shader_caps[5].max_instructions = 2147549347u",
+    "seed 1: screen->shader_caps[5].max_alu_instructions = 2147549348u",
+    "seed 1: screen->shader_caps[5].max_tex_instructions = 2147549349u",
+    "seed 1: screen->shader_caps[5].max_tex_indirections = 2147549350u",
+    "seed 1: screen->shader_caps[5].max_control_flow_depth = 2147549351u",
+    "seed 1: screen->shader_caps[5].max_inputs = 2147549352u",
+    "seed 1: screen->shader_caps[5].max_outputs = 2147549353u",
+    "seed 1: screen->shader_caps[5].max_const_buffer0_size = 2147549354u",
+    "seed 1: screen->shader_caps[5].max_const_buffers = 2147549355u",
+    "seed 1: screen->shader_caps[5].max_temps = 2147549356u",
+    "seed 1: screen->shader_caps[5].max_texture_samplers = 2147549357u",
+    "seed 1: screen->shader_caps[5].max_sampler_views = 2147549358u",
+    "seed 1: screen->shader_caps[5].max_shader_buffers = 2147549359u",
+    "seed 1: screen->shader_caps[5].max_shader_images = 2147549360u",
+    "seed 1: screen->shader_caps[5].max_hw_atomic_counters = 2147549361u",
+    "seed 1: screen->shader_caps[5].max_hw_atomic_counter_buffers = 2147549362u",
+    "seed 1: screen->shader_caps[5].supported_irs = 2147549363u",
     "seed 1: screen->shader_caps[5].cont_supported = 0",
     "seed 1: screen->shader_caps[5].indirect_temp_addr = 0",
     "seed 1: screen->shader_caps[5].indirect_const_addr = 1",
@@ -1131,23 +1132,23 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 1: screen->shader_caps[5].glsl_16bit_load_dst = 0",
     "seed 1: screen->shader_caps[5].tgsi_sqrt_supported = 0",
     "seed 1: screen->shader_caps[5].tgsi_any_inout_decl_range = 1",
-    "seed 1: screen->shader_caps[6].max_instructions = 65731",
-    "seed 1: screen->shader_caps[6].max_alu_instructions = 65732",
-    "seed 1: screen->shader_caps[6].max_tex_instructions = 65733",
-    "seed 1: screen->shader_caps[6].max_tex_indirections = 65734",
-    "seed 1: screen->shader_caps[6].max_control_flow_depth = 65735",
-    "seed 1: screen->shader_caps[6].max_inputs = 65736",
-    "seed 1: screen->shader_caps[6].max_outputs = 65737",
-    "seed 1: screen->shader_caps[6].max_const_buffer0_size = 65738",
-    "seed 1: screen->shader_caps[6].max_const_buffers = 65739",
-    "seed 1: screen->shader_caps[6].max_temps = 65740",
-    "seed 1: screen->shader_caps[6].max_texture_samplers = 65741",
-    "seed 1: screen->shader_caps[6].max_sampler_views = 65742",
-    "seed 1: screen->shader_caps[6].max_shader_buffers = 65743",
-    "seed 1: screen->shader_caps[6].max_shader_images = 65744",
-    "seed 1: screen->shader_caps[6].max_hw_atomic_counters = 65745",
-    "seed 1: screen->shader_caps[6].max_hw_atomic_counter_buffers = 65746",
-    "seed 1: screen->shader_caps[6].supported_irs = 65747",
+    "seed 1: screen->shader_caps[6].max_instructions = 2147549379u",
+    "seed 1: screen->shader_caps[6].max_alu_instructions = 2147549380u",
+    "seed 1: screen->shader_caps[6].max_tex_instructions = 2147549381u",
+    "seed 1: screen->shader_caps[6].max_tex_indirections = 2147549382u",
+    "seed 1: screen->shader_caps[6].max_control_flow_depth = 2147549383u",
+    "seed 1: screen->shader_caps[6].max_inputs = 2147549384u",
+    "seed 1: screen->shader_caps[6].max_outputs = 2147549385u",
+    "seed 1: screen->shader_caps[6].max_const_buffer0_size = 2147549386u",
+    "seed 1: screen->shader_caps[6].max_const_buffers = 2147549387u",
+    "seed 1: screen->shader_caps[6].max_temps = 2147549388u",
+    "seed 1: screen->shader_caps[6].max_texture_samplers = 2147549389u",
+    "seed 1: screen->shader_caps[6].max_sampler_views = 2147549390u",
+    "seed 1: screen->shader_caps[6].max_shader_buffers = 2147549391u",
+    "seed 1: screen->shader_caps[6].max_shader_images = 2147549392u",
+    "seed 1: screen->shader_caps[6].max_hw_atomic_counters = 2147549393u",
+    "seed 1: screen->shader_caps[6].max_hw_atomic_counter_buffers = 2147549394u",
+    "seed 1: screen->shader_caps[6].supported_irs = 2147549395u",
     "seed 1: screen->shader_caps[6].cont_supported = 0",
     "seed 1: screen->shader_caps[6].indirect_temp_addr = 0",
     "seed 1: screen->shader_caps[6].indirect_const_addr = 1",
@@ -1163,23 +1164,23 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 1: screen->shader_caps[6].glsl_16bit_load_dst = 0",
     "seed 1: screen->shader_caps[6].tgsi_sqrt_supported = 0",
     "seed 1: screen->shader_caps[6].tgsi_any_inout_decl_range = 1",
-    "seed 1: screen->shader_caps[7].max_instructions = 65763",
-    "seed 1: screen->shader_caps[7].max_alu_instructions = 65764",
-    "seed 1: screen->shader_caps[7].max_tex_instructions = 65765",
-    "seed 1: screen->shader_caps[7].max_tex_indirections = 65766",
-    "seed 1: screen->shader_caps[7].max_control_flow_depth = 65767",
-    "seed 1: screen->shader_caps[7].max_inputs = 65768",
-    "seed 1: screen->shader_caps[7].max_outputs = 65769",
-    "seed 1: screen->shader_caps[7].max_const_buffer0_size = 65770",
-    "seed 1: screen->shader_caps[7].max_const_buffers = 65771",
-    "seed 1: screen->shader_caps[7].max_temps = 65772",
-    "seed 1: screen->shader_caps[7].max_texture_samplers = 65773",
-    "seed 1: screen->shader_caps[7].max_sampler_views = 65774",
-    "seed 1: screen->shader_caps[7].max_shader_buffers = 65775",
-    "seed 1: screen->shader_caps[7].max_shader_images = 65776",
-    "seed 1: screen->shader_caps[7].max_hw_atomic_counters = 65777",
-    "seed 1: screen->shader_caps[7].max_hw_atomic_counter_buffers = 65778",
-    "seed 1: screen->shader_caps[7].supported_irs = 65779",
+    "seed 1: screen->shader_caps[7].max_instructions = 2147549411u",
+    "seed 1: screen->shader_caps[7].max_alu_instructions = 2147549412u",
+    "seed 1: screen->shader_caps[7].max_tex_instructions = 2147549413u",
+    "seed 1: screen->shader_caps[7].max_tex_indirections = 2147549414u",
+    "seed 1: screen->shader_caps[7].max_control_flow_depth = 2147549415u",
+    "seed 1: screen->shader_caps[7].max_inputs = 2147549416u",
+    "seed 1: screen->shader_caps[7].max_outputs = 2147549417u",
+    "seed 1: screen->shader_caps[7].max_const_buffer0_size = 2147549418u",
+    "seed 1: screen->shader_caps[7].max_const_buffers = 2147549419u",
+    "seed 1: screen->shader_caps[7].max_temps = 2147549420u",
+    "seed 1: screen->shader_caps[7].max_texture_samplers = 2147549421u",
+    "seed 1: screen->shader_caps[7].max_sampler_views = 2147549422u",
+    "seed 1: screen->shader_caps[7].max_shader_buffers = 2147549423u",
+    "seed 1: screen->shader_caps[7].max_shader_images = 2147549424u",
+    "seed 1: screen->shader_caps[7].max_hw_atomic_counters = 2147549425u",
+    "seed 1: screen->shader_caps[7].max_hw_atomic_counter_buffers = 2147549426u",
+    "seed 1: screen->shader_caps[7].supported_irs = 2147549427u",
     "seed 1: screen->shader_caps[7].cont_supported = 0",
     "seed 1: screen->shader_caps[7].indirect_temp_addr = 0",
     "seed 1: screen->shader_caps[7].indirect_const_addr = 1",
@@ -1403,105 +1404,105 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 1: screen->caps.polygon_stipple = 0",
     "seed 1: screen->caps.disable_custom_border_color_caching = 0",
     "seed 1: screen->caps.needs_split_planar_samplers = 1",
-    "seed 1: screen->caps.accelerated = 66003",
-    "seed 1: screen->caps.min_texel_offset = 66004",
-    "seed 1: screen->caps.max_texel_offset = 66005",
-    "seed 1: screen->caps.min_texture_gather_offset = 66006",
-    "seed 1: screen->caps.max_texture_gather_offset = 66007",
-    "seed 1: screen->caps.max_dual_source_render_targets = 66008",
-    "seed 1: screen->caps.max_render_targets = 66009",
-    "seed 1: screen->caps.max_texture_2d_size = 66010",
-    "seed 1: screen->caps.max_texture_3d_levels = 66011",
-    "seed 1: screen->caps.max_texture_cube_levels = 66012",
-    "seed 1: screen->caps.max_stream_output_buffers = 66013",
-    "seed 1: screen->caps.max_texture_array_layers = 66014",
-    "seed 1: screen->caps.max_stream_output_separate_components = 66015",
-    "seed 1: screen->caps.max_stream_output_interleaved_components = 66016",
-    "seed 1: screen->caps.glsl_feature_level = 66017",
-    "seed 1: screen->caps.glsl_feature_level_compatibility = 66018",
-    "seed 1: screen->caps.essl_feature_level = 66019",
-    "seed 1: screen->caps.constant_buffer_offset_alignment = 66020",
-    "seed 1: screen->caps.timer_resolution = 66021",
-    "seed 1: screen->caps.min_map_buffer_alignment = 66022",
-    "seed 1: screen->caps.texture_buffer_offset_alignment = 66023",
-    "seed 1: screen->caps.linear_image_pitch_alignment = 66024",
-    "seed 1: screen->caps.linear_image_base_address_alignment = 66025",
-    "seed 1: screen->caps.texture_transfer_modes = 66026",
-    "seed 1: screen->caps.texture_border_color_quirk = 66027",
-    "seed 1: screen->caps.max_texel_buffer_elements = 66028",
-    "seed 1: screen->caps.max_viewports = 66029",
-    "seed 1: screen->caps.max_geometry_output_vertices = 66030",
-    "seed 1: screen->caps.max_geometry_total_output_components = 66031",
-    "seed 1: screen->caps.max_texture_gather_components = 66032",
-    "seed 1: screen->caps.max_vertex_streams = 66033",
-    "seed 1: screen->caps.vendor_id = 66034",
-    "seed 1: screen->caps.device_id = 66035",
-    "seed 1: screen->caps.video_memory = 66036",
-    "seed 1: screen->caps.max_vertex_attrib_stride = 66037",
-    "seed 1: screen->caps.max_shader_patch_varyings = 66038",
-    "seed 1: screen->caps.shader_buffer_offset_alignment = 66039",
-    "seed 1: screen->caps.pci_group = 66040",
-    "seed 1: screen->caps.pci_bus = 66041",
-    "seed 1: screen->caps.pci_device = 66042",
-    "seed 1: screen->caps.pci_function = 66043",
-    "seed 1: screen->caps.max_window_rectangles = 66044",
-    "seed 1: screen->caps.viewport_subpixel_bits = 66045",
-    "seed 1: screen->caps.rasterizer_subpixel_bits = 66046",
-    "seed 1: screen->caps.mixed_color_depth_bits = 66047",
-    "seed 1: screen->caps.fbfetch = 66048",
-    "seed 1: screen->caps.blend_equation_advanced = 66049",
-    "seed 1: screen->caps.sparse_buffer_page_size = 66050",
-    "seed 1: screen->caps.max_combined_shader_output_resources = 66051",
-    "seed 1: screen->caps.framebuffer_msaa_constraints = 66052",
-    "seed 1: screen->caps.context_priority_mask = 66053",
-    "seed 1: screen->caps.constbuf0_flags = 66054",
-    "seed 1: screen->caps.max_conservative_raster_subpixel_precision_bias = 66055",
-    "seed 1: screen->caps.max_gs_invocations = 66056",
-    "seed 1: screen->caps.max_shader_buffer_size = 66057",
-    "seed 1: screen->caps.max_combined_shader_buffers = 66058",
-    "seed 1: screen->caps.max_combined_image_uniforms = 66059",
-    "seed 1: screen->caps.max_combined_hw_atomic_counters = 66060",
-    "seed 1: screen->caps.max_combined_hw_atomic_counter_buffers = 66061",
-    "seed 1: screen->caps.max_texture_upload_memory_budget = 66062",
-    "seed 1: screen->caps.max_vertex_element_src_offset = 66063",
-    "seed 1: screen->caps.max_varyings = 66064",
-    "seed 1: screen->caps.ignored_output_varyings[0] = 4294967825",
-    "seed 1: screen->caps.ignored_output_varyings[1] = 4294967826",
-    "seed 1: screen->caps.ignored_output_varyings[2] = 4294967827",
-    "seed 1: screen->caps.ignored_output_varyings[3] = 4294967828",
-    "seed 1: screen->caps.ignored_output_varyings[4] = 4294967829",
-    "seed 1: screen->caps.ignored_output_varyings[5] = 4294967830",
-    "seed 1: screen->caps.ignored_output_varyings[6] = 4294967831",
-    "seed 1: screen->caps.ignored_output_varyings[7] = 4294967832",
-    "seed 1: screen->caps.dmabuf = 66073",
-    "seed 1: screen->caps.clip_planes = 66074",
-    "seed 1: screen->caps.max_vertex_buffers = 66075",
-    "seed 1: screen->caps.gl_begin_end_buffer_size = 66076",
-    "seed 1: screen->caps.glsl_zero_init = 66077",
-    "seed 1: screen->caps.max_texture_mb = 66078",
-    "seed 1: screen->caps.supported_prim_modes = 66079",
-    "seed 1: screen->caps.supported_prim_modes_with_restart = 66080",
-    "seed 1: screen->caps.max_sparse_texture_size = 66081",
-    "seed 1: screen->caps.max_sparse_3d_texture_size = 66082",
-    "seed 1: screen->caps.max_sparse_array_texture_layers = 66083",
-    "seed 1: screen->caps.max_constant_buffer_size = 66084",
-    "seed 1: screen->caps.query_timestamp_bits = 66085",
-    "seed 1: screen->caps.shader_subgroup_size = 66086",
-    "seed 1: screen->caps.shader_subgroup_supported_stages = 66087",
-    "seed 1: screen->caps.shader_subgroup_supported_features = 66088",
-    "seed 1: screen->caps.shader_pixel_local_storage_size = 66089",
-    "seed 1: screen->caps.shader_pixel_local_storage_fast_size = 66090",
-    "seed 1: screen->caps.multiview = 66091",
-    "seed 1: screen->caps.max_label_length = 66092",
-    "seed 1: screen->caps.max_timeline_semaphore_difference = 4294967853",
-    "seed 1: screen->caps.map_client_pointer = 66094",
-    "seed 1: screen->caps.min_vma = 4294967855",
-    "seed 1: screen->caps.max_vma = 4294967856",
-    "seed 1: screen->caps.hw_clear_buffer_sizes = 817",
-    "seed 1: screen->caps.device_type = 66098",
-    "seed 1: screen->caps.vertex_input_alignment = 66099",
-    "seed 1: screen->caps.endianness = 66100",
-    "seed 1: screen->caps.point_size_fixed = 66101",
+    "seed 1: screen->caps.accelerated = -66003",
+    "seed 1: screen->caps.min_texel_offset = -66004",
+    "seed 1: screen->caps.max_texel_offset = -66005",
+    "seed 1: screen->caps.min_texture_gather_offset = -66006",
+    "seed 1: screen->caps.max_texture_gather_offset = -66007",
+    "seed 1: screen->caps.max_dual_source_render_targets = 2147549656u",
+    "seed 1: screen->caps.max_render_targets = 2147549657u",
+    "seed 1: screen->caps.max_texture_2d_size = 2147549658u",
+    "seed 1: screen->caps.max_texture_3d_levels = 2147549659u",
+    "seed 1: screen->caps.max_texture_cube_levels = 2147549660u",
+    "seed 1: screen->caps.max_stream_output_buffers = 2147549661u",
+    "seed 1: screen->caps.max_texture_array_layers = 2147549662u",
+    "seed 1: screen->caps.max_stream_output_separate_components = 2147549663u",
+    "seed 1: screen->caps.max_stream_output_interleaved_components = 2147549664u",
+    "seed 1: screen->caps.glsl_feature_level = 2147549665u",
+    "seed 1: screen->caps.glsl_feature_level_compatibility = 2147549666u",
+    "seed 1: screen->caps.essl_feature_level = 2147549667u",
+    "seed 1: screen->caps.constant_buffer_offset_alignment = 2147549668u",
+    "seed 1: screen->caps.timer_resolution = 2147549669u",
+    "seed 1: screen->caps.min_map_buffer_alignment = 2147549670u",
+    "seed 1: screen->caps.texture_buffer_offset_alignment = 2147549671u",
+    "seed 1: screen->caps.linear_image_pitch_alignment = 2147549672u",
+    "seed 1: screen->caps.linear_image_base_address_alignment = 2147549673u",
+    "seed 1: screen->caps.texture_transfer_modes = 2147549674u",
+    "seed 1: screen->caps.texture_border_color_quirk = 2147549675u",
+    "seed 1: screen->caps.max_texel_buffer_elements = 2147549676u",
+    "seed 1: screen->caps.max_viewports = 2147549677u",
+    "seed 1: screen->caps.max_geometry_output_vertices = 2147549678u",
+    "seed 1: screen->caps.max_geometry_total_output_components = 2147549679u",
+    "seed 1: screen->caps.max_texture_gather_components = 2147549680u",
+    "seed 1: screen->caps.max_vertex_streams = 2147549681u",
+    "seed 1: screen->caps.vendor_id = 2147549682u",
+    "seed 1: screen->caps.device_id = 2147549683u",
+    "seed 1: screen->caps.video_memory = 2147549684u",
+    "seed 1: screen->caps.max_vertex_attrib_stride = 2147549685u",
+    "seed 1: screen->caps.max_shader_patch_varyings = 2147549686u",
+    "seed 1: screen->caps.shader_buffer_offset_alignment = 2147549687u",
+    "seed 1: screen->caps.pci_group = 2147549688u",
+    "seed 1: screen->caps.pci_bus = 2147549689u",
+    "seed 1: screen->caps.pci_device = 2147549690u",
+    "seed 1: screen->caps.pci_function = 2147549691u",
+    "seed 1: screen->caps.max_window_rectangles = 2147549692u",
+    "seed 1: screen->caps.viewport_subpixel_bits = 2147549693u",
+    "seed 1: screen->caps.rasterizer_subpixel_bits = 2147549694u",
+    "seed 1: screen->caps.mixed_color_depth_bits = 2147549695u",
+    "seed 1: screen->caps.fbfetch = 2147549696u",
+    "seed 1: screen->caps.blend_equation_advanced = 2147549697u",
+    "seed 1: screen->caps.sparse_buffer_page_size = 2147549698u",
+    "seed 1: screen->caps.max_combined_shader_output_resources = 2147549699u",
+    "seed 1: screen->caps.framebuffer_msaa_constraints = 2147549700u",
+    "seed 1: screen->caps.context_priority_mask = 2147549701u",
+    "seed 1: screen->caps.constbuf0_flags = 2147549702u",
+    "seed 1: screen->caps.max_conservative_raster_subpixel_precision_bias = 2147549703u",
+    "seed 1: screen->caps.max_gs_invocations = 2147549704u",
+    "seed 1: screen->caps.max_shader_buffer_size = 2147549705u",
+    "seed 1: screen->caps.max_combined_shader_buffers = 2147549706u",
+    "seed 1: screen->caps.max_combined_image_uniforms = 2147549707u",
+    "seed 1: screen->caps.max_combined_hw_atomic_counters = 2147549708u",
+    "seed 1: screen->caps.max_combined_hw_atomic_counter_buffers = 2147549709u",
+    "seed 1: screen->caps.max_texture_upload_memory_budget = 2147549710u",
+    "seed 1: screen->caps.max_vertex_element_src_offset = 2147549711u",
+    "seed 1: screen->caps.max_varyings = 2147549712u",
+    "seed 1: screen->caps.ignored_output_varyings[0] = 9223372041149743633ull",
+    "seed 1: screen->caps.ignored_output_varyings[1] = 9223372041149743634ull",
+    "seed 1: screen->caps.ignored_output_varyings[2] = 9223372041149743635ull",
+    "seed 1: screen->caps.ignored_output_varyings[3] = 9223372041149743636ull",
+    "seed 1: screen->caps.ignored_output_varyings[4] = 9223372041149743637ull",
+    "seed 1: screen->caps.ignored_output_varyings[5] = 9223372041149743638ull",
+    "seed 1: screen->caps.ignored_output_varyings[6] = 9223372041149743639ull",
+    "seed 1: screen->caps.ignored_output_varyings[7] = 9223372041149743640ull",
+    "seed 1: screen->caps.dmabuf = 2147549721u",
+    "seed 1: screen->caps.clip_planes = 2147549722u",
+    "seed 1: screen->caps.max_vertex_buffers = 2147549723u",
+    "seed 1: screen->caps.gl_begin_end_buffer_size = 2147549724u",
+    "seed 1: screen->caps.glsl_zero_init = 2147549725u",
+    "seed 1: screen->caps.max_texture_mb = 2147549726u",
+    "seed 1: screen->caps.supported_prim_modes = 2147549727u",
+    "seed 1: screen->caps.supported_prim_modes_with_restart = 2147549728u",
+    "seed 1: screen->caps.max_sparse_texture_size = 2147549729u",
+    "seed 1: screen->caps.max_sparse_3d_texture_size = 2147549730u",
+    "seed 1: screen->caps.max_sparse_array_texture_layers = 2147549731u",
+    "seed 1: screen->caps.max_constant_buffer_size = 2147549732u",
+    "seed 1: screen->caps.query_timestamp_bits = 2147549733u",
+    "seed 1: screen->caps.shader_subgroup_size = 2147549734u",
+    "seed 1: screen->caps.shader_subgroup_supported_stages = 2147549735u",
+    "seed 1: screen->caps.shader_subgroup_supported_features = 2147549736u",
+    "seed 1: screen->caps.shader_pixel_local_storage_size = 2147549737u",
+    "seed 1: screen->caps.shader_pixel_local_storage_fast_size = 2147549738u",
+    "seed 1: screen->caps.multiview = 2147549739u",
+    "seed 1: screen->caps.max_label_length = 2147549740u",
+    "seed 1: screen->caps.max_timeline_semaphore_difference = 9223372041149743661ull",
+    "seed 1: screen->caps.map_client_pointer = 2147549742u",
+    "seed 1: screen->caps.min_vma = 9223372041149743663ull",
+    "seed 1: screen->caps.max_vma = 9223372041149743664ull",
+    "seed 1: screen->caps.hw_clear_buffer_sizes = 33585u",
+    "seed 1: screen->caps.device_type = 2147549746u",
+    "seed 1: screen->caps.vertex_input_alignment = 2147549747u",
+    "seed 1: screen->caps.endianness = 2147549748u",
+    "seed 1: screen->caps.point_size_fixed = 2147549749u",
     "seed 1: screen->caps.min_line_width = 1566.25f",
     "seed 1: screen->caps.min_line_width_aa = 1567.25f",
     "seed 1: screen->caps.max_line_width = 1568.25f",
@@ -1517,60 +1518,60 @@ const CAPS_CHECKS: &[&str] = &[
     "seed 1: screen->caps.min_conservative_raster_dilate = 1578.25f",
     "seed 1: screen->caps.max_conservative_raster_dilate = 1579.25f",
     "seed 1: screen->caps.conservative_raster_dilate_granularity = 1580.25f",
-    "seed 1: screen->caps.mesh.max_task_work_group_total_count = 66117",
-    "seed 1: screen->caps.mesh.max_mesh_work_group_total_count = 66118",
-    "seed 1: screen->caps.mesh.max_mesh_work_group_invocations = 66119",
-    "seed 1: screen->caps.mesh.max_task_work_group_invocations = 66120",
-    "seed 1: screen->caps.mesh.max_task_payload_size = 66121",
-    "seed 1: screen->caps.mesh.max_task_shared_memory_size = 66122",
-    "seed 1: screen->caps.mesh.max_mesh_shared_memory_size = 66123",
-    "seed 1: screen->caps.mesh.max_task_payload_and_shared_memory_size = 66124",
-    "seed 1: screen->caps.mesh.max_mesh_payload_and_shared_memory_size = 66125",
-    "seed 1: screen->caps.mesh.max_mesh_output_memory_size = 66126",
-    "seed 1: screen->caps.mesh.max_mesh_payload_and_output_memory_size = 66127",
-    "seed 1: screen->caps.mesh.max_mesh_output_vertices = 66128",
-    "seed 1: screen->caps.mesh.max_mesh_output_primitives = 66129",
-    "seed 1: screen->caps.mesh.max_mesh_output_components = 66130",
-    "seed 1: screen->caps.mesh.max_mesh_output_layers = 66131",
-    "seed 1: screen->caps.mesh.max_mesh_multiview_view_count = 66132",
-    "seed 1: screen->caps.mesh.mesh_output_per_vertex_granularity = 66133",
-    "seed 1: screen->caps.mesh.mesh_output_per_primitive_granularity = 66134",
-    "seed 1: screen->caps.mesh.max_preferred_task_work_group_invocations = 66135",
-    "seed 1: screen->caps.mesh.max_preferred_mesh_work_group_invocations = 66136",
+    "seed 1: screen->caps.mesh.max_task_work_group_total_count = 2147549765u",
+    "seed 1: screen->caps.mesh.max_mesh_work_group_total_count = 2147549766u",
+    "seed 1: screen->caps.mesh.max_mesh_work_group_invocations = 2147549767u",
+    "seed 1: screen->caps.mesh.max_task_work_group_invocations = 2147549768u",
+    "seed 1: screen->caps.mesh.max_task_payload_size = 2147549769u",
+    "seed 1: screen->caps.mesh.max_task_shared_memory_size = 2147549770u",
+    "seed 1: screen->caps.mesh.max_mesh_shared_memory_size = 2147549771u",
+    "seed 1: screen->caps.mesh.max_task_payload_and_shared_memory_size = 2147549772u",
+    "seed 1: screen->caps.mesh.max_mesh_payload_and_shared_memory_size = 2147549773u",
+    "seed 1: screen->caps.mesh.max_mesh_output_memory_size = 2147549774u",
+    "seed 1: screen->caps.mesh.max_mesh_payload_and_output_memory_size = 2147549775u",
+    "seed 1: screen->caps.mesh.max_mesh_output_vertices = 2147549776u",
+    "seed 1: screen->caps.mesh.max_mesh_output_primitives = 2147549777u",
+    "seed 1: screen->caps.mesh.max_mesh_output_components = 2147549778u",
+    "seed 1: screen->caps.mesh.max_mesh_output_layers = 2147549779u",
+    "seed 1: screen->caps.mesh.max_mesh_multiview_view_count = 2147549780u",
+    "seed 1: screen->caps.mesh.mesh_output_per_vertex_granularity = 2147549781u",
+    "seed 1: screen->caps.mesh.mesh_output_per_primitive_granularity = 2147549782u",
+    "seed 1: screen->caps.mesh.max_preferred_task_work_group_invocations = 2147549783u",
+    "seed 1: screen->caps.mesh.max_preferred_mesh_work_group_invocations = 2147549784u",
     "seed 1: screen->caps.mesh.mesh_prefers_local_invocation_vertex_output = 0",
     "seed 1: screen->caps.mesh.mesh_prefers_local_invocation_primitive_output = 1",
     "seed 1: screen->caps.mesh.mesh_prefers_compact_vertex_output = 1",
     "seed 1: screen->caps.mesh.mesh_prefers_compact_primitive_output = 0",
-    "seed 1: screen->caps.mesh.max_task_work_group_count[0] = 66141",
-    "seed 1: screen->caps.mesh.max_task_work_group_count[1] = 66142",
-    "seed 1: screen->caps.mesh.max_task_work_group_count[2] = 66143",
-    "seed 1: screen->caps.mesh.max_mesh_work_group_count[0] = 66144",
-    "seed 1: screen->caps.mesh.max_mesh_work_group_count[1] = 66145",
-    "seed 1: screen->caps.mesh.max_mesh_work_group_count[2] = 66146",
-    "seed 1: screen->caps.mesh.max_task_work_group_size[0] = 66147",
-    "seed 1: screen->caps.mesh.max_task_work_group_size[1] = 66148",
-    "seed 1: screen->caps.mesh.max_task_work_group_size[2] = 66149",
-    "seed 1: screen->caps.mesh.max_mesh_work_group_size[0] = 66150",
-    "seed 1: screen->caps.mesh.max_mesh_work_group_size[1] = 66151",
-    "seed 1: screen->caps.mesh.max_mesh_work_group_size[2] = 66152",
+    "seed 1: screen->caps.mesh.max_task_work_group_count[0] = 2147549789u",
+    "seed 1: screen->caps.mesh.max_task_work_group_count[1] = 2147549790u",
+    "seed 1: screen->caps.mesh.max_task_work_group_count[2] = 2147549791u",
+    "seed 1: screen->caps.mesh.max_mesh_work_group_count[0] = 2147549792u",
+    "seed 1: screen->caps.mesh.max_mesh_work_group_count[1] = 2147549793u",
+    "seed 1: screen->caps.mesh.max_mesh_work_group_count[2] = 2147549794u",
+    "seed 1: screen->caps.mesh.max_task_work_group_size[0] = 2147549795u",
+    "seed 1: screen->caps.mesh.max_task_work_group_size[1] = 2147549796u",
+    "seed 1: screen->caps.mesh.max_task_work_group_size[2] = 2147549797u",
+    "seed 1: screen->caps.mesh.max_mesh_work_group_size[0] = 2147549798u",
+    "seed 1: screen->caps.mesh.max_mesh_work_group_size[1] = 2147549799u",
+    "seed 1: screen->caps.mesh.max_mesh_work_group_size[2] = 2147549800u",
     "seed 1: screen->caps.mesh.pipeline_statistic_queries = 0",
-    "seed 1: screen->compute_caps.address_bits = 66154",
-    "seed 1: screen->compute_caps.grid_dimension = 66155",
-    "seed 1: screen->compute_caps.max_grid_size[0] = 66156",
-    "seed 1: screen->compute_caps.max_grid_size[1] = 66157",
-    "seed 1: screen->compute_caps.max_grid_size[2] = 66158",
-    "seed 1: screen->compute_caps.max_block_size[0] = 66159",
-    "seed 1: screen->compute_caps.max_block_size[1] = 66160",
-    "seed 1: screen->compute_caps.max_block_size[2] = 66161",
-    "seed 1: screen->compute_caps.max_threads_per_block = 66162",
-    "seed 1: screen->compute_caps.max_local_size = 66163",
-    "seed 1: screen->compute_caps.max_clock_frequency = 66164",
-    "seed 1: screen->compute_caps.max_compute_units = 66165",
-    "seed 1: screen->compute_caps.max_subgroups = 66166",
-    "seed 1: screen->compute_caps.subgroup_sizes = 66167",
-    "seed 1: screen->compute_caps.max_variable_threads_per_block = 66168",
-    "seed 1: screen->compute_caps.max_mem_alloc_size = 4294967929",
-    "seed 1: screen->compute_caps.max_global_size = 4294967930",
+    "seed 1: screen->compute_caps.address_bits = 2147549802u",
+    "seed 1: screen->compute_caps.grid_dimension = 2147549803u",
+    "seed 1: screen->compute_caps.max_grid_size[0] = 2147549804u",
+    "seed 1: screen->compute_caps.max_grid_size[1] = 2147549805u",
+    "seed 1: screen->compute_caps.max_grid_size[2] = 2147549806u",
+    "seed 1: screen->compute_caps.max_block_size[0] = 2147549807u",
+    "seed 1: screen->compute_caps.max_block_size[1] = 2147549808u",
+    "seed 1: screen->compute_caps.max_block_size[2] = 2147549809u",
+    "seed 1: screen->compute_caps.max_threads_per_block = 2147549810u",
+    "seed 1: screen->compute_caps.max_local_size = 2147549811u",
+    "seed 1: screen->compute_caps.max_clock_frequency = 2147549812u",
+    "seed 1: screen->compute_caps.max_compute_units = 2147549813u",
+    "seed 1: screen->compute_caps.max_subgroups = 2147549814u",
+    "seed 1: screen->compute_caps.subgroup_sizes = 2147549815u",
+    "seed 1: screen->compute_caps.max_variable_threads_per_block = 2147549816u",
+    "seed 1: screen->compute_caps.max_mem_alloc_size = 9223372041149743737ull",
+    "seed 1: screen->compute_caps.max_global_size = 9223372041149743738ull",
 ];
 
 /// Every field of every capability the implementation sets reaches Mesa's screen: a recording implementation that sets
@@ -1794,14 +1795,19 @@ const MIXED_VIEW: usize = 3;
 const PAST_8_BITS: u32 = 1 << u8::BITS;
 const PAST_16_BITS: u32 = 1 << u16::BITS;
 
+/// The top bit of a number of 16 and of 32 bits (caller.c's WC_TOP_BIT_16 and WC_TOP_BIT_32): each value the tests give a
+/// whole number of 16 bits or more holds it, so that a copy or a check wrong only at the sign bit changes it.
+const TOP_BIT_16: u16 = 1 << (u16::BITS - 1);
+const TOP_BIT_32: u32 = 1 << (u32::BITS - 1);
+
 /// The `tex` member of caller.c's `filled_view`.
 const VIEW_TEX: wcontainers_gallium::SamplerViewUTex = wcontainers_gallium::SamplerViewUTex { first_layer: 1002, last_layer: 1003, first_level: 14, last_level: 15, min_lod_clamp: 1.25 };
 
 /// The `buf` member of caller.c's `filled_view`.
-const VIEW_BUF: wcontainers_gallium::SamplerViewUBuf = wcontainers_gallium::SamplerViewUBuf { offset: PAST_16_BITS + 1004, size: PAST_16_BITS + 1005 };
+const VIEW_BUF: wcontainers_gallium::SamplerViewUBuf = wcontainers_gallium::SamplerViewUBuf { offset: TOP_BIT_32 + PAST_16_BITS + 1004, size: TOP_BIT_32 + PAST_16_BITS + 1005 };
 
 /// The `tex2d_from_buf` member of caller.c's `filled_view`.
-const VIEW_TEX2D: wcontainers_gallium::Tex2dFromBuf = wcontainers_gallium::Tex2dFromBuf { offset: PAST_16_BITS + 1006, row_stride: 1007, width: 1008, height: 1009 };
+const VIEW_TEX2D: wcontainers_gallium::Tex2dFromBuf = wcontainers_gallium::Tex2dFromBuf { offset: TOP_BIT_32 + PAST_16_BITS + 1006, row_stride: TOP_BIT_16 + 1007, width: TOP_BIT_16 + 1008, height: TOP_BIT_16 + 1009 };
 
 /// The call a view made from caller.c's `filled_view(member)` must reach the implementation as.
 ///
@@ -2050,7 +2056,7 @@ fn framebuffer_set(pls_enabled: bool, downscale_cbufs: bool) -> String {
     use wcontainers_gallium::values::Format;
     use wcontainers_gallium::{FramebufferState, Reference, Surface};
     let (a, b) = (Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0)), Arc::new(wcontainers_gallium_recording::Object::new("Resource", 1)));
-    let surface = |at: u32, texture| Surface { reference: Reference { count: i32::try_from(PAST_16_BITS + 10 + at).unwrap_or(i32::MAX) }, format: Format(PAST_8_BITS + 20 + at), nr_samples: PAST_8_BITS + 30 + at, first_layer: PAST_8_BITS + 40 + at, last_layer: PAST_8_BITS + 50 + at, level: PAST_16_BITS + 60 + at, texture };
+    let surface = |at: u32, texture| Surface { reference: Reference { count: -i32::try_from(PAST_16_BITS + 10 + at).unwrap_or(i32::MAX) }, format: Format(PAST_8_BITS + 20 + at), nr_samples: PAST_8_BITS + 30 + at, first_layer: PAST_8_BITS + 40 + at, last_layer: PAST_8_BITS + 50 + at, level: TOP_BIT_32 + PAST_16_BITS + 60 + at, texture };
     let cbufs = std::array::from_fn(|at| {
         let texture = match at {
             0 => Some(&a),
@@ -2059,8 +2065,8 @@ fn framebuffer_set(pls_enabled: bool, downscale_cbufs: bool) -> String {
         };
         surface(u32::try_from(at).unwrap_or(u32::MAX), texture)
     });
-    let zsbuf = Surface { reference: Reference { count: i32::try_from(PAST_16_BITS + 70).unwrap_or(i32::MAX) }, format: Format(PAST_8_BITS + 71), nr_samples: PAST_8_BITS + 72, first_layer: PAST_8_BITS + 73, last_layer: PAST_8_BITS + 74, level: PAST_16_BITS + 75, texture: Some(&b) };
-    let state = FramebufferState { width: PAST_16_BITS + 1001, height: PAST_16_BITS + 1002, layers: 1003, samples: 4, nr_cbufs: 2, pls_enabled, downscale_cbufs, _pad: 5, viewmask: 7, cbufs, zsbuf, resolve: Some(&a) };
+    let zsbuf = Surface { reference: Reference { count: -i32::try_from(PAST_16_BITS + 70).unwrap_or(i32::MAX) }, format: Format(PAST_8_BITS + 71), nr_samples: PAST_8_BITS + 72, first_layer: PAST_8_BITS + 73, last_layer: PAST_8_BITS + 74, level: TOP_BIT_32 + PAST_16_BITS + 75, texture: Some(&b) };
+    let state = FramebufferState { width: TOP_BIT_32 + PAST_16_BITS + 1001, height: TOP_BIT_32 + PAST_16_BITS + 1002, layers: TOP_BIT_16 + 1003, samples: 4, nr_cbufs: 2, pls_enabled, downscale_cbufs, _pad: 5, viewmask: 7, cbufs, zsbuf, resolve: Some(&a) };
     format!("set_framebuffer_state arg1 {state:?}")
 }
 
@@ -2245,11 +2251,320 @@ fn slot_run(run: &str) -> Option<Result<(), String>> {
     Some(result)
 }
 
+/// One of a draw's list as Mesa's `struct pipe_draw_start_count_bias` (p_state.h:833): start, count and index bias.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+struct CallerStartCountBias {
+    start: u32,
+    count: u32,
+    index_bias: i32,
+}
+
+/// One draw as caller.c's `struct wc_caller_draw`, the same layout: each value of Mesa's draw structure, the index buffer's
+/// address, the list of draws' address, and the indirect draw's values and addresses.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+struct CallerDraw {
+    info_given: u32,
+    mode: u32,
+    index_size: u32,
+    primitive_restart: u32,
+    has_user_indices: u32,
+    index_bounds_valid: u32,
+    increment_draw_id: u32,
+    index_bias_varies: u32,
+    was_line_loop: u32,
+    pad: u32,
+    start_instance: u32,
+    instance_count: u32,
+    restart_index: u32,
+    min_index: u32,
+    max_index: u32,
+    drawid_offset: u32,
+    num_draws: u32,
+    indirect_given: u32,
+    offset: u32,
+    stride: u32,
+    draw_count: u32,
+    indirect_draw_count_offset: u32,
+    index: usize,
+    draws: usize,
+    buffer: usize,
+    indirect_draw_count: usize,
+    count_from_stream_output: usize,
+}
+
+/// An address no object of the glue's has: given where the glue must read nothing (the index union of a draw not
+/// indexed), or naming a stream output target, of which the glue holds none (caller.c's WC_NEVER_HANDED_OUT).
+const NEVER_AN_OBJECT: usize = 0x7f_00ff;
+
+/// A draw not indexed with every value past every narrower type and with bit 31 set, and each flag set to one of its
+/// values (`draw_flipped` the others); no list of draws yet and no indirect draw.
+fn draw_base() -> CallerDraw {
+    CallerDraw {
+        info_given: 1,
+        mode: wcontainers_gallium::values::MesaPrim::MESA_PRIM_TRIANGLE_STRIP.0,
+        index_size: 0,
+        primitive_restart: 1,
+        has_user_indices: 0,
+        index_bounds_valid: 0,
+        increment_draw_id: 1,
+        index_bias_varies: 0,
+        was_line_loop: 1,
+        pad: 2,
+        start_instance: 0x8001_1001,
+        instance_count: 0x8001_1002,
+        restart_index: 0xfffe_ffff,
+        min_index: 0x8001_1003,
+        max_index: 0x8001_0000,
+        drawid_offset: 0x8001_0001,
+        num_draws: 0,
+        indirect_given: 0,
+        offset: 0,
+        stride: 0,
+        draw_count: 0,
+        indirect_draw_count_offset: 0,
+        index: NEVER_AN_OBJECT,
+        draws: 0,
+        buffer: 0,
+        indirect_draw_count: 0,
+        count_from_stream_output: 0,
+    }
+}
+
+/// `draw_base` with each flag at its other value.
+fn draw_flipped() -> CallerDraw {
+    CallerDraw { primitive_restart: 0, index_bounds_valid: 1, increment_draw_id: 0, index_bias_varies: 1, was_line_loop: 0, pad: 1, ..draw_base() }
+}
+
+/// What the implementation must receive of a draw given as `draw` with the list `draws`: every value as given, the
+/// index buffer as the resource numbered `resource` or the indices `user` (none of either for a draw not indexed), and the
+/// indirect draw as given with its buffers the resources numbered as `indirect` says.
+fn drawn(draw: &CallerDraw, resource: Option<usize>, user: Option<&[u8]>, indirect: Option<(Option<usize>, Option<usize>)>, draws: &[CallerStartCountBias]) -> String {
+    let objects: Vec<Arc<wcontainers_gallium_recording::Object>> = (0..2).map(|number| Arc::new(wcontainers_gallium_recording::Object::new("Resource", number))).collect();
+    let named = |number: Option<usize>| number.and_then(|number| objects.get(number));
+    let info = wcontainers_gallium::DrawInfo {
+        mode: wcontainers_gallium::values::MesaPrim(draw.mode),
+        index_size: u16::try_from(draw.index_size).unwrap_or(u16::MAX),
+        primitive_restart: draw.primitive_restart != 0,
+        has_user_indices: draw.has_user_indices != 0,
+        index_bounds_valid: draw.index_bounds_valid != 0,
+        increment_draw_id: draw.increment_draw_id != 0,
+        index_bias_varies: draw.index_bias_varies != 0,
+        was_line_loop: draw.was_line_loop != 0,
+        _pad: u8::try_from(draw.pad).unwrap_or(u8::MAX),
+        start_instance: draw.start_instance,
+        instance_count: draw.instance_count,
+        restart_index: draw.restart_index,
+        index: wcontainers_gallium::DrawInfoIndex { resource: named(resource), user },
+        min_index: draw.min_index,
+        max_index: draw.max_index,
+    };
+    let indirect = indirect.map(|(buffer, count)| wcontainers_gallium::DrawIndirectInfo::<'_, wcontainers_gallium_recording::Object, wcontainers_gallium_recording::Object> {
+        offset: draw.offset,
+        stride: draw.stride,
+        draw_count: draw.draw_count,
+        indirect_draw_count_offset: draw.indirect_draw_count_offset,
+        buffer: named(buffer),
+        indirect_draw_count: named(count),
+        count_from_stream_output: None,
+    });
+    let draws: Vec<wcontainers_gallium::DrawStartCountBias> = draws.iter().map(|draw| wcontainers_gallium::DrawStartCountBias { start: draw.start, count: draw.count, index_bias: draw.index_bias }).collect();
+    format!("draw_vbo info {info:?} drawid_offset {} indirect {:?} draws {draws:?}", draw.drawid_offset, indirect.as_ref())
+}
+
+/// One draw of `draw_cases`: its name, the draw, its list, and what the implementation must receive (none: refused).
+type DrawCase = (&'static str, CallerDraw, Vec<CallerStartCountBias>, Option<String>);
+
+/// The list of draws `(start, count, index bias)`.
+fn draw_list(draws: &[(u32, u32, i32)]) -> Vec<CallerStartCountBias> {
+    draws.iter().map(|&(start, count, index_bias)| CallerStartCountBias { start, count, index_bias }).collect()
+}
+
+/// The user indices the cases read: 80 bytes, each its own value.
+fn user_indices() -> Vec<u8> {
+    (0..80_u8).map(|at| at.wrapping_mul(3).wrapping_add(1)).collect()
+}
+
+/// Every draw the draws' run gives, with the resources made on the screen (numbered 0 and 1, at `resources`), one of
+/// another screen (`elsewhere`) and the user indices at `indices`.
+///
+/// Draws not indexed (whatever the index union holds), indexed by a resource, and by user indices of each size, whose
+/// furthest draw's end (start + count, the first, a middle or the last draw's) times the index size is the length read,
+/// no byte more; ends at 2^32 - 1 kept and those past it refused, in any draw of the list; and each refusal: no draw
+/// structure, no list or an empty one, an index size Mesa does not have, user indices with no index size, no address
+/// or none read, and a resource or stream output target not held, as the index buffer or in an indirect draw. A list of
+/// 300 draws reaches the implementation whole.
+fn draw_cases(resources: [usize; 2], elsewhere: usize, indices: &[u8]) -> Vec<DrawCase> {
+    let address = indices.as_ptr().expose_provenance();
+    let mixed = draw_list(&[(70_010, 70_011, -70_012), (0x8001_0002, 5, 70_013), (3, 0x8001_0004, i32::MIN)]);
+    let mut cases: Vec<DrawCase> = Vec::new();
+    let mut accepted = |name: &'static str, draw: CallerDraw, list: Vec<CallerStartCountBias>, resource: Option<usize>, user: Option<&[u8]>, indirect: Option<(Option<usize>, Option<usize>)>| {
+        let expected = drawn(&draw, resource, user, indirect, &list);
+        cases.push((name, draw, list, Some(expected)));
+    };
+    accepted("not indexed", draw_base(), mixed.clone(), None, None, None);
+    accepted("not indexed, every flag flipped", draw_flipped(), mixed.clone(), None, None, None);
+    accepted("indexed by a resource", CallerDraw { index_size: 2, index: resources[0], ..draw_base() }, mixed.clone(), Some(0), None, None);
+    let user = CallerDraw { has_user_indices: 1, index: address, ..draw_base() };
+    // (Ends 10 and 11: 11 indices of 4 bytes.)
+    accepted("user indices of 4 bytes, the last draw furthest", CallerDraw { index_size: 4, ..user }, draw_list(&[(7, 3, 0), (2, 9, -1)]), None, indices.get(..44), None);
+    accepted("user indices of 2 bytes, the last draw furthest", CallerDraw { index_size: 2, ..user }, draw_list(&[(7, 3, 0), (2, 9, -1)]), None, indices.get(..22), None);
+    accepted("user indices of 1 byte, the first draw furthest", CallerDraw { index_size: 1, ..user }, draw_list(&[(2, 9, 0), (7, 3, 0)]), None, indices.get(..11), None);
+    // (Ends 2, 32 and 7: 32 indices of 2 bytes.)
+    accepted("user indices of 2 bytes, a middle draw furthest", CallerDraw { index_size: 2, has_user_indices: 1, index: address, ..draw_flipped() }, draw_list(&[(1, 1, 0), (30, 2, 0), (3, 4, 0)]), None, indices.get(..64), None);
+    accepted("an end at 2^32 - 1", draw_base(), draw_list(&[(u32::MAX - 5, 5, 0)]), None, None, None);
+    accepted("an end at 2^32 - 1 with no count", draw_base(), draw_list(&[(u32::MAX, 0, 0)]), None, None, None);
+    let indirect = CallerDraw { indirect_given: 1, offset: 0x8001_1020, stride: 0x8001_1021, draw_count: 0x8001_0003, indirect_draw_count_offset: 0x8001_1022, ..draw_base() };
+    accepted("an indirect draw", CallerDraw { buffer: resources[0], indirect_draw_count: resources[1], ..indirect }, draw_list(&[(0, 0, 0)]), None, None, Some((Some(0), Some(1))));
+    accepted("an indirect draw naming no resource", indirect, draw_list(&[(0, 0, 0)]), None, None, Some((None, None)));
+    let many: Vec<(u32, u32, i32)> = (0..300_u16).map(|at| (u32::from(at) * 70_000, 1, -i32::from(at))).collect();
+    accepted("300 draws", draw_base(), draw_list(&many), None, None, None);
+    let mut refused = |name: &'static str, draw: CallerDraw, list: Vec<CallerStartCountBias>| cases.push((name, draw, list, None));
+    refused("an end past 2^32 - 1", draw_base(), draw_list(&[(u32::MAX - 5, 6, 0)]));
+    refused("an end of exactly 2^32", draw_base(), draw_list(&[(0x8000_0000, 0x8000_0000, 0)]));
+    refused("an end past 2^32 - 1 in the second draw", draw_base(), draw_list(&[(1, 1, 0), (u32::MAX, 1, 0), (2, 2, 0)]));
+    refused("an end past 2^32 - 1 in the last draw", draw_base(), draw_list(&[(1, 1, 0), (u32::MAX, u32::MAX, 0)]));
+    refused("no draw structure", CallerDraw { info_given: 0, ..draw_base() }, mixed.clone());
+    refused("no list of draws", CallerDraw { num_draws: 1, ..draw_base() }, Vec::new());
+    refused("an empty list of draws", CallerDraw { num_draws: 0, draws: address, ..draw_base() }, Vec::new());
+    // (0x8002: an index size of 2 with its top bit, which a check wrong at the top bit would take.)
+    for size in [3, 5, 8, 0x8002, 0xffff] {
+        refused("an index size Mesa does not have", CallerDraw { index_size: size, index: resources[0], ..draw_base() }, mixed.clone());
+    }
+    refused("user indices of no index size", CallerDraw { index_size: 0, ..user }, draw_list(&[(2, 9, 0)]));
+    refused("user indices at no address", CallerDraw { index_size: 4, index: 0, ..user }, draw_list(&[(2, 9, 0)]));
+    refused("user indices of which none is read", CallerDraw { index_size: 4, ..user }, draw_list(&[(0, 0, 0), (0, 0, 7)]));
+    refused("indexed by a resource of another screen", CallerDraw { index_size: 2, index: elsewhere, ..draw_base() }, mixed.clone());
+    refused("an indirect draw of a buffer of another screen", CallerDraw { buffer: elsewhere, ..indirect }, draw_list(&[(0, 0, 0)]));
+    refused("an indirect draw counted by a buffer of another screen", CallerDraw { buffer: resources[0], indirect_draw_count: elsewhere, ..indirect }, draw_list(&[(0, 0, 0)]));
+    refused("an indirect draw counted by a stream output target", CallerDraw { count_from_stream_output: NEVER_AN_OBJECT, ..indirect }, draw_list(&[(0, 0, 0)]));
+    cases
+}
+
+/// Gives one draw through the context: the list's address and count set in it (an empty list keeps the count given).
+fn give_draw(context: usize, draw: CallerDraw, list: &[CallerStartCountBias]) {
+    let given = if list.is_empty() { draw } else { CallerDraw { draws: list.as_ptr().expose_provenance(), num_draws: u32::try_from(list.len()).unwrap_or(u32::MAX), ..draw } };
+    #[expect(unsafe_code, reason = "caller.c: wc_caller_draw takes a live context of wc_caller_context's and a draw whose addresses are caller.c's or this test's own, live for the call")]
+    // SAFETY: the context is live; the list and the indices outlive the call; every resource named is live.
+    unsafe { wc_caller_draw(context, &raw const given) };
+}
+
+/// Every draw of `draw_cases` reaches the implementation exactly as given, or is refused, as the case says.
+///
+/// Also a draw whose list (the first allocation of serve.c's draw) or whose indices (the second) cannot be allocated is
+/// refused and leaves nothing, while a draw with no user indices, which allocates its list alone, is not refused by the
+/// second allocation's refusal. Nothing is left. A process of its own.
+#[test]
+fn draws_reach_the_implementation_as_given_or_are_refused() {
+    panicking_runs(&["draws".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// A draw whose call panics stays in Rust: C frees its copies, the process lives and nothing is left. A process of its own.
+#[test]
+fn a_panicking_draw_stays_in_rust() {
+    panicking_runs(&["panicking draw".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Runs the draws' runs in the process `one_panicking_run` makes for each.
+///
+/// None for a run of another name.
+fn draw_run(run: &str) -> Option<Result<(), String>> {
+    let result = match run {
+        "draws" => (|| -> Result<(), String> {
+            let recording = Recording::new();
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+            let other = wcontainers_gallium_direct::serve::serve(Recording::new()).ok_or("the other screen is not served")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_context and wc_caller_resource take an address serve returned (serve.c's live struct pipe_screen) and make a context or a resource of it")]
+            // SAFETY: both screens were made just now, not yet destroyed.
+            let (context, resources, elsewhere) = unsafe { (wc_caller_context(address), [wc_caller_resource(address), wc_caller_resource(address)], wc_caller_resource(other)) };
+            same(context != 0 && resources.iter().all(|resource| *resource != 0) && elsewhere != 0, true, "a context and three resources made")?;
+            let indices = user_indices();
+            let mut wrong = Vec::new();
+            let cases = draw_cases(resources, elsewhere, &indices);
+            for (name, draw, list, expected) in &cases {
+                let before = log.calls().len();
+                give_draw(context, *draw, list);
+                let reached = log.calls().get(before..).map(<[String]>::to_vec).unwrap_or_default();
+                let expected: Vec<String> = expected.iter().cloned().collect();
+                if reached != expected {
+                    wrong.push(format!("{name}: reached {reached:?}, expected {expected:?}"));
+                }
+            }
+            // (The list's allocation refused, then the indices'.)
+            let user = CallerDraw { has_user_indices: 1, index_size: 4, index: indices.as_ptr().expose_provenance(), ..draw_base() };
+            for refused in [0, 1] {
+                let before = log.calls().len();
+                #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
+                // SAFETY: a plain call of our own C function.
+                unsafe { wc_gallium_refuse_allocation(refused) };
+                give_draw(context, user, &draw_list(&[(2, 9, 0)]));
+                #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
+                // SAFETY: a plain call of our own C function.
+                unsafe { wc_gallium_refuse_allocation(-1) };
+                if log.calls().len() != before {
+                    wrong.push(format!("allocation {refused} refused: reached {:?}", log.calls().get(before..)));
+                }
+            }
+            // (A draw with no user indices makes one allocation, its list's: the second refused is not its.)
+            let before = log.calls().len();
+            let list = draw_list(&[(2, 9, 0)]);
+            #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
+            // SAFETY: a plain call of our own C function.
+            unsafe { wc_gallium_refuse_allocation(1) };
+            give_draw(context, draw_base(), &list);
+            #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
+            // SAFETY: a plain call of our own C function.
+            unsafe { wc_gallium_refuse_allocation(-1) };
+            same(log.calls().get(before..).map(<[String]>::to_vec), Some(vec![drawn(&draw_base(), None, None, None, &list)]), "a draw with no user indices, the second allocation refused")?;
+            #[expect(unsafe_code, reason = "caller.c: each call takes a live object made above and lets go of it or destroys it once")]
+            // SAFETY: the resources, the context and both screens are live and each let go of or destroyed once, here.
+            unsafe {
+                wc_caller_resource_let_go(address, resources[0]);
+                wc_caller_resource_let_go(address, resources[1]);
+                wc_caller_resource_let_go(other, elsewhere);
+                wc_caller_context_destroy(context);
+                wc_caller_screen_destroy(address);
+                wc_caller_screen_destroy(other);
+            }
+            same(cases.len(), 31, "draws tried (12 accepted, 19 refused; counted apart from draw_cases)")?;
+            same(wrong, Vec::<String>::new(), "draws whose outcome is not the case's")?;
+            same(log.alive(), 0, "values of the implementation alive")?;
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        "panicking draw" => (|| -> Result<(), String> {
+            let recording = Recording::panicking(SCREEN_MADE.len() + 1, SCREEN_MADE.len() + 2, Drops::Quiet);
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_context takes the address serve returned (serve.c's live struct pipe_screen) and makes a context of it")]
+            // SAFETY: the address is the screen serve made just now, not yet destroyed.
+            let context = unsafe { wc_caller_context(address) };
+            same(context != 0, true, "the context made")?;
+            let indices = user_indices();
+            let list = draw_list(&[(2, 9, 0)]);
+            give_draw(context, CallerDraw { has_user_indices: 1, index_size: 4, index: indices.as_ptr().expose_provenance(), ..draw_base() }, &list);
+            #[expect(unsafe_code, reason = "caller.c: each call takes a live object made above and destroys it once")]
+            // SAFETY: the context and the screen are live and each destroyed once, here.
+            unsafe {
+                wc_caller_context_destroy(context);
+                wc_caller_screen_destroy(address);
+            }
+            let names: Vec<String> = log.calls().iter().skip(SCREEN_MADE.len()).map(|call| call.split(' ').next().unwrap_or_default().to_string()).collect();
+            same(names, ["context_create", "draw_vbo", "destroy", "destroy"].map(str::to_string).to_vec(), "the calls after the screen was made (the draw's panicking)")?;
+            same(log.alive(), 0, "values of the implementation alive")?;
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        _ => return None,
+    };
+    Some(result)
+}
+
 /// The `pipe_shader_state` caller.c's `filled_shader_state` fills, as the implementation must receive it.
-const SHADER_FILLED: &str = "ShaderState { stream_output: StreamOutputInfo { num_outputs: 128, stride: [7258, 7259, 7260, 7261], output: [StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7266, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7272, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7278, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7284, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7290, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7296, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7302, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7308, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7314, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7320, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7326, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7332, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7338, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7344, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7350, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7356, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7362, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7368, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7374, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7380, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7386, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7392, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7398, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7404, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7410, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7416, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7422, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7428, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7434, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7440, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7446, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7452, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7458, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7464, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7470, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7476, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7482, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7488, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7494, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7500, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7506, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7512, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7518, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7524, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7530, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7536, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7542, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7548, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7554, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7560, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7566, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7572, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7578, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7584, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7590, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7596, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7602, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7608, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7614, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7620, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7626, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7632, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7638, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7644, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7650, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7656, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7662, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7668, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7674, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7680, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7686, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7692, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7698, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7704, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7710, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7716, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7722, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7728, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7734, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7740, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7746, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7752, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7758, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7764, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7770, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7776, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7782, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7788, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7794, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7800, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7806, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7812, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7818, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7824, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7830, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7836, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7842, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7848, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7854, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7860, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7866, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7872, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7878, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7884, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7890, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7896, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7902, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7908, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7914, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7920, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7926, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7932, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7938, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7944, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7950, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7956, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7962, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7968, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7974, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7980, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7986, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7992, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7998, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 8004, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 8010, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 8016, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 8022, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 8028, stream: 1 }] }, report_compile_error: true }";
+const SHADER_FILLED: &str = "ShaderState { stream_output: StreamOutputInfo { num_outputs: 128, stride: [40026, 40027, 40028, 40029], output: [StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7266, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7272, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7278, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7284, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7290, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7296, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7302, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7308, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7314, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7320, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7326, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7332, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7338, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7344, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7350, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7356, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7362, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7368, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7374, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7380, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7386, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7392, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7398, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7404, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7410, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7416, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7422, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7428, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7434, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7440, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7446, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7452, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7458, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7464, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7470, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7476, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7482, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7488, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7494, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7500, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7506, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7512, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7518, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7524, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7530, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7536, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7542, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7548, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7554, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7560, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7566, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7572, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7578, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7584, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7590, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7596, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7602, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7608, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7614, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7620, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7626, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7632, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7638, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7644, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7650, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7656, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7662, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7668, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7674, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7680, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7686, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7692, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7698, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7704, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7710, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7716, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7722, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7728, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7734, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7740, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7746, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7752, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7758, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7764, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7770, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7776, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7782, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7788, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7794, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7800, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7806, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7812, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7818, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7824, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7830, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7836, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7842, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7848, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7854, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7860, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7866, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7872, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7878, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7884, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7890, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7896, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7902, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7908, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7914, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7920, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7926, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7932, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7938, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7944, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7950, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7956, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7962, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7968, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7974, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7980, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7986, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7992, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7998, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 8004, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 8010, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 8016, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 8022, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 8028, stream: 1 }] }, report_compile_error: true }";
 
 /// The `pipe_compute_state` caller.c's `filled_compute_state` fills, as the implementation must receive it.
-const COMPUTE_FILLED: &str = "ComputeState { static_shared_mem: 73311 }";
+const COMPUTE_FILLED: &str = "ComputeState { static_shared_mem: 2147556959 }";
 
 /// Each program's maker in caller.c's order (`which`).
 ///
@@ -2323,7 +2638,9 @@ fn programs_made_bound_and_given_back() {
 /// Every program a driver must refuse is refused, and given back where the driver owns it.
 ///
 /// No structure, another form (its maker keeps the program), no program, another stage, more than 128 outputs (129,
-/// 65,664, which a copy through 8 or 16 bits would read as 128, and u32::MAX): none reaches the implementation. All 128, each numbered, are taken as given. Nothing is left. A process of its own.
+/// 65,664, which a copy through 8 or 16 bits would read as 128, 128 with the top bit, which a check wrong at the top bit
+/// would read as 128, and u32::MAX): none reaches the implementation. All 128, each numbered, are taken as given.
+/// Nothing is left. A process of its own.
 #[test]
 fn programs_refused_and_given_back() {
     panicking_runs(&["refused programs".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
@@ -2405,7 +2722,7 @@ fn program_run(run: &str) -> Option<Result<(), String>> {
                         }
                     }
                     if which != COMPUTE {
-                        refused.extend([("one output past", true, NIR, program_of(stage), Filled::Zero, STREAMED_OUTPUTS + 1), ("one output past by a 16-bit wrap", true, NIR, program_of(stage), Filled::Zero, (1 << u16::BITS) + STREAMED_OUTPUTS), ("u32::MAX outputs", true, NIR, program_of(stage), Filled::Zero, u32::MAX)]);
+                        refused.extend([("one output past", true, NIR, program_of(stage), Filled::Zero, STREAMED_OUTPUTS + 1), ("one output past by a 16-bit wrap", true, NIR, program_of(stage), Filled::Zero, (1 << u16::BITS) + STREAMED_OUTPUTS), ("all outputs with the top bit", true, NIR, program_of(stage), Filled::Zero, TOP_BIT_32 + STREAMED_OUTPUTS), ("u32::MAX outputs", true, NIR, program_of(stage), Filled::Zero, u32::MAX)]);
                     }
                     for (what, given, form, program, filled, outputs) in refused {
                         let before = log.calls().len();
@@ -2617,7 +2934,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)) {
         return result;
     }
     let refused = match run {

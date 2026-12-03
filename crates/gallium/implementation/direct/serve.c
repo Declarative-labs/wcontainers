@@ -42,6 +42,9 @@ static void *wc_calloc(size_t count, size_t size)
     return calloc(count, size);
 }
 
+/* The indices draw_vbo copies are at most 4 bytes (the largest index size) times the largest end of a draw (2^32 - 1). */
+_Static_assert(SIZE_MAX / 4 >= UINT32_MAX, "draw_vbo's length of user indices fits a size_t");
+
 /* One object of C's that a screen holds (a context, a resource): in the screen's list until let go of, and freed at the
  * screen's end if Mesa left it behind. `whole` is the allocation it is in. */
 struct wc_link {
@@ -157,6 +160,7 @@ struct wc_table {
     uintptr_t (*create_compute_state)(uintptr_t screen, uintptr_t context, struct nir_shader *program, struct wc_flat_pipe_compute_state state);
     void (*bind_compute_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
     void (*delete_compute_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
+    void (*draw_vbo)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_draw_info info, uint32_t drawid_offset, uint8_t indirect_given, struct wc_flat_pipe_draw_indirect_info indirect, const struct wc_flat_pipe_draw_start_count_bias *draws, uintptr_t num_draws, const uint8_t *indices, uintptr_t index_bytes);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
     struct wc_flat_pipe_compute_caps (*compute_caps)(uintptr_t screen, uintptr_t context);
@@ -305,6 +309,7 @@ static void wc_delete_tes_state(struct pipe_context *pipe, void *state);
 static void *wc_create_compute_state(struct pipe_context *pipe, const struct pipe_compute_state *state);
 static void wc_bind_compute_state(struct pipe_context *pipe, void *state);
 static void wc_delete_compute_state(struct pipe_context *pipe, void *state);
+static void wc_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info, unsigned drawid_offset, const struct pipe_draw_indirect_info *indirect, const struct pipe_draw_start_count_bias *draws, unsigned num_draws);
 
 /* Mesa's count of a Resource one more: a reference an object of C's holds. */
 static void wc_resource_reference(struct pipe_resource *object)
@@ -890,6 +895,56 @@ static void wc_delete_compute_state(struct pipe_context *pipe, void *state)
     c->screen->table->delete_compute_state(c->screen->key, c->key, (uintptr_t)state);
 }
 
+static void wc_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *info, unsigned drawid_offset, const struct pipe_draw_indirect_info *indirect, const struct pipe_draw_start_count_bias *draws, unsigned num_draws)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!info || !draws || !num_draws)
+        return;
+    struct wc_flat_pipe_draw_info flat_info;
+    wc_flat_pipe_draw_info_from(info, &flat_info);
+    const unsigned size = flat_info.index_size;
+    if (size != 0 && size != 1 && size != 2 && size != 4)
+        return;
+    if (flat_info.has_user_indices && !flat_info.index.user)
+        return;
+    struct wc_flat_pipe_draw_start_count_bias *flat_draws = wc_calloc(num_draws, sizeof *flat_draws);
+    if (!flat_draws)
+        return;
+    uint32_t furthest = 0;
+    for (unsigned i = 0; i < num_draws; i++) {
+        wc_flat_pipe_draw_start_count_bias_from(&draws[i], &flat_draws[i]);
+        uint32_t end;
+        if (__builtin_add_overflow(flat_draws[i].start, flat_draws[i].count, &end)) {
+            free(flat_draws);
+            return;
+        }
+        if (end > furthest)
+            furthest = end;
+    }
+    /* (At most 4 bytes times 2^32 - 1: no wrap in a size_t of 64 bits, which the static assertion above holds.) */
+    const size_t index_bytes = flat_info.has_user_indices ? (size_t)furthest * size : 0;
+    if (flat_info.has_user_indices && !index_bytes) {
+        free(flat_draws);
+        return;
+    }
+    uint8_t *indices = NULL;
+    if (index_bytes) {
+        indices = wc_calloc(index_bytes, 1);
+        if (!indices) {
+            free(flat_draws);
+            return;
+        }
+        memcpy(indices, (const void *)flat_info.index.user, index_bytes);
+    }
+    /* (A direct draw's indirect copy is that of a structure of zeros: it names nothing.) */
+    static const struct pipe_draw_indirect_info no_indirect;
+    struct wc_flat_pipe_draw_indirect_info flat_indirect;
+    wc_flat_pipe_draw_indirect_info_from(indirect ? indirect : &no_indirect, &flat_indirect);
+    c->screen->table->draw_vbo(c->screen->key, c->key, flat_info, drawid_offset, indirect != NULL, flat_indirect, flat_draws, num_draws, indices, index_bytes);
+    free(indices);
+    free(flat_draws);
+}
+
 static void wc_context_pointers(struct pipe_context *pipe)
 {
     pipe->destroy = wc_context_destroy;
@@ -944,6 +999,7 @@ static void wc_context_pointers(struct pipe_context *pipe)
     pipe->create_compute_state = wc_create_compute_state;
     pipe->bind_compute_state = wc_bind_compute_state;
     pipe->delete_compute_state = wc_delete_compute_state;
+    pipe->draw_vbo = wc_draw_vbo;
 }
 
 uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)

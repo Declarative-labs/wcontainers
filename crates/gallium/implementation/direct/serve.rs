@@ -227,6 +227,8 @@ pub struct Table {
     bind_compute_state: extern "C" fn(usize, usize, usize),
     /// `pipe_context.delete_compute_state`.
     delete_compute_state: extern "C" fn(usize, usize, usize),
+    /// `pipe_context.draw_vbo`.
+    draw_vbo: extern "C" fn(usize, usize, FlatDrawInfo, u32, u8, FlatDrawIndirectInfo, *const FlatDrawStartCountBias, usize, *const u8, usize),
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -354,6 +356,7 @@ impl<G: Servable> Served<G> {
             create_compute_state: create_compute_state::<G>,
             bind_compute_state: bind_compute_state::<G>,
             delete_compute_state: delete_compute_state::<G>,
+            draw_vbo: draw_vbo::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
@@ -1061,6 +1064,39 @@ extern "C" fn delete_compute_state<G: Servable>(screen: usize, context: usize, s
         let Some(context) = served.contexts.get(context) else { return };
         let Some(object) = served.compute_shaders.take(state) else { return };
         context.delete_compute_state(object.into_inner());
+    })
+}
+
+/// Mesa's `pipe_context.draw_vbo`, from its trampoline in serve.c.
+extern "C" fn draw_vbo<G: Servable>(screen: usize, context: usize, info: FlatDrawInfo, drawid_offset: u32, indirect_given: u8, indirect: FlatDrawIndirectInfo, draws: *const FlatDrawStartCountBias, num_draws: usize, indices: *const u8, index_bytes: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        #[expect(unsafe_code, reason = "serve.c's wc_draw_vbo passes its own allocation of num_draws flat draws (never none: a draw of no draws is refused there), each written, freed only after this entry returns and written by nothing else meanwhile")]
+        // SAFETY: the pointer and the count are those of serve.c's allocation of flat draws, live for this call.
+        let draws = unsafe { core::slice::from_raw_parts(draws, num_draws) };
+        #[expect(unsafe_code, reason = "serve.c's wc_draw_vbo passes its own copy of the user indices, index_bytes of them, written, freed only after this entry returns and written by nothing else meanwhile; none (and 0) where the draw has no user indices")]
+        // SAFETY: the pointer and the length are those of serve.c's copy of the indices, live for this call; none is not read.
+        let indices: &[u8] = if index_bytes == 0 { &[] } else { unsafe { core::slice::from_raw_parts(indices, index_bytes) } };
+        let Some(given) = flag(indirect_given) else { return };
+        let mut keys = Keys { index_bytes, ..Keys::default() };
+        info.keys(&mut keys);
+        indirect.keys(&mut keys);
+        let mut held = served.held(&keys);
+        held.index_bytes = index_bytes;
+        // (The one range of client memory a draw names is its indices, from index 0: lent from serve.c's copy.)
+        for &range in &keys.memory {
+            held.memory.push((range, indices.to_vec()));
+        }
+        let Some(owned) = info.owned(&held) else { return };
+        let indirect = if given {
+            let Some(owned) = indirect.owned(&held) else { return };
+            Some(owned)
+        } else {
+            None
+        };
+        let draws: Vec<_> = draws.iter().map(|draw| draw.owned(&held)).collect();
+        context.draw_vbo(&owned, drawid_offset, indirect.as_ref(), &draws);
     })
 }
 
@@ -1829,5 +1865,57 @@ mod tests {
         assert!(served.compute_shaders.get(state).is_none(), "the state given back left the map");
         assert_eq!(served.compute_shaders.get(other).map(|held| held.number), Some(0), "the other state still held");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+    }
+
+    /// draw_vbo given a key not held, a flag (of the indirect draw or of the draw) other than 0 or 1, or a value past its
+    /// width is refused: nothing reaches the implementation. An indirect draw not given is not looked at. With every key held the
+    /// implementation receives the draw as given, the draws and the user indices lent, and the indirect draw only where
+    /// given.
+    #[test]
+    fn draws_refuse_each_key_not_held() {
+        use crate::flat::{FlatDrawIndirectInfo, FlatDrawInfo, FlatDrawInfoIndex, FlatDrawStartCountBias};
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        let resource = resource_create::<Recording>(key, 0, crate::flat::FlatResourceTemplate { width0: 1, height0: 1, depth0: 1, array_size: 1, format: 0, target: 0, last_level: 0, nr_samples: 0, nr_storage_samples: 0, nr_sparse_levels: 0, compression_rate: 0, usage: 0, bind: 0, flags: 0 });
+        assert!(context != 0 && resource != 0, "a context and a resource made");
+        let made = log.calls().len();
+        let info = FlatDrawInfo { mode: 4, index_size: 2, primitive_restart: 1, has_user_indices: 0, index_bounds_valid: 0, increment_draw_id: 1, index_bias_varies: 0, was_line_loop: 1, _pad: 3, start_instance: 70_001, instance_count: 70_002, restart_index: 0x8001_0000, index: FlatDrawInfoIndex { resource, user: 0 }, min_index: 70_003, max_index: 70_004 };
+        let indirect = FlatDrawIndirectInfo { offset: 70_005, stride: 70_006, draw_count: 70_007, indirect_draw_count_offset: 70_008, buffer: resource, indirect_draw_count: 0, count_from_stream_output: 0 };
+        let draws = [FlatDrawStartCountBias { start: 70_009, count: 70_010, index_bias: -70_011 }, FlatDrawStartCountBias { start: 0x8001_0002, count: 3, index_bias: 70_012 }];
+        let draw = |screen: usize, context: usize, info: FlatDrawInfo, given: u8, indirect: FlatDrawIndirectInfo| super::draw_vbo::<Recording>(screen, context, info, 0x8001_0001, given, indirect, draws.as_ptr(), draws.len(), core::ptr::null(), 0);
+        draw(NEVER_HANDED_OUT, context, info, 1, indirect);
+        draw(key, NEVER_HANDED_OUT, info, 1, indirect);
+        draw(key, context, FlatDrawInfo { index: FlatDrawInfoIndex { resource: NEVER_HANDED_OUT, user: 0 }, ..info }, 0, indirect);
+        draw(key, context, info, 1, FlatDrawIndirectInfo { buffer: NEVER_HANDED_OUT, ..indirect });
+        draw(key, context, info, 1, FlatDrawIndirectInfo { indirect_draw_count: NEVER_HANDED_OUT, ..indirect });
+        draw(key, context, info, 1, FlatDrawIndirectInfo { count_from_stream_output: NEVER_HANDED_OUT, ..indirect });
+        draw(key, context, info, 2, indirect);
+        for flagged in [FlatDrawInfo { primitive_restart: 2, ..info }, FlatDrawInfo { has_user_indices: 2, ..info }, FlatDrawInfo { index_bounds_valid: 2, ..info }, FlatDrawInfo { increment_draw_id: 2, ..info }, FlatDrawInfo { index_bias_varies: 2, ..info }, FlatDrawInfo { was_line_loop: 2, ..info }] {
+            draw(key, context, flagged, 0, indirect);
+        }
+        draw(key, context, FlatDrawInfo { _pad: 4, ..info }, 0, indirect);
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every draw refused");
+        draw(key, context, info, 0, FlatDrawIndirectInfo { buffer: NEVER_HANDED_OUT, count_from_stream_output: NEVER_HANDED_OUT, ..indirect });
+        draw(key, context, info, 1, indirect);
+        let indices = [1_u8, 2, 3, 4, 5, 6];
+        let user = FlatDrawInfo { has_user_indices: 1, index_size: 1, index: FlatDrawInfoIndex { resource: 0, user: 0x5a5a }, ..info };
+        super::draw_vbo::<Recording>(key, context, user, 7, 0, indirect, draws.as_ptr(), 1, indices.as_ptr(), indices.len());
+        let object = Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0));
+        let expected_info = |resource, user| wcontainers_gallium::DrawInfo { mode: wcontainers_gallium::values::MesaPrim(4), index_size: 2, primitive_restart: true, has_user_indices: false, index_bounds_valid: false, increment_draw_id: true, index_bias_varies: false, was_line_loop: true, _pad: 3, start_instance: 70_001, instance_count: 70_002, restart_index: 0x8001_0000, index: wcontainers_gallium::DrawInfoIndex { resource, user }, min_index: 70_003, max_index: 70_004 };
+        let given = wcontainers_gallium::DrawIndirectInfo::<'_, wcontainers_gallium_recording::Object, wcontainers_gallium_recording::Object> { offset: 70_005, stride: 70_006, draw_count: 70_007, indirect_draw_count_offset: 70_008, buffer: Some(&object), indirect_draw_count: None, count_from_stream_output: None };
+        let lent = [wcontainers_gallium::DrawStartCountBias { start: 70_009, count: 70_010, index_bias: -70_011 }, wcontainers_gallium::DrawStartCountBias { start: 0x8001_0002, count: 3, index_bias: 70_012 }];
+        let user_info = wcontainers_gallium::DrawInfo { has_user_indices: true, index_size: 1, ..expected_info(None, Some(&indices[..])) };
+        let expected = [
+            format!("draw_vbo info {:?} drawid_offset 2147549185 indirect None draws {lent:?}", expected_info(Some(&object), None)),
+            format!("draw_vbo info {:?} drawid_offset 2147549185 indirect {:?} draws {lent:?}", expected_info(Some(&object), None), Some(&given)),
+            format!("draw_vbo info {user_info:?} drawid_offset 7 indirect None draws {:?}", &lent[..1]),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the draws as given");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
     }
 }

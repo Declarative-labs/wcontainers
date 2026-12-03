@@ -1142,9 +1142,22 @@ impl FlatDrawIndirectInfo {
     pub fn keys(&self, keys: &mut Keys) {
         keys.object(ObjectKind::Resource, self.buffer);
         keys.object(ObjectKind::Resource, self.indirect_draw_count);
-        keys.object(ObjectKind::StreamOutputTarget, self.count_from_stream_output);
     }
 
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
+    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::DrawIndirectInfo<'a, G::Resource, G::StreamOutputTarget>> {
+        Some(wcontainers_gallium::DrawIndirectInfo {
+            offset: self.offset,
+            stride: self.stride,
+            draw_count: self.draw_count,
+            indirect_draw_count_offset: self.indirect_draw_count_offset,
+            buffer: held.resource(self.buffer)?,
+            indirect_draw_count: held.resource(self.indirect_draw_count)?,
+            count_from_stream_output: held.stream_output_target(self.count_from_stream_output)?,
+        })
+    }
 }
 
 /// Mesa's `pipe_draw_info.index` as the glue's C copies it (`struct wc_flat_pipe_draw_info__index` of flat.h).
@@ -1162,6 +1175,15 @@ impl FlatDrawInfoIndex {
         keys.memory(self.user, 0, keys.index_bytes);
     }
 
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
+    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::DrawInfoIndex<'a, G::Resource>> {
+        Some(wcontainers_gallium::DrawInfoIndex {
+            resource: held.resource(self.resource)?,
+            user: held.memory(self.user, 0, held.index_bytes)?,
+        })
+    }
 }
 
 /// Mesa's `pipe_draw_info` as the glue's C copies it (`struct wc_flat_pipe_draw_info` of flat.h).
@@ -1191,6 +1213,28 @@ impl FlatDrawInfo {
         self.index.keys(keys);
     }
 
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
+    pub fn owned<'a, G: Gallium>(&self, held: &'a Held<G>) -> Option<wcontainers_gallium::DrawInfo<'a, G::Resource>> {
+        Some(wcontainers_gallium::DrawInfo {
+            mode: wcontainers_gallium::values::MesaPrim(self.mode),
+            index_size: self.index_size,
+            primitive_restart: flag(self.primitive_restart)?,
+            has_user_indices: flag(self.has_user_indices)?,
+            index_bounds_valid: flag(self.index_bounds_valid)?,
+            increment_draw_id: flag(self.increment_draw_id)?,
+            index_bias_varies: flag(self.index_bias_varies)?,
+            was_line_loop: flag(self.was_line_loop)?,
+            _pad: within(self._pad, 2)?,
+            start_instance: self.start_instance,
+            instance_count: self.instance_count,
+            restart_index: self.restart_index,
+            index: self.index.owned(held)?,
+            min_index: self.min_index,
+            max_index: self.max_index,
+        })
+    }
 }
 
 /// Mesa's `pipe_draw_start_count_bias` as the glue's C copies it (`struct wc_flat_pipe_draw_start_count_bias` of flat.h).
@@ -1207,6 +1251,14 @@ impl FlatDrawStartCountBias {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::DrawStartCountBias {
+        wcontainers_gallium::DrawStartCountBias {
+            start: self.start,
+            count: self.count,
+            index_bias: self.index_bias,
+        }
+    }
 }
 
 /// Mesa's `pipe_reference` as the glue's C copies it (`struct wc_flat_pipe_reference` of flat.h).

@@ -17,6 +17,9 @@ void wc_flat_pipe_blend_state_from(const struct pipe_blend_state *in, struct wc_
 void wc_flat_pipe_clip_state_from(const struct pipe_clip_state *in, struct wc_flat_pipe_clip_state *out);
 void wc_flat_pipe_compute_state_from(const struct pipe_compute_state *in, struct wc_flat_pipe_compute_state *out);
 void wc_flat_pipe_depth_stencil_alpha_state_from(const struct pipe_depth_stencil_alpha_state *in, struct wc_flat_pipe_depth_stencil_alpha_state *out);
+void wc_flat_pipe_draw_indirect_info_from(const struct pipe_draw_indirect_info *in, struct wc_flat_pipe_draw_indirect_info *out);
+void wc_flat_pipe_draw_info_from(const struct pipe_draw_info *in, struct wc_flat_pipe_draw_info *out);
+void wc_flat_pipe_draw_start_count_bias_from(const struct pipe_draw_start_count_bias *in, struct wc_flat_pipe_draw_start_count_bias *out);
 void wc_flat_pipe_framebuffer_state_from(const struct pipe_framebuffer_state *in, struct wc_flat_pipe_framebuffer_state *out);
 void wc_flat_pipe_poly_stipple_from(const struct pipe_poly_stipple *in, struct wc_flat_pipe_poly_stipple *out);
 void wc_flat_pipe_rasterizer_state_from(const struct pipe_rasterizer_state *in, struct wc_flat_pipe_rasterizer_state *out);
@@ -485,6 +488,52 @@ void wc_flat_pipe_depth_stencil_alpha_state_from(const struct pipe_depth_stencil
     out->depth_bounds_max = in->depth_bounds_max;
 }
 
+void wc_flat_pipe_draw_indirect_info_from(const struct pipe_draw_indirect_info *in, struct wc_flat_pipe_draw_indirect_info *out)
+{
+    memset(out, 0, sizeof *out);
+    out->offset = in->offset;
+    out->stride = in->stride;
+    out->draw_count = in->draw_count;
+    out->indirect_draw_count_offset = in->indirect_draw_count_offset;
+    out->buffer = wc_key_of_resource(in->buffer);
+    out->indirect_draw_count = wc_key_of_resource(in->indirect_draw_count);
+    out->count_from_stream_output = (uintptr_t)in->count_from_stream_output;
+}
+
+void wc_flat_pipe_draw_info_from(const struct pipe_draw_info *in, struct wc_flat_pipe_draw_info *out)
+{
+    memset(out, 0, sizeof *out);
+    out->mode = in->mode;
+    out->index_size = in->index_size;
+    out->primitive_restart = in->primitive_restart;
+    out->has_user_indices = in->has_user_indices;
+    out->index_bounds_valid = in->index_bounds_valid;
+    out->increment_draw_id = in->increment_draw_id;
+    out->index_bias_varies = in->index_bias_varies;
+    out->was_line_loop = in->was_line_loop;
+    out->_pad = in->_pad;
+    out->start_instance = in->start_instance;
+    out->instance_count = in->instance_count;
+    out->restart_index = in->restart_index;
+    if (out->index_size == 0) {
+        /* No member selected: none read, each left zero. */
+    } else if (out->has_user_indices) {
+        out->index.user = (uintptr_t)in->index.user;
+    } else {
+        out->index.resource = wc_key_of_resource(in->index.resource);
+    }
+    out->min_index = in->min_index;
+    out->max_index = in->max_index;
+}
+
+void wc_flat_pipe_draw_start_count_bias_from(const struct pipe_draw_start_count_bias *in, struct wc_flat_pipe_draw_start_count_bias *out)
+{
+    memset(out, 0, sizeof *out);
+    out->start = in->start;
+    out->count = in->count;
+    out->index_bias = in->index_bias;
+}
+
 void wc_flat_pipe_framebuffer_state_from(const struct pipe_framebuffer_state *in, struct wc_flat_pipe_framebuffer_state *out)
 {
     memset(out, 0, sizeof *out);
@@ -637,12 +686,12 @@ void wc_flat_pipe_sampler_view_from(const struct pipe_sampler_view *in, struct w
     out->swizzle_g = in->swizzle_g;
     out->swizzle_b = in->swizzle_b;
     out->swizzle_a = in->swizzle_a;
-    if (in->is_tex2d_from_buf) {
+    if (out->is_tex2d_from_buf) {
         out->u.tex2d_from_buf.offset = in->u.tex2d_from_buf.offset;
         out->u.tex2d_from_buf.row_stride = in->u.tex2d_from_buf.row_stride;
         out->u.tex2d_from_buf.width = in->u.tex2d_from_buf.width;
         out->u.tex2d_from_buf.height = in->u.tex2d_from_buf.height;
-    } else if (in->target == PIPE_BUFFER) {
+    } else if (out->target == PIPE_BUFFER) {
         out->u.buf.offset = in->u.buf.offset;
         out->u.buf.size = in->u.buf.size;
     } else {

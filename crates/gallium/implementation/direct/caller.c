@@ -49,6 +49,41 @@ void wc_caller_program_free(uintptr_t program);
 uintptr_t wc_caller_program_create(uintptr_t context, int which, int given, uint32_t form, uintptr_t program, int filled, uint32_t num_outputs);
 void wc_caller_program_bind(uintptr_t context, int which, uintptr_t state);
 void wc_caller_program_delete(uintptr_t context, int which, uintptr_t state);
+
+/* One draw as a test gives it to wc_caller_draw (tests/served.rs `CallerDraw`, the same layout): whether Mesa's draw
+ * structure is given, each of its values, the index buffer (a resource's address, or the user indices' where
+ * `has_user_indices`), the list of draws (an address of `num_draws` pipe_draw_start_count_bias, or 0), and the indirect
+ * draw, given where `indirect_given`, with its resources' and stream output target's addresses. */
+struct wc_caller_draw {
+    uint32_t info_given;
+    uint32_t mode;
+    uint32_t index_size;
+    uint32_t primitive_restart;
+    uint32_t has_user_indices;
+    uint32_t index_bounds_valid;
+    uint32_t increment_draw_id;
+    uint32_t index_bias_varies;
+    uint32_t was_line_loop;
+    uint32_t pad;
+    uint32_t start_instance;
+    uint32_t instance_count;
+    uint32_t restart_index;
+    uint32_t min_index;
+    uint32_t max_index;
+    uint32_t drawid_offset;
+    uint32_t num_draws;
+    uint32_t indirect_given;
+    uint32_t offset;
+    uint32_t stride;
+    uint32_t draw_count;
+    uint32_t indirect_draw_count_offset;
+    uintptr_t index;
+    uintptr_t draws;
+    uintptr_t buffer;
+    uintptr_t indirect_draw_count;
+    uintptr_t count_from_stream_output;
+};
+void wc_caller_draw(uintptr_t context, const struct wc_caller_draw *draw);
 /* serve.c's: how many objects of C's (contexts, resources, sampler views) the screen at `address` holds. */
 size_t wc_gallium_held(uintptr_t address);
 /* serve.c's: asks for its allocation `count` from now on this thread to be refused (negative: none). */
@@ -215,7 +250,7 @@ static void filled_rasterizer(struct pipe_rasterizer_state *rasterizer)
     rasterizer->representative_fragment_test = 1;
     rasterizer->line_stipple_factor = 145;
     rasterizer->line_stipple_pattern = 401;
-    rasterizer->sprite_coord_enable = 402;
+    rasterizer->sprite_coord_enable = 33170u;
     rasterizer->line_width = 1147.25f;
     rasterizer->point_size = 1148.25f;
     rasterizer->offset_units = 1149.25f;
@@ -248,7 +283,7 @@ static void filled_sampler_first(struct pipe_sampler_state *sampler)
     sampler->border_color.ui[1] = 65707u;
     sampler->border_color.ui[2] = 65708u;
     sampler->border_color.ui[3] = 65709u;
-    sampler->border_color_format = 65710;
+    sampler->border_color_format = 2147549358u;
 }
 
 static void filled_sampler_second(struct pipe_sampler_state *sampler)
@@ -275,24 +310,24 @@ static void filled_sampler_second(struct pipe_sampler_state *sampler)
     sampler->border_color.ui[1] = 65729u;
     sampler->border_color.ui[2] = 65730u;
     sampler->border_color.ui[3] = 65731u;
-    sampler->border_color_format = 65732;
+    sampler->border_color_format = 2147549380u;
 }
 
 static void filled_vertex_elements(struct pipe_vertex_element elements[2])
 {
     memset(elements, 0, 2 * sizeof elements[0]);
-    elements[0].src_offset = 453;
+    elements[0].src_offset = 33221u;
     elements[0].vertex_buffer_index = 72;
     elements[0].dual_slot = 1;
     elements[0].src_format = 1;
-    elements[0].src_stride = 65737;
-    elements[0].instance_divisor = 65738;
-    elements[1].src_offset = 459;
+    elements[0].src_stride = 2147549385u;
+    elements[0].instance_divisor = 2147549386u;
+    elements[1].src_offset = 33227u;
     elements[1].vertex_buffer_index = 78;
     elements[1].dual_slot = 0;
     elements[1].src_format = 7;
-    elements[1].src_stride = 65743;
-    elements[1].instance_divisor = 65744;
+    elements[1].src_stride = 2147549391u;
+    elements[1].instance_divisor = 2147549392u;
 }
 
 static void filled_blend_color(struct pipe_blend_color *color)
@@ -351,51 +386,51 @@ static void filled_clip_state(struct pipe_clip_state *clip)
 static void filled_poly_stipple(struct pipe_poly_stipple *stipple)
 {
     memset(stipple, 0, sizeof *stipple);
-    stipple->stipple[0] = 65783;
-    stipple->stipple[1] = 65784;
-    stipple->stipple[2] = 65785;
-    stipple->stipple[3] = 65786;
-    stipple->stipple[4] = 65787;
-    stipple->stipple[5] = 65788;
-    stipple->stipple[6] = 65789;
-    stipple->stipple[7] = 65790;
-    stipple->stipple[8] = 65791;
-    stipple->stipple[9] = 65792;
-    stipple->stipple[10] = 65793;
-    stipple->stipple[11] = 65794;
-    stipple->stipple[12] = 65795;
-    stipple->stipple[13] = 65796;
-    stipple->stipple[14] = 65797;
-    stipple->stipple[15] = 65798;
-    stipple->stipple[16] = 65799;
-    stipple->stipple[17] = 65800;
-    stipple->stipple[18] = 65801;
-    stipple->stipple[19] = 65802;
-    stipple->stipple[20] = 65803;
-    stipple->stipple[21] = 65804;
-    stipple->stipple[22] = 65805;
-    stipple->stipple[23] = 65806;
-    stipple->stipple[24] = 65807;
-    stipple->stipple[25] = 65808;
-    stipple->stipple[26] = 65809;
-    stipple->stipple[27] = 65810;
-    stipple->stipple[28] = 65811;
-    stipple->stipple[29] = 65812;
-    stipple->stipple[30] = 65813;
-    stipple->stipple[31] = 65814;
+    stipple->stipple[0] = 2147549431u;
+    stipple->stipple[1] = 2147549432u;
+    stipple->stipple[2] = 2147549433u;
+    stipple->stipple[3] = 2147549434u;
+    stipple->stipple[4] = 2147549435u;
+    stipple->stipple[5] = 2147549436u;
+    stipple->stipple[6] = 2147549437u;
+    stipple->stipple[7] = 2147549438u;
+    stipple->stipple[8] = 2147549439u;
+    stipple->stipple[9] = 2147549440u;
+    stipple->stipple[10] = 2147549441u;
+    stipple->stipple[11] = 2147549442u;
+    stipple->stipple[12] = 2147549443u;
+    stipple->stipple[13] = 2147549444u;
+    stipple->stipple[14] = 2147549445u;
+    stipple->stipple[15] = 2147549446u;
+    stipple->stipple[16] = 2147549447u;
+    stipple->stipple[17] = 2147549448u;
+    stipple->stipple[18] = 2147549449u;
+    stipple->stipple[19] = 2147549450u;
+    stipple->stipple[20] = 2147549451u;
+    stipple->stipple[21] = 2147549452u;
+    stipple->stipple[22] = 2147549453u;
+    stipple->stipple[23] = 2147549454u;
+    stipple->stipple[24] = 2147549455u;
+    stipple->stipple[25] = 2147549456u;
+    stipple->stipple[26] = 2147549457u;
+    stipple->stipple[27] = 2147549458u;
+    stipple->stipple[28] = 2147549459u;
+    stipple->stipple[29] = 2147549460u;
+    stipple->stipple[30] = 2147549461u;
+    stipple->stipple[31] = 2147549462u;
 }
 
 static void filled_scissors(struct pipe_scissor_state scissors[2])
 {
     memset(scissors, 0, 2 * sizeof scissors[0]);
-    scissors[0].minx = 65815;
-    scissors[0].miny = 65816;
-    scissors[0].maxx = 65817;
-    scissors[0].maxy = 65818;
-    scissors[1].minx = 65819;
-    scissors[1].miny = 65820;
-    scissors[1].maxx = 65821;
-    scissors[1].maxy = 65822;
+    scissors[0].minx = 2147549463u;
+    scissors[0].miny = 2147549464u;
+    scissors[0].maxx = 2147549465u;
+    scissors[0].maxy = 2147549466u;
+    scissors[1].minx = 2147549467u;
+    scissors[1].miny = 2147549468u;
+    scissors[1].maxx = 2147549469u;
+    scissors[1].maxy = 2147549470u;
 }
 
 static void filled_viewports(struct pipe_viewport_state viewports[2])
@@ -428,10 +463,10 @@ static void filled_viewports(struct pipe_viewport_state viewports[2])
 static void filled_resource(struct pipe_resource *templat)
 {
     memset(templat, 0, sizeof *templat);
-    templat->width0 = 70537;
-    templat->height0 = 70538;
-    templat->depth0 = 5259;
-    templat->array_size = 5260;
+    templat->width0 = 2147554185u;
+    templat->height0 = 2147554186u;
+    templat->depth0 = 38027u;
+    templat->array_size = 38028u;
     templat->format = 5261;
     templat->target = 162;
     templat->last_level = 8;
@@ -440,8 +475,8 @@ static void filled_resource(struct pipe_resource *templat)
     templat->nr_sparse_levels = 11;
     templat->compression_rate = 2;
     templat->usage = 3;
-    templat->bind = 70549;
-    templat->flags = 70550;
+    templat->bind = 2147554197u;
+    templat->flags = 2147554198u;
 }
 
 /* 0 when a resource made from filled_resource's template holds every value it set, else the number of the first it
@@ -449,13 +484,13 @@ static void filled_resource(struct pipe_resource *templat)
 static int resource_as_templated(const struct pipe_resource *made)
 {
     int status = 0;
-    if (status == 0 && made->width0 != 70537)
+    if (status == 0 && made->width0 != 2147554185u)
         status = 1;
-    if (status == 0 && made->height0 != 70538)
+    if (status == 0 && made->height0 != 2147554186u)
         status = 2;
-    if (status == 0 && made->depth0 != 5259)
+    if (status == 0 && made->depth0 != 38027u)
         status = 3;
-    if (status == 0 && made->array_size != 5260)
+    if (status == 0 && made->array_size != 38028u)
         status = 4;
     if (status == 0 && made->format != 5261)
         status = 5;
@@ -473,9 +508,9 @@ static int resource_as_templated(const struct pipe_resource *made)
         status = 11;
     if (status == 0 && made->usage != 3)
         status = 12;
-    if (status == 0 && made->bind != 70549)
+    if (status == 0 && made->bind != 2147554197u)
         status = 13;
-    if (status == 0 && made->flags != 70550)
+    if (status == 0 && made->flags != 2147554198u)
         status = 14;
     return status;
 }
@@ -487,6 +522,10 @@ static int resource_as_templated(const struct pipe_resource *made)
  * past them, so that a copy through a narrower type loses it (tests/served.rs's PAST_8_BITS and PAST_16_BITS). */
 #define WC_PAST_8_BITS 256u
 #define WC_PAST_16_BITS 65536u
+/* The top bit of a number of 16 and of 32 bits: each value the tests give a whole number of 16 bits or more holds it, so
+ * that a copy or a check wrong only at the sign bit changes it (tests/served.rs's TOP_BIT_16 and TOP_BIT_32). */
+#define WC_TOP_BIT_16 0x8000u
+#define WC_TOP_BIT_32 0x80000000u
 
 static void *made_blend(struct pipe_context *ctx)
 {
@@ -902,13 +941,13 @@ static void filled_view(struct pipe_sampler_view *templat, int member)
         templat->u.tex.last_level = 15;
         templat->u.tex.min_lod_clamp = 1.25f;
     } else if (member == 1) {
-        templat->u.buf.offset = WC_PAST_16_BITS + 1004;
-        templat->u.buf.size = WC_PAST_16_BITS + 1005;
+        templat->u.buf.offset = WC_TOP_BIT_32 + WC_PAST_16_BITS + 1004;
+        templat->u.buf.size = WC_TOP_BIT_32 + WC_PAST_16_BITS + 1005;
     } else {
-        templat->u.tex2d_from_buf.offset = WC_PAST_16_BITS + 1006;
-        templat->u.tex2d_from_buf.row_stride = 1007;
-        templat->u.tex2d_from_buf.width = 1008;
-        templat->u.tex2d_from_buf.height = 1009;
+        templat->u.tex2d_from_buf.offset = WC_TOP_BIT_32 + WC_PAST_16_BITS + 1006;
+        templat->u.tex2d_from_buf.row_stride = WC_TOP_BIT_16 + 1007;
+        templat->u.tex2d_from_buf.width = WC_TOP_BIT_16 + 1008;
+        templat->u.tex2d_from_buf.height = WC_TOP_BIT_16 + 1009;
     }
 }
 
@@ -1308,9 +1347,9 @@ int wc_caller_views_kept(uintptr_t address)
 static void filled_framebuffer(struct pipe_framebuffer_state *framebuffer, struct pipe_resource *a, struct pipe_resource *b, bool pls, bool downscale)
 {
     memset(framebuffer, 0, sizeof *framebuffer);
-    framebuffer->width = WC_PAST_16_BITS + 1001;
-    framebuffer->height = WC_PAST_16_BITS + 1002;
-    framebuffer->layers = 1003;
+    framebuffer->width = WC_TOP_BIT_32 + WC_PAST_16_BITS + 1001;
+    framebuffer->height = WC_TOP_BIT_32 + WC_PAST_16_BITS + 1002;
+    framebuffer->layers = WC_TOP_BIT_16 + 1003;
     framebuffer->samples = 4;
     framebuffer->nr_cbufs = 2;
     framebuffer->pls_enabled = pls;
@@ -1319,20 +1358,20 @@ static void filled_framebuffer(struct pipe_framebuffer_state *framebuffer, struc
     framebuffer->viewmask = 7;
     for (unsigned i = 0; i < PIPE_MAX_COLOR_BUFS; i++) {
         struct pipe_surface *surface = &framebuffer->cbufs[i];
-        surface->reference.count = WC_PAST_16_BITS + 10 + i;
+        surface->reference.count = -(int32_t)(WC_PAST_16_BITS + 10 + i);
         surface->format = WC_PAST_8_BITS + 20 + i;
         surface->nr_samples = WC_PAST_8_BITS + 30 + i;
         surface->first_layer = WC_PAST_8_BITS + 40 + i;
         surface->last_layer = WC_PAST_8_BITS + 50 + i;
-        surface->level = WC_PAST_16_BITS + 60 + i;
+        surface->level = WC_TOP_BIT_32 + WC_PAST_16_BITS + 60 + i;
         surface->texture = i == 0 ? a : i == 1 ? b : NULL;
     }
-    framebuffer->zsbuf.reference.count = WC_PAST_16_BITS + 70;
+    framebuffer->zsbuf.reference.count = -(int32_t)(WC_PAST_16_BITS + 70);
     framebuffer->zsbuf.format = WC_PAST_8_BITS + 71;
     framebuffer->zsbuf.nr_samples = WC_PAST_8_BITS + 72;
     framebuffer->zsbuf.first_layer = WC_PAST_8_BITS + 73;
     framebuffer->zsbuf.last_layer = WC_PAST_8_BITS + 74;
-    framebuffer->zsbuf.level = WC_PAST_16_BITS + 75;
+    framebuffer->zsbuf.level = WC_TOP_BIT_32 + WC_PAST_16_BITS + 75;
     framebuffer->zsbuf.texture = b;
     framebuffer->resolve = a;
 }
@@ -1507,39 +1546,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
     struct pipe_screen *screen = (struct pipe_screen *)address;
     int status = 0;
     if (seed == 0) {
-        if (status == 0 && screen->shader_caps[0].max_instructions != 65537)
+        if (status == 0 && screen->shader_caps[0].max_instructions != 2147549185u)
             status = 1;
-        if (status == 0 && screen->shader_caps[0].max_alu_instructions != 65538)
+        if (status == 0 && screen->shader_caps[0].max_alu_instructions != 2147549186u)
             status = 2;
-        if (status == 0 && screen->shader_caps[0].max_tex_instructions != 65539)
+        if (status == 0 && screen->shader_caps[0].max_tex_instructions != 2147549187u)
             status = 3;
-        if (status == 0 && screen->shader_caps[0].max_tex_indirections != 65540)
+        if (status == 0 && screen->shader_caps[0].max_tex_indirections != 2147549188u)
             status = 4;
-        if (status == 0 && screen->shader_caps[0].max_control_flow_depth != 65541)
+        if (status == 0 && screen->shader_caps[0].max_control_flow_depth != 2147549189u)
             status = 5;
-        if (status == 0 && screen->shader_caps[0].max_inputs != 65542)
+        if (status == 0 && screen->shader_caps[0].max_inputs != 2147549190u)
             status = 6;
-        if (status == 0 && screen->shader_caps[0].max_outputs != 65543)
+        if (status == 0 && screen->shader_caps[0].max_outputs != 2147549191u)
             status = 7;
-        if (status == 0 && screen->shader_caps[0].max_const_buffer0_size != 65544)
+        if (status == 0 && screen->shader_caps[0].max_const_buffer0_size != 2147549192u)
             status = 8;
-        if (status == 0 && screen->shader_caps[0].max_const_buffers != 65545)
+        if (status == 0 && screen->shader_caps[0].max_const_buffers != 2147549193u)
             status = 9;
-        if (status == 0 && screen->shader_caps[0].max_temps != 65546)
+        if (status == 0 && screen->shader_caps[0].max_temps != 2147549194u)
             status = 10;
-        if (status == 0 && screen->shader_caps[0].max_texture_samplers != 65547)
+        if (status == 0 && screen->shader_caps[0].max_texture_samplers != 2147549195u)
             status = 11;
-        if (status == 0 && screen->shader_caps[0].max_sampler_views != 65548)
+        if (status == 0 && screen->shader_caps[0].max_sampler_views != 2147549196u)
             status = 12;
-        if (status == 0 && screen->shader_caps[0].max_shader_buffers != 65549)
+        if (status == 0 && screen->shader_caps[0].max_shader_buffers != 2147549197u)
             status = 13;
-        if (status == 0 && screen->shader_caps[0].max_shader_images != 65550)
+        if (status == 0 && screen->shader_caps[0].max_shader_images != 2147549198u)
             status = 14;
-        if (status == 0 && screen->shader_caps[0].max_hw_atomic_counters != 65551)
+        if (status == 0 && screen->shader_caps[0].max_hw_atomic_counters != 2147549199u)
             status = 15;
-        if (status == 0 && screen->shader_caps[0].max_hw_atomic_counter_buffers != 65552)
+        if (status == 0 && screen->shader_caps[0].max_hw_atomic_counter_buffers != 2147549200u)
             status = 16;
-        if (status == 0 && screen->shader_caps[0].supported_irs != 65553)
+        if (status == 0 && screen->shader_caps[0].supported_irs != 2147549201u)
             status = 17;
         if (status == 0 && screen->shader_caps[0].cont_supported != 1)
             status = 18;
@@ -1571,39 +1610,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 31;
         if (status == 0 && screen->shader_caps[0].tgsi_any_inout_decl_range != 0)
             status = 32;
-        if (status == 0 && screen->shader_caps[1].max_instructions != 65569)
+        if (status == 0 && screen->shader_caps[1].max_instructions != 2147549217u)
             status = 33;
-        if (status == 0 && screen->shader_caps[1].max_alu_instructions != 65570)
+        if (status == 0 && screen->shader_caps[1].max_alu_instructions != 2147549218u)
             status = 34;
-        if (status == 0 && screen->shader_caps[1].max_tex_instructions != 65571)
+        if (status == 0 && screen->shader_caps[1].max_tex_instructions != 2147549219u)
             status = 35;
-        if (status == 0 && screen->shader_caps[1].max_tex_indirections != 65572)
+        if (status == 0 && screen->shader_caps[1].max_tex_indirections != 2147549220u)
             status = 36;
-        if (status == 0 && screen->shader_caps[1].max_control_flow_depth != 65573)
+        if (status == 0 && screen->shader_caps[1].max_control_flow_depth != 2147549221u)
             status = 37;
-        if (status == 0 && screen->shader_caps[1].max_inputs != 65574)
+        if (status == 0 && screen->shader_caps[1].max_inputs != 2147549222u)
             status = 38;
-        if (status == 0 && screen->shader_caps[1].max_outputs != 65575)
+        if (status == 0 && screen->shader_caps[1].max_outputs != 2147549223u)
             status = 39;
-        if (status == 0 && screen->shader_caps[1].max_const_buffer0_size != 65576)
+        if (status == 0 && screen->shader_caps[1].max_const_buffer0_size != 2147549224u)
             status = 40;
-        if (status == 0 && screen->shader_caps[1].max_const_buffers != 65577)
+        if (status == 0 && screen->shader_caps[1].max_const_buffers != 2147549225u)
             status = 41;
-        if (status == 0 && screen->shader_caps[1].max_temps != 65578)
+        if (status == 0 && screen->shader_caps[1].max_temps != 2147549226u)
             status = 42;
-        if (status == 0 && screen->shader_caps[1].max_texture_samplers != 65579)
+        if (status == 0 && screen->shader_caps[1].max_texture_samplers != 2147549227u)
             status = 43;
-        if (status == 0 && screen->shader_caps[1].max_sampler_views != 65580)
+        if (status == 0 && screen->shader_caps[1].max_sampler_views != 2147549228u)
             status = 44;
-        if (status == 0 && screen->shader_caps[1].max_shader_buffers != 65581)
+        if (status == 0 && screen->shader_caps[1].max_shader_buffers != 2147549229u)
             status = 45;
-        if (status == 0 && screen->shader_caps[1].max_shader_images != 65582)
+        if (status == 0 && screen->shader_caps[1].max_shader_images != 2147549230u)
             status = 46;
-        if (status == 0 && screen->shader_caps[1].max_hw_atomic_counters != 65583)
+        if (status == 0 && screen->shader_caps[1].max_hw_atomic_counters != 2147549231u)
             status = 47;
-        if (status == 0 && screen->shader_caps[1].max_hw_atomic_counter_buffers != 65584)
+        if (status == 0 && screen->shader_caps[1].max_hw_atomic_counter_buffers != 2147549232u)
             status = 48;
-        if (status == 0 && screen->shader_caps[1].supported_irs != 65585)
+        if (status == 0 && screen->shader_caps[1].supported_irs != 2147549233u)
             status = 49;
         if (status == 0 && screen->shader_caps[1].cont_supported != 1)
             status = 50;
@@ -1635,39 +1674,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 63;
         if (status == 0 && screen->shader_caps[1].tgsi_any_inout_decl_range != 0)
             status = 64;
-        if (status == 0 && screen->shader_caps[2].max_instructions != 65601)
+        if (status == 0 && screen->shader_caps[2].max_instructions != 2147549249u)
             status = 65;
-        if (status == 0 && screen->shader_caps[2].max_alu_instructions != 65602)
+        if (status == 0 && screen->shader_caps[2].max_alu_instructions != 2147549250u)
             status = 66;
-        if (status == 0 && screen->shader_caps[2].max_tex_instructions != 65603)
+        if (status == 0 && screen->shader_caps[2].max_tex_instructions != 2147549251u)
             status = 67;
-        if (status == 0 && screen->shader_caps[2].max_tex_indirections != 65604)
+        if (status == 0 && screen->shader_caps[2].max_tex_indirections != 2147549252u)
             status = 68;
-        if (status == 0 && screen->shader_caps[2].max_control_flow_depth != 65605)
+        if (status == 0 && screen->shader_caps[2].max_control_flow_depth != 2147549253u)
             status = 69;
-        if (status == 0 && screen->shader_caps[2].max_inputs != 65606)
+        if (status == 0 && screen->shader_caps[2].max_inputs != 2147549254u)
             status = 70;
-        if (status == 0 && screen->shader_caps[2].max_outputs != 65607)
+        if (status == 0 && screen->shader_caps[2].max_outputs != 2147549255u)
             status = 71;
-        if (status == 0 && screen->shader_caps[2].max_const_buffer0_size != 65608)
+        if (status == 0 && screen->shader_caps[2].max_const_buffer0_size != 2147549256u)
             status = 72;
-        if (status == 0 && screen->shader_caps[2].max_const_buffers != 65609)
+        if (status == 0 && screen->shader_caps[2].max_const_buffers != 2147549257u)
             status = 73;
-        if (status == 0 && screen->shader_caps[2].max_temps != 65610)
+        if (status == 0 && screen->shader_caps[2].max_temps != 2147549258u)
             status = 74;
-        if (status == 0 && screen->shader_caps[2].max_texture_samplers != 65611)
+        if (status == 0 && screen->shader_caps[2].max_texture_samplers != 2147549259u)
             status = 75;
-        if (status == 0 && screen->shader_caps[2].max_sampler_views != 65612)
+        if (status == 0 && screen->shader_caps[2].max_sampler_views != 2147549260u)
             status = 76;
-        if (status == 0 && screen->shader_caps[2].max_shader_buffers != 65613)
+        if (status == 0 && screen->shader_caps[2].max_shader_buffers != 2147549261u)
             status = 77;
-        if (status == 0 && screen->shader_caps[2].max_shader_images != 65614)
+        if (status == 0 && screen->shader_caps[2].max_shader_images != 2147549262u)
             status = 78;
-        if (status == 0 && screen->shader_caps[2].max_hw_atomic_counters != 65615)
+        if (status == 0 && screen->shader_caps[2].max_hw_atomic_counters != 2147549263u)
             status = 79;
-        if (status == 0 && screen->shader_caps[2].max_hw_atomic_counter_buffers != 65616)
+        if (status == 0 && screen->shader_caps[2].max_hw_atomic_counter_buffers != 2147549264u)
             status = 80;
-        if (status == 0 && screen->shader_caps[2].supported_irs != 65617)
+        if (status == 0 && screen->shader_caps[2].supported_irs != 2147549265u)
             status = 81;
         if (status == 0 && screen->shader_caps[2].cont_supported != 1)
             status = 82;
@@ -1699,39 +1738,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 95;
         if (status == 0 && screen->shader_caps[2].tgsi_any_inout_decl_range != 0)
             status = 96;
-        if (status == 0 && screen->shader_caps[3].max_instructions != 65633)
+        if (status == 0 && screen->shader_caps[3].max_instructions != 2147549281u)
             status = 97;
-        if (status == 0 && screen->shader_caps[3].max_alu_instructions != 65634)
+        if (status == 0 && screen->shader_caps[3].max_alu_instructions != 2147549282u)
             status = 98;
-        if (status == 0 && screen->shader_caps[3].max_tex_instructions != 65635)
+        if (status == 0 && screen->shader_caps[3].max_tex_instructions != 2147549283u)
             status = 99;
-        if (status == 0 && screen->shader_caps[3].max_tex_indirections != 65636)
+        if (status == 0 && screen->shader_caps[3].max_tex_indirections != 2147549284u)
             status = 100;
-        if (status == 0 && screen->shader_caps[3].max_control_flow_depth != 65637)
+        if (status == 0 && screen->shader_caps[3].max_control_flow_depth != 2147549285u)
             status = 101;
-        if (status == 0 && screen->shader_caps[3].max_inputs != 65638)
+        if (status == 0 && screen->shader_caps[3].max_inputs != 2147549286u)
             status = 102;
-        if (status == 0 && screen->shader_caps[3].max_outputs != 65639)
+        if (status == 0 && screen->shader_caps[3].max_outputs != 2147549287u)
             status = 103;
-        if (status == 0 && screen->shader_caps[3].max_const_buffer0_size != 65640)
+        if (status == 0 && screen->shader_caps[3].max_const_buffer0_size != 2147549288u)
             status = 104;
-        if (status == 0 && screen->shader_caps[3].max_const_buffers != 65641)
+        if (status == 0 && screen->shader_caps[3].max_const_buffers != 2147549289u)
             status = 105;
-        if (status == 0 && screen->shader_caps[3].max_temps != 65642)
+        if (status == 0 && screen->shader_caps[3].max_temps != 2147549290u)
             status = 106;
-        if (status == 0 && screen->shader_caps[3].max_texture_samplers != 65643)
+        if (status == 0 && screen->shader_caps[3].max_texture_samplers != 2147549291u)
             status = 107;
-        if (status == 0 && screen->shader_caps[3].max_sampler_views != 65644)
+        if (status == 0 && screen->shader_caps[3].max_sampler_views != 2147549292u)
             status = 108;
-        if (status == 0 && screen->shader_caps[3].max_shader_buffers != 65645)
+        if (status == 0 && screen->shader_caps[3].max_shader_buffers != 2147549293u)
             status = 109;
-        if (status == 0 && screen->shader_caps[3].max_shader_images != 65646)
+        if (status == 0 && screen->shader_caps[3].max_shader_images != 2147549294u)
             status = 110;
-        if (status == 0 && screen->shader_caps[3].max_hw_atomic_counters != 65647)
+        if (status == 0 && screen->shader_caps[3].max_hw_atomic_counters != 2147549295u)
             status = 111;
-        if (status == 0 && screen->shader_caps[3].max_hw_atomic_counter_buffers != 65648)
+        if (status == 0 && screen->shader_caps[3].max_hw_atomic_counter_buffers != 2147549296u)
             status = 112;
-        if (status == 0 && screen->shader_caps[3].supported_irs != 65649)
+        if (status == 0 && screen->shader_caps[3].supported_irs != 2147549297u)
             status = 113;
         if (status == 0 && screen->shader_caps[3].cont_supported != 1)
             status = 114;
@@ -1763,39 +1802,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 127;
         if (status == 0 && screen->shader_caps[3].tgsi_any_inout_decl_range != 0)
             status = 128;
-        if (status == 0 && screen->shader_caps[4].max_instructions != 65665)
+        if (status == 0 && screen->shader_caps[4].max_instructions != 2147549313u)
             status = 129;
-        if (status == 0 && screen->shader_caps[4].max_alu_instructions != 65666)
+        if (status == 0 && screen->shader_caps[4].max_alu_instructions != 2147549314u)
             status = 130;
-        if (status == 0 && screen->shader_caps[4].max_tex_instructions != 65667)
+        if (status == 0 && screen->shader_caps[4].max_tex_instructions != 2147549315u)
             status = 131;
-        if (status == 0 && screen->shader_caps[4].max_tex_indirections != 65668)
+        if (status == 0 && screen->shader_caps[4].max_tex_indirections != 2147549316u)
             status = 132;
-        if (status == 0 && screen->shader_caps[4].max_control_flow_depth != 65669)
+        if (status == 0 && screen->shader_caps[4].max_control_flow_depth != 2147549317u)
             status = 133;
-        if (status == 0 && screen->shader_caps[4].max_inputs != 65670)
+        if (status == 0 && screen->shader_caps[4].max_inputs != 2147549318u)
             status = 134;
-        if (status == 0 && screen->shader_caps[4].max_outputs != 65671)
+        if (status == 0 && screen->shader_caps[4].max_outputs != 2147549319u)
             status = 135;
-        if (status == 0 && screen->shader_caps[4].max_const_buffer0_size != 65672)
+        if (status == 0 && screen->shader_caps[4].max_const_buffer0_size != 2147549320u)
             status = 136;
-        if (status == 0 && screen->shader_caps[4].max_const_buffers != 65673)
+        if (status == 0 && screen->shader_caps[4].max_const_buffers != 2147549321u)
             status = 137;
-        if (status == 0 && screen->shader_caps[4].max_temps != 65674)
+        if (status == 0 && screen->shader_caps[4].max_temps != 2147549322u)
             status = 138;
-        if (status == 0 && screen->shader_caps[4].max_texture_samplers != 65675)
+        if (status == 0 && screen->shader_caps[4].max_texture_samplers != 2147549323u)
             status = 139;
-        if (status == 0 && screen->shader_caps[4].max_sampler_views != 65676)
+        if (status == 0 && screen->shader_caps[4].max_sampler_views != 2147549324u)
             status = 140;
-        if (status == 0 && screen->shader_caps[4].max_shader_buffers != 65677)
+        if (status == 0 && screen->shader_caps[4].max_shader_buffers != 2147549325u)
             status = 141;
-        if (status == 0 && screen->shader_caps[4].max_shader_images != 65678)
+        if (status == 0 && screen->shader_caps[4].max_shader_images != 2147549326u)
             status = 142;
-        if (status == 0 && screen->shader_caps[4].max_hw_atomic_counters != 65679)
+        if (status == 0 && screen->shader_caps[4].max_hw_atomic_counters != 2147549327u)
             status = 143;
-        if (status == 0 && screen->shader_caps[4].max_hw_atomic_counter_buffers != 65680)
+        if (status == 0 && screen->shader_caps[4].max_hw_atomic_counter_buffers != 2147549328u)
             status = 144;
-        if (status == 0 && screen->shader_caps[4].supported_irs != 65681)
+        if (status == 0 && screen->shader_caps[4].supported_irs != 2147549329u)
             status = 145;
         if (status == 0 && screen->shader_caps[4].cont_supported != 1)
             status = 146;
@@ -1827,39 +1866,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 159;
         if (status == 0 && screen->shader_caps[4].tgsi_any_inout_decl_range != 0)
             status = 160;
-        if (status == 0 && screen->shader_caps[5].max_instructions != 65697)
+        if (status == 0 && screen->shader_caps[5].max_instructions != 2147549345u)
             status = 161;
-        if (status == 0 && screen->shader_caps[5].max_alu_instructions != 65698)
+        if (status == 0 && screen->shader_caps[5].max_alu_instructions != 2147549346u)
             status = 162;
-        if (status == 0 && screen->shader_caps[5].max_tex_instructions != 65699)
+        if (status == 0 && screen->shader_caps[5].max_tex_instructions != 2147549347u)
             status = 163;
-        if (status == 0 && screen->shader_caps[5].max_tex_indirections != 65700)
+        if (status == 0 && screen->shader_caps[5].max_tex_indirections != 2147549348u)
             status = 164;
-        if (status == 0 && screen->shader_caps[5].max_control_flow_depth != 65701)
+        if (status == 0 && screen->shader_caps[5].max_control_flow_depth != 2147549349u)
             status = 165;
-        if (status == 0 && screen->shader_caps[5].max_inputs != 65702)
+        if (status == 0 && screen->shader_caps[5].max_inputs != 2147549350u)
             status = 166;
-        if (status == 0 && screen->shader_caps[5].max_outputs != 65703)
+        if (status == 0 && screen->shader_caps[5].max_outputs != 2147549351u)
             status = 167;
-        if (status == 0 && screen->shader_caps[5].max_const_buffer0_size != 65704)
+        if (status == 0 && screen->shader_caps[5].max_const_buffer0_size != 2147549352u)
             status = 168;
-        if (status == 0 && screen->shader_caps[5].max_const_buffers != 65705)
+        if (status == 0 && screen->shader_caps[5].max_const_buffers != 2147549353u)
             status = 169;
-        if (status == 0 && screen->shader_caps[5].max_temps != 65706)
+        if (status == 0 && screen->shader_caps[5].max_temps != 2147549354u)
             status = 170;
-        if (status == 0 && screen->shader_caps[5].max_texture_samplers != 65707)
+        if (status == 0 && screen->shader_caps[5].max_texture_samplers != 2147549355u)
             status = 171;
-        if (status == 0 && screen->shader_caps[5].max_sampler_views != 65708)
+        if (status == 0 && screen->shader_caps[5].max_sampler_views != 2147549356u)
             status = 172;
-        if (status == 0 && screen->shader_caps[5].max_shader_buffers != 65709)
+        if (status == 0 && screen->shader_caps[5].max_shader_buffers != 2147549357u)
             status = 173;
-        if (status == 0 && screen->shader_caps[5].max_shader_images != 65710)
+        if (status == 0 && screen->shader_caps[5].max_shader_images != 2147549358u)
             status = 174;
-        if (status == 0 && screen->shader_caps[5].max_hw_atomic_counters != 65711)
+        if (status == 0 && screen->shader_caps[5].max_hw_atomic_counters != 2147549359u)
             status = 175;
-        if (status == 0 && screen->shader_caps[5].max_hw_atomic_counter_buffers != 65712)
+        if (status == 0 && screen->shader_caps[5].max_hw_atomic_counter_buffers != 2147549360u)
             status = 176;
-        if (status == 0 && screen->shader_caps[5].supported_irs != 65713)
+        if (status == 0 && screen->shader_caps[5].supported_irs != 2147549361u)
             status = 177;
         if (status == 0 && screen->shader_caps[5].cont_supported != 1)
             status = 178;
@@ -1891,39 +1930,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 191;
         if (status == 0 && screen->shader_caps[5].tgsi_any_inout_decl_range != 0)
             status = 192;
-        if (status == 0 && screen->shader_caps[6].max_instructions != 65729)
+        if (status == 0 && screen->shader_caps[6].max_instructions != 2147549377u)
             status = 193;
-        if (status == 0 && screen->shader_caps[6].max_alu_instructions != 65730)
+        if (status == 0 && screen->shader_caps[6].max_alu_instructions != 2147549378u)
             status = 194;
-        if (status == 0 && screen->shader_caps[6].max_tex_instructions != 65731)
+        if (status == 0 && screen->shader_caps[6].max_tex_instructions != 2147549379u)
             status = 195;
-        if (status == 0 && screen->shader_caps[6].max_tex_indirections != 65732)
+        if (status == 0 && screen->shader_caps[6].max_tex_indirections != 2147549380u)
             status = 196;
-        if (status == 0 && screen->shader_caps[6].max_control_flow_depth != 65733)
+        if (status == 0 && screen->shader_caps[6].max_control_flow_depth != 2147549381u)
             status = 197;
-        if (status == 0 && screen->shader_caps[6].max_inputs != 65734)
+        if (status == 0 && screen->shader_caps[6].max_inputs != 2147549382u)
             status = 198;
-        if (status == 0 && screen->shader_caps[6].max_outputs != 65735)
+        if (status == 0 && screen->shader_caps[6].max_outputs != 2147549383u)
             status = 199;
-        if (status == 0 && screen->shader_caps[6].max_const_buffer0_size != 65736)
+        if (status == 0 && screen->shader_caps[6].max_const_buffer0_size != 2147549384u)
             status = 200;
-        if (status == 0 && screen->shader_caps[6].max_const_buffers != 65737)
+        if (status == 0 && screen->shader_caps[6].max_const_buffers != 2147549385u)
             status = 201;
-        if (status == 0 && screen->shader_caps[6].max_temps != 65738)
+        if (status == 0 && screen->shader_caps[6].max_temps != 2147549386u)
             status = 202;
-        if (status == 0 && screen->shader_caps[6].max_texture_samplers != 65739)
+        if (status == 0 && screen->shader_caps[6].max_texture_samplers != 2147549387u)
             status = 203;
-        if (status == 0 && screen->shader_caps[6].max_sampler_views != 65740)
+        if (status == 0 && screen->shader_caps[6].max_sampler_views != 2147549388u)
             status = 204;
-        if (status == 0 && screen->shader_caps[6].max_shader_buffers != 65741)
+        if (status == 0 && screen->shader_caps[6].max_shader_buffers != 2147549389u)
             status = 205;
-        if (status == 0 && screen->shader_caps[6].max_shader_images != 65742)
+        if (status == 0 && screen->shader_caps[6].max_shader_images != 2147549390u)
             status = 206;
-        if (status == 0 && screen->shader_caps[6].max_hw_atomic_counters != 65743)
+        if (status == 0 && screen->shader_caps[6].max_hw_atomic_counters != 2147549391u)
             status = 207;
-        if (status == 0 && screen->shader_caps[6].max_hw_atomic_counter_buffers != 65744)
+        if (status == 0 && screen->shader_caps[6].max_hw_atomic_counter_buffers != 2147549392u)
             status = 208;
-        if (status == 0 && screen->shader_caps[6].supported_irs != 65745)
+        if (status == 0 && screen->shader_caps[6].supported_irs != 2147549393u)
             status = 209;
         if (status == 0 && screen->shader_caps[6].cont_supported != 1)
             status = 210;
@@ -1955,39 +1994,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 223;
         if (status == 0 && screen->shader_caps[6].tgsi_any_inout_decl_range != 0)
             status = 224;
-        if (status == 0 && screen->shader_caps[7].max_instructions != 65761)
+        if (status == 0 && screen->shader_caps[7].max_instructions != 2147549409u)
             status = 225;
-        if (status == 0 && screen->shader_caps[7].max_alu_instructions != 65762)
+        if (status == 0 && screen->shader_caps[7].max_alu_instructions != 2147549410u)
             status = 226;
-        if (status == 0 && screen->shader_caps[7].max_tex_instructions != 65763)
+        if (status == 0 && screen->shader_caps[7].max_tex_instructions != 2147549411u)
             status = 227;
-        if (status == 0 && screen->shader_caps[7].max_tex_indirections != 65764)
+        if (status == 0 && screen->shader_caps[7].max_tex_indirections != 2147549412u)
             status = 228;
-        if (status == 0 && screen->shader_caps[7].max_control_flow_depth != 65765)
+        if (status == 0 && screen->shader_caps[7].max_control_flow_depth != 2147549413u)
             status = 229;
-        if (status == 0 && screen->shader_caps[7].max_inputs != 65766)
+        if (status == 0 && screen->shader_caps[7].max_inputs != 2147549414u)
             status = 230;
-        if (status == 0 && screen->shader_caps[7].max_outputs != 65767)
+        if (status == 0 && screen->shader_caps[7].max_outputs != 2147549415u)
             status = 231;
-        if (status == 0 && screen->shader_caps[7].max_const_buffer0_size != 65768)
+        if (status == 0 && screen->shader_caps[7].max_const_buffer0_size != 2147549416u)
             status = 232;
-        if (status == 0 && screen->shader_caps[7].max_const_buffers != 65769)
+        if (status == 0 && screen->shader_caps[7].max_const_buffers != 2147549417u)
             status = 233;
-        if (status == 0 && screen->shader_caps[7].max_temps != 65770)
+        if (status == 0 && screen->shader_caps[7].max_temps != 2147549418u)
             status = 234;
-        if (status == 0 && screen->shader_caps[7].max_texture_samplers != 65771)
+        if (status == 0 && screen->shader_caps[7].max_texture_samplers != 2147549419u)
             status = 235;
-        if (status == 0 && screen->shader_caps[7].max_sampler_views != 65772)
+        if (status == 0 && screen->shader_caps[7].max_sampler_views != 2147549420u)
             status = 236;
-        if (status == 0 && screen->shader_caps[7].max_shader_buffers != 65773)
+        if (status == 0 && screen->shader_caps[7].max_shader_buffers != 2147549421u)
             status = 237;
-        if (status == 0 && screen->shader_caps[7].max_shader_images != 65774)
+        if (status == 0 && screen->shader_caps[7].max_shader_images != 2147549422u)
             status = 238;
-        if (status == 0 && screen->shader_caps[7].max_hw_atomic_counters != 65775)
+        if (status == 0 && screen->shader_caps[7].max_hw_atomic_counters != 2147549423u)
             status = 239;
-        if (status == 0 && screen->shader_caps[7].max_hw_atomic_counter_buffers != 65776)
+        if (status == 0 && screen->shader_caps[7].max_hw_atomic_counter_buffers != 2147549424u)
             status = 240;
-        if (status == 0 && screen->shader_caps[7].supported_irs != 65777)
+        if (status == 0 && screen->shader_caps[7].supported_irs != 2147549425u)
             status = 241;
         if (status == 0 && screen->shader_caps[7].cont_supported != 1)
             status = 242;
@@ -2435,203 +2474,203 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 463;
         if (status == 0 && screen->caps.needs_split_planar_samplers != 0)
             status = 464;
-        if (status == 0 && screen->caps.accelerated != 66001)
+        if (status == 0 && screen->caps.accelerated != -66001)
             status = 465;
-        if (status == 0 && screen->caps.min_texel_offset != 66002)
+        if (status == 0 && screen->caps.min_texel_offset != -66002)
             status = 466;
-        if (status == 0 && screen->caps.max_texel_offset != 66003)
+        if (status == 0 && screen->caps.max_texel_offset != -66003)
             status = 467;
-        if (status == 0 && screen->caps.min_texture_gather_offset != 66004)
+        if (status == 0 && screen->caps.min_texture_gather_offset != -66004)
             status = 468;
-        if (status == 0 && screen->caps.max_texture_gather_offset != 66005)
+        if (status == 0 && screen->caps.max_texture_gather_offset != -66005)
             status = 469;
-        if (status == 0 && screen->caps.max_dual_source_render_targets != 66006)
+        if (status == 0 && screen->caps.max_dual_source_render_targets != 2147549654u)
             status = 470;
-        if (status == 0 && screen->caps.max_render_targets != 66007)
+        if (status == 0 && screen->caps.max_render_targets != 2147549655u)
             status = 471;
-        if (status == 0 && screen->caps.max_texture_2d_size != 66008)
+        if (status == 0 && screen->caps.max_texture_2d_size != 2147549656u)
             status = 472;
-        if (status == 0 && screen->caps.max_texture_3d_levels != 66009)
+        if (status == 0 && screen->caps.max_texture_3d_levels != 2147549657u)
             status = 473;
-        if (status == 0 && screen->caps.max_texture_cube_levels != 66010)
+        if (status == 0 && screen->caps.max_texture_cube_levels != 2147549658u)
             status = 474;
-        if (status == 0 && screen->caps.max_stream_output_buffers != 66011)
+        if (status == 0 && screen->caps.max_stream_output_buffers != 2147549659u)
             status = 475;
-        if (status == 0 && screen->caps.max_texture_array_layers != 66012)
+        if (status == 0 && screen->caps.max_texture_array_layers != 2147549660u)
             status = 476;
-        if (status == 0 && screen->caps.max_stream_output_separate_components != 66013)
+        if (status == 0 && screen->caps.max_stream_output_separate_components != 2147549661u)
             status = 477;
-        if (status == 0 && screen->caps.max_stream_output_interleaved_components != 66014)
+        if (status == 0 && screen->caps.max_stream_output_interleaved_components != 2147549662u)
             status = 478;
-        if (status == 0 && screen->caps.glsl_feature_level != 66015)
+        if (status == 0 && screen->caps.glsl_feature_level != 2147549663u)
             status = 479;
-        if (status == 0 && screen->caps.glsl_feature_level_compatibility != 66016)
+        if (status == 0 && screen->caps.glsl_feature_level_compatibility != 2147549664u)
             status = 480;
-        if (status == 0 && screen->caps.essl_feature_level != 66017)
+        if (status == 0 && screen->caps.essl_feature_level != 2147549665u)
             status = 481;
-        if (status == 0 && screen->caps.constant_buffer_offset_alignment != 66018)
+        if (status == 0 && screen->caps.constant_buffer_offset_alignment != 2147549666u)
             status = 482;
-        if (status == 0 && screen->caps.timer_resolution != 66019)
+        if (status == 0 && screen->caps.timer_resolution != 2147549667u)
             status = 483;
-        if (status == 0 && screen->caps.min_map_buffer_alignment != 66020)
+        if (status == 0 && screen->caps.min_map_buffer_alignment != 2147549668u)
             status = 484;
-        if (status == 0 && screen->caps.texture_buffer_offset_alignment != 66021)
+        if (status == 0 && screen->caps.texture_buffer_offset_alignment != 2147549669u)
             status = 485;
-        if (status == 0 && screen->caps.linear_image_pitch_alignment != 66022)
+        if (status == 0 && screen->caps.linear_image_pitch_alignment != 2147549670u)
             status = 486;
-        if (status == 0 && screen->caps.linear_image_base_address_alignment != 66023)
+        if (status == 0 && screen->caps.linear_image_base_address_alignment != 2147549671u)
             status = 487;
-        if (status == 0 && screen->caps.texture_transfer_modes != 66024)
+        if (status == 0 && screen->caps.texture_transfer_modes != 2147549672u)
             status = 488;
-        if (status == 0 && screen->caps.texture_border_color_quirk != 66025)
+        if (status == 0 && screen->caps.texture_border_color_quirk != 2147549673u)
             status = 489;
-        if (status == 0 && screen->caps.max_texel_buffer_elements != 66026)
+        if (status == 0 && screen->caps.max_texel_buffer_elements != 2147549674u)
             status = 490;
-        if (status == 0 && screen->caps.max_viewports != 66027)
+        if (status == 0 && screen->caps.max_viewports != 2147549675u)
             status = 491;
-        if (status == 0 && screen->caps.max_geometry_output_vertices != 66028)
+        if (status == 0 && screen->caps.max_geometry_output_vertices != 2147549676u)
             status = 492;
-        if (status == 0 && screen->caps.max_geometry_total_output_components != 66029)
+        if (status == 0 && screen->caps.max_geometry_total_output_components != 2147549677u)
             status = 493;
-        if (status == 0 && screen->caps.max_texture_gather_components != 66030)
+        if (status == 0 && screen->caps.max_texture_gather_components != 2147549678u)
             status = 494;
-        if (status == 0 && screen->caps.max_vertex_streams != 66031)
+        if (status == 0 && screen->caps.max_vertex_streams != 2147549679u)
             status = 495;
-        if (status == 0 && screen->caps.vendor_id != 66032)
+        if (status == 0 && screen->caps.vendor_id != 2147549680u)
             status = 496;
-        if (status == 0 && screen->caps.device_id != 66033)
+        if (status == 0 && screen->caps.device_id != 2147549681u)
             status = 497;
-        if (status == 0 && screen->caps.video_memory != 66034)
+        if (status == 0 && screen->caps.video_memory != 2147549682u)
             status = 498;
-        if (status == 0 && screen->caps.max_vertex_attrib_stride != 66035)
+        if (status == 0 && screen->caps.max_vertex_attrib_stride != 2147549683u)
             status = 499;
-        if (status == 0 && screen->caps.max_shader_patch_varyings != 66036)
+        if (status == 0 && screen->caps.max_shader_patch_varyings != 2147549684u)
             status = 500;
-        if (status == 0 && screen->caps.shader_buffer_offset_alignment != 66037)
+        if (status == 0 && screen->caps.shader_buffer_offset_alignment != 2147549685u)
             status = 501;
-        if (status == 0 && screen->caps.pci_group != 66038)
+        if (status == 0 && screen->caps.pci_group != 2147549686u)
             status = 502;
-        if (status == 0 && screen->caps.pci_bus != 66039)
+        if (status == 0 && screen->caps.pci_bus != 2147549687u)
             status = 503;
-        if (status == 0 && screen->caps.pci_device != 66040)
+        if (status == 0 && screen->caps.pci_device != 2147549688u)
             status = 504;
-        if (status == 0 && screen->caps.pci_function != 66041)
+        if (status == 0 && screen->caps.pci_function != 2147549689u)
             status = 505;
-        if (status == 0 && screen->caps.max_window_rectangles != 66042)
+        if (status == 0 && screen->caps.max_window_rectangles != 2147549690u)
             status = 506;
-        if (status == 0 && screen->caps.viewport_subpixel_bits != 66043)
+        if (status == 0 && screen->caps.viewport_subpixel_bits != 2147549691u)
             status = 507;
-        if (status == 0 && screen->caps.rasterizer_subpixel_bits != 66044)
+        if (status == 0 && screen->caps.rasterizer_subpixel_bits != 2147549692u)
             status = 508;
-        if (status == 0 && screen->caps.mixed_color_depth_bits != 66045)
+        if (status == 0 && screen->caps.mixed_color_depth_bits != 2147549693u)
             status = 509;
-        if (status == 0 && screen->caps.fbfetch != 66046)
+        if (status == 0 && screen->caps.fbfetch != 2147549694u)
             status = 510;
-        if (status == 0 && screen->caps.blend_equation_advanced != 66047)
+        if (status == 0 && screen->caps.blend_equation_advanced != 2147549695u)
             status = 511;
-        if (status == 0 && screen->caps.sparse_buffer_page_size != 66048)
+        if (status == 0 && screen->caps.sparse_buffer_page_size != 2147549696u)
             status = 512;
-        if (status == 0 && screen->caps.max_combined_shader_output_resources != 66049)
+        if (status == 0 && screen->caps.max_combined_shader_output_resources != 2147549697u)
             status = 513;
-        if (status == 0 && screen->caps.framebuffer_msaa_constraints != 66050)
+        if (status == 0 && screen->caps.framebuffer_msaa_constraints != 2147549698u)
             status = 514;
-        if (status == 0 && screen->caps.context_priority_mask != 66051)
+        if (status == 0 && screen->caps.context_priority_mask != 2147549699u)
             status = 515;
-        if (status == 0 && screen->caps.constbuf0_flags != 66052)
+        if (status == 0 && screen->caps.constbuf0_flags != 2147549700u)
             status = 516;
-        if (status == 0 && screen->caps.max_conservative_raster_subpixel_precision_bias != 66053)
+        if (status == 0 && screen->caps.max_conservative_raster_subpixel_precision_bias != 2147549701u)
             status = 517;
-        if (status == 0 && screen->caps.max_gs_invocations != 66054)
+        if (status == 0 && screen->caps.max_gs_invocations != 2147549702u)
             status = 518;
-        if (status == 0 && screen->caps.max_shader_buffer_size != 66055)
+        if (status == 0 && screen->caps.max_shader_buffer_size != 2147549703u)
             status = 519;
-        if (status == 0 && screen->caps.max_combined_shader_buffers != 66056)
+        if (status == 0 && screen->caps.max_combined_shader_buffers != 2147549704u)
             status = 520;
-        if (status == 0 && screen->caps.max_combined_image_uniforms != 66057)
+        if (status == 0 && screen->caps.max_combined_image_uniforms != 2147549705u)
             status = 521;
-        if (status == 0 && screen->caps.max_combined_hw_atomic_counters != 66058)
+        if (status == 0 && screen->caps.max_combined_hw_atomic_counters != 2147549706u)
             status = 522;
-        if (status == 0 && screen->caps.max_combined_hw_atomic_counter_buffers != 66059)
+        if (status == 0 && screen->caps.max_combined_hw_atomic_counter_buffers != 2147549707u)
             status = 523;
-        if (status == 0 && screen->caps.max_texture_upload_memory_budget != 66060)
+        if (status == 0 && screen->caps.max_texture_upload_memory_budget != 2147549708u)
             status = 524;
-        if (status == 0 && screen->caps.max_vertex_element_src_offset != 66061)
+        if (status == 0 && screen->caps.max_vertex_element_src_offset != 2147549709u)
             status = 525;
-        if (status == 0 && screen->caps.max_varyings != 66062)
+        if (status == 0 && screen->caps.max_varyings != 2147549710u)
             status = 526;
-        if (status == 0 && screen->caps.ignored_output_varyings[0] != 4294967823)
+        if (status == 0 && screen->caps.ignored_output_varyings[0] != 9223372041149743631ull)
             status = 527;
-        if (status == 0 && screen->caps.ignored_output_varyings[1] != 4294967824)
+        if (status == 0 && screen->caps.ignored_output_varyings[1] != 9223372041149743632ull)
             status = 528;
-        if (status == 0 && screen->caps.ignored_output_varyings[2] != 4294967825)
+        if (status == 0 && screen->caps.ignored_output_varyings[2] != 9223372041149743633ull)
             status = 529;
-        if (status == 0 && screen->caps.ignored_output_varyings[3] != 4294967826)
+        if (status == 0 && screen->caps.ignored_output_varyings[3] != 9223372041149743634ull)
             status = 530;
-        if (status == 0 && screen->caps.ignored_output_varyings[4] != 4294967827)
+        if (status == 0 && screen->caps.ignored_output_varyings[4] != 9223372041149743635ull)
             status = 531;
-        if (status == 0 && screen->caps.ignored_output_varyings[5] != 4294967828)
+        if (status == 0 && screen->caps.ignored_output_varyings[5] != 9223372041149743636ull)
             status = 532;
-        if (status == 0 && screen->caps.ignored_output_varyings[6] != 4294967829)
+        if (status == 0 && screen->caps.ignored_output_varyings[6] != 9223372041149743637ull)
             status = 533;
-        if (status == 0 && screen->caps.ignored_output_varyings[7] != 4294967830)
+        if (status == 0 && screen->caps.ignored_output_varyings[7] != 9223372041149743638ull)
             status = 534;
-        if (status == 0 && screen->caps.dmabuf != 66071)
+        if (status == 0 && screen->caps.dmabuf != 2147549719u)
             status = 535;
-        if (status == 0 && screen->caps.clip_planes != 66072)
+        if (status == 0 && screen->caps.clip_planes != 2147549720u)
             status = 536;
-        if (status == 0 && screen->caps.max_vertex_buffers != 66073)
+        if (status == 0 && screen->caps.max_vertex_buffers != 2147549721u)
             status = 537;
-        if (status == 0 && screen->caps.gl_begin_end_buffer_size != 66074)
+        if (status == 0 && screen->caps.gl_begin_end_buffer_size != 2147549722u)
             status = 538;
-        if (status == 0 && screen->caps.glsl_zero_init != 66075)
+        if (status == 0 && screen->caps.glsl_zero_init != 2147549723u)
             status = 539;
-        if (status == 0 && screen->caps.max_texture_mb != 66076)
+        if (status == 0 && screen->caps.max_texture_mb != 2147549724u)
             status = 540;
-        if (status == 0 && screen->caps.supported_prim_modes != 66077)
+        if (status == 0 && screen->caps.supported_prim_modes != 2147549725u)
             status = 541;
-        if (status == 0 && screen->caps.supported_prim_modes_with_restart != 66078)
+        if (status == 0 && screen->caps.supported_prim_modes_with_restart != 2147549726u)
             status = 542;
-        if (status == 0 && screen->caps.max_sparse_texture_size != 66079)
+        if (status == 0 && screen->caps.max_sparse_texture_size != 2147549727u)
             status = 543;
-        if (status == 0 && screen->caps.max_sparse_3d_texture_size != 66080)
+        if (status == 0 && screen->caps.max_sparse_3d_texture_size != 2147549728u)
             status = 544;
-        if (status == 0 && screen->caps.max_sparse_array_texture_layers != 66081)
+        if (status == 0 && screen->caps.max_sparse_array_texture_layers != 2147549729u)
             status = 545;
-        if (status == 0 && screen->caps.max_constant_buffer_size != 66082)
+        if (status == 0 && screen->caps.max_constant_buffer_size != 2147549730u)
             status = 546;
-        if (status == 0 && screen->caps.query_timestamp_bits != 66083)
+        if (status == 0 && screen->caps.query_timestamp_bits != 2147549731u)
             status = 547;
-        if (status == 0 && screen->caps.shader_subgroup_size != 66084)
+        if (status == 0 && screen->caps.shader_subgroup_size != 2147549732u)
             status = 548;
-        if (status == 0 && screen->caps.shader_subgroup_supported_stages != 66085)
+        if (status == 0 && screen->caps.shader_subgroup_supported_stages != 2147549733u)
             status = 549;
-        if (status == 0 && screen->caps.shader_subgroup_supported_features != 66086)
+        if (status == 0 && screen->caps.shader_subgroup_supported_features != 2147549734u)
             status = 550;
-        if (status == 0 && screen->caps.shader_pixel_local_storage_size != 66087)
+        if (status == 0 && screen->caps.shader_pixel_local_storage_size != 2147549735u)
             status = 551;
-        if (status == 0 && screen->caps.shader_pixel_local_storage_fast_size != 66088)
+        if (status == 0 && screen->caps.shader_pixel_local_storage_fast_size != 2147549736u)
             status = 552;
-        if (status == 0 && screen->caps.multiview != 66089)
+        if (status == 0 && screen->caps.multiview != 2147549737u)
             status = 553;
-        if (status == 0 && screen->caps.max_label_length != 66090)
+        if (status == 0 && screen->caps.max_label_length != 2147549738u)
             status = 554;
-        if (status == 0 && screen->caps.max_timeline_semaphore_difference != 4294967851)
+        if (status == 0 && screen->caps.max_timeline_semaphore_difference != 9223372041149743659ull)
             status = 555;
-        if (status == 0 && screen->caps.map_client_pointer != 66092)
+        if (status == 0 && screen->caps.map_client_pointer != 2147549740u)
             status = 556;
-        if (status == 0 && screen->caps.min_vma != 4294967853)
+        if (status == 0 && screen->caps.min_vma != 9223372041149743661ull)
             status = 557;
-        if (status == 0 && screen->caps.max_vma != 4294967854)
+        if (status == 0 && screen->caps.max_vma != 9223372041149743662ull)
             status = 558;
-        if (status == 0 && screen->caps.hw_clear_buffer_sizes != 815)
+        if (status == 0 && screen->caps.hw_clear_buffer_sizes != 33583u)
             status = 559;
-        if (status == 0 && screen->caps.device_type != 66096)
+        if (status == 0 && screen->caps.device_type != 2147549744u)
             status = 560;
-        if (status == 0 && screen->caps.vertex_input_alignment != 66097)
+        if (status == 0 && screen->caps.vertex_input_alignment != 2147549745u)
             status = 561;
-        if (status == 0 && screen->caps.endianness != 66098)
+        if (status == 0 && screen->caps.endianness != 2147549746u)
             status = 562;
-        if (status == 0 && screen->caps.point_size_fixed != 66099)
+        if (status == 0 && screen->caps.point_size_fixed != 2147549747u)
             status = 563;
         if (status == 0 && screen->caps.min_line_width != 1564.25f)
             status = 564;
@@ -2663,45 +2702,45 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 577;
         if (status == 0 && screen->caps.conservative_raster_dilate_granularity != 1578.25f)
             status = 578;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_total_count != 66115)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_total_count != 2147549763u)
             status = 579;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_total_count != 66116)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_total_count != 2147549764u)
             status = 580;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_invocations != 66117)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_invocations != 2147549765u)
             status = 581;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_invocations != 66118)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_invocations != 2147549766u)
             status = 582;
-        if (status == 0 && screen->caps.mesh.max_task_payload_size != 66119)
+        if (status == 0 && screen->caps.mesh.max_task_payload_size != 2147549767u)
             status = 583;
-        if (status == 0 && screen->caps.mesh.max_task_shared_memory_size != 66120)
+        if (status == 0 && screen->caps.mesh.max_task_shared_memory_size != 2147549768u)
             status = 584;
-        if (status == 0 && screen->caps.mesh.max_mesh_shared_memory_size != 66121)
+        if (status == 0 && screen->caps.mesh.max_mesh_shared_memory_size != 2147549769u)
             status = 585;
-        if (status == 0 && screen->caps.mesh.max_task_payload_and_shared_memory_size != 66122)
+        if (status == 0 && screen->caps.mesh.max_task_payload_and_shared_memory_size != 2147549770u)
             status = 586;
-        if (status == 0 && screen->caps.mesh.max_mesh_payload_and_shared_memory_size != 66123)
+        if (status == 0 && screen->caps.mesh.max_mesh_payload_and_shared_memory_size != 2147549771u)
             status = 587;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_memory_size != 66124)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_memory_size != 2147549772u)
             status = 588;
-        if (status == 0 && screen->caps.mesh.max_mesh_payload_and_output_memory_size != 66125)
+        if (status == 0 && screen->caps.mesh.max_mesh_payload_and_output_memory_size != 2147549773u)
             status = 589;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_vertices != 66126)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_vertices != 2147549774u)
             status = 590;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_primitives != 66127)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_primitives != 2147549775u)
             status = 591;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_components != 66128)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_components != 2147549776u)
             status = 592;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_layers != 66129)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_layers != 2147549777u)
             status = 593;
-        if (status == 0 && screen->caps.mesh.max_mesh_multiview_view_count != 66130)
+        if (status == 0 && screen->caps.mesh.max_mesh_multiview_view_count != 2147549778u)
             status = 594;
-        if (status == 0 && screen->caps.mesh.mesh_output_per_vertex_granularity != 66131)
+        if (status == 0 && screen->caps.mesh.mesh_output_per_vertex_granularity != 2147549779u)
             status = 595;
-        if (status == 0 && screen->caps.mesh.mesh_output_per_primitive_granularity != 66132)
+        if (status == 0 && screen->caps.mesh.mesh_output_per_primitive_granularity != 2147549780u)
             status = 596;
-        if (status == 0 && screen->caps.mesh.max_preferred_task_work_group_invocations != 66133)
+        if (status == 0 && screen->caps.mesh.max_preferred_task_work_group_invocations != 2147549781u)
             status = 597;
-        if (status == 0 && screen->caps.mesh.max_preferred_mesh_work_group_invocations != 66134)
+        if (status == 0 && screen->caps.mesh.max_preferred_mesh_work_group_invocations != 2147549782u)
             status = 598;
         if (status == 0 && screen->caps.mesh.mesh_prefers_local_invocation_vertex_output != 1)
             status = 599;
@@ -2711,101 +2750,101 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 601;
         if (status == 0 && screen->caps.mesh.mesh_prefers_compact_primitive_output != 1)
             status = 602;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_count[0] != 66139)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_count[0] != 2147549787u)
             status = 603;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_count[1] != 66140)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_count[1] != 2147549788u)
             status = 604;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_count[2] != 66141)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_count[2] != 2147549789u)
             status = 605;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[0] != 66142)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[0] != 2147549790u)
             status = 606;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[1] != 66143)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[1] != 2147549791u)
             status = 607;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[2] != 66144)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[2] != 2147549792u)
             status = 608;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_size[0] != 66145)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_size[0] != 2147549793u)
             status = 609;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_size[1] != 66146)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_size[1] != 2147549794u)
             status = 610;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_size[2] != 66147)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_size[2] != 2147549795u)
             status = 611;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[0] != 66148)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[0] != 2147549796u)
             status = 612;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[1] != 66149)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[1] != 2147549797u)
             status = 613;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[2] != 66150)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[2] != 2147549798u)
             status = 614;
         if (status == 0 && screen->caps.mesh.pipeline_statistic_queries != 1)
             status = 615;
-        if (status == 0 && screen->compute_caps.address_bits != 66152)
+        if (status == 0 && screen->compute_caps.address_bits != 2147549800u)
             status = 616;
-        if (status == 0 && screen->compute_caps.grid_dimension != 66153)
+        if (status == 0 && screen->compute_caps.grid_dimension != 2147549801u)
             status = 617;
-        if (status == 0 && screen->compute_caps.max_grid_size[0] != 66154)
+        if (status == 0 && screen->compute_caps.max_grid_size[0] != 2147549802u)
             status = 618;
-        if (status == 0 && screen->compute_caps.max_grid_size[1] != 66155)
+        if (status == 0 && screen->compute_caps.max_grid_size[1] != 2147549803u)
             status = 619;
-        if (status == 0 && screen->compute_caps.max_grid_size[2] != 66156)
+        if (status == 0 && screen->compute_caps.max_grid_size[2] != 2147549804u)
             status = 620;
-        if (status == 0 && screen->compute_caps.max_block_size[0] != 66157)
+        if (status == 0 && screen->compute_caps.max_block_size[0] != 2147549805u)
             status = 621;
-        if (status == 0 && screen->compute_caps.max_block_size[1] != 66158)
+        if (status == 0 && screen->compute_caps.max_block_size[1] != 2147549806u)
             status = 622;
-        if (status == 0 && screen->compute_caps.max_block_size[2] != 66159)
+        if (status == 0 && screen->compute_caps.max_block_size[2] != 2147549807u)
             status = 623;
-        if (status == 0 && screen->compute_caps.max_threads_per_block != 66160)
+        if (status == 0 && screen->compute_caps.max_threads_per_block != 2147549808u)
             status = 624;
-        if (status == 0 && screen->compute_caps.max_local_size != 66161)
+        if (status == 0 && screen->compute_caps.max_local_size != 2147549809u)
             status = 625;
-        if (status == 0 && screen->compute_caps.max_clock_frequency != 66162)
+        if (status == 0 && screen->compute_caps.max_clock_frequency != 2147549810u)
             status = 626;
-        if (status == 0 && screen->compute_caps.max_compute_units != 66163)
+        if (status == 0 && screen->compute_caps.max_compute_units != 2147549811u)
             status = 627;
-        if (status == 0 && screen->compute_caps.max_subgroups != 66164)
+        if (status == 0 && screen->compute_caps.max_subgroups != 2147549812u)
             status = 628;
-        if (status == 0 && screen->compute_caps.subgroup_sizes != 66165)
+        if (status == 0 && screen->compute_caps.subgroup_sizes != 2147549813u)
             status = 629;
-        if (status == 0 && screen->compute_caps.max_variable_threads_per_block != 66166)
+        if (status == 0 && screen->compute_caps.max_variable_threads_per_block != 2147549814u)
             status = 630;
-        if (status == 0 && screen->compute_caps.max_mem_alloc_size != 4294967927)
+        if (status == 0 && screen->compute_caps.max_mem_alloc_size != 9223372041149743735ull)
             status = 631;
-        if (status == 0 && screen->compute_caps.max_global_size != 4294967928)
+        if (status == 0 && screen->compute_caps.max_global_size != 9223372041149743736ull)
             status = 632;
     }
     if (seed == 1) {
-        if (status == 0 && screen->shader_caps[0].max_instructions != 65539)
+        if (status == 0 && screen->shader_caps[0].max_instructions != 2147549187u)
             status = 633;
-        if (status == 0 && screen->shader_caps[0].max_alu_instructions != 65540)
+        if (status == 0 && screen->shader_caps[0].max_alu_instructions != 2147549188u)
             status = 634;
-        if (status == 0 && screen->shader_caps[0].max_tex_instructions != 65541)
+        if (status == 0 && screen->shader_caps[0].max_tex_instructions != 2147549189u)
             status = 635;
-        if (status == 0 && screen->shader_caps[0].max_tex_indirections != 65542)
+        if (status == 0 && screen->shader_caps[0].max_tex_indirections != 2147549190u)
             status = 636;
-        if (status == 0 && screen->shader_caps[0].max_control_flow_depth != 65543)
+        if (status == 0 && screen->shader_caps[0].max_control_flow_depth != 2147549191u)
             status = 637;
-        if (status == 0 && screen->shader_caps[0].max_inputs != 65544)
+        if (status == 0 && screen->shader_caps[0].max_inputs != 2147549192u)
             status = 638;
-        if (status == 0 && screen->shader_caps[0].max_outputs != 65545)
+        if (status == 0 && screen->shader_caps[0].max_outputs != 2147549193u)
             status = 639;
-        if (status == 0 && screen->shader_caps[0].max_const_buffer0_size != 65546)
+        if (status == 0 && screen->shader_caps[0].max_const_buffer0_size != 2147549194u)
             status = 640;
-        if (status == 0 && screen->shader_caps[0].max_const_buffers != 65547)
+        if (status == 0 && screen->shader_caps[0].max_const_buffers != 2147549195u)
             status = 641;
-        if (status == 0 && screen->shader_caps[0].max_temps != 65548)
+        if (status == 0 && screen->shader_caps[0].max_temps != 2147549196u)
             status = 642;
-        if (status == 0 && screen->shader_caps[0].max_texture_samplers != 65549)
+        if (status == 0 && screen->shader_caps[0].max_texture_samplers != 2147549197u)
             status = 643;
-        if (status == 0 && screen->shader_caps[0].max_sampler_views != 65550)
+        if (status == 0 && screen->shader_caps[0].max_sampler_views != 2147549198u)
             status = 644;
-        if (status == 0 && screen->shader_caps[0].max_shader_buffers != 65551)
+        if (status == 0 && screen->shader_caps[0].max_shader_buffers != 2147549199u)
             status = 645;
-        if (status == 0 && screen->shader_caps[0].max_shader_images != 65552)
+        if (status == 0 && screen->shader_caps[0].max_shader_images != 2147549200u)
             status = 646;
-        if (status == 0 && screen->shader_caps[0].max_hw_atomic_counters != 65553)
+        if (status == 0 && screen->shader_caps[0].max_hw_atomic_counters != 2147549201u)
             status = 647;
-        if (status == 0 && screen->shader_caps[0].max_hw_atomic_counter_buffers != 65554)
+        if (status == 0 && screen->shader_caps[0].max_hw_atomic_counter_buffers != 2147549202u)
             status = 648;
-        if (status == 0 && screen->shader_caps[0].supported_irs != 65555)
+        if (status == 0 && screen->shader_caps[0].supported_irs != 2147549203u)
             status = 649;
         if (status == 0 && screen->shader_caps[0].cont_supported != 0)
             status = 650;
@@ -2837,39 +2876,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 663;
         if (status == 0 && screen->shader_caps[0].tgsi_any_inout_decl_range != 1)
             status = 664;
-        if (status == 0 && screen->shader_caps[1].max_instructions != 65571)
+        if (status == 0 && screen->shader_caps[1].max_instructions != 2147549219u)
             status = 665;
-        if (status == 0 && screen->shader_caps[1].max_alu_instructions != 65572)
+        if (status == 0 && screen->shader_caps[1].max_alu_instructions != 2147549220u)
             status = 666;
-        if (status == 0 && screen->shader_caps[1].max_tex_instructions != 65573)
+        if (status == 0 && screen->shader_caps[1].max_tex_instructions != 2147549221u)
             status = 667;
-        if (status == 0 && screen->shader_caps[1].max_tex_indirections != 65574)
+        if (status == 0 && screen->shader_caps[1].max_tex_indirections != 2147549222u)
             status = 668;
-        if (status == 0 && screen->shader_caps[1].max_control_flow_depth != 65575)
+        if (status == 0 && screen->shader_caps[1].max_control_flow_depth != 2147549223u)
             status = 669;
-        if (status == 0 && screen->shader_caps[1].max_inputs != 65576)
+        if (status == 0 && screen->shader_caps[1].max_inputs != 2147549224u)
             status = 670;
-        if (status == 0 && screen->shader_caps[1].max_outputs != 65577)
+        if (status == 0 && screen->shader_caps[1].max_outputs != 2147549225u)
             status = 671;
-        if (status == 0 && screen->shader_caps[1].max_const_buffer0_size != 65578)
+        if (status == 0 && screen->shader_caps[1].max_const_buffer0_size != 2147549226u)
             status = 672;
-        if (status == 0 && screen->shader_caps[1].max_const_buffers != 65579)
+        if (status == 0 && screen->shader_caps[1].max_const_buffers != 2147549227u)
             status = 673;
-        if (status == 0 && screen->shader_caps[1].max_temps != 65580)
+        if (status == 0 && screen->shader_caps[1].max_temps != 2147549228u)
             status = 674;
-        if (status == 0 && screen->shader_caps[1].max_texture_samplers != 65581)
+        if (status == 0 && screen->shader_caps[1].max_texture_samplers != 2147549229u)
             status = 675;
-        if (status == 0 && screen->shader_caps[1].max_sampler_views != 65582)
+        if (status == 0 && screen->shader_caps[1].max_sampler_views != 2147549230u)
             status = 676;
-        if (status == 0 && screen->shader_caps[1].max_shader_buffers != 65583)
+        if (status == 0 && screen->shader_caps[1].max_shader_buffers != 2147549231u)
             status = 677;
-        if (status == 0 && screen->shader_caps[1].max_shader_images != 65584)
+        if (status == 0 && screen->shader_caps[1].max_shader_images != 2147549232u)
             status = 678;
-        if (status == 0 && screen->shader_caps[1].max_hw_atomic_counters != 65585)
+        if (status == 0 && screen->shader_caps[1].max_hw_atomic_counters != 2147549233u)
             status = 679;
-        if (status == 0 && screen->shader_caps[1].max_hw_atomic_counter_buffers != 65586)
+        if (status == 0 && screen->shader_caps[1].max_hw_atomic_counter_buffers != 2147549234u)
             status = 680;
-        if (status == 0 && screen->shader_caps[1].supported_irs != 65587)
+        if (status == 0 && screen->shader_caps[1].supported_irs != 2147549235u)
             status = 681;
         if (status == 0 && screen->shader_caps[1].cont_supported != 0)
             status = 682;
@@ -2901,39 +2940,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 695;
         if (status == 0 && screen->shader_caps[1].tgsi_any_inout_decl_range != 1)
             status = 696;
-        if (status == 0 && screen->shader_caps[2].max_instructions != 65603)
+        if (status == 0 && screen->shader_caps[2].max_instructions != 2147549251u)
             status = 697;
-        if (status == 0 && screen->shader_caps[2].max_alu_instructions != 65604)
+        if (status == 0 && screen->shader_caps[2].max_alu_instructions != 2147549252u)
             status = 698;
-        if (status == 0 && screen->shader_caps[2].max_tex_instructions != 65605)
+        if (status == 0 && screen->shader_caps[2].max_tex_instructions != 2147549253u)
             status = 699;
-        if (status == 0 && screen->shader_caps[2].max_tex_indirections != 65606)
+        if (status == 0 && screen->shader_caps[2].max_tex_indirections != 2147549254u)
             status = 700;
-        if (status == 0 && screen->shader_caps[2].max_control_flow_depth != 65607)
+        if (status == 0 && screen->shader_caps[2].max_control_flow_depth != 2147549255u)
             status = 701;
-        if (status == 0 && screen->shader_caps[2].max_inputs != 65608)
+        if (status == 0 && screen->shader_caps[2].max_inputs != 2147549256u)
             status = 702;
-        if (status == 0 && screen->shader_caps[2].max_outputs != 65609)
+        if (status == 0 && screen->shader_caps[2].max_outputs != 2147549257u)
             status = 703;
-        if (status == 0 && screen->shader_caps[2].max_const_buffer0_size != 65610)
+        if (status == 0 && screen->shader_caps[2].max_const_buffer0_size != 2147549258u)
             status = 704;
-        if (status == 0 && screen->shader_caps[2].max_const_buffers != 65611)
+        if (status == 0 && screen->shader_caps[2].max_const_buffers != 2147549259u)
             status = 705;
-        if (status == 0 && screen->shader_caps[2].max_temps != 65612)
+        if (status == 0 && screen->shader_caps[2].max_temps != 2147549260u)
             status = 706;
-        if (status == 0 && screen->shader_caps[2].max_texture_samplers != 65613)
+        if (status == 0 && screen->shader_caps[2].max_texture_samplers != 2147549261u)
             status = 707;
-        if (status == 0 && screen->shader_caps[2].max_sampler_views != 65614)
+        if (status == 0 && screen->shader_caps[2].max_sampler_views != 2147549262u)
             status = 708;
-        if (status == 0 && screen->shader_caps[2].max_shader_buffers != 65615)
+        if (status == 0 && screen->shader_caps[2].max_shader_buffers != 2147549263u)
             status = 709;
-        if (status == 0 && screen->shader_caps[2].max_shader_images != 65616)
+        if (status == 0 && screen->shader_caps[2].max_shader_images != 2147549264u)
             status = 710;
-        if (status == 0 && screen->shader_caps[2].max_hw_atomic_counters != 65617)
+        if (status == 0 && screen->shader_caps[2].max_hw_atomic_counters != 2147549265u)
             status = 711;
-        if (status == 0 && screen->shader_caps[2].max_hw_atomic_counter_buffers != 65618)
+        if (status == 0 && screen->shader_caps[2].max_hw_atomic_counter_buffers != 2147549266u)
             status = 712;
-        if (status == 0 && screen->shader_caps[2].supported_irs != 65619)
+        if (status == 0 && screen->shader_caps[2].supported_irs != 2147549267u)
             status = 713;
         if (status == 0 && screen->shader_caps[2].cont_supported != 0)
             status = 714;
@@ -2965,39 +3004,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 727;
         if (status == 0 && screen->shader_caps[2].tgsi_any_inout_decl_range != 1)
             status = 728;
-        if (status == 0 && screen->shader_caps[3].max_instructions != 65635)
+        if (status == 0 && screen->shader_caps[3].max_instructions != 2147549283u)
             status = 729;
-        if (status == 0 && screen->shader_caps[3].max_alu_instructions != 65636)
+        if (status == 0 && screen->shader_caps[3].max_alu_instructions != 2147549284u)
             status = 730;
-        if (status == 0 && screen->shader_caps[3].max_tex_instructions != 65637)
+        if (status == 0 && screen->shader_caps[3].max_tex_instructions != 2147549285u)
             status = 731;
-        if (status == 0 && screen->shader_caps[3].max_tex_indirections != 65638)
+        if (status == 0 && screen->shader_caps[3].max_tex_indirections != 2147549286u)
             status = 732;
-        if (status == 0 && screen->shader_caps[3].max_control_flow_depth != 65639)
+        if (status == 0 && screen->shader_caps[3].max_control_flow_depth != 2147549287u)
             status = 733;
-        if (status == 0 && screen->shader_caps[3].max_inputs != 65640)
+        if (status == 0 && screen->shader_caps[3].max_inputs != 2147549288u)
             status = 734;
-        if (status == 0 && screen->shader_caps[3].max_outputs != 65641)
+        if (status == 0 && screen->shader_caps[3].max_outputs != 2147549289u)
             status = 735;
-        if (status == 0 && screen->shader_caps[3].max_const_buffer0_size != 65642)
+        if (status == 0 && screen->shader_caps[3].max_const_buffer0_size != 2147549290u)
             status = 736;
-        if (status == 0 && screen->shader_caps[3].max_const_buffers != 65643)
+        if (status == 0 && screen->shader_caps[3].max_const_buffers != 2147549291u)
             status = 737;
-        if (status == 0 && screen->shader_caps[3].max_temps != 65644)
+        if (status == 0 && screen->shader_caps[3].max_temps != 2147549292u)
             status = 738;
-        if (status == 0 && screen->shader_caps[3].max_texture_samplers != 65645)
+        if (status == 0 && screen->shader_caps[3].max_texture_samplers != 2147549293u)
             status = 739;
-        if (status == 0 && screen->shader_caps[3].max_sampler_views != 65646)
+        if (status == 0 && screen->shader_caps[3].max_sampler_views != 2147549294u)
             status = 740;
-        if (status == 0 && screen->shader_caps[3].max_shader_buffers != 65647)
+        if (status == 0 && screen->shader_caps[3].max_shader_buffers != 2147549295u)
             status = 741;
-        if (status == 0 && screen->shader_caps[3].max_shader_images != 65648)
+        if (status == 0 && screen->shader_caps[3].max_shader_images != 2147549296u)
             status = 742;
-        if (status == 0 && screen->shader_caps[3].max_hw_atomic_counters != 65649)
+        if (status == 0 && screen->shader_caps[3].max_hw_atomic_counters != 2147549297u)
             status = 743;
-        if (status == 0 && screen->shader_caps[3].max_hw_atomic_counter_buffers != 65650)
+        if (status == 0 && screen->shader_caps[3].max_hw_atomic_counter_buffers != 2147549298u)
             status = 744;
-        if (status == 0 && screen->shader_caps[3].supported_irs != 65651)
+        if (status == 0 && screen->shader_caps[3].supported_irs != 2147549299u)
             status = 745;
         if (status == 0 && screen->shader_caps[3].cont_supported != 0)
             status = 746;
@@ -3029,39 +3068,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 759;
         if (status == 0 && screen->shader_caps[3].tgsi_any_inout_decl_range != 1)
             status = 760;
-        if (status == 0 && screen->shader_caps[4].max_instructions != 65667)
+        if (status == 0 && screen->shader_caps[4].max_instructions != 2147549315u)
             status = 761;
-        if (status == 0 && screen->shader_caps[4].max_alu_instructions != 65668)
+        if (status == 0 && screen->shader_caps[4].max_alu_instructions != 2147549316u)
             status = 762;
-        if (status == 0 && screen->shader_caps[4].max_tex_instructions != 65669)
+        if (status == 0 && screen->shader_caps[4].max_tex_instructions != 2147549317u)
             status = 763;
-        if (status == 0 && screen->shader_caps[4].max_tex_indirections != 65670)
+        if (status == 0 && screen->shader_caps[4].max_tex_indirections != 2147549318u)
             status = 764;
-        if (status == 0 && screen->shader_caps[4].max_control_flow_depth != 65671)
+        if (status == 0 && screen->shader_caps[4].max_control_flow_depth != 2147549319u)
             status = 765;
-        if (status == 0 && screen->shader_caps[4].max_inputs != 65672)
+        if (status == 0 && screen->shader_caps[4].max_inputs != 2147549320u)
             status = 766;
-        if (status == 0 && screen->shader_caps[4].max_outputs != 65673)
+        if (status == 0 && screen->shader_caps[4].max_outputs != 2147549321u)
             status = 767;
-        if (status == 0 && screen->shader_caps[4].max_const_buffer0_size != 65674)
+        if (status == 0 && screen->shader_caps[4].max_const_buffer0_size != 2147549322u)
             status = 768;
-        if (status == 0 && screen->shader_caps[4].max_const_buffers != 65675)
+        if (status == 0 && screen->shader_caps[4].max_const_buffers != 2147549323u)
             status = 769;
-        if (status == 0 && screen->shader_caps[4].max_temps != 65676)
+        if (status == 0 && screen->shader_caps[4].max_temps != 2147549324u)
             status = 770;
-        if (status == 0 && screen->shader_caps[4].max_texture_samplers != 65677)
+        if (status == 0 && screen->shader_caps[4].max_texture_samplers != 2147549325u)
             status = 771;
-        if (status == 0 && screen->shader_caps[4].max_sampler_views != 65678)
+        if (status == 0 && screen->shader_caps[4].max_sampler_views != 2147549326u)
             status = 772;
-        if (status == 0 && screen->shader_caps[4].max_shader_buffers != 65679)
+        if (status == 0 && screen->shader_caps[4].max_shader_buffers != 2147549327u)
             status = 773;
-        if (status == 0 && screen->shader_caps[4].max_shader_images != 65680)
+        if (status == 0 && screen->shader_caps[4].max_shader_images != 2147549328u)
             status = 774;
-        if (status == 0 && screen->shader_caps[4].max_hw_atomic_counters != 65681)
+        if (status == 0 && screen->shader_caps[4].max_hw_atomic_counters != 2147549329u)
             status = 775;
-        if (status == 0 && screen->shader_caps[4].max_hw_atomic_counter_buffers != 65682)
+        if (status == 0 && screen->shader_caps[4].max_hw_atomic_counter_buffers != 2147549330u)
             status = 776;
-        if (status == 0 && screen->shader_caps[4].supported_irs != 65683)
+        if (status == 0 && screen->shader_caps[4].supported_irs != 2147549331u)
             status = 777;
         if (status == 0 && screen->shader_caps[4].cont_supported != 0)
             status = 778;
@@ -3093,39 +3132,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 791;
         if (status == 0 && screen->shader_caps[4].tgsi_any_inout_decl_range != 1)
             status = 792;
-        if (status == 0 && screen->shader_caps[5].max_instructions != 65699)
+        if (status == 0 && screen->shader_caps[5].max_instructions != 2147549347u)
             status = 793;
-        if (status == 0 && screen->shader_caps[5].max_alu_instructions != 65700)
+        if (status == 0 && screen->shader_caps[5].max_alu_instructions != 2147549348u)
             status = 794;
-        if (status == 0 && screen->shader_caps[5].max_tex_instructions != 65701)
+        if (status == 0 && screen->shader_caps[5].max_tex_instructions != 2147549349u)
             status = 795;
-        if (status == 0 && screen->shader_caps[5].max_tex_indirections != 65702)
+        if (status == 0 && screen->shader_caps[5].max_tex_indirections != 2147549350u)
             status = 796;
-        if (status == 0 && screen->shader_caps[5].max_control_flow_depth != 65703)
+        if (status == 0 && screen->shader_caps[5].max_control_flow_depth != 2147549351u)
             status = 797;
-        if (status == 0 && screen->shader_caps[5].max_inputs != 65704)
+        if (status == 0 && screen->shader_caps[5].max_inputs != 2147549352u)
             status = 798;
-        if (status == 0 && screen->shader_caps[5].max_outputs != 65705)
+        if (status == 0 && screen->shader_caps[5].max_outputs != 2147549353u)
             status = 799;
-        if (status == 0 && screen->shader_caps[5].max_const_buffer0_size != 65706)
+        if (status == 0 && screen->shader_caps[5].max_const_buffer0_size != 2147549354u)
             status = 800;
-        if (status == 0 && screen->shader_caps[5].max_const_buffers != 65707)
+        if (status == 0 && screen->shader_caps[5].max_const_buffers != 2147549355u)
             status = 801;
-        if (status == 0 && screen->shader_caps[5].max_temps != 65708)
+        if (status == 0 && screen->shader_caps[5].max_temps != 2147549356u)
             status = 802;
-        if (status == 0 && screen->shader_caps[5].max_texture_samplers != 65709)
+        if (status == 0 && screen->shader_caps[5].max_texture_samplers != 2147549357u)
             status = 803;
-        if (status == 0 && screen->shader_caps[5].max_sampler_views != 65710)
+        if (status == 0 && screen->shader_caps[5].max_sampler_views != 2147549358u)
             status = 804;
-        if (status == 0 && screen->shader_caps[5].max_shader_buffers != 65711)
+        if (status == 0 && screen->shader_caps[5].max_shader_buffers != 2147549359u)
             status = 805;
-        if (status == 0 && screen->shader_caps[5].max_shader_images != 65712)
+        if (status == 0 && screen->shader_caps[5].max_shader_images != 2147549360u)
             status = 806;
-        if (status == 0 && screen->shader_caps[5].max_hw_atomic_counters != 65713)
+        if (status == 0 && screen->shader_caps[5].max_hw_atomic_counters != 2147549361u)
             status = 807;
-        if (status == 0 && screen->shader_caps[5].max_hw_atomic_counter_buffers != 65714)
+        if (status == 0 && screen->shader_caps[5].max_hw_atomic_counter_buffers != 2147549362u)
             status = 808;
-        if (status == 0 && screen->shader_caps[5].supported_irs != 65715)
+        if (status == 0 && screen->shader_caps[5].supported_irs != 2147549363u)
             status = 809;
         if (status == 0 && screen->shader_caps[5].cont_supported != 0)
             status = 810;
@@ -3157,39 +3196,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 823;
         if (status == 0 && screen->shader_caps[5].tgsi_any_inout_decl_range != 1)
             status = 824;
-        if (status == 0 && screen->shader_caps[6].max_instructions != 65731)
+        if (status == 0 && screen->shader_caps[6].max_instructions != 2147549379u)
             status = 825;
-        if (status == 0 && screen->shader_caps[6].max_alu_instructions != 65732)
+        if (status == 0 && screen->shader_caps[6].max_alu_instructions != 2147549380u)
             status = 826;
-        if (status == 0 && screen->shader_caps[6].max_tex_instructions != 65733)
+        if (status == 0 && screen->shader_caps[6].max_tex_instructions != 2147549381u)
             status = 827;
-        if (status == 0 && screen->shader_caps[6].max_tex_indirections != 65734)
+        if (status == 0 && screen->shader_caps[6].max_tex_indirections != 2147549382u)
             status = 828;
-        if (status == 0 && screen->shader_caps[6].max_control_flow_depth != 65735)
+        if (status == 0 && screen->shader_caps[6].max_control_flow_depth != 2147549383u)
             status = 829;
-        if (status == 0 && screen->shader_caps[6].max_inputs != 65736)
+        if (status == 0 && screen->shader_caps[6].max_inputs != 2147549384u)
             status = 830;
-        if (status == 0 && screen->shader_caps[6].max_outputs != 65737)
+        if (status == 0 && screen->shader_caps[6].max_outputs != 2147549385u)
             status = 831;
-        if (status == 0 && screen->shader_caps[6].max_const_buffer0_size != 65738)
+        if (status == 0 && screen->shader_caps[6].max_const_buffer0_size != 2147549386u)
             status = 832;
-        if (status == 0 && screen->shader_caps[6].max_const_buffers != 65739)
+        if (status == 0 && screen->shader_caps[6].max_const_buffers != 2147549387u)
             status = 833;
-        if (status == 0 && screen->shader_caps[6].max_temps != 65740)
+        if (status == 0 && screen->shader_caps[6].max_temps != 2147549388u)
             status = 834;
-        if (status == 0 && screen->shader_caps[6].max_texture_samplers != 65741)
+        if (status == 0 && screen->shader_caps[6].max_texture_samplers != 2147549389u)
             status = 835;
-        if (status == 0 && screen->shader_caps[6].max_sampler_views != 65742)
+        if (status == 0 && screen->shader_caps[6].max_sampler_views != 2147549390u)
             status = 836;
-        if (status == 0 && screen->shader_caps[6].max_shader_buffers != 65743)
+        if (status == 0 && screen->shader_caps[6].max_shader_buffers != 2147549391u)
             status = 837;
-        if (status == 0 && screen->shader_caps[6].max_shader_images != 65744)
+        if (status == 0 && screen->shader_caps[6].max_shader_images != 2147549392u)
             status = 838;
-        if (status == 0 && screen->shader_caps[6].max_hw_atomic_counters != 65745)
+        if (status == 0 && screen->shader_caps[6].max_hw_atomic_counters != 2147549393u)
             status = 839;
-        if (status == 0 && screen->shader_caps[6].max_hw_atomic_counter_buffers != 65746)
+        if (status == 0 && screen->shader_caps[6].max_hw_atomic_counter_buffers != 2147549394u)
             status = 840;
-        if (status == 0 && screen->shader_caps[6].supported_irs != 65747)
+        if (status == 0 && screen->shader_caps[6].supported_irs != 2147549395u)
             status = 841;
         if (status == 0 && screen->shader_caps[6].cont_supported != 0)
             status = 842;
@@ -3221,39 +3260,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 855;
         if (status == 0 && screen->shader_caps[6].tgsi_any_inout_decl_range != 1)
             status = 856;
-        if (status == 0 && screen->shader_caps[7].max_instructions != 65763)
+        if (status == 0 && screen->shader_caps[7].max_instructions != 2147549411u)
             status = 857;
-        if (status == 0 && screen->shader_caps[7].max_alu_instructions != 65764)
+        if (status == 0 && screen->shader_caps[7].max_alu_instructions != 2147549412u)
             status = 858;
-        if (status == 0 && screen->shader_caps[7].max_tex_instructions != 65765)
+        if (status == 0 && screen->shader_caps[7].max_tex_instructions != 2147549413u)
             status = 859;
-        if (status == 0 && screen->shader_caps[7].max_tex_indirections != 65766)
+        if (status == 0 && screen->shader_caps[7].max_tex_indirections != 2147549414u)
             status = 860;
-        if (status == 0 && screen->shader_caps[7].max_control_flow_depth != 65767)
+        if (status == 0 && screen->shader_caps[7].max_control_flow_depth != 2147549415u)
             status = 861;
-        if (status == 0 && screen->shader_caps[7].max_inputs != 65768)
+        if (status == 0 && screen->shader_caps[7].max_inputs != 2147549416u)
             status = 862;
-        if (status == 0 && screen->shader_caps[7].max_outputs != 65769)
+        if (status == 0 && screen->shader_caps[7].max_outputs != 2147549417u)
             status = 863;
-        if (status == 0 && screen->shader_caps[7].max_const_buffer0_size != 65770)
+        if (status == 0 && screen->shader_caps[7].max_const_buffer0_size != 2147549418u)
             status = 864;
-        if (status == 0 && screen->shader_caps[7].max_const_buffers != 65771)
+        if (status == 0 && screen->shader_caps[7].max_const_buffers != 2147549419u)
             status = 865;
-        if (status == 0 && screen->shader_caps[7].max_temps != 65772)
+        if (status == 0 && screen->shader_caps[7].max_temps != 2147549420u)
             status = 866;
-        if (status == 0 && screen->shader_caps[7].max_texture_samplers != 65773)
+        if (status == 0 && screen->shader_caps[7].max_texture_samplers != 2147549421u)
             status = 867;
-        if (status == 0 && screen->shader_caps[7].max_sampler_views != 65774)
+        if (status == 0 && screen->shader_caps[7].max_sampler_views != 2147549422u)
             status = 868;
-        if (status == 0 && screen->shader_caps[7].max_shader_buffers != 65775)
+        if (status == 0 && screen->shader_caps[7].max_shader_buffers != 2147549423u)
             status = 869;
-        if (status == 0 && screen->shader_caps[7].max_shader_images != 65776)
+        if (status == 0 && screen->shader_caps[7].max_shader_images != 2147549424u)
             status = 870;
-        if (status == 0 && screen->shader_caps[7].max_hw_atomic_counters != 65777)
+        if (status == 0 && screen->shader_caps[7].max_hw_atomic_counters != 2147549425u)
             status = 871;
-        if (status == 0 && screen->shader_caps[7].max_hw_atomic_counter_buffers != 65778)
+        if (status == 0 && screen->shader_caps[7].max_hw_atomic_counter_buffers != 2147549426u)
             status = 872;
-        if (status == 0 && screen->shader_caps[7].supported_irs != 65779)
+        if (status == 0 && screen->shader_caps[7].supported_irs != 2147549427u)
             status = 873;
         if (status == 0 && screen->shader_caps[7].cont_supported != 0)
             status = 874;
@@ -3701,203 +3740,203 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 1095;
         if (status == 0 && screen->caps.needs_split_planar_samplers != 1)
             status = 1096;
-        if (status == 0 && screen->caps.accelerated != 66003)
+        if (status == 0 && screen->caps.accelerated != -66003)
             status = 1097;
-        if (status == 0 && screen->caps.min_texel_offset != 66004)
+        if (status == 0 && screen->caps.min_texel_offset != -66004)
             status = 1098;
-        if (status == 0 && screen->caps.max_texel_offset != 66005)
+        if (status == 0 && screen->caps.max_texel_offset != -66005)
             status = 1099;
-        if (status == 0 && screen->caps.min_texture_gather_offset != 66006)
+        if (status == 0 && screen->caps.min_texture_gather_offset != -66006)
             status = 1100;
-        if (status == 0 && screen->caps.max_texture_gather_offset != 66007)
+        if (status == 0 && screen->caps.max_texture_gather_offset != -66007)
             status = 1101;
-        if (status == 0 && screen->caps.max_dual_source_render_targets != 66008)
+        if (status == 0 && screen->caps.max_dual_source_render_targets != 2147549656u)
             status = 1102;
-        if (status == 0 && screen->caps.max_render_targets != 66009)
+        if (status == 0 && screen->caps.max_render_targets != 2147549657u)
             status = 1103;
-        if (status == 0 && screen->caps.max_texture_2d_size != 66010)
+        if (status == 0 && screen->caps.max_texture_2d_size != 2147549658u)
             status = 1104;
-        if (status == 0 && screen->caps.max_texture_3d_levels != 66011)
+        if (status == 0 && screen->caps.max_texture_3d_levels != 2147549659u)
             status = 1105;
-        if (status == 0 && screen->caps.max_texture_cube_levels != 66012)
+        if (status == 0 && screen->caps.max_texture_cube_levels != 2147549660u)
             status = 1106;
-        if (status == 0 && screen->caps.max_stream_output_buffers != 66013)
+        if (status == 0 && screen->caps.max_stream_output_buffers != 2147549661u)
             status = 1107;
-        if (status == 0 && screen->caps.max_texture_array_layers != 66014)
+        if (status == 0 && screen->caps.max_texture_array_layers != 2147549662u)
             status = 1108;
-        if (status == 0 && screen->caps.max_stream_output_separate_components != 66015)
+        if (status == 0 && screen->caps.max_stream_output_separate_components != 2147549663u)
             status = 1109;
-        if (status == 0 && screen->caps.max_stream_output_interleaved_components != 66016)
+        if (status == 0 && screen->caps.max_stream_output_interleaved_components != 2147549664u)
             status = 1110;
-        if (status == 0 && screen->caps.glsl_feature_level != 66017)
+        if (status == 0 && screen->caps.glsl_feature_level != 2147549665u)
             status = 1111;
-        if (status == 0 && screen->caps.glsl_feature_level_compatibility != 66018)
+        if (status == 0 && screen->caps.glsl_feature_level_compatibility != 2147549666u)
             status = 1112;
-        if (status == 0 && screen->caps.essl_feature_level != 66019)
+        if (status == 0 && screen->caps.essl_feature_level != 2147549667u)
             status = 1113;
-        if (status == 0 && screen->caps.constant_buffer_offset_alignment != 66020)
+        if (status == 0 && screen->caps.constant_buffer_offset_alignment != 2147549668u)
             status = 1114;
-        if (status == 0 && screen->caps.timer_resolution != 66021)
+        if (status == 0 && screen->caps.timer_resolution != 2147549669u)
             status = 1115;
-        if (status == 0 && screen->caps.min_map_buffer_alignment != 66022)
+        if (status == 0 && screen->caps.min_map_buffer_alignment != 2147549670u)
             status = 1116;
-        if (status == 0 && screen->caps.texture_buffer_offset_alignment != 66023)
+        if (status == 0 && screen->caps.texture_buffer_offset_alignment != 2147549671u)
             status = 1117;
-        if (status == 0 && screen->caps.linear_image_pitch_alignment != 66024)
+        if (status == 0 && screen->caps.linear_image_pitch_alignment != 2147549672u)
             status = 1118;
-        if (status == 0 && screen->caps.linear_image_base_address_alignment != 66025)
+        if (status == 0 && screen->caps.linear_image_base_address_alignment != 2147549673u)
             status = 1119;
-        if (status == 0 && screen->caps.texture_transfer_modes != 66026)
+        if (status == 0 && screen->caps.texture_transfer_modes != 2147549674u)
             status = 1120;
-        if (status == 0 && screen->caps.texture_border_color_quirk != 66027)
+        if (status == 0 && screen->caps.texture_border_color_quirk != 2147549675u)
             status = 1121;
-        if (status == 0 && screen->caps.max_texel_buffer_elements != 66028)
+        if (status == 0 && screen->caps.max_texel_buffer_elements != 2147549676u)
             status = 1122;
-        if (status == 0 && screen->caps.max_viewports != 66029)
+        if (status == 0 && screen->caps.max_viewports != 2147549677u)
             status = 1123;
-        if (status == 0 && screen->caps.max_geometry_output_vertices != 66030)
+        if (status == 0 && screen->caps.max_geometry_output_vertices != 2147549678u)
             status = 1124;
-        if (status == 0 && screen->caps.max_geometry_total_output_components != 66031)
+        if (status == 0 && screen->caps.max_geometry_total_output_components != 2147549679u)
             status = 1125;
-        if (status == 0 && screen->caps.max_texture_gather_components != 66032)
+        if (status == 0 && screen->caps.max_texture_gather_components != 2147549680u)
             status = 1126;
-        if (status == 0 && screen->caps.max_vertex_streams != 66033)
+        if (status == 0 && screen->caps.max_vertex_streams != 2147549681u)
             status = 1127;
-        if (status == 0 && screen->caps.vendor_id != 66034)
+        if (status == 0 && screen->caps.vendor_id != 2147549682u)
             status = 1128;
-        if (status == 0 && screen->caps.device_id != 66035)
+        if (status == 0 && screen->caps.device_id != 2147549683u)
             status = 1129;
-        if (status == 0 && screen->caps.video_memory != 66036)
+        if (status == 0 && screen->caps.video_memory != 2147549684u)
             status = 1130;
-        if (status == 0 && screen->caps.max_vertex_attrib_stride != 66037)
+        if (status == 0 && screen->caps.max_vertex_attrib_stride != 2147549685u)
             status = 1131;
-        if (status == 0 && screen->caps.max_shader_patch_varyings != 66038)
+        if (status == 0 && screen->caps.max_shader_patch_varyings != 2147549686u)
             status = 1132;
-        if (status == 0 && screen->caps.shader_buffer_offset_alignment != 66039)
+        if (status == 0 && screen->caps.shader_buffer_offset_alignment != 2147549687u)
             status = 1133;
-        if (status == 0 && screen->caps.pci_group != 66040)
+        if (status == 0 && screen->caps.pci_group != 2147549688u)
             status = 1134;
-        if (status == 0 && screen->caps.pci_bus != 66041)
+        if (status == 0 && screen->caps.pci_bus != 2147549689u)
             status = 1135;
-        if (status == 0 && screen->caps.pci_device != 66042)
+        if (status == 0 && screen->caps.pci_device != 2147549690u)
             status = 1136;
-        if (status == 0 && screen->caps.pci_function != 66043)
+        if (status == 0 && screen->caps.pci_function != 2147549691u)
             status = 1137;
-        if (status == 0 && screen->caps.max_window_rectangles != 66044)
+        if (status == 0 && screen->caps.max_window_rectangles != 2147549692u)
             status = 1138;
-        if (status == 0 && screen->caps.viewport_subpixel_bits != 66045)
+        if (status == 0 && screen->caps.viewport_subpixel_bits != 2147549693u)
             status = 1139;
-        if (status == 0 && screen->caps.rasterizer_subpixel_bits != 66046)
+        if (status == 0 && screen->caps.rasterizer_subpixel_bits != 2147549694u)
             status = 1140;
-        if (status == 0 && screen->caps.mixed_color_depth_bits != 66047)
+        if (status == 0 && screen->caps.mixed_color_depth_bits != 2147549695u)
             status = 1141;
-        if (status == 0 && screen->caps.fbfetch != 66048)
+        if (status == 0 && screen->caps.fbfetch != 2147549696u)
             status = 1142;
-        if (status == 0 && screen->caps.blend_equation_advanced != 66049)
+        if (status == 0 && screen->caps.blend_equation_advanced != 2147549697u)
             status = 1143;
-        if (status == 0 && screen->caps.sparse_buffer_page_size != 66050)
+        if (status == 0 && screen->caps.sparse_buffer_page_size != 2147549698u)
             status = 1144;
-        if (status == 0 && screen->caps.max_combined_shader_output_resources != 66051)
+        if (status == 0 && screen->caps.max_combined_shader_output_resources != 2147549699u)
             status = 1145;
-        if (status == 0 && screen->caps.framebuffer_msaa_constraints != 66052)
+        if (status == 0 && screen->caps.framebuffer_msaa_constraints != 2147549700u)
             status = 1146;
-        if (status == 0 && screen->caps.context_priority_mask != 66053)
+        if (status == 0 && screen->caps.context_priority_mask != 2147549701u)
             status = 1147;
-        if (status == 0 && screen->caps.constbuf0_flags != 66054)
+        if (status == 0 && screen->caps.constbuf0_flags != 2147549702u)
             status = 1148;
-        if (status == 0 && screen->caps.max_conservative_raster_subpixel_precision_bias != 66055)
+        if (status == 0 && screen->caps.max_conservative_raster_subpixel_precision_bias != 2147549703u)
             status = 1149;
-        if (status == 0 && screen->caps.max_gs_invocations != 66056)
+        if (status == 0 && screen->caps.max_gs_invocations != 2147549704u)
             status = 1150;
-        if (status == 0 && screen->caps.max_shader_buffer_size != 66057)
+        if (status == 0 && screen->caps.max_shader_buffer_size != 2147549705u)
             status = 1151;
-        if (status == 0 && screen->caps.max_combined_shader_buffers != 66058)
+        if (status == 0 && screen->caps.max_combined_shader_buffers != 2147549706u)
             status = 1152;
-        if (status == 0 && screen->caps.max_combined_image_uniforms != 66059)
+        if (status == 0 && screen->caps.max_combined_image_uniforms != 2147549707u)
             status = 1153;
-        if (status == 0 && screen->caps.max_combined_hw_atomic_counters != 66060)
+        if (status == 0 && screen->caps.max_combined_hw_atomic_counters != 2147549708u)
             status = 1154;
-        if (status == 0 && screen->caps.max_combined_hw_atomic_counter_buffers != 66061)
+        if (status == 0 && screen->caps.max_combined_hw_atomic_counter_buffers != 2147549709u)
             status = 1155;
-        if (status == 0 && screen->caps.max_texture_upload_memory_budget != 66062)
+        if (status == 0 && screen->caps.max_texture_upload_memory_budget != 2147549710u)
             status = 1156;
-        if (status == 0 && screen->caps.max_vertex_element_src_offset != 66063)
+        if (status == 0 && screen->caps.max_vertex_element_src_offset != 2147549711u)
             status = 1157;
-        if (status == 0 && screen->caps.max_varyings != 66064)
+        if (status == 0 && screen->caps.max_varyings != 2147549712u)
             status = 1158;
-        if (status == 0 && screen->caps.ignored_output_varyings[0] != 4294967825)
+        if (status == 0 && screen->caps.ignored_output_varyings[0] != 9223372041149743633ull)
             status = 1159;
-        if (status == 0 && screen->caps.ignored_output_varyings[1] != 4294967826)
+        if (status == 0 && screen->caps.ignored_output_varyings[1] != 9223372041149743634ull)
             status = 1160;
-        if (status == 0 && screen->caps.ignored_output_varyings[2] != 4294967827)
+        if (status == 0 && screen->caps.ignored_output_varyings[2] != 9223372041149743635ull)
             status = 1161;
-        if (status == 0 && screen->caps.ignored_output_varyings[3] != 4294967828)
+        if (status == 0 && screen->caps.ignored_output_varyings[3] != 9223372041149743636ull)
             status = 1162;
-        if (status == 0 && screen->caps.ignored_output_varyings[4] != 4294967829)
+        if (status == 0 && screen->caps.ignored_output_varyings[4] != 9223372041149743637ull)
             status = 1163;
-        if (status == 0 && screen->caps.ignored_output_varyings[5] != 4294967830)
+        if (status == 0 && screen->caps.ignored_output_varyings[5] != 9223372041149743638ull)
             status = 1164;
-        if (status == 0 && screen->caps.ignored_output_varyings[6] != 4294967831)
+        if (status == 0 && screen->caps.ignored_output_varyings[6] != 9223372041149743639ull)
             status = 1165;
-        if (status == 0 && screen->caps.ignored_output_varyings[7] != 4294967832)
+        if (status == 0 && screen->caps.ignored_output_varyings[7] != 9223372041149743640ull)
             status = 1166;
-        if (status == 0 && screen->caps.dmabuf != 66073)
+        if (status == 0 && screen->caps.dmabuf != 2147549721u)
             status = 1167;
-        if (status == 0 && screen->caps.clip_planes != 66074)
+        if (status == 0 && screen->caps.clip_planes != 2147549722u)
             status = 1168;
-        if (status == 0 && screen->caps.max_vertex_buffers != 66075)
+        if (status == 0 && screen->caps.max_vertex_buffers != 2147549723u)
             status = 1169;
-        if (status == 0 && screen->caps.gl_begin_end_buffer_size != 66076)
+        if (status == 0 && screen->caps.gl_begin_end_buffer_size != 2147549724u)
             status = 1170;
-        if (status == 0 && screen->caps.glsl_zero_init != 66077)
+        if (status == 0 && screen->caps.glsl_zero_init != 2147549725u)
             status = 1171;
-        if (status == 0 && screen->caps.max_texture_mb != 66078)
+        if (status == 0 && screen->caps.max_texture_mb != 2147549726u)
             status = 1172;
-        if (status == 0 && screen->caps.supported_prim_modes != 66079)
+        if (status == 0 && screen->caps.supported_prim_modes != 2147549727u)
             status = 1173;
-        if (status == 0 && screen->caps.supported_prim_modes_with_restart != 66080)
+        if (status == 0 && screen->caps.supported_prim_modes_with_restart != 2147549728u)
             status = 1174;
-        if (status == 0 && screen->caps.max_sparse_texture_size != 66081)
+        if (status == 0 && screen->caps.max_sparse_texture_size != 2147549729u)
             status = 1175;
-        if (status == 0 && screen->caps.max_sparse_3d_texture_size != 66082)
+        if (status == 0 && screen->caps.max_sparse_3d_texture_size != 2147549730u)
             status = 1176;
-        if (status == 0 && screen->caps.max_sparse_array_texture_layers != 66083)
+        if (status == 0 && screen->caps.max_sparse_array_texture_layers != 2147549731u)
             status = 1177;
-        if (status == 0 && screen->caps.max_constant_buffer_size != 66084)
+        if (status == 0 && screen->caps.max_constant_buffer_size != 2147549732u)
             status = 1178;
-        if (status == 0 && screen->caps.query_timestamp_bits != 66085)
+        if (status == 0 && screen->caps.query_timestamp_bits != 2147549733u)
             status = 1179;
-        if (status == 0 && screen->caps.shader_subgroup_size != 66086)
+        if (status == 0 && screen->caps.shader_subgroup_size != 2147549734u)
             status = 1180;
-        if (status == 0 && screen->caps.shader_subgroup_supported_stages != 66087)
+        if (status == 0 && screen->caps.shader_subgroup_supported_stages != 2147549735u)
             status = 1181;
-        if (status == 0 && screen->caps.shader_subgroup_supported_features != 66088)
+        if (status == 0 && screen->caps.shader_subgroup_supported_features != 2147549736u)
             status = 1182;
-        if (status == 0 && screen->caps.shader_pixel_local_storage_size != 66089)
+        if (status == 0 && screen->caps.shader_pixel_local_storage_size != 2147549737u)
             status = 1183;
-        if (status == 0 && screen->caps.shader_pixel_local_storage_fast_size != 66090)
+        if (status == 0 && screen->caps.shader_pixel_local_storage_fast_size != 2147549738u)
             status = 1184;
-        if (status == 0 && screen->caps.multiview != 66091)
+        if (status == 0 && screen->caps.multiview != 2147549739u)
             status = 1185;
-        if (status == 0 && screen->caps.max_label_length != 66092)
+        if (status == 0 && screen->caps.max_label_length != 2147549740u)
             status = 1186;
-        if (status == 0 && screen->caps.max_timeline_semaphore_difference != 4294967853)
+        if (status == 0 && screen->caps.max_timeline_semaphore_difference != 9223372041149743661ull)
             status = 1187;
-        if (status == 0 && screen->caps.map_client_pointer != 66094)
+        if (status == 0 && screen->caps.map_client_pointer != 2147549742u)
             status = 1188;
-        if (status == 0 && screen->caps.min_vma != 4294967855)
+        if (status == 0 && screen->caps.min_vma != 9223372041149743663ull)
             status = 1189;
-        if (status == 0 && screen->caps.max_vma != 4294967856)
+        if (status == 0 && screen->caps.max_vma != 9223372041149743664ull)
             status = 1190;
-        if (status == 0 && screen->caps.hw_clear_buffer_sizes != 817)
+        if (status == 0 && screen->caps.hw_clear_buffer_sizes != 33585u)
             status = 1191;
-        if (status == 0 && screen->caps.device_type != 66098)
+        if (status == 0 && screen->caps.device_type != 2147549746u)
             status = 1192;
-        if (status == 0 && screen->caps.vertex_input_alignment != 66099)
+        if (status == 0 && screen->caps.vertex_input_alignment != 2147549747u)
             status = 1193;
-        if (status == 0 && screen->caps.endianness != 66100)
+        if (status == 0 && screen->caps.endianness != 2147549748u)
             status = 1194;
-        if (status == 0 && screen->caps.point_size_fixed != 66101)
+        if (status == 0 && screen->caps.point_size_fixed != 2147549749u)
             status = 1195;
         if (status == 0 && screen->caps.min_line_width != 1566.25f)
             status = 1196;
@@ -3929,45 +3968,45 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 1209;
         if (status == 0 && screen->caps.conservative_raster_dilate_granularity != 1580.25f)
             status = 1210;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_total_count != 66117)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_total_count != 2147549765u)
             status = 1211;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_total_count != 66118)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_total_count != 2147549766u)
             status = 1212;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_invocations != 66119)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_invocations != 2147549767u)
             status = 1213;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_invocations != 66120)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_invocations != 2147549768u)
             status = 1214;
-        if (status == 0 && screen->caps.mesh.max_task_payload_size != 66121)
+        if (status == 0 && screen->caps.mesh.max_task_payload_size != 2147549769u)
             status = 1215;
-        if (status == 0 && screen->caps.mesh.max_task_shared_memory_size != 66122)
+        if (status == 0 && screen->caps.mesh.max_task_shared_memory_size != 2147549770u)
             status = 1216;
-        if (status == 0 && screen->caps.mesh.max_mesh_shared_memory_size != 66123)
+        if (status == 0 && screen->caps.mesh.max_mesh_shared_memory_size != 2147549771u)
             status = 1217;
-        if (status == 0 && screen->caps.mesh.max_task_payload_and_shared_memory_size != 66124)
+        if (status == 0 && screen->caps.mesh.max_task_payload_and_shared_memory_size != 2147549772u)
             status = 1218;
-        if (status == 0 && screen->caps.mesh.max_mesh_payload_and_shared_memory_size != 66125)
+        if (status == 0 && screen->caps.mesh.max_mesh_payload_and_shared_memory_size != 2147549773u)
             status = 1219;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_memory_size != 66126)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_memory_size != 2147549774u)
             status = 1220;
-        if (status == 0 && screen->caps.mesh.max_mesh_payload_and_output_memory_size != 66127)
+        if (status == 0 && screen->caps.mesh.max_mesh_payload_and_output_memory_size != 2147549775u)
             status = 1221;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_vertices != 66128)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_vertices != 2147549776u)
             status = 1222;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_primitives != 66129)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_primitives != 2147549777u)
             status = 1223;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_components != 66130)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_components != 2147549778u)
             status = 1224;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_layers != 66131)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_layers != 2147549779u)
             status = 1225;
-        if (status == 0 && screen->caps.mesh.max_mesh_multiview_view_count != 66132)
+        if (status == 0 && screen->caps.mesh.max_mesh_multiview_view_count != 2147549780u)
             status = 1226;
-        if (status == 0 && screen->caps.mesh.mesh_output_per_vertex_granularity != 66133)
+        if (status == 0 && screen->caps.mesh.mesh_output_per_vertex_granularity != 2147549781u)
             status = 1227;
-        if (status == 0 && screen->caps.mesh.mesh_output_per_primitive_granularity != 66134)
+        if (status == 0 && screen->caps.mesh.mesh_output_per_primitive_granularity != 2147549782u)
             status = 1228;
-        if (status == 0 && screen->caps.mesh.max_preferred_task_work_group_invocations != 66135)
+        if (status == 0 && screen->caps.mesh.max_preferred_task_work_group_invocations != 2147549783u)
             status = 1229;
-        if (status == 0 && screen->caps.mesh.max_preferred_mesh_work_group_invocations != 66136)
+        if (status == 0 && screen->caps.mesh.max_preferred_mesh_work_group_invocations != 2147549784u)
             status = 1230;
         if (status == 0 && screen->caps.mesh.mesh_prefers_local_invocation_vertex_output != 0)
             status = 1231;
@@ -3977,65 +4016,65 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 1233;
         if (status == 0 && screen->caps.mesh.mesh_prefers_compact_primitive_output != 0)
             status = 1234;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_count[0] != 66141)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_count[0] != 2147549789u)
             status = 1235;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_count[1] != 66142)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_count[1] != 2147549790u)
             status = 1236;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_count[2] != 66143)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_count[2] != 2147549791u)
             status = 1237;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[0] != 66144)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[0] != 2147549792u)
             status = 1238;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[1] != 66145)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[1] != 2147549793u)
             status = 1239;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[2] != 66146)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[2] != 2147549794u)
             status = 1240;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_size[0] != 66147)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_size[0] != 2147549795u)
             status = 1241;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_size[1] != 66148)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_size[1] != 2147549796u)
             status = 1242;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_size[2] != 66149)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_size[2] != 2147549797u)
             status = 1243;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[0] != 66150)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[0] != 2147549798u)
             status = 1244;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[1] != 66151)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[1] != 2147549799u)
             status = 1245;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[2] != 66152)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[2] != 2147549800u)
             status = 1246;
         if (status == 0 && screen->caps.mesh.pipeline_statistic_queries != 0)
             status = 1247;
-        if (status == 0 && screen->compute_caps.address_bits != 66154)
+        if (status == 0 && screen->compute_caps.address_bits != 2147549802u)
             status = 1248;
-        if (status == 0 && screen->compute_caps.grid_dimension != 66155)
+        if (status == 0 && screen->compute_caps.grid_dimension != 2147549803u)
             status = 1249;
-        if (status == 0 && screen->compute_caps.max_grid_size[0] != 66156)
+        if (status == 0 && screen->compute_caps.max_grid_size[0] != 2147549804u)
             status = 1250;
-        if (status == 0 && screen->compute_caps.max_grid_size[1] != 66157)
+        if (status == 0 && screen->compute_caps.max_grid_size[1] != 2147549805u)
             status = 1251;
-        if (status == 0 && screen->compute_caps.max_grid_size[2] != 66158)
+        if (status == 0 && screen->compute_caps.max_grid_size[2] != 2147549806u)
             status = 1252;
-        if (status == 0 && screen->compute_caps.max_block_size[0] != 66159)
+        if (status == 0 && screen->compute_caps.max_block_size[0] != 2147549807u)
             status = 1253;
-        if (status == 0 && screen->compute_caps.max_block_size[1] != 66160)
+        if (status == 0 && screen->compute_caps.max_block_size[1] != 2147549808u)
             status = 1254;
-        if (status == 0 && screen->compute_caps.max_block_size[2] != 66161)
+        if (status == 0 && screen->compute_caps.max_block_size[2] != 2147549809u)
             status = 1255;
-        if (status == 0 && screen->compute_caps.max_threads_per_block != 66162)
+        if (status == 0 && screen->compute_caps.max_threads_per_block != 2147549810u)
             status = 1256;
-        if (status == 0 && screen->compute_caps.max_local_size != 66163)
+        if (status == 0 && screen->compute_caps.max_local_size != 2147549811u)
             status = 1257;
-        if (status == 0 && screen->compute_caps.max_clock_frequency != 66164)
+        if (status == 0 && screen->compute_caps.max_clock_frequency != 2147549812u)
             status = 1258;
-        if (status == 0 && screen->compute_caps.max_compute_units != 66165)
+        if (status == 0 && screen->compute_caps.max_compute_units != 2147549813u)
             status = 1259;
-        if (status == 0 && screen->compute_caps.max_subgroups != 66166)
+        if (status == 0 && screen->compute_caps.max_subgroups != 2147549814u)
             status = 1260;
-        if (status == 0 && screen->compute_caps.subgroup_sizes != 66167)
+        if (status == 0 && screen->compute_caps.subgroup_sizes != 2147549815u)
             status = 1261;
-        if (status == 0 && screen->compute_caps.max_variable_threads_per_block != 66168)
+        if (status == 0 && screen->compute_caps.max_variable_threads_per_block != 2147549816u)
             status = 1262;
-        if (status == 0 && screen->compute_caps.max_mem_alloc_size != 4294967929)
+        if (status == 0 && screen->compute_caps.max_mem_alloc_size != 9223372041149743737ull)
             status = 1263;
-        if (status == 0 && screen->compute_caps.max_global_size != 4294967930)
+        if (status == 0 && screen->compute_caps.max_global_size != 9223372041149743738ull)
             status = 1264;
     }
     screen->destroy(screen);
@@ -4065,10 +4104,10 @@ static void filled_shader_state(struct pipe_shader_state *state)
 {
     memset(state, 0, sizeof *state);
     state->stream_output.num_outputs = 128;
-    state->stream_output.stride[0] = 7258;
-    state->stream_output.stride[1] = 7259;
-    state->stream_output.stride[2] = 7260;
-    state->stream_output.stride[3] = 7261;
+    state->stream_output.stride[0] = 40026u;
+    state->stream_output.stride[1] = 40027u;
+    state->stream_output.stride[2] = 40028u;
+    state->stream_output.stride[3] = 40029u;
     state->stream_output.output[0].register_index = 14;
     state->stream_output.output[0].start_component = 3;
     state->stream_output.output[0].num_components = 2;
@@ -4843,7 +4882,7 @@ static void filled_shader_state(struct pipe_shader_state *state)
 static void filled_compute_state(struct pipe_compute_state *state)
 {
     memset(state, 0, sizeof *state);
-    state->static_shared_mem = 73311;
+    state->static_shared_mem = 2147556959u;
 }
 
 
@@ -4973,4 +5012,42 @@ void wc_caller_program_delete(uintptr_t context, int which, uintptr_t state)
     default:
         break;
     }
+}
+
+/* The draw `draw` given through the context at `context` as a hostile Mesa may give it (draw_vbo). Mesa's draw structure
+ * starts with every byte 0xa5, so a field the glue reads that the draw does not set is not zero: a draw not indexed sets
+ * no member of the index union beyond the address given, which must not be read. */
+void wc_caller_draw(uintptr_t context, const struct wc_caller_draw *draw)
+{
+    struct pipe_context *ctx = (struct pipe_context *)context;
+    struct pipe_draw_info info;
+    memset(&info, 0xa5, sizeof info);
+    info.mode = (enum mesa_prim)draw->mode;
+    info.index_size = (uint16_t)draw->index_size;
+    info.primitive_restart = draw->primitive_restart != 0;
+    info.has_user_indices = draw->has_user_indices != 0;
+    info.index_bounds_valid = draw->index_bounds_valid != 0;
+    info.increment_draw_id = draw->increment_draw_id != 0;
+    info.index_bias_varies = draw->index_bias_varies != 0;
+    info.was_line_loop = draw->was_line_loop != 0;
+    info._pad = draw->pad & 3;
+    info.start_instance = draw->start_instance;
+    info.instance_count = draw->instance_count;
+    info.restart_index = draw->restart_index;
+    info.min_index = draw->min_index;
+    info.max_index = draw->max_index;
+    if (draw->has_user_indices)
+        info.index.user = (const void *)draw->index;
+    else
+        info.index.resource = (struct pipe_resource *)draw->index;
+    struct pipe_draw_indirect_info indirect;
+    memset(&indirect, 0, sizeof indirect);
+    indirect.offset = draw->offset;
+    indirect.stride = draw->stride;
+    indirect.draw_count = draw->draw_count;
+    indirect.indirect_draw_count_offset = draw->indirect_draw_count_offset;
+    indirect.buffer = (struct pipe_resource *)draw->buffer;
+    indirect.indirect_draw_count = (struct pipe_resource *)draw->indirect_draw_count;
+    indirect.count_from_stream_output = (struct pipe_stream_output_target *)draw->count_from_stream_output;
+    ctx->draw_vbo(ctx, draw->info_given ? &info : NULL, draw->drawid_offset, draw->indirect_given ? &indirect : NULL, (const struct pipe_draw_start_count_bias *)draw->draws, draw->num_draws);
 }
