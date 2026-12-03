@@ -60,6 +60,7 @@ mod convert_tables;
 mod copies;
 mod copy_routes;
 mod depth_probe;
+mod draw_state;
 mod fills;
 mod first_draws;
 mod packed_blend;

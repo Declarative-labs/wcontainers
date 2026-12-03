@@ -353,3 +353,173 @@ fn each_primitive_blends_with_what_the_last_left_rounded() {
         );
     }
 }
+
+/// A blend that reads the target in a packed slot splits the pass between primitives; one that
+/// does not, or reads only an unpacked slot, does not.
+///
+/// A list of 4 triangles. Colour slot 0 is `rgba8unorm`, slot 1 `b5g6r5unorm`; each blend case
+/// gives slot 0's and slot 1's blends (none: written over). A blend reads the target where its
+/// destination factor is not zero, where its operation is min or max, or where its source factor
+/// names the destination (`Dst`, `OneMinusDst`, their alphas, `SrcAlphaSaturated`): colour or
+/// alpha alike. Reading slot 1 splits the pass 3 times (`PackedTargetReadByBlend`) and leaves
+/// slot 1 rounded after each triangle; a blend adding with no split would leave fewer steps.
+#[test]
+fn blends_reading_a_packed_slot_split_between_primitives() {
+    use wcontainers_gpu::state::BlendDesc;
+    let c = |src, dst, op| BlendComponent { src, dst, op };
+    let (one, zero) = (BlendFactor::One, BlendFactor::Zero);
+    let add = c(one, one, BlendOp::Add);
+    let over = c(one, zero, BlendOp::Add);
+    let max = c(one, zero, BlendOp::Max);
+    let times_dst = c(BlendFactor::Dst, zero, BlendOp::Add);
+    let saturated = c(BlendFactor::SrcAlphaSaturated, zero, BlendOp::Add);
+    // (case, slot 0's blend, slot 1's blend, splits, slot 1's steps: None where not stated).
+    type Blend = Option<(BlendComponent, BlendComponent)>;
+    let cases: [(&str, Blend, Blend, u64, Option<u32>); 9] = [
+        ("slot 1 adds", None, Some((add, add)), 3, Some(4)),
+        (
+            "slot 1 adds colour, alpha written over",
+            None,
+            Some((add, over)),
+            3,
+            Some(4),
+        ),
+        (
+            "slot 1 colour written over, alpha adds",
+            None,
+            Some((over, add)),
+            3,
+            Some(1),
+        ),
+        (
+            "slot 1 takes the larger",
+            None,
+            Some((max, max)),
+            3,
+            Some(1),
+        ),
+        (
+            "slot 1 times its target",
+            None,
+            Some((times_dst, times_dst)),
+            3,
+            Some(0),
+        ),
+        (
+            "slot 1 source alpha saturated",
+            None,
+            Some((saturated, over)),
+            3,
+            None,
+        ),
+        ("slot 1 written over", None, Some((over, over)), 0, Some(1)),
+        ("slot 1 with no blend", Some((add, add)), None, 0, Some(1)),
+        (
+            "slot 0 adds, slot 1 written over",
+            Some((add, add)),
+            Some((over, over)),
+            0,
+            Some(1),
+        ),
+    ];
+    let mut b = device();
+    let (five, six) = (STEP_PART / 31.0, STEP_PART / 63.0);
+    let source = format!(
+        "
+struct Out {{ @location(0) a: vec4f, @location(1) b: vec4f }}
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {{
+    let corner = i % 3u;
+    let p = vec2f(f32((corner << 1u) & 2u), f32(corner & 2u));
+    return vec4f(p * 4.0 - 1.0, 0.0, 1.0);
+}}
+@fragment fn ps() -> Out {{
+    let c = vec4f({five:.9}, {six:.9}, {five:.9}, 0.5);
+    return Out(c, c);
+}}
+"
+    );
+    let program = draw::program(&mut b, &source).unwrap();
+    let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
+    let raster = b.create_raster(&draw::solid()).unwrap();
+    let layout = b.create_vertex_layout(&draw::layout(&[], &[])).unwrap();
+    for (what, slot0, slot1, splits, steps) in cases {
+        let mut desc: BlendDesc = draw::opaque();
+        desc.same_for_all = false;
+        desc.targets[0].blend = slot0;
+        desc.targets[1].blend = slot1;
+        let blend = b.create_blend(&desc).unwrap();
+        let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+        let (_, plain) = draw::texture_2d(&mut b, Format::Rgba8Unorm, SIDE, SIDE, usage).unwrap();
+        let (packed, packed_view) =
+            draw::texture_2d(&mut b, Format::B5g6r5Unorm, SIDE, SIDE, usage).unwrap();
+        let mut pass = PassDesc {
+            colors: Default::default(),
+            depth: None,
+            empty: None,
+            occlusion: None,
+        };
+        for (slot, view) in [&plain, &packed_view].into_iter().enumerate() {
+            pass.colors[slot] = Some(ColorAttachment {
+                view,
+                depth_slice: 0,
+                resolve: None,
+                load: LoadOp::Clear([0; 4]),
+                store: StoreOp::Store,
+            });
+        }
+        let before = b.slow_paths().counts[SlowPath::PackedTargetReadByBlend as usize];
+        b.begin_pass(&pass);
+        b.draw(&DrawCall {
+            program: &program,
+            blend: &blend,
+            depth_stencil: &depth_stencil,
+            raster: &raster,
+            vertex_layout: &layout,
+            bindings: [None; 4],
+            vertex_buffers: &[],
+            index: None,
+            topology: Topology::TriangleList,
+            restart: false,
+            viewports: &[],
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [0; 2],
+            immediates: &[],
+            range: DrawRange::Vertices {
+                first: 0,
+                count: 12,
+                first_instance: 0,
+                instances: 1,
+            },
+        });
+        b.end_pass();
+        let split = b.slow_paths().counts[SlowPath::PackedTargetReadByBlend as usize] - before;
+        assert_eq!(split, splits, "{what}: splits");
+        let source = ReadSource::Texture {
+            region: TextureRegion {
+                texture: &packed,
+                mip: 0,
+                layer: 0,
+                origin: Origin::default(),
+                stencil: false,
+            },
+            extent: Extent {
+                width: SIDE,
+                height: SIDE,
+                depth_or_layers: 1,
+            },
+        };
+        let rb = b.read_back(&source).unwrap();
+        b.submit();
+        b.wait_read(&rb);
+        let mut bytes = vec![0; (SIDE * SIDE * 2) as usize];
+        b.finish_read(rb, &mut bytes);
+        if let Some(n) = steps {
+            let want: Vec<u8> = (0..SIDE * SIDE)
+                .flat_map(|_| texel(n).to_le_bytes())
+                .collect();
+            assert_eq!(bytes, want, "{what}: slot 1");
+        }
+        assert_eq!(b.status(), DeviceStatus::Ok, "{what}");
+    }
+}
