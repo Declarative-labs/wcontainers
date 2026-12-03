@@ -1419,7 +1419,8 @@ fn aspect_as_colour(
         depth_or_layers: extent.depth_or_layers,
         mip_levels: 1,
         samples: 1,
-        usage: TextureUsage::RENDER.union(TextureUsage::COPY_SRC),
+        // Copied out of as every texture whose format allows it is (`create_texture`).
+        usage: TextureUsage::RENDER,
         cube: false,
         reinterpret: false,
     }) else {

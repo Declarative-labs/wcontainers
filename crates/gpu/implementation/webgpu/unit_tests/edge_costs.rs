@@ -92,6 +92,31 @@ fn copies_merge_only_the_words_they_part_cover() {
     }
 }
 
+/// A copy within one buffer keeps the source's place in a word through its temporary.
+///
+/// 1000 bytes from byte 1 to byte 5 of one buffer go through a temporary buffer: both copies, into
+/// it and out of it, are at the same place in a word, so each merges only its 3-byte head and
+/// 1-byte tail: 8 bytes in 4 pieces.
+#[test]
+fn a_copy_within_one_buffer_merges_only_its_edges() {
+    let mut b = device();
+    let total = 1100u64;
+    let x = buffer(&mut b, total, BufferUsage::empty(), MapIntent::Rarely);
+    let bytes: Vec<u8> = (0..total).map(|i| (i * 7 + i / 251) as u8).collect();
+    b.write_buffer(&x, 0, &bytes, WriteMode::Ordered);
+    let before = (b.counters().edge_bytes, b.counters().edge_pieces);
+    b.copy_buffer(&x, 1, &x, 5, 1000);
+    let after = (b.counters().edge_bytes, b.counters().edge_pieces);
+    assert_eq!((after.0 - before.0, after.1 - before.1), (8, 4));
+    let rb = read_buffer_back(&mut b, &x, total);
+    b.submit();
+    let got = finish(&mut b, rb, total as usize);
+    let mut want = bytes.clone();
+    want[5..1005].copy_from_slice(&bytes[1..1001]);
+    assert_eq!(got, want);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// A merge as large as a piece is one piece; one byte more is two.
 ///
 /// On the device as made (its limits the adapter's), and on one made with a storage binding of

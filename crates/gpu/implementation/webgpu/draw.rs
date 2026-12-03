@@ -1192,9 +1192,6 @@ pub(crate) fn begin_pass_impl(gpu: &mut WebGpu, pass: &PassDesc<'_, WebGpu>) {
         },
         None => None,
     };
-    if let Some(set) = &occlusion_set {
-        set.settle();
-    }
     let first_page = occlusion_set.as_ref().map(|q| q.page(0));
     let mut rp = open(gpu.encoder(), &colors, &depth, first_page.as_ref(), false);
     for (i, bits) in by_draw {

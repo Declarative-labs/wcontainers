@@ -457,3 +457,35 @@ fn queries_out_of_turn_fail_the_device() {
     b.end_query();
     assert_eq!(b.status(), refused, "an end outside a pass");
 }
+
+/// A resolve of the last query of the first page leaves the first query of the next page out.
+///
+/// A set of 4097 queries has two own pages. Query 4095 draws once in its own slot; query 4096,
+/// whose own page is the second, is begun on the first (in a spare slot of the second, after a
+/// split) and carried across 2 more splits, drawing in each stretch. The resolve of `4095..4096`
+/// gives one triangle; that of `4096..4097` three.
+#[test]
+fn a_resolve_ends_at_a_page_before_a_carried_query() {
+    let mut b = device();
+    let p = draw::prepare(&mut b, scene::Scene::Triangle, draw::Twist::None).unwrap();
+    let t = draw::targets(&mut b, None).unwrap();
+    let scratch = buffer(&mut b, 16, BufferUsage::empty(), MapIntent::Rarely);
+    let sink = buffer(&mut b, 16, BufferUsage::empty(), MapIntent::Rarely);
+    let set = b.create_query_set(QueryKind::OcclusionAny, 4097).unwrap();
+    b.copy_buffer(&scratch, 0, &sink, 0, 16);
+    b.begin_pass(&pass_of(&t, &set));
+    run(&mut b, &p, &scratch, 4095, (1, 1));
+    run(&mut b, &p, &scratch, 4096, (3, 0b111));
+    b.end_pass();
+    let (last, last_read) = results(&mut b, &set, 4095, 1);
+    let one = last[0];
+    assert!(one > 0, "the triangle passes samples");
+    assert_eq!(last_read, [one], "query 4095 read");
+    let (next, next_read) = results(&mut b, &set, 4096, 1);
+    assert_eq!(
+        (next, next_read),
+        (vec![3 * one], vec![3 * one]),
+        "query 4096"
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
