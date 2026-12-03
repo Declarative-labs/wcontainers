@@ -625,8 +625,7 @@ fn host_choices() -> Choices {
     choices
 }
 
-/// What one behavior of `word` does from `processor`: the processor after it, its exception's fault address without
-/// bits 63 to 60 (which Linux documents a fault address need not keep), and the memory it writes.
+/// What one behavior of `word` does from `processor`: the processor after it and the memory it writes.
 fn outcome(
     behavior: &<Arm64<User> as ProcessorArchitecture>::PreciseInstruction,
     processor: &Processor<()>,
@@ -637,12 +636,8 @@ fn outcome(
         mutations: memory.as_slice(),
     };
     let Ok(after) = behavior.simulate(processor, snapshot, &mut changes);
-    let mut after = after.processor;
-    if let Some(Exception::DataAbort { address, .. }) = &mut after.exception {
-        *address &= u64::MAX >> 4;
-    }
     (
-        after,
+        after.processor,
         changes.into_iter().map(MemoryDelta::into_owned).collect(),
     )
 }
@@ -762,12 +757,10 @@ fn simulate(
 /// the value that says a feature is not there, which for some fields is not 0. Linux 7.0 on the ARM64 machine shows
 /// those (MEASURED, run 21): ID_AA64PFR0_EL1 EL0 and EL1 1 (64-bit only), ID_AA64DFR0_EL1 DebugVer 6 (Armv8 debug),
 /// ID_AA64MMFR0_EL1 TGran4 and TGran64 0xf (not supported), TGran16_2, TGran64_2 and TGran4_2 1 (as stage 1).
+/// The model traps only reads of op0 3, and of op1 0 only those of CRn 0 (MEASURED in run 21 over every `mrs` and
+/// `msr` word), so op1 and CRm are all that tell Linux's space here.
 fn linux_emulates(access: &wcontainers_processor_architecture_arm64::SystemAccess) -> Option<u64> {
-    use wcontainers_processor_architecture_arm64::AccessDirection;
-    if access.direction != AccessDirection::Read
-        || (access.op0, access.op1, access.crn) != (3, 0, 0)
-        || access.crm == 1
-    {
+    if access.op1 != 0 || access.crm == 1 {
         return None;
     }
     Some(match (access.crm, access.op2) {
@@ -3038,14 +3031,14 @@ fn an_id_register_reads_as_linux_shows_it_for_the_cpu_we_present() {
 }
 
 /// [`is_event`] at the targets that tell its rule from its neighbours: a branch to its own word counts, to the next
-/// does not; `b` forward by 2 to the 24th words (bit 24 of imm26 set, bit 25 clear) does not; `b` back 2 words from
+/// does not; `b` forward by 2 to the 24th words (bit 24 of imm26 set, bit 25 clear) from 0x10000000 does not; `b` back 2 words from
 /// address 8 reaches address 0 and counts; `b.eq` and `tbz` back one word count, forward one do not.
 #[test]
 fn an_event_is_a_branch_to_its_own_word_or_below() {
     for (word, at, event) in [
         (0x1400_0000, GUEST, true),
         (0x1400_0001, GUEST, false),
-        (0x1500_0000, GUEST, false),
+        (0x1500_0000, 0x1000_0000, false),
         (0x17ff_ffff, GUEST, true),
         (0x17ff_fffe, 8, true),
         (0x54ff_ffe0, GUEST, true),
