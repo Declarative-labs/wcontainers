@@ -134,13 +134,14 @@ fn merge_piece(
     let align = u64::from(gpu.caps.limits.min_storage_offset_alignment);
     // Each buffer is bound from the aligned offset below the range to the word after it.
     let window = |at: u64| {
-        let start = at & !(STORAGE_WORD - 1) & !(align - 1);
+        let start = at & !(align.max(STORAGE_WORD) - 1);
         (start, (at + size).next_multiple_of(STORAGE_WORD) - start)
     };
     let (dst_start, dst_len) = window(dst_at);
     let (src_start, src_len) = window(src_at);
     let first_word = ((dst_at & !(STORAGE_WORD - 1)) - dst_start) / STORAGE_WORD;
     let words = (dst_len - first_word * STORAGE_WORD) / STORAGE_WORD;
+    gpu.counters.edge_words += words;
     // Whole workgroups, then one workgroup a word for the rest: every invocation has its word.
     let whole = words / GROUP;
     let edge = gpu.edge.as_ref().expect("made above");

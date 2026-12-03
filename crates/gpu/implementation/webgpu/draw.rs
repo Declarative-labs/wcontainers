@@ -64,6 +64,8 @@ pub(crate) struct Counters {
     /// merged them in (edge.rs).
     pub(crate) edge_bytes: u64,
     pub(crate) edge_pieces: u64,
+    /// Words the edge program merged into, one invocation each.
+    pub(crate) edge_words: u64,
     /// Dispatches of the program converting vertex streams (vertex.rs).
     pub(crate) conversion_dispatches: u64,
 }
@@ -1636,14 +1638,12 @@ fn draw_in(
         if !same_set {
             set.mark_used(gpu.serial);
         }
-        if !bound || !same_set {
-            last.groups[i] = Some(LastGroup {
-                set: set.clone(),
-                group,
-                offsets,
-                count,
-            });
-        }
+        last.groups[i] = Some(LastGroup {
+            set: set.clone(),
+            group,
+            offsets,
+            count,
+        });
     }
     last.vertex
         .resize(last.vertex.len().max(call.vertex_buffers.len()), None);

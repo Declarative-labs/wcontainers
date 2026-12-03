@@ -24,6 +24,11 @@ use wcontainers_gpu_webgpu::WebGpu;
 use crate::GROUP;
 use wcontainers_gpu::STORAGE_WORD as WORD;
 
+/// The words a merge of `n` bytes from `at` touches, one invocation of the program each.
+fn touched(at: u64, n: u64) -> u64 {
+    (at + n).div_ceil(WORD) - at / WORD
+}
+
 /// The largest piece the edge program merges on a device with `limits`.
 fn largest_piece(limits: &wgpu::Limits) -> u64 {
     let groups = (u64::from(limits.max_compute_workgroups_per_dimension) - 1) * GROUP * WORD;
@@ -38,7 +43,7 @@ fn largest_piece(limits: &wgpu::Limits) -> u64 {
 /// Copies `size` bytes from `src_at` to `dst_at` between two buffers of `total` bytes, the source
 /// counting up and the destination 0xee; checks the bytes against the copy done on the host and
 /// answers the edge bytes and pieces the copy took.
-fn copy(b: &mut WebGpu, total: u64, src_at: u64, dst_at: u64, size: u64) -> (u64, u64) {
+fn copy(b: &mut WebGpu, total: u64, src_at: u64, dst_at: u64, size: u64) -> (u64, u64, u64) {
     let (s, d) = (
         buffer(b, total, BufferUsage::empty(), MapIntent::Rarely),
         buffer(b, total, BufferUsage::empty(), MapIntent::Rarely),
@@ -46,9 +51,13 @@ fn copy(b: &mut WebGpu, total: u64, src_at: u64, dst_at: u64, size: u64) -> (u64
     let src: Vec<u8> = (0..total).map(|i| (i * 7 + i / 251) as u8).collect();
     b.write_buffer(&s, 0, &src, WriteMode::Ordered);
     b.write_buffer(&d, 0, &vec![0xee; total as usize], WriteMode::Ordered);
-    let before = (b.counters().edge_bytes, b.counters().edge_pieces);
+    let counts = |b: &WebGpu| {
+        let c = b.counters();
+        (c.edge_bytes, c.edge_pieces, c.edge_words)
+    };
+    let before = counts(b);
     b.copy_buffer(&s, src_at, &d, dst_at, size);
-    let after = (b.counters().edge_bytes, b.counters().edge_pieces);
+    let after = counts(b);
     let rb = read_buffer_back(b, &d, total);
     b.submit();
     let got = finish(b, rb, total as usize);
@@ -61,7 +70,7 @@ fn copy(b: &mut WebGpu, total: u64, src_at: u64, dst_at: u64, size: u64) -> (u64
         "bytes wrong copying {size} from {src_at} to {dst_at}"
     );
     assert_eq!(b.status(), DeviceStatus::Ok);
-    (after.0 - before.0, after.1 - before.1)
+    (after.0 - before.0, after.1 - before.1, after.2 - before.2)
 }
 
 /// Copies at the same place in a word merge only their edges; others merge whole.
@@ -70,23 +79,27 @@ fn copy(b: &mut WebGpu, total: u64, src_at: u64, dst_at: u64, size: u64) -> (u64
 #[test]
 fn copies_merge_only_the_words_they_part_cover() {
     let mut b = device();
-    let cases: [(u64, u64, u64, (u64, u64)); 7] = [
+    // (source, destination, size, the merged ranges of the destination as (start, bytes)).
+    let cases: [(u64, u64, u64, &[(u64, u64)]); 7] = [
         // In whole words: no merge.
-        (4, 8, 16, (0, 0)),
+        (4, 8, 16, &[]),
         // The same place: 3 bytes to the next word, 996 natively, 1 after.
-        (1, 5, 1000, (4, 2)),
+        (1, 5, 1000, &[(5, 3), (1004, 1)]),
         // The same place, no head: 4 natively, 2 after.
-        (4, 8, 6, (2, 1)),
+        (4, 8, 6, &[(12, 2)]),
         // The same place, inside one word.
-        (3, 7, 1, (1, 1)),
+        (3, 7, 1, &[(7, 1)]),
         // The same place, a head and nothing after: 2 bytes, then 8 natively.
-        (6, 10, 10, (2, 1)),
+        (6, 10, 10, &[(10, 2)]),
         // Different places: merged whole.
-        (1, 2, 1000, (1000, 1)),
-        (0, 3, 9, (9, 1)),
+        (1, 2, 1000, &[(2, 1000)]),
+        (0, 3, 9, &[(3, 9)]),
     ];
-    for (src_at, dst_at, size, want) in cases {
+    for (src_at, dst_at, size, merged) in cases {
         let got = copy(&mut b, 1100, src_at, dst_at, size);
+        let bytes = merged.iter().map(|m| m.1).sum();
+        let words = merged.iter().map(|&(at, n)| touched(at, n)).sum();
+        let want = (bytes, merged.len() as u64, words);
         assert_eq!(got, want, "{size} bytes from {src_at} to {dst_at}");
     }
 }
@@ -103,10 +116,17 @@ fn a_copy_within_one_buffer_merges_only_its_edges() {
     let x = buffer(&mut b, total, BufferUsage::empty(), MapIntent::Rarely);
     let bytes: Vec<u8> = (0..total).map(|i| (i * 7 + i / 251) as u8).collect();
     b.write_buffer(&x, 0, &bytes, WriteMode::Ordered);
-    let before = (b.counters().edge_bytes, b.counters().edge_pieces);
+    let counts = |b: &WebGpu| {
+        let c = b.counters();
+        (c.edge_bytes, c.edge_pieces, c.edge_words)
+    };
+    let before = counts(&b);
     b.copy_buffer(&x, 1, &x, 5, 1000);
-    let after = (b.counters().edge_bytes, b.counters().edge_pieces);
-    assert_eq!((after.0 - before.0, after.1 - before.1), (8, 4));
+    let after = counts(&b);
+    // Into the temporary at byte 1: 3 bytes from 1, 1 from 1000; out of it to byte 5: 3 from 5,
+    // 1 from 1004. A word each.
+    let delta = (after.0 - before.0, after.1 - before.1, after.2 - before.2);
+    assert_eq!(delta, (8, 4, 4));
     let rb = read_buffer_back(&mut b, &x, total);
     b.submit();
     let got = finish(&mut b, rb, total as usize);
@@ -141,7 +161,12 @@ fn merges_split_into_pieces_within_the_limits() {
         for (size, pieces) in [(piece, 1), (piece + 1, 2)] {
             let total = start + size + 24;
             let got = copy(&mut b, total, start + 9, start + 10, size);
-            assert_eq!(got, (size, pieces), "{size} bytes, small binding {small}");
+            // Pieces of `piece` bytes from the destination's start, the last the rest.
+            let words = (0..pieces)
+                .map(|k| touched(start + 10 + k * piece, piece.min(size - k * piece)))
+                .sum();
+            let want = (size, pieces, words);
+            assert_eq!(got, want, "{size} bytes, small binding {small}");
         }
     }
 }
