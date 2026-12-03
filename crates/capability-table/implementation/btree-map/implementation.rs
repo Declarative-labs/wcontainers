@@ -146,6 +146,11 @@ impl<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> Capabili
         Ok(BTreeMapTable { ordered: OrderedCapabilities { capabilities: BTreeMap::new() } })
     }
 
+    /// Nothing runs on this table, so a change has nothing more to ensure.
+    open spec fn ensures_on_change(&self, after: &Self) -> bool {
+        true
+    }
+
     closed spec fn state(&self) -> Map<Identifier, Capability> {
         self.ordered.capabilities@
     }
