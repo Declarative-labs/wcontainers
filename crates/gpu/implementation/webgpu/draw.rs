@@ -58,6 +58,10 @@ pub(crate) struct Counters {
     /// Query rings made, which resolved query results are taken from as staged bytes are from
     /// the staging ring.
     pub(crate) query_rings: u64,
+    /// Bytes of buffer copies merged into their words by the edge program, and the pieces it
+    /// merged them in (edge.rs).
+    pub(crate) edge_bytes: u64,
+    pub(crate) edge_pieces: u64,
 }
 
 /// An immutable block, made once per distinct value.

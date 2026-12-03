@@ -112,7 +112,9 @@ fn merge(
         ((u64::from(limits.max_compute_workgroups_per_dimension) - 1) * GROUP * STORAGE_WORD)
             .min(limits.max_storage_buffer_binding_size - align - STORAGE_WORD)
             & !(STORAGE_WORD - 1);
+    gpu.counters.edge_bytes += size;
     for (done, n) in crate::memory::pieces(size, piece) {
+        gpu.counters.edge_pieces += 1;
         merge_piece(gpu, stream, src, src_at + done, dst, dst_at + done, n);
     }
 }
