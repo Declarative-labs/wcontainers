@@ -11,6 +11,78 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## XI. Run of 2026-12-02 evening: D3 step 1, the (heap, index) descriptor line (logs d3d/evidence/run-1205/)
+
+His main moved to 27a4e47dc during the run (an extendable subtrait of volatile bytes, bounded sink and source errors):
+merged with a normal merge (06cc894b5, only Cargo.lock auto-merged). The 35 interface.rs files of his main and the 104
+files beside them are byte-identical here. Every job ran on the ARM64 machine (JOBS.txt maps each job to its log).
+
+### XI.1 The descriptor line (src/api.rs `Exception::Descriptors`, `Exception::DescriptorOf`)
+- The trait: `Descriptor { heap: &DescriptorHeap, index: u32 }` (interface.rs, a new mapping row `Descriptor`):
+  CreateShaderResourceView and CreateRenderTargetView take one, ClearRenderTargetView one, OMSetRenderTargets
+  `&[Descriptor]` (its count and range flag dropped) and `Option<Descriptor>` for the depth stencil view.
+  GetCPUDescriptorHandleForHeapStart and GetDescriptorHandleIncrementSize left the trait: the serving glue answers them.
+- The calling glue: each heap CreateDescriptorHeap made records the system's start, the description's count and type and
+  the device's increment for that type (`record_heap`); a heap or list a method of the device made records that device
+  (`made_by_device`). A descriptor passes only as start + index x increment of a recorded heap, of the call's device and
+  of the type the method takes (D3D12_DESCRIPTOR_HEAP_TYPE_*), the index below the count (templates heaps.rs
+  `system_descriptor`); a list is always passed as an array (FALSE), null when empty.
+- The serving glue: each heap CreateDescriptorHeap serves gets a number of its own (never given twice) and the span
+  2^44 + number x 2^32, descriptors 32 apart; it answers that start and 32 for each heap type itself. A descriptor is
+  decoded back to (heap, index) and refused for an address that is no descriptor, a heap no longer alive or of another
+  type, of another device (its record's relation), or an index past the count of its description (`served_heap`,
+  `served_list`: a range stays in its heap, at most D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT). A heap past the span's room
+  (2^27 + 1 descriptors) is refused before the implementation is asked.
+- Chosen: the serving glue answers its own increment, so that no implementation's answer can make addresses overlap;
+  a range is passed to the system as an array, so that the system never reads past the descriptors the glue checked.
+
+### XI.2 Tests stating each outcome
+- tests/descriptors (C caller of the serving glue over the recorder, and a stand-in d3d12.dll for the calling glue; 17
+  tests, default and AddressSanitizer): a descriptor reaches the implementation as `#DescriptorHeap@<identity> at <index>`
+  and the system as start + index x the stand-in's own increment (CBV 64, RTV 48, DSV 40); refused, each with the
+  implementation or the system given nothing: an index past the count, an address between descriptors, null, below every
+  heap, the largest address, a heap of another type (SRV into RTV, RTV into DSV, DSV as a render target, RTV as the depth
+  stencil view), another device's heap (views, clears, render targets, depth stencil views), a dead heap (and its span
+  never given again), a heap another method made, a heap whose start is zero, a list no device made, nine render
+  targets, a range past its heap. The stand-in writes or reads each descriptor's whole increment in a block of exactly the
+  heap's size: a descriptor past its heap is an AddressSanitizer report.
+- Both glues over the recorder: a list any of the eight device methods makes clears its device's descriptor.
+- Direct3D 12's driver is fuzzed through both glues (hostile tests/fuzz.rs): descriptors of every heap at random indices;
+  every method taking descriptors reached, every object given back, no refusal entry reached.
+
+### XI.3 The check's non-blocking items
+- g3 (`CountFieldName`, read by nothing): removed. g10 (the two readings of an out-pointer): two unit tests.
+- h1, h2 (the C sweep's own condition): one function judges every case and export (`try_null_out`); a self-test over C's
+  own stand-in entries states that an entry skipping its implementation or failing on a null out is not noted answered.
+- b9 and its siblings (a null optional out drops only its own answer): a comparing sweep over the recorders calls each
+  entry with every out given and again with each optional out null, the same arguments, every try; every other fixed out
+  must be the same (374,322 compared, 0 different; all 20 named out-pointers compared). The self-test states that it
+  notes an entry zeroing another out as dropped, and notes nothing for an entry that asks otherwise, has no other out, or
+  writes it only late.
+- The mapping rule: the written test compares MAPPING.md with what the generator states (it had gone stale).
+- Not changed: `MOST_ALIKE` (a degenerate Hash's equal values beyond 16 serve as new objects: the cost bound chosen);
+  the independent reading of the optional outs (no SAL-annotated header on the machine); fd24bc0ed's message.
+
+### XI.4 Results (MEASURED; see XI.5 for the gate)
+- Plants of the descriptor line's generated glue, one per argument, guard and branch (plants_d3.py, 94): at 31099d0d2
+  89 caught, 4 survived (another device's CBV heap for an SRV, another device's DSV heap as a depth view, in the calling
+  glue: tests added), 1 invalid; at 7e7aa468b and at 94a042c7b 94 of 94 caught, every baseline passing.
+- Sibling plants of b9 (plants_cmp.py, 22, the check's b9 among them) and plants of the sweeps' judgment (plants_swp.py,
+  12): at 0f0f6e280 34 of 34 caught.
+- cargo-mutants over every hand-written Rust line this run changed (generator diffs in six rounds, templates heaps.rs and
+  descriptors.rs written into the crate): 266 + 12 + 2 + 23 + 32 + 14 + 2 generator mutants and 88 + 90 template
+  mutants; every missed one answered (code reached by nothing removed, or a test added) and run again: the last rounds
+  0 missed.
+- The gate at 06cc894b5 (his main 27a4e47dc merged; gacd226, exit 0 after 11269 s): generated twice, identical and the
+  same as written; check, clippy, windows-gnu and windows-msvc check, tests, length, exact, ASan tests (0 reports), the C
+  caller (753 of 755 cases, 9 of 9 exports), 1055 marks, the descriptor C caller under ASan (0 reports); fuzz under ASan
+  seeds 31, 32, 33: hostile status 0 (2531, 2453, 2507 s), C caller status 0 (224, 248, 409 s), Direct3D 12 status 0
+  (10,000,000 calls each; seed 33 9,459,637 called; the four descriptor methods reached 9632 to 36,636 times), 0 reports.
+
+### XI.5 Next
+D3, the rest of Direct3D 12's descriptors: GPU descriptor handles and GPU virtual addresses on the (resource, offset)
+line (SetGraphicsRootDescriptorTable, the root views, vertex, index and stream output buffer views).
+
 ## X. Run of 2026-12-02 afternoon: every kind of optional out swept null; serving bounded per hash (logs d3d/evidence/run-1204/)
 
 His main (FETCH_HEAD of his checkout) is still c92aa9f65, inside this branch: nothing to merge; no interface file of his
