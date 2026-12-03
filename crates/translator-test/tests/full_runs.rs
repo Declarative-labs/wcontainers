@@ -2689,7 +2689,8 @@ fn left_by_a_comparison_at_its_top(
 /// that bound itself in or out, unsigned and signed, the signed ones with the counter crossing 0), with the count
 /// before the comparison in the turn (it reads the counter one step ahead) and after it (no step ahead), cover exactly
 /// the bytes the turns touch: four turns from a count before the comparison, five loads from one after it, as the ARM64
-/// conditions decide.
+/// conditions decide. Steps of 3, whose distance to the bound is not a multiple of the step, give the turns the
+/// counter's values in each place's name decide (three or four turns, five loads).
 #[test]
 fn every_counting_exit_relation_and_step_ahead_tests_exactly_its_turns() {
     let loops = [
@@ -2801,6 +2802,60 @@ fn every_counting_exit_relation_and_step_ahead_tests_exactly_its_turns() {
             ),
             -40,
         ),
+        (
+            "up by 3 from 0 while below 10, unsigned (b.lo), the count first: 3, 6, 9 go on, 12 stops",
+            counted_by_a_comparison(
+                0,
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #3),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #10 ; b.lo =>top),
+            ),
+            -32,
+        ),
+        (
+            "up by 3 from 0 while at most 8, unsigned (b.ls), the count first: 3, 6 go on, 9 stops",
+            counted_by_a_comparison(
+                0,
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #3),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #8 ; b.ls =>top),
+            ),
+            -24,
+        ),
+        (
+            "down by 3 from 12 while above 2, unsigned (b.hi), the count first: 9, 6, 3 go on, 0 stops",
+            counted_by_a_comparison(
+                12,
+                |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #3),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #2 ; b.hi =>top),
+            ),
+            -32,
+        ),
+        (
+            "down by 3 from 12 while at least 4, unsigned (b.hs), the count first: 9, 6 go on, 3 stops",
+            counted_by_a_comparison(
+                12,
+                |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #3),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #4 ; b.hs =>top),
+            ),
+            -24,
+        ),
+        (
+            "up by 3 from 0, leaving at its top at 10 or more, unsigned (b.hs out), the count after",
+            left_by_a_comparison_at_its_top(
+                0,
+                |ops, out| dynasm!(ops ; .arch aarch64 ; cmp x5, #10 ; b.hs =>out),
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #3),
+            ),
+            -40,
+        ),
+        (
+            "down by 3 from 12, leaving at its top at 2 or less, unsigned (b.ls out), the count after",
+            left_by_a_comparison_at_its_top(
+                12,
+                |ops, out| dynasm!(ops ; .arch aarch64 ; cmp x5, #2 ; b.ls =>out),
+                |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #3),
+            ),
+            -40,
+        ),
     ];
     runs_as_stated(
         loops
@@ -2812,6 +2867,45 @@ fn every_counting_exit_relation_and_step_ahead_tests_exactly_its_turns() {
             })
             .collect(),
     );
+}
+
+/// A counter whose last compared value would wrap past 0 gets no proof.
+///
+/// Down by 3 from 5 while above 1, unsigned, at 64 and at 32 bits: the counter is 2 after the first turn, then 2^64 - 1
+/// (or 2^32 - 1), still above 1, so the loop does not stop after two turns. Up by 3 from 2^32 - 5 while below 2^32 - 1
+/// at 32 bits: 2^32 - 2, then 1, still below. Each proof fails at the entry, and from 16 bytes below [`STACK`] with
+/// that page allowed the third load faults, checked, at [`STACK`].
+#[test]
+fn a_counter_that_would_wrap_gets_no_proof() {
+    runs_as_stated(vec![
+        StatedRuns {
+            place: "down by 3 from 5 while above 1 (b.hi), 64 bits",
+            code: counted_by_a_comparison(
+                5,
+                |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #3),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #1 ; b.hi =>top),
+            ),
+            runs: vec![(-16, -1, (read_fault(STACK), 1))],
+        },
+        StatedRuns {
+            place: "down by 3 from 5 while above 1 (b.hi), 32 bits",
+            code: counted_by_a_comparison(
+                5,
+                |ops| dynasm!(ops ; .arch aarch64 ; sub w5, w5, #3),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp w5, #1 ; b.hi =>top),
+            ),
+            runs: vec![(-16, -1, (read_fault(STACK), 1))],
+        },
+        StatedRuns {
+            place: "up by 3 from 2^32 - 5 while below 2^32 - 1 (b.lo), 32 bits",
+            code: counted_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movn w5, #4 ; movn w6, #0),
+                |ops| dynasm!(ops ; .arch aarch64 ; add w5, w5, #3),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp w5, w6 ; b.lo =>top),
+            ),
+            runs: vec![(-16, -1, (read_fault(STACK), 1))],
+        },
+    ]);
 }
 
 /// A loop counted in its own block around an inner loop, its exit outside or inside the inner loop.
@@ -3220,9 +3314,27 @@ fn a_proof_asks_each_page_for_the_access_it_makes() {
 /// Each turn loads x6 from x4 (`ldr x6, [x4]`, 0 in these runs), runs `guard` (a comparison and a branch to the skip),
 /// then, unless skipped, loads at x4 plus x6 times 8; then x5 counts down from 4 and the loop goes back while not 0.
 fn switch_guarded(guard: fn(&mut Ops, DynamicLabel)) -> Vec<u8> {
+    switch_guarded_after(
+        |_| {},
+        |ops| dynasm!(ops ; .arch aarch64 ; ldr x6, [x4]),
+        guard,
+    )
+}
+
+/// [`switch_guarded`] with `before` run once before the loop and the index loaded each turn by `load`.
+///
+/// `before` runs once; each turn loads the index with `load`, runs `guard`, then, unless skipped, loads at x4 plus x6
+/// times 8; then x5 counts down from 4 and the loop goes back while not 0.
+fn switch_guarded_after(
+    before: fn(&mut Ops),
+    load: fn(&mut Ops),
+    guard: fn(&mut Ops, DynamicLabel),
+) -> Vec<u8> {
     assembled(|ops| {
         let (top, skip) = (ops.new_dynamic_label(), ops.new_dynamic_label());
-        dynasm!(ops ; .arch aarch64 ; movz x5, #4 ; =>top ; ldr x6, [x4]);
+        before(ops);
+        dynasm!(ops ; .arch aarch64 ; movz x5, #4 ; =>top);
+        load(ops);
         guard(ops, skip);
         dynasm!(ops ; .arch aarch64
             ; ldr x2, [x4, x6, lsl #3]
@@ -3336,6 +3448,38 @@ fn every_index_bound_covers_exactly_its_values() {
                 );
             }),
             runs: vec![(-16, -1, (finished, 0)), (0, 0, (finished, 0))],
+        },
+        StatedRuns {
+            place: "a 32-bit guard below 4 on an index a 4-byte load sets (ldr w6, cmp w6, #4, b.hs)",
+            code: switch_guarded_after(
+                |_| {},
+                |ops| dynasm!(ops ; .arch aarch64 ; ldr w6, [x4]),
+                |ops, skip| dynasm!(ops ; .arch aarch64 ; cmp w6, #4 ; b.hs =>skip),
+            ),
+            runs: vec![
+                (-32, -1, (finished, 0)),
+                (-31, -1, (finished, 1)),
+                (0, 0, (finished, 0)),
+                below(1),
+            ],
+        },
+        StatedRuns {
+            place: "a signed guard below 4 (b.ge past the access), the index -1",
+            code: switch_guarded_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movn x7, #0 ; str x7, [x4]),
+                |ops| dynasm!(ops ; .arch aarch64 ; ldr x6, [x4]),
+                |ops, skip| dynasm!(ops ; .arch aarch64 ; cmp x6, #4 ; b.ge =>skip),
+            ),
+            runs: vec![(0, 0, (read_fault(STACK - 8), 0))],
+        },
+        StatedRuns {
+            place: "a 32-bit guard below 4 on an index a 64-bit load sets, the index 2^32",
+            code: switch_guarded_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movz x7, #1, lsl #32 ; str x7, [x4]),
+                |ops| dynasm!(ops ; .arch aarch64 ; ldr x6, [x4]),
+                |ops, skip| dynasm!(ops ; .arch aarch64 ; cmp w6, #4 ; b.hs =>skip),
+            ),
+            runs: vec![(0, 0, (read_fault(STACK + (1 << 35)), 0))],
         },
     ]);
 }
@@ -3459,13 +3603,13 @@ fn proven_on_read_only(code: &[u8], x4: i64, read_only: Range<u64>) -> (Stopped,
     (stopped, machine.count(Reason::LoopNotProven))
 }
 
-/// A proof reads the page table eight pages at a time for the access it makes.
+/// A proof asks every page its loop reaches for the access it makes.
 ///
 /// A loop that loads the first byte of each of the eight pages below [`STACK`] is proven when all eight allow reading
 /// alone, and runs without checks; with the lowest seven allowing reading and the eighth nothing, the proof fails and
 /// the checked load faults at the eighth page's first byte.
 #[test]
-fn a_proof_tests_eight_pages_at_a_time_for_its_access() {
+fn a_proof_tests_every_page_for_its_access() {
     let page_bytes = PAGE_SIZE as i64;
     let code = assembled(|ops| {
         let top = ops.new_dynamic_label();
@@ -3548,5 +3692,65 @@ fn an_access_through_a_segment_has_no_proof_x86_64() {
         ],
         [(Stopped::Finished(0), 0), (read_fault(STACK - 1), 0)],
         "from the page's first byte, then from a byte below it",
+    );
+}
+
+/// `mov rax, [rdi]` and `add rdi, 8`: the loads of a loop that counts ecx.
+const LOAD_RAX_AT_RDI_THEN_MOVE_RDI_X86_64: [u8; 7] = [0x48, 0x8B, 0x07, 0x48, 0x83, 0xC7, 0x08];
+
+/// `add ecx, 0xFFFFFFFF` with a 4-byte immediate.
+const ADD_ECX_ALL_ONES_IMM32_X86_64: [u8; 6] = [0x81, 0xC1, 0xFF, 0xFF, 0xFF, 0xFF];
+
+/// `add ecx, -1` with a 1-byte immediate.
+const ADD_ECX_MINUS_ONE_IMM8_X86_64: [u8; 3] = [0x83, 0xC1, 0xFF];
+
+/// `cmp ecx, 0`.
+const COMPARE_ECX_WITH_0_X86_64: [u8; 3] = [0x83, 0xF9, 0x00];
+
+/// The bytes of a `jne` with a 1-byte offset.
+const SHORT_JUMP_BYTES_X86_64: usize = 2;
+
+/// The opcode of a `jne` with a 1-byte offset.
+const JNE_SHORT_X86_64: u8 = 0x75;
+
+/// A constant step of a 32-bit counter counts as its low 32 bits read signed.
+///
+/// `mov ecx, 4`, then four turns of a load at rdi that moves rdi up by 8, `add ecx` of all ones (at 32 bits, 1 less) as
+/// a 4-byte and as a 1-byte immediate, `cmp ecx, 0` and `jne` back: four loads from rdi to rdi + 31, so from 32 below
+/// [`STACK`] with that page allowed the proof holds and the run finishes, and a byte higher the proof fails and the
+/// fourth load faults at [`STACK`], checked.
+#[test]
+fn a_narrow_constant_step_counts_as_its_32_bits_x86_64() {
+    let counted_by = |add: &[u8]| {
+        let back = LOAD_RAX_AT_RDI_THEN_MOVE_RDI_X86_64.len()
+            + add.len()
+            + COMPARE_ECX_WITH_0_X86_64.len()
+            + SHORT_JUMP_BYTES_X86_64;
+        let back = (-i8::try_from(back).expect("a short jump")).cast_unsigned();
+        [
+            &RDI_FROM_RSP_X86_64[..],
+            &RCX_FOUR_X86_64,
+            &LOAD_RAX_AT_RDI_THEN_MOVE_RDI_X86_64,
+            add,
+            &COMPARE_ECX_WITH_0_X86_64,
+            &[JNE_SHORT_X86_64, back],
+            &EXIT_X86_64,
+        ]
+        .concat()
+    };
+    let runs = |code: &[u8]| {
+        [
+            proven_x86_64(code, &[page(-1)], STACK - 32),
+            proven_x86_64(code, &[page(-1)], STACK - 31),
+        ]
+    };
+    let stated = [(Stopped::Finished(0), 0), (read_fault(STACK), 1)];
+    assert_eq!(
+        [
+            runs(&counted_by(&ADD_ECX_ALL_ONES_IMM32_X86_64)),
+            runs(&counted_by(&ADD_ECX_MINUS_ONE_IMM8_X86_64)),
+        ],
+        [stated, stated],
+        "a 4-byte immediate, then a 1-byte one",
     );
 }
