@@ -1196,6 +1196,8 @@ fn own_constants(b: &mut WebGpu) -> <WebGpu as Gpu>::Buffer {
     .unwrap()
 }
 
+/// A uniform renamed before each of three draws is read from its newest storage.
+///
 /// A uniform buffer in a set renamed before each of three draws is read from its newest storage
 /// each time: every pixel shows its own draw's colour, and each rename checks the sets again (the
 /// bind epoch moves once a rename).
@@ -1221,6 +1223,8 @@ fn a_uniform_renamed_before_each_of_three_draws_is_read_from_its_newest_storage(
     assert_eq!(b.counters().renames - before.renames, u64::from(DRAWS - 1));
 }
 
+/// Each draw reads the triangle written just before it, from the buffer's newest storage.
+///
 /// A vertex buffer renamed before each of three draws is read from its newest storage each time.
 ///
 /// Draw `i` covers pixel `i` alone from the triangle written just before it, so a draw reading an
@@ -1277,6 +1281,8 @@ fn a_vertex_buffer_renamed_before_each_of_three_draws_is_read_from_its_newest_st
     assert_eq!(b.counters().renames - before.renames, u64::from(DRAWS - 1));
 }
 
+/// Three creations of one binding set need three destroys.
+///
 /// A binding set made again equal to a live one is the same set, held until every creation is
 /// destroyed: three creations need three destroys.
 #[test]
@@ -1294,6 +1300,8 @@ fn an_equal_binding_set_lives_until_every_creation_is_destroyed() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// Programs binding different slots make one bind group layout each.
+///
 /// Programs whose bind groups differ make a bind group layout each, made once: one, two and
 /// three of them count one, two and three.
 #[test]
@@ -1333,6 +1341,8 @@ fn each_distinct_bind_group_layout_is_made_once() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// Groups not bound since the last pruning go at the next, over three prunings.
+///
 /// Bind groups no set holds that were not bound since the last pruning go at the next one, over
 /// three prunings.
 ///
@@ -1369,8 +1379,10 @@ fn bind_groups_not_bound_since_the_last_pruning_go_at_the_next() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// A compute pipeline is made once a program and goes with it.
+///
 /// Each compute program's pipeline is made once: one, two and three programs dispatched twice
-/// each count one, two and three pipelines.
+/// each count one, two and three pipelines; each destroyed takes its pipeline and layout along.
 #[test]
 fn each_compute_pipeline_is_made_once() {
     use wcontainers_gpu::{
@@ -1378,9 +1390,10 @@ fn each_compute_pipeline_is_made_once() {
     };
     let mut b = device();
     let before = b.counters().pipelines;
+    let mut programs = Vec::new();
     for n in 1..=3u64 {
-        let source = format!("@compute @workgroup_size({n}) fn main() {{}}");
-        let s = draw::shader(&mut b, &source, "main", ShaderStage::Compute).unwrap();
+        let source = format!("@compute @workgroup_size({n}) fn go() {{}}");
+        let s = draw::shader(&mut b, &source, "go", ShaderStage::Compute).unwrap();
         let p = b.create_program(&Program::Compute(&s)).unwrap();
         for _ in 0..2 {
             b.dispatch(&DispatchCall {
@@ -1392,11 +1405,24 @@ fn each_compute_pipeline_is_made_once() {
             .unwrap();
         }
         assert_eq!(b.counters().pipelines - before, n, "program {n}");
+        programs.push(p);
+    }
+    // Each program destroyed takes its pipeline and its layout with it.
+    let made = b.held();
+    for (k, p) in programs.into_iter().enumerate() {
+        b.destroy(wcontainers_gpu::Object::Program(p));
+        assert_eq!(
+            b.held(),
+            (made.0 - (k + 1), made.1 - (k + 1)),
+            "after destroying program {k}"
+        );
     }
     b.submit();
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// Destroyed binding sets leave the table once it has doubled.
+///
 /// Binding sets destroyed leave the table at the first submit that finds it holding more than
 /// twice what the last pruning kept (and more than 128); live ones stay.
 ///
