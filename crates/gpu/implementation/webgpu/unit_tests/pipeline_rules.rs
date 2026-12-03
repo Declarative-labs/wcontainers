@@ -395,3 +395,102 @@ fn draws_not_reading_a_packed_target_do_not_split() {
     assert_eq!(after - before, 0);
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// A uniform buffer bound with no dynamic offset is read from its new slice after a discard.
+///
+/// On a device whose layouts take no dynamic uniform buffers, every uniform binding bakes its
+/// offset into the bind group. A uniform buffer in the arena holds (1, 0, 0, 1); a draw into row 0
+/// reads it; a discard writing (0, 1, 0, 1) moves it to a free slice of the arena while that draw
+/// still reads the old one; a draw into row 1 reads the new value.
+#[test]
+fn a_statically_bound_uniform_is_read_from_its_new_slice() {
+    use wcontainers_gpu::{
+        draw::ScissorRect,
+        resource::{BufferDesc, MapIntent, WriteMode},
+    };
+    let instance = draw::instance(wgpu::Backends::all());
+    let adapter =
+        pollster::block_on(instance.request_adapter(&Default::default())).expect("an adapter");
+    let mut desc = WebGpu::device_descriptor(&adapter);
+    desc.required_limits
+        .max_dynamic_uniform_buffers_per_pipeline_layout = 0;
+    let (device, queue) = pollster::block_on(adapter.request_device(&desc)).expect("a device");
+    let mut b = WebGpu::new(&adapter, device, queue);
+    let source = "
+@group(0) @binding(0) var<uniform> colour: vec4f;
+@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4f(p * 4.0 - 1.0, 0.5, 1.0);
+}
+@fragment fn ps() -> @location(0) vec4f { return colour; }
+";
+    let program = draw::program(&mut b, source).unwrap();
+    let k = blocks(&mut b, &draw::opaque());
+    let uniform = b
+        .create_buffer(&BufferDesc {
+            size: 16,
+            usage: BufferUsage::UNIFORM,
+            intent: MapIntent::Often,
+        })
+        .unwrap();
+    let colour = |c: [f32; 4]| -> Vec<u8> { c.iter().flat_map(|v| v.to_le_bytes()).collect() };
+    b.write_buffer(
+        &uniform,
+        0,
+        &colour([1.0, 0.0, 0.0, 1.0]),
+        WriteMode::Ordered,
+    );
+    let set = b
+        .create_binding_set(&[BindingEntry {
+            binding: 0,
+            stages: StageSet::FRAGMENT,
+            resource: BindingResource::UniformBuffer(BufferRange {
+                buffer: &uniform,
+                offset: 0,
+                size: 16,
+            }),
+        }])
+        .unwrap();
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let (t, view) = draw::texture_2d(&mut b, Format::Rgba8Unorm, 2, 2, usage).unwrap();
+    let row = |y| ScissorRect {
+        x: 0,
+        y,
+        width: 2,
+        height: 1,
+    };
+    let scissors = [row(0), row(1)];
+    let mut blocks_on = k;
+    let mut raster = draw::solid();
+    raster.scissor = true;
+    blocks_on.raster = b.create_raster(&raster).unwrap();
+    b.begin_pass(&colour_pass(&view));
+    b.draw(&DrawCall {
+        bindings: [Some(&set), None, None, None],
+        scissors: &scissors[..1],
+        ..call(&program, &blocks_on, Topology::TriangleList)
+    });
+    b.end_pass();
+    b.write_buffer(
+        &uniform,
+        0,
+        &colour([0.0, 1.0, 0.0, 1.0]),
+        WriteMode::Discard,
+    );
+    let mut pass = colour_pass(&view);
+    if let Some(c) = pass.colors[0].as_mut() {
+        c.load = LoadOp::Load;
+    }
+    b.begin_pass(&pass);
+    b.draw(&DrawCall {
+        bindings: [Some(&set), None, None, None],
+        scissors: &scissors[1..],
+        ..call(&program, &blocks_on, Topology::TriangleList)
+    });
+    b.end_pass();
+    let red = u32::from_le_bytes([255, 0, 0, 255]);
+    let green = u32::from_le_bytes([0, 255, 0, 255]);
+    assert_eq!(words(&mut b, &t, 16), [red, red, green, green]);
+    assert_eq!(b.counters().slices, 1, "the discard moved the buffer");
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
