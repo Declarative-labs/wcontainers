@@ -139,13 +139,14 @@ impl CriticalValueCut {
     }
 
     /// The operands of every state, each in the domain's order, grouped by what the data pages hold and allow, as
-    /// [`Self::generate_states_with_operands`] gives them; none where the instruction has more than `bound` states,
-    /// found without making the rest.
+    /// [`Self::generate_states_with_operands`] gives them, where the instruction has at most `bound` states. Where it
+    /// has more, the walk stops at the first state past the bound and makes none of the rest: it gives
+    /// [`BeyondBound`] with `bound + 1` states made.
     pub fn generate_operands_within(
         &self,
         instruction: Instruction<Infallible>,
         bound: usize,
-    ) -> Option<Vec<Vec<OperandValue>>> {
+    ) -> Result<Vec<Vec<OperandValue>>, BeyondBound> {
         let cut = Cut::new(self.domain, instruction);
         let mut walk = Walk {
             chosen: vec![0; cut.types.len()],
@@ -153,10 +154,13 @@ impl CriticalValueCut {
             all: Vec::new(),
             bound,
         };
+        let beyond = |walk: Walk| BeyondBound {
+            made: walk.all.len(),
+        };
         if cut.register_assignments.is_empty()
             && cut.descend(0, Facts::UNKNOWN, &mut walk).is_break()
         {
-            return None;
+            return Err(beyond(walk));
         }
         for (number, assignment) in cut.register_assignments.iter().enumerate() {
             for &(operand, value) in assignment {
@@ -170,7 +174,7 @@ impl CriticalValueCut {
                 .descend(cut.register_operands, facts, &mut walk)
                 .is_break()
             {
-                return None;
+                return Err(beyond(walk));
             }
         }
         let mut all = walk.all;
@@ -180,18 +184,23 @@ impl CriticalValueCut {
                 .map(|operand| chosen[*operand])
                 .collect::<Vec<_>>()
         });
-        Some(
-            all.into_iter()
-                .map(|chosen| {
-                    chosen
-                        .iter()
-                        .zip(&cut.values)
-                        .map(|(value, values)| values[*value])
-                        .collect()
-                })
-                .collect(),
-        )
+        Ok(all
+            .into_iter()
+            .map(|chosen| {
+                chosen
+                    .iter()
+                    .zip(&cut.values)
+                    .map(|(value, values)| values[*value])
+                    .collect()
+            })
+            .collect())
     }
+}
+
+/// A walk that stopped past its bound: how many states it made, which is one more than the bound.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct BeyondBound {
+    pub made: usize,
 }
 
 /// Where a walk of the operands is: the value chosen of each operand, the operands taking each of their values once
@@ -596,8 +605,8 @@ impl Cut {
     }
 
     /// Chooses the operands from `depth` in the order on; at the end, makes one state for each row of the operands
-    /// that take each value once, each operand's values in turn from its own place in the rows. Stops once the walk
-    /// has made more states than its bound.
+    /// that take each value once, each operand's values in turn from its own place in the rows. Stops at the first
+    /// state past the walk's bound.
     fn descend(&self, depth: usize, facts: Facts, walk: &mut Walk) -> ControlFlow<()> {
         let Some(&index) = self.order.get(depth) else {
             let rows = walk
@@ -611,12 +620,12 @@ impl Cut {
                     walk.chosen[*operand] = values[(row + place) % values.len()];
                 }
                 walk.all.push(walk.chosen.clone());
+                if walk.all.len() > walk.bound {
+                    return ControlFlow::Break(());
+                }
             }
             for (operand, values) in walk.pending.iter() {
                 walk.chosen[*operand] = values[0];
-            }
-            if walk.all.len() > walk.bound {
-                return ControlFlow::Break(());
             }
             return ControlFlow::Continue(());
         };
