@@ -76,6 +76,8 @@ fn dynamic(groups: &GroupEntries) -> Vec<Vec<bool>> {
         .collect()
 }
 
+/// Uniform buffers get dynamic offsets in order, within both limits.
+///
 /// Dynamic offsets go to uniform buffers only, in group and binding order, until the layout's
 /// limit across one, two and three groups, and at most `MAX_GROUP_DYNAMIC` in one group.
 #[test]

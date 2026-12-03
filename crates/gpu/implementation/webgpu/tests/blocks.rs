@@ -573,6 +573,8 @@ fn held_blocks_read_back_as_written() {
     }
 }
 
+/// Every BC format's blocks read back as written, natively and decoded.
+///
 /// Every BC format's blocks read back as written, natively and decoded, and the decoded device
 /// holds each only to sample, filter and copy out. (The texels are compared, not judged: the
 /// decoded texels are stated in unit_tests/bc_blocks.rs.)

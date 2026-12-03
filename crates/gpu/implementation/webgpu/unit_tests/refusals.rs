@@ -1,3 +1,5 @@
+//! Refusals by the feature the interface names, where the device lacks it.
+//!
 //! What a block or sampler asks of the device, refused by the feature the interface names for it
 //! (`GpuError::Absent`) exactly where the device lacks it, and taken where it has it; and every
 //! block made gets a number of its own.
@@ -46,6 +48,8 @@ fn answer<T>(made: Result<T, GpuError>) -> Result<(), GpuError> {
     made.map(|_| ())
 }
 
+/// Line and point fills and depth clamping need their features.
+///
 /// Rasterising blocks: a fill of lines or points and depth clamping need their features; the last
 /// vertex provoking, depth from minus one, wide lines and a fractional constant bias are never
 /// built here.
@@ -142,6 +146,8 @@ fn raster_blocks_need_their_features() {
     assert_eq!(answer(b.create_raster(&whole_bias)), Ok(()));
 }
 
+/// Second-source blend factors need dual-source blending.
+///
 /// Blend factors of a second source need dual-source blending: taken where the device has it,
 /// refused by name where it was made without it.
 #[test]
@@ -176,6 +182,8 @@ fn second_source_blend_factors_need_dual_source_blending() {
     }
 }
 
+/// Stencil masks differing by face, and depth bounds, are refused by name.
+///
 /// Stencil masks that differ between the faces need per-face stencil, read masks and write masks
 /// alike; depth bounds are never built here.
 #[test]
@@ -212,6 +220,8 @@ fn per_face_stencil_masks_and_depth_bounds_are_refused() {
     }
 }
 
+/// Mirror-once and border address modes are refused by their features.
+///
 /// Address modes this back end has no sampler for are refused by the feature the interface names:
 /// mirroring once by `MIRROR_ONCE`, a border by `BORDER_COLOR`.
 #[test]
@@ -245,6 +255,8 @@ fn samplers_without_their_address_mode_are_refused_by_name() {
     }
 }
 
+/// Every new block gets a number no other object has.
+///
 /// Each block made is given a number no object made before it has; one made again equal to a
 /// live one is that one.
 #[test]

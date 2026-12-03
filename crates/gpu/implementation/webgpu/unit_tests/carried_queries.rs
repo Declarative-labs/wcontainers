@@ -1,3 +1,5 @@
+//! Occlusion counts carried across pass splits add up stretch by stretch.
+//!
 //! Occlusion counts carried across pass splits: every stretch adds into its query, the first
 //! stretch of a query begun outside its own slot replaces what that slot held, and a query begun
 //! again drops the stretches of its last run.
@@ -29,6 +31,8 @@ fn cases() -> Vec<(u32, u32)> {
         .collect()
 }
 
+/// Runs one query over its stretches, drawing in those the mask marks.
+///
 /// Runs query `index` across `stretches` stretches, drawing the triangle in those `mask` marks;
 /// each stretch after the first follows an ordered write of `scratch` that splits the pass.
 fn run(
@@ -97,6 +101,8 @@ fn results(
     (resolved, read)
 }
 
+/// Each stretch that drew counts once, in and out of a query's own slot.
+///
 /// Queries of one, two and three stretches count the triangle once for each stretch that drew
 /// it, in their own slots and begun outside them, resolved and read alike.
 ///
@@ -202,6 +208,8 @@ fn carried_queries_count_each_stretch_that_drew() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// Spare counts add into results as 64-bit sums, or replace them.
+///
 /// The spare counts added into resolved results are 64-bit sums, carried from the low word into
 /// the high one, taken in order: none, one, two or three pieces add into a result, and a piece
 /// marked `REPLACE` takes the place of what the result held.
@@ -292,6 +300,8 @@ fn spare_counts_add_as_64_bit_integers_or_replace() {
     assert_eq!(gpu.status(), DeviceStatus::Ok);
 }
 
+/// Queries begun or ended out of turn fail the device.
+///
 /// Queries begun or ended where the interface does not allow it fail the device: a begin in a
 /// pass without an occlusion set, a begin while one runs, an end with none running, and an end
 /// outside a pass. Each in a pass with a set, begun and ended in turn, is taken.

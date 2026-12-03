@@ -1,3 +1,5 @@
+//! Asking whether work is done moves it on.
+//!
 //! Asking whether work is done moves it on: a fence or a read back asked again and again, with no
 //! wait between, comes to say done, and a fence says done only once the work before it is.
 //!
@@ -14,10 +16,14 @@ use wcontainers_gpu::{
 /// The longest a test asks before it calls the work stuck.
 const PATIENCE: Duration = Duration::from_secs(120);
 
+/// Enough copying that the work still runs when the fence is first asked.
+///
 /// Bytes copied before the fence: enough that the copy is still running when the fence is first
 /// asked about.
 const BYTES: u64 = 64 << 20;
 
+/// Polling a fence alone brings it to done, and only after its work.
+///
 /// A fence asked about alone, with nothing else waiting, comes to say done; once it does, a read
 /// back recorded before it is ready without any wait.
 #[test]

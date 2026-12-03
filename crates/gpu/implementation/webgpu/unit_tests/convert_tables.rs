@@ -1,3 +1,5 @@
+//! The interface's words given as WebGPU's words of the same meaning.
+//!
 //! The interface's words given as WebGPU's, each by what both name: a view's dimension, a blend
 //! operation, the winding taken as the front, and the filter between mip levels.
 //!

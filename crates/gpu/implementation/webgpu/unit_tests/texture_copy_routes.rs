@@ -430,6 +430,8 @@ fn depth_read_backs_by_a_draw_are_refused_when_they_cannot_be_drawn() {
     }
 }
 
+/// Copies from three source formats make one depth program each.
+///
 /// Each depth draw program is made once: copies into `depth32float` from `r32float`, `r32uint`
 /// and `r32sint` read their sources three ways and make one program each; a copy made again
 /// makes none.

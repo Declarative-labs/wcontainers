@@ -1,3 +1,5 @@
+//! Decoded BC blocks, stated from the BC formats' definitions.
+//!
 //! BC blocks decoded as the block compression formats define them (Direct3D's and Vulkan's
 //! format pages), stated for blocks whose interpolated values are whole numbers, so every exact
 //! decoder gives them; and the format each BC format is held in when decoded.
@@ -56,6 +58,8 @@ fn decode(format: Format, block: &[u8]) -> Vec<u8> {
     out
 }
 
+/// BC1 blocks decode to their four or three colours.
+///
 /// BC1 with the first endpoint greater: four colours, the two between at thirds. Pure red and
 /// pure blue make thirds of 255, whole numbers. With the first not greater: three colours, the
 /// middle at the half (132, a 5-bit 16, halves to 66), and transparent black.
@@ -96,6 +100,8 @@ fn bc1_blocks_decode_to_their_four_or_three_colours() {
     }
 }
 
+/// BC2 blocks take each texel's alpha and four colours.
+///
 /// BC2: a 4-bit alpha a texel (times 17), then a BC1 colour block always in its four-colour
 /// form, even when the first endpoint is not the greater.
 #[test]
@@ -118,6 +124,8 @@ fn bc2_blocks_take_each_texels_alpha_and_four_colours() {
     assert_eq!(decode(Format::Bc2RgbaUnorm, &block), want);
 }
 
+/// BC3 alpha is interpolated in sevenths or fifths.
+///
 /// BC3: an alpha block like BC4's, eight values when the first endpoint is greater (252 and 0:
 /// sevenths of 252 are whole), six and the two ends otherwise; then a four-colour BC1 block.
 #[test]
@@ -162,6 +170,8 @@ fn bc4_and_bc5_blocks_hold_their_values_over_255() {
     assert_eq!(decode(Format::Bc5RgUnorm, &two), want);
 }
 
+/// Each BC format is held in its own decoded format.
+///
 /// The format each BC format is held in decoded, as blocks.rs `decoded` states it, and none for
 /// any other format.
 #[test]

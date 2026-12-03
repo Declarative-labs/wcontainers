@@ -1067,6 +1067,8 @@ fn query_results_outside_the_set_are_refused() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// Texture bytes add up over one, two and three writes of either kind.
+///
 /// Bytes written into textures add up over one, two and three writes, from the caller's bytes and
 /// from bytes another party holds alike.
 #[test]
@@ -1132,6 +1134,8 @@ fn texture_bytes_add_up_over_each_write() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// Writes not in whole words are each staged once, and land.
+///
 /// Writes not in whole words, ahead of any recorded work, each stage once: one, two and three of
 /// them count one, two and three, and each lands.
 #[test]

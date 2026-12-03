@@ -172,6 +172,8 @@ pub(crate) fn derive(
     Ok(groups)
 }
 
+/// Gives uniform buffers dynamic offsets in order, within both limits.
+///
 /// Gives uniform buffers dynamic offsets in set and binding order, up to `max_dynamic` in all and
 /// [`crate::draw::MAX_GROUP_DYNAMIC`] in one group.
 pub(crate) fn dynamic_offsets(groups: &mut GroupEntries, max_dynamic: u32) {
