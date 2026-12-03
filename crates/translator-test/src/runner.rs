@@ -756,6 +756,20 @@ impl<G: GuestTest> Machine<G> {
         self.state.write(BLOCK_AT as usize, registers.as_bytes());
     }
 
+    /// Fill the state memory's bytes between the thread state and the permission table with `byte`.
+    ///
+    /// The contract puts nothing there, so a host may keep other data next to the table; a test fills them to show that
+    /// no proof reads them.
+    pub fn fill_before_the_table(&mut self, byte: u8) {
+        let from = BLOCK_AT as usize + thread_state_size::<G>();
+        let to = PERMISSIONS_AT as usize;
+        assert!(
+            from < to,
+            "a byte lies between the thread state and the table"
+        );
+        self.state.write(from, &vec![byte; to - from]);
+    }
+
     /// Set the whole thread state: the block and the CPU's private bytes.
     pub fn set_thread_state(&mut self, thread: &[u8]) {
         assert_eq!(thread.len(), thread_state_size::<G>());

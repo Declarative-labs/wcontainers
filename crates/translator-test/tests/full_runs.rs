@@ -3310,10 +3310,13 @@ fn a_register_that_moves_other_than_once_a_turn_gives_no_proof() {
 
 /// An access whose address lies outside the page table is never proven.
 ///
-/// Four loads at x4, which does not move: from 8 bytes below address 0 (the top of the 64-bit space) and from 4 bytes
-/// below 2^63 the proof fails at the entry and the first load faults, checked, at its address.
+/// Four loads at x4, which does not move: from 8 bytes below address 0 (the top of the 64-bit space), from 4 bytes
+/// below 2^63, and from 2^44 bytes above and below [`STACK`] (whose page numbers, cut to 32 bits, are the stack's own
+/// page, which allows reading), the proof fails at the entry and the first load faults, checked, at its address.
 #[test]
 fn an_address_outside_the_table_is_never_proven() {
+    /// 2^44: as a page number (2^32), it is 0 when cut to 32 bits.
+    const FAR: i64 = 1 << 44;
     let code = four_turns(|ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4]));
     let from_stack = |address: u64| address.wrapping_sub(STACK).cast_signed();
     let below_0 = 0u64.wrapping_sub(8);
@@ -3324,8 +3327,64 @@ fn an_address_outside_the_table_is_never_proven() {
         runs: vec![
             (from_stack(below_0), 0, (read_fault(below_0), 1)),
             (from_stack(below_half), 0, (read_fault(below_half), 1)),
+            (FAR, 0, (read_fault(STACK.wrapping_add_signed(FAR)), 1)),
+            (-FAR, 0, (read_fault(STACK.wrapping_add_signed(-FAR)), 1)),
         ],
     }]);
+}
+
+/// `code` run for size from x4 at `address` beside a table whose neighbors allow everything.
+///
+/// Address 0's page allows reading, and every byte between the thread state and the permission table allows
+/// everything: how the run stopped, and the times the proof that a loop's accesses are allowed failed at its entry.
+fn proven_beside_allowed_bytes(code: &[u8], address: u64) -> (Stopped, u64) {
+    let slots = (PAGE_SIZE / Arm64::ALIGN) as u32;
+    let mut machine = Machine::<Arm64>::new(MEMORY_BYTES, LOAD, slots, Syscalls::StandIn);
+    machine.optimise_for(Optimise::Size);
+    machine.set_permissions(
+        LOAD..LOAD + PAGE_SIZE,
+        Permissions::READ | Permissions::EXECUTE,
+    );
+    machine.set_permissions(0..PAGE_SIZE, Permissions::READ);
+    machine.fill_before_the_table(u8::MAX);
+    machine.load(
+        code,
+        0..code.len() as u64,
+        (LOAD, None),
+        &[0],
+        LookAhead::Full,
+    );
+    let mut x = [0; 31];
+    x[4] = address;
+    machine.set_registers(&RegisterBlock {
+        x,
+        pc: LOAD,
+        sp: STACK,
+        ..RegisterBlock::ZERO
+    });
+    let (stopped, _) = machine.run();
+    (stopped, machine.count(Reason::LoopNotProven))
+}
+
+/// No proof reads a byte outside the table, even where the bytes before it allow everything.
+///
+/// With every byte between the thread state and the permission table allowing everything and the page at address 0
+/// allowing reading, four loads at x4 from 4 bytes below 2^63 (so the last byte is past 2^63, below 0 as a signed
+/// number) and from 8 bytes below address 0 still fail the proof at the entry, and the first load faults, checked, at
+/// its address.
+#[test]
+fn no_proof_reads_beside_the_table() {
+    let code = four_turns(|ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4]));
+    let below_half: u64 = (1 << 63) - 4;
+    let below_0 = 0u64.wrapping_sub(8);
+    assert_eq!(
+        [
+            proven_beside_allowed_bytes(&code, below_half),
+            proven_beside_allowed_bytes(&code, below_0),
+        ],
+        [(read_fault(below_half), 1), (read_fault(below_0), 1)],
+        "from 4 bytes below 2^63, then from 8 bytes below 0",
+    );
 }
 
 /// A loop counted in its own block around an inner loop, its exit outside or inside the inner loop.
