@@ -967,6 +967,11 @@ impl Writer<'_, '_> {
         // A value src/api.rs `SUITE_ARGUMENTS` gives for this argument of this method: valid by the method's documented
         // rules, so that the call reaches the implementation through both glues and is compared.
         if let Some((_, _, value)) = crate::api::SUITE_ARGUMENTS.iter().find(|(at, argument, _)| *at == place && *argument == name) {
+            // `@KNOWN@` stands for the type's known value (a structure whose other fields the value sets).
+            if value.contains("@KNOWN@") {
+                let bare = ty.trim().trim_start_matches('&').trim();
+                return Some(value.replace("@KNOWN@", &codecs.shapes.known(bare, super::record::salt_of(name), true)?));
+            }
             return Some((*value).to_string());
         }
         let t = ty.trim();
@@ -1205,6 +1210,50 @@ impl Writer<'_, '_> {
         }
         let bare = t.trim_start_matches('&').trim();
         let reference = if t.starts_with('&') { "&" } else { "" };
+        // A structure pointing at memory of its own or holding an object (src/glue.rs `Indirect`): field by field, each list a
+        // few random elements, each text one of two, each object the one held or none.
+        if bare.contains("::structures::")
+            && let Some(fields) = codecs.shapes.fields_of(bare)
+            && fields.iter().any(|(_, ty)| ty.starts_with("Vec<") || ty.starts_with("Option<") || ty.ends_with("CString"))
+        {
+            let mut parts = Vec::new();
+            for (field, field_type) in &fields {
+                let field_type = field_type.trim();
+                let value = if let Some(element) = field_type.strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')) {
+                    let mut element_prelude = String::new();
+                    let element = self.argument_random(element, scope, codecs, &mut element_prelude, counter)?;
+                    if !element_prelude.is_empty() {
+                        return None;
+                    }
+                    format!("(0..r.below(4)).map(|_| {element}).collect()")
+                } else if let Some((element, _)) = field_type.strip_prefix('[').and_then(|rest| rest.strip_suffix(']')).and_then(|inner| inner.rsplit_once(';')) {
+                    let mut element_prelude = String::new();
+                    let element = self.argument_random(element, scope, codecs, &mut element_prelude, counter)?;
+                    if !element_prelude.is_empty() {
+                        return None;
+                    }
+                    format!("core::array::from_fn(|_| {element})")
+                } else if field_type.ends_with("CString") {
+                    "if r.coin() { std::ffi::CString::from(c\"POSITION\") } else { std::ffi::CString::default() }".to_string()
+                } else if let Some(object) = field_type.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
+                    let kind = object.strip_prefix("&'a <A as ").and_then(|rest| rest.split_once(">::")).and_then(|(top, name)| self.kind_named(top, name, scope));
+                    match kind {
+                        Some(kind) => format!("o.k{kind}.as_ref().filter(|_| r.coin())"),
+                        None => "None".to_string(),
+                    }
+                } else {
+                    let mut field_prelude = String::new();
+                    let value = self.argument_random(field_type, scope, codecs, &mut field_prelude, counter)?;
+                    if !field_prelude.is_empty() {
+                        return None;
+                    }
+                    value
+                };
+                parts.push(format!("{field}: {value}"));
+            }
+            let path = bare.split_once('<').map_or(bare, |(path, _)| path);
+            return Some(format!("{reference}{path} {{ {} }}", parts.join(", ")));
+        }
         if bare.contains("::structures::") {
             if bare.ends_with("::Guid") || codecs.defaults.contains(bare) {
                 return Some(format!("{reference}Default::default()"));
@@ -1612,6 +1661,13 @@ impl Shapes {
         self.structs.get(path)?.0.iter().find(|(name, _)| name == field).map(|(_, ty)| ty.clone())
     }
 
+    /// The fields (name, type) of the structure `path` (its generic parameters left out), when it is no C union.
+    pub(super) fn fields_of(&self, path: &str) -> Option<Vec<(String, String)>> {
+        let path = path.split_once('<').map_or(path, |(bare, _)| bare).trim();
+        let (fields, union) = self.structs.get(path)?;
+        (!union).then(|| fields.clone())
+    }
+
     pub(super) fn known(&self, ty: &str, salt: usize, valid: bool) -> Option<String> {
         let ty = ty.trim();
         let number = 1 + salt % KNOWN_SPAN;
@@ -1649,6 +1705,11 @@ impl Shapes {
             }
             return Some(format!("{ty}({number})"));
         }
+        // A structure generic over the API (it holds an object) by its bare path: each object none.
+        let ty = match ty.split_once('<') {
+            Some((bare, "'_, Self::Api>" | "'_, Self>" | "'a, A>")) => bare,
+            _ => ty,
+        };
         let (fields, union) = self.structs.get(ty)?;
         if *union {
             return self.union_known(ty, salt);
@@ -2500,8 +2561,9 @@ fn shapes_of(g: &crate::emit::Generator<'_>, crates: &Path, newtypes: &BTreeSet<
                     union = true;
                 } else if let Some(rest) = line.strip_prefix("pub struct ") {
                     let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
-                    // (A structure holding GPU addresses is generic over them: `<Address>`.)
-                    if rest[name.len()..].starts_with(" {") || rest[name.len()..].starts_with("<Address> {") {
+                    // (A structure holding GPU addresses is generic over them: `<Address>`; one holding an object, over the
+                    // API: `<A: ...>`.)
+                    if rest[name.len()..].starts_with(" {") || rest[name.len()..].starts_with("<Address> {") || rest[name.len()..].starts_with("<'a, A: ") {
                         current = Some((format!("{own}::structures::{name}"), Vec::new(), union));
                     }
                     union = false;

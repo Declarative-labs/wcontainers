@@ -82,6 +82,56 @@ impl Writer<'_, '_> {
         format!("match ({},) {{ ({},) => Some({built}), _ => None }}", each.join(", "), bound.join(", "))
     }
 
+    /// The calling glue's writing of each field of the structure `name` (encoded into `{name}_bytes`) that points at memory
+    /// of its own or is an object (src/glue.rs `Indirect`): each points at a copy of the glue's own, its count the copy's
+    /// length; an object is the system's, of the call's device where the descriptor line judges its kind by its device
+    /// (heaps.rs `same_owner`); else `fail`.
+    fn indirect_written(&self, body: &mut String, coded: &super::Coded, name: &str, place: &str, fail: &str) {
+        let judged = self.descriptor_device_kinds(self.current.get());
+        for (index, item) in coded.indirect.iter().enumerate() {
+            let at_name = format!("{name}_{index}");
+            let (label, rust) = (&item.label, &item.rust);
+            let offsets = format!("POINTED_{}[{index}]", coded.ident.to_ascii_uppercase());
+            let at = format!("{offsets}.0");
+            let _ = writeln!(body, "        // `{label}`.");
+            let pointer = match &item.what {
+                super::Pointed::Object { kind } => {
+                    let owner = if judged.contains(kind) {
+                        format!("if !crate::heaps::same_owner(held.device.as_ref().map(|device| device.raw()), {}) {{ {fail} }} ", self.call_device(place))
+                    } else {
+                        String::new()
+                    };
+                    let _ = writeln!(body, "        let {at_name}: usize = match {name}.{rust}.as_ref() {{ None => 0, Some(held) => {{ {owner}held.raw().addr() }} }};");
+                    let _ = writeln!(body, "        put_usize(&mut {name}_bytes.0, {at}, {at_name});");
+                    continue;
+                }
+                super::Pointed::Bytes | super::Pointed::Values { .. } => {
+                    let _ = writeln!(body, "        let {at_name} = {name}.{rust}.clone();");
+                    format!("{at_name}.as_ptr().expose_provenance()")
+                }
+                super::Pointed::Records { coded: element } => {
+                    // Structures copied as C lays them out, into words so that the system reads them aligned.
+                    let size = element.size;
+                    let _ = writeln!(body, "        let Some({at_name}_length) = {name}.{rust}.len().checked_mul({size}) else {{ {fail} }};");
+                    let _ = writeln!(body, "        let mut {at_name}_bytes = vec![u8::MIN; {at_name}_length.next_multiple_of(8)];");
+                    let _ = writeln!(body, "        for (value, bytes) in {name}.{rust}.iter().zip({at_name}_bytes.as_chunks_mut::<{size}>().0.iter_mut()) {{ encode_{}(value, bytes); }}", element.ident);
+                    let _ = writeln!(body, "        let {at_name}: Vec<u64> = {at_name}_bytes.as_chunks::<8>().0.iter().map(|word| u64::from_ne_bytes(*word)).collect();");
+                    format!("{at_name}.as_ptr().expose_provenance()")
+                }
+            };
+            let Some((_, _, count_type, _)) = &item.count else { continue };
+            let count_at = format!("{offsets}.1");
+            // None given is null, as the header's empty array is.
+            let _ = writeln!(body, "        put_usize(&mut {name}_bytes.0, {at}, if {name}.{rust}.is_empty() {{ 0 }} else {{ {pointer} }});");
+            if *count_type == "usize" {
+                let _ = writeln!(body, "        put_usize(&mut {name}_bytes.0, {count_at}, {name}.{rust}.len());");
+            } else {
+                let _ = writeln!(body, "        let Ok({at_name}_count) = {count_type}::try_from({name}.{rust}.len()) else {{ {fail} }};");
+                let _ = writeln!(body, "        put_{count_type}(&mut {name}_bytes.0, {count_at}, {at_name}_count);");
+            }
+        }
+    }
+
     /// The table of the descriptor line's device kind (its newest interface's).
     fn device_table(&self, device_kind: usize) -> String {
         let k = &self.g.kinds[device_kind];
@@ -101,7 +151,30 @@ impl Writer<'_, '_> {
         // Direct3D 12, the command list. A kind that is neither has no device recorded, and every address it is passed is
         // refused.)
         let resource = self.address_kinds(api).map(|(_, resource)| resource);
-        std::iter::once(heap_kind).chain(users).chain(resource).filter(|&kind| kind != device_kind).collect()
+        // The kinds an object field of a description holds (a root signature): each passes only with the call's device.
+        let held = self.field_object_kinds(api);
+        std::iter::once(heap_kind).chain(users).chain(resource).chain(held).filter(|&kind| kind != device_kind).collect()
+    }
+
+    /// The kinds of the objects the fields of the structures this API's methods take hold (src/glue.rs `Pointed::Object`).
+    fn field_object_kinds(&self, api: usize) -> BTreeSet<usize> {
+        let mut kinds = BTreeSet::new();
+        for interface_key in self.g.interface_api.iter().filter(|(_, owner)| **owner == api).map(|(k, _)| k) {
+            let Some(interface) = self.g.read.interfaces.get(interface_key) else { continue };
+            for param in interface.methods.iter().flat_map(|method| method.params.iter()) {
+                let Some((inner, 1, _)) = crate::emit::pointee(&param.ty) else { continue };
+                let Some(record_key) = crate::emit::named(inner) else { continue };
+                if !self.g.read.records.get(&record_key).is_some_and(|record| record.kind == crate::metadata::RecordKind::Struct) {
+                    continue;
+                }
+                let Some(coded) = self.codec_of(&record_key) else { continue };
+                kinds.extend(coded.indirect.iter().filter_map(|item| match item.what {
+                    super::Pointed::Object { kind } => Some(kind),
+                    _ => None,
+                }));
+            }
+        }
+        kinds
     }
 
     /// The calling glue's own fields of a kind's object type beyond its object, each with its type: the descriptor line's
@@ -467,6 +540,7 @@ impl Writer<'_, '_> {
                         args.push(format!("{name}_bytes.as_ref().map_or(null(), |bytes| bytes.0.as_ptr())"));
                     } else {
                         let _ = writeln!(body, "        let mut {name}_bytes = Aligned::<{size}>::default();\n        encode_{}({name}, &mut {name}_bytes.0);", coded.ident);
+                        self.indirect_written(&mut body, coded, name, place, &fail);
                         args.push(format!("{name}_bytes.0.as_ptr()"));
                     }
                 }

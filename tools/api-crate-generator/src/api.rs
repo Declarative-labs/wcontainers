@@ -334,6 +334,10 @@ pub enum Exception {
     /// with `unused_when`, the field of the same structure whose zero says the address is unused (any value): the trait's
     /// field is then an `Option`, none for an unused one.
     AddressOf { owner: &'static str, field: &'static str, need: Need, unused_when: Option<&'static str> },
+    /// The structure `record`'s `void*` field `field` points at as many bytes as its field `length` says, which the system
+    /// only reads, as the structure's documentation states. The trait's `Vec<u8>`, the length dropped (its len): the serving
+    /// glue copies that many once, the calling glue passes a copy of its own and its length.
+    BytesField { record: &'static str, field: &'static str, length: &'static str },
 }
 
 /// What the system reads from a GPU address (the line's `AddressOf`): the glues refuse an address from which it would read
@@ -915,6 +919,13 @@ const DIRECT3D_12_EXCEPTIONS: &[Exception] = &[
     // addresses; the filled size is "a 32-bit quantity" (direct3d12/stream-output-counters), 4 bytes.
     Exception::AddressOf { owner: "D3D12_STREAM_OUTPUT_BUFFER_VIEW", field: "BufferLocation", need: Need::Field("SizeInBytes"), unused_when: Some("SizeInBytes") },
     Exception::AddressOf { owner: "D3D12_STREAM_OUTPUT_BUFFER_VIEW", field: "BufferFilledSizeLocation", need: Need::Bytes(4), unused_when: Some("SizeInBytes") },
+    // https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_shader_bytecode: "pShaderBytecode: A pointer to a
+    // memory block that contains the shader data. BytecodeLength: The size, in bytes, of the shader data that the
+    // pShaderBytecode member points to."
+    Exception::BytesField { record: "D3D12_SHADER_BYTECODE", field: "pShaderBytecode", length: "BytecodeLength" },
+    // ns-d3d12-d3d12_cached_pipeline_state: "pCachedBlob: Specifies pointer that references the memory location of the
+    // cache. CachedBlobSizeInBytes: Specifies the size of the cache in bytes."
+    Exception::BytesField { record: "D3D12_CACHED_PIPELINE_STATE", field: "pCachedBlob", length: "CachedBlobSizeInBytes" },
 ];
 
 /// The judgments of the enumerations Direct3D 12's subset meets, and of its numbers named as masks that the metadata
@@ -1197,6 +1208,11 @@ pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
     ("ID3D11DeviceContext::Map", "map_flags", "1048576_u32"),
     ("ID3D11DeviceContext::Unmap", "resource", "match o.k36.as_ref() { Some(texture) => direct3d_11::ResourceRef::Texture2D(texture), None => return false }"),
     ("ID3D11DeviceContext::Unmap", "subresource", "1_u32"),
+    // A pipeline state's description of known values (every list one element, every text "known"), its root signature the
+    // suite's (made by the suite's one device, so that it passes both glues' owner comparison: src/api.rs has no other
+    // device in the suite).
+    ("ID3D12Device::CreateGraphicsPipelineState", "desc", "&{ let mut desc = @KNOWN@; desc.root_signature = o.k60.as_ref(); desc }"),
+    ("ID3D12Device::CreateComputePipelineState", "desc", "&{ let mut desc = @KNOWN@; desc.root_signature = o.k60.as_ref(); desc }"),
 ];
 
 /// The description of the heap the conformance suite and the hostile driver make of each type the descriptor line's methods

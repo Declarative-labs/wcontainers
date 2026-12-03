@@ -194,6 +194,12 @@ fn primitive(ty: &Type) -> Option<&'static str> {
     })
 }
 
+/// The lifetime a structure holding an object borrows it for: its own (`'a`) inside a structure, which is written over the
+/// API as `A`; the call's (`'_`) in a signature.
+fn lifetime(at: At<'_>) -> &'static str {
+    if at.api_type == "A" { "'a" } else { "'_" }
+}
+
 fn named(ty: &Type) -> Option<Key> {
     match ty {
         Type::Name(name) => Some(key(&name.namespace, &name.name)),
@@ -501,6 +507,28 @@ impl<'a> Generator<'a> {
         self.exceptions().any(|e| matches!(e, Exception::InitialData { record: r, bytes, .. } if *r == record && *bytes == field))
     }
 
+    /// The length field of `record`'s bytes field `field` (src/api.rs `Exception::BytesField`), when it is one.
+    fn bytes_field(&self, record: &str, field: &str) -> Option<&'static str> {
+        self.exceptions().find_map(|e| match e {
+            Exception::BytesField { record: r, field: f, length } if *r == record && *f == field => Some(*length),
+            _ => None,
+        })
+    }
+
+    /// Whether `record`'s field `field` is left out of its Rust form: the length of a bytes field (an exception line), or
+    /// the count of exactly one array field (its `NativeArrayInfo` names it), which the `Vec`'s length is.
+    fn dropped_field(&self, record: &Record, field: &str) -> bool {
+        if self.exceptions().any(|e| matches!(e, Exception::BytesField { record: r, length, .. } if *r == record.name && *length == field)) {
+            return true;
+        }
+        record
+            .fields
+            .iter()
+            .filter(|f| matches!(pointee(&f.ty), Some((_, 1, _))) && attribute_named(&f.attributes, "NativeArrayInfo").and_then(|a| text_argument(a, "CountFieldName")).is_some_and(|count| count == field))
+            .count()
+            == 1
+    }
+
     /// The count-range exception line of a method's count parameter, if any.
     fn count_range(&self, method: &str, count: &str) -> Option<&'static Exception> {
         self.exceptions().find(|e| matches!(e, Exception::CountRange { method: m, count: c, .. } if *m == method && *c == count))
@@ -754,7 +782,7 @@ impl<'a> Generator<'a> {
                     self.count(Row::StructureByValue);
                 }
                 let path = self.data_path(at.api, Module::Structures, &nested_name(outer_name, &name.name), at.api);
-                if generic { format!("{path}<{}>", at.api_type) } else { path }
+                if generic { format!("{path}<{}, {}>", lifetime(at), at.api_type) } else { path }
             }
             Type::Name(_) => {
                 let named_key = named(ty).unwrap_or_default();
@@ -764,7 +792,7 @@ impl<'a> Generator<'a> {
                 }
                 if self.interface_api.contains_key(&named_key) || named_key == key(UNKNOWN.0, UNKNOWN.1) {
                     self.count(Row::ObjectField);
-                    return format!("Option<{}>", self.object_owned(&named_key, at, place));
+                    return format!("Option<{}>", self.object_held(&named_key, at, place));
                 }
                 if Self::is_large_integer(&named_key) {
                     self.count(Row::LargeInteger);
@@ -808,7 +836,7 @@ impl<'a> Generator<'a> {
                         let owner = self.record_owner(&named_key);
                         let path = self.data_path(owner, Module::Structures, &self.record_name(&named_key), at.api);
                         if self.record_is_generic(&named_key) {
-                            format!("{path}<{}>", at.api_type)
+                            format!("{path}<{}, {}>", lifetime(at), at.api_type)
                         } else if let Some(unused_when) = self.address_record(&named_key.1) {
                             // A structure holding GPU addresses of the line: its addresses as the trait holds them.
                             format!("{path}<{}>", self.address_type(at.api_type, unused_when))
@@ -864,6 +892,17 @@ impl<'a> Generator<'a> {
                 self.needs_ref.borrow_mut().insert(interface_key.clone());
                 (format!("{}<'_, {}>", self.enum_path(interface_key, "Ref", at.api), at.api_type), Row::BaseObjectIn)
             }
+        }
+    }
+
+    /// An object a structure holds, as the call that passes the structure holds it: borrowed for the structure's lifetime
+    /// (`'a` in the structure, `'_` in a signature).
+    fn object_held(&self, interface_key: &Key, at: At<'_>, place: &str) -> String {
+        let (borrowed, _) = self.object_borrowed(interface_key, at, place);
+        let lifetime = lifetime(at);
+        match borrowed.strip_prefix('&') {
+            Some(kind) => format!("&{lifetime} {kind}"),
+            None => borrowed.replacen("<'_,", &format!("<{lifetime},"), 1),
         }
     }
 
@@ -1429,6 +1468,11 @@ impl<'a> Generator<'a> {
         let mut fields: Vec<(String, String)> = Vec::new();
         let mut used: HashSet<String> = HashSet::new();
         for field in &record.fields {
+            if self.dropped_field(record, &field.name) {
+                // A count or length the `Vec` it sizes holds as its length.
+                self.count(Row::CountDropped);
+                continue;
+            }
             let rust = match lent {
                 Some(Exception::Lent { field: lent_field, .. }) if *lent_field == field.name => {
                     self.count(Row::ExceptionLine);
@@ -1461,7 +1505,7 @@ impl<'a> Generator<'a> {
             let _ = writeln!(out, "#[derive(Clone, Copy, Debug, PartialEq)]");
             let _ = writeln!(out, "pub struct {name}<Address> {{");
         } else if generic {
-            let _ = writeln!(out, "pub struct {name}<A: {top}> {{");
+            let _ = writeln!(out, "pub struct {name}<'a, A: {top}> {{");
         } else {
             let copy = self.fields_copy(record) && !record.fields.iter().any(|field| self.initial_bytes_field(&record.name, &field.name));
             let _ = writeln!(out, "#[derive(Clone, {}Debug, PartialEq)]", if copy { "Copy, " } else { "" });
@@ -1483,6 +1527,10 @@ impl<'a> Generator<'a> {
         let mut fields: Vec<(String, String)> = Vec::new();
         let mut used: HashSet<String> = HashSet::new();
         for field in &nested.fields {
+            if self.dropped_field(nested, &field.name) {
+                self.count(Row::CountDropped);
+                continue;
+            }
             let rust = self.field(field, nested, name, at, &place);
             let mut field_name = names::value_name(&field.name);
             while !used.insert(field_name.clone()) {
@@ -1497,7 +1545,7 @@ impl<'a> Generator<'a> {
         }
         let top = self.top_path(api, api);
         if generic {
-            let _ = writeln!(out, "pub struct {name}<A: {top}> {{");
+            let _ = writeln!(out, "pub struct {name}<'a, A: {top}> {{");
         } else {
             let copy = self.fields_copy(nested);
             let _ = writeln!(out, "#[derive(Clone, {}Debug, PartialEq)]", if copy { "Copy, " } else { "" });
@@ -1524,14 +1572,18 @@ impl<'a> Generator<'a> {
                     return format!("Vec<{}>", self.element_out(inner, at, &place));
                 }
                 if *inner == Type::Void {
-                    self.unmapped(Row::BytesField, format!("{place}: void pointer field, length from an exception line"));
+                    if self.bytes_field(&record.name, &field.name).is_some() {
+                        self.count(Row::BytesField);
+                    } else {
+                        self.unmapped(Row::BytesField, format!("{place}: void pointer field, length from an exception line"));
+                    }
                     return "Vec<u8>".to_string();
                 }
                 if let Some(named_key) = named(inner)
                     && (self.interface_api.contains_key(&named_key) || named_key == key(UNKNOWN.0, UNKNOWN.1))
                 {
                     self.count(Row::ObjectField);
-                    return format!("Vec<Option<{}>>", self.object_owned(&named_key, at, &place));
+                    return format!("Vec<Option<{}>>", self.object_held(&named_key, at, &place));
                 }
                 let element = self.value(inner, at, Some((record, record_name)), &place);
                 self.unmapped(Row::Unmapped, format!("{place}: pointer field with no count"));

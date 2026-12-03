@@ -12,6 +12,9 @@
 //!   either side, or one no longer alive, is no owner, and a descriptor is refused when either side has none. The
 //!   serving glue serves a list or a numbered heap only with its device recorded (`device_record`): an export, which has
 //!   no device (D3D12CreateDevice serves whatever kind the implementation answers), refuses one.
+//! - An object a description holds (a root signature in a pipeline state's description) is judged by the same owners
+//!   (`owned_by`): the device that made it and the call's, both alive; an object no device method made has none, and is
+//!   refused.
 //! - A GPU descriptor is judged the same way, of a shader-visible heap: the system only reads it, and the implementation,
 //!   which holds the heap, judges its type against the root signature. Only a CBV_SRV_UAV or SAMPLER heap is shader
 //!   visible: d3d12.h's flag is invalid on an RTV or DSV heap.
@@ -82,6 +85,14 @@ pub(crate) fn system_gpu_descriptor(record: Option<&HeapRecord>, heap_device: Op
         return None;
     }
     system_gpu_address(record.gpu_start, record.increment, record.count, index)
+}
+
+/// Whether an object the device `owner` made (an object field of a description: a root signature) may pass to a call of
+/// the device `device`.
+///
+/// The same device on both sides; no device on either side (none recorded) is no owner: false.
+pub(crate) fn same_owner(owner: Option<Raw>, device: Option<Raw>) -> bool {
+    owner.is_some_and(|owner| device == Some(owner))
 }
 
 // ---- The serving glue.
@@ -217,6 +228,15 @@ pub(crate) fn served_list<H: Send + Sync + 'static>(addresses: &[usize], range: 
         addresses.iter().copied().map(Some).collect()
     };
     listed.into_iter().map(|address| served_heap::<H>(address?, heap_type, device)).collect()
+}
+
+/// Whether the object `found` (an object field of a description: a root signature) belongs to the device `device`.
+///
+/// The device that made it, recorded as `DEVICE_ROLE`, is `device`, both alive. No device on either side (none recorded,
+/// or none alive) is no owner: false.
+pub(crate) fn owned_by<O>(found: &Found<O>, device: Option<&Counted>) -> bool {
+    let Some(owner) = related_of(found, DEVICE_ROLE, 0) else { return false };
+    device.is_some_and(|device| owner.address() == device.address())
 }
 
 /// The first word of an object, the one its identity answers, as a reference the call holds.

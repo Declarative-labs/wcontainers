@@ -294,6 +294,12 @@ impl Writer<'_, '_> {
                             let _ = writeln!(inner, "            let {name} = {};", self.addresses_built(coded, &value, &held));
                             args.push(format!("&{name}"));
                         }
+                    } else if !coded.indirect.is_empty() {
+                        // Its fields that point at memory of its own, or are objects (src/glue.rs `Indirect`; a structure
+                        // given, never optional): each followed once.
+                        let _ = writeln!(inner, "            let mut {name} = {};", fail(name, "E_INVALIDARG"));
+                        self.indirect_read(&mut inner, coded, name, place, metadata, api_type, status, &mut call_device);
+                        args.push(format!("&{name}"));
                     } else if *optional {
                         let _ = writeln!(inner, "            if !{name}_read && !{name}_null {{ return {}; }}", if status { "Err(E_INVALIDARG)" } else { "None" });
                         args.push(format!("{name}.as_ref()"));
@@ -1267,6 +1273,84 @@ impl Writer<'_, '_> {
         }
     }
 
+    /// The serving glue's reading of each field of the structure `name` (read from C into `{name}_bytes`, decoded into the
+    /// mutable `name`) that points at memory of its own or is an object (src/glue.rs `Indirect`): what each points at is
+    /// copied once, as many elements as its count field says (none past the glue's limit; none read for a count of zero),
+    /// each element's texts copied up to their first zero unit; an object is one of the serving glue's of the field's kind,
+    /// or null, and an object the descriptor line judges by its device only of the call's device (heaps.rs `owned_by`).
+    /// Anything else refuses the call before the implementation is asked.
+    #[allow(clippy::too_many_arguments, reason = "the structure's own parts")]
+    fn indirect_read(&self, inner: &mut String, coded: &super::Coded, name: &str, place: &str, metadata: &str, api_type: &str, status: bool, call_device: &mut bool) {
+        let fail = |expression: &str| if status { format!("{expression}.ok_or(E_INVALIDARG)?") } else { format!("{expression}?") };
+        let refused = if status { "Err(E_INVALIDARG)" } else { "None" };
+        let judged = self.descriptor_device_kinds(self.current.get());
+        for (index, item) in coded.indirect.iter().enumerate() {
+            let at_name = format!("{name}_{index}");
+            let label = &item.label;
+            let rust = &item.rust;
+            let offsets = format!("POINTED_{}[{index}]", coded.ident.to_ascii_uppercase());
+            let address = format!("core::ptr::with_exposed_provenance::<u8>(get_usize(&{name}_bytes, {offsets}.0))");
+            if let super::Pointed::Object { kind } = &item.what {
+                let kind_type = self.kind_type(*kind, api_type);
+                let _ = writeln!(inner, "            // `{label}`: null, or an object of the serving glue's.");
+                let _ = writeln!(inner, "            let {at_name}_address = get_usize(&{name}_bytes, {offsets}.0);");
+                let _ = writeln!(inner, "            let {at_name}_found = if {at_name}_address == 0 {{ None }} else {{ Some({}) }};", fail(&format!("object::<{kind_type}>(KEY, {at_name}_address)")));
+                if judged.contains(kind) {
+                    // Of the call's device only (the descriptor line's owners).
+                    self.bind_call_device(inner, place, call_device);
+                    let _ = writeln!(inner, "            if {at_name}_found.as_ref().is_some_and(|found| !crate::heaps::owned_by(found, call_device.as_ref())) {{ return {refused}; }}");
+                }
+                let _ = writeln!(inner, "            {name}.{rust} = {at_name}_found.as_ref().map(|found| found.value());");
+                continue;
+            }
+            let Some((_, _, count_type, count_label)) = &item.count else { continue };
+            let count_at = format!("{offsets}.1");
+            let size = match &item.what {
+                super::Pointed::Bytes => 1,
+                super::Pointed::Values { size, .. } => *size,
+                super::Pointed::Records { coded, .. } => coded.size,
+                super::Pointed::Object { .. } => 0,
+            };
+            let count = if *count_type == "usize" { format!("Some(get_usize(&{name}_bytes, {count_at}))") } else { format!("usize::try_from(get_{count_type}(&{name}_bytes, {count_at})).ok()") };
+            let _ = writeln!(inner, "            let {at_name}_count = {};", fail(&format!("{count}.filter(|count| *count <= {MOST_ELEMENTS})")));
+            let _ = writeln!(inner, "            let {at_name}_bytes = if {at_name}_count == 0 {{ Some(Vec::new()) }} else {{");
+            let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}'s {label}, as the header declares it for the C side\")]");
+            let why = match &item.what {
+                super::Pointed::Bytes => format!("the exception line of src/api.rs names `{count_label}` as the length of `{label}`, bytes the system only reads"),
+                _ => format!("the metadata's `NativeArrayInfo` names `{count_label}` as the count of `{label}`"),
+            };
+            let _ = writeln!(inner, "                // SAFETY: {why}: that many elements of {size} bytes, readable for the call.");
+            let _ = writeln!(inner, "                unsafe {{ read_only_at({address}, {}) }}\n            }};", super::times(&format!("{at_name}_count"), &size.to_string()));
+            let _ = writeln!(inner, "            let {at_name}_bytes = {};", fail(&format!("{at_name}_bytes")));
+            match &item.what {
+                super::Pointed::Bytes => {
+                    let _ = writeln!(inner, "            {name}.{rust} = {at_name}_bytes;");
+                }
+                super::Pointed::Values { rust: element, size } => {
+                    let _ = writeln!(inner, "            {name}.{rust} = {at_name}_bytes.as_chunks::<{size}>().0.iter().map(|element| get_{element}(element, usize::MIN)).collect();");
+                }
+                super::Pointed::Records { coded: element } if element.texts.is_empty() => {
+                    let _ = writeln!(inner, "            {name}.{rust} = {at_name}_bytes.as_chunks::<{size}>().0.iter().map(|element| decode_{}(element)).collect();", element.ident);
+                }
+                super::Pointed::Records { coded: element } => {
+                    // Each element's texts, copied once each up to its first zero unit; a null or unended text refuses the
+                    // call.
+                    let _ = writeln!(inner, "            for element in {at_name}_bytes.as_chunks::<{size}>().0 {{");
+                    let _ = writeln!(inner, "                let mut texts = Vec::new();");
+                    for (text_index, (field, _, _)) in element.texts.iter().enumerate() {
+                        let _ = writeln!(inner, "                let address = core::ptr::with_exposed_provenance::<u8>(get_usize(element, TEXTS_{}[{text_index}]));", element.ident.to_ascii_uppercase());
+                        let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}'s {label}'s {field}, as the header declares it for the C side\")]");
+                        let _ = writeln!(inner, "                // SAFETY: each element's `{field}` is a `PSTR` and `In`: bytes ending at the first zero byte, readable for the call, or null.");
+                        let _ = writeln!(inner, "                let text = unsafe {{ read_text(address, size_of::<u8>(), MOST_TEXT_UNITS) }};");
+                        let _ = writeln!(inner, "                texts.push(std::ffi::CString::new({}).unwrap_or_default());", fail("text"));
+                    }
+                    let _ = writeln!(inner, "                {name}.{rust}.push(decode_{}_with(element, texts));\n            }}", element.ident);
+                }
+                super::Pointed::Object { .. } => {}
+            }
+        }
+    }
+
     /// An expression judging each GPU address of the structure `value` (its C form, `<u64>`) the serving glue decoded: an
     /// `Option` of a tuple holding, per address, the buffer found and the offset (an `Option` of them for an address a
     /// field leaves unused, none when unused); none when any is refused.
@@ -1328,6 +1412,7 @@ pub(in crate::emit) fn write_direct(writer: &Writer<'_, '_>, api: usize, crate_f
     }
     writer.coded.borrow_mut().clear();
     writer.codecs.borrow_mut().clear();
+    writer.pointed_written.borrow_mut().clear();
     writer.mirror_checks.borrow_mut().clear();
     writer.union_tests.borrow_mut().clear();
     let spec = g.apis[api];
@@ -1963,7 +2048,7 @@ fn without_unused_codecs(data: &str, users: &str) -> String {
     // Each codec: its name and its lines, from its doc comment to its closing brace at the line's start.
     let mut codecs: Vec<(String, usize, usize)> = Vec::new();
     for (at, line) in lines.iter().enumerate() {
-        let Some(name) = line.strip_prefix("pub fn ").and_then(|rest| rest.split('(').next()) else { continue };
+        let Some(name) = line.strip_prefix("pub fn ").and_then(|rest| rest.split(['(', '<']).next()) else { continue };
         if !(name.starts_with("encode_") || name.starts_with("decode_")) {
             continue;
         }

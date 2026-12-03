@@ -81,6 +81,41 @@ struct Coded {
     /// UINT64. A record holding any is generic over its addresses: it crosses as
     /// `<u64>`, and each glue maps its addresses to or from the trait's `GpuAddress`.
     addresses: Vec<(String, crate::api::Need, Option<String>, u64, bool)>,
+    /// The fields, at any depth of the structures it holds by value, that point at memory of their own or are an object
+    /// (`Indirect`): a structure holding any crosses only as a structure passed in, each such field followed by the
+    /// serving glue and pointed at a copy of the calling glue's own.
+    indirect: Vec<Indirect>,
+    /// The top trait the record is generic over (it holds an object), its decoder and encoder generic over it.
+    generic: Option<String>,
+}
+
+/// A field of a structure passed in that points at memory of its own, or is an object, at any depth of the structures it
+/// holds by value.
+#[derive(Clone)]
+struct Indirect {
+    /// The field's path in the Rust form, from the outermost structure (`vs.shader_bytecode`).
+    rust: String,
+    /// The C field's path as the header names it (`VS.pShaderBytecode`), for the reasons.
+    label: String,
+    /// The pointer's offset in the outermost structure's bytes: an expression of the mirrors, and its number.
+    at: String,
+    at_number: u64,
+    /// The count's or length's offset (expression and number), C type and name; none for an object.
+    count: Option<(String, u64, &'static str, String)>,
+    what: Pointed,
+}
+
+/// What an `Indirect` field points at.
+#[derive(Clone)]
+enum Pointed {
+    /// Bytes of the length another field states (src/api.rs `Exception::BytesField`).
+    Bytes,
+    /// Values of a primitive (its Rust type, and its size), as many as the count field says.
+    Values { rust: &'static str, size: u64 },
+    /// Structures C lays out, each with its texts, as many as the count field says.
+    Records { coded: Box<Coded> },
+    /// An object of a kind of the set, or null.
+    Object { kind: usize },
 }
 
 /// One parameter of a method, as the glue passes it.
@@ -269,6 +304,8 @@ pub(super) struct Writer<'g, 'a> {
     pub(super) mirror_checks: RefCell<String>,
     /// Each union codec of the crate being written and its test that every member alone is written: (ident, test).
     pub(super) union_tests: RefCell<Vec<(String, String)>>,
+    /// The structures whose offsets of fields pointing at memory (`POINTED_`) the crate being written holds.
+    pointed_written: RefCell<BTreeSet<String>>,
 }
 
 impl<'g, 'a> Writer<'g, 'a> {
@@ -291,6 +328,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             mirror_check: std::cell::Cell::new(std::env::var_os("MIRROR_CHECK").is_some()),
             mirror_checks: RefCell::new(String::new()),
             union_tests: RefCell::new(Vec::new()),
+            pointed_written: RefCell::new(BTreeSet::new()),
         }
     }
 
@@ -331,9 +369,6 @@ impl<'g, 'a> Writer<'g, 'a> {
 
     fn codec_of(&self, record_key: &Key) -> Option<Coded> {
         let record = self.g.read.records.get(record_key)?;
-        if self.g.record_is_generic(record_key) {
-            return None;
-        }
         let path = self.record_path(record_key);
         let ident = format!("{}_{}", snake(&record_key.0.replace('.', "_")), snake(&record_key.1)).to_ascii_lowercase();
         let owner_name = self.g.record_name(record_key);
@@ -362,13 +397,33 @@ impl<'g, 'a> Writer<'g, 'a> {
             Some(Exception::Lent { field, .. }) => Some(*field),
             _ => None,
         };
+        // Every field's name in the mirror, first: a count may come after the field it counts.
+        let all_names: Vec<String> = record
+            .fields
+            .iter()
+            .map(|field| {
+                let mut name = names::value_name(&field.name);
+                while !used.insert(name.clone()) {
+                    name.push('_');
+                }
+                name
+            })
+            .collect();
+        let mut rust_fields: Vec<String> = Vec::new();
+        let mut indirect: Vec<Indirect> = Vec::new();
         for (field_index, field) in record.fields.iter().enumerate() {
-            let mut name = names::value_name(&field.name);
-            while !used.insert(name.clone()) {
-                name.push('_');
-            }
+            let name = all_names[field_index].clone();
             mirror_names.push(name.clone());
             let at = format!("offset_of!({mirror}, {name})");
+            let field_at = places.get(field_index).map_or(0, |place| place.0);
+            // A count or length the `Vec` it sizes holds as its length: in the mirror only; each glue reads or writes it
+            // with the field it counts (`Indirect`).
+            if self.g.dropped_field(record, &field.name) {
+                let field_mirror = self.mirror_type(&field.ty, record, rust_name)?;
+                let _ = writeln!(mirror_fields, "    {name}: {field_mirror},");
+                continue;
+            }
+            rust_fields.push(name.clone());
             // A text field (`PSTR`) of a structure: its address crosses; the text itself is the array-in path's.
             if !union
                 && let Some(text_key) = named(&field.ty)
@@ -388,6 +443,51 @@ impl<'g, 'a> Writer<'g, 'a> {
                 let _ = writeln!(decode_with, "        {name}: get_usize(bytes, {at}),");
                 let _ = writeln!(encode, "    put_usize(bytes, {at}, value.{name});");
                 continue;
+            }
+            // A field pointing at memory of its own, or an object: its address crosses, empty or none in the byte forms; the
+            // glues follow it (`Indirect`).
+            if let Some((what, count)) = self.pointed(record, field).ok()? {
+                if union {
+                    return None;
+                }
+                let count = match count {
+                    Some(count_name) => {
+                        let index = record.fields.iter().position(|f| f.name == count_name)?;
+                        let c = primitive(&record.fields[index].ty).filter(|p| matches!(*p, "u32" | "usize" | "u64"))?;
+                        Some((format!("offset_of!({mirror}, {})", all_names[index]), places.get(index)?.0, c, count_name))
+                    }
+                    None => None,
+                };
+                let empty = if matches!(what, Pointed::Object { .. }) { "None" } else { "Vec::new()" };
+                let _ = writeln!(mirror_fields, "    {name}: usize,");
+                let _ = writeln!(decode, "        {name}: {empty},");
+                let _ = writeln!(decode_with, "        {name}: {empty},");
+                indirect.push(Indirect { rust: name.clone(), label: field.name.clone(), at: at.clone(), at_number: field_at, count, what });
+                continue;
+            }
+            // A structure held by value: the fields it points at, as this structure's, from its offset.
+            if let Some(inner) = self.field_coded(&field.ty, record, rust_name)
+                && !inner.indirect.is_empty()
+            {
+                if union {
+                    return None;
+                }
+                for item in &inner.indirect {
+                    indirect.push(Indirect {
+                        rust: format!("{name}.{}", item.rust),
+                        label: format!("{}.{}", field.name, item.label),
+                        at: format!("{at} + {}", item.at),
+                        at_number: field_at + item.at_number,
+                        count: item.count.as_ref().map(|(expression, number, c, label)| (format!("{at} + {expression}"), field_at + number, *c, format!("{}.{label}", field.name))),
+                        what: item.what.clone(),
+                    });
+                }
+            }
+            // (An array of structures that point at memory is no form the glues carry.)
+            if let Type::ArrayFixed(element, _) = &field.ty
+                && self.field_coded(element, record, rust_name).is_some_and(|inner| !inner.indirect.is_empty())
+            {
+                return None;
             }
             let field_mirror = self.mirror_type(&field.ty, record, rust_name)?;
             let _ = writeln!(mirror_fields, "    {name}: {field_mirror},");
@@ -456,9 +556,27 @@ impl<'g, 'a> Writer<'g, 'a> {
             path.to_string()
         };
         let path = path.as_str();
-        let expression = path.replace('<', "::<");
-        let _ = writeln!(text, "/// Reads `{}` from the {size} bytes C lays it out in.", record.name);
-        let _ = writeln!(text, "pub fn decode_{ident}(bytes: &[u8]) -> {path} {{\n    {expression} {{\n{decode}    }}\n}}\n");
+        // A structure holding an object is generic over the top trait of the object's API.
+        let generic = indirect.iter().find_map(|item| match item.what {
+            Pointed::Object { kind } => Some(self.g.top_path(self.g.kinds[kind].api, NOWHERE)),
+            _ => None,
+        });
+        // A structure holding an object and a union, which the glue only reads, is not carried: the calling glue cannot
+        // write it, and both glues compare the object's owner.
+        if generic.is_some() && decode_only {
+            return None;
+        }
+        // (Its objects are borrowed for the structure's lifetime, `'a`: none decoded, so any.)
+        let (bound, typed, expression, encode_bound, encode_typed) = match &generic {
+            Some(top) => (format!("<'a, A: {top}>"), format!("{path}<'a, A>"), path.to_string(), format!("<A: {top}>"), format!("{path}<'_, A>")),
+            None => (String::new(), path.to_string(), path.replace('<', "::<"), String::new(), path.to_string()),
+        };
+        // (One line of doc comment: src/glue_write.rs `without_unused_codecs` and the hostile crate's codecs read it.)
+        let followed = if indirect.is_empty() { "" } else { "; each field pointing at memory of its own, or an object, read as empty (the serving glue follows it)" };
+        let _ = writeln!(text, "/// Reads `{}` from the {size} bytes C lays it out in{followed}.", record.name);
+        // (A structure every field of which the glues follow reads none of its bytes here.)
+        let unread = if decode.contains("bytes") { "" } else { "    let _ = bytes;\n" };
+        let _ = writeln!(text, "pub fn decode_{ident}{bound}(bytes: &[u8]) -> {typed} {{\n{unread}    {expression} {{\n{decode}    }}\n}}\n");
         if !texts.is_empty() {
             let offsets: Vec<&str> = texts.iter().map(|(_, at, _)| at.as_str()).collect();
             let _ = writeln!(text, "/// The offsets of `{}`'s texts, in the order of its fields.\npub(crate) const TEXTS_{}: [usize; {}] = [{}];\n", record.name, ident.to_ascii_uppercase(), texts.len(), offsets.join(", "));
@@ -466,13 +584,88 @@ impl<'g, 'a> Writer<'g, 'a> {
             let _ = writeln!(text, "pub fn decode_{ident}_with(bytes: &[u8], texts: Vec<std::ffi::CString>) -> {path} {{\n    let mut texts = texts.into_iter();\n    {expression} {{\n{decode_with}    }}\n}}\n");
         }
         if !decode_only {
-            let _ = writeln!(text, "/// Writes `{}` as the {size} bytes C lays it out in.", record.name);
-            let _ = writeln!(text, "pub fn encode_{ident}(value: &{path}, bytes: &mut [u8]) {{\n{encode}}}\n");
+            let left = if indirect.is_empty() { "" } else { "; each field pointing at memory of its own, or an object, and its count left zero (the calling glue writes them)" };
+            let _ = writeln!(text, "/// Writes `{}` as the {size} bytes C lays it out in{left}.", record.name);
+            let unwritten = if encode.trim().is_empty() { "    let _ = (value, bytes);\n" } else { "" };
+            let _ = writeln!(text, "pub fn encode_{ident}{encode_bound}(value: &{encode_typed}, bytes: &mut [u8]) {{\n{unwritten}{encode}}}\n");
         }
         self.codecs.borrow_mut().push_str(&text);
-        let coded = Coded { size, mirror, ident: ident.to_string(), path: path.to_string(), decode_only, texts, fields: mirror_names, addresses };
+        let coded = Coded { size, mirror, ident: ident.to_string(), path: path.to_string(), decode_only, texts, fields: rust_fields, addresses, indirect, generic };
         self.coded.borrow_mut().insert(ident.to_string(), Some(coded.clone()));
         Some(coded)
+    }
+
+    /// Writes, once per crate, the offsets of a structure's fields that point at memory of their own or are objects, each
+    /// with its count's (zero for an object), in the order of `indirect`: `POINTED_<IDENT>`, which both glues read and
+    /// write those fields at.
+    fn pointed_constant(&self, coded: &Coded) {
+        if !self.pointed_written.borrow_mut().insert(coded.ident.clone()) {
+            return;
+        }
+        let offsets: Vec<String> = coded.indirect.iter().map(|item| format!("({}, {})", item.at, item.count.as_ref().map_or("0".to_string(), |(at, ..)| at.clone()))).collect();
+        let labels: Vec<&str> = coded.indirect.iter().map(|item| item.label.as_str()).collect();
+        let _ = writeln!(self.codecs.borrow_mut(), "/// The offsets in `{}` of {}, each with its count's or length's (zero for an object).\npub(crate) const POINTED_{}: [(usize, usize); {}] = [{}];\n", coded.mirror, labels.join(", "), coded.ident.to_ascii_uppercase(), offsets.len(), offsets.join(", "));
+    }
+
+    /// What a field of `record` points at, when it points at memory of its own or is an object (an `Indirect`): an object
+    /// of one kind of the set; bytes of the length an exception line names (src/api.rs `Exception::BytesField`); or an
+    /// array of primitives or of structures C lays out, its count the field its `NativeArrayInfo` names, which counts it
+    /// alone. With the name of the count or length field. An error for a pointer of any other form (the record is then no
+    /// form the glues carry); none for a field that is neither.
+    fn pointed(&self, record: &Record, field: &crate::metadata::Field) -> Result<Option<(Pointed, Option<String>)>, ()> {
+        let Some((inner, depth, _)) = pointee(&field.ty) else {
+            let Some(interface_key) = named(&field.ty).filter(|k| self.g.interface_api.contains_key(k)) else { return Ok(None) };
+            let kinds = self.g.kinds_deriving(&interface_key);
+            let single = kinds.len() == 1 && self.g.kind_of.get(&interface_key) == kinds.first();
+            return if single { Ok(Some((Pointed::Object { kind: kinds[0] }, None))) } else { Err(()) };
+        };
+        if depth != 1 {
+            return Err(());
+        }
+        if *inner == Type::Void {
+            return self.g.bytes_field(&record.name, &field.name).map(|length| Some((Pointed::Bytes, Some(length.to_string())))).ok_or(());
+        }
+        let count = attribute_named(&field.attributes, "NativeArrayInfo").and_then(|array| super::text_argument(array, "CountFieldName")).ok_or(())?;
+        if !self.g.dropped_field(record, &count) {
+            return Err(());
+        }
+        if let Some(rust) = primitive(inner).filter(|p| *p != "bool") {
+            let (size, _) = primitive_or_record_size(&self.layouts, inner).ok_or(())?;
+            return Ok(Some((Pointed::Values { rust, size }, Some(count))));
+        }
+        let element_key = named(inner).ok_or(())?;
+        let element = self.g.read.records.get(&element_key).ok_or(())?;
+        if element.kind != RecordKind::Struct || Generator::is_large_integer(&element_key) {
+            return Err(());
+        }
+        let coded = self.codec_of(&element_key).ok_or(())?;
+        if coded.decode_only || !coded.indirect.is_empty() || !coded.addresses.is_empty() {
+            return Err(());
+        }
+        Ok(Some((Pointed::Records { coded: Box::new(coded) }, Some(count))))
+    }
+
+    /// The byte form of a structure a field of `outer` holds by value (`ty`, nested or named); none for any other type.
+    fn field_coded(&self, ty: &Type, outer: &Record, outer_name: &str) -> Option<Coded> {
+        match ty {
+            Type::Name(name) if name.namespace.is_empty() => {
+                let nested = outer.nested.iter().find(|nested| nested.name == name.name)?;
+                let owner = self.g.record_owner(&key(&outer.namespace, &outer.name));
+                let rust = nested_name(outer_name, &nested.name);
+                let path = self.g.data_path(owner, Module::Structures, &rust, NOWHERE);
+                let ident = format!("{}_{}", snake(&outer.namespace.replace('.', "_")), snake(&rust)).to_ascii_lowercase();
+                self.codec(nested, &path, &ident, &rust)
+            }
+            Type::Name(_) => {
+                let named_key = named(ty)?;
+                let record = self.g.read.records.get(&named_key)?;
+                if !matches!(record.kind, RecordKind::Struct | RecordKind::Union) || Generator::is_large_integer(&named_key) || named_key == key(GUID.0, GUID.1) {
+                    return None;
+                }
+                self.codec_of(&named_key)
+            }
+            _ => None,
+        }
     }
 
     /// The type a field of `ty` has in a record's `#[repr(C)]` mirror: C's primitive, the mirror of a record, an array of
@@ -613,16 +806,17 @@ impl<'g, 'a> Writer<'g, 'a> {
                 }
                 let record = self.g.read.records.get(&named_key)?;
                 match record.kind {
+                    // A newtype's one field (an array's element, `*item`, is a reference: its field read through it).
                     RecordKind::Enum => {
                         let underlying = record.underlying.as_ref().and_then(primitive).unwrap_or("i32");
-                        Some(format!("put_{underlying}(bytes, {at}, {value}.0);"))
+                        Some(format!("put_{underlying}(bytes, {at}, {}.0);", value.trim_start_matches('*')))
                     }
                     RecordKind::Typedef => match self.g.typedef_form(&named_key) {
                         Typedef::Bool => Some(format!("put_i32(bytes, {at}, i32::from({value}));")),
-                        Typedef::Status => Some(format!("put_i32(bytes, {at}, {value}.0);")),
+                        Typedef::Status => Some(format!("put_i32(bytes, {at}, {}.0);", value.trim_start_matches('*'))),
                         Typedef::Newtype => {
                             let inner = record.fields.first().map_or("usize", |f| if pointee(&f.ty).is_some() { "usize" } else { primitive(&f.ty).unwrap_or("usize") });
-                            Some(format!("put_{inner}(bytes, {at}, {value}.0);"))
+                            Some(format!("put_{inner}(bytes, {at}, {}.0);", value.trim_start_matches('*')))
                         }
                         _ => None,
                     },
@@ -1012,6 +1206,9 @@ impl<'g, 'a> Writer<'g, 'a> {
             && !Generator::is_large_integer(&named_key)
         {
             let coded = self.codec_of(&named_key).ok_or_else(|| format!("an array of {} the glue cannot copy as bytes", named_key.1))?;
+            if !coded.indirect.is_empty() {
+                return Err(format!("an array of {}, which points at memory of its own", named_key.1));
+            }
             if coded.decode_only {
                 return Err(format!("an array of {} holding a union, which the glue only reads", named_key.1));
             }
@@ -1151,6 +1348,13 @@ impl<'g, 'a> Writer<'g, 'a> {
             && !Generator::is_large_integer(named_key)
         {
             let coded = self.codec_of(named_key).ok_or("a structure the glue cannot copy as bytes")?;
+            if !coded.indirect.is_empty() && (param.is_out || param.is_optional || !coded.addresses.is_empty()) {
+                // A structure pointing at memory of its own, or holding an object, crosses only passed in, given.
+                return Err("a structure pointing at memory of its own, other than passed in and given".to_string());
+            }
+            if !coded.indirect.is_empty() {
+                self.pointed_constant(&coded);
+            }
             if is_out {
                 return Ok(Part::StructOut { coded });
             }
@@ -1160,7 +1364,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             return Ok(Part::StructIn { optional: param.is_optional, coded });
         }
         if named_key.as_ref().is_some_and(|k| *k == key(GUID.0, GUID.1)) {
-            let coded = Coded { size: 16, mirror: "GuidLayout".to_string(), ident: "guid".to_string(), path: self.g.guid_path(NOWHERE), decode_only: false, texts: Vec::new(), fields: Vec::new(), addresses: Vec::new() };
+            let coded = Coded { size: 16, mirror: "GuidLayout".to_string(), ident: "guid".to_string(), path: self.g.guid_path(NOWHERE), decode_only: false, texts: Vec::new(), fields: Vec::new(), addresses: Vec::new(), indirect: Vec::new(), generic: None };
             if is_out {
                 return Ok(Part::StructOut { coded });
             }

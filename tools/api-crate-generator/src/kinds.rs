@@ -338,6 +338,8 @@ impl Classifier<'_, '_> {
             let kind = match over {
                 Override::InitialBytes(bytes) if *bytes == field.name => Kind::Lends { what: Box::new(Kind::Number), out: false },
                 Override::Lent(lent, until) if *lent == field.name => Kind::LentUntil { what: format!("memory the system lends until {until}"), line: true },
+                // Bytes of the length another field states (an exception line of src/api.rs), which the system reads.
+                _ if self.g.bytes_field(&record.name, &field.name).is_some() => Kind::Lends { what: Box::new(Kind::Number), out },
                 _ => match &field.ty {
                     Type::PtrConst(..) | Type::PtrMut(..) => self.of_pointer(&field.ty, &field.attributes, out, Some((record, id)), &field_place, &Override::None, true),
                     // A field of pointer width src/api.rs `UINT64_JUDGED` judges a number by the header's declaration (an

@@ -197,6 +197,30 @@ impl Writer<'_, '_> {
                         let _ = writeln!(text, "        if ({a}) {{ uint64_t value = pick_address(s); memcpy({a} + {offset}, &value, 8); }}");
                     }
                     frees.push(a.clone());
+                    // Its fields that point at memory of their own (src/glue.rs `Indirect`): each at elements of C's (null now
+                    // and then), as many as a count of C's choosing, each element's texts a text of ours or null; an object
+                    // field one of C's choosing.
+                    for (index, item) in coded.indirect.iter().enumerate() {
+                        let p = format!("{a}_{index}");
+                        let at = item.at_number;
+                        let (size, texts) = match &item.what {
+                            super::Pointed::Object { .. } => {
+                                let _ = writeln!(text, "        if ({a}) {{ void *object = pick_object(s, 1); memcpy({a} + {at}, &object, sizeof object); }}");
+                                continue;
+                            }
+                            super::Pointed::Bytes => (1, Vec::new()),
+                            super::Pointed::Values { size, .. } => (*size, Vec::new()),
+                            super::Pointed::Records { coded: element } => (element.size, element.texts.iter().map(|(_, _, offset)| *offset).collect()),
+                        };
+                        let Some((_, count_at, count_type, _)) = &item.count else { continue };
+                        let _ = writeln!(text, "        uint64_t {p}_n = pick_count(s);\n        uint8_t *{p} = elements(s, {p}_n, {size});");
+                        for offset in texts {
+                            let _ = writeln!(text, "        if ({p}) for (uint64_t i = 0; i < ({p}_n > MOST ? 1 : {p}_n); i++) put_text(s, {p} + i * {size} + {offset});");
+                        }
+                        let count = if *count_type == "u32" { format!("uint32_t count = (uint32_t){p}_n;") } else { format!("uint64_t count = {p}_n;") };
+                        let _ = writeln!(text, "        if ({a}) {{ {count} memcpy({a} + {count_at}, &count, sizeof count); memcpy({a} + {at}, &{p}, sizeof {p}); }}");
+                        frees.push(p);
+                    }
                 }
                 Part::ValuesIn { count, size, element, .. } => {
                     let n = counts.get(count).cloned().unwrap_or_else(|| "0".to_string());

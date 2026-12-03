@@ -412,6 +412,9 @@ impl Writer<'_, '_> {
         if let Some(addressed) = self.address_identity(name, ty) {
             return Some(addressed);
         }
+        if let Some(held) = self.held_identity(name, ty) {
+            return Some(held);
+        }
         if let Some(inner) = ty.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
             let one = self.identity_of("object", inner)?;
             if inner.trim().starts_with("&[") || inner.trim().starts_with("&'_ [") {
@@ -495,6 +498,36 @@ impl Writer<'_, '_> {
             return Some(format!("{name}.iter().map(|value| {}).collect::<Vec<_>>()", structure("value", &path_of(element)?)?));
         }
         structure(name, &path_of(ty)?)
+    }
+
+    /// A structure generic over the API (it holds an object: a pipeline state's description and its root signature),
+    /// passed by reference: every field by `Debug`, each object field by its object's identity (`none` for none); none for
+    /// any other type.
+    fn held_identity(&self, name: &str, ty: &str) -> Option<String> {
+        let bare = ty.strip_prefix('&')?.trim();
+        let (path, generics) = bare.split_once('<')?;
+        if !path.contains("::structures::") || !(generics == "'_, Self::Api>" || generics == "'_, Self>") {
+            return None;
+        }
+        let fields = self.shapes.borrow().fields_of(path)?;
+        let short = path.rsplit("::").next().unwrap_or(path);
+        let mut shown: Vec<String> = Vec::new();
+        let mut values: Vec<String> = Vec::new();
+        for (field, field_type) in &fields {
+            shown.push(format!("{field}: {{}}"));
+            // `Option<<A as path::Top>::Kind>`: the object by its identity.
+            let object = field_type.strip_prefix("Option<&'a <A as ").and_then(|rest| rest.strip_suffix('>')).and_then(|rest| rest.split_once(">::"));
+            match object {
+                Some((top, kind)) => {
+                    let api = top.split("::").next().unwrap_or(top);
+                    values.push(format!("{name}.{field}.as_ref().map_or_else(|| \"none\".to_string(), |object| named(\"{api}::{kind}\", object.identity()))"));
+                }
+                // (Any other field over the API, an object of several kinds or a structure holding one: not shown.)
+                None if field_type.contains("'a") || field_type.contains(" A>") || field_type.contains("<A") || field_type.contains(" as ") => return None,
+                None => values.push(format!("format!(\"{{:?}}\", {name}.{field})")),
+            }
+        }
+        Some(format!("format!(\"{short} {{{{ {} }}}}\", {})", shown.join(", "), values.join(", ")))
     }
 
     /// A descriptor (the descriptor line's `Descriptor<'_, ...>`) named by its heap's identity and its index (`#n@i`); none

@@ -28,13 +28,13 @@ Written by tools/api-crate-generator from src/mapping.rs; do not edit.
 | BytesOutCounted | void* out + _Inout_ size -> Option<&mut impl VolatileBytesMut>, the size returned |
 | StringIn | PCSTR in -> &CStr |
 | WideStringIn | PCWSTR in -> &[u16] (no terminator) |
-| CountDropped | a count another parameter's annotation names -> dropped (the slice's len) |
+| CountDropped | a count another parameter's or field's annotation names, or a length a bytes field's exception line names -> dropped (the slice's or the Vec's len) |
 | StatusResult | HRESULT return -> Result<outs, HResult> |
 | FixedArrayField | fixed array field -> [T; N] |
-| BytesField | void pointer field -> Vec<u8>, length from an exception line |
-| ArrayField | pointer field with a count field -> Vec<T> |
+| BytesField | void pointer field -> Vec<u8>, its length the field an exception line names, dropped |
+| ArrayField | pointer field with a count field -> Vec<T>, the count dropped where it counts that field alone |
 | StringField | PCSTR field -> CString |
-| ObjectField | interface pointer field -> Option<owned object kind>, the struct generic over the API |
+| ObjectField | interface pointer field -> Option<&'a object kind>, borrowed as an object passed in is, the struct generic over the lifetime and the API |
 | UnionField | C union -> a struct of every member, each read from the same bytes |
 | LargeInteger | LARGE_INTEGER -> i64 |
 | Descriptor | CPU or GPU descriptor handle (D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE) -> Descriptor { heap, index }: a heap the call holds and an index into it (a GPU one: shader visible); a list of them -> &[Descriptor], its count and range flag dropped (the descriptor line of src/api.rs) |
