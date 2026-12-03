@@ -8,7 +8,62 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-02 evening: the steps rule with blocks placed out of turn order (newest)
+## X2, 2026-12-03: the whole loop proof under cargo-mutants (newest)
+
+His main `850e27cfe` (the capability table's constructor and failure types, the channel and memory capability table
+interfaces) is merged (`b072f200b`, no conflict); all 92 files of his interface folders are byte-identical to it
+(MEASURED, a `git diff` per file). Nothing under `crates/executor` and no translator source came with it.
+
+New tests in `full_runs.rs`, every value worked out by hand from ARM64 meaning and the proof's documentation before
+the run (MEASURED, jobs `xw56-f`):
+
+- `every_counting_exit_relation_and_step_ahead_tests_exactly_its_turns` gains signed inclusive rows: `b.le` and `b.ge`
+  counted first, `b.gt` and `b.lt` out counted after, each with the counter crossing 0.
+- `only_a_counting_exit_outside_every_inner_loop_bounds_the_turns` (for speed: for size a loop with a loop inside has
+  no copy): the exit in the outer loop's own block is proven, the one inside the inner loop is not (the check's N13).
+- `every_counter_and_bound_kind_gives_exactly_its_turns`: a bound in a register on either side, a bound that moves
+  too, 32-bit counts at 32 bits (unsigned and signed) and at 64 bits, counters at 2^40 and -2^40, not-equal counts from
+  -4 and by steps of 4 down, a base moved by a register, a moving 64-bit index, a counter a write-back load sets, two
+  loads through one base.
+- `every_remaining_step_kind_gives_exactly_its_turns`: a not-equal count by 4 up, a 32-bit count wrapping to 0, a count
+  below 16 by 4, a moving base with a fixed index, a 64-bit count by a step of 2^32 + 1 compared at 32 bits, and a base
+  moved by 2^32 + 8 (no proof; the checked load faults 2^32 + 8 above).
+- `every_index_bound_covers_exactly_its_values`: byte and 4-byte loaded indexes, guards below 4, at most 2^21 (exactly
+  the largest step) and at most 2^22 (past it), a guard on another register, a guard after which the index is set
+  again, a guarded loop at the very start.
+- `a_proof_asks_each_page_for_the_access_it_makes` (loads and stores on the code page),
+  `a_proof_tests_eight_pages_at_a_time_for_its_access` (eight read-only pages, then the eighth allowing nothing),
+  `an_access_through_a_segment_has_no_proof_x86_64`.
+
+One run was not stated: two loads through one base started a byte past the top gives 2 proof failures (MEASURED); the
+second comes from the group check leaving and re-entering, which no document states, so the row keeps the other three
+runs.
+
+`full/proof.rs`: the entry address bound is now `-MAX_ADDRESS..=MAX_ADDRESS`, as its comment says, not `MAX_ADDRESS - 1`
+at the top. Any address that far up is past the page table, whose check fails it next, so nothing a guest sees changes.
+
+Plants (evidence `run56/plants.py`, 12, each alone, built and run at `135f7da28`, jobs `xw56-qa`, `xw56-qb`): the
+inclusive bound dropped for signed domains, its sign swapped for them, and dropped for each of the four signed rows
+alone; the ARM64 conditions 10 to 13 with inclusive flipped; N13 and its reverse. 12 of 12 fail a generator at a stated
+value, each signed row by the plant aimed at it (MEASURED).
+
+cargo-mutants 27.1.0 over all of `full/proof.rs` at `f58fae2eb` (job `xw56-m3`): 150 mutants, 128 caught, 19 unviable,
+3 missed. At `3e456455f` with every translator and executor test (job `xw56-m4`): `558:34` (`2 * MAX_STEP` made
+`2 + MAX_STEP`) is caught by the new row. The two left are at `884:48`, `PAGES_PER_LOAD - 1` made `+ 1` or `/ 1`: both only
+need more pages left before the eight-at-a-time load, and the page-at-a-time path tests the same bit of the same pages,
+so every answer is the same (READ: `pages_allow`). They are equivalent; no test can tell them apart (each ran every
+test and survived, 852 s and 1109 s). Dropping the eight-at-a-time load would end them but costs speed for no safety,
+so it stays.
+
+The bar at `f58fae2eb` holds: fmt 0 in all 6 packages, clippy 0, the translator, the random and the executor suites 0,
+`full_runs` 31 passed; 14.98 ns per call and return (MEASURED, job `xw56-b`).
+
+The linter (reviewable-rust `da55b9d7`) on `crates/translator-test` found 155 in `full_runs.rs` before this run, all
+about doc summaries (length, one line, one sentence, repeated, starting with the name) and 5 constants defined twice.
+Every item of the last two runs now passes: 0 findings after line 2170, 101 left, all in older items (MEASURED, job
+`xw56-l`).
+
+## X2, 2026-12-02 evening: the steps rule with blocks placed out of turn order
 
 His main `27a4e47dc` (the volatile-bytes subtrait and the sink and source errors) is merged (`01beab50f`, no conflict);
 all 104 files of his interface folders are byte-identical to it (MEASURED). The bar holds at the merge (job `xw55-m`).
