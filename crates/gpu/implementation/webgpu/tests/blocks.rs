@@ -572,3 +572,11 @@ fn held_blocks_read_back_as_written() {
         assert_eq!(b.status(), DeviceStatus::Ok);
     }
 }
+
+/// Every BC format's blocks read back as written, natively and decoded, and the decoded device
+/// holds each only to sample, filter and copy out. (The texels are compared, not judged: the
+/// decoded texels are stated in unit_tests/bc_blocks.rs.)
+#[test]
+fn bc_textures_read_back_as_written_natively_and_decoded() {
+    sample_and_read_back(|_| false);
+}

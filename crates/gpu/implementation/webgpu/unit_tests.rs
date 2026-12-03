@@ -52,6 +52,7 @@ mod queries;
 
 mod arena_ranges;
 mod arena_slices;
+mod bc_blocks;
 mod bindings;
 mod bounds;
 mod carried_queries;
