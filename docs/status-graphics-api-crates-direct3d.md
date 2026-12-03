@@ -11,6 +11,79 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## XII. Run of 2026-12-03 night: owner refusals with no device, and GPU descriptors (logs d3d/evidence/run-1206/)
+
+His main 2cdee58f9 (a capability table constructor, one failure type per method) merged with a normal merge
+(d1e71dedb); no interface file of his differs here. The bar at the merge passed (gacd301, exit 0). Every job ran on the
+ARM64 machine.
+
+### XII.1 The check's blocking item: a descriptor with no device on one side
+- Why such an object existed: D3D12CreateDevice is an export with no device, and it serves whatever kind the
+  implementation answers. A list answered there was served with no device recorded. A device that dies also leaves its
+  lists and heaps with no live device (the record holds it without a reference).
+- Fixed at the door: a list or a numbered heap is served only with its device recorded (heaps.rs `device_record`). The
+  export refuses one (E_NOINTERFACE, nothing written, the implementation's object given back).
+- Fixed in the comparison: in each glue, a descriptor passes only when the heap's device and the call's are the same and
+  both alive. Each comparison is tested for the same device, another device and no device (the call's, the heap's,
+  both): tests/descriptors `the_export_refuses_a_list_it_would_serve_with_no_device`,
+  `a_list_whose_device_is_gone_has_no_owner_and_refuses_every_descriptor`,
+  `a_heap_whose_device_is_gone_has_no_owner_and_is_refused_to_every_device`, and the unit tests of `system_descriptor`.
+- The check's plant R04 is now caught by the list test (plant `serve.owner.call-none-passes`).
+- Non-blocking: `served_list`'s two dead guards are gone. A range expands each address it is given, and an array is
+  what was given, so no length check is left. The served index is now 64 bits wide, so a range step never overflows.
+  Two new cases: a range from an address between descriptors, and a range past a span's room.
+- The plant runner writes each planted file and the original back as new writes, so cargo always rebuilds (READ,
+  run_d3.py). The checker's stale-time trap does not apply.
+
+### XII.2 D3, the rest, first part: GPU descriptor handles
+- `Exception::Descriptors` gains `gpu_handle` and `gpu_start`, and `DescriptorOf` gains `gpu`.
+  SetGraphicsRootDescriptorTable's BaseDescriptor is now a `Descriptor`. GetGPUDescriptorHandleForHeapStart left the
+  trait: the serving glue answers it.
+- Serving glue: the GPU start is the CPU start plus 16 (`SERVED_GPU_OFFSET`, between two CPU descriptors), only for a
+  heap whose description is shader visible. Any other object gets zero. A GPU descriptor is decoded back and refused
+  for a CPU address, a heap that is not shader visible, an index past the count, a dead heap, or another device or no
+  device (`served_gpu_heap`, sharing `judged` with `served_heap`).
+- Calling glue: record_heap asks the system's GPU start only of a shader-visible heap. A GPU descriptor passes as GPU
+  start + index x increment, of the same device, below the count (`system_gpu_descriptor`). The stand-in answers a GPU
+  start for every heap, so only the glue's own reading of the description refuses a hidden heap.
+- Chosen: a GPU descriptor may be of any heap type. The system only reads it, and the implementation, which holds the
+  heap, judges its type against the root signature. Refusing sampler tables would break correct programs.
+- The suite and the hostile driver hold a shader-visible heap (`g0`, src/api.rs `SUITE_VISIBLE_HEAP`) for it.
+
+### XII.3 Plants and cargo-mutants
+| Run | Commit | Result |
+|---|---|---|
+| owner list (plants_owner.py) | d50dddbfd tree | 22 of 22 caught (gacd305) |
+| every list | 4b79b6e58 | 116 of 116 caught (gacd306) |
+| generator door plants (regenerated) | 4b79b6e58 | 2 of 2 caught (gacd309) |
+| every list with the GPU list | 632968c8b | 147 caught, 1 survived (gacd313): an equivalent plant, a void method's refusal returned early; dropped |
+| templates cargo-mutants (heaps.rs, descriptors.rs) | 632968c8b | 145: 100 caught, 45 unviable, 0 missed (gacd313) |
+| generator cargo-mutants, lines changed since 2e55f13ee | 632968c8b | 137: 132 caught, 4 unviable, 1 missed (gacd314): the GPU by-pointer guard nothing reaches, removed at 548704f4b |
+
+| every list at the gated tip | 548704f4b | 147 of 147 caught (gacd315), the five owner plants of `judged` also by the GPU owner test alone |
+
+### XII.4 Gates
+- 4b79b6e58 (the owner refusals; gacd307, exit 0 after 11974 s): generated twice, identical and the same as written;
+  check, clippy, windows-gnu and windows-msvc check, tests, length, exact, ASan tests (0 reports), the C caller (753 of
+  755 cases, 9 of 9 exports), the descriptor C test under ASan (0 reports); fuzz under ASan seeds 31, 32, 33: hostile
+  status 0 (2783, 2661, 2629 s), C caller status 0 (224, 238, 313 s), Direct3D 12 status 0 (87, 88, 87 s), 0 reports.
+- 548704f4b (with GPU descriptors; gacd315, exit 0 after 12350 s): the same steps, all status 0, 0 reports; Direct3D 12
+  "ANSWERS AND ARGUMENTS 76 lines directly, 76 through both glues"; hostile 2611, 2454, 2293 s; marks 1063; linter
+  32,305 (+20 on 06cc894b5: magic_literal +6, summary_not_one_line +5, summary_too_long +4, constant_defined_twice +4,
+  public_outside_interface +1).
+- 7b26b4ce6 (the fuzz must also reach SetGraphicsRootDescriptorTable; gacd316, exit 0): Direct3D 12 fuzz under ASan,
+  seeds 31, 32, 33, status 0, 0 reports, the table reached the implementation 7743, 7529 and 7550 times.
+- 8394cfc3a (the regenerated fuzz, the code tip; gacd317, exit 0): generated twice, identical and the same as written;
+  clippy, the Direct3D 12 crates' tests and the short fuzz status 0.
+
+Correction: the earlier "0 generator mutants" (gacd308) was wrong. The diff named paths from the repository root, so
+cargo-mutants matched nothing. The diff is now relative to the generator's package.
+
+### XII.5 Next
+D3, the rest: GPU virtual addresses on the (resource, offset) line. That covers GetGPUVirtualAddress,
+IASetVertexBuffers, IASetIndexBuffer, SOSetTargets, Set{Graphics,Compute}RootConstantBufferView and
+SetComputeRootUnorderedAccessView. It waits on nothing.
+
 ## XI. Run of 2026-12-02 evening: D3 step 1, the (heap, index) descriptor line (logs d3d/evidence/run-1205/)
 
 His main moved to 27a4e47dc during the run (an extendable subtrait of volatile bytes, bounded sink and source errors):
