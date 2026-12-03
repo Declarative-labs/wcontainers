@@ -1,7 +1,7 @@
 //! Asking whether work is done moves it on.
 //!
-//! Asking whether work is done moves it on: a fence or a read back asked again and again, with no
-//! wait between, comes to say done, and a fence says done only once the work before it is.
+//! A fence or a read back asked again and again, with no wait between, comes to say done, and a
+//! fence says done only once the work before it is.
 //!
 //! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
 

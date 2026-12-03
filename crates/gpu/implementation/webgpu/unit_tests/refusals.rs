@@ -1,8 +1,7 @@
-//! Refusals by the feature the interface names, where the device lacks it.
+//! Blocks and samplers are taken only where the device has what they ask.
 //!
-//! What a block or sampler asks of the device, refused by the feature the interface names for it
-//! (`GpuError::Absent`) exactly where the device lacks it, and taken where it has it; and every
-//! block made gets a number of its own.
+//! Elsewhere `GpuError::Absent` names the interface's feature. Every block made gets a number of
+//! its own.
 //!
 //! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
 
@@ -146,10 +145,9 @@ fn raster_blocks_need_their_features() {
     assert_eq!(answer(b.create_raster(&whole_bias)), Ok(()));
 }
 
-/// Second-source blend factors need dual-source blending.
+/// A device made without dual-source blending refuses the second source's factors.
 ///
-/// Blend factors of a second source need dual-source blending: taken where the device has it,
-/// refused by name where it was made without it.
+/// One that has it takes them.
 #[test]
 fn second_source_blend_factors_need_dual_source_blending() {
     let theirs = wgpu::Features::DUAL_SOURCE_BLENDING;

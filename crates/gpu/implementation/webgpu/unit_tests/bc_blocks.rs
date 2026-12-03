@@ -58,7 +58,7 @@ fn decode(format: Format, block: &[u8]) -> Vec<u8> {
     out
 }
 
-/// BC1 blocks decode to their four or three colours.
+/// Endpoints of the first kind give four colours, of the second three.
 ///
 /// BC1 with the first endpoint greater: four colours, the two between at thirds. Pure red and
 /// pure blue make thirds of 255, whole numbers. With the first not greater: three colours, the
@@ -100,7 +100,7 @@ fn bc1_blocks_decode_to_their_four_or_three_colours() {
     }
 }
 
-/// BC2 blocks take each texel's alpha and four colours.
+/// A 4-bit alpha a texel, then four colours whatever the endpoints' order.
 ///
 /// BC2: a 4-bit alpha a texel (times 17), then a BC1 colour block always in its four-colour
 /// form, even when the first endpoint is not the greater.

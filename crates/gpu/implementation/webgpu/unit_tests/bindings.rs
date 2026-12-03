@@ -1196,11 +1196,10 @@ fn own_constants(b: &mut WebGpu) -> <WebGpu as Gpu>::Buffer {
     .unwrap()
 }
 
-/// A uniform renamed before each of three draws is read from its newest storage.
+/// Every pixel shows the colour written just before its draw.
 ///
-/// A uniform buffer in a set renamed before each of three draws is read from its newest storage
-/// each time: every pixel shows its own draw's colour, and each rename checks the sets again (the
-/// bind epoch moves once a rename).
+/// The uniform buffer is in a set and is renamed before each of the three draws, and each rename
+/// checks the sets again (the bind epoch moves once a rename).
 #[test]
 fn a_uniform_renamed_before_each_of_three_draws_is_read_from_its_newest_storage() {
     const DRAWS: u32 = 3;
@@ -1223,12 +1222,10 @@ fn a_uniform_renamed_before_each_of_three_draws_is_read_from_its_newest_storage(
     assert_eq!(b.counters().renames - before.renames, u64::from(DRAWS - 1));
 }
 
-/// Each draw reads the triangle written just before it, from the buffer's newest storage.
+/// Each draw reads the triangle written just before it.
 ///
-/// A vertex buffer renamed before each of three draws is read from its newest storage each time.
-///
-/// Draw `i` covers pixel `i` alone from the triangle written just before it, so a draw reading an
-/// older storage leaves its own pixel clear.
+/// The vertex buffer is renamed before each of three draws; draw `i` covers pixel `i` alone, so
+/// one reading an older storage leaves its pixel clear.
 #[test]
 fn a_vertex_buffer_renamed_before_each_of_three_draws_is_read_from_its_newest_storage() {
     use wcontainers_gpu::draw::VertexBinding;
@@ -1283,8 +1280,7 @@ fn a_vertex_buffer_renamed_before_each_of_three_draws_is_read_from_its_newest_st
 
 /// Three creations of one binding set need three destroys.
 ///
-/// A binding set made again equal to a live one is the same set, held until every creation is
-/// destroyed: three creations need three destroys.
+/// A set made again equal to a live one is that set, held until every creation is destroyed.
 #[test]
 fn an_equal_binding_set_lives_until_every_creation_is_destroyed() {
     use wcontainers_gpu::Object;
@@ -1343,10 +1339,7 @@ fn each_distinct_bind_group_layout_is_made_once() {
 
 /// Groups not bound since the last pruning go at the next, over three prunings.
 ///
-/// Bind groups no set holds that were not bound since the last pruning go at the next one, over
-/// three prunings.
-///
-/// A pruning comes at a submit once the table holds more than twice what the last one kept (and
+/// Only groups no set holds go. A pruning comes at a submit once the table holds more than twice what the last one kept (and
 /// more than 128): each round binds `n` new groups, then their sets and buffers are destroyed.
 /// Round one's 129 are all bound since no pruning, so all stay; round two's 130 make 259, above
 /// 258, and only they stay; round three's 131 make 261, above 260, and only they stay.

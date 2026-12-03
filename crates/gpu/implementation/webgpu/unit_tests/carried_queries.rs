@@ -1,8 +1,7 @@
 //! Occlusion counts carried across pass splits add up stretch by stretch.
 //!
-//! Occlusion counts carried across pass splits: every stretch adds into its query, the first
-//! stretch of a query begun outside its own slot replaces what that slot held, and a query begun
-//! again drops the stretches of its last run.
+//! The first stretch of a query begun outside its own slot replaces what that slot held, and a
+//! query begun again drops the stretches of its last run.
 //!
 //! The counts are stated from one triangle's count in a query that never splits (WebGPU's own
 //! resolve, which shares nothing with the carrying): a query drawing that triangle in `d` of its
@@ -103,8 +102,7 @@ fn results(
 
 /// Each stretch that drew counts once, in and out of a query's own slot.
 ///
-/// Queries of one, two and three stretches count the triangle once for each stretch that drew
-/// it, in their own slots and begun outside them, resolved and read alike.
+/// Every case of one, two and three stretches, resolved and read alike.
 ///
 /// Set A has 32 queries and so 32 spare slots: each case runs in its own slot, its later stretches
 /// in spare slots of the same page; query 31 draws once in one stretch, the reference count.
@@ -210,9 +208,8 @@ fn carried_queries_count_each_stretch_that_drew() {
 
 /// Spare counts add into results as 64-bit sums, or replace them.
 ///
-/// The spare counts added into resolved results are 64-bit sums, carried from the low word into
-/// the high one, taken in order: none, one, two or three pieces add into a result, and a piece
-/// marked `REPLACE` takes the place of what the result held.
+/// The low word carries into the high one, pieces are taken in order (none to three a result),
+/// and a piece marked `REPLACE` takes the place of what the result held.
 #[test]
 fn spare_counts_add_as_64_bit_integers_or_replace() {
     let mut gpu = device();
@@ -302,9 +299,8 @@ fn spare_counts_add_as_64_bit_integers_or_replace() {
 
 /// Queries begun or ended out of turn fail the device.
 ///
-/// Queries begun or ended where the interface does not allow it fail the device: a begin in a
-/// pass without an occlusion set, a begin while one runs, an end with none running, and an end
-/// outside a pass. Each in a pass with a set, begun and ended in turn, is taken.
+/// Out of turn: a begin in a pass without an occlusion set, a begin while one runs, an end with
+/// none running, and an end outside a pass. One begun and ended in turn is taken.
 #[test]
 fn queries_out_of_turn_fail_the_device() {
     use wcontainers_gpu::error::LossReason;

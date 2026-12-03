@@ -1134,7 +1134,7 @@ fn texture_bytes_add_up_over_each_write() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// Writes not in whole words are each staged once, and land.
+/// Each part-word write ahead of recorded work is staged once, and lands.
 ///
 /// Writes not in whole words, ahead of any recorded work, each stage once: one, two and three of
 /// them count one, two and three, and each lands.
