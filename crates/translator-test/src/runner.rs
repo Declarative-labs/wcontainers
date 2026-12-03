@@ -460,8 +460,9 @@ impl<G: GuestTest> Machine<G> {
         let pages = memory_bytes.div_ceil(WASM_PAGE_BYTES);
         let memory =
             Memory::new(&mut store, MemoryType::new64(pages, Some(pages))).expect("memory");
-        let slots_at =
-            (u64::from(PERMISSIONS_AT) + permission_pages + 1).next_multiple_of(SLOT_BYTES as u64);
+        // After the zero byte, as many bytes as the table has pages are kept for other data, as a host may keep.
+        let slots_at = (u64::from(PERMISSIONS_AT) + 2 * permission_pages + 1)
+            .next_multiple_of(SLOT_BYTES as u64);
         let state_pages =
             (slots_at + SLOT_BYTES as u64 * u64::from(slots)).div_ceil(WASM_PAGE_BYTES) as u32;
         let state = StateMemory::new(&engine, state_pages);
@@ -763,6 +764,17 @@ impl<G: GuestTest> Machine<G> {
     pub fn fill_before_the_table(&mut self, byte: u8) {
         let from = BLOCK_AT as usize + thread_state_size::<G>();
         let to = PERMISSIONS_AT as usize;
+        self.state.write(from, &vec![byte; to - from]);
+    }
+
+    /// Set every byte between the zero byte after the permission table and the array of slots to `byte`.
+    ///
+    /// The contract asks only that the byte after the table be zero, so a host may keep other data after it; a test
+    /// fills them to show that no proof reads them.
+    pub fn fill_after_the_table(&mut self, byte: u8) {
+        let host = self.store.data();
+        let from = PERMISSIONS_AT as usize + host.permissions.len() + 1;
+        let to = host.slots_at as usize;
         self.state.write(from, &vec![byte; to - from]);
     }
 
@@ -2222,6 +2234,26 @@ mod tests {
         let last = BLOCK_AT as usize + thread_state_size::<Arm64>() - 1;
         let mut bytes = vec![0; PERMISSIONS_AT as usize + 1 - last];
         machine.state.read(last, &mut bytes);
+        let mut stated = vec![u8::MAX; bytes.len()];
+        stated[0] = 0;
+        *stated.last_mut().expect("bytes") = 0;
+        assert_eq!(bytes, stated);
+    }
+
+    /// Filling after the table writes exactly the bytes between the table's zero byte and the slots.
+    ///
+    /// A memory of one WebAssembly page has a table of 16 pages, so its zero byte is at [`PERMISSIONS_AT`] + 16 and 16
+    /// bytes follow it before the slots, at the next multiple of the slot size: after the fill that zero byte and the
+    /// first slot byte are still 0, and every byte between them is the byte given.
+    #[test]
+    fn filling_after_the_table_writes_exactly_the_bytes_between() {
+        const TABLE_PAGES: usize = 16;
+        let mut machine = Machine::<Arm64>::new(WASM_PAGE_BYTES, 0, 1, Syscalls::StandIn);
+        machine.fill_after_the_table(u8::MAX);
+        let zero = PERMISSIONS_AT as usize + TABLE_PAGES;
+        let slots = (zero + TABLE_PAGES + 1).next_multiple_of(SLOT_BYTES);
+        let mut bytes = vec![0; slots + 1 - zero];
+        machine.state.read(zero, &mut bytes);
         let mut stated = vec![u8::MAX; bytes.len()];
         stated[0] = 0;
         *stated.last_mut().expect("bytes") = 0;
