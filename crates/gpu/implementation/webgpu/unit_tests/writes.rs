@@ -1066,3 +1066,92 @@ fn query_results_outside_the_set_are_refused() {
     b.submit();
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// Bytes written into textures add up over one, two and three writes, from the caller's bytes and
+/// from bytes another party holds alike.
+#[test]
+fn texture_bytes_add_up_over_each_write() {
+    use std::cell::RefCell;
+    use wcontainers_gpu::{resource::TextureDesc, resource::TextureDimension};
+    let mut b = device();
+    let texture = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::Rgba8Unorm,
+            width: 4,
+            height: 4,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::COPY_DST,
+            cube: false,
+            reinterpret: false,
+        })
+        .unwrap();
+    let region = TextureRegion {
+        texture: &texture,
+        mip: 0,
+        layer: 0,
+        origin: Origin::default(),
+        stencil: false,
+    };
+    // Write `k` takes `k` rows of 16 bytes.
+    let extent = |k: u32| Extent {
+        width: 4,
+        height: k,
+        depth_or_layers: 1,
+    };
+    let before = b.counters().texture_bytes;
+    for k in 1..=3u32 {
+        b.write_texture(
+            &region,
+            extent(k),
+            &vec![k as u8; 16 * k as usize],
+            16,
+            k,
+            WriteMode::Ordered,
+        );
+        assert_eq!(
+            b.counters().texture_bytes - before,
+            u64::from(16 * k * (k + 1) / 2),
+            "after write {k}"
+        );
+    }
+    let before = b.counters().texture_bytes;
+    for k in 1..=3u32 {
+        let mut held = vec![k as u8; 16 * k as usize];
+        let guest = RefCell::new(held.as_mut_slice());
+        b.write_texture_from(&region, extent(k), &guest, 16, k, WriteMode::Ordered);
+        assert_eq!(
+            b.counters().texture_bytes - before,
+            u64::from(16 * k * (k + 1) / 2),
+            "after held write {k}"
+        );
+    }
+    b.submit();
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Writes not in whole words, ahead of any recorded work, each stage once: one, two and three of
+/// them count one, two and three, and each lands.
+#[test]
+fn writes_not_in_whole_words_are_each_staged_once() {
+    let mut b = device();
+    let buf = buffer(&mut b, 16, BufferUsage::empty(), MapIntent::Rarely);
+    let before = b.counters().staged_writes;
+    let mut want = [0u8; 16];
+    for k in 1..=3u8 {
+        let at = u64::from(k) * 4 + 1;
+        b.write_buffer(&buf, at, &[k; 2], WriteMode::Ordered);
+        want[at as usize..at as usize + 2].copy_from_slice(&[k; 2]);
+        assert_eq!(
+            b.counters().staged_writes - before,
+            u64::from(k),
+            "after write {k}"
+        );
+    }
+    let rb = read_buffer_back(&mut b, &buf, 16);
+    b.submit();
+    assert_eq!(finish(&mut b, rb, 16), want);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}

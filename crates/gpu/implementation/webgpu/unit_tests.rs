@@ -60,6 +60,7 @@ mod copy_routes;
 mod depth_probe;
 mod fills;
 mod first_draws;
+mod pieces;
 mod pulled_costs;
 mod query_layout;
 mod query_sets;

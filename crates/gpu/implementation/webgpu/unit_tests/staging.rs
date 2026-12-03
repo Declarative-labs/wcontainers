@@ -443,3 +443,103 @@ fn word_places_count_from_each_words_start() {
     assert_eq!(word_place(u64::MAX), 3);
     assert_eq!(word_place(1 << 40 | 2), 2);
 }
+
+/// Spares given back by one, two and three destroyed buffers and textures add up.
+///
+/// Each is renamed twice by `Discard` writes behind read backs; once that frame completes their
+/// old storage is free, and each destroy drops two more.
+#[test]
+fn spares_given_back_by_each_destroy_add_up() {
+    let mut b = device();
+    let buffers: Vec<_> = (0..3)
+        .map(|_| {
+            b.create_buffer(&BufferDesc {
+                size: 64,
+                usage: BufferUsage::COPY_SRC | BufferUsage::COPY_DST | BufferUsage::READ_BACK,
+                intent: MapIntent::Often,
+            })
+            .unwrap()
+        })
+        .collect();
+    let textures: Vec<_> = (0..3)
+        .map(|_| {
+            b.create_texture(&TextureDesc {
+                dimension: TextureDimension::D2,
+                format: Format::Rgba8Unorm,
+                width: 4,
+                height: 4,
+                depth_or_layers: 1,
+                mip_levels: 1,
+                samples: 1,
+                usage: TextureUsage::SAMPLE | TextureUsage::COPY_SRC | TextureUsage::COPY_DST,
+                cube: false,
+                reinterpret: false,
+            })
+            .unwrap()
+        })
+        .collect();
+    let extent = Extent {
+        width: 4,
+        height: 4,
+        depth_or_layers: 1,
+    };
+    let mut reads = Vec::new();
+    for k in 0..3u8 {
+        for buffer in &buffers {
+            b.write_buffer(buffer, 0, &[k; 64], WriteMode::Discard);
+            reads.push(
+                b.read_back(&ReadSource::Buffer {
+                    buffer,
+                    offset: 0,
+                    size: 64,
+                })
+                .unwrap(),
+            );
+        }
+        for texture in &textures {
+            let region = TextureRegion {
+                texture,
+                mip: 0,
+                layer: 0,
+                origin: Origin::default(),
+                stencil: false,
+            };
+            b.write_texture(&region, extent, &[k; 64], 16, 4, WriteMode::Discard);
+            reads.push(
+                b.read_back(&ReadSource::Texture { region, extent })
+                    .unwrap(),
+            );
+        }
+    }
+    assert_eq!(b.counters().renames, 6, "{:?}", b.counters());
+    assert_eq!(b.counters().texture_renames, 6, "{:?}", b.counters());
+    let fence = b.submit();
+    b.wait_fence(&fence);
+    // Six read backs a round, each of the round's bytes.
+    for (i, rb) in reads.into_iter().enumerate() {
+        b.wait_read(&rb);
+        let mut got = vec![0; 64];
+        b.finish_read(rb, &mut got);
+        assert_eq!(got, [(i / 6) as u8; 64], "read back {i}");
+    }
+    // This submit frees what the completed frame gave up.
+    b.submit();
+    let before = b.counters().spares_dropped;
+    for (k, buffer) in buffers.into_iter().enumerate() {
+        b.destroy(Object::Buffer(buffer));
+        assert_eq!(
+            b.counters().spares_dropped - before,
+            2 * (k as u64 + 1),
+            "buffer {k}"
+        );
+    }
+    for (k, texture) in textures.into_iter().enumerate() {
+        b.destroy(Object::Texture(texture));
+        assert_eq!(
+            b.counters().spares_dropped - before,
+            6 + 2 * (k as u64 + 1),
+            "texture {k}"
+        );
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}

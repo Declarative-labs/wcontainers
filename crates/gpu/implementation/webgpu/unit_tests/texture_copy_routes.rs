@@ -429,3 +429,35 @@ fn depth_read_backs_by_a_draw_are_refused_when_they_cannot_be_drawn() {
         });
     }
 }
+
+/// Each depth draw program is made once: copies into `depth32float` from `r32float`, `r32uint`
+/// and `r32sint` read their sources three ways and make one program each; a copy made again
+/// makes none.
+#[test]
+fn each_depth_draw_program_is_made_once() {
+    let mut b = device();
+    let dst = texture(&mut b, d2(Format::Depth32Float, [4, 4, 1]));
+    let before = b.counters().pipelines;
+    let sources = [
+        Format::R32Float,
+        Format::R32Uint,
+        Format::R32Sint,
+        Format::R32Float,
+    ];
+    for (k, format) in sources.into_iter().enumerate() {
+        let src = texture(&mut b, d2(format, [4, 4, 1]));
+        write(&mut b, &at(&src, 0, 0, [0; 3]), extent(4, 4, 1), &[0; 64]);
+        b.copy_texture(
+            &at(&src, 0, 0, [0; 3]),
+            &at(&dst, 0, 0, [0; 3]),
+            extent(4, 4, 1),
+        );
+        assert_eq!(
+            b.counters().pipelines - before,
+            (k as u64 + 1).min(3),
+            "after the copy from {format:?}"
+        );
+    }
+    b.submit();
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}

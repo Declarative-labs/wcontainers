@@ -1185,3 +1185,214 @@ fn a_vertex_buffer_renamed_between_draws_is_read_from_its_new_storage() {
     );
     assert_eq!(c.bind_groups - before.bind_groups, 1, "{c:?}");
 }
+
+/// A uniform buffer no arena takes: each `Discard` behind a recorded draw gives it new storage.
+fn own_constants(b: &mut WebGpu) -> <WebGpu as Gpu>::Buffer {
+    b.create_buffer(&BufferDesc {
+        size: 16,
+        usage: BufferUsage::UNIFORM | BufferUsage::COPY_SRC,
+        intent: MapIntent::Often,
+    })
+    .unwrap()
+}
+
+/// A uniform buffer in a set renamed before each of three draws is read from its newest storage
+/// each time: every pixel shows its own draw's colour, and each rename checks the sets again (the
+/// bind epoch moves once a rename).
+#[test]
+fn a_uniform_renamed_before_each_of_three_draws_is_read_from_its_newest_storage() {
+    const DRAWS: u32 = 3;
+    let mut b = device();
+    let k = kit(&mut b, Format::Rgba8Unorm, DRAWS, &draw::opaque());
+    let ub = own_constants(&mut b);
+    let s = set(&mut b, &ub, 0);
+    let before = *b.counters();
+    let epoch = b.bind_epoch;
+    begin(&mut b, &k, [0.0; 4]);
+    for i in 0..DRAWS {
+        b.write_buffer(&ub, 0, &unorm(color_of(i)), WriteMode::Discard);
+        assert_eq!(b.bind_epoch - epoch, u64::from(i), "after write {i}");
+        draw_at(&mut b, &k, &s, Some(i));
+    }
+    let got = finish(&mut b, &k, 4);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    let want: Vec<u8> = (0..DRAWS).flat_map(color_of).collect();
+    assert_eq!(got, want, "a draw read an older storage");
+    assert_eq!(b.counters().renames - before.renames, u64::from(DRAWS - 1));
+}
+
+/// A vertex buffer renamed before each of three draws is read from its newest storage each time.
+///
+/// Draw `i` covers pixel `i` alone from the triangle written just before it, so a draw reading an
+/// older storage leaves its own pixel clear.
+#[test]
+fn a_vertex_buffer_renamed_before_each_of_three_draws_is_read_from_its_newest_storage() {
+    use wcontainers_gpu::draw::VertexBinding;
+    const DRAWS: u32 = 3;
+    let mut b = device();
+    let k = Kit {
+        program: draw::program(&mut b, VERTEX_COLOR_WGSL).unwrap(),
+        vertex_layout: b
+            .create_vertex_layout(&draw::layout(
+                &[(8, StepMode::Vertex)],
+                &[(0, 0, VertexFormat::Float32x2)],
+            ))
+            .unwrap(),
+        ..kit(&mut b, Format::Rgba8Unorm, DRAWS, &draw::opaque())
+    };
+    // Pixel `i`'s left edge, in clip space: its centre is a third further.
+    let covering = |i: u32| -> Vec<u8> {
+        let x = -1.0 + 2.0 * i as f32 / DRAWS as f32;
+        [x, -1.0, x + 0.9, -1.0, x, 3.0]
+            .iter()
+            .flat_map(|v: &f32| v.to_le_bytes())
+            .collect()
+    };
+    let vertices = b
+        .create_buffer(&BufferDesc {
+            size: 24,
+            usage: BufferUsage::VERTEX | BufferUsage::COPY_DST,
+            intent: MapIntent::Often,
+        })
+        .unwrap();
+    let ub = constants(&mut b, 16, MapIntent::Rarely);
+    b.write_buffer(&ub, 0, &unorm([30, 60, 90, 255]), WriteMode::Ordered);
+    let s = set(&mut b, &ub, 0);
+    let before = *b.counters();
+    begin(&mut b, &k, [0.0; 4]);
+    for i in 0..DRAWS {
+        b.write_buffer(&vertices, 0, &covering(i), WriteMode::Discard);
+        let streams = [Some(VertexBinding {
+            buffer: &vertices,
+            offset: 0,
+        })];
+        b.draw(&DrawCall {
+            vertex_buffers: &streams,
+            ..draw_call(&k, [None, Some(&s), None, None], &whole(DRAWS))
+        });
+    }
+    let got = finish(&mut b, &k, 4);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    assert_eq!(got, [30, 60, 90, 255].repeat(DRAWS as usize));
+    assert_eq!(b.counters().renames - before.renames, u64::from(DRAWS - 1));
+}
+
+/// A binding set made again equal to a live one is the same set, held until every creation is
+/// destroyed: three creations need three destroys.
+#[test]
+fn an_equal_binding_set_lives_until_every_creation_is_destroyed() {
+    use wcontainers_gpu::Object;
+    let mut b = device();
+    let ub = constants(&mut b, 16, MapIntent::Rarely);
+    let sets: Vec<_> = (0..3).map(|_| set(&mut b, &ub, 0)).collect();
+    let alive = b.objects.sets.len();
+    for (k, s) in sets.into_iter().enumerate() {
+        b.destroy(Object::BindingSet(s));
+        let want = if k < 2 { alive } else { alive - 1 };
+        assert_eq!(b.objects.sets.len(), want, "after destroy {k}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Programs whose bind groups differ make a bind group layout each, made once: one, two and
+/// three of them count one, two and three.
+#[test]
+fn each_distinct_bind_group_layout_is_made_once() {
+    let mut b = device();
+    let ub = constants(&mut b, 16, MapIntent::Rarely);
+    let before = b.counters().group_layouts;
+    for (n, binding) in [0u32, 1, 2].into_iter().enumerate() {
+        let wgsl =
+            renames::CONSTANT_COLOR_WGSL.replace("@binding(0)", &format!("@binding({binding})"));
+        let k = Kit {
+            program: draw::program(&mut b, &wgsl).unwrap(),
+            ..kit(&mut b, Format::Rgba8Unorm, 1, &draw::opaque())
+        };
+        let s = b
+            .create_binding_set(&[BindingEntry {
+                binding,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::UniformBuffer(BufferRange {
+                    buffer: &ub,
+                    offset: 0,
+                    size: 16,
+                }),
+            }])
+            .unwrap();
+        for _ in 0..2 {
+            begin(&mut b, &k, [0.0; 4]);
+            draw_at(&mut b, &k, &s, None);
+            finish(&mut b, &k, 4);
+        }
+        assert_eq!(
+            b.counters().group_layouts - before,
+            n as u64 + 1,
+            "binding {binding}"
+        );
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Bind groups no set holds that were not bound since the last pruning go at the next one, over
+/// three prunings.
+///
+/// A pruning comes at a submit once the table holds more than twice what the last one kept (and
+/// more than 128): each round binds `n` new groups, then their sets and buffers are destroyed.
+/// Round one's 129 are all bound since no pruning, so all stay; round two's 130 make 259, above
+/// 258, and only they stay; round three's 131 make 261, above 260, and only they stay.
+#[test]
+fn bind_groups_not_bound_since_the_last_pruning_go_at_the_next() {
+    use wcontainers_gpu::Object;
+    let mut b = device();
+    let k = kit(&mut b, Format::Rgba8Unorm, 1, &draw::opaque());
+    assert_eq!(b.caches.groups(), 0);
+    for (round, n) in [129usize, 130, 131].into_iter().enumerate() {
+        let made: Vec<_> = (0..n)
+            .map(|_| {
+                let ub = own_constants(&mut b);
+                let s = set(&mut b, &ub, 0);
+                (ub, s)
+            })
+            .collect();
+        begin(&mut b, &k, [0.0; 4]);
+        for (_, s) in &made {
+            draw_at(&mut b, &k, s, None);
+        }
+        b.end_pass();
+        for (ub, s) in made {
+            b.destroy(Object::BindingSet(s));
+            b.destroy(Object::Buffer(ub));
+        }
+        b.submit();
+        assert_eq!(b.caches.groups(), n, "after round {round}");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// Each compute program's pipeline is made once: one, two and three programs dispatched twice
+/// each count one, two and three pipelines.
+#[test]
+fn each_compute_pipeline_is_made_once() {
+    use wcontainers_gpu::{
+        MAX_BINDING_SETS, draw::DispatchCall, draw::DispatchGroups, shader::ShaderStage,
+    };
+    let mut b = device();
+    let before = b.counters().pipelines;
+    for n in 1..=3u64 {
+        let source = format!("@compute @workgroup_size({n}) fn main() {{}}");
+        let s = draw::shader(&mut b, &source, "main", ShaderStage::Compute).unwrap();
+        let p = b.create_program(&Program::Compute(&s)).unwrap();
+        for _ in 0..2 {
+            b.dispatch(&DispatchCall {
+                program: &p,
+                bindings: [None; MAX_BINDING_SETS],
+                immediates: &[],
+                groups: DispatchGroups::Direct([1, 1, 1]),
+            })
+            .unwrap();
+        }
+        assert_eq!(b.counters().pipelines - before, n, "program {n}");
+    }
+    b.submit();
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
