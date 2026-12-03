@@ -2381,3 +2381,63 @@ His main moved twice during this run: 27a4e47dc (the volatile bytes subtrait, th
 - BAS and PMC: no chip at hand tells them apart.
 - The self-comparing suite cases: his word on a reference in the suite.
 - SCTLR bits with no EL0 effect here, SME, linux-process's SA_SIGINFO guard, Hypervisor.framework's crate: as in the twelfth run.
+
+## Writes that change nothing on their own page (run of 2026-12-03, fifteenth)
+
+His main moved to 850e27cfe (the capability table's constructor and failures, the channel and memory capability table interfaces), merged as d84945f3b. It touches no interface of this track. 57 files beside the top-level `crates/X/interface.rs` of his main and every `interface.rs` at any depth: 0 differ (MEASURED).
+
+### (1) The check's blocking item: M11, the first run's changes where the run that counts changed nothing
+
+- The first run's own page holds zeros. A write of the bytes the state already holds there changes nothing in the run that counts, but changes the zero page. No test stated that case, so `if changes.is_empty() { changes = discarded; }` survived.
+- New KVM test `an_instruction_that_leaves_its_own_page_as_the_state_holds_it_reports_no_change_there`, every loading, both entry paths. The code page is writable and fetchable; after the instruction are 0x1111_1111, 0, 0x2222_2222, 0; X2 points there; X5 = 0x1111_1111, X8, X9 = 0x5555_5555, 0x6666_6666, X10 = 0x33_1111_1111, V0 the sixteen bytes.
+- Values from the Arm manual, each ending at CODE+4 with no exception:
+  - no change: STR W5, STRB W5, STP W5, W7, STR Q0, STLR W5 (each stores the bytes already there);
+  - no change, W6 = 0x1111_1111: CAS W6, W5 (compares 0 with 0x1111_1111 and fails);
+  - no change, W6 = 0x1111_1111, W7 = 0: CASP W6, W7, W8, W9 (compares 0, 0 and fails);
+  - no change, W7 = 0x1111_1111: SWP W5, W7, and LDSET, LDUMAX, LDSMAX W5, W7 (each leaves 0x1111_1111 as it is);
+  - no change, W11 = 1: STXR W11, W5 with the monitor open;
+  - only [(CODE+8, [0x33])]: STR X10, where the zero page would also change CODE+4.
+- The encodings are the host assembler's (MEASURED: `as` and `objdump` on the machine, job nr15d).
+- With M11 the new test fails, and it is the only one that does: "left: (None, 4100, [(4100, [17, 17, 17, 17])], [0, 0, 0])" (MEASURED, job nr15d 20261203-103206-2720893, and the plant list below).
+
+### (2) The other things the first run changes
+
+The first run differs from the run that counts in two things only: the own page's bytes, and which other pages can be fetched (READ: `to_fetch_bounded`).
+- Own page bytes: the K08 class (the run that counts changes bytes the zero page does not) has the fourteenth run's test; the M11 class has the new one.
+- Fetch permission: the only EL0 instruction that names another page without loading or storing it is cache maintenance. A probe on Neoverse V2 (MEASURED, job nr15d 20261203-102835-2489866): IC IVAU and DC CVAU never fault, on a page EL0 may only fetch from, on one it may do nothing with, and on a read-only one; DC CIVAC faults with the same syndrome whether or not the page may be fetched from. So no instruction ends differently in the two runs on this chip. The probe is not kept in the source.
+
+### (3) Next address worked out once
+
+- `to_one_instruction` now takes only `found` and works out the next address itself, so the two can no longer disagree. Its `next.is_none() &&` clause decided nothing for any `found`, and is gone, with the unit case that fed an impossible input (the check's item 3). Each unit case now also states the next address its `found` gives.
+
+### (4) Plants (MEASURED; job nr15f 20261203-103358-2911302 at 0f42d683e, each alone, release, the library with the ignored tests)
+
+- "COUNTS 90 {'SURVIVED': 6, 'CAUGHT': 82, 'NOT-APPLIED': 2}". The control passes. F15 and F16 had old anchors; run again at the tip below.
+- The check's M01 to M16: all CAUGHT but M14 and M16. M11 is caught by the new test alone.
+- Siblings of M11, all CAUGHT: N01 the first run's changes added where none starts at the same address, N02 a first run's change in place of one at the same address, N03 the first run's changes where the run that counts has one, N04 both, N05 the first run's where they hold more bytes.
+- T01 to T03 (where `to_one_instruction` takes the next address from): all CAUGHT.
+- Run 14's F, S, R, K and H groups: all CAUGHT but F03, K03 and K20 (BAS 0b0000, PMC 0b11), equivalent on this chip as noted in the source.
+- M14 (the refusal swallowed): no state reaches the refusal on a chip that behaves as the Arm manual says (section 2), and the check found 0 refusals in 25,783,210 states. It guards against a chip that runs on past the breakpoint. Removing it changes what the source promises, so it goes up as one line.
+- M16 (the changes reversed): equivalent. The runs of one instruction never meet, and two snapshots are equal "regardless of the order of mutations" (READ: processor-architecture interface.rs:342).
+
+### (5) The mutation bar (MEASURED, cargo-mutants 27.1.0 in a target folder on the machine, never in a lock file)
+
+- implementation.rs whole, the one hand-written source file this run changes, with the library and conformance tests but the known failure and the two slow self-comparing cases.
+- First pass, job nr15m 20261203-110905-2216368 at 0f42d683e: "448 mutants tested in 17m: 1 missed, 337 caught, 91 unviable, 19 timeouts". The 19 hang the CPU; the 120 s timeout cargo-mutants set came before the tests' own 60 s deadlines could all end.
+- Second pass with `--iterate` and 900 s, job nr15m 20261203-113652-768992 at bbd229f8f (only comments differ from 0f42d683e): "389 mutants tested in 35m: 1 missed, 319 caught, 69 unviable", 0 timeouts. All 19 timeouts of the first pass are caught.
+- The one missed is BAS again (`0b1111 << 5` made `>> 5`), the same as F03.
+
+### The bar (MEASURED, job nr15t 20261203-111140-2445764 at bbd229f8f, release, Graviton4, Linux 7.0.0-1018-aws)
+
+- F15 and F16 with their anchors moved: both CAUGHT; the control passes.
+- fmt 0, clippy -D warnings 0 over kvm-single-step, kvm and kvm direct.
+- Their tests with the ignored ones, but the known failure: 9 binaries, 102 passed, 0 failed; the new test, the fourteenth run's own page test, `a_run_is_one_instruction...`, `the_next_address...`, `execute_agrees_with_execute_in_place` and `execution_is_deterministic` ok. The known failure alone: "panicked at crates/behavior-source/conformance/suite.rs:90:9".
+- kvm-single-step's library tests with the ignored ones, 3 rounds: 53 passed, 0 failed each.
+- The linter (reviewable-rust da55b9d7, no model key): "ADDED-LINES 179 FINDINGS-ON-ADDED 0" since d84945f3b. At 0f42d683e it found 3 (a doc comment over 350 characters, a test summary over two lines that began with the test's name); bbd229f8f fixes them.
+
+### Next
+
+- M14: his word on keeping a refusal no correct chip reaches.
+- BAS and PMC: no chip at hand tells them apart.
+- The self-comparing suite cases: his word on a reference in the suite.
+- SCTLR bits with no EL0 effect here, SME, linux-process's SA_SIGINFO guard, Hypervisor.framework's crate: as in the twelfth run.
