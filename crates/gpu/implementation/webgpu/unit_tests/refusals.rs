@@ -1,0 +1,273 @@
+//! What a block or sampler asks of the device, refused by the feature the interface names for it
+//! (`GpuError::Absent`) exactly where the device lacks it, and taken where it has it; and every
+//! block made gets a number of its own.
+//!
+//! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
+
+use super::draw;
+
+use wcontainers_gpu::{
+    Gpu, caps::Features, error::GpuError, resource::AddressMode, resource::BorderColor,
+    resource::Filter, resource::SamplerDesc, state::BlendComponent, state::BlendFactor,
+    state::BlendOp, state::CullMode, state::FillMode, state::StepMode, state::VertexFormat,
+};
+use wcontainers_gpu_webgpu::WebGpu;
+
+fn backends() -> wgpu::Backends {
+    match std::env::var("WEBGPU_API").as_deref() {
+        Ok("dx12") => wgpu::Backends::DX12,
+        Ok("vulkan") => wgpu::Backends::VULKAN,
+        Ok("metal") => wgpu::Backends::METAL,
+        _ => wgpu::Backends::PRIMARY,
+    }
+}
+
+/// A device made with every feature the back end asks for except `without`.
+fn device_without(without: wgpu::Features) -> WebGpu {
+    pollster::block_on(draw::device_without(&draw::instance(backends()), without))
+        .expect("a GPU adapter")
+        .0
+}
+
+/// Whether the adapter has every one of `features`.
+fn adapter_has(features: wgpu::Features) -> bool {
+    pollster::block_on(
+        draw::instance(backends()).request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            ..Default::default()
+        }),
+    )
+    .map(|a| a.features().contains(features))
+    .unwrap_or(false)
+}
+
+/// The answer of a creation: `Ok(())` when made, else its error.
+fn answer<T>(made: Result<T, GpuError>) -> Result<(), GpuError> {
+    made.map(|_| ())
+}
+
+/// Rasterising blocks: a fill of lines or points and depth clamping need their features; the last
+/// vertex provoking, depth from minus one, wide lines and a fractional constant bias are never
+/// built here.
+#[test]
+fn raster_blocks_need_their_features() {
+    use wcontainers_gpu::state::{ProvokingVertex, RasterDesc};
+    let solid = draw::solid();
+    let line = RasterDesc {
+        fill: FillMode::Line,
+        ..solid
+    };
+    let point = RasterDesc {
+        fill: FillMode::Point,
+        ..solid
+    };
+    let clamped = RasterDesc {
+        depth_clip: false,
+        ..solid
+    };
+    let rows: [(wgpu::Features, RasterDesc, Features); 3] = [
+        (
+            wgpu::Features::POLYGON_MODE_LINE,
+            line,
+            Features::POLYGON_MODE,
+        ),
+        (
+            wgpu::Features::POLYGON_MODE_POINT,
+            point,
+            Features::POLYGON_MODE_POINT,
+        ),
+        (
+            wgpu::Features::DEPTH_CLIP_CONTROL,
+            clamped,
+            Features::DEPTH_CLAMP,
+        ),
+    ];
+    for (theirs, desc, ours) in rows {
+        let mut b = device_without(wgpu::Features::empty());
+        let want = if adapter_has(theirs) {
+            Ok(())
+        } else {
+            Err(GpuError::Absent(ours))
+        };
+        assert_eq!(answer(b.create_raster(&desc)), want, "{ours:?} with");
+        let mut without = device_without(theirs);
+        assert_eq!(
+            answer(without.create_raster(&desc)),
+            Err(GpuError::Absent(ours)),
+            "{ours:?} without"
+        );
+    }
+    let mut b = device_without(wgpu::Features::empty());
+    let never = [
+        (
+            RasterDesc {
+                provoking: ProvokingVertex::Last,
+                ..solid
+            },
+            Features::PROVOKING_VERTEX_LAST,
+        ),
+        (
+            RasterDesc {
+                depth_minus_one: true,
+                ..solid
+            },
+            Features::CLIP_DEPTH_MINUS_ONE,
+        ),
+        (
+            RasterDesc {
+                line_width: 2.0f32.to_bits(),
+                ..solid
+            },
+            Features::WIDE_LINES,
+        ),
+        (
+            RasterDesc {
+                depth_bias: 0.5f32.to_bits(),
+                ..solid
+            },
+            Features::FRACTIONAL_DEPTH_BIAS,
+        ),
+    ];
+    for (desc, ours) in never {
+        assert_eq!(
+            answer(b.create_raster(&desc)),
+            Err(GpuError::Absent(ours)),
+            "{ours:?}"
+        );
+    }
+    let whole_bias = RasterDesc {
+        depth_bias: 2.0f32.to_bits(),
+        ..solid
+    };
+    assert_eq!(answer(b.create_raster(&whole_bias)), Ok(()));
+}
+
+/// Blend factors of a second source need dual-source blending: taken where the device has it,
+/// refused by name where it was made without it.
+#[test]
+fn second_source_blend_factors_need_dual_source_blending() {
+    let theirs = wgpu::Features::DUAL_SOURCE_BLENDING;
+    for factor in [
+        BlendFactor::Src1,
+        BlendFactor::OneMinusSrc1,
+        BlendFactor::Src1Alpha,
+        BlendFactor::OneMinusSrc1Alpha,
+    ] {
+        let mut desc = draw::opaque();
+        let c = BlendComponent {
+            src: factor,
+            dst: BlendFactor::Zero,
+            op: BlendOp::Add,
+        };
+        desc.targets[0].blend = Some((c, c));
+        let mut b = device_without(wgpu::Features::empty());
+        let want = if adapter_has(theirs) {
+            Ok(())
+        } else {
+            Err(GpuError::Absent(Features::DUAL_SOURCE_BLEND))
+        };
+        assert_eq!(answer(b.create_blend(&desc)), want, "{factor:?} with");
+        let mut without = device_without(theirs);
+        assert_eq!(
+            answer(without.create_blend(&desc)),
+            Err(GpuError::Absent(Features::DUAL_SOURCE_BLEND)),
+            "{factor:?} without"
+        );
+    }
+}
+
+/// Stencil masks that differ between the faces need per-face stencil, read masks and write masks
+/// alike; depth bounds are never built here.
+#[test]
+fn per_face_stencil_masks_and_depth_bounds_are_refused() {
+    use wcontainers_gpu::state::DepthStencilDesc;
+    let mut b = device_without(wgpu::Features::empty());
+    let none = draw::no_depth();
+    let rows = [
+        (none, Ok(())),
+        (
+            DepthStencilDesc {
+                stencil_read_mask: [0xff, 0x0f],
+                ..none
+            },
+            Err(GpuError::Absent(Features::STENCIL_PER_FACE)),
+        ),
+        (
+            DepthStencilDesc {
+                stencil_write_mask: [0x0f, 0xff],
+                ..none
+            },
+            Err(GpuError::Absent(Features::STENCIL_PER_FACE)),
+        ),
+        (
+            DepthStencilDesc {
+                depth_bounds: Some([0, 1.0f32.to_bits()]),
+                ..none
+            },
+            Err(GpuError::Absent(Features::DEPTH_BOUNDS)),
+        ),
+    ];
+    for (desc, want) in rows {
+        assert_eq!(answer(b.create_depth_stencil(&desc)), want, "{desc:?}");
+    }
+}
+
+/// Address modes this back end has no sampler for are refused by the feature the interface names:
+/// mirroring once by `MIRROR_ONCE`, a border by `BORDER_COLOR`.
+#[test]
+fn samplers_without_their_address_mode_are_refused_by_name() {
+    let mut b = device_without(wgpu::Features::empty());
+    let desc = |mode| SamplerDesc {
+        min: Filter::Linear,
+        mag: Filter::Linear,
+        mip: Filter::Nearest,
+        address: [AddressMode::Clamp, mode, AddressMode::Clamp],
+        lod_range: [0, f32::MAX.to_bits()],
+        anisotropy: 1,
+        compare: None,
+        border: BorderColor::TransparentBlack,
+    };
+    let rows = [
+        (AddressMode::Repeat, Ok(())),
+        (AddressMode::Mirror, Ok(())),
+        (AddressMode::Clamp, Ok(())),
+        (
+            AddressMode::MirrorOnce,
+            Err(GpuError::Absent(Features::MIRROR_ONCE)),
+        ),
+        (
+            AddressMode::Border,
+            Err(GpuError::Absent(Features::BORDER_COLOR)),
+        ),
+    ];
+    for (mode, want) in rows {
+        assert_eq!(answer(b.create_sampler(&desc(mode))), want, "{mode:?}");
+    }
+}
+
+/// Each block made is given a number no object made before it has; one made again equal to a
+/// live one is that one.
+#[test]
+fn each_new_block_has_a_number_of_its_own() {
+    use wcontainers_gpu::state::RasterDesc;
+    let mut b = device_without(wgpu::Features::empty());
+    let mut seen = Vec::new();
+    let solid = draw::solid();
+    for cull in [CullMode::None, CullMode::Front, CullMode::Back] {
+        let r = b.create_raster(&RasterDesc { cull, ..solid }).unwrap();
+        assert!(!seen.contains(&r.0), "raster {cull:?} took {} again", r.0);
+        seen.push(r.0);
+    }
+    let again = b.create_raster(&solid).unwrap();
+    assert_eq!(again.0, seen[0], "an equal raster block");
+    for stride in [8, 16, 24] {
+        let l = b
+            .create_vertex_layout(&draw::layout(
+                &[(stride, StepMode::Vertex)],
+                &[(0, 0, VertexFormat::Float32x2)],
+            ))
+            .unwrap();
+        assert!(!seen.contains(&l.0), "layout {stride} took {} again", l.0);
+        seen.push(l.0);
+    }
+}

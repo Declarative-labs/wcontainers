@@ -68,6 +68,11 @@ fn pass_of<'a>(t: &'a draw::Targets, set: &'a <WebGpu as Gpu>::QuerySet) -> Pass
     pass
 }
 
+/// The WebGPU query sets (pages) `set` uses so far.
+fn pages(b: &WebGpu, set: &<WebGpu as Gpu>::QuerySet) -> usize {
+    b.objects.query_sets[&set.0].0.pages.borrow().len()
+}
+
 /// The results of queries `first..first + count`, resolved and read back.
 fn results(
     b: &mut WebGpu,
@@ -132,6 +137,9 @@ fn carried_queries_count_each_stretch_that_drew() {
         carried,
         "set A's carried stretches"
     );
+    // A set's own page holds as many spare slots again as it has queries: set A's carried
+    // stretches all go on in its own page.
+    assert_eq!(pages(&b, &set_a), 1, "set A's pages");
     let (reference, reference_read) = results(&mut b, &set_a, 31, 1);
     let one = reference[0];
     assert_eq!(reference_read, [one]);
@@ -172,6 +180,8 @@ fn carried_queries_count_each_stretch_that_drew() {
         17 + carried,
         "set B's carried stretches"
     );
+    // Query 15's 17th stretch found the own page's 16 spare slots taken: one further page.
+    assert_eq!(pages(&b, &set_b), 2, "set B's pages");
     let (resolved, read) = results(&mut b, &set_b, 0, n);
     assert_eq!(resolved, want, "set B resolved, {cases:?}");
     assert_eq!(read, want, "set B read, {cases:?}");
@@ -280,4 +290,48 @@ fn spare_counts_add_as_64_bit_integers_or_replace() {
         .collect();
     assert_eq!(got, want);
     assert_eq!(gpu.status(), DeviceStatus::Ok);
+}
+
+/// Queries begun or ended where the interface does not allow it fail the device: a begin in a
+/// pass without an occlusion set, a begin while one runs, an end with none running, and an end
+/// outside a pass. Each in a pass with a set, begun and ended in turn, is taken.
+#[test]
+fn queries_out_of_turn_fail_the_device() {
+    use wcontainers_gpu::error::LossReason;
+    let refused = DeviceStatus::Lost(LossReason::Error);
+    let cases: [(&str, bool, &[bool]); 5] = [
+        ("begin and end", true, &[true, false]),
+        ("a begin without a set", false, &[true]),
+        ("two begins", true, &[true, true]),
+        ("an end with none running", true, &[false]),
+        ("a begin, an end, an end", true, &[true, false, false]),
+    ];
+    for (what, with_set, calls) in cases {
+        let mut b = device();
+        let t = draw::targets(&mut b, None).unwrap();
+        let set = b.create_query_set(QueryKind::OcclusionAny, 2).unwrap();
+        let mut pass = pass_of(&t, &set);
+        if !with_set {
+            pass.occlusion = None;
+        }
+        b.begin_pass(&pass);
+        for (k, &begin) in calls.iter().enumerate() {
+            if begin {
+                b.begin_query(k as u32);
+            } else {
+                b.end_query();
+            }
+        }
+        b.end_pass();
+        b.submit();
+        let want = if what == "begin and end" {
+            DeviceStatus::Ok
+        } else {
+            refused
+        };
+        assert_eq!(b.status(), want, "{what}");
+    }
+    let mut b = device();
+    b.end_query();
+    assert_eq!(b.status(), refused, "an end outside a pass");
 }
