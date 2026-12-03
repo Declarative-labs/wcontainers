@@ -1,13 +1,15 @@
-//! Resolving a state's changes: which change holds each address where changes overlap, and the changes of a writable
-//! run compared a window at a time joined back into one.
+//! Resolving a state's changes: which change holds each address where changes overlap, the changes of a writable run
+//! compared a window at a time joined back into one, and the word a resolved state holds where a program can execute it.
 
 use std::borrow::Cow;
 use std::collections::BinaryHeap;
 
 use wcontainers_processor_architecture::{MemoryDelta, MemorySink};
-use wcontainers_processor_architecture_arm64::{Arm64, User};
+use wcontainers_processor_architecture_arm64::{Arm64, DataAccess, InstructionFetch, User};
 
-use crate::{Reach, find_latest, join_across_windows};
+use crate::{
+    MappedRange, Reach, Resolved, find_latest, find_step_skipping_word, join_across_windows,
+};
 
 /// The runs `find_latest` gives for reaches written as (start, end, place of the change in the state's list).
 fn latest(reaches: &[(u64, u64, usize)]) -> Vec<(u64, u64, usize)> {
@@ -86,4 +88,41 @@ fn a_change_across_two_windows_is_one_change_and_others_stay_apart() {
         [(14, vec![1, 2, 3]), (30, vec![4, 5]), (40, vec![6])]
     );
     assert!(pending.is_none());
+}
+
+/// A state whose one page at 0x1000 the program may fetch from or not, holding NOP (0xD503201F) at its start.
+fn to_resolved(
+    instruction_fetch: InstructionFetch,
+) -> (Resolved, Vec<MemoryDelta<'static, Arm64<User>>>) {
+    let resolved = Resolved {
+        mapped: vec![MappedRange {
+            addresses: 0x1000..0x2000,
+            data_access: DataAccess::ReadOnly,
+            instruction_fetch,
+        }],
+        values: vec![Reach {
+            addresses: 0x1000..0x1004,
+            change: 0,
+        }],
+        ..Resolved::default()
+    };
+    (
+        resolved,
+        vec![value(0x1000, &0xD503_201F_u32.to_le_bytes())],
+    )
+}
+
+/// A word after which the chip takes no step counts only where a program can execute it: on a page it may fetch from,
+/// at an address a multiple of four.
+#[test]
+fn a_step_skipping_word_counts_only_where_a_program_can_execute_it() {
+    let nop = [(u32::MAX, 0xD503_201F)];
+    let any = [(0, 0)];
+    let (resolved, memory) = to_resolved(InstructionFetch::Allowed);
+    assert!(find_step_skipping_word(&nop, 0x1000, &memory, &resolved));
+    assert!(!find_step_skipping_word(&nop, 0x1004, &memory, &resolved));
+    assert!(!find_step_skipping_word(&any, 0x1002, &memory, &resolved));
+    assert!(!find_step_skipping_word(&any, 0x3000, &memory, &resolved));
+    let (resolved, memory) = to_resolved(InstructionFetch::Forbidden);
+    assert!(!find_step_skipping_word(&nop, 0x1000, &memory, &resolved));
 }
