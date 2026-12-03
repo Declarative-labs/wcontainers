@@ -2908,6 +2908,386 @@ fn a_counter_that_would_wrap_gets_no_proof() {
     ]);
 }
 
+/// The largest step a proven loop allows, as the translator documents it.
+const LARGEST_STEP: u64 = 1 << 24;
+
+/// The most turns a proven loop may run, as the translator documents it.
+const MOST_TURNS: u64 = 1 << 32;
+
+/// Puts `x6` in x6 and `x7` in x7, each with a `movz` and three `movk`s.
+fn set_x6_and_x7(ops: &mut Ops, x6: u64, x7: u64) {
+    let part = |value: u64, n: u32| {
+        u32::try_from((value >> (n * u16::BITS)) & u64::from(u16::MAX)).expect("16 bits")
+    };
+    let (a0, a1, a2, a3) = (part(x6, 0), part(x6, 1), part(x6, 2), part(x6, 3));
+    let (b0, b1, b2, b3) = (part(x7, 0), part(x7, 1), part(x7, 2), part(x7, 3));
+    dynasm!(ops ; .arch aarch64
+        ; movz x6, #a0
+        ; movk x6, #a1, lsl #16
+        ; movk x6, #a2, lsl #32
+        ; movk x6, #a3, lsl #48
+        ; movz x7, #b0
+        ; movk x7, #b1, lsl #16
+        ; movk x7, #b2, lsl #32
+        ; movk x7, #b3, lsl #48
+    );
+}
+
+/// A loop counted by a register step: x6 is `step` and x7 four times it, x5 starts at 0 (`up`) or at x7, and each turn
+/// moves x5 by x6 (`add` up, `sub` down), loads at x4 and moves x4 up by 8, then runs `compare`.
+fn counted_by_x6(step: u64, up: bool, compare: fn(&mut Ops, DynamicLabel)) -> Vec<u8> {
+    assembled(|ops| {
+        let top = ops.new_dynamic_label();
+        set_x6_and_x7(ops, step, 4 * step);
+        if up {
+            dynasm!(ops ; .arch aarch64 ; movz x5, #0 ; =>top ; add x5, x5, x6);
+        } else {
+            dynasm!(ops ; .arch aarch64 ; mov x5, x7 ; =>top ; sub x5, x5, x6);
+        }
+        dynasm!(ops ; .arch aarch64 ; ldr x2, [x4], #8);
+        compare(ops, top);
+    })
+}
+
+/// A loop of one turn whose load at x4 is followed by a move of x4 by x6, which is `step` (`add` up, `sub` down).
+fn one_turn_moved_by_x6(step: u64, up: bool) -> Vec<u8> {
+    assembled(|ops| {
+        let top = ops.new_dynamic_label();
+        set_x6_and_x7(ops, step, 0);
+        dynasm!(ops ; .arch aarch64 ; movz x5, #1 ; =>top ; ldr x2, [x4]);
+        if up {
+            dynasm!(ops ; .arch aarch64 ; add x4, x4, x6);
+        } else {
+            dynasm!(ops ; .arch aarch64 ; sub x4, x4, x6);
+        }
+        dynasm!(ops ; .arch aarch64 ; subs x5, x5, #1 ; b.ne =>top);
+    })
+}
+
+/// A loop whose load at x4 does not move, counted up by one from 0 to x7, which is `bound`, and left at its first turn.
+///
+/// Each turn loads x2 at x4, counts x5 up by one, compares it with x7 and leaves when it is equal (or, when `below`, at
+/// least x7), then leaves when x2 is 0, which it is in these runs, else goes back.
+fn counted_to_x7_left_early(bound: u64, below: bool) -> Vec<u8> {
+    assembled(|ops| {
+        let (top, out) = (ops.new_dynamic_label(), ops.new_dynamic_label());
+        set_x6_and_x7(ops, 0, bound);
+        dynasm!(ops ; .arch aarch64 ; movz x5, #0 ; =>top ; ldr x2, [x4] ; add x5, x5, #1 ; cmp x5, x7);
+        if below {
+            dynasm!(ops ; .arch aarch64 ; b.hs =>out);
+        } else {
+            dynasm!(ops ; .arch aarch64 ; b.eq =>out);
+        }
+        dynasm!(ops ; .arch aarch64 ; cbz x2, =>out ; b =>top ; =>out);
+    })
+}
+
+/// Every limit on a step and on the turns holds at exactly its value.
+///
+/// A counter moved by a register step of exactly the largest step, up or down, under not equal, below and above, turns
+/// four times and gets a proof of exactly the bytes the turns touch; a step one more is refused, so the proof fails at
+/// the entry and the checked loads fault at [`STACK`]. A base moved by the largest step after its load in a loop of one
+/// turn is proven, and by one more refused; either way the one load finishes. A step of 0 is refused for each relation
+/// (one turn, which finishes). A loop counted to exactly the most turns is proven, and to one more refused, whether it
+/// leaves at an equal count or at one at least the bound; it leaves at its first turn, and its one load finishes.
+#[test]
+fn every_step_and_turn_limit_holds_at_exactly_its_value() {
+    let finished = Stopped::Finished(0);
+    let refused = vec![(-32, -1, (finished, 1)), (-31, -1, (read_fault(STACK), 1))];
+    type Counted = (&'static str, &'static str, bool, fn(&mut Ops, DynamicLabel));
+    let counted: [Counted; 4] = [
+        (
+            "not equal, up by the largest step",
+            "not equal, up by one more",
+            true,
+            |ops, top| {
+                dynasm!(ops ; .arch aarch64 ; cmp x5, x7 ; b.ne =>top);
+            },
+        ),
+        (
+            "not equal, down by the largest step",
+            "not equal, down by one more",
+            false,
+            |ops, top| {
+                dynasm!(ops ; .arch aarch64 ; cmp x5, #0 ; b.ne =>top);
+            },
+        ),
+        (
+            "below, up by the largest step (b.lo)",
+            "below, up by one more (b.lo)",
+            true,
+            |ops, top| {
+                dynasm!(ops ; .arch aarch64 ; cmp x5, x7 ; b.lo =>top);
+            },
+        ),
+        (
+            "above, down by the largest step (b.hi)",
+            "above, down by one more (b.hi)",
+            false,
+            |ops, top| {
+                dynasm!(ops ; .arch aarch64 ; cmp x5, #0 ; b.hi =>top);
+            },
+        ),
+    ];
+    let mut loops = Vec::new();
+    for (largest, over, up, compare) in counted {
+        loops.push(StatedRuns {
+            place: largest,
+            code: counted_by_x6(LARGEST_STEP, up, compare),
+            runs: at_both_bounds(-32, 0, 1),
+        });
+        loops.push(StatedRuns {
+            place: over,
+            code: counted_by_x6(LARGEST_STEP + 1, up, compare),
+            runs: refused.clone(),
+        });
+    }
+    for up in [true, false] {
+        loops.push(StatedRuns {
+            place: "a base moved by the largest step",
+            code: one_turn_moved_by_x6(LARGEST_STEP, up),
+            runs: vec![(-8, -1, (finished, 0))],
+        });
+        loops.push(StatedRuns {
+            place: "a base moved by one more than the largest step",
+            code: one_turn_moved_by_x6(LARGEST_STEP + 1, up),
+            runs: vec![(-8, -1, (finished, 1))],
+        });
+    }
+    let step_0: [(&'static str, fn(&mut Ops), fn(&mut Ops, DynamicLabel)); 3] = [
+        (
+            "a step of 0, not equal",
+            |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #0),
+            |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #4 ; b.ne =>top),
+        ),
+        (
+            "a step of 0, below (b.lo)",
+            |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #0),
+            |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #4 ; b.lo =>top),
+        ),
+        (
+            "a step of 0, above (b.hi)",
+            |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #0),
+            |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #4 ; b.hi =>top),
+        ),
+    ];
+    for (place, count, compare) in step_0 {
+        loops.push(StatedRuns {
+            place,
+            code: counted_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movz x5, #4),
+                count,
+                compare,
+            ),
+            runs: vec![(-8, -1, (finished, 1))],
+        });
+    }
+    for below in [false, true] {
+        loops.push(StatedRuns {
+            place: "counted to exactly the most turns",
+            code: counted_to_x7_left_early(MOST_TURNS, below),
+            runs: vec![(0, 0, (finished, 0))],
+        });
+        loops.push(StatedRuns {
+            place: "counted to one more than the most turns",
+            code: counted_to_x7_left_early(MOST_TURNS + 1, below),
+            runs: vec![(0, 0, (finished, 1))],
+        });
+    }
+    runs_as_stated(loops);
+}
+
+/// A counter that never meets its bound, or moves away from it, gets no proof.
+///
+/// Up by 4 from 0 while not 6, up by one from 0 while not 2^32 + 4 (more turns than a proof allows), down by one from 4
+/// while below 10 (it goes on until it wraps past 0), and up by one from 4 while above 2: each proof fails at the entry,
+/// and the checked loads fault at [`STACK`].
+#[test]
+fn a_counter_that_never_meets_its_bound_gets_no_proof() {
+    let faults = |x4: i64| vec![(x4, -1, (read_fault(STACK), 1))];
+    runs_as_stated(vec![
+        StatedRuns {
+            place: "up by 4 from 0 while not 6 (b.ne)",
+            code: counted_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movz x5, #0),
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #4),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #6 ; b.ne =>top),
+            ),
+            runs: faults(-16),
+        },
+        StatedRuns {
+            place: "up by one from 0 while not 2^32 + 4 (b.ne)",
+            code: assembled(|ops| {
+                let top = ops.new_dynamic_label();
+                set_x6_and_x7(ops, 0, MOST_TURNS + 4);
+                dynasm!(ops ; .arch aarch64
+                    ; movz x5, #0
+                    ; =>top
+                    ; add x5, x5, #1
+                    ; ldr x2, [x4], #8
+                    ; cmp x5, x7
+                    ; b.ne =>top
+                );
+            }),
+            runs: faults(-32),
+        },
+        StatedRuns {
+            place: "down by one from 4 while below 10 (b.lo)",
+            code: counted_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movz x5, #4),
+                |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #1),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #10 ; b.lo =>top),
+            ),
+            runs: faults(-8),
+        },
+        StatedRuns {
+            place: "up by one from 4 while above 2 (b.hi)",
+            code: counted_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movz x5, #4),
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #1),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #2 ; b.hi =>top),
+            ),
+            runs: faults(-8),
+        },
+    ]);
+}
+
+/// A counter already past its bound at the entry is proven for one turn only when it is past by less than a step.
+///
+/// Up by 4 from 0 while below 2 and down by 4 from 4 while above 2 run one turn, and the proof covers exactly its load.
+/// Up by one from 5 while below 4 and down by one from 1 while above 4 also run one turn, but are past by a step or
+/// more, so the proof fails at the entry; the one load finishes, and a byte higher it faults, checked, at [`STACK`].
+#[test]
+fn a_counter_past_its_bound_is_proven_only_within_a_step() {
+    let finished = Stopped::Finished(0);
+    let refused = vec![(-8, -1, (finished, 1)), (-7, -1, (read_fault(STACK), 1))];
+    runs_as_stated(vec![
+        StatedRuns {
+            place: "up by 4 from 0 while below 2 (b.lo)",
+            code: counted_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movz x5, #0),
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #4),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #2 ; b.lo =>top),
+            ),
+            runs: at_both_bounds(-8, 0, 1),
+        },
+        StatedRuns {
+            place: "down by 4 from 4 while above 2 (b.hi)",
+            code: counted_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movz x5, #4),
+                |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #4),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #2 ; b.hi =>top),
+            ),
+            runs: at_both_bounds(-8, 0, 1),
+        },
+        StatedRuns {
+            place: "up by one from 5 while below 4 (b.lo)",
+            code: counted_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movz x5, #5),
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #1),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #4 ; b.lo =>top),
+            ),
+            runs: refused.clone(),
+        },
+        StatedRuns {
+            place: "down by one from 1 while above 4 (b.hi)",
+            code: counted_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movz x5, #1),
+                |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #1),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #4 ; b.hi =>top),
+            ),
+            runs: refused,
+        },
+    ]);
+}
+
+/// A loop that goes on while its counter equals a value, or moves a register more than once a turn, gets no proof.
+///
+/// Down by one from 1 while equal to 0 runs two turns; a base and an index that both move add 16 a turn; a base moved
+/// in an inner loop that runs twice a turn moves 16 a turn. None of their moving loads has a proof (translated for
+/// speed, where a loop with a loop inside it has a copy without checks), so a run whose loads end at the byte below
+/// [`STACK`] finishes, and one that starts 8 bytes higher faults, checked, at [`STACK`].
+#[test]
+fn a_register_that_moves_other_than_once_a_turn_gives_no_proof() {
+    let finished = Stopped::Finished(0);
+    let ends = |last: i64| {
+        vec![
+            (last, -1, (finished, 0)),
+            (last + 8, -1, (read_fault(STACK), 0)),
+        ]
+    };
+    runs_as_stated_for(
+        Optimise::Speed,
+        vec![
+            StatedRuns {
+                place: "down by one from 1 while equal to 0 (b.eq)",
+                code: counted_after(
+                    |ops| dynasm!(ops ; .arch aarch64 ; movz x5, #1),
+                    |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #1),
+                    |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #0 ; b.eq =>top),
+                ),
+                runs: vec![(-16, -1, (finished, 0)), (-8, -1, (read_fault(STACK), 0))],
+            },
+            StatedRuns {
+                place: "a base and an index that both move (ldr x2, [x4, x6, lsl #3])",
+                code: assembled(|ops| {
+                    let top = ops.new_dynamic_label();
+                    dynasm!(ops ; .arch aarch64
+                        ; movz x5, #4
+                        ; movz x6, #0
+                        ; =>top
+                        ; ldr x2, [x4, x6, lsl #3]
+                        ; add x4, x4, #8
+                        ; add x6, x6, #1
+                        ; subs x5, x5, #1
+                        ; b.ne =>top
+                    );
+                }),
+                runs: ends(-56),
+            },
+            StatedRuns {
+                place: "a base moved in an inner loop that runs twice a turn",
+                code: assembled(|ops| {
+                    let (top, inner) = (ops.new_dynamic_label(), ops.new_dynamic_label());
+                    dynasm!(ops ; .arch aarch64
+                        ; movz x5, #4
+                        ; =>top
+                        ; ldr x2, [x4]
+                        ; movz x7, #2
+                        ; =>inner
+                        ; add x4, x4, #8
+                        ; subs x7, x7, #1
+                        ; b.ne =>inner
+                        ; subs x5, x5, #1
+                        ; b.ne =>top
+                    );
+                }),
+                runs: ends(-56),
+            },
+        ],
+    );
+}
+
+/// An access whose address lies outside the page table is never proven.
+///
+/// Four loads at x4, which does not move: from 8 bytes below address 0 (the top of the 64-bit space) and from 4 bytes
+/// below 2^63 the proof fails at the entry and the first load faults, checked, at its address.
+#[test]
+fn an_address_outside_the_table_is_never_proven() {
+    let code = four_turns(|ops| dynasm!(ops ; .arch aarch64 ; ldr x2, [x4]));
+    let from_stack = |address: u64| address.wrapping_sub(STACK).cast_signed();
+    let below_0 = 0u64.wrapping_sub(8);
+    let below_half = (1 << 63) - 4;
+    runs_as_stated(vec![StatedRuns {
+        place: "four loads at an address that does not move",
+        code,
+        runs: vec![
+            (from_stack(below_0), 0, (read_fault(below_0), 1)),
+            (from_stack(below_half), 0, (read_fault(below_half), 1)),
+        ],
+    }]);
+}
+
 /// A loop counted in its own block around an inner loop, its exit outside or inside the inner loop.
 ///
 /// `movz x5, #4`, then a top that loads at x4 and moves it up by 8, counts x5 down and sets x7 to 2, then an inner loop
@@ -3370,7 +3750,11 @@ fn index_loaded(load: fn(&mut Ops)) -> Vec<u8> {
 /// one at 2^22 bounds it past the largest step, so that access has no region and the proof of x6's load holds.
 /// A guard on another register, a guard after which the index is set again, and a loop placed at the very start (so
 /// its first turn comes in with no guard) bound nothing, and their proofs cover only their loads of x6. From 1 below
-/// [`STACK`] with only the page above allowed, the load of x6 faults there, checked.
+/// [`STACK`] with only the page above allowed, the load of x6 faults there, checked. A 32-bit guard bounds an index a
+/// 4-byte load set in its block, and so does a guard below 4 when the index is 4 at the loop's entry (the bound, not
+/// that value, places the bytes). A signed guard lets the index -1 through, and a 32-bit guard lets through the
+/// 64-bit index 2^32 that a load sets in its block or in the block before: none of them bounds anything, so the
+/// access is checked and faults at x4 less 8, or at x4 plus 2^35.
 #[test]
 fn every_index_bound_covers_exactly_its_values() {
     let finished = Stopped::Finished(0);
@@ -3481,6 +3865,46 @@ fn every_index_bound_covers_exactly_its_values() {
             ),
             runs: vec![(0, 0, (read_fault(STACK + (1 << 35)), 0))],
         },
+        StatedRuns {
+            place: "a 32-bit guard in a block after the one that loads the 64-bit index 2^32",
+            code: assembled(|ops| {
+                let (top, guard, skip) = (
+                    ops.new_dynamic_label(),
+                    ops.new_dynamic_label(),
+                    ops.new_dynamic_label(),
+                );
+                dynasm!(ops ; .arch aarch64
+                    ; movz x7, #1, lsl #32
+                    ; str x7, [x4]
+                    ; movz x5, #4
+                    ; =>top
+                    ; ldr x6, [x4]
+                    ; b =>guard
+                    ; =>guard
+                    ; cmp w6, #4
+                    ; b.hs =>skip
+                    ; ldr x2, [x4, x6, lsl #3]
+                    ; =>skip
+                    ; subs x5, x5, #1
+                    ; b.ne =>top
+                );
+            }),
+            runs: vec![(0, 0, (read_fault(STACK + (1 << 35)), 0))],
+        },
+        StatedRuns {
+            place: "a guard below 4 with the index 4 at the loop's entry",
+            code: switch_guarded_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movz x6, #4),
+                |ops| dynasm!(ops ; .arch aarch64 ; ldr x6, [x4]),
+                |ops, skip| dynasm!(ops ; .arch aarch64 ; cmp x6, #4 ; b.hs =>skip),
+            ),
+            runs: vec![
+                (-32, -1, (finished, 0)),
+                (-31, -1, (finished, 1)),
+                (0, 0, (finished, 0)),
+                below(1),
+            ],
+        },
     ]);
 }
 
@@ -3490,7 +3914,7 @@ fn every_index_bound_covers_exactly_its_values() {
 /// by steps of 4, a base that moves with an
 /// index that does not change (the step is the base's, not scaled as the index), and a 64-bit count by a register
 /// step of 2^32 + 1 compared at 32 bits (a step of 1 there) each turn four times and get a proof of exactly the bytes
-/// the turns touch. A base moved by a register step of 2^32 + 8 moves too far to prove: from 16 bytes below
+/// the turns touch; so does a moving base with a fixed index of 1, whose loads are 8 bytes up. A base moved by a register step of 2^32 + 8 moves too far to prove: from 16 bytes below
 /// [`STACK`] the proof fails and the second load faults, checked, 2^32 + 8 bytes above the first.
 #[test]
 fn every_remaining_step_kind_gives_exactly_its_turns() {
@@ -3551,6 +3975,22 @@ fn every_remaining_step_kind_gives_exactly_its_turns() {
             runs: at_both_bounds(-32, 0, 1),
         })
         .collect();
+    loops.push(StatedRuns {
+        place: "a moving base with a fixed index of 1 (ldr x2, [x4, x6, lsl #3], x6 1)",
+        code: assembled(|ops| {
+            let top = ops.new_dynamic_label();
+            dynasm!(ops ; .arch aarch64
+                ; movz x5, #4
+                ; movz x6, #1
+                ; =>top
+                ; ldr x2, [x4, x6, lsl #3]
+                ; add x4, x4, #8
+                ; subs x5, x5, #1
+                ; b.ne =>top
+            );
+        }),
+        runs: at_both_bounds(-40, -8, 1),
+    });
     let far = (1 << u32::BITS) + 8;
     loops.push(StatedRuns {
         place: "a base moved by a register step of 2^32 + 8, two turns",
