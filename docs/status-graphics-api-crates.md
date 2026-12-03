@@ -2124,6 +2124,37 @@ file differs from it (34). MEASURED on ARM64, Mesa 26.3.1, at a4e4dedb1.
 - **Linter** (against b7303b04d): gallium direct 2,321 -> 2,322; 75 findings added, 66 of them magic literals of the
   new test values; one long comment, two restated literals and two constants defined twice (template and copy) left.
 
+## Run 30: the check of 59ace3adc held; the programs of each stage served (2026-12-03, logs wcontainers-scratch/orchestrator/cloud/logs/gac-y*/, evidence graphics-api-crates/r30/)
+
+His main 850e27cfe merged (the capability table's constructor and failure types, the channel and memory capability
+table interfaces); no owner interface file differs from it. MEASURED on ARM64, Mesa 26.3.1, at 6dd85534e.
+- **The programs (AC8 step 2, 60 of 100 planned pointers served).** create, bind and delete of the vertex, fragment,
+  geometry, tessellation control, tessellation evaluation and compute stages. Mesa gives a driver its own `nir_shader`
+  (p_state.h:300, "the driver takes ownership"). serve.c refuses no structure, a form other than NIR (nothing freed: the
+  program is not the driver's) and no program, and gives back (`ralloc_free`) a program of another stage. Rust takes the
+  program first as the Mesa compiler bridge's received program of its stage (`Received::taking`, a marked constructor
+  in mesa-compiler's direct crate), so a refusal after it, or a panic, gives it back as it drops. The plain data beside it
+  is copied as the other states; a count of streamed outputs past its 128 is refused (COUNTS). `Servable` now names the
+  bridge as the compiler: Mesa's `nir_shader` is only ever the bridge's received program.
+- **Tests.** Served runs: every stage's program made, bound, unbound and given back, the implementation receiving the
+  very shader given; every refusal (no structure, TGSI, a form Mesa declares not, no program, each other stage, 129 and
+  u32::MAX outputs) reaching nothing and leaving nothing; all 128 outputs, each numbered, taken as given; programs the
+  implementation refuses or panics on; programs left behind dying with the screen in Served's order. Unit tests: every
+  maker on a screen not served and a context not held gives the program back; each streamed output bit-field and the flag
+  past its width refused.
+- **The check's non-blocking items.** The slot bounds' lists now try the other terms at every pattern of 1 and 0, each
+  list once (95 lists): every bound term plant (30) is caught by the slot bounds' test alone, among them "count term
+  dropped from the start guard" of set_sampler_views; the 3 left are null-list guards, caught by the other tests.
+- Plants at 6dd85534e, each alone, all caught by a named test: run 30's 192, run 29's 47, the cleanup list 9 (6 new
+  `ralloc_free`), the programs' flags 14. cargo-mutants over the generator lines changed since 59ace3adc: 71 of 71 caught.
+- **Linter** (against 59ace3adc): gallium direct 2,322 -> 2,380, mesa-compiler 2,005 -> 2,006, the others unchanged.
+  197 findings added: 159 magic literals (test values), 14 restated literals (`caller.c` in reasons), 12 public items
+  and `Servable` (the crate's shape: the owner's question 4), 6 number constants without a link, 5 constants defined
+  twice (template and copy).
+
+Next in AC8 step 2: the draws (draw_vbo with its user indices and its list of draws, the first client memory the glue
+copies), then blits, transfers, queries, fences and stream output targets. Waits on nothing.
+
 This track owns every outside graphics API crate, including the OpenGL ES and EGL calls of the WebGL native route
 (glow over ANGLE, crates/gpu-webgl) and the Mesa compiler calls of the shader path (crates/nir's bridge). They are
 milestones AC10 (OpenGL ES and EGL) and AC11 (the Mesa compiler), after Direct3D 12. The implementations track uses
