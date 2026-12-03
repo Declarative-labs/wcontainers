@@ -534,3 +534,128 @@ struct Out {{ @location(0) a: vec4f, @location(1) b: vec4f }}
         assert_eq!(b.status(), DeviceStatus::Ok, "{what}");
     }
 }
+
+/// A draw drawn primitive by primitive keeps each piece's instance and the draw's base vertex.
+///
+/// One triangle of 16-bit indices 0, 1, 2 with base vertex 3, two instances, added into a cleared
+/// `b5g6r5unorm` target. The program sees vertex 3 first (index plus base vertex) and instance 0
+/// then 1 ([`DrawRange`]'s rule); each instance draws only into the column of its own number, red
+/// and blue taking `instance + 1` steps and green as many as the first vertex's number. So column 0
+/// holds 1, 3, 1 steps, column 1 holds 2, 3, 2, and columns 2 and 3 stay zero, in every row.
+#[test]
+fn pieces_keep_their_instance_and_the_base_vertex() {
+    const WGSL: &str = "
+struct O { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: vec2u }
+@vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> O {
+    let corner = v % 3u;
+    let p = vec2f(f32((corner << 1u) & 2u), f32(corner & 2u));
+    return O(vec4f(p * 4.0 - 1.0, 0.0, 1.0), vec2u(v, i));
+}
+@fragment fn ps(o: O) -> @location(0) vec4f {
+    if u32(o.p.x) != o.id.y {
+        discard;
+    }
+    let side = f32(o.id.y + 1u) / 31.0;
+    return vec4f(side, f32(o.id.x) / 63.0, side, 1.0);
+}";
+    let mut b = device();
+    let program = draw::program(&mut b, WGSL).unwrap();
+    let mut desc = draw::opaque();
+    let add = BlendComponent {
+        src: BlendFactor::One,
+        dst: BlendFactor::One,
+        op: BlendOp::Add,
+    };
+    desc.targets[0].blend = Some((add, add));
+    let blend = b.create_blend(&desc).unwrap();
+    let depth_stencil = b.create_depth_stencil(&draw::no_depth()).unwrap();
+    let raster = b.create_raster(&draw::solid()).unwrap();
+    let layout = b.create_vertex_layout(&draw::layout(&[], &[])).unwrap();
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let (target, view) =
+        draw::texture_2d(&mut b, Format::B5g6r5Unorm, TARGET_SIDE, TARGET_SIDE, usage).unwrap();
+    let indices: Vec<u8> = [0u16, 1, 2, 0]
+        .iter()
+        .flat_map(|i| i.to_le_bytes())
+        .collect();
+    let index_buffer = draw::buffer(&mut b, &indices, BufferUsage::INDEX).unwrap();
+    let mut pass = PassDesc {
+        colors: Default::default(),
+        depth: None,
+        empty: None,
+        occlusion: None,
+    };
+    pass.colors[0] = Some(ColorAttachment {
+        view: &view,
+        depth_slice: 0,
+        resolve: None,
+        load: LoadOp::Clear([0; 4]),
+        store: StoreOp::Store,
+    });
+    let before = b.slow_paths().counts[SlowPath::PackedTargetReadByBlend as usize];
+    b.begin_pass(&pass);
+    b.draw(&DrawCall {
+        program: &program,
+        blend: &blend,
+        depth_stencil: &depth_stencil,
+        raster: &raster,
+        vertex_layout: &layout,
+        bindings: [None; 4],
+        vertex_buffers: &[],
+        index: Some(IndexBinding {
+            buffer: &index_buffer,
+            offset: 0,
+            format: IndexFormat::U16,
+        }),
+        topology: Topology::TriangleList,
+        restart: false,
+        viewports: &[],
+        scissors: &[],
+        blend_constant: [0; 4],
+        stencil_reference: [0; 2],
+        immediates: &[],
+        range: DrawRange::Indexed {
+            first: 0,
+            count: 3,
+            base_vertex: 3,
+            first_instance: 0,
+            instances: 2,
+        },
+    });
+    b.end_pass();
+    let split = b.slow_paths().counts[SlowPath::PackedTargetReadByBlend as usize] - before;
+    let source = ReadSource::Texture {
+        region: TextureRegion {
+            texture: &target,
+            mip: 0,
+            layer: 0,
+            origin: Origin::default(),
+            stencil: false,
+        },
+        extent: Extent {
+            width: TARGET_SIDE,
+            height: TARGET_SIDE,
+            depth_or_layers: 1,
+        },
+    };
+    let rb = b.read_back(&source).unwrap();
+    b.submit();
+    b.wait_read(&rb);
+    let mut bytes = vec![0; (TARGET_SIDE * TARGET_SIDE * 2) as usize];
+    b.finish_read(rb, &mut bytes);
+    let got: Vec<u16> = bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
+        .collect();
+    let steps = |side: u16, green: u16| (side << 11) | (green << 5) | side;
+    let row = [steps(1, 3), steps(2, 3), 0, 0];
+    let want: Vec<u16> = (0..TARGET_SIDE).flat_map(|_| row).collect();
+    assert_eq!(got, want);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    assert_eq!(
+        split, 1,
+        "the second instance's triangle is drawn after a split"
+    );
+}

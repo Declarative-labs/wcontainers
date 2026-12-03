@@ -66,6 +66,7 @@ mod copies;
 mod copy_routes;
 mod depth_probe;
 mod dispatch_args;
+mod draw_inputs;
 mod draw_state;
 mod edge_costs;
 mod fills;
