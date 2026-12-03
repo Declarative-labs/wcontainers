@@ -57,6 +57,7 @@ mod bindings;
 mod bounds;
 mod call_rules;
 mod carried_queries;
+mod clear_values;
 mod convert_tables;
 mod copies;
 mod copy_routes;
