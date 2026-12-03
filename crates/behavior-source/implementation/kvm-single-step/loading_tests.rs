@@ -13,7 +13,7 @@ use wcontainers_processor_architecture_arm64::{
 };
 
 use crate::tests::{CODE, DATA, to_machine, to_state};
-use crate::{KvmSingleStepMachine, MemoryLoading, Refusal};
+use crate::{EntryPath, KvmSingleStepMachine, MemoryLoading, Refusal};
 
 /// [LDR X0, \[X1\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDR--immediate---Load-register--immediate--).
 const LOAD: u32 = 0xF940_0020;
@@ -245,6 +245,62 @@ fn resident_pages_too_few_for_the_next_state_are_reset() {
                 vec![(address, STORED.to_le_bytes().to_vec())],
                 "{loading:?} {start:#x}"
             );
+        }
+    }
+}
+
+/// PSTATE with EL2h, which KVM refuses for a CPU without nested virtualization.
+const EL2_PSTATE: u64 = 0b1001;
+
+/// Pages a state maps that are more than the resident pages hold, so that an incremental machine loads it in full, at
+/// the arena's slot.
+const BEYOND_RESIDENT: u64 = 20000;
+
+/// With the CPU parked at the doorbell of the last run, the incremental entry writes neither the program counter nor
+/// PSTATE: at the same slot it writes nothing, at another slot only TPIDR_EL1. So an entry and a PSTATE that would make
+/// either write fail change nothing, from the resident slot to the arena's and back. The plain entry writes them every
+/// run, and fails.
+#[test]
+#[ignore = "needs KVM"]
+fn the_incremental_entry_writes_only_what_differs_from_where_the_cpu_is_parked() {
+    let writable = |pages: std::ops::Range<u64>| {
+        vec![mapped(
+            pages,
+            DataAccess::ReadWrite,
+            InstructionFetch::Forbidden,
+        )]
+    };
+    let small = (DATA + 8, writable(DATA..DATA + PAGE_SIZE));
+    let large_start = 1 << 30;
+    let large = (
+        large_start + 8,
+        writable(large_start..large_start + BEYOND_RESIDENT * PAGE_SIZE),
+    );
+    for (entry_path, runs) in [(EntryPath::Incremental, true), (EntryPath::Plain, false)] {
+        let mut chip = to_machine(MemoryLoading::Incremental);
+        chip.entry_path = entry_path;
+        let (address, pages) = small.clone();
+        assert_eq!(
+            to_changes(&mut chip, to_store(address, pages)),
+            vec![(address, STORED.to_le_bytes().to_vec())]
+        );
+        chip.entry_pstate = EL2_PSTATE;
+        chip.entry = 0;
+        for (address, pages) in [small.clone(), large.clone(), large.clone(), small.clone()] {
+            let state = to_store(address, pages);
+            if runs {
+                assert_eq!(
+                    to_changes(&mut chip, state),
+                    vec![(address, STORED.to_le_bytes().to_vec())],
+                    "{entry_path:?} {address:#x}"
+                );
+            } else {
+                match chip.execute_single_instruction(state) {
+                    Err(Refusal::KvmFailed(_)) => break,
+                    Err(other) => panic!("{entry_path:?}: {other:?}"),
+                    Ok(_) => panic!("{entry_path:?}: ran with a PSTATE KVM refuses"),
+                }
+            }
         }
     }
 }
