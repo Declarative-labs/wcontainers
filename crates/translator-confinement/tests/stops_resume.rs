@@ -1825,13 +1825,9 @@ enum Agreement {
     Differs(String),
 }
 
-/// The message of a caught panic.
+/// The message of a caught panic (the harness's are all formatted; any other is empty, so unexplained).
 fn message_of(payload: Box<dyn std::any::Any + Send>) -> String {
-    payload
-        .downcast_ref::<String>()
-        .cloned()
-        .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
-        .unwrap_or_default()
+    payload.downcast_ref::<String>().cloned().unwrap_or_default()
 }
 
 /// The model's chip with the instruction of `word` running its behavior `k` instead of its first, if it lists one.
@@ -2116,6 +2112,10 @@ fn the_sweep_s_rules_are_the_documented_ones() {
         ),
         (
             "p Machine: raised ProgramCounterAlignmentFault",
+            "unexplained",
+        ),
+        (
+            "p W word 0 0xf94003e0: [f94003e0, b94003ff]: raised StackPointerAlignmentFault",
             "unexplained",
         ),
     ] {
