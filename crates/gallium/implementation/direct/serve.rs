@@ -1472,4 +1472,362 @@ mod tests {
         assert_eq!(context_destroy::<Recording>(key, context), 1, "the context's destroy");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
     }
+
+    /// Each entry that takes a key out, given a key not held, is refused (0: nothing live, so C frees nothing), and what
+    /// is held stays held, reaching no implementation and ending nothing.
+    ///
+    /// A screen's destroy of a key not served; a context's destroy on a screen not served, of a context not held and of
+    /// one another call holds at this moment; a resource's and a sampler view's release on a screen not served and of a
+    /// key not held (their context is not a key of theirs: serve.c passes none). Each then let go of by its own keys
+    /// answers 1 and ends.
+    #[test]
+    fn entries_letting_go_refuse_each_key_not_held() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let served = Arc::new(Served::new(recording));
+        let key = registry::keep_screen(Arc::clone(&served));
+        let context = served.contexts.insert(RecordingContext::new(&log));
+        let resource = served.resources.insert(Arc::new(log.made("Resource")));
+        let view = served.sampler_views.insert(Arc::new(log.made("SamplerView")));
+        assert_eq!(screen_destroy::<Recording>(NEVER_HANDED_OUT, 0), 0, "a screen not served");
+        assert_eq!(context_destroy::<Recording>(NEVER_HANDED_OUT, context), 0, "a context on a screen not served");
+        assert_eq!(context_destroy::<Recording>(key, NEVER_HANDED_OUT), 0, "a context not held");
+        let in_call = served.contexts.get(context);
+        assert_eq!(context_destroy::<Recording>(key, context), 0, "a context another call holds");
+        drop(in_call);
+        assert_eq!(resource_destroy::<Recording>(NEVER_HANDED_OUT, 0, resource), 0, "a resource on a screen not served");
+        assert_eq!(resource_destroy::<Recording>(key, 0, NEVER_HANDED_OUT), 0, "a resource not held");
+        assert_eq!(sampler_view_destroy::<Recording>(NEVER_HANDED_OUT, 0, view), 0, "a view on a screen not served");
+        assert_eq!(sampler_view_destroy::<Recording>(key, 0, NEVER_HANDED_OUT), 0, "a view not held");
+        assert!(log.calls().is_empty(), "no implementation reached: {:?}", log.calls());
+        assert!(log.deaths().is_empty(), "nothing ended: {:?}", log.deaths());
+        assert!(registry::screen::<Served<Recording>>(key).is_some(), "the screen still served");
+        assert!(served.contexts.get(context).is_some() && served.resources.get(resource).is_some() && served.sampler_views.get(view).is_some(), "the context, the resource and the view still held");
+        assert_eq!(sampler_view_destroy::<Recording>(key, 0, view), 1, "the view let go");
+        assert_eq!(resource_destroy::<Recording>(key, 0, resource), 1, "the resource let go");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context's destroy");
+        assert_eq!(log.calls(), ["destroy"], "the context's destroy reached it alone");
+        assert_eq!(log.deaths(), ["SamplerView", "Resource", "context"], "each ended as let go of");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert!(registry::screen::<Served<Recording>>(key).is_none(), "the screen no longer served");
+    }
+
+    /// `pipe_context.delete_blend_state` given a key not held (a screen not served, a context not held, a state not held, none)
+    /// or a state another call holds is refused: nothing reaches the implementation, nothing ends, and both states stay
+    /// held. With every key held the implementation receives the very state of its key, which alone leaves the map.
+    #[test]
+    fn delete_blend_state_refuses_each_key_not_held() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let served = Arc::new(Served::new(recording));
+        let key = registry::keep_screen(Arc::clone(&served));
+        let context = served.contexts.insert(RecordingContext::new(&log));
+        let other = served.blend.insert(log.made("Blend"));
+        let state = served.blend.insert(log.made("Blend"));
+        for (screen, given, object) in [(NEVER_HANDED_OUT, context, state), (key, NEVER_HANDED_OUT, state), (key, context, NEVER_HANDED_OUT), (key, context, 0)] {
+            super::delete_blend_state::<Recording>(screen, given, object);
+        }
+        let in_call = served.blend.get(state);
+        super::delete_blend_state::<Recording>(key, context, state);
+        drop(in_call);
+        assert!(log.calls().is_empty(), "refused, reaching nothing: {:?}", log.calls());
+        assert!(log.deaths().is_empty(), "nothing ended: {:?}", log.deaths());
+        assert_eq!(served.blend.get(state).map(|held| held.number), Some(1), "the state still held at its key");
+        assert_eq!(served.blend.get(other).map(|held| held.number), Some(0), "the other state still held at its key");
+        super::delete_blend_state::<Recording>(key, context, state);
+        assert_eq!(log.calls(), [format!("delete_blend_state arg1 {:?}", wcontainers_gallium_recording::Object::new("Blend", 1))], "the state of its key given back");
+        assert!(served.blend.get(state).is_none(), "the state given back left the map");
+        assert_eq!(served.blend.get(other).map(|held| held.number), Some(0), "the other state still held");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+    }
+
+    /// `pipe_context.delete_depth_stencil_alpha_state` given a key not held (a screen not served, a context not held, a state not held, none)
+    /// or a state another call holds is refused: nothing reaches the implementation, nothing ends, and both states stay
+    /// held. With every key held the implementation receives the very state of its key, which alone leaves the map.
+    #[test]
+    fn delete_depth_stencil_alpha_state_refuses_each_key_not_held() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let served = Arc::new(Served::new(recording));
+        let key = registry::keep_screen(Arc::clone(&served));
+        let context = served.contexts.insert(RecordingContext::new(&log));
+        let other = served.depth_stencil_alpha.insert(log.made("DepthStencilAlpha"));
+        let state = served.depth_stencil_alpha.insert(log.made("DepthStencilAlpha"));
+        for (screen, given, object) in [(NEVER_HANDED_OUT, context, state), (key, NEVER_HANDED_OUT, state), (key, context, NEVER_HANDED_OUT), (key, context, 0)] {
+            super::delete_depth_stencil_alpha_state::<Recording>(screen, given, object);
+        }
+        let in_call = served.depth_stencil_alpha.get(state);
+        super::delete_depth_stencil_alpha_state::<Recording>(key, context, state);
+        drop(in_call);
+        assert!(log.calls().is_empty(), "refused, reaching nothing: {:?}", log.calls());
+        assert!(log.deaths().is_empty(), "nothing ended: {:?}", log.deaths());
+        assert_eq!(served.depth_stencil_alpha.get(state).map(|held| held.number), Some(1), "the state still held at its key");
+        assert_eq!(served.depth_stencil_alpha.get(other).map(|held| held.number), Some(0), "the other state still held at its key");
+        super::delete_depth_stencil_alpha_state::<Recording>(key, context, state);
+        assert_eq!(log.calls(), [format!("delete_depth_stencil_alpha_state arg1 {:?}", wcontainers_gallium_recording::Object::new("DepthStencilAlpha", 1))], "the state of its key given back");
+        assert!(served.depth_stencil_alpha.get(state).is_none(), "the state given back left the map");
+        assert_eq!(served.depth_stencil_alpha.get(other).map(|held| held.number), Some(0), "the other state still held");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+    }
+
+    /// `pipe_context.delete_rasterizer_state` given a key not held (a screen not served, a context not held, a state not held, none)
+    /// or a state another call holds is refused: nothing reaches the implementation, nothing ends, and both states stay
+    /// held. With every key held the implementation receives the very state of its key, which alone leaves the map.
+    #[test]
+    fn delete_rasterizer_state_refuses_each_key_not_held() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let served = Arc::new(Served::new(recording));
+        let key = registry::keep_screen(Arc::clone(&served));
+        let context = served.contexts.insert(RecordingContext::new(&log));
+        let other = served.rasterizer.insert(log.made("Rasterizer"));
+        let state = served.rasterizer.insert(log.made("Rasterizer"));
+        for (screen, given, object) in [(NEVER_HANDED_OUT, context, state), (key, NEVER_HANDED_OUT, state), (key, context, NEVER_HANDED_OUT), (key, context, 0)] {
+            super::delete_rasterizer_state::<Recording>(screen, given, object);
+        }
+        let in_call = served.rasterizer.get(state);
+        super::delete_rasterizer_state::<Recording>(key, context, state);
+        drop(in_call);
+        assert!(log.calls().is_empty(), "refused, reaching nothing: {:?}", log.calls());
+        assert!(log.deaths().is_empty(), "nothing ended: {:?}", log.deaths());
+        assert_eq!(served.rasterizer.get(state).map(|held| held.number), Some(1), "the state still held at its key");
+        assert_eq!(served.rasterizer.get(other).map(|held| held.number), Some(0), "the other state still held at its key");
+        super::delete_rasterizer_state::<Recording>(key, context, state);
+        assert_eq!(log.calls(), [format!("delete_rasterizer_state arg1 {:?}", wcontainers_gallium_recording::Object::new("Rasterizer", 1))], "the state of its key given back");
+        assert!(served.rasterizer.get(state).is_none(), "the state given back left the map");
+        assert_eq!(served.rasterizer.get(other).map(|held| held.number), Some(0), "the other state still held");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+    }
+
+    /// `pipe_context.delete_sampler_state` given a key not held (a screen not served, a context not held, a state not held, none)
+    /// or a state another call holds is refused: nothing reaches the implementation, nothing ends, and both states stay
+    /// held. With every key held the implementation receives the very state of its key, which alone leaves the map.
+    #[test]
+    fn delete_sampler_state_refuses_each_key_not_held() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let served = Arc::new(Served::new(recording));
+        let key = registry::keep_screen(Arc::clone(&served));
+        let context = served.contexts.insert(RecordingContext::new(&log));
+        let other = served.sampler.insert(log.made("Sampler"));
+        let state = served.sampler.insert(log.made("Sampler"));
+        for (screen, given, object) in [(NEVER_HANDED_OUT, context, state), (key, NEVER_HANDED_OUT, state), (key, context, NEVER_HANDED_OUT), (key, context, 0)] {
+            super::delete_sampler_state::<Recording>(screen, given, object);
+        }
+        let in_call = served.sampler.get(state);
+        super::delete_sampler_state::<Recording>(key, context, state);
+        drop(in_call);
+        assert!(log.calls().is_empty(), "refused, reaching nothing: {:?}", log.calls());
+        assert!(log.deaths().is_empty(), "nothing ended: {:?}", log.deaths());
+        assert_eq!(served.sampler.get(state).map(|held| held.number), Some(1), "the state still held at its key");
+        assert_eq!(served.sampler.get(other).map(|held| held.number), Some(0), "the other state still held at its key");
+        super::delete_sampler_state::<Recording>(key, context, state);
+        assert_eq!(log.calls(), [format!("delete_sampler_state arg1 {:?}", wcontainers_gallium_recording::Object::new("Sampler", 1))], "the state of its key given back");
+        assert!(served.sampler.get(state).is_none(), "the state given back left the map");
+        assert_eq!(served.sampler.get(other).map(|held| held.number), Some(0), "the other state still held");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+    }
+
+    /// `pipe_context.delete_vertex_elements_state` given a key not held (a screen not served, a context not held, a state not held, none)
+    /// or a state another call holds is refused: nothing reaches the implementation, nothing ends, and both states stay
+    /// held. With every key held the implementation receives the very state of its key, which alone leaves the map.
+    #[test]
+    fn delete_vertex_elements_state_refuses_each_key_not_held() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let served = Arc::new(Served::new(recording));
+        let key = registry::keep_screen(Arc::clone(&served));
+        let context = served.contexts.insert(RecordingContext::new(&log));
+        let other = served.vertex_elements.insert(log.made("VertexElements"));
+        let state = served.vertex_elements.insert(log.made("VertexElements"));
+        for (screen, given, object) in [(NEVER_HANDED_OUT, context, state), (key, NEVER_HANDED_OUT, state), (key, context, NEVER_HANDED_OUT), (key, context, 0)] {
+            super::delete_vertex_elements_state::<Recording>(screen, given, object);
+        }
+        let in_call = served.vertex_elements.get(state);
+        super::delete_vertex_elements_state::<Recording>(key, context, state);
+        drop(in_call);
+        assert!(log.calls().is_empty(), "refused, reaching nothing: {:?}", log.calls());
+        assert!(log.deaths().is_empty(), "nothing ended: {:?}", log.deaths());
+        assert_eq!(served.vertex_elements.get(state).map(|held| held.number), Some(1), "the state still held at its key");
+        assert_eq!(served.vertex_elements.get(other).map(|held| held.number), Some(0), "the other state still held at its key");
+        super::delete_vertex_elements_state::<Recording>(key, context, state);
+        assert_eq!(log.calls(), [format!("delete_vertex_elements_state arg1 {:?}", wcontainers_gallium_recording::Object::new("VertexElements", 1))], "the state of its key given back");
+        assert!(served.vertex_elements.get(state).is_none(), "the state given back left the map");
+        assert_eq!(served.vertex_elements.get(other).map(|held| held.number), Some(0), "the other state still held");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+    }
+
+    /// `pipe_context.delete_vs_state` given a key not held (a screen not served, a context not held, a state not held, none)
+    /// or a state another call holds is refused: nothing reaches the implementation, nothing ends, and both states stay
+    /// held. With every key held the implementation receives the very state of its key, which alone leaves the map.
+    #[test]
+    fn delete_vs_state_refuses_each_key_not_held() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let served = Arc::new(Served::new(recording));
+        let key = registry::keep_screen(Arc::clone(&served));
+        let context = served.contexts.insert(RecordingContext::new(&log));
+        let other = served.vertex_shaders.insert(log.made("VertexShader"));
+        let state = served.vertex_shaders.insert(log.made("VertexShader"));
+        for (screen, given, object) in [(NEVER_HANDED_OUT, context, state), (key, NEVER_HANDED_OUT, state), (key, context, NEVER_HANDED_OUT), (key, context, 0)] {
+            super::delete_vs_state::<Recording>(screen, given, object);
+        }
+        let in_call = served.vertex_shaders.get(state);
+        super::delete_vs_state::<Recording>(key, context, state);
+        drop(in_call);
+        assert!(log.calls().is_empty(), "refused, reaching nothing: {:?}", log.calls());
+        assert!(log.deaths().is_empty(), "nothing ended: {:?}", log.deaths());
+        assert_eq!(served.vertex_shaders.get(state).map(|held| held.number), Some(1), "the state still held at its key");
+        assert_eq!(served.vertex_shaders.get(other).map(|held| held.number), Some(0), "the other state still held at its key");
+        super::delete_vs_state::<Recording>(key, context, state);
+        assert_eq!(log.calls(), [format!("delete_vs_state arg1 {:?}", wcontainers_gallium_recording::Object::new("VertexShader", 1))], "the state of its key given back");
+        assert!(served.vertex_shaders.get(state).is_none(), "the state given back left the map");
+        assert_eq!(served.vertex_shaders.get(other).map(|held| held.number), Some(0), "the other state still held");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+    }
+
+    /// `pipe_context.delete_fs_state` given a key not held (a screen not served, a context not held, a state not held, none)
+    /// or a state another call holds is refused: nothing reaches the implementation, nothing ends, and both states stay
+    /// held. With every key held the implementation receives the very state of its key, which alone leaves the map.
+    #[test]
+    fn delete_fs_state_refuses_each_key_not_held() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let served = Arc::new(Served::new(recording));
+        let key = registry::keep_screen(Arc::clone(&served));
+        let context = served.contexts.insert(RecordingContext::new(&log));
+        let other = served.fragment_shaders.insert(log.made("FragmentShader"));
+        let state = served.fragment_shaders.insert(log.made("FragmentShader"));
+        for (screen, given, object) in [(NEVER_HANDED_OUT, context, state), (key, NEVER_HANDED_OUT, state), (key, context, NEVER_HANDED_OUT), (key, context, 0)] {
+            super::delete_fs_state::<Recording>(screen, given, object);
+        }
+        let in_call = served.fragment_shaders.get(state);
+        super::delete_fs_state::<Recording>(key, context, state);
+        drop(in_call);
+        assert!(log.calls().is_empty(), "refused, reaching nothing: {:?}", log.calls());
+        assert!(log.deaths().is_empty(), "nothing ended: {:?}", log.deaths());
+        assert_eq!(served.fragment_shaders.get(state).map(|held| held.number), Some(1), "the state still held at its key");
+        assert_eq!(served.fragment_shaders.get(other).map(|held| held.number), Some(0), "the other state still held at its key");
+        super::delete_fs_state::<Recording>(key, context, state);
+        assert_eq!(log.calls(), [format!("delete_fs_state arg1 {:?}", wcontainers_gallium_recording::Object::new("FragmentShader", 1))], "the state of its key given back");
+        assert!(served.fragment_shaders.get(state).is_none(), "the state given back left the map");
+        assert_eq!(served.fragment_shaders.get(other).map(|held| held.number), Some(0), "the other state still held");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+    }
+
+    /// `pipe_context.delete_gs_state` given a key not held (a screen not served, a context not held, a state not held, none)
+    /// or a state another call holds is refused: nothing reaches the implementation, nothing ends, and both states stay
+    /// held. With every key held the implementation receives the very state of its key, which alone leaves the map.
+    #[test]
+    fn delete_gs_state_refuses_each_key_not_held() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let served = Arc::new(Served::new(recording));
+        let key = registry::keep_screen(Arc::clone(&served));
+        let context = served.contexts.insert(RecordingContext::new(&log));
+        let other = served.geometry_shaders.insert(log.made("GeometryShader"));
+        let state = served.geometry_shaders.insert(log.made("GeometryShader"));
+        for (screen, given, object) in [(NEVER_HANDED_OUT, context, state), (key, NEVER_HANDED_OUT, state), (key, context, NEVER_HANDED_OUT), (key, context, 0)] {
+            super::delete_gs_state::<Recording>(screen, given, object);
+        }
+        let in_call = served.geometry_shaders.get(state);
+        super::delete_gs_state::<Recording>(key, context, state);
+        drop(in_call);
+        assert!(log.calls().is_empty(), "refused, reaching nothing: {:?}", log.calls());
+        assert!(log.deaths().is_empty(), "nothing ended: {:?}", log.deaths());
+        assert_eq!(served.geometry_shaders.get(state).map(|held| held.number), Some(1), "the state still held at its key");
+        assert_eq!(served.geometry_shaders.get(other).map(|held| held.number), Some(0), "the other state still held at its key");
+        super::delete_gs_state::<Recording>(key, context, state);
+        assert_eq!(log.calls(), [format!("delete_gs_state arg1 {:?}", wcontainers_gallium_recording::Object::new("GeometryShader", 1))], "the state of its key given back");
+        assert!(served.geometry_shaders.get(state).is_none(), "the state given back left the map");
+        assert_eq!(served.geometry_shaders.get(other).map(|held| held.number), Some(0), "the other state still held");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+    }
+
+    /// `pipe_context.delete_tcs_state` given a key not held (a screen not served, a context not held, a state not held, none)
+    /// or a state another call holds is refused: nothing reaches the implementation, nothing ends, and both states stay
+    /// held. With every key held the implementation receives the very state of its key, which alone leaves the map.
+    #[test]
+    fn delete_tcs_state_refuses_each_key_not_held() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let served = Arc::new(Served::new(recording));
+        let key = registry::keep_screen(Arc::clone(&served));
+        let context = served.contexts.insert(RecordingContext::new(&log));
+        let other = served.tess_control_shaders.insert(log.made("TessControlShader"));
+        let state = served.tess_control_shaders.insert(log.made("TessControlShader"));
+        for (screen, given, object) in [(NEVER_HANDED_OUT, context, state), (key, NEVER_HANDED_OUT, state), (key, context, NEVER_HANDED_OUT), (key, context, 0)] {
+            super::delete_tcs_state::<Recording>(screen, given, object);
+        }
+        let in_call = served.tess_control_shaders.get(state);
+        super::delete_tcs_state::<Recording>(key, context, state);
+        drop(in_call);
+        assert!(log.calls().is_empty(), "refused, reaching nothing: {:?}", log.calls());
+        assert!(log.deaths().is_empty(), "nothing ended: {:?}", log.deaths());
+        assert_eq!(served.tess_control_shaders.get(state).map(|held| held.number), Some(1), "the state still held at its key");
+        assert_eq!(served.tess_control_shaders.get(other).map(|held| held.number), Some(0), "the other state still held at its key");
+        super::delete_tcs_state::<Recording>(key, context, state);
+        assert_eq!(log.calls(), [format!("delete_tcs_state arg1 {:?}", wcontainers_gallium_recording::Object::new("TessControlShader", 1))], "the state of its key given back");
+        assert!(served.tess_control_shaders.get(state).is_none(), "the state given back left the map");
+        assert_eq!(served.tess_control_shaders.get(other).map(|held| held.number), Some(0), "the other state still held");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+    }
+
+    /// `pipe_context.delete_tes_state` given a key not held (a screen not served, a context not held, a state not held, none)
+    /// or a state another call holds is refused: nothing reaches the implementation, nothing ends, and both states stay
+    /// held. With every key held the implementation receives the very state of its key, which alone leaves the map.
+    #[test]
+    fn delete_tes_state_refuses_each_key_not_held() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let served = Arc::new(Served::new(recording));
+        let key = registry::keep_screen(Arc::clone(&served));
+        let context = served.contexts.insert(RecordingContext::new(&log));
+        let other = served.tess_evaluation_shaders.insert(log.made("TessEvaluationShader"));
+        let state = served.tess_evaluation_shaders.insert(log.made("TessEvaluationShader"));
+        for (screen, given, object) in [(NEVER_HANDED_OUT, context, state), (key, NEVER_HANDED_OUT, state), (key, context, NEVER_HANDED_OUT), (key, context, 0)] {
+            super::delete_tes_state::<Recording>(screen, given, object);
+        }
+        let in_call = served.tess_evaluation_shaders.get(state);
+        super::delete_tes_state::<Recording>(key, context, state);
+        drop(in_call);
+        assert!(log.calls().is_empty(), "refused, reaching nothing: {:?}", log.calls());
+        assert!(log.deaths().is_empty(), "nothing ended: {:?}", log.deaths());
+        assert_eq!(served.tess_evaluation_shaders.get(state).map(|held| held.number), Some(1), "the state still held at its key");
+        assert_eq!(served.tess_evaluation_shaders.get(other).map(|held| held.number), Some(0), "the other state still held at its key");
+        super::delete_tes_state::<Recording>(key, context, state);
+        assert_eq!(log.calls(), [format!("delete_tes_state arg1 {:?}", wcontainers_gallium_recording::Object::new("TessEvaluationShader", 1))], "the state of its key given back");
+        assert!(served.tess_evaluation_shaders.get(state).is_none(), "the state given back left the map");
+        assert_eq!(served.tess_evaluation_shaders.get(other).map(|held| held.number), Some(0), "the other state still held");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+    }
+
+    /// `pipe_context.delete_compute_state` given a key not held (a screen not served, a context not held, a state not held, none)
+    /// or a state another call holds is refused: nothing reaches the implementation, nothing ends, and both states stay
+    /// held. With every key held the implementation receives the very state of its key, which alone leaves the map.
+    #[test]
+    fn delete_compute_state_refuses_each_key_not_held() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let served = Arc::new(Served::new(recording));
+        let key = registry::keep_screen(Arc::clone(&served));
+        let context = served.contexts.insert(RecordingContext::new(&log));
+        let other = served.compute_shaders.insert(log.made("ComputeShader"));
+        let state = served.compute_shaders.insert(log.made("ComputeShader"));
+        for (screen, given, object) in [(NEVER_HANDED_OUT, context, state), (key, NEVER_HANDED_OUT, state), (key, context, NEVER_HANDED_OUT), (key, context, 0)] {
+            super::delete_compute_state::<Recording>(screen, given, object);
+        }
+        let in_call = served.compute_shaders.get(state);
+        super::delete_compute_state::<Recording>(key, context, state);
+        drop(in_call);
+        assert!(log.calls().is_empty(), "refused, reaching nothing: {:?}", log.calls());
+        assert!(log.deaths().is_empty(), "nothing ended: {:?}", log.deaths());
+        assert_eq!(served.compute_shaders.get(state).map(|held| held.number), Some(1), "the state still held at its key");
+        assert_eq!(served.compute_shaders.get(other).map(|held| held.number), Some(0), "the other state still held at its key");
+        super::delete_compute_state::<Recording>(key, context, state);
+        assert_eq!(log.calls(), [format!("delete_compute_state arg1 {:?}", wcontainers_gallium_recording::Object::new("ComputeShader", 1))], "the state of its key given back");
+        assert!(served.compute_shaders.get(state).is_none(), "the state given back left the map");
+        assert_eq!(served.compute_shaders.get(other).map(|held| held.number), Some(0), "the other state still held");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+    }
 }

@@ -214,8 +214,8 @@ static void filled_rasterizer(struct pipe_rasterizer_state *rasterizer)
     rasterizer->clip_plane_enable = 143;
     rasterizer->representative_fragment_test = 1;
     rasterizer->line_stipple_factor = 145;
-    rasterizer->line_stipple_pattern = 146;
-    rasterizer->sprite_coord_enable = 1146;
+    rasterizer->line_stipple_pattern = 401;
+    rasterizer->sprite_coord_enable = 402;
     rasterizer->line_width = 1147.25f;
     rasterizer->point_size = 1148.25f;
     rasterizer->offset_units = 1149.25f;
@@ -244,11 +244,11 @@ static void filled_sampler_first(struct pipe_sampler_state *sampler)
     sampler->lod_bias = 1167.25f;
     sampler->min_lod = 1168.25f;
     sampler->max_lod = 1169.25f;
-    sampler->border_color.ui[0] = 1170u;
-    sampler->border_color.ui[1] = 1171u;
-    sampler->border_color.ui[2] = 1172u;
-    sampler->border_color.ui[3] = 1173u;
-    sampler->border_color_format = 1174;
+    sampler->border_color.ui[0] = 65706u;
+    sampler->border_color.ui[1] = 65707u;
+    sampler->border_color.ui[2] = 65708u;
+    sampler->border_color.ui[3] = 65709u;
+    sampler->border_color_format = 65710;
 }
 
 static void filled_sampler_second(struct pipe_sampler_state *sampler)
@@ -271,28 +271,28 @@ static void filled_sampler_second(struct pipe_sampler_state *sampler)
     sampler->lod_bias = 1189.25f;
     sampler->min_lod = 1190.25f;
     sampler->max_lod = 1191.25f;
-    sampler->border_color.ui[0] = 1192u;
-    sampler->border_color.ui[1] = 1193u;
-    sampler->border_color.ui[2] = 1194u;
-    sampler->border_color.ui[3] = 1195u;
-    sampler->border_color_format = 1196;
+    sampler->border_color.ui[0] = 65728u;
+    sampler->border_color.ui[1] = 65729u;
+    sampler->border_color.ui[2] = 65730u;
+    sampler->border_color.ui[3] = 65731u;
+    sampler->border_color_format = 65732;
 }
 
 static void filled_vertex_elements(struct pipe_vertex_element elements[2])
 {
     memset(elements, 0, 2 * sizeof elements[0]);
-    elements[0].src_offset = 1197;
+    elements[0].src_offset = 453;
     elements[0].vertex_buffer_index = 72;
     elements[0].dual_slot = 1;
     elements[0].src_format = 1;
-    elements[0].src_stride = 1201;
-    elements[0].instance_divisor = 1202;
-    elements[1].src_offset = 1203;
+    elements[0].src_stride = 65737;
+    elements[0].instance_divisor = 65738;
+    elements[1].src_offset = 459;
     elements[1].vertex_buffer_index = 78;
     elements[1].dual_slot = 0;
     elements[1].src_format = 7;
-    elements[1].src_stride = 1207;
-    elements[1].instance_divisor = 1208;
+    elements[1].src_stride = 65743;
+    elements[1].instance_divisor = 65744;
 }
 
 static void filled_blend_color(struct pipe_blend_color *color)
@@ -351,51 +351,51 @@ static void filled_clip_state(struct pipe_clip_state *clip)
 static void filled_poly_stipple(struct pipe_poly_stipple *stipple)
 {
     memset(stipple, 0, sizeof *stipple);
-    stipple->stipple[0] = 1247;
-    stipple->stipple[1] = 1248;
-    stipple->stipple[2] = 1249;
-    stipple->stipple[3] = 1250;
-    stipple->stipple[4] = 1251;
-    stipple->stipple[5] = 1252;
-    stipple->stipple[6] = 1253;
-    stipple->stipple[7] = 1254;
-    stipple->stipple[8] = 1255;
-    stipple->stipple[9] = 1256;
-    stipple->stipple[10] = 1257;
-    stipple->stipple[11] = 1258;
-    stipple->stipple[12] = 1259;
-    stipple->stipple[13] = 1260;
-    stipple->stipple[14] = 1261;
-    stipple->stipple[15] = 1262;
-    stipple->stipple[16] = 1263;
-    stipple->stipple[17] = 1264;
-    stipple->stipple[18] = 1265;
-    stipple->stipple[19] = 1266;
-    stipple->stipple[20] = 1267;
-    stipple->stipple[21] = 1268;
-    stipple->stipple[22] = 1269;
-    stipple->stipple[23] = 1270;
-    stipple->stipple[24] = 1271;
-    stipple->stipple[25] = 1272;
-    stipple->stipple[26] = 1273;
-    stipple->stipple[27] = 1274;
-    stipple->stipple[28] = 1275;
-    stipple->stipple[29] = 1276;
-    stipple->stipple[30] = 1277;
-    stipple->stipple[31] = 1278;
+    stipple->stipple[0] = 65783;
+    stipple->stipple[1] = 65784;
+    stipple->stipple[2] = 65785;
+    stipple->stipple[3] = 65786;
+    stipple->stipple[4] = 65787;
+    stipple->stipple[5] = 65788;
+    stipple->stipple[6] = 65789;
+    stipple->stipple[7] = 65790;
+    stipple->stipple[8] = 65791;
+    stipple->stipple[9] = 65792;
+    stipple->stipple[10] = 65793;
+    stipple->stipple[11] = 65794;
+    stipple->stipple[12] = 65795;
+    stipple->stipple[13] = 65796;
+    stipple->stipple[14] = 65797;
+    stipple->stipple[15] = 65798;
+    stipple->stipple[16] = 65799;
+    stipple->stipple[17] = 65800;
+    stipple->stipple[18] = 65801;
+    stipple->stipple[19] = 65802;
+    stipple->stipple[20] = 65803;
+    stipple->stipple[21] = 65804;
+    stipple->stipple[22] = 65805;
+    stipple->stipple[23] = 65806;
+    stipple->stipple[24] = 65807;
+    stipple->stipple[25] = 65808;
+    stipple->stipple[26] = 65809;
+    stipple->stipple[27] = 65810;
+    stipple->stipple[28] = 65811;
+    stipple->stipple[29] = 65812;
+    stipple->stipple[30] = 65813;
+    stipple->stipple[31] = 65814;
 }
 
 static void filled_scissors(struct pipe_scissor_state scissors[2])
 {
     memset(scissors, 0, 2 * sizeof scissors[0]);
-    scissors[0].minx = 1279;
-    scissors[0].miny = 1280;
-    scissors[0].maxx = 1281;
-    scissors[0].maxy = 1282;
-    scissors[1].minx = 1283;
-    scissors[1].miny = 1284;
-    scissors[1].maxx = 1285;
-    scissors[1].maxy = 1286;
+    scissors[0].minx = 65815;
+    scissors[0].miny = 65816;
+    scissors[0].maxx = 65817;
+    scissors[0].maxy = 65818;
+    scissors[1].minx = 65819;
+    scissors[1].miny = 65820;
+    scissors[1].maxx = 65821;
+    scissors[1].maxy = 65822;
 }
 
 static void filled_viewports(struct pipe_viewport_state viewports[2])
@@ -428,11 +428,11 @@ static void filled_viewports(struct pipe_viewport_state viewports[2])
 static void filled_resource(struct pipe_resource *templat)
 {
     memset(templat, 0, sizeof *templat);
-    templat->width0 = 6001;
-    templat->height0 = 6002;
-    templat->depth0 = 6003;
-    templat->array_size = 6004;
-    templat->format = 5006;
+    templat->width0 = 70537;
+    templat->height0 = 70538;
+    templat->depth0 = 5259;
+    templat->array_size = 5260;
+    templat->format = 5261;
     templat->target = 162;
     templat->last_level = 8;
     templat->nr_samples = 9;
@@ -440,8 +440,8 @@ static void filled_resource(struct pipe_resource *templat)
     templat->nr_sparse_levels = 11;
     templat->compression_rate = 2;
     templat->usage = 3;
-    templat->bind = 6013;
-    templat->flags = 6014;
+    templat->bind = 70549;
+    templat->flags = 70550;
 }
 
 /* 0 when a resource made from filled_resource's template holds every value it set, else the number of the first it
@@ -449,15 +449,15 @@ static void filled_resource(struct pipe_resource *templat)
 static int resource_as_templated(const struct pipe_resource *made)
 {
     int status = 0;
-    if (status == 0 && made->width0 != 6001)
+    if (status == 0 && made->width0 != 70537)
         status = 1;
-    if (status == 0 && made->height0 != 6002)
+    if (status == 0 && made->height0 != 70538)
         status = 2;
-    if (status == 0 && made->depth0 != 6003)
+    if (status == 0 && made->depth0 != 5259)
         status = 3;
-    if (status == 0 && made->array_size != 6004)
+    if (status == 0 && made->array_size != 5260)
         status = 4;
-    if (status == 0 && made->format != 5006)
+    if (status == 0 && made->format != 5261)
         status = 5;
     if (status == 0 && made->target != 162)
         status = 6;
@@ -473,9 +473,9 @@ static int resource_as_templated(const struct pipe_resource *made)
         status = 11;
     if (status == 0 && made->usage != 3)
         status = 12;
-    if (status == 0 && made->bind != 6013)
+    if (status == 0 && made->bind != 70549)
         status = 13;
-    if (status == 0 && made->flags != 6014)
+    if (status == 0 && made->flags != 70550)
         status = 14;
     return status;
 }
@@ -1502,39 +1502,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
     struct pipe_screen *screen = (struct pipe_screen *)address;
     int status = 0;
     if (seed == 0) {
-        if (status == 0 && screen->shader_caps[0].max_instructions != 1001)
+        if (status == 0 && screen->shader_caps[0].max_instructions != 65537)
             status = 1;
-        if (status == 0 && screen->shader_caps[0].max_alu_instructions != 1002)
+        if (status == 0 && screen->shader_caps[0].max_alu_instructions != 65538)
             status = 2;
-        if (status == 0 && screen->shader_caps[0].max_tex_instructions != 1003)
+        if (status == 0 && screen->shader_caps[0].max_tex_instructions != 65539)
             status = 3;
-        if (status == 0 && screen->shader_caps[0].max_tex_indirections != 1004)
+        if (status == 0 && screen->shader_caps[0].max_tex_indirections != 65540)
             status = 4;
-        if (status == 0 && screen->shader_caps[0].max_control_flow_depth != 1005)
+        if (status == 0 && screen->shader_caps[0].max_control_flow_depth != 65541)
             status = 5;
-        if (status == 0 && screen->shader_caps[0].max_inputs != 1006)
+        if (status == 0 && screen->shader_caps[0].max_inputs != 65542)
             status = 6;
-        if (status == 0 && screen->shader_caps[0].max_outputs != 1007)
+        if (status == 0 && screen->shader_caps[0].max_outputs != 65543)
             status = 7;
-        if (status == 0 && screen->shader_caps[0].max_const_buffer0_size != 1008)
+        if (status == 0 && screen->shader_caps[0].max_const_buffer0_size != 65544)
             status = 8;
-        if (status == 0 && screen->shader_caps[0].max_const_buffers != 1009)
+        if (status == 0 && screen->shader_caps[0].max_const_buffers != 65545)
             status = 9;
-        if (status == 0 && screen->shader_caps[0].max_temps != 1010)
+        if (status == 0 && screen->shader_caps[0].max_temps != 65546)
             status = 10;
-        if (status == 0 && screen->shader_caps[0].max_texture_samplers != 1011)
+        if (status == 0 && screen->shader_caps[0].max_texture_samplers != 65547)
             status = 11;
-        if (status == 0 && screen->shader_caps[0].max_sampler_views != 1012)
+        if (status == 0 && screen->shader_caps[0].max_sampler_views != 65548)
             status = 12;
-        if (status == 0 && screen->shader_caps[0].max_shader_buffers != 1013)
+        if (status == 0 && screen->shader_caps[0].max_shader_buffers != 65549)
             status = 13;
-        if (status == 0 && screen->shader_caps[0].max_shader_images != 1014)
+        if (status == 0 && screen->shader_caps[0].max_shader_images != 65550)
             status = 14;
-        if (status == 0 && screen->shader_caps[0].max_hw_atomic_counters != 1015)
+        if (status == 0 && screen->shader_caps[0].max_hw_atomic_counters != 65551)
             status = 15;
-        if (status == 0 && screen->shader_caps[0].max_hw_atomic_counter_buffers != 1016)
+        if (status == 0 && screen->shader_caps[0].max_hw_atomic_counter_buffers != 65552)
             status = 16;
-        if (status == 0 && screen->shader_caps[0].supported_irs != 1017)
+        if (status == 0 && screen->shader_caps[0].supported_irs != 65553)
             status = 17;
         if (status == 0 && screen->shader_caps[0].cont_supported != 1)
             status = 18;
@@ -1566,39 +1566,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 31;
         if (status == 0 && screen->shader_caps[0].tgsi_any_inout_decl_range != 0)
             status = 32;
-        if (status == 0 && screen->shader_caps[1].max_instructions != 1033)
+        if (status == 0 && screen->shader_caps[1].max_instructions != 65569)
             status = 33;
-        if (status == 0 && screen->shader_caps[1].max_alu_instructions != 1034)
+        if (status == 0 && screen->shader_caps[1].max_alu_instructions != 65570)
             status = 34;
-        if (status == 0 && screen->shader_caps[1].max_tex_instructions != 1035)
+        if (status == 0 && screen->shader_caps[1].max_tex_instructions != 65571)
             status = 35;
-        if (status == 0 && screen->shader_caps[1].max_tex_indirections != 1036)
+        if (status == 0 && screen->shader_caps[1].max_tex_indirections != 65572)
             status = 36;
-        if (status == 0 && screen->shader_caps[1].max_control_flow_depth != 1037)
+        if (status == 0 && screen->shader_caps[1].max_control_flow_depth != 65573)
             status = 37;
-        if (status == 0 && screen->shader_caps[1].max_inputs != 1038)
+        if (status == 0 && screen->shader_caps[1].max_inputs != 65574)
             status = 38;
-        if (status == 0 && screen->shader_caps[1].max_outputs != 1039)
+        if (status == 0 && screen->shader_caps[1].max_outputs != 65575)
             status = 39;
-        if (status == 0 && screen->shader_caps[1].max_const_buffer0_size != 1040)
+        if (status == 0 && screen->shader_caps[1].max_const_buffer0_size != 65576)
             status = 40;
-        if (status == 0 && screen->shader_caps[1].max_const_buffers != 1041)
+        if (status == 0 && screen->shader_caps[1].max_const_buffers != 65577)
             status = 41;
-        if (status == 0 && screen->shader_caps[1].max_temps != 1042)
+        if (status == 0 && screen->shader_caps[1].max_temps != 65578)
             status = 42;
-        if (status == 0 && screen->shader_caps[1].max_texture_samplers != 1043)
+        if (status == 0 && screen->shader_caps[1].max_texture_samplers != 65579)
             status = 43;
-        if (status == 0 && screen->shader_caps[1].max_sampler_views != 1044)
+        if (status == 0 && screen->shader_caps[1].max_sampler_views != 65580)
             status = 44;
-        if (status == 0 && screen->shader_caps[1].max_shader_buffers != 1045)
+        if (status == 0 && screen->shader_caps[1].max_shader_buffers != 65581)
             status = 45;
-        if (status == 0 && screen->shader_caps[1].max_shader_images != 1046)
+        if (status == 0 && screen->shader_caps[1].max_shader_images != 65582)
             status = 46;
-        if (status == 0 && screen->shader_caps[1].max_hw_atomic_counters != 1047)
+        if (status == 0 && screen->shader_caps[1].max_hw_atomic_counters != 65583)
             status = 47;
-        if (status == 0 && screen->shader_caps[1].max_hw_atomic_counter_buffers != 1048)
+        if (status == 0 && screen->shader_caps[1].max_hw_atomic_counter_buffers != 65584)
             status = 48;
-        if (status == 0 && screen->shader_caps[1].supported_irs != 1049)
+        if (status == 0 && screen->shader_caps[1].supported_irs != 65585)
             status = 49;
         if (status == 0 && screen->shader_caps[1].cont_supported != 1)
             status = 50;
@@ -1630,39 +1630,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 63;
         if (status == 0 && screen->shader_caps[1].tgsi_any_inout_decl_range != 0)
             status = 64;
-        if (status == 0 && screen->shader_caps[2].max_instructions != 1065)
+        if (status == 0 && screen->shader_caps[2].max_instructions != 65601)
             status = 65;
-        if (status == 0 && screen->shader_caps[2].max_alu_instructions != 1066)
+        if (status == 0 && screen->shader_caps[2].max_alu_instructions != 65602)
             status = 66;
-        if (status == 0 && screen->shader_caps[2].max_tex_instructions != 1067)
+        if (status == 0 && screen->shader_caps[2].max_tex_instructions != 65603)
             status = 67;
-        if (status == 0 && screen->shader_caps[2].max_tex_indirections != 1068)
+        if (status == 0 && screen->shader_caps[2].max_tex_indirections != 65604)
             status = 68;
-        if (status == 0 && screen->shader_caps[2].max_control_flow_depth != 1069)
+        if (status == 0 && screen->shader_caps[2].max_control_flow_depth != 65605)
             status = 69;
-        if (status == 0 && screen->shader_caps[2].max_inputs != 1070)
+        if (status == 0 && screen->shader_caps[2].max_inputs != 65606)
             status = 70;
-        if (status == 0 && screen->shader_caps[2].max_outputs != 1071)
+        if (status == 0 && screen->shader_caps[2].max_outputs != 65607)
             status = 71;
-        if (status == 0 && screen->shader_caps[2].max_const_buffer0_size != 1072)
+        if (status == 0 && screen->shader_caps[2].max_const_buffer0_size != 65608)
             status = 72;
-        if (status == 0 && screen->shader_caps[2].max_const_buffers != 1073)
+        if (status == 0 && screen->shader_caps[2].max_const_buffers != 65609)
             status = 73;
-        if (status == 0 && screen->shader_caps[2].max_temps != 1074)
+        if (status == 0 && screen->shader_caps[2].max_temps != 65610)
             status = 74;
-        if (status == 0 && screen->shader_caps[2].max_texture_samplers != 1075)
+        if (status == 0 && screen->shader_caps[2].max_texture_samplers != 65611)
             status = 75;
-        if (status == 0 && screen->shader_caps[2].max_sampler_views != 1076)
+        if (status == 0 && screen->shader_caps[2].max_sampler_views != 65612)
             status = 76;
-        if (status == 0 && screen->shader_caps[2].max_shader_buffers != 1077)
+        if (status == 0 && screen->shader_caps[2].max_shader_buffers != 65613)
             status = 77;
-        if (status == 0 && screen->shader_caps[2].max_shader_images != 1078)
+        if (status == 0 && screen->shader_caps[2].max_shader_images != 65614)
             status = 78;
-        if (status == 0 && screen->shader_caps[2].max_hw_atomic_counters != 1079)
+        if (status == 0 && screen->shader_caps[2].max_hw_atomic_counters != 65615)
             status = 79;
-        if (status == 0 && screen->shader_caps[2].max_hw_atomic_counter_buffers != 1080)
+        if (status == 0 && screen->shader_caps[2].max_hw_atomic_counter_buffers != 65616)
             status = 80;
-        if (status == 0 && screen->shader_caps[2].supported_irs != 1081)
+        if (status == 0 && screen->shader_caps[2].supported_irs != 65617)
             status = 81;
         if (status == 0 && screen->shader_caps[2].cont_supported != 1)
             status = 82;
@@ -1694,39 +1694,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 95;
         if (status == 0 && screen->shader_caps[2].tgsi_any_inout_decl_range != 0)
             status = 96;
-        if (status == 0 && screen->shader_caps[3].max_instructions != 1097)
+        if (status == 0 && screen->shader_caps[3].max_instructions != 65633)
             status = 97;
-        if (status == 0 && screen->shader_caps[3].max_alu_instructions != 1098)
+        if (status == 0 && screen->shader_caps[3].max_alu_instructions != 65634)
             status = 98;
-        if (status == 0 && screen->shader_caps[3].max_tex_instructions != 1099)
+        if (status == 0 && screen->shader_caps[3].max_tex_instructions != 65635)
             status = 99;
-        if (status == 0 && screen->shader_caps[3].max_tex_indirections != 1100)
+        if (status == 0 && screen->shader_caps[3].max_tex_indirections != 65636)
             status = 100;
-        if (status == 0 && screen->shader_caps[3].max_control_flow_depth != 1101)
+        if (status == 0 && screen->shader_caps[3].max_control_flow_depth != 65637)
             status = 101;
-        if (status == 0 && screen->shader_caps[3].max_inputs != 1102)
+        if (status == 0 && screen->shader_caps[3].max_inputs != 65638)
             status = 102;
-        if (status == 0 && screen->shader_caps[3].max_outputs != 1103)
+        if (status == 0 && screen->shader_caps[3].max_outputs != 65639)
             status = 103;
-        if (status == 0 && screen->shader_caps[3].max_const_buffer0_size != 1104)
+        if (status == 0 && screen->shader_caps[3].max_const_buffer0_size != 65640)
             status = 104;
-        if (status == 0 && screen->shader_caps[3].max_const_buffers != 1105)
+        if (status == 0 && screen->shader_caps[3].max_const_buffers != 65641)
             status = 105;
-        if (status == 0 && screen->shader_caps[3].max_temps != 1106)
+        if (status == 0 && screen->shader_caps[3].max_temps != 65642)
             status = 106;
-        if (status == 0 && screen->shader_caps[3].max_texture_samplers != 1107)
+        if (status == 0 && screen->shader_caps[3].max_texture_samplers != 65643)
             status = 107;
-        if (status == 0 && screen->shader_caps[3].max_sampler_views != 1108)
+        if (status == 0 && screen->shader_caps[3].max_sampler_views != 65644)
             status = 108;
-        if (status == 0 && screen->shader_caps[3].max_shader_buffers != 1109)
+        if (status == 0 && screen->shader_caps[3].max_shader_buffers != 65645)
             status = 109;
-        if (status == 0 && screen->shader_caps[3].max_shader_images != 1110)
+        if (status == 0 && screen->shader_caps[3].max_shader_images != 65646)
             status = 110;
-        if (status == 0 && screen->shader_caps[3].max_hw_atomic_counters != 1111)
+        if (status == 0 && screen->shader_caps[3].max_hw_atomic_counters != 65647)
             status = 111;
-        if (status == 0 && screen->shader_caps[3].max_hw_atomic_counter_buffers != 1112)
+        if (status == 0 && screen->shader_caps[3].max_hw_atomic_counter_buffers != 65648)
             status = 112;
-        if (status == 0 && screen->shader_caps[3].supported_irs != 1113)
+        if (status == 0 && screen->shader_caps[3].supported_irs != 65649)
             status = 113;
         if (status == 0 && screen->shader_caps[3].cont_supported != 1)
             status = 114;
@@ -1758,39 +1758,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 127;
         if (status == 0 && screen->shader_caps[3].tgsi_any_inout_decl_range != 0)
             status = 128;
-        if (status == 0 && screen->shader_caps[4].max_instructions != 1129)
+        if (status == 0 && screen->shader_caps[4].max_instructions != 65665)
             status = 129;
-        if (status == 0 && screen->shader_caps[4].max_alu_instructions != 1130)
+        if (status == 0 && screen->shader_caps[4].max_alu_instructions != 65666)
             status = 130;
-        if (status == 0 && screen->shader_caps[4].max_tex_instructions != 1131)
+        if (status == 0 && screen->shader_caps[4].max_tex_instructions != 65667)
             status = 131;
-        if (status == 0 && screen->shader_caps[4].max_tex_indirections != 1132)
+        if (status == 0 && screen->shader_caps[4].max_tex_indirections != 65668)
             status = 132;
-        if (status == 0 && screen->shader_caps[4].max_control_flow_depth != 1133)
+        if (status == 0 && screen->shader_caps[4].max_control_flow_depth != 65669)
             status = 133;
-        if (status == 0 && screen->shader_caps[4].max_inputs != 1134)
+        if (status == 0 && screen->shader_caps[4].max_inputs != 65670)
             status = 134;
-        if (status == 0 && screen->shader_caps[4].max_outputs != 1135)
+        if (status == 0 && screen->shader_caps[4].max_outputs != 65671)
             status = 135;
-        if (status == 0 && screen->shader_caps[4].max_const_buffer0_size != 1136)
+        if (status == 0 && screen->shader_caps[4].max_const_buffer0_size != 65672)
             status = 136;
-        if (status == 0 && screen->shader_caps[4].max_const_buffers != 1137)
+        if (status == 0 && screen->shader_caps[4].max_const_buffers != 65673)
             status = 137;
-        if (status == 0 && screen->shader_caps[4].max_temps != 1138)
+        if (status == 0 && screen->shader_caps[4].max_temps != 65674)
             status = 138;
-        if (status == 0 && screen->shader_caps[4].max_texture_samplers != 1139)
+        if (status == 0 && screen->shader_caps[4].max_texture_samplers != 65675)
             status = 139;
-        if (status == 0 && screen->shader_caps[4].max_sampler_views != 1140)
+        if (status == 0 && screen->shader_caps[4].max_sampler_views != 65676)
             status = 140;
-        if (status == 0 && screen->shader_caps[4].max_shader_buffers != 1141)
+        if (status == 0 && screen->shader_caps[4].max_shader_buffers != 65677)
             status = 141;
-        if (status == 0 && screen->shader_caps[4].max_shader_images != 1142)
+        if (status == 0 && screen->shader_caps[4].max_shader_images != 65678)
             status = 142;
-        if (status == 0 && screen->shader_caps[4].max_hw_atomic_counters != 1143)
+        if (status == 0 && screen->shader_caps[4].max_hw_atomic_counters != 65679)
             status = 143;
-        if (status == 0 && screen->shader_caps[4].max_hw_atomic_counter_buffers != 1144)
+        if (status == 0 && screen->shader_caps[4].max_hw_atomic_counter_buffers != 65680)
             status = 144;
-        if (status == 0 && screen->shader_caps[4].supported_irs != 1145)
+        if (status == 0 && screen->shader_caps[4].supported_irs != 65681)
             status = 145;
         if (status == 0 && screen->shader_caps[4].cont_supported != 1)
             status = 146;
@@ -1822,39 +1822,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 159;
         if (status == 0 && screen->shader_caps[4].tgsi_any_inout_decl_range != 0)
             status = 160;
-        if (status == 0 && screen->shader_caps[5].max_instructions != 1161)
+        if (status == 0 && screen->shader_caps[5].max_instructions != 65697)
             status = 161;
-        if (status == 0 && screen->shader_caps[5].max_alu_instructions != 1162)
+        if (status == 0 && screen->shader_caps[5].max_alu_instructions != 65698)
             status = 162;
-        if (status == 0 && screen->shader_caps[5].max_tex_instructions != 1163)
+        if (status == 0 && screen->shader_caps[5].max_tex_instructions != 65699)
             status = 163;
-        if (status == 0 && screen->shader_caps[5].max_tex_indirections != 1164)
+        if (status == 0 && screen->shader_caps[5].max_tex_indirections != 65700)
             status = 164;
-        if (status == 0 && screen->shader_caps[5].max_control_flow_depth != 1165)
+        if (status == 0 && screen->shader_caps[5].max_control_flow_depth != 65701)
             status = 165;
-        if (status == 0 && screen->shader_caps[5].max_inputs != 1166)
+        if (status == 0 && screen->shader_caps[5].max_inputs != 65702)
             status = 166;
-        if (status == 0 && screen->shader_caps[5].max_outputs != 1167)
+        if (status == 0 && screen->shader_caps[5].max_outputs != 65703)
             status = 167;
-        if (status == 0 && screen->shader_caps[5].max_const_buffer0_size != 1168)
+        if (status == 0 && screen->shader_caps[5].max_const_buffer0_size != 65704)
             status = 168;
-        if (status == 0 && screen->shader_caps[5].max_const_buffers != 1169)
+        if (status == 0 && screen->shader_caps[5].max_const_buffers != 65705)
             status = 169;
-        if (status == 0 && screen->shader_caps[5].max_temps != 1170)
+        if (status == 0 && screen->shader_caps[5].max_temps != 65706)
             status = 170;
-        if (status == 0 && screen->shader_caps[5].max_texture_samplers != 1171)
+        if (status == 0 && screen->shader_caps[5].max_texture_samplers != 65707)
             status = 171;
-        if (status == 0 && screen->shader_caps[5].max_sampler_views != 1172)
+        if (status == 0 && screen->shader_caps[5].max_sampler_views != 65708)
             status = 172;
-        if (status == 0 && screen->shader_caps[5].max_shader_buffers != 1173)
+        if (status == 0 && screen->shader_caps[5].max_shader_buffers != 65709)
             status = 173;
-        if (status == 0 && screen->shader_caps[5].max_shader_images != 1174)
+        if (status == 0 && screen->shader_caps[5].max_shader_images != 65710)
             status = 174;
-        if (status == 0 && screen->shader_caps[5].max_hw_atomic_counters != 1175)
+        if (status == 0 && screen->shader_caps[5].max_hw_atomic_counters != 65711)
             status = 175;
-        if (status == 0 && screen->shader_caps[5].max_hw_atomic_counter_buffers != 1176)
+        if (status == 0 && screen->shader_caps[5].max_hw_atomic_counter_buffers != 65712)
             status = 176;
-        if (status == 0 && screen->shader_caps[5].supported_irs != 1177)
+        if (status == 0 && screen->shader_caps[5].supported_irs != 65713)
             status = 177;
         if (status == 0 && screen->shader_caps[5].cont_supported != 1)
             status = 178;
@@ -1886,39 +1886,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 191;
         if (status == 0 && screen->shader_caps[5].tgsi_any_inout_decl_range != 0)
             status = 192;
-        if (status == 0 && screen->shader_caps[6].max_instructions != 1193)
+        if (status == 0 && screen->shader_caps[6].max_instructions != 65729)
             status = 193;
-        if (status == 0 && screen->shader_caps[6].max_alu_instructions != 1194)
+        if (status == 0 && screen->shader_caps[6].max_alu_instructions != 65730)
             status = 194;
-        if (status == 0 && screen->shader_caps[6].max_tex_instructions != 1195)
+        if (status == 0 && screen->shader_caps[6].max_tex_instructions != 65731)
             status = 195;
-        if (status == 0 && screen->shader_caps[6].max_tex_indirections != 1196)
+        if (status == 0 && screen->shader_caps[6].max_tex_indirections != 65732)
             status = 196;
-        if (status == 0 && screen->shader_caps[6].max_control_flow_depth != 1197)
+        if (status == 0 && screen->shader_caps[6].max_control_flow_depth != 65733)
             status = 197;
-        if (status == 0 && screen->shader_caps[6].max_inputs != 1198)
+        if (status == 0 && screen->shader_caps[6].max_inputs != 65734)
             status = 198;
-        if (status == 0 && screen->shader_caps[6].max_outputs != 1199)
+        if (status == 0 && screen->shader_caps[6].max_outputs != 65735)
             status = 199;
-        if (status == 0 && screen->shader_caps[6].max_const_buffer0_size != 1200)
+        if (status == 0 && screen->shader_caps[6].max_const_buffer0_size != 65736)
             status = 200;
-        if (status == 0 && screen->shader_caps[6].max_const_buffers != 1201)
+        if (status == 0 && screen->shader_caps[6].max_const_buffers != 65737)
             status = 201;
-        if (status == 0 && screen->shader_caps[6].max_temps != 1202)
+        if (status == 0 && screen->shader_caps[6].max_temps != 65738)
             status = 202;
-        if (status == 0 && screen->shader_caps[6].max_texture_samplers != 1203)
+        if (status == 0 && screen->shader_caps[6].max_texture_samplers != 65739)
             status = 203;
-        if (status == 0 && screen->shader_caps[6].max_sampler_views != 1204)
+        if (status == 0 && screen->shader_caps[6].max_sampler_views != 65740)
             status = 204;
-        if (status == 0 && screen->shader_caps[6].max_shader_buffers != 1205)
+        if (status == 0 && screen->shader_caps[6].max_shader_buffers != 65741)
             status = 205;
-        if (status == 0 && screen->shader_caps[6].max_shader_images != 1206)
+        if (status == 0 && screen->shader_caps[6].max_shader_images != 65742)
             status = 206;
-        if (status == 0 && screen->shader_caps[6].max_hw_atomic_counters != 1207)
+        if (status == 0 && screen->shader_caps[6].max_hw_atomic_counters != 65743)
             status = 207;
-        if (status == 0 && screen->shader_caps[6].max_hw_atomic_counter_buffers != 1208)
+        if (status == 0 && screen->shader_caps[6].max_hw_atomic_counter_buffers != 65744)
             status = 208;
-        if (status == 0 && screen->shader_caps[6].supported_irs != 1209)
+        if (status == 0 && screen->shader_caps[6].supported_irs != 65745)
             status = 209;
         if (status == 0 && screen->shader_caps[6].cont_supported != 1)
             status = 210;
@@ -1950,39 +1950,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 223;
         if (status == 0 && screen->shader_caps[6].tgsi_any_inout_decl_range != 0)
             status = 224;
-        if (status == 0 && screen->shader_caps[7].max_instructions != 1225)
+        if (status == 0 && screen->shader_caps[7].max_instructions != 65761)
             status = 225;
-        if (status == 0 && screen->shader_caps[7].max_alu_instructions != 1226)
+        if (status == 0 && screen->shader_caps[7].max_alu_instructions != 65762)
             status = 226;
-        if (status == 0 && screen->shader_caps[7].max_tex_instructions != 1227)
+        if (status == 0 && screen->shader_caps[7].max_tex_instructions != 65763)
             status = 227;
-        if (status == 0 && screen->shader_caps[7].max_tex_indirections != 1228)
+        if (status == 0 && screen->shader_caps[7].max_tex_indirections != 65764)
             status = 228;
-        if (status == 0 && screen->shader_caps[7].max_control_flow_depth != 1229)
+        if (status == 0 && screen->shader_caps[7].max_control_flow_depth != 65765)
             status = 229;
-        if (status == 0 && screen->shader_caps[7].max_inputs != 1230)
+        if (status == 0 && screen->shader_caps[7].max_inputs != 65766)
             status = 230;
-        if (status == 0 && screen->shader_caps[7].max_outputs != 1231)
+        if (status == 0 && screen->shader_caps[7].max_outputs != 65767)
             status = 231;
-        if (status == 0 && screen->shader_caps[7].max_const_buffer0_size != 1232)
+        if (status == 0 && screen->shader_caps[7].max_const_buffer0_size != 65768)
             status = 232;
-        if (status == 0 && screen->shader_caps[7].max_const_buffers != 1233)
+        if (status == 0 && screen->shader_caps[7].max_const_buffers != 65769)
             status = 233;
-        if (status == 0 && screen->shader_caps[7].max_temps != 1234)
+        if (status == 0 && screen->shader_caps[7].max_temps != 65770)
             status = 234;
-        if (status == 0 && screen->shader_caps[7].max_texture_samplers != 1235)
+        if (status == 0 && screen->shader_caps[7].max_texture_samplers != 65771)
             status = 235;
-        if (status == 0 && screen->shader_caps[7].max_sampler_views != 1236)
+        if (status == 0 && screen->shader_caps[7].max_sampler_views != 65772)
             status = 236;
-        if (status == 0 && screen->shader_caps[7].max_shader_buffers != 1237)
+        if (status == 0 && screen->shader_caps[7].max_shader_buffers != 65773)
             status = 237;
-        if (status == 0 && screen->shader_caps[7].max_shader_images != 1238)
+        if (status == 0 && screen->shader_caps[7].max_shader_images != 65774)
             status = 238;
-        if (status == 0 && screen->shader_caps[7].max_hw_atomic_counters != 1239)
+        if (status == 0 && screen->shader_caps[7].max_hw_atomic_counters != 65775)
             status = 239;
-        if (status == 0 && screen->shader_caps[7].max_hw_atomic_counter_buffers != 1240)
+        if (status == 0 && screen->shader_caps[7].max_hw_atomic_counter_buffers != 65776)
             status = 240;
-        if (status == 0 && screen->shader_caps[7].supported_irs != 1241)
+        if (status == 0 && screen->shader_caps[7].supported_irs != 65777)
             status = 241;
         if (status == 0 && screen->shader_caps[7].cont_supported != 1)
             status = 242;
@@ -2430,203 +2430,203 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 463;
         if (status == 0 && screen->caps.needs_split_planar_samplers != 0)
             status = 464;
-        if (status == 0 && screen->caps.accelerated != 1465)
+        if (status == 0 && screen->caps.accelerated != 66001)
             status = 465;
-        if (status == 0 && screen->caps.min_texel_offset != 1466)
+        if (status == 0 && screen->caps.min_texel_offset != 66002)
             status = 466;
-        if (status == 0 && screen->caps.max_texel_offset != 1467)
+        if (status == 0 && screen->caps.max_texel_offset != 66003)
             status = 467;
-        if (status == 0 && screen->caps.min_texture_gather_offset != 1468)
+        if (status == 0 && screen->caps.min_texture_gather_offset != 66004)
             status = 468;
-        if (status == 0 && screen->caps.max_texture_gather_offset != 1469)
+        if (status == 0 && screen->caps.max_texture_gather_offset != 66005)
             status = 469;
-        if (status == 0 && screen->caps.max_dual_source_render_targets != 1470)
+        if (status == 0 && screen->caps.max_dual_source_render_targets != 66006)
             status = 470;
-        if (status == 0 && screen->caps.max_render_targets != 1471)
+        if (status == 0 && screen->caps.max_render_targets != 66007)
             status = 471;
-        if (status == 0 && screen->caps.max_texture_2d_size != 1472)
+        if (status == 0 && screen->caps.max_texture_2d_size != 66008)
             status = 472;
-        if (status == 0 && screen->caps.max_texture_3d_levels != 1473)
+        if (status == 0 && screen->caps.max_texture_3d_levels != 66009)
             status = 473;
-        if (status == 0 && screen->caps.max_texture_cube_levels != 1474)
+        if (status == 0 && screen->caps.max_texture_cube_levels != 66010)
             status = 474;
-        if (status == 0 && screen->caps.max_stream_output_buffers != 1475)
+        if (status == 0 && screen->caps.max_stream_output_buffers != 66011)
             status = 475;
-        if (status == 0 && screen->caps.max_texture_array_layers != 1476)
+        if (status == 0 && screen->caps.max_texture_array_layers != 66012)
             status = 476;
-        if (status == 0 && screen->caps.max_stream_output_separate_components != 1477)
+        if (status == 0 && screen->caps.max_stream_output_separate_components != 66013)
             status = 477;
-        if (status == 0 && screen->caps.max_stream_output_interleaved_components != 1478)
+        if (status == 0 && screen->caps.max_stream_output_interleaved_components != 66014)
             status = 478;
-        if (status == 0 && screen->caps.glsl_feature_level != 1479)
+        if (status == 0 && screen->caps.glsl_feature_level != 66015)
             status = 479;
-        if (status == 0 && screen->caps.glsl_feature_level_compatibility != 1480)
+        if (status == 0 && screen->caps.glsl_feature_level_compatibility != 66016)
             status = 480;
-        if (status == 0 && screen->caps.essl_feature_level != 1481)
+        if (status == 0 && screen->caps.essl_feature_level != 66017)
             status = 481;
-        if (status == 0 && screen->caps.constant_buffer_offset_alignment != 1482)
+        if (status == 0 && screen->caps.constant_buffer_offset_alignment != 66018)
             status = 482;
-        if (status == 0 && screen->caps.timer_resolution != 1483)
+        if (status == 0 && screen->caps.timer_resolution != 66019)
             status = 483;
-        if (status == 0 && screen->caps.min_map_buffer_alignment != 1484)
+        if (status == 0 && screen->caps.min_map_buffer_alignment != 66020)
             status = 484;
-        if (status == 0 && screen->caps.texture_buffer_offset_alignment != 1485)
+        if (status == 0 && screen->caps.texture_buffer_offset_alignment != 66021)
             status = 485;
-        if (status == 0 && screen->caps.linear_image_pitch_alignment != 1486)
+        if (status == 0 && screen->caps.linear_image_pitch_alignment != 66022)
             status = 486;
-        if (status == 0 && screen->caps.linear_image_base_address_alignment != 1487)
+        if (status == 0 && screen->caps.linear_image_base_address_alignment != 66023)
             status = 487;
-        if (status == 0 && screen->caps.texture_transfer_modes != 1488)
+        if (status == 0 && screen->caps.texture_transfer_modes != 66024)
             status = 488;
-        if (status == 0 && screen->caps.texture_border_color_quirk != 1489)
+        if (status == 0 && screen->caps.texture_border_color_quirk != 66025)
             status = 489;
-        if (status == 0 && screen->caps.max_texel_buffer_elements != 1490)
+        if (status == 0 && screen->caps.max_texel_buffer_elements != 66026)
             status = 490;
-        if (status == 0 && screen->caps.max_viewports != 1491)
+        if (status == 0 && screen->caps.max_viewports != 66027)
             status = 491;
-        if (status == 0 && screen->caps.max_geometry_output_vertices != 1492)
+        if (status == 0 && screen->caps.max_geometry_output_vertices != 66028)
             status = 492;
-        if (status == 0 && screen->caps.max_geometry_total_output_components != 1493)
+        if (status == 0 && screen->caps.max_geometry_total_output_components != 66029)
             status = 493;
-        if (status == 0 && screen->caps.max_texture_gather_components != 1494)
+        if (status == 0 && screen->caps.max_texture_gather_components != 66030)
             status = 494;
-        if (status == 0 && screen->caps.max_vertex_streams != 1495)
+        if (status == 0 && screen->caps.max_vertex_streams != 66031)
             status = 495;
-        if (status == 0 && screen->caps.vendor_id != 1496)
+        if (status == 0 && screen->caps.vendor_id != 66032)
             status = 496;
-        if (status == 0 && screen->caps.device_id != 1497)
+        if (status == 0 && screen->caps.device_id != 66033)
             status = 497;
-        if (status == 0 && screen->caps.video_memory != 1498)
+        if (status == 0 && screen->caps.video_memory != 66034)
             status = 498;
-        if (status == 0 && screen->caps.max_vertex_attrib_stride != 1499)
+        if (status == 0 && screen->caps.max_vertex_attrib_stride != 66035)
             status = 499;
-        if (status == 0 && screen->caps.max_shader_patch_varyings != 1500)
+        if (status == 0 && screen->caps.max_shader_patch_varyings != 66036)
             status = 500;
-        if (status == 0 && screen->caps.shader_buffer_offset_alignment != 1501)
+        if (status == 0 && screen->caps.shader_buffer_offset_alignment != 66037)
             status = 501;
-        if (status == 0 && screen->caps.pci_group != 1502)
+        if (status == 0 && screen->caps.pci_group != 66038)
             status = 502;
-        if (status == 0 && screen->caps.pci_bus != 1503)
+        if (status == 0 && screen->caps.pci_bus != 66039)
             status = 503;
-        if (status == 0 && screen->caps.pci_device != 1504)
+        if (status == 0 && screen->caps.pci_device != 66040)
             status = 504;
-        if (status == 0 && screen->caps.pci_function != 1505)
+        if (status == 0 && screen->caps.pci_function != 66041)
             status = 505;
-        if (status == 0 && screen->caps.max_window_rectangles != 1506)
+        if (status == 0 && screen->caps.max_window_rectangles != 66042)
             status = 506;
-        if (status == 0 && screen->caps.viewport_subpixel_bits != 1507)
+        if (status == 0 && screen->caps.viewport_subpixel_bits != 66043)
             status = 507;
-        if (status == 0 && screen->caps.rasterizer_subpixel_bits != 1508)
+        if (status == 0 && screen->caps.rasterizer_subpixel_bits != 66044)
             status = 508;
-        if (status == 0 && screen->caps.mixed_color_depth_bits != 1509)
+        if (status == 0 && screen->caps.mixed_color_depth_bits != 66045)
             status = 509;
-        if (status == 0 && screen->caps.fbfetch != 1510)
+        if (status == 0 && screen->caps.fbfetch != 66046)
             status = 510;
-        if (status == 0 && screen->caps.blend_equation_advanced != 1511)
+        if (status == 0 && screen->caps.blend_equation_advanced != 66047)
             status = 511;
-        if (status == 0 && screen->caps.sparse_buffer_page_size != 1512)
+        if (status == 0 && screen->caps.sparse_buffer_page_size != 66048)
             status = 512;
-        if (status == 0 && screen->caps.max_combined_shader_output_resources != 1513)
+        if (status == 0 && screen->caps.max_combined_shader_output_resources != 66049)
             status = 513;
-        if (status == 0 && screen->caps.framebuffer_msaa_constraints != 1514)
+        if (status == 0 && screen->caps.framebuffer_msaa_constraints != 66050)
             status = 514;
-        if (status == 0 && screen->caps.context_priority_mask != 1515)
+        if (status == 0 && screen->caps.context_priority_mask != 66051)
             status = 515;
-        if (status == 0 && screen->caps.constbuf0_flags != 1516)
+        if (status == 0 && screen->caps.constbuf0_flags != 66052)
             status = 516;
-        if (status == 0 && screen->caps.max_conservative_raster_subpixel_precision_bias != 1517)
+        if (status == 0 && screen->caps.max_conservative_raster_subpixel_precision_bias != 66053)
             status = 517;
-        if (status == 0 && screen->caps.max_gs_invocations != 1518)
+        if (status == 0 && screen->caps.max_gs_invocations != 66054)
             status = 518;
-        if (status == 0 && screen->caps.max_shader_buffer_size != 1519)
+        if (status == 0 && screen->caps.max_shader_buffer_size != 66055)
             status = 519;
-        if (status == 0 && screen->caps.max_combined_shader_buffers != 1520)
+        if (status == 0 && screen->caps.max_combined_shader_buffers != 66056)
             status = 520;
-        if (status == 0 && screen->caps.max_combined_image_uniforms != 1521)
+        if (status == 0 && screen->caps.max_combined_image_uniforms != 66057)
             status = 521;
-        if (status == 0 && screen->caps.max_combined_hw_atomic_counters != 1522)
+        if (status == 0 && screen->caps.max_combined_hw_atomic_counters != 66058)
             status = 522;
-        if (status == 0 && screen->caps.max_combined_hw_atomic_counter_buffers != 1523)
+        if (status == 0 && screen->caps.max_combined_hw_atomic_counter_buffers != 66059)
             status = 523;
-        if (status == 0 && screen->caps.max_texture_upload_memory_budget != 1524)
+        if (status == 0 && screen->caps.max_texture_upload_memory_budget != 66060)
             status = 524;
-        if (status == 0 && screen->caps.max_vertex_element_src_offset != 1525)
+        if (status == 0 && screen->caps.max_vertex_element_src_offset != 66061)
             status = 525;
-        if (status == 0 && screen->caps.max_varyings != 1526)
+        if (status == 0 && screen->caps.max_varyings != 66062)
             status = 526;
-        if (status == 0 && screen->caps.ignored_output_varyings[0] != 1527)
+        if (status == 0 && screen->caps.ignored_output_varyings[0] != 4294967823)
             status = 527;
-        if (status == 0 && screen->caps.ignored_output_varyings[1] != 1528)
+        if (status == 0 && screen->caps.ignored_output_varyings[1] != 4294967824)
             status = 528;
-        if (status == 0 && screen->caps.ignored_output_varyings[2] != 1529)
+        if (status == 0 && screen->caps.ignored_output_varyings[2] != 4294967825)
             status = 529;
-        if (status == 0 && screen->caps.ignored_output_varyings[3] != 1530)
+        if (status == 0 && screen->caps.ignored_output_varyings[3] != 4294967826)
             status = 530;
-        if (status == 0 && screen->caps.ignored_output_varyings[4] != 1531)
+        if (status == 0 && screen->caps.ignored_output_varyings[4] != 4294967827)
             status = 531;
-        if (status == 0 && screen->caps.ignored_output_varyings[5] != 1532)
+        if (status == 0 && screen->caps.ignored_output_varyings[5] != 4294967828)
             status = 532;
-        if (status == 0 && screen->caps.ignored_output_varyings[6] != 1533)
+        if (status == 0 && screen->caps.ignored_output_varyings[6] != 4294967829)
             status = 533;
-        if (status == 0 && screen->caps.ignored_output_varyings[7] != 1534)
+        if (status == 0 && screen->caps.ignored_output_varyings[7] != 4294967830)
             status = 534;
-        if (status == 0 && screen->caps.dmabuf != 1535)
+        if (status == 0 && screen->caps.dmabuf != 66071)
             status = 535;
-        if (status == 0 && screen->caps.clip_planes != 1536)
+        if (status == 0 && screen->caps.clip_planes != 66072)
             status = 536;
-        if (status == 0 && screen->caps.max_vertex_buffers != 1537)
+        if (status == 0 && screen->caps.max_vertex_buffers != 66073)
             status = 537;
-        if (status == 0 && screen->caps.gl_begin_end_buffer_size != 1538)
+        if (status == 0 && screen->caps.gl_begin_end_buffer_size != 66074)
             status = 538;
-        if (status == 0 && screen->caps.glsl_zero_init != 1539)
+        if (status == 0 && screen->caps.glsl_zero_init != 66075)
             status = 539;
-        if (status == 0 && screen->caps.max_texture_mb != 1540)
+        if (status == 0 && screen->caps.max_texture_mb != 66076)
             status = 540;
-        if (status == 0 && screen->caps.supported_prim_modes != 1541)
+        if (status == 0 && screen->caps.supported_prim_modes != 66077)
             status = 541;
-        if (status == 0 && screen->caps.supported_prim_modes_with_restart != 1542)
+        if (status == 0 && screen->caps.supported_prim_modes_with_restart != 66078)
             status = 542;
-        if (status == 0 && screen->caps.max_sparse_texture_size != 1543)
+        if (status == 0 && screen->caps.max_sparse_texture_size != 66079)
             status = 543;
-        if (status == 0 && screen->caps.max_sparse_3d_texture_size != 1544)
+        if (status == 0 && screen->caps.max_sparse_3d_texture_size != 66080)
             status = 544;
-        if (status == 0 && screen->caps.max_sparse_array_texture_layers != 1545)
+        if (status == 0 && screen->caps.max_sparse_array_texture_layers != 66081)
             status = 545;
-        if (status == 0 && screen->caps.max_constant_buffer_size != 1546)
+        if (status == 0 && screen->caps.max_constant_buffer_size != 66082)
             status = 546;
-        if (status == 0 && screen->caps.query_timestamp_bits != 1547)
+        if (status == 0 && screen->caps.query_timestamp_bits != 66083)
             status = 547;
-        if (status == 0 && screen->caps.shader_subgroup_size != 1548)
+        if (status == 0 && screen->caps.shader_subgroup_size != 66084)
             status = 548;
-        if (status == 0 && screen->caps.shader_subgroup_supported_stages != 1549)
+        if (status == 0 && screen->caps.shader_subgroup_supported_stages != 66085)
             status = 549;
-        if (status == 0 && screen->caps.shader_subgroup_supported_features != 1550)
+        if (status == 0 && screen->caps.shader_subgroup_supported_features != 66086)
             status = 550;
-        if (status == 0 && screen->caps.shader_pixel_local_storage_size != 1551)
+        if (status == 0 && screen->caps.shader_pixel_local_storage_size != 66087)
             status = 551;
-        if (status == 0 && screen->caps.shader_pixel_local_storage_fast_size != 1552)
+        if (status == 0 && screen->caps.shader_pixel_local_storage_fast_size != 66088)
             status = 552;
-        if (status == 0 && screen->caps.multiview != 1553)
+        if (status == 0 && screen->caps.multiview != 66089)
             status = 553;
-        if (status == 0 && screen->caps.max_label_length != 1554)
+        if (status == 0 && screen->caps.max_label_length != 66090)
             status = 554;
-        if (status == 0 && screen->caps.max_timeline_semaphore_difference != 1555)
+        if (status == 0 && screen->caps.max_timeline_semaphore_difference != 4294967851)
             status = 555;
-        if (status == 0 && screen->caps.map_client_pointer != 1556)
+        if (status == 0 && screen->caps.map_client_pointer != 66092)
             status = 556;
-        if (status == 0 && screen->caps.min_vma != 1557)
+        if (status == 0 && screen->caps.min_vma != 4294967853)
             status = 557;
-        if (status == 0 && screen->caps.max_vma != 1558)
+        if (status == 0 && screen->caps.max_vma != 4294967854)
             status = 558;
-        if (status == 0 && screen->caps.hw_clear_buffer_sizes != 1559)
+        if (status == 0 && screen->caps.hw_clear_buffer_sizes != 815)
             status = 559;
-        if (status == 0 && screen->caps.device_type != 1560)
+        if (status == 0 && screen->caps.device_type != 66096)
             status = 560;
-        if (status == 0 && screen->caps.vertex_input_alignment != 1561)
+        if (status == 0 && screen->caps.vertex_input_alignment != 66097)
             status = 561;
-        if (status == 0 && screen->caps.endianness != 1562)
+        if (status == 0 && screen->caps.endianness != 66098)
             status = 562;
-        if (status == 0 && screen->caps.point_size_fixed != 1563)
+        if (status == 0 && screen->caps.point_size_fixed != 66099)
             status = 563;
         if (status == 0 && screen->caps.min_line_width != 1564.25f)
             status = 564;
@@ -2658,45 +2658,45 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 577;
         if (status == 0 && screen->caps.conservative_raster_dilate_granularity != 1578.25f)
             status = 578;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_total_count != 1579)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_total_count != 66115)
             status = 579;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_total_count != 1580)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_total_count != 66116)
             status = 580;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_invocations != 1581)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_invocations != 66117)
             status = 581;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_invocations != 1582)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_invocations != 66118)
             status = 582;
-        if (status == 0 && screen->caps.mesh.max_task_payload_size != 1583)
+        if (status == 0 && screen->caps.mesh.max_task_payload_size != 66119)
             status = 583;
-        if (status == 0 && screen->caps.mesh.max_task_shared_memory_size != 1584)
+        if (status == 0 && screen->caps.mesh.max_task_shared_memory_size != 66120)
             status = 584;
-        if (status == 0 && screen->caps.mesh.max_mesh_shared_memory_size != 1585)
+        if (status == 0 && screen->caps.mesh.max_mesh_shared_memory_size != 66121)
             status = 585;
-        if (status == 0 && screen->caps.mesh.max_task_payload_and_shared_memory_size != 1586)
+        if (status == 0 && screen->caps.mesh.max_task_payload_and_shared_memory_size != 66122)
             status = 586;
-        if (status == 0 && screen->caps.mesh.max_mesh_payload_and_shared_memory_size != 1587)
+        if (status == 0 && screen->caps.mesh.max_mesh_payload_and_shared_memory_size != 66123)
             status = 587;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_memory_size != 1588)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_memory_size != 66124)
             status = 588;
-        if (status == 0 && screen->caps.mesh.max_mesh_payload_and_output_memory_size != 1589)
+        if (status == 0 && screen->caps.mesh.max_mesh_payload_and_output_memory_size != 66125)
             status = 589;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_vertices != 1590)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_vertices != 66126)
             status = 590;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_primitives != 1591)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_primitives != 66127)
             status = 591;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_components != 1592)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_components != 66128)
             status = 592;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_layers != 1593)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_layers != 66129)
             status = 593;
-        if (status == 0 && screen->caps.mesh.max_mesh_multiview_view_count != 1594)
+        if (status == 0 && screen->caps.mesh.max_mesh_multiview_view_count != 66130)
             status = 594;
-        if (status == 0 && screen->caps.mesh.mesh_output_per_vertex_granularity != 1595)
+        if (status == 0 && screen->caps.mesh.mesh_output_per_vertex_granularity != 66131)
             status = 595;
-        if (status == 0 && screen->caps.mesh.mesh_output_per_primitive_granularity != 1596)
+        if (status == 0 && screen->caps.mesh.mesh_output_per_primitive_granularity != 66132)
             status = 596;
-        if (status == 0 && screen->caps.mesh.max_preferred_task_work_group_invocations != 1597)
+        if (status == 0 && screen->caps.mesh.max_preferred_task_work_group_invocations != 66133)
             status = 597;
-        if (status == 0 && screen->caps.mesh.max_preferred_mesh_work_group_invocations != 1598)
+        if (status == 0 && screen->caps.mesh.max_preferred_mesh_work_group_invocations != 66134)
             status = 598;
         if (status == 0 && screen->caps.mesh.mesh_prefers_local_invocation_vertex_output != 1)
             status = 599;
@@ -2706,101 +2706,101 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 601;
         if (status == 0 && screen->caps.mesh.mesh_prefers_compact_primitive_output != 1)
             status = 602;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_count[0] != 1603)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_count[0] != 66139)
             status = 603;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_count[1] != 1604)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_count[1] != 66140)
             status = 604;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_count[2] != 1605)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_count[2] != 66141)
             status = 605;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[0] != 1606)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[0] != 66142)
             status = 606;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[1] != 1607)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[1] != 66143)
             status = 607;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[2] != 1608)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[2] != 66144)
             status = 608;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_size[0] != 1609)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_size[0] != 66145)
             status = 609;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_size[1] != 1610)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_size[1] != 66146)
             status = 610;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_size[2] != 1611)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_size[2] != 66147)
             status = 611;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[0] != 1612)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[0] != 66148)
             status = 612;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[1] != 1613)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[1] != 66149)
             status = 613;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[2] != 1614)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[2] != 66150)
             status = 614;
         if (status == 0 && screen->caps.mesh.pipeline_statistic_queries != 1)
             status = 615;
-        if (status == 0 && screen->compute_caps.address_bits != 1616)
+        if (status == 0 && screen->compute_caps.address_bits != 66152)
             status = 616;
-        if (status == 0 && screen->compute_caps.grid_dimension != 1617)
+        if (status == 0 && screen->compute_caps.grid_dimension != 66153)
             status = 617;
-        if (status == 0 && screen->compute_caps.max_grid_size[0] != 1618)
+        if (status == 0 && screen->compute_caps.max_grid_size[0] != 66154)
             status = 618;
-        if (status == 0 && screen->compute_caps.max_grid_size[1] != 1619)
+        if (status == 0 && screen->compute_caps.max_grid_size[1] != 66155)
             status = 619;
-        if (status == 0 && screen->compute_caps.max_grid_size[2] != 1620)
+        if (status == 0 && screen->compute_caps.max_grid_size[2] != 66156)
             status = 620;
-        if (status == 0 && screen->compute_caps.max_block_size[0] != 1621)
+        if (status == 0 && screen->compute_caps.max_block_size[0] != 66157)
             status = 621;
-        if (status == 0 && screen->compute_caps.max_block_size[1] != 1622)
+        if (status == 0 && screen->compute_caps.max_block_size[1] != 66158)
             status = 622;
-        if (status == 0 && screen->compute_caps.max_block_size[2] != 1623)
+        if (status == 0 && screen->compute_caps.max_block_size[2] != 66159)
             status = 623;
-        if (status == 0 && screen->compute_caps.max_threads_per_block != 1624)
+        if (status == 0 && screen->compute_caps.max_threads_per_block != 66160)
             status = 624;
-        if (status == 0 && screen->compute_caps.max_local_size != 1625)
+        if (status == 0 && screen->compute_caps.max_local_size != 66161)
             status = 625;
-        if (status == 0 && screen->compute_caps.max_clock_frequency != 1626)
+        if (status == 0 && screen->compute_caps.max_clock_frequency != 66162)
             status = 626;
-        if (status == 0 && screen->compute_caps.max_compute_units != 1627)
+        if (status == 0 && screen->compute_caps.max_compute_units != 66163)
             status = 627;
-        if (status == 0 && screen->compute_caps.max_subgroups != 1628)
+        if (status == 0 && screen->compute_caps.max_subgroups != 66164)
             status = 628;
-        if (status == 0 && screen->compute_caps.subgroup_sizes != 1629)
+        if (status == 0 && screen->compute_caps.subgroup_sizes != 66165)
             status = 629;
-        if (status == 0 && screen->compute_caps.max_variable_threads_per_block != 1630)
+        if (status == 0 && screen->compute_caps.max_variable_threads_per_block != 66166)
             status = 630;
-        if (status == 0 && screen->compute_caps.max_mem_alloc_size != 1631)
+        if (status == 0 && screen->compute_caps.max_mem_alloc_size != 4294967927)
             status = 631;
-        if (status == 0 && screen->compute_caps.max_global_size != 1632)
+        if (status == 0 && screen->compute_caps.max_global_size != 4294967928)
             status = 632;
     }
     if (seed == 1) {
-        if (status == 0 && screen->shader_caps[0].max_instructions != 1003)
+        if (status == 0 && screen->shader_caps[0].max_instructions != 65539)
             status = 633;
-        if (status == 0 && screen->shader_caps[0].max_alu_instructions != 1004)
+        if (status == 0 && screen->shader_caps[0].max_alu_instructions != 65540)
             status = 634;
-        if (status == 0 && screen->shader_caps[0].max_tex_instructions != 1005)
+        if (status == 0 && screen->shader_caps[0].max_tex_instructions != 65541)
             status = 635;
-        if (status == 0 && screen->shader_caps[0].max_tex_indirections != 1006)
+        if (status == 0 && screen->shader_caps[0].max_tex_indirections != 65542)
             status = 636;
-        if (status == 0 && screen->shader_caps[0].max_control_flow_depth != 1007)
+        if (status == 0 && screen->shader_caps[0].max_control_flow_depth != 65543)
             status = 637;
-        if (status == 0 && screen->shader_caps[0].max_inputs != 1008)
+        if (status == 0 && screen->shader_caps[0].max_inputs != 65544)
             status = 638;
-        if (status == 0 && screen->shader_caps[0].max_outputs != 1009)
+        if (status == 0 && screen->shader_caps[0].max_outputs != 65545)
             status = 639;
-        if (status == 0 && screen->shader_caps[0].max_const_buffer0_size != 1010)
+        if (status == 0 && screen->shader_caps[0].max_const_buffer0_size != 65546)
             status = 640;
-        if (status == 0 && screen->shader_caps[0].max_const_buffers != 1011)
+        if (status == 0 && screen->shader_caps[0].max_const_buffers != 65547)
             status = 641;
-        if (status == 0 && screen->shader_caps[0].max_temps != 1012)
+        if (status == 0 && screen->shader_caps[0].max_temps != 65548)
             status = 642;
-        if (status == 0 && screen->shader_caps[0].max_texture_samplers != 1013)
+        if (status == 0 && screen->shader_caps[0].max_texture_samplers != 65549)
             status = 643;
-        if (status == 0 && screen->shader_caps[0].max_sampler_views != 1014)
+        if (status == 0 && screen->shader_caps[0].max_sampler_views != 65550)
             status = 644;
-        if (status == 0 && screen->shader_caps[0].max_shader_buffers != 1015)
+        if (status == 0 && screen->shader_caps[0].max_shader_buffers != 65551)
             status = 645;
-        if (status == 0 && screen->shader_caps[0].max_shader_images != 1016)
+        if (status == 0 && screen->shader_caps[0].max_shader_images != 65552)
             status = 646;
-        if (status == 0 && screen->shader_caps[0].max_hw_atomic_counters != 1017)
+        if (status == 0 && screen->shader_caps[0].max_hw_atomic_counters != 65553)
             status = 647;
-        if (status == 0 && screen->shader_caps[0].max_hw_atomic_counter_buffers != 1018)
+        if (status == 0 && screen->shader_caps[0].max_hw_atomic_counter_buffers != 65554)
             status = 648;
-        if (status == 0 && screen->shader_caps[0].supported_irs != 1019)
+        if (status == 0 && screen->shader_caps[0].supported_irs != 65555)
             status = 649;
         if (status == 0 && screen->shader_caps[0].cont_supported != 0)
             status = 650;
@@ -2832,39 +2832,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 663;
         if (status == 0 && screen->shader_caps[0].tgsi_any_inout_decl_range != 1)
             status = 664;
-        if (status == 0 && screen->shader_caps[1].max_instructions != 1035)
+        if (status == 0 && screen->shader_caps[1].max_instructions != 65571)
             status = 665;
-        if (status == 0 && screen->shader_caps[1].max_alu_instructions != 1036)
+        if (status == 0 && screen->shader_caps[1].max_alu_instructions != 65572)
             status = 666;
-        if (status == 0 && screen->shader_caps[1].max_tex_instructions != 1037)
+        if (status == 0 && screen->shader_caps[1].max_tex_instructions != 65573)
             status = 667;
-        if (status == 0 && screen->shader_caps[1].max_tex_indirections != 1038)
+        if (status == 0 && screen->shader_caps[1].max_tex_indirections != 65574)
             status = 668;
-        if (status == 0 && screen->shader_caps[1].max_control_flow_depth != 1039)
+        if (status == 0 && screen->shader_caps[1].max_control_flow_depth != 65575)
             status = 669;
-        if (status == 0 && screen->shader_caps[1].max_inputs != 1040)
+        if (status == 0 && screen->shader_caps[1].max_inputs != 65576)
             status = 670;
-        if (status == 0 && screen->shader_caps[1].max_outputs != 1041)
+        if (status == 0 && screen->shader_caps[1].max_outputs != 65577)
             status = 671;
-        if (status == 0 && screen->shader_caps[1].max_const_buffer0_size != 1042)
+        if (status == 0 && screen->shader_caps[1].max_const_buffer0_size != 65578)
             status = 672;
-        if (status == 0 && screen->shader_caps[1].max_const_buffers != 1043)
+        if (status == 0 && screen->shader_caps[1].max_const_buffers != 65579)
             status = 673;
-        if (status == 0 && screen->shader_caps[1].max_temps != 1044)
+        if (status == 0 && screen->shader_caps[1].max_temps != 65580)
             status = 674;
-        if (status == 0 && screen->shader_caps[1].max_texture_samplers != 1045)
+        if (status == 0 && screen->shader_caps[1].max_texture_samplers != 65581)
             status = 675;
-        if (status == 0 && screen->shader_caps[1].max_sampler_views != 1046)
+        if (status == 0 && screen->shader_caps[1].max_sampler_views != 65582)
             status = 676;
-        if (status == 0 && screen->shader_caps[1].max_shader_buffers != 1047)
+        if (status == 0 && screen->shader_caps[1].max_shader_buffers != 65583)
             status = 677;
-        if (status == 0 && screen->shader_caps[1].max_shader_images != 1048)
+        if (status == 0 && screen->shader_caps[1].max_shader_images != 65584)
             status = 678;
-        if (status == 0 && screen->shader_caps[1].max_hw_atomic_counters != 1049)
+        if (status == 0 && screen->shader_caps[1].max_hw_atomic_counters != 65585)
             status = 679;
-        if (status == 0 && screen->shader_caps[1].max_hw_atomic_counter_buffers != 1050)
+        if (status == 0 && screen->shader_caps[1].max_hw_atomic_counter_buffers != 65586)
             status = 680;
-        if (status == 0 && screen->shader_caps[1].supported_irs != 1051)
+        if (status == 0 && screen->shader_caps[1].supported_irs != 65587)
             status = 681;
         if (status == 0 && screen->shader_caps[1].cont_supported != 0)
             status = 682;
@@ -2896,39 +2896,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 695;
         if (status == 0 && screen->shader_caps[1].tgsi_any_inout_decl_range != 1)
             status = 696;
-        if (status == 0 && screen->shader_caps[2].max_instructions != 1067)
+        if (status == 0 && screen->shader_caps[2].max_instructions != 65603)
             status = 697;
-        if (status == 0 && screen->shader_caps[2].max_alu_instructions != 1068)
+        if (status == 0 && screen->shader_caps[2].max_alu_instructions != 65604)
             status = 698;
-        if (status == 0 && screen->shader_caps[2].max_tex_instructions != 1069)
+        if (status == 0 && screen->shader_caps[2].max_tex_instructions != 65605)
             status = 699;
-        if (status == 0 && screen->shader_caps[2].max_tex_indirections != 1070)
+        if (status == 0 && screen->shader_caps[2].max_tex_indirections != 65606)
             status = 700;
-        if (status == 0 && screen->shader_caps[2].max_control_flow_depth != 1071)
+        if (status == 0 && screen->shader_caps[2].max_control_flow_depth != 65607)
             status = 701;
-        if (status == 0 && screen->shader_caps[2].max_inputs != 1072)
+        if (status == 0 && screen->shader_caps[2].max_inputs != 65608)
             status = 702;
-        if (status == 0 && screen->shader_caps[2].max_outputs != 1073)
+        if (status == 0 && screen->shader_caps[2].max_outputs != 65609)
             status = 703;
-        if (status == 0 && screen->shader_caps[2].max_const_buffer0_size != 1074)
+        if (status == 0 && screen->shader_caps[2].max_const_buffer0_size != 65610)
             status = 704;
-        if (status == 0 && screen->shader_caps[2].max_const_buffers != 1075)
+        if (status == 0 && screen->shader_caps[2].max_const_buffers != 65611)
             status = 705;
-        if (status == 0 && screen->shader_caps[2].max_temps != 1076)
+        if (status == 0 && screen->shader_caps[2].max_temps != 65612)
             status = 706;
-        if (status == 0 && screen->shader_caps[2].max_texture_samplers != 1077)
+        if (status == 0 && screen->shader_caps[2].max_texture_samplers != 65613)
             status = 707;
-        if (status == 0 && screen->shader_caps[2].max_sampler_views != 1078)
+        if (status == 0 && screen->shader_caps[2].max_sampler_views != 65614)
             status = 708;
-        if (status == 0 && screen->shader_caps[2].max_shader_buffers != 1079)
+        if (status == 0 && screen->shader_caps[2].max_shader_buffers != 65615)
             status = 709;
-        if (status == 0 && screen->shader_caps[2].max_shader_images != 1080)
+        if (status == 0 && screen->shader_caps[2].max_shader_images != 65616)
             status = 710;
-        if (status == 0 && screen->shader_caps[2].max_hw_atomic_counters != 1081)
+        if (status == 0 && screen->shader_caps[2].max_hw_atomic_counters != 65617)
             status = 711;
-        if (status == 0 && screen->shader_caps[2].max_hw_atomic_counter_buffers != 1082)
+        if (status == 0 && screen->shader_caps[2].max_hw_atomic_counter_buffers != 65618)
             status = 712;
-        if (status == 0 && screen->shader_caps[2].supported_irs != 1083)
+        if (status == 0 && screen->shader_caps[2].supported_irs != 65619)
             status = 713;
         if (status == 0 && screen->shader_caps[2].cont_supported != 0)
             status = 714;
@@ -2960,39 +2960,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 727;
         if (status == 0 && screen->shader_caps[2].tgsi_any_inout_decl_range != 1)
             status = 728;
-        if (status == 0 && screen->shader_caps[3].max_instructions != 1099)
+        if (status == 0 && screen->shader_caps[3].max_instructions != 65635)
             status = 729;
-        if (status == 0 && screen->shader_caps[3].max_alu_instructions != 1100)
+        if (status == 0 && screen->shader_caps[3].max_alu_instructions != 65636)
             status = 730;
-        if (status == 0 && screen->shader_caps[3].max_tex_instructions != 1101)
+        if (status == 0 && screen->shader_caps[3].max_tex_instructions != 65637)
             status = 731;
-        if (status == 0 && screen->shader_caps[3].max_tex_indirections != 1102)
+        if (status == 0 && screen->shader_caps[3].max_tex_indirections != 65638)
             status = 732;
-        if (status == 0 && screen->shader_caps[3].max_control_flow_depth != 1103)
+        if (status == 0 && screen->shader_caps[3].max_control_flow_depth != 65639)
             status = 733;
-        if (status == 0 && screen->shader_caps[3].max_inputs != 1104)
+        if (status == 0 && screen->shader_caps[3].max_inputs != 65640)
             status = 734;
-        if (status == 0 && screen->shader_caps[3].max_outputs != 1105)
+        if (status == 0 && screen->shader_caps[3].max_outputs != 65641)
             status = 735;
-        if (status == 0 && screen->shader_caps[3].max_const_buffer0_size != 1106)
+        if (status == 0 && screen->shader_caps[3].max_const_buffer0_size != 65642)
             status = 736;
-        if (status == 0 && screen->shader_caps[3].max_const_buffers != 1107)
+        if (status == 0 && screen->shader_caps[3].max_const_buffers != 65643)
             status = 737;
-        if (status == 0 && screen->shader_caps[3].max_temps != 1108)
+        if (status == 0 && screen->shader_caps[3].max_temps != 65644)
             status = 738;
-        if (status == 0 && screen->shader_caps[3].max_texture_samplers != 1109)
+        if (status == 0 && screen->shader_caps[3].max_texture_samplers != 65645)
             status = 739;
-        if (status == 0 && screen->shader_caps[3].max_sampler_views != 1110)
+        if (status == 0 && screen->shader_caps[3].max_sampler_views != 65646)
             status = 740;
-        if (status == 0 && screen->shader_caps[3].max_shader_buffers != 1111)
+        if (status == 0 && screen->shader_caps[3].max_shader_buffers != 65647)
             status = 741;
-        if (status == 0 && screen->shader_caps[3].max_shader_images != 1112)
+        if (status == 0 && screen->shader_caps[3].max_shader_images != 65648)
             status = 742;
-        if (status == 0 && screen->shader_caps[3].max_hw_atomic_counters != 1113)
+        if (status == 0 && screen->shader_caps[3].max_hw_atomic_counters != 65649)
             status = 743;
-        if (status == 0 && screen->shader_caps[3].max_hw_atomic_counter_buffers != 1114)
+        if (status == 0 && screen->shader_caps[3].max_hw_atomic_counter_buffers != 65650)
             status = 744;
-        if (status == 0 && screen->shader_caps[3].supported_irs != 1115)
+        if (status == 0 && screen->shader_caps[3].supported_irs != 65651)
             status = 745;
         if (status == 0 && screen->shader_caps[3].cont_supported != 0)
             status = 746;
@@ -3024,39 +3024,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 759;
         if (status == 0 && screen->shader_caps[3].tgsi_any_inout_decl_range != 1)
             status = 760;
-        if (status == 0 && screen->shader_caps[4].max_instructions != 1131)
+        if (status == 0 && screen->shader_caps[4].max_instructions != 65667)
             status = 761;
-        if (status == 0 && screen->shader_caps[4].max_alu_instructions != 1132)
+        if (status == 0 && screen->shader_caps[4].max_alu_instructions != 65668)
             status = 762;
-        if (status == 0 && screen->shader_caps[4].max_tex_instructions != 1133)
+        if (status == 0 && screen->shader_caps[4].max_tex_instructions != 65669)
             status = 763;
-        if (status == 0 && screen->shader_caps[4].max_tex_indirections != 1134)
+        if (status == 0 && screen->shader_caps[4].max_tex_indirections != 65670)
             status = 764;
-        if (status == 0 && screen->shader_caps[4].max_control_flow_depth != 1135)
+        if (status == 0 && screen->shader_caps[4].max_control_flow_depth != 65671)
             status = 765;
-        if (status == 0 && screen->shader_caps[4].max_inputs != 1136)
+        if (status == 0 && screen->shader_caps[4].max_inputs != 65672)
             status = 766;
-        if (status == 0 && screen->shader_caps[4].max_outputs != 1137)
+        if (status == 0 && screen->shader_caps[4].max_outputs != 65673)
             status = 767;
-        if (status == 0 && screen->shader_caps[4].max_const_buffer0_size != 1138)
+        if (status == 0 && screen->shader_caps[4].max_const_buffer0_size != 65674)
             status = 768;
-        if (status == 0 && screen->shader_caps[4].max_const_buffers != 1139)
+        if (status == 0 && screen->shader_caps[4].max_const_buffers != 65675)
             status = 769;
-        if (status == 0 && screen->shader_caps[4].max_temps != 1140)
+        if (status == 0 && screen->shader_caps[4].max_temps != 65676)
             status = 770;
-        if (status == 0 && screen->shader_caps[4].max_texture_samplers != 1141)
+        if (status == 0 && screen->shader_caps[4].max_texture_samplers != 65677)
             status = 771;
-        if (status == 0 && screen->shader_caps[4].max_sampler_views != 1142)
+        if (status == 0 && screen->shader_caps[4].max_sampler_views != 65678)
             status = 772;
-        if (status == 0 && screen->shader_caps[4].max_shader_buffers != 1143)
+        if (status == 0 && screen->shader_caps[4].max_shader_buffers != 65679)
             status = 773;
-        if (status == 0 && screen->shader_caps[4].max_shader_images != 1144)
+        if (status == 0 && screen->shader_caps[4].max_shader_images != 65680)
             status = 774;
-        if (status == 0 && screen->shader_caps[4].max_hw_atomic_counters != 1145)
+        if (status == 0 && screen->shader_caps[4].max_hw_atomic_counters != 65681)
             status = 775;
-        if (status == 0 && screen->shader_caps[4].max_hw_atomic_counter_buffers != 1146)
+        if (status == 0 && screen->shader_caps[4].max_hw_atomic_counter_buffers != 65682)
             status = 776;
-        if (status == 0 && screen->shader_caps[4].supported_irs != 1147)
+        if (status == 0 && screen->shader_caps[4].supported_irs != 65683)
             status = 777;
         if (status == 0 && screen->shader_caps[4].cont_supported != 0)
             status = 778;
@@ -3088,39 +3088,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 791;
         if (status == 0 && screen->shader_caps[4].tgsi_any_inout_decl_range != 1)
             status = 792;
-        if (status == 0 && screen->shader_caps[5].max_instructions != 1163)
+        if (status == 0 && screen->shader_caps[5].max_instructions != 65699)
             status = 793;
-        if (status == 0 && screen->shader_caps[5].max_alu_instructions != 1164)
+        if (status == 0 && screen->shader_caps[5].max_alu_instructions != 65700)
             status = 794;
-        if (status == 0 && screen->shader_caps[5].max_tex_instructions != 1165)
+        if (status == 0 && screen->shader_caps[5].max_tex_instructions != 65701)
             status = 795;
-        if (status == 0 && screen->shader_caps[5].max_tex_indirections != 1166)
+        if (status == 0 && screen->shader_caps[5].max_tex_indirections != 65702)
             status = 796;
-        if (status == 0 && screen->shader_caps[5].max_control_flow_depth != 1167)
+        if (status == 0 && screen->shader_caps[5].max_control_flow_depth != 65703)
             status = 797;
-        if (status == 0 && screen->shader_caps[5].max_inputs != 1168)
+        if (status == 0 && screen->shader_caps[5].max_inputs != 65704)
             status = 798;
-        if (status == 0 && screen->shader_caps[5].max_outputs != 1169)
+        if (status == 0 && screen->shader_caps[5].max_outputs != 65705)
             status = 799;
-        if (status == 0 && screen->shader_caps[5].max_const_buffer0_size != 1170)
+        if (status == 0 && screen->shader_caps[5].max_const_buffer0_size != 65706)
             status = 800;
-        if (status == 0 && screen->shader_caps[5].max_const_buffers != 1171)
+        if (status == 0 && screen->shader_caps[5].max_const_buffers != 65707)
             status = 801;
-        if (status == 0 && screen->shader_caps[5].max_temps != 1172)
+        if (status == 0 && screen->shader_caps[5].max_temps != 65708)
             status = 802;
-        if (status == 0 && screen->shader_caps[5].max_texture_samplers != 1173)
+        if (status == 0 && screen->shader_caps[5].max_texture_samplers != 65709)
             status = 803;
-        if (status == 0 && screen->shader_caps[5].max_sampler_views != 1174)
+        if (status == 0 && screen->shader_caps[5].max_sampler_views != 65710)
             status = 804;
-        if (status == 0 && screen->shader_caps[5].max_shader_buffers != 1175)
+        if (status == 0 && screen->shader_caps[5].max_shader_buffers != 65711)
             status = 805;
-        if (status == 0 && screen->shader_caps[5].max_shader_images != 1176)
+        if (status == 0 && screen->shader_caps[5].max_shader_images != 65712)
             status = 806;
-        if (status == 0 && screen->shader_caps[5].max_hw_atomic_counters != 1177)
+        if (status == 0 && screen->shader_caps[5].max_hw_atomic_counters != 65713)
             status = 807;
-        if (status == 0 && screen->shader_caps[5].max_hw_atomic_counter_buffers != 1178)
+        if (status == 0 && screen->shader_caps[5].max_hw_atomic_counter_buffers != 65714)
             status = 808;
-        if (status == 0 && screen->shader_caps[5].supported_irs != 1179)
+        if (status == 0 && screen->shader_caps[5].supported_irs != 65715)
             status = 809;
         if (status == 0 && screen->shader_caps[5].cont_supported != 0)
             status = 810;
@@ -3152,39 +3152,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 823;
         if (status == 0 && screen->shader_caps[5].tgsi_any_inout_decl_range != 1)
             status = 824;
-        if (status == 0 && screen->shader_caps[6].max_instructions != 1195)
+        if (status == 0 && screen->shader_caps[6].max_instructions != 65731)
             status = 825;
-        if (status == 0 && screen->shader_caps[6].max_alu_instructions != 1196)
+        if (status == 0 && screen->shader_caps[6].max_alu_instructions != 65732)
             status = 826;
-        if (status == 0 && screen->shader_caps[6].max_tex_instructions != 1197)
+        if (status == 0 && screen->shader_caps[6].max_tex_instructions != 65733)
             status = 827;
-        if (status == 0 && screen->shader_caps[6].max_tex_indirections != 1198)
+        if (status == 0 && screen->shader_caps[6].max_tex_indirections != 65734)
             status = 828;
-        if (status == 0 && screen->shader_caps[6].max_control_flow_depth != 1199)
+        if (status == 0 && screen->shader_caps[6].max_control_flow_depth != 65735)
             status = 829;
-        if (status == 0 && screen->shader_caps[6].max_inputs != 1200)
+        if (status == 0 && screen->shader_caps[6].max_inputs != 65736)
             status = 830;
-        if (status == 0 && screen->shader_caps[6].max_outputs != 1201)
+        if (status == 0 && screen->shader_caps[6].max_outputs != 65737)
             status = 831;
-        if (status == 0 && screen->shader_caps[6].max_const_buffer0_size != 1202)
+        if (status == 0 && screen->shader_caps[6].max_const_buffer0_size != 65738)
             status = 832;
-        if (status == 0 && screen->shader_caps[6].max_const_buffers != 1203)
+        if (status == 0 && screen->shader_caps[6].max_const_buffers != 65739)
             status = 833;
-        if (status == 0 && screen->shader_caps[6].max_temps != 1204)
+        if (status == 0 && screen->shader_caps[6].max_temps != 65740)
             status = 834;
-        if (status == 0 && screen->shader_caps[6].max_texture_samplers != 1205)
+        if (status == 0 && screen->shader_caps[6].max_texture_samplers != 65741)
             status = 835;
-        if (status == 0 && screen->shader_caps[6].max_sampler_views != 1206)
+        if (status == 0 && screen->shader_caps[6].max_sampler_views != 65742)
             status = 836;
-        if (status == 0 && screen->shader_caps[6].max_shader_buffers != 1207)
+        if (status == 0 && screen->shader_caps[6].max_shader_buffers != 65743)
             status = 837;
-        if (status == 0 && screen->shader_caps[6].max_shader_images != 1208)
+        if (status == 0 && screen->shader_caps[6].max_shader_images != 65744)
             status = 838;
-        if (status == 0 && screen->shader_caps[6].max_hw_atomic_counters != 1209)
+        if (status == 0 && screen->shader_caps[6].max_hw_atomic_counters != 65745)
             status = 839;
-        if (status == 0 && screen->shader_caps[6].max_hw_atomic_counter_buffers != 1210)
+        if (status == 0 && screen->shader_caps[6].max_hw_atomic_counter_buffers != 65746)
             status = 840;
-        if (status == 0 && screen->shader_caps[6].supported_irs != 1211)
+        if (status == 0 && screen->shader_caps[6].supported_irs != 65747)
             status = 841;
         if (status == 0 && screen->shader_caps[6].cont_supported != 0)
             status = 842;
@@ -3216,39 +3216,39 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 855;
         if (status == 0 && screen->shader_caps[6].tgsi_any_inout_decl_range != 1)
             status = 856;
-        if (status == 0 && screen->shader_caps[7].max_instructions != 1227)
+        if (status == 0 && screen->shader_caps[7].max_instructions != 65763)
             status = 857;
-        if (status == 0 && screen->shader_caps[7].max_alu_instructions != 1228)
+        if (status == 0 && screen->shader_caps[7].max_alu_instructions != 65764)
             status = 858;
-        if (status == 0 && screen->shader_caps[7].max_tex_instructions != 1229)
+        if (status == 0 && screen->shader_caps[7].max_tex_instructions != 65765)
             status = 859;
-        if (status == 0 && screen->shader_caps[7].max_tex_indirections != 1230)
+        if (status == 0 && screen->shader_caps[7].max_tex_indirections != 65766)
             status = 860;
-        if (status == 0 && screen->shader_caps[7].max_control_flow_depth != 1231)
+        if (status == 0 && screen->shader_caps[7].max_control_flow_depth != 65767)
             status = 861;
-        if (status == 0 && screen->shader_caps[7].max_inputs != 1232)
+        if (status == 0 && screen->shader_caps[7].max_inputs != 65768)
             status = 862;
-        if (status == 0 && screen->shader_caps[7].max_outputs != 1233)
+        if (status == 0 && screen->shader_caps[7].max_outputs != 65769)
             status = 863;
-        if (status == 0 && screen->shader_caps[7].max_const_buffer0_size != 1234)
+        if (status == 0 && screen->shader_caps[7].max_const_buffer0_size != 65770)
             status = 864;
-        if (status == 0 && screen->shader_caps[7].max_const_buffers != 1235)
+        if (status == 0 && screen->shader_caps[7].max_const_buffers != 65771)
             status = 865;
-        if (status == 0 && screen->shader_caps[7].max_temps != 1236)
+        if (status == 0 && screen->shader_caps[7].max_temps != 65772)
             status = 866;
-        if (status == 0 && screen->shader_caps[7].max_texture_samplers != 1237)
+        if (status == 0 && screen->shader_caps[7].max_texture_samplers != 65773)
             status = 867;
-        if (status == 0 && screen->shader_caps[7].max_sampler_views != 1238)
+        if (status == 0 && screen->shader_caps[7].max_sampler_views != 65774)
             status = 868;
-        if (status == 0 && screen->shader_caps[7].max_shader_buffers != 1239)
+        if (status == 0 && screen->shader_caps[7].max_shader_buffers != 65775)
             status = 869;
-        if (status == 0 && screen->shader_caps[7].max_shader_images != 1240)
+        if (status == 0 && screen->shader_caps[7].max_shader_images != 65776)
             status = 870;
-        if (status == 0 && screen->shader_caps[7].max_hw_atomic_counters != 1241)
+        if (status == 0 && screen->shader_caps[7].max_hw_atomic_counters != 65777)
             status = 871;
-        if (status == 0 && screen->shader_caps[7].max_hw_atomic_counter_buffers != 1242)
+        if (status == 0 && screen->shader_caps[7].max_hw_atomic_counter_buffers != 65778)
             status = 872;
-        if (status == 0 && screen->shader_caps[7].supported_irs != 1243)
+        if (status == 0 && screen->shader_caps[7].supported_irs != 65779)
             status = 873;
         if (status == 0 && screen->shader_caps[7].cont_supported != 0)
             status = 874;
@@ -3696,203 +3696,203 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 1095;
         if (status == 0 && screen->caps.needs_split_planar_samplers != 1)
             status = 1096;
-        if (status == 0 && screen->caps.accelerated != 1467)
+        if (status == 0 && screen->caps.accelerated != 66003)
             status = 1097;
-        if (status == 0 && screen->caps.min_texel_offset != 1468)
+        if (status == 0 && screen->caps.min_texel_offset != 66004)
             status = 1098;
-        if (status == 0 && screen->caps.max_texel_offset != 1469)
+        if (status == 0 && screen->caps.max_texel_offset != 66005)
             status = 1099;
-        if (status == 0 && screen->caps.min_texture_gather_offset != 1470)
+        if (status == 0 && screen->caps.min_texture_gather_offset != 66006)
             status = 1100;
-        if (status == 0 && screen->caps.max_texture_gather_offset != 1471)
+        if (status == 0 && screen->caps.max_texture_gather_offset != 66007)
             status = 1101;
-        if (status == 0 && screen->caps.max_dual_source_render_targets != 1472)
+        if (status == 0 && screen->caps.max_dual_source_render_targets != 66008)
             status = 1102;
-        if (status == 0 && screen->caps.max_render_targets != 1473)
+        if (status == 0 && screen->caps.max_render_targets != 66009)
             status = 1103;
-        if (status == 0 && screen->caps.max_texture_2d_size != 1474)
+        if (status == 0 && screen->caps.max_texture_2d_size != 66010)
             status = 1104;
-        if (status == 0 && screen->caps.max_texture_3d_levels != 1475)
+        if (status == 0 && screen->caps.max_texture_3d_levels != 66011)
             status = 1105;
-        if (status == 0 && screen->caps.max_texture_cube_levels != 1476)
+        if (status == 0 && screen->caps.max_texture_cube_levels != 66012)
             status = 1106;
-        if (status == 0 && screen->caps.max_stream_output_buffers != 1477)
+        if (status == 0 && screen->caps.max_stream_output_buffers != 66013)
             status = 1107;
-        if (status == 0 && screen->caps.max_texture_array_layers != 1478)
+        if (status == 0 && screen->caps.max_texture_array_layers != 66014)
             status = 1108;
-        if (status == 0 && screen->caps.max_stream_output_separate_components != 1479)
+        if (status == 0 && screen->caps.max_stream_output_separate_components != 66015)
             status = 1109;
-        if (status == 0 && screen->caps.max_stream_output_interleaved_components != 1480)
+        if (status == 0 && screen->caps.max_stream_output_interleaved_components != 66016)
             status = 1110;
-        if (status == 0 && screen->caps.glsl_feature_level != 1481)
+        if (status == 0 && screen->caps.glsl_feature_level != 66017)
             status = 1111;
-        if (status == 0 && screen->caps.glsl_feature_level_compatibility != 1482)
+        if (status == 0 && screen->caps.glsl_feature_level_compatibility != 66018)
             status = 1112;
-        if (status == 0 && screen->caps.essl_feature_level != 1483)
+        if (status == 0 && screen->caps.essl_feature_level != 66019)
             status = 1113;
-        if (status == 0 && screen->caps.constant_buffer_offset_alignment != 1484)
+        if (status == 0 && screen->caps.constant_buffer_offset_alignment != 66020)
             status = 1114;
-        if (status == 0 && screen->caps.timer_resolution != 1485)
+        if (status == 0 && screen->caps.timer_resolution != 66021)
             status = 1115;
-        if (status == 0 && screen->caps.min_map_buffer_alignment != 1486)
+        if (status == 0 && screen->caps.min_map_buffer_alignment != 66022)
             status = 1116;
-        if (status == 0 && screen->caps.texture_buffer_offset_alignment != 1487)
+        if (status == 0 && screen->caps.texture_buffer_offset_alignment != 66023)
             status = 1117;
-        if (status == 0 && screen->caps.linear_image_pitch_alignment != 1488)
+        if (status == 0 && screen->caps.linear_image_pitch_alignment != 66024)
             status = 1118;
-        if (status == 0 && screen->caps.linear_image_base_address_alignment != 1489)
+        if (status == 0 && screen->caps.linear_image_base_address_alignment != 66025)
             status = 1119;
-        if (status == 0 && screen->caps.texture_transfer_modes != 1490)
+        if (status == 0 && screen->caps.texture_transfer_modes != 66026)
             status = 1120;
-        if (status == 0 && screen->caps.texture_border_color_quirk != 1491)
+        if (status == 0 && screen->caps.texture_border_color_quirk != 66027)
             status = 1121;
-        if (status == 0 && screen->caps.max_texel_buffer_elements != 1492)
+        if (status == 0 && screen->caps.max_texel_buffer_elements != 66028)
             status = 1122;
-        if (status == 0 && screen->caps.max_viewports != 1493)
+        if (status == 0 && screen->caps.max_viewports != 66029)
             status = 1123;
-        if (status == 0 && screen->caps.max_geometry_output_vertices != 1494)
+        if (status == 0 && screen->caps.max_geometry_output_vertices != 66030)
             status = 1124;
-        if (status == 0 && screen->caps.max_geometry_total_output_components != 1495)
+        if (status == 0 && screen->caps.max_geometry_total_output_components != 66031)
             status = 1125;
-        if (status == 0 && screen->caps.max_texture_gather_components != 1496)
+        if (status == 0 && screen->caps.max_texture_gather_components != 66032)
             status = 1126;
-        if (status == 0 && screen->caps.max_vertex_streams != 1497)
+        if (status == 0 && screen->caps.max_vertex_streams != 66033)
             status = 1127;
-        if (status == 0 && screen->caps.vendor_id != 1498)
+        if (status == 0 && screen->caps.vendor_id != 66034)
             status = 1128;
-        if (status == 0 && screen->caps.device_id != 1499)
+        if (status == 0 && screen->caps.device_id != 66035)
             status = 1129;
-        if (status == 0 && screen->caps.video_memory != 1500)
+        if (status == 0 && screen->caps.video_memory != 66036)
             status = 1130;
-        if (status == 0 && screen->caps.max_vertex_attrib_stride != 1501)
+        if (status == 0 && screen->caps.max_vertex_attrib_stride != 66037)
             status = 1131;
-        if (status == 0 && screen->caps.max_shader_patch_varyings != 1502)
+        if (status == 0 && screen->caps.max_shader_patch_varyings != 66038)
             status = 1132;
-        if (status == 0 && screen->caps.shader_buffer_offset_alignment != 1503)
+        if (status == 0 && screen->caps.shader_buffer_offset_alignment != 66039)
             status = 1133;
-        if (status == 0 && screen->caps.pci_group != 1504)
+        if (status == 0 && screen->caps.pci_group != 66040)
             status = 1134;
-        if (status == 0 && screen->caps.pci_bus != 1505)
+        if (status == 0 && screen->caps.pci_bus != 66041)
             status = 1135;
-        if (status == 0 && screen->caps.pci_device != 1506)
+        if (status == 0 && screen->caps.pci_device != 66042)
             status = 1136;
-        if (status == 0 && screen->caps.pci_function != 1507)
+        if (status == 0 && screen->caps.pci_function != 66043)
             status = 1137;
-        if (status == 0 && screen->caps.max_window_rectangles != 1508)
+        if (status == 0 && screen->caps.max_window_rectangles != 66044)
             status = 1138;
-        if (status == 0 && screen->caps.viewport_subpixel_bits != 1509)
+        if (status == 0 && screen->caps.viewport_subpixel_bits != 66045)
             status = 1139;
-        if (status == 0 && screen->caps.rasterizer_subpixel_bits != 1510)
+        if (status == 0 && screen->caps.rasterizer_subpixel_bits != 66046)
             status = 1140;
-        if (status == 0 && screen->caps.mixed_color_depth_bits != 1511)
+        if (status == 0 && screen->caps.mixed_color_depth_bits != 66047)
             status = 1141;
-        if (status == 0 && screen->caps.fbfetch != 1512)
+        if (status == 0 && screen->caps.fbfetch != 66048)
             status = 1142;
-        if (status == 0 && screen->caps.blend_equation_advanced != 1513)
+        if (status == 0 && screen->caps.blend_equation_advanced != 66049)
             status = 1143;
-        if (status == 0 && screen->caps.sparse_buffer_page_size != 1514)
+        if (status == 0 && screen->caps.sparse_buffer_page_size != 66050)
             status = 1144;
-        if (status == 0 && screen->caps.max_combined_shader_output_resources != 1515)
+        if (status == 0 && screen->caps.max_combined_shader_output_resources != 66051)
             status = 1145;
-        if (status == 0 && screen->caps.framebuffer_msaa_constraints != 1516)
+        if (status == 0 && screen->caps.framebuffer_msaa_constraints != 66052)
             status = 1146;
-        if (status == 0 && screen->caps.context_priority_mask != 1517)
+        if (status == 0 && screen->caps.context_priority_mask != 66053)
             status = 1147;
-        if (status == 0 && screen->caps.constbuf0_flags != 1518)
+        if (status == 0 && screen->caps.constbuf0_flags != 66054)
             status = 1148;
-        if (status == 0 && screen->caps.max_conservative_raster_subpixel_precision_bias != 1519)
+        if (status == 0 && screen->caps.max_conservative_raster_subpixel_precision_bias != 66055)
             status = 1149;
-        if (status == 0 && screen->caps.max_gs_invocations != 1520)
+        if (status == 0 && screen->caps.max_gs_invocations != 66056)
             status = 1150;
-        if (status == 0 && screen->caps.max_shader_buffer_size != 1521)
+        if (status == 0 && screen->caps.max_shader_buffer_size != 66057)
             status = 1151;
-        if (status == 0 && screen->caps.max_combined_shader_buffers != 1522)
+        if (status == 0 && screen->caps.max_combined_shader_buffers != 66058)
             status = 1152;
-        if (status == 0 && screen->caps.max_combined_image_uniforms != 1523)
+        if (status == 0 && screen->caps.max_combined_image_uniforms != 66059)
             status = 1153;
-        if (status == 0 && screen->caps.max_combined_hw_atomic_counters != 1524)
+        if (status == 0 && screen->caps.max_combined_hw_atomic_counters != 66060)
             status = 1154;
-        if (status == 0 && screen->caps.max_combined_hw_atomic_counter_buffers != 1525)
+        if (status == 0 && screen->caps.max_combined_hw_atomic_counter_buffers != 66061)
             status = 1155;
-        if (status == 0 && screen->caps.max_texture_upload_memory_budget != 1526)
+        if (status == 0 && screen->caps.max_texture_upload_memory_budget != 66062)
             status = 1156;
-        if (status == 0 && screen->caps.max_vertex_element_src_offset != 1527)
+        if (status == 0 && screen->caps.max_vertex_element_src_offset != 66063)
             status = 1157;
-        if (status == 0 && screen->caps.max_varyings != 1528)
+        if (status == 0 && screen->caps.max_varyings != 66064)
             status = 1158;
-        if (status == 0 && screen->caps.ignored_output_varyings[0] != 1529)
+        if (status == 0 && screen->caps.ignored_output_varyings[0] != 4294967825)
             status = 1159;
-        if (status == 0 && screen->caps.ignored_output_varyings[1] != 1530)
+        if (status == 0 && screen->caps.ignored_output_varyings[1] != 4294967826)
             status = 1160;
-        if (status == 0 && screen->caps.ignored_output_varyings[2] != 1531)
+        if (status == 0 && screen->caps.ignored_output_varyings[2] != 4294967827)
             status = 1161;
-        if (status == 0 && screen->caps.ignored_output_varyings[3] != 1532)
+        if (status == 0 && screen->caps.ignored_output_varyings[3] != 4294967828)
             status = 1162;
-        if (status == 0 && screen->caps.ignored_output_varyings[4] != 1533)
+        if (status == 0 && screen->caps.ignored_output_varyings[4] != 4294967829)
             status = 1163;
-        if (status == 0 && screen->caps.ignored_output_varyings[5] != 1534)
+        if (status == 0 && screen->caps.ignored_output_varyings[5] != 4294967830)
             status = 1164;
-        if (status == 0 && screen->caps.ignored_output_varyings[6] != 1535)
+        if (status == 0 && screen->caps.ignored_output_varyings[6] != 4294967831)
             status = 1165;
-        if (status == 0 && screen->caps.ignored_output_varyings[7] != 1536)
+        if (status == 0 && screen->caps.ignored_output_varyings[7] != 4294967832)
             status = 1166;
-        if (status == 0 && screen->caps.dmabuf != 1537)
+        if (status == 0 && screen->caps.dmabuf != 66073)
             status = 1167;
-        if (status == 0 && screen->caps.clip_planes != 1538)
+        if (status == 0 && screen->caps.clip_planes != 66074)
             status = 1168;
-        if (status == 0 && screen->caps.max_vertex_buffers != 1539)
+        if (status == 0 && screen->caps.max_vertex_buffers != 66075)
             status = 1169;
-        if (status == 0 && screen->caps.gl_begin_end_buffer_size != 1540)
+        if (status == 0 && screen->caps.gl_begin_end_buffer_size != 66076)
             status = 1170;
-        if (status == 0 && screen->caps.glsl_zero_init != 1541)
+        if (status == 0 && screen->caps.glsl_zero_init != 66077)
             status = 1171;
-        if (status == 0 && screen->caps.max_texture_mb != 1542)
+        if (status == 0 && screen->caps.max_texture_mb != 66078)
             status = 1172;
-        if (status == 0 && screen->caps.supported_prim_modes != 1543)
+        if (status == 0 && screen->caps.supported_prim_modes != 66079)
             status = 1173;
-        if (status == 0 && screen->caps.supported_prim_modes_with_restart != 1544)
+        if (status == 0 && screen->caps.supported_prim_modes_with_restart != 66080)
             status = 1174;
-        if (status == 0 && screen->caps.max_sparse_texture_size != 1545)
+        if (status == 0 && screen->caps.max_sparse_texture_size != 66081)
             status = 1175;
-        if (status == 0 && screen->caps.max_sparse_3d_texture_size != 1546)
+        if (status == 0 && screen->caps.max_sparse_3d_texture_size != 66082)
             status = 1176;
-        if (status == 0 && screen->caps.max_sparse_array_texture_layers != 1547)
+        if (status == 0 && screen->caps.max_sparse_array_texture_layers != 66083)
             status = 1177;
-        if (status == 0 && screen->caps.max_constant_buffer_size != 1548)
+        if (status == 0 && screen->caps.max_constant_buffer_size != 66084)
             status = 1178;
-        if (status == 0 && screen->caps.query_timestamp_bits != 1549)
+        if (status == 0 && screen->caps.query_timestamp_bits != 66085)
             status = 1179;
-        if (status == 0 && screen->caps.shader_subgroup_size != 1550)
+        if (status == 0 && screen->caps.shader_subgroup_size != 66086)
             status = 1180;
-        if (status == 0 && screen->caps.shader_subgroup_supported_stages != 1551)
+        if (status == 0 && screen->caps.shader_subgroup_supported_stages != 66087)
             status = 1181;
-        if (status == 0 && screen->caps.shader_subgroup_supported_features != 1552)
+        if (status == 0 && screen->caps.shader_subgroup_supported_features != 66088)
             status = 1182;
-        if (status == 0 && screen->caps.shader_pixel_local_storage_size != 1553)
+        if (status == 0 && screen->caps.shader_pixel_local_storage_size != 66089)
             status = 1183;
-        if (status == 0 && screen->caps.shader_pixel_local_storage_fast_size != 1554)
+        if (status == 0 && screen->caps.shader_pixel_local_storage_fast_size != 66090)
             status = 1184;
-        if (status == 0 && screen->caps.multiview != 1555)
+        if (status == 0 && screen->caps.multiview != 66091)
             status = 1185;
-        if (status == 0 && screen->caps.max_label_length != 1556)
+        if (status == 0 && screen->caps.max_label_length != 66092)
             status = 1186;
-        if (status == 0 && screen->caps.max_timeline_semaphore_difference != 1557)
+        if (status == 0 && screen->caps.max_timeline_semaphore_difference != 4294967853)
             status = 1187;
-        if (status == 0 && screen->caps.map_client_pointer != 1558)
+        if (status == 0 && screen->caps.map_client_pointer != 66094)
             status = 1188;
-        if (status == 0 && screen->caps.min_vma != 1559)
+        if (status == 0 && screen->caps.min_vma != 4294967855)
             status = 1189;
-        if (status == 0 && screen->caps.max_vma != 1560)
+        if (status == 0 && screen->caps.max_vma != 4294967856)
             status = 1190;
-        if (status == 0 && screen->caps.hw_clear_buffer_sizes != 1561)
+        if (status == 0 && screen->caps.hw_clear_buffer_sizes != 817)
             status = 1191;
-        if (status == 0 && screen->caps.device_type != 1562)
+        if (status == 0 && screen->caps.device_type != 66098)
             status = 1192;
-        if (status == 0 && screen->caps.vertex_input_alignment != 1563)
+        if (status == 0 && screen->caps.vertex_input_alignment != 66099)
             status = 1193;
-        if (status == 0 && screen->caps.endianness != 1564)
+        if (status == 0 && screen->caps.endianness != 66100)
             status = 1194;
-        if (status == 0 && screen->caps.point_size_fixed != 1565)
+        if (status == 0 && screen->caps.point_size_fixed != 66101)
             status = 1195;
         if (status == 0 && screen->caps.min_line_width != 1566.25f)
             status = 1196;
@@ -3924,45 +3924,45 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 1209;
         if (status == 0 && screen->caps.conservative_raster_dilate_granularity != 1580.25f)
             status = 1210;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_total_count != 1581)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_total_count != 66117)
             status = 1211;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_total_count != 1582)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_total_count != 66118)
             status = 1212;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_invocations != 1583)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_invocations != 66119)
             status = 1213;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_invocations != 1584)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_invocations != 66120)
             status = 1214;
-        if (status == 0 && screen->caps.mesh.max_task_payload_size != 1585)
+        if (status == 0 && screen->caps.mesh.max_task_payload_size != 66121)
             status = 1215;
-        if (status == 0 && screen->caps.mesh.max_task_shared_memory_size != 1586)
+        if (status == 0 && screen->caps.mesh.max_task_shared_memory_size != 66122)
             status = 1216;
-        if (status == 0 && screen->caps.mesh.max_mesh_shared_memory_size != 1587)
+        if (status == 0 && screen->caps.mesh.max_mesh_shared_memory_size != 66123)
             status = 1217;
-        if (status == 0 && screen->caps.mesh.max_task_payload_and_shared_memory_size != 1588)
+        if (status == 0 && screen->caps.mesh.max_task_payload_and_shared_memory_size != 66124)
             status = 1218;
-        if (status == 0 && screen->caps.mesh.max_mesh_payload_and_shared_memory_size != 1589)
+        if (status == 0 && screen->caps.mesh.max_mesh_payload_and_shared_memory_size != 66125)
             status = 1219;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_memory_size != 1590)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_memory_size != 66126)
             status = 1220;
-        if (status == 0 && screen->caps.mesh.max_mesh_payload_and_output_memory_size != 1591)
+        if (status == 0 && screen->caps.mesh.max_mesh_payload_and_output_memory_size != 66127)
             status = 1221;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_vertices != 1592)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_vertices != 66128)
             status = 1222;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_primitives != 1593)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_primitives != 66129)
             status = 1223;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_components != 1594)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_components != 66130)
             status = 1224;
-        if (status == 0 && screen->caps.mesh.max_mesh_output_layers != 1595)
+        if (status == 0 && screen->caps.mesh.max_mesh_output_layers != 66131)
             status = 1225;
-        if (status == 0 && screen->caps.mesh.max_mesh_multiview_view_count != 1596)
+        if (status == 0 && screen->caps.mesh.max_mesh_multiview_view_count != 66132)
             status = 1226;
-        if (status == 0 && screen->caps.mesh.mesh_output_per_vertex_granularity != 1597)
+        if (status == 0 && screen->caps.mesh.mesh_output_per_vertex_granularity != 66133)
             status = 1227;
-        if (status == 0 && screen->caps.mesh.mesh_output_per_primitive_granularity != 1598)
+        if (status == 0 && screen->caps.mesh.mesh_output_per_primitive_granularity != 66134)
             status = 1228;
-        if (status == 0 && screen->caps.mesh.max_preferred_task_work_group_invocations != 1599)
+        if (status == 0 && screen->caps.mesh.max_preferred_task_work_group_invocations != 66135)
             status = 1229;
-        if (status == 0 && screen->caps.mesh.max_preferred_mesh_work_group_invocations != 1600)
+        if (status == 0 && screen->caps.mesh.max_preferred_mesh_work_group_invocations != 66136)
             status = 1230;
         if (status == 0 && screen->caps.mesh.mesh_prefers_local_invocation_vertex_output != 0)
             status = 1231;
@@ -3972,65 +3972,65 @@ int wc_caller_caps_filled(uintptr_t address, int seed)
             status = 1233;
         if (status == 0 && screen->caps.mesh.mesh_prefers_compact_primitive_output != 0)
             status = 1234;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_count[0] != 1605)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_count[0] != 66141)
             status = 1235;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_count[1] != 1606)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_count[1] != 66142)
             status = 1236;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_count[2] != 1607)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_count[2] != 66143)
             status = 1237;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[0] != 1608)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[0] != 66144)
             status = 1238;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[1] != 1609)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[1] != 66145)
             status = 1239;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[2] != 1610)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_count[2] != 66146)
             status = 1240;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_size[0] != 1611)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_size[0] != 66147)
             status = 1241;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_size[1] != 1612)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_size[1] != 66148)
             status = 1242;
-        if (status == 0 && screen->caps.mesh.max_task_work_group_size[2] != 1613)
+        if (status == 0 && screen->caps.mesh.max_task_work_group_size[2] != 66149)
             status = 1243;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[0] != 1614)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[0] != 66150)
             status = 1244;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[1] != 1615)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[1] != 66151)
             status = 1245;
-        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[2] != 1616)
+        if (status == 0 && screen->caps.mesh.max_mesh_work_group_size[2] != 66152)
             status = 1246;
         if (status == 0 && screen->caps.mesh.pipeline_statistic_queries != 0)
             status = 1247;
-        if (status == 0 && screen->compute_caps.address_bits != 1618)
+        if (status == 0 && screen->compute_caps.address_bits != 66154)
             status = 1248;
-        if (status == 0 && screen->compute_caps.grid_dimension != 1619)
+        if (status == 0 && screen->compute_caps.grid_dimension != 66155)
             status = 1249;
-        if (status == 0 && screen->compute_caps.max_grid_size[0] != 1620)
+        if (status == 0 && screen->compute_caps.max_grid_size[0] != 66156)
             status = 1250;
-        if (status == 0 && screen->compute_caps.max_grid_size[1] != 1621)
+        if (status == 0 && screen->compute_caps.max_grid_size[1] != 66157)
             status = 1251;
-        if (status == 0 && screen->compute_caps.max_grid_size[2] != 1622)
+        if (status == 0 && screen->compute_caps.max_grid_size[2] != 66158)
             status = 1252;
-        if (status == 0 && screen->compute_caps.max_block_size[0] != 1623)
+        if (status == 0 && screen->compute_caps.max_block_size[0] != 66159)
             status = 1253;
-        if (status == 0 && screen->compute_caps.max_block_size[1] != 1624)
+        if (status == 0 && screen->compute_caps.max_block_size[1] != 66160)
             status = 1254;
-        if (status == 0 && screen->compute_caps.max_block_size[2] != 1625)
+        if (status == 0 && screen->compute_caps.max_block_size[2] != 66161)
             status = 1255;
-        if (status == 0 && screen->compute_caps.max_threads_per_block != 1626)
+        if (status == 0 && screen->compute_caps.max_threads_per_block != 66162)
             status = 1256;
-        if (status == 0 && screen->compute_caps.max_local_size != 1627)
+        if (status == 0 && screen->compute_caps.max_local_size != 66163)
             status = 1257;
-        if (status == 0 && screen->compute_caps.max_clock_frequency != 1628)
+        if (status == 0 && screen->compute_caps.max_clock_frequency != 66164)
             status = 1258;
-        if (status == 0 && screen->compute_caps.max_compute_units != 1629)
+        if (status == 0 && screen->compute_caps.max_compute_units != 66165)
             status = 1259;
-        if (status == 0 && screen->compute_caps.max_subgroups != 1630)
+        if (status == 0 && screen->compute_caps.max_subgroups != 66166)
             status = 1260;
-        if (status == 0 && screen->compute_caps.subgroup_sizes != 1631)
+        if (status == 0 && screen->compute_caps.subgroup_sizes != 66167)
             status = 1261;
-        if (status == 0 && screen->compute_caps.max_variable_threads_per_block != 1632)
+        if (status == 0 && screen->compute_caps.max_variable_threads_per_block != 66168)
             status = 1262;
-        if (status == 0 && screen->compute_caps.max_mem_alloc_size != 1633)
+        if (status == 0 && screen->compute_caps.max_mem_alloc_size != 4294967929)
             status = 1263;
-        if (status == 0 && screen->compute_caps.max_global_size != 1634)
+        if (status == 0 && screen->compute_caps.max_global_size != 4294967930)
             status = 1264;
     }
     screen->destroy(screen);
@@ -4060,777 +4060,777 @@ static void filled_shader_state(struct pipe_shader_state *state)
 {
     memset(state, 0, sizeof *state);
     state->stream_output.num_outputs = 128;
-    state->stream_output.stride[0] = 8002;
-    state->stream_output.stride[1] = 8003;
-    state->stream_output.stride[2] = 8004;
-    state->stream_output.stride[3] = 8005;
+    state->stream_output.stride[0] = 7258;
+    state->stream_output.stride[1] = 7259;
+    state->stream_output.stride[2] = 7260;
+    state->stream_output.stride[3] = 7261;
     state->stream_output.output[0].register_index = 14;
     state->stream_output.output[0].start_component = 3;
     state->stream_output.output[0].num_components = 2;
     state->stream_output.output[0].output_buffer = 3;
-    state->stream_output.output[0].dst_offset = 7011;
+    state->stream_output.output[0].dst_offset = 7266;
     state->stream_output.output[0].stream = 1;
     state->stream_output.output[1].register_index = 20;
     state->stream_output.output[1].start_component = 3;
     state->stream_output.output[1].num_components = 1;
     state->stream_output.output[1].output_buffer = 2;
-    state->stream_output.output[1].dst_offset = 7017;
+    state->stream_output.output[1].dst_offset = 7272;
     state->stream_output.output[1].stream = 1;
     state->stream_output.output[2].register_index = 26;
     state->stream_output.output[2].start_component = 3;
     state->stream_output.output[2].num_components = 7;
     state->stream_output.output[2].output_buffer = 1;
-    state->stream_output.output[2].dst_offset = 7023;
+    state->stream_output.output[2].dst_offset = 7278;
     state->stream_output.output[2].stream = 1;
     state->stream_output.output[3].register_index = 32;
     state->stream_output.output[3].start_component = 3;
     state->stream_output.output[3].num_components = 6;
     state->stream_output.output[3].output_buffer = 7;
-    state->stream_output.output[3].dst_offset = 7029;
+    state->stream_output.output[3].dst_offset = 7284;
     state->stream_output.output[3].stream = 1;
     state->stream_output.output[4].register_index = 38;
     state->stream_output.output[4].start_component = 3;
     state->stream_output.output[4].num_components = 5;
     state->stream_output.output[4].output_buffer = 6;
-    state->stream_output.output[4].dst_offset = 7035;
+    state->stream_output.output[4].dst_offset = 7290;
     state->stream_output.output[4].stream = 1;
     state->stream_output.output[5].register_index = 44;
     state->stream_output.output[5].start_component = 3;
     state->stream_output.output[5].num_components = 4;
     state->stream_output.output[5].output_buffer = 5;
-    state->stream_output.output[5].dst_offset = 7041;
+    state->stream_output.output[5].dst_offset = 7296;
     state->stream_output.output[5].stream = 1;
     state->stream_output.output[6].register_index = 50;
     state->stream_output.output[6].start_component = 3;
     state->stream_output.output[6].num_components = 3;
     state->stream_output.output[6].output_buffer = 4;
-    state->stream_output.output[6].dst_offset = 7047;
+    state->stream_output.output[6].dst_offset = 7302;
     state->stream_output.output[6].stream = 1;
     state->stream_output.output[7].register_index = 56;
     state->stream_output.output[7].start_component = 3;
     state->stream_output.output[7].num_components = 2;
     state->stream_output.output[7].output_buffer = 3;
-    state->stream_output.output[7].dst_offset = 7053;
+    state->stream_output.output[7].dst_offset = 7308;
     state->stream_output.output[7].stream = 1;
     state->stream_output.output[8].register_index = 62;
     state->stream_output.output[8].start_component = 3;
     state->stream_output.output[8].num_components = 1;
     state->stream_output.output[8].output_buffer = 2;
-    state->stream_output.output[8].dst_offset = 7059;
+    state->stream_output.output[8].dst_offset = 7314;
     state->stream_output.output[8].stream = 1;
     state->stream_output.output[9].register_index = 5;
     state->stream_output.output[9].start_component = 3;
     state->stream_output.output[9].num_components = 7;
     state->stream_output.output[9].output_buffer = 1;
-    state->stream_output.output[9].dst_offset = 7065;
+    state->stream_output.output[9].dst_offset = 7320;
     state->stream_output.output[9].stream = 1;
     state->stream_output.output[10].register_index = 11;
     state->stream_output.output[10].start_component = 3;
     state->stream_output.output[10].num_components = 6;
     state->stream_output.output[10].output_buffer = 7;
-    state->stream_output.output[10].dst_offset = 7071;
+    state->stream_output.output[10].dst_offset = 7326;
     state->stream_output.output[10].stream = 1;
     state->stream_output.output[11].register_index = 17;
     state->stream_output.output[11].start_component = 3;
     state->stream_output.output[11].num_components = 5;
     state->stream_output.output[11].output_buffer = 6;
-    state->stream_output.output[11].dst_offset = 7077;
+    state->stream_output.output[11].dst_offset = 7332;
     state->stream_output.output[11].stream = 1;
     state->stream_output.output[12].register_index = 23;
     state->stream_output.output[12].start_component = 3;
     state->stream_output.output[12].num_components = 4;
     state->stream_output.output[12].output_buffer = 5;
-    state->stream_output.output[12].dst_offset = 7083;
+    state->stream_output.output[12].dst_offset = 7338;
     state->stream_output.output[12].stream = 1;
     state->stream_output.output[13].register_index = 29;
     state->stream_output.output[13].start_component = 3;
     state->stream_output.output[13].num_components = 3;
     state->stream_output.output[13].output_buffer = 4;
-    state->stream_output.output[13].dst_offset = 7089;
+    state->stream_output.output[13].dst_offset = 7344;
     state->stream_output.output[13].stream = 1;
     state->stream_output.output[14].register_index = 35;
     state->stream_output.output[14].start_component = 3;
     state->stream_output.output[14].num_components = 2;
     state->stream_output.output[14].output_buffer = 3;
-    state->stream_output.output[14].dst_offset = 7095;
+    state->stream_output.output[14].dst_offset = 7350;
     state->stream_output.output[14].stream = 1;
     state->stream_output.output[15].register_index = 41;
     state->stream_output.output[15].start_component = 3;
     state->stream_output.output[15].num_components = 1;
     state->stream_output.output[15].output_buffer = 2;
-    state->stream_output.output[15].dst_offset = 7101;
+    state->stream_output.output[15].dst_offset = 7356;
     state->stream_output.output[15].stream = 1;
     state->stream_output.output[16].register_index = 47;
     state->stream_output.output[16].start_component = 3;
     state->stream_output.output[16].num_components = 7;
     state->stream_output.output[16].output_buffer = 1;
-    state->stream_output.output[16].dst_offset = 7107;
+    state->stream_output.output[16].dst_offset = 7362;
     state->stream_output.output[16].stream = 1;
     state->stream_output.output[17].register_index = 53;
     state->stream_output.output[17].start_component = 3;
     state->stream_output.output[17].num_components = 6;
     state->stream_output.output[17].output_buffer = 7;
-    state->stream_output.output[17].dst_offset = 7113;
+    state->stream_output.output[17].dst_offset = 7368;
     state->stream_output.output[17].stream = 1;
     state->stream_output.output[18].register_index = 59;
     state->stream_output.output[18].start_component = 3;
     state->stream_output.output[18].num_components = 5;
     state->stream_output.output[18].output_buffer = 6;
-    state->stream_output.output[18].dst_offset = 7119;
+    state->stream_output.output[18].dst_offset = 7374;
     state->stream_output.output[18].stream = 1;
     state->stream_output.output[19].register_index = 2;
     state->stream_output.output[19].start_component = 3;
     state->stream_output.output[19].num_components = 4;
     state->stream_output.output[19].output_buffer = 5;
-    state->stream_output.output[19].dst_offset = 7125;
+    state->stream_output.output[19].dst_offset = 7380;
     state->stream_output.output[19].stream = 1;
     state->stream_output.output[20].register_index = 8;
     state->stream_output.output[20].start_component = 3;
     state->stream_output.output[20].num_components = 3;
     state->stream_output.output[20].output_buffer = 4;
-    state->stream_output.output[20].dst_offset = 7131;
+    state->stream_output.output[20].dst_offset = 7386;
     state->stream_output.output[20].stream = 1;
     state->stream_output.output[21].register_index = 14;
     state->stream_output.output[21].start_component = 3;
     state->stream_output.output[21].num_components = 2;
     state->stream_output.output[21].output_buffer = 3;
-    state->stream_output.output[21].dst_offset = 7137;
+    state->stream_output.output[21].dst_offset = 7392;
     state->stream_output.output[21].stream = 1;
     state->stream_output.output[22].register_index = 20;
     state->stream_output.output[22].start_component = 3;
     state->stream_output.output[22].num_components = 1;
     state->stream_output.output[22].output_buffer = 2;
-    state->stream_output.output[22].dst_offset = 7143;
+    state->stream_output.output[22].dst_offset = 7398;
     state->stream_output.output[22].stream = 1;
     state->stream_output.output[23].register_index = 26;
     state->stream_output.output[23].start_component = 3;
     state->stream_output.output[23].num_components = 7;
     state->stream_output.output[23].output_buffer = 1;
-    state->stream_output.output[23].dst_offset = 7149;
+    state->stream_output.output[23].dst_offset = 7404;
     state->stream_output.output[23].stream = 1;
     state->stream_output.output[24].register_index = 32;
     state->stream_output.output[24].start_component = 3;
     state->stream_output.output[24].num_components = 6;
     state->stream_output.output[24].output_buffer = 7;
-    state->stream_output.output[24].dst_offset = 7155;
+    state->stream_output.output[24].dst_offset = 7410;
     state->stream_output.output[24].stream = 1;
     state->stream_output.output[25].register_index = 38;
     state->stream_output.output[25].start_component = 3;
     state->stream_output.output[25].num_components = 5;
     state->stream_output.output[25].output_buffer = 6;
-    state->stream_output.output[25].dst_offset = 7161;
+    state->stream_output.output[25].dst_offset = 7416;
     state->stream_output.output[25].stream = 1;
     state->stream_output.output[26].register_index = 44;
     state->stream_output.output[26].start_component = 3;
     state->stream_output.output[26].num_components = 4;
     state->stream_output.output[26].output_buffer = 5;
-    state->stream_output.output[26].dst_offset = 7167;
+    state->stream_output.output[26].dst_offset = 7422;
     state->stream_output.output[26].stream = 1;
     state->stream_output.output[27].register_index = 50;
     state->stream_output.output[27].start_component = 3;
     state->stream_output.output[27].num_components = 3;
     state->stream_output.output[27].output_buffer = 4;
-    state->stream_output.output[27].dst_offset = 7173;
+    state->stream_output.output[27].dst_offset = 7428;
     state->stream_output.output[27].stream = 1;
     state->stream_output.output[28].register_index = 56;
     state->stream_output.output[28].start_component = 3;
     state->stream_output.output[28].num_components = 2;
     state->stream_output.output[28].output_buffer = 3;
-    state->stream_output.output[28].dst_offset = 7179;
+    state->stream_output.output[28].dst_offset = 7434;
     state->stream_output.output[28].stream = 1;
     state->stream_output.output[29].register_index = 62;
     state->stream_output.output[29].start_component = 3;
     state->stream_output.output[29].num_components = 1;
     state->stream_output.output[29].output_buffer = 2;
-    state->stream_output.output[29].dst_offset = 7185;
+    state->stream_output.output[29].dst_offset = 7440;
     state->stream_output.output[29].stream = 1;
     state->stream_output.output[30].register_index = 5;
     state->stream_output.output[30].start_component = 3;
     state->stream_output.output[30].num_components = 7;
     state->stream_output.output[30].output_buffer = 1;
-    state->stream_output.output[30].dst_offset = 7191;
+    state->stream_output.output[30].dst_offset = 7446;
     state->stream_output.output[30].stream = 1;
     state->stream_output.output[31].register_index = 11;
     state->stream_output.output[31].start_component = 3;
     state->stream_output.output[31].num_components = 6;
     state->stream_output.output[31].output_buffer = 7;
-    state->stream_output.output[31].dst_offset = 7197;
+    state->stream_output.output[31].dst_offset = 7452;
     state->stream_output.output[31].stream = 1;
     state->stream_output.output[32].register_index = 17;
     state->stream_output.output[32].start_component = 3;
     state->stream_output.output[32].num_components = 5;
     state->stream_output.output[32].output_buffer = 6;
-    state->stream_output.output[32].dst_offset = 7203;
+    state->stream_output.output[32].dst_offset = 7458;
     state->stream_output.output[32].stream = 1;
     state->stream_output.output[33].register_index = 23;
     state->stream_output.output[33].start_component = 3;
     state->stream_output.output[33].num_components = 4;
     state->stream_output.output[33].output_buffer = 5;
-    state->stream_output.output[33].dst_offset = 7209;
+    state->stream_output.output[33].dst_offset = 7464;
     state->stream_output.output[33].stream = 1;
     state->stream_output.output[34].register_index = 29;
     state->stream_output.output[34].start_component = 3;
     state->stream_output.output[34].num_components = 3;
     state->stream_output.output[34].output_buffer = 4;
-    state->stream_output.output[34].dst_offset = 7215;
+    state->stream_output.output[34].dst_offset = 7470;
     state->stream_output.output[34].stream = 1;
     state->stream_output.output[35].register_index = 35;
     state->stream_output.output[35].start_component = 3;
     state->stream_output.output[35].num_components = 2;
     state->stream_output.output[35].output_buffer = 3;
-    state->stream_output.output[35].dst_offset = 7221;
+    state->stream_output.output[35].dst_offset = 7476;
     state->stream_output.output[35].stream = 1;
     state->stream_output.output[36].register_index = 41;
     state->stream_output.output[36].start_component = 3;
     state->stream_output.output[36].num_components = 1;
     state->stream_output.output[36].output_buffer = 2;
-    state->stream_output.output[36].dst_offset = 7227;
+    state->stream_output.output[36].dst_offset = 7482;
     state->stream_output.output[36].stream = 1;
     state->stream_output.output[37].register_index = 47;
     state->stream_output.output[37].start_component = 3;
     state->stream_output.output[37].num_components = 7;
     state->stream_output.output[37].output_buffer = 1;
-    state->stream_output.output[37].dst_offset = 7233;
+    state->stream_output.output[37].dst_offset = 7488;
     state->stream_output.output[37].stream = 1;
     state->stream_output.output[38].register_index = 53;
     state->stream_output.output[38].start_component = 3;
     state->stream_output.output[38].num_components = 6;
     state->stream_output.output[38].output_buffer = 7;
-    state->stream_output.output[38].dst_offset = 7239;
+    state->stream_output.output[38].dst_offset = 7494;
     state->stream_output.output[38].stream = 1;
     state->stream_output.output[39].register_index = 59;
     state->stream_output.output[39].start_component = 3;
     state->stream_output.output[39].num_components = 5;
     state->stream_output.output[39].output_buffer = 6;
-    state->stream_output.output[39].dst_offset = 7245;
+    state->stream_output.output[39].dst_offset = 7500;
     state->stream_output.output[39].stream = 1;
     state->stream_output.output[40].register_index = 2;
     state->stream_output.output[40].start_component = 3;
     state->stream_output.output[40].num_components = 4;
     state->stream_output.output[40].output_buffer = 5;
-    state->stream_output.output[40].dst_offset = 7251;
+    state->stream_output.output[40].dst_offset = 7506;
     state->stream_output.output[40].stream = 1;
     state->stream_output.output[41].register_index = 8;
     state->stream_output.output[41].start_component = 3;
     state->stream_output.output[41].num_components = 3;
     state->stream_output.output[41].output_buffer = 4;
-    state->stream_output.output[41].dst_offset = 7257;
+    state->stream_output.output[41].dst_offset = 7512;
     state->stream_output.output[41].stream = 1;
     state->stream_output.output[42].register_index = 14;
     state->stream_output.output[42].start_component = 3;
     state->stream_output.output[42].num_components = 2;
     state->stream_output.output[42].output_buffer = 3;
-    state->stream_output.output[42].dst_offset = 7263;
+    state->stream_output.output[42].dst_offset = 7518;
     state->stream_output.output[42].stream = 1;
     state->stream_output.output[43].register_index = 20;
     state->stream_output.output[43].start_component = 3;
     state->stream_output.output[43].num_components = 1;
     state->stream_output.output[43].output_buffer = 2;
-    state->stream_output.output[43].dst_offset = 7269;
+    state->stream_output.output[43].dst_offset = 7524;
     state->stream_output.output[43].stream = 1;
     state->stream_output.output[44].register_index = 26;
     state->stream_output.output[44].start_component = 3;
     state->stream_output.output[44].num_components = 7;
     state->stream_output.output[44].output_buffer = 1;
-    state->stream_output.output[44].dst_offset = 7275;
+    state->stream_output.output[44].dst_offset = 7530;
     state->stream_output.output[44].stream = 1;
     state->stream_output.output[45].register_index = 32;
     state->stream_output.output[45].start_component = 3;
     state->stream_output.output[45].num_components = 6;
     state->stream_output.output[45].output_buffer = 7;
-    state->stream_output.output[45].dst_offset = 7281;
+    state->stream_output.output[45].dst_offset = 7536;
     state->stream_output.output[45].stream = 1;
     state->stream_output.output[46].register_index = 38;
     state->stream_output.output[46].start_component = 3;
     state->stream_output.output[46].num_components = 5;
     state->stream_output.output[46].output_buffer = 6;
-    state->stream_output.output[46].dst_offset = 7287;
+    state->stream_output.output[46].dst_offset = 7542;
     state->stream_output.output[46].stream = 1;
     state->stream_output.output[47].register_index = 44;
     state->stream_output.output[47].start_component = 3;
     state->stream_output.output[47].num_components = 4;
     state->stream_output.output[47].output_buffer = 5;
-    state->stream_output.output[47].dst_offset = 7293;
+    state->stream_output.output[47].dst_offset = 7548;
     state->stream_output.output[47].stream = 1;
     state->stream_output.output[48].register_index = 50;
     state->stream_output.output[48].start_component = 3;
     state->stream_output.output[48].num_components = 3;
     state->stream_output.output[48].output_buffer = 4;
-    state->stream_output.output[48].dst_offset = 7299;
+    state->stream_output.output[48].dst_offset = 7554;
     state->stream_output.output[48].stream = 1;
     state->stream_output.output[49].register_index = 56;
     state->stream_output.output[49].start_component = 3;
     state->stream_output.output[49].num_components = 2;
     state->stream_output.output[49].output_buffer = 3;
-    state->stream_output.output[49].dst_offset = 7305;
+    state->stream_output.output[49].dst_offset = 7560;
     state->stream_output.output[49].stream = 1;
     state->stream_output.output[50].register_index = 62;
     state->stream_output.output[50].start_component = 3;
     state->stream_output.output[50].num_components = 1;
     state->stream_output.output[50].output_buffer = 2;
-    state->stream_output.output[50].dst_offset = 7311;
+    state->stream_output.output[50].dst_offset = 7566;
     state->stream_output.output[50].stream = 1;
     state->stream_output.output[51].register_index = 5;
     state->stream_output.output[51].start_component = 3;
     state->stream_output.output[51].num_components = 7;
     state->stream_output.output[51].output_buffer = 1;
-    state->stream_output.output[51].dst_offset = 7317;
+    state->stream_output.output[51].dst_offset = 7572;
     state->stream_output.output[51].stream = 1;
     state->stream_output.output[52].register_index = 11;
     state->stream_output.output[52].start_component = 3;
     state->stream_output.output[52].num_components = 6;
     state->stream_output.output[52].output_buffer = 7;
-    state->stream_output.output[52].dst_offset = 7323;
+    state->stream_output.output[52].dst_offset = 7578;
     state->stream_output.output[52].stream = 1;
     state->stream_output.output[53].register_index = 17;
     state->stream_output.output[53].start_component = 3;
     state->stream_output.output[53].num_components = 5;
     state->stream_output.output[53].output_buffer = 6;
-    state->stream_output.output[53].dst_offset = 7329;
+    state->stream_output.output[53].dst_offset = 7584;
     state->stream_output.output[53].stream = 1;
     state->stream_output.output[54].register_index = 23;
     state->stream_output.output[54].start_component = 3;
     state->stream_output.output[54].num_components = 4;
     state->stream_output.output[54].output_buffer = 5;
-    state->stream_output.output[54].dst_offset = 7335;
+    state->stream_output.output[54].dst_offset = 7590;
     state->stream_output.output[54].stream = 1;
     state->stream_output.output[55].register_index = 29;
     state->stream_output.output[55].start_component = 3;
     state->stream_output.output[55].num_components = 3;
     state->stream_output.output[55].output_buffer = 4;
-    state->stream_output.output[55].dst_offset = 7341;
+    state->stream_output.output[55].dst_offset = 7596;
     state->stream_output.output[55].stream = 1;
     state->stream_output.output[56].register_index = 35;
     state->stream_output.output[56].start_component = 3;
     state->stream_output.output[56].num_components = 2;
     state->stream_output.output[56].output_buffer = 3;
-    state->stream_output.output[56].dst_offset = 7347;
+    state->stream_output.output[56].dst_offset = 7602;
     state->stream_output.output[56].stream = 1;
     state->stream_output.output[57].register_index = 41;
     state->stream_output.output[57].start_component = 3;
     state->stream_output.output[57].num_components = 1;
     state->stream_output.output[57].output_buffer = 2;
-    state->stream_output.output[57].dst_offset = 7353;
+    state->stream_output.output[57].dst_offset = 7608;
     state->stream_output.output[57].stream = 1;
     state->stream_output.output[58].register_index = 47;
     state->stream_output.output[58].start_component = 3;
     state->stream_output.output[58].num_components = 7;
     state->stream_output.output[58].output_buffer = 1;
-    state->stream_output.output[58].dst_offset = 7359;
+    state->stream_output.output[58].dst_offset = 7614;
     state->stream_output.output[58].stream = 1;
     state->stream_output.output[59].register_index = 53;
     state->stream_output.output[59].start_component = 3;
     state->stream_output.output[59].num_components = 6;
     state->stream_output.output[59].output_buffer = 7;
-    state->stream_output.output[59].dst_offset = 7365;
+    state->stream_output.output[59].dst_offset = 7620;
     state->stream_output.output[59].stream = 1;
     state->stream_output.output[60].register_index = 59;
     state->stream_output.output[60].start_component = 3;
     state->stream_output.output[60].num_components = 5;
     state->stream_output.output[60].output_buffer = 6;
-    state->stream_output.output[60].dst_offset = 7371;
+    state->stream_output.output[60].dst_offset = 7626;
     state->stream_output.output[60].stream = 1;
     state->stream_output.output[61].register_index = 2;
     state->stream_output.output[61].start_component = 3;
     state->stream_output.output[61].num_components = 4;
     state->stream_output.output[61].output_buffer = 5;
-    state->stream_output.output[61].dst_offset = 7377;
+    state->stream_output.output[61].dst_offset = 7632;
     state->stream_output.output[61].stream = 1;
     state->stream_output.output[62].register_index = 8;
     state->stream_output.output[62].start_component = 3;
     state->stream_output.output[62].num_components = 3;
     state->stream_output.output[62].output_buffer = 4;
-    state->stream_output.output[62].dst_offset = 7383;
+    state->stream_output.output[62].dst_offset = 7638;
     state->stream_output.output[62].stream = 1;
     state->stream_output.output[63].register_index = 14;
     state->stream_output.output[63].start_component = 3;
     state->stream_output.output[63].num_components = 2;
     state->stream_output.output[63].output_buffer = 3;
-    state->stream_output.output[63].dst_offset = 7389;
+    state->stream_output.output[63].dst_offset = 7644;
     state->stream_output.output[63].stream = 1;
     state->stream_output.output[64].register_index = 20;
     state->stream_output.output[64].start_component = 3;
     state->stream_output.output[64].num_components = 1;
     state->stream_output.output[64].output_buffer = 2;
-    state->stream_output.output[64].dst_offset = 7395;
+    state->stream_output.output[64].dst_offset = 7650;
     state->stream_output.output[64].stream = 1;
     state->stream_output.output[65].register_index = 26;
     state->stream_output.output[65].start_component = 3;
     state->stream_output.output[65].num_components = 7;
     state->stream_output.output[65].output_buffer = 1;
-    state->stream_output.output[65].dst_offset = 7401;
+    state->stream_output.output[65].dst_offset = 7656;
     state->stream_output.output[65].stream = 1;
     state->stream_output.output[66].register_index = 32;
     state->stream_output.output[66].start_component = 3;
     state->stream_output.output[66].num_components = 6;
     state->stream_output.output[66].output_buffer = 7;
-    state->stream_output.output[66].dst_offset = 7407;
+    state->stream_output.output[66].dst_offset = 7662;
     state->stream_output.output[66].stream = 1;
     state->stream_output.output[67].register_index = 38;
     state->stream_output.output[67].start_component = 3;
     state->stream_output.output[67].num_components = 5;
     state->stream_output.output[67].output_buffer = 6;
-    state->stream_output.output[67].dst_offset = 7413;
+    state->stream_output.output[67].dst_offset = 7668;
     state->stream_output.output[67].stream = 1;
     state->stream_output.output[68].register_index = 44;
     state->stream_output.output[68].start_component = 3;
     state->stream_output.output[68].num_components = 4;
     state->stream_output.output[68].output_buffer = 5;
-    state->stream_output.output[68].dst_offset = 7419;
+    state->stream_output.output[68].dst_offset = 7674;
     state->stream_output.output[68].stream = 1;
     state->stream_output.output[69].register_index = 50;
     state->stream_output.output[69].start_component = 3;
     state->stream_output.output[69].num_components = 3;
     state->stream_output.output[69].output_buffer = 4;
-    state->stream_output.output[69].dst_offset = 7425;
+    state->stream_output.output[69].dst_offset = 7680;
     state->stream_output.output[69].stream = 1;
     state->stream_output.output[70].register_index = 56;
     state->stream_output.output[70].start_component = 3;
     state->stream_output.output[70].num_components = 2;
     state->stream_output.output[70].output_buffer = 3;
-    state->stream_output.output[70].dst_offset = 7431;
+    state->stream_output.output[70].dst_offset = 7686;
     state->stream_output.output[70].stream = 1;
     state->stream_output.output[71].register_index = 62;
     state->stream_output.output[71].start_component = 3;
     state->stream_output.output[71].num_components = 1;
     state->stream_output.output[71].output_buffer = 2;
-    state->stream_output.output[71].dst_offset = 7437;
+    state->stream_output.output[71].dst_offset = 7692;
     state->stream_output.output[71].stream = 1;
     state->stream_output.output[72].register_index = 5;
     state->stream_output.output[72].start_component = 3;
     state->stream_output.output[72].num_components = 7;
     state->stream_output.output[72].output_buffer = 1;
-    state->stream_output.output[72].dst_offset = 7443;
+    state->stream_output.output[72].dst_offset = 7698;
     state->stream_output.output[72].stream = 1;
     state->stream_output.output[73].register_index = 11;
     state->stream_output.output[73].start_component = 3;
     state->stream_output.output[73].num_components = 6;
     state->stream_output.output[73].output_buffer = 7;
-    state->stream_output.output[73].dst_offset = 7449;
+    state->stream_output.output[73].dst_offset = 7704;
     state->stream_output.output[73].stream = 1;
     state->stream_output.output[74].register_index = 17;
     state->stream_output.output[74].start_component = 3;
     state->stream_output.output[74].num_components = 5;
     state->stream_output.output[74].output_buffer = 6;
-    state->stream_output.output[74].dst_offset = 7455;
+    state->stream_output.output[74].dst_offset = 7710;
     state->stream_output.output[74].stream = 1;
     state->stream_output.output[75].register_index = 23;
     state->stream_output.output[75].start_component = 3;
     state->stream_output.output[75].num_components = 4;
     state->stream_output.output[75].output_buffer = 5;
-    state->stream_output.output[75].dst_offset = 7461;
+    state->stream_output.output[75].dst_offset = 7716;
     state->stream_output.output[75].stream = 1;
     state->stream_output.output[76].register_index = 29;
     state->stream_output.output[76].start_component = 3;
     state->stream_output.output[76].num_components = 3;
     state->stream_output.output[76].output_buffer = 4;
-    state->stream_output.output[76].dst_offset = 7467;
+    state->stream_output.output[76].dst_offset = 7722;
     state->stream_output.output[76].stream = 1;
     state->stream_output.output[77].register_index = 35;
     state->stream_output.output[77].start_component = 3;
     state->stream_output.output[77].num_components = 2;
     state->stream_output.output[77].output_buffer = 3;
-    state->stream_output.output[77].dst_offset = 7473;
+    state->stream_output.output[77].dst_offset = 7728;
     state->stream_output.output[77].stream = 1;
     state->stream_output.output[78].register_index = 41;
     state->stream_output.output[78].start_component = 3;
     state->stream_output.output[78].num_components = 1;
     state->stream_output.output[78].output_buffer = 2;
-    state->stream_output.output[78].dst_offset = 7479;
+    state->stream_output.output[78].dst_offset = 7734;
     state->stream_output.output[78].stream = 1;
     state->stream_output.output[79].register_index = 47;
     state->stream_output.output[79].start_component = 3;
     state->stream_output.output[79].num_components = 7;
     state->stream_output.output[79].output_buffer = 1;
-    state->stream_output.output[79].dst_offset = 7485;
+    state->stream_output.output[79].dst_offset = 7740;
     state->stream_output.output[79].stream = 1;
     state->stream_output.output[80].register_index = 53;
     state->stream_output.output[80].start_component = 3;
     state->stream_output.output[80].num_components = 6;
     state->stream_output.output[80].output_buffer = 7;
-    state->stream_output.output[80].dst_offset = 7491;
+    state->stream_output.output[80].dst_offset = 7746;
     state->stream_output.output[80].stream = 1;
     state->stream_output.output[81].register_index = 59;
     state->stream_output.output[81].start_component = 3;
     state->stream_output.output[81].num_components = 5;
     state->stream_output.output[81].output_buffer = 6;
-    state->stream_output.output[81].dst_offset = 7497;
+    state->stream_output.output[81].dst_offset = 7752;
     state->stream_output.output[81].stream = 1;
     state->stream_output.output[82].register_index = 2;
     state->stream_output.output[82].start_component = 3;
     state->stream_output.output[82].num_components = 4;
     state->stream_output.output[82].output_buffer = 5;
-    state->stream_output.output[82].dst_offset = 7503;
+    state->stream_output.output[82].dst_offset = 7758;
     state->stream_output.output[82].stream = 1;
     state->stream_output.output[83].register_index = 8;
     state->stream_output.output[83].start_component = 3;
     state->stream_output.output[83].num_components = 3;
     state->stream_output.output[83].output_buffer = 4;
-    state->stream_output.output[83].dst_offset = 7509;
+    state->stream_output.output[83].dst_offset = 7764;
     state->stream_output.output[83].stream = 1;
     state->stream_output.output[84].register_index = 14;
     state->stream_output.output[84].start_component = 3;
     state->stream_output.output[84].num_components = 2;
     state->stream_output.output[84].output_buffer = 3;
-    state->stream_output.output[84].dst_offset = 7515;
+    state->stream_output.output[84].dst_offset = 7770;
     state->stream_output.output[84].stream = 1;
     state->stream_output.output[85].register_index = 20;
     state->stream_output.output[85].start_component = 3;
     state->stream_output.output[85].num_components = 1;
     state->stream_output.output[85].output_buffer = 2;
-    state->stream_output.output[85].dst_offset = 7521;
+    state->stream_output.output[85].dst_offset = 7776;
     state->stream_output.output[85].stream = 1;
     state->stream_output.output[86].register_index = 26;
     state->stream_output.output[86].start_component = 3;
     state->stream_output.output[86].num_components = 7;
     state->stream_output.output[86].output_buffer = 1;
-    state->stream_output.output[86].dst_offset = 7527;
+    state->stream_output.output[86].dst_offset = 7782;
     state->stream_output.output[86].stream = 1;
     state->stream_output.output[87].register_index = 32;
     state->stream_output.output[87].start_component = 3;
     state->stream_output.output[87].num_components = 6;
     state->stream_output.output[87].output_buffer = 7;
-    state->stream_output.output[87].dst_offset = 7533;
+    state->stream_output.output[87].dst_offset = 7788;
     state->stream_output.output[87].stream = 1;
     state->stream_output.output[88].register_index = 38;
     state->stream_output.output[88].start_component = 3;
     state->stream_output.output[88].num_components = 5;
     state->stream_output.output[88].output_buffer = 6;
-    state->stream_output.output[88].dst_offset = 7539;
+    state->stream_output.output[88].dst_offset = 7794;
     state->stream_output.output[88].stream = 1;
     state->stream_output.output[89].register_index = 44;
     state->stream_output.output[89].start_component = 3;
     state->stream_output.output[89].num_components = 4;
     state->stream_output.output[89].output_buffer = 5;
-    state->stream_output.output[89].dst_offset = 7545;
+    state->stream_output.output[89].dst_offset = 7800;
     state->stream_output.output[89].stream = 1;
     state->stream_output.output[90].register_index = 50;
     state->stream_output.output[90].start_component = 3;
     state->stream_output.output[90].num_components = 3;
     state->stream_output.output[90].output_buffer = 4;
-    state->stream_output.output[90].dst_offset = 7551;
+    state->stream_output.output[90].dst_offset = 7806;
     state->stream_output.output[90].stream = 1;
     state->stream_output.output[91].register_index = 56;
     state->stream_output.output[91].start_component = 3;
     state->stream_output.output[91].num_components = 2;
     state->stream_output.output[91].output_buffer = 3;
-    state->stream_output.output[91].dst_offset = 7557;
+    state->stream_output.output[91].dst_offset = 7812;
     state->stream_output.output[91].stream = 1;
     state->stream_output.output[92].register_index = 62;
     state->stream_output.output[92].start_component = 3;
     state->stream_output.output[92].num_components = 1;
     state->stream_output.output[92].output_buffer = 2;
-    state->stream_output.output[92].dst_offset = 7563;
+    state->stream_output.output[92].dst_offset = 7818;
     state->stream_output.output[92].stream = 1;
     state->stream_output.output[93].register_index = 5;
     state->stream_output.output[93].start_component = 3;
     state->stream_output.output[93].num_components = 7;
     state->stream_output.output[93].output_buffer = 1;
-    state->stream_output.output[93].dst_offset = 7569;
+    state->stream_output.output[93].dst_offset = 7824;
     state->stream_output.output[93].stream = 1;
     state->stream_output.output[94].register_index = 11;
     state->stream_output.output[94].start_component = 3;
     state->stream_output.output[94].num_components = 6;
     state->stream_output.output[94].output_buffer = 7;
-    state->stream_output.output[94].dst_offset = 7575;
+    state->stream_output.output[94].dst_offset = 7830;
     state->stream_output.output[94].stream = 1;
     state->stream_output.output[95].register_index = 17;
     state->stream_output.output[95].start_component = 3;
     state->stream_output.output[95].num_components = 5;
     state->stream_output.output[95].output_buffer = 6;
-    state->stream_output.output[95].dst_offset = 7581;
+    state->stream_output.output[95].dst_offset = 7836;
     state->stream_output.output[95].stream = 1;
     state->stream_output.output[96].register_index = 23;
     state->stream_output.output[96].start_component = 3;
     state->stream_output.output[96].num_components = 4;
     state->stream_output.output[96].output_buffer = 5;
-    state->stream_output.output[96].dst_offset = 7587;
+    state->stream_output.output[96].dst_offset = 7842;
     state->stream_output.output[96].stream = 1;
     state->stream_output.output[97].register_index = 29;
     state->stream_output.output[97].start_component = 3;
     state->stream_output.output[97].num_components = 3;
     state->stream_output.output[97].output_buffer = 4;
-    state->stream_output.output[97].dst_offset = 7593;
+    state->stream_output.output[97].dst_offset = 7848;
     state->stream_output.output[97].stream = 1;
     state->stream_output.output[98].register_index = 35;
     state->stream_output.output[98].start_component = 3;
     state->stream_output.output[98].num_components = 2;
     state->stream_output.output[98].output_buffer = 3;
-    state->stream_output.output[98].dst_offset = 7599;
+    state->stream_output.output[98].dst_offset = 7854;
     state->stream_output.output[98].stream = 1;
     state->stream_output.output[99].register_index = 41;
     state->stream_output.output[99].start_component = 3;
     state->stream_output.output[99].num_components = 1;
     state->stream_output.output[99].output_buffer = 2;
-    state->stream_output.output[99].dst_offset = 7605;
+    state->stream_output.output[99].dst_offset = 7860;
     state->stream_output.output[99].stream = 1;
     state->stream_output.output[100].register_index = 47;
     state->stream_output.output[100].start_component = 3;
     state->stream_output.output[100].num_components = 7;
     state->stream_output.output[100].output_buffer = 1;
-    state->stream_output.output[100].dst_offset = 7611;
+    state->stream_output.output[100].dst_offset = 7866;
     state->stream_output.output[100].stream = 1;
     state->stream_output.output[101].register_index = 53;
     state->stream_output.output[101].start_component = 3;
     state->stream_output.output[101].num_components = 6;
     state->stream_output.output[101].output_buffer = 7;
-    state->stream_output.output[101].dst_offset = 7617;
+    state->stream_output.output[101].dst_offset = 7872;
     state->stream_output.output[101].stream = 1;
     state->stream_output.output[102].register_index = 59;
     state->stream_output.output[102].start_component = 3;
     state->stream_output.output[102].num_components = 5;
     state->stream_output.output[102].output_buffer = 6;
-    state->stream_output.output[102].dst_offset = 7623;
+    state->stream_output.output[102].dst_offset = 7878;
     state->stream_output.output[102].stream = 1;
     state->stream_output.output[103].register_index = 2;
     state->stream_output.output[103].start_component = 3;
     state->stream_output.output[103].num_components = 4;
     state->stream_output.output[103].output_buffer = 5;
-    state->stream_output.output[103].dst_offset = 7629;
+    state->stream_output.output[103].dst_offset = 7884;
     state->stream_output.output[103].stream = 1;
     state->stream_output.output[104].register_index = 8;
     state->stream_output.output[104].start_component = 3;
     state->stream_output.output[104].num_components = 3;
     state->stream_output.output[104].output_buffer = 4;
-    state->stream_output.output[104].dst_offset = 7635;
+    state->stream_output.output[104].dst_offset = 7890;
     state->stream_output.output[104].stream = 1;
     state->stream_output.output[105].register_index = 14;
     state->stream_output.output[105].start_component = 3;
     state->stream_output.output[105].num_components = 2;
     state->stream_output.output[105].output_buffer = 3;
-    state->stream_output.output[105].dst_offset = 7641;
+    state->stream_output.output[105].dst_offset = 7896;
     state->stream_output.output[105].stream = 1;
     state->stream_output.output[106].register_index = 20;
     state->stream_output.output[106].start_component = 3;
     state->stream_output.output[106].num_components = 1;
     state->stream_output.output[106].output_buffer = 2;
-    state->stream_output.output[106].dst_offset = 7647;
+    state->stream_output.output[106].dst_offset = 7902;
     state->stream_output.output[106].stream = 1;
     state->stream_output.output[107].register_index = 26;
     state->stream_output.output[107].start_component = 3;
     state->stream_output.output[107].num_components = 7;
     state->stream_output.output[107].output_buffer = 1;
-    state->stream_output.output[107].dst_offset = 7653;
+    state->stream_output.output[107].dst_offset = 7908;
     state->stream_output.output[107].stream = 1;
     state->stream_output.output[108].register_index = 32;
     state->stream_output.output[108].start_component = 3;
     state->stream_output.output[108].num_components = 6;
     state->stream_output.output[108].output_buffer = 7;
-    state->stream_output.output[108].dst_offset = 7659;
+    state->stream_output.output[108].dst_offset = 7914;
     state->stream_output.output[108].stream = 1;
     state->stream_output.output[109].register_index = 38;
     state->stream_output.output[109].start_component = 3;
     state->stream_output.output[109].num_components = 5;
     state->stream_output.output[109].output_buffer = 6;
-    state->stream_output.output[109].dst_offset = 7665;
+    state->stream_output.output[109].dst_offset = 7920;
     state->stream_output.output[109].stream = 1;
     state->stream_output.output[110].register_index = 44;
     state->stream_output.output[110].start_component = 3;
     state->stream_output.output[110].num_components = 4;
     state->stream_output.output[110].output_buffer = 5;
-    state->stream_output.output[110].dst_offset = 7671;
+    state->stream_output.output[110].dst_offset = 7926;
     state->stream_output.output[110].stream = 1;
     state->stream_output.output[111].register_index = 50;
     state->stream_output.output[111].start_component = 3;
     state->stream_output.output[111].num_components = 3;
     state->stream_output.output[111].output_buffer = 4;
-    state->stream_output.output[111].dst_offset = 7677;
+    state->stream_output.output[111].dst_offset = 7932;
     state->stream_output.output[111].stream = 1;
     state->stream_output.output[112].register_index = 56;
     state->stream_output.output[112].start_component = 3;
     state->stream_output.output[112].num_components = 2;
     state->stream_output.output[112].output_buffer = 3;
-    state->stream_output.output[112].dst_offset = 7683;
+    state->stream_output.output[112].dst_offset = 7938;
     state->stream_output.output[112].stream = 1;
     state->stream_output.output[113].register_index = 62;
     state->stream_output.output[113].start_component = 3;
     state->stream_output.output[113].num_components = 1;
     state->stream_output.output[113].output_buffer = 2;
-    state->stream_output.output[113].dst_offset = 7689;
+    state->stream_output.output[113].dst_offset = 7944;
     state->stream_output.output[113].stream = 1;
     state->stream_output.output[114].register_index = 5;
     state->stream_output.output[114].start_component = 3;
     state->stream_output.output[114].num_components = 7;
     state->stream_output.output[114].output_buffer = 1;
-    state->stream_output.output[114].dst_offset = 7695;
+    state->stream_output.output[114].dst_offset = 7950;
     state->stream_output.output[114].stream = 1;
     state->stream_output.output[115].register_index = 11;
     state->stream_output.output[115].start_component = 3;
     state->stream_output.output[115].num_components = 6;
     state->stream_output.output[115].output_buffer = 7;
-    state->stream_output.output[115].dst_offset = 7701;
+    state->stream_output.output[115].dst_offset = 7956;
     state->stream_output.output[115].stream = 1;
     state->stream_output.output[116].register_index = 17;
     state->stream_output.output[116].start_component = 3;
     state->stream_output.output[116].num_components = 5;
     state->stream_output.output[116].output_buffer = 6;
-    state->stream_output.output[116].dst_offset = 7707;
+    state->stream_output.output[116].dst_offset = 7962;
     state->stream_output.output[116].stream = 1;
     state->stream_output.output[117].register_index = 23;
     state->stream_output.output[117].start_component = 3;
     state->stream_output.output[117].num_components = 4;
     state->stream_output.output[117].output_buffer = 5;
-    state->stream_output.output[117].dst_offset = 7713;
+    state->stream_output.output[117].dst_offset = 7968;
     state->stream_output.output[117].stream = 1;
     state->stream_output.output[118].register_index = 29;
     state->stream_output.output[118].start_component = 3;
     state->stream_output.output[118].num_components = 3;
     state->stream_output.output[118].output_buffer = 4;
-    state->stream_output.output[118].dst_offset = 7719;
+    state->stream_output.output[118].dst_offset = 7974;
     state->stream_output.output[118].stream = 1;
     state->stream_output.output[119].register_index = 35;
     state->stream_output.output[119].start_component = 3;
     state->stream_output.output[119].num_components = 2;
     state->stream_output.output[119].output_buffer = 3;
-    state->stream_output.output[119].dst_offset = 7725;
+    state->stream_output.output[119].dst_offset = 7980;
     state->stream_output.output[119].stream = 1;
     state->stream_output.output[120].register_index = 41;
     state->stream_output.output[120].start_component = 3;
     state->stream_output.output[120].num_components = 1;
     state->stream_output.output[120].output_buffer = 2;
-    state->stream_output.output[120].dst_offset = 7731;
+    state->stream_output.output[120].dst_offset = 7986;
     state->stream_output.output[120].stream = 1;
     state->stream_output.output[121].register_index = 47;
     state->stream_output.output[121].start_component = 3;
     state->stream_output.output[121].num_components = 7;
     state->stream_output.output[121].output_buffer = 1;
-    state->stream_output.output[121].dst_offset = 7737;
+    state->stream_output.output[121].dst_offset = 7992;
     state->stream_output.output[121].stream = 1;
     state->stream_output.output[122].register_index = 53;
     state->stream_output.output[122].start_component = 3;
     state->stream_output.output[122].num_components = 6;
     state->stream_output.output[122].output_buffer = 7;
-    state->stream_output.output[122].dst_offset = 7743;
+    state->stream_output.output[122].dst_offset = 7998;
     state->stream_output.output[122].stream = 1;
     state->stream_output.output[123].register_index = 59;
     state->stream_output.output[123].start_component = 3;
     state->stream_output.output[123].num_components = 5;
     state->stream_output.output[123].output_buffer = 6;
-    state->stream_output.output[123].dst_offset = 7749;
+    state->stream_output.output[123].dst_offset = 8004;
     state->stream_output.output[123].stream = 1;
     state->stream_output.output[124].register_index = 2;
     state->stream_output.output[124].start_component = 3;
     state->stream_output.output[124].num_components = 4;
     state->stream_output.output[124].output_buffer = 5;
-    state->stream_output.output[124].dst_offset = 7755;
+    state->stream_output.output[124].dst_offset = 8010;
     state->stream_output.output[124].stream = 1;
     state->stream_output.output[125].register_index = 8;
     state->stream_output.output[125].start_component = 3;
     state->stream_output.output[125].num_components = 3;
     state->stream_output.output[125].output_buffer = 4;
-    state->stream_output.output[125].dst_offset = 7761;
+    state->stream_output.output[125].dst_offset = 8016;
     state->stream_output.output[125].stream = 1;
     state->stream_output.output[126].register_index = 14;
     state->stream_output.output[126].start_component = 3;
     state->stream_output.output[126].num_components = 2;
     state->stream_output.output[126].output_buffer = 3;
-    state->stream_output.output[126].dst_offset = 7767;
+    state->stream_output.output[126].dst_offset = 8022;
     state->stream_output.output[126].stream = 1;
     state->stream_output.output[127].register_index = 20;
     state->stream_output.output[127].start_component = 3;
     state->stream_output.output[127].num_components = 1;
     state->stream_output.output[127].output_buffer = 2;
-    state->stream_output.output[127].dst_offset = 7773;
+    state->stream_output.output[127].dst_offset = 8028;
     state->stream_output.output[127].stream = 1;
     state->report_compile_error = 1;
 }
@@ -4838,7 +4838,7 @@ static void filled_shader_state(struct pipe_shader_state *state)
 static void filled_compute_state(struct pipe_compute_state *state)
 {
     memset(state, 0, sizeof *state);
-    state->static_shared_mem = 8775;
+    state->static_shared_mem = 73311;
 }
 
 
