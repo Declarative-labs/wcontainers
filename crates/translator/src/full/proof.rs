@@ -538,7 +538,8 @@ impl<G: Guest> FullEmitter<'_, G> {
         // x: the counter as the comparison reads it in the first turn; y: the bound.
         self.read(Value::Reg(c.bit), domain, x);
         self.read(c.bound, domain, y);
-        if matches!(domain, Domain::U64 | Domain::S64) && !matches!(c.relation, Relation::Ne) {
+        // Both start within the domain (a 32-bit read always does), so no sum or product below overflows.
+        if !matches!(c.relation, Relation::Ne) {
             for v in [x, y] {
                 within(&mut self.sink(), v, dmin, dmax, 0);
             }
