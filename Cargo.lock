@@ -4447,6 +4447,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-channel"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-volatile-bytes",
+]
+
+[[package]]
 name = "wcontainers-clock"
 version = "0.1.0"
 
