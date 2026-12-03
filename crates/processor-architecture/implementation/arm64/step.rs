@@ -266,6 +266,10 @@ pub fn simulate_stated<LevelSpecific>(
     ensures
         is_stated_outcome(stated_effect(instruction, *old(processor), word), *old(processor), *final(processor), outcome),
 {
+    // The encoding's terms are passed on whole: their definitions are left closed, so a wrong argument fails here.
+    hide(fixed_bits);
+    hide(decoded_documented);
+    hide(listed_operands);
     let encoding = to_listed_encoding(instruction)?;
     simulate_operation(instruction, to_documented_operation(instruction), encoding.operands, processor, word)
 }
