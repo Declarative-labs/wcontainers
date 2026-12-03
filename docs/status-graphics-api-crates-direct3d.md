@@ -11,6 +11,110 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## XIII. Run of 2026-12-03 morning: GPU virtual addresses on the (resource, offset) line (logs d3d/evidence/run-1207/)
+
+His main 850e27cfe (the channel's single buffer read form) merged with a normal merge (53e7db6bc); no interface file of
+his differs here (0 of his files beside his interface.rs files differ, MEASURED). The bar at the merge passed (gacd401,
+exit 0). Every job ran on the ARM64 machine.
+
+### XIII.1 The GPU address line (src/api.rs `Exception::Addresses`, `Exception::AddressOf`, `Need`)
+- The trait: `GpuAddress { resource: &Resource, offset: u64 }` (interface.rs, a new mapping row `GpuAddress`). The root
+  views (SetGraphicsRootConstantBufferView, SetComputeRootConstantBufferView, SetComputeRootUnorderedAccessView) take one;
+  D3D12_VERTEX_BUFFER_VIEW, D3D12_INDEX_BUFFER_VIEW and D3D12_STREAM_OUTPUT_BUFFER_VIEW are generic over their addresses
+  (`u64` as C lays them out, `GpuAddress` in a call; the stream output's two are `Option`, none when its size is zero:
+  "this member isn't used and can be any value"). GetGPUVirtualAddress left the trait: the serving glue answers it.
+- What the system reads from an address (`Need`): one byte for a root view (its size is the root signature's and the
+  shader's), the view's SizeInBytes for a vertex, index or stream output buffer, 4 bytes for the filled size ("a 32-bit
+  quantity", direct3d12/stream-output-counters).
+- The calling glue: each resource CreateCommittedResource made records the system's GetGPUVirtualAddress and the
+  description's width, for a buffer only (D3D12_RESOURCE_DIMENSION_BUFFER, of some bytes; d3d12.h answers zero for a
+  texture), and the device that made it (`record_buffer`, `made_by_device`). An address passes only as start + offset of
+  a buffer so recorded, of the call's device, the bytes read within its width (templates buffers.rs
+  `system_buffer_address`).
+- The serving glue: each buffer CreateCommittedResource serves gets a range of its own, taken before the implementation
+  is asked (none left: E_OUTOFMEMORY), its width from a start aligned to 64 KiB (D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT)
+  above every 32-bit number, never given twice; it answers GetGPUVirtualAddress itself (zero for a texture or another
+  object). An address is decoded to (buffer, offset) by the range holding it and refused for an address in no live
+  buffer's range, bytes read past its width, a buffer of another device, or no device on either side (`served_buffer`).
+  A resource CreateCommittedResource makes is served only with its device recorded, as lists and heaps are.
+- Chosen: the room check is one comparison (`fits`: the bytes read end at or before the width), so that zero bytes at
+  the end pass and one byte does not; a root view reads at least one byte.
+
+### XIII.2 The check's non-blocking items
+- DR3 and DR4 (the door's no-device branch, reached only when the device's last reference goes during its method): now
+  reached by a test. The recorder gained `during_next(place, run)`, which runs a test's code at the start of the next call
+  of a place, as another thread of the caller's could. Tests release the device's last reference during each of the
+  device's eight making methods (a list asked of each, a heap of CreateDescriptorHeap, a buffer of CreateCommittedResource)
+  through both glues, and from C: each is refused (E_NOINTERFACE), its object given back, its number or range given back.
+- A shader-visible RTV or DSV heap: d3d12.h's flag is invalid on them, so `shader_visible` now holds only for a CBV_SRV_UAV
+  or SAMPLER heap. Such a heap has no GPU start in either glue, and its GPU descriptors are refused (tests in both glues).
+- A child holding its device: not changed. Holding the device would make "no device on either side" unreachable, which
+  this run's task asks to test; it is a question for the orchestrator (XIII.5).
+- An owner comparison for object arguments (a resource of another device passed to CreateRenderTargetView): not added; a
+  question for the orchestrator (XIII.5), because an object no device method made (a swap chain's buffer) has no device
+  the glue knows.
+- The report's commit count is stated from `git log` this time (XIII.4).
+
+### XIII.3 Tests stating each outcome (tests/descriptors, C over both glues, default and AddressSanitizer)
+- Serving glue over the recorder: a buffer's address is a range of its own (above 2^32, aligned to 64 KiB, the next one
+  the aligned end of the last; a texture, a buffer of no bytes, another object and a released buffer answer zero); an
+  address reaches the implementation as `#Resource@<identity> at byte <offset>` in each of the six methods, every field of
+  each view logged; refused before the implementation, each: at the width (each root view), below, between ranges, null,
+  the largest, below every range, a view's last byte past the buffer, a null filled size, a dead buffer (its range never
+  given again); the owner cases for each of the six methods: same device, the other one, another device's buffer,
+  another device's list, a list with no device, a buffer with no device, neither, and each stream output address alone;
+  a resource another method made has no address; a buffer past the room is refused with E_OUTOFMEMORY before the
+  implementation is asked; an object made while its device is released is refused.
+- Calling glue over the stand-in (its buffers blocks of exactly their width, every byte the system reads read): the
+  system is passed start + offset and every field of each view; refused, each: at the width (each root view), past the
+  width, a two-view call with one past, a stream output to the end and one byte past, a texture (the stand-in answers it
+  an address), a zero address, a resource another method made, a resource or list the export made, and the owner cases
+  for each of the six methods.
+- Both glues over the recorder: each of the six methods; each making method of the device with its device released.
+- Unit tests (addresses_tests.rs, buffers_tests.rs, heaps_tests.rs): the rules of numbers, the record, the ranges.
+
+### XIII.4 Results (MEASURED)
+| Run | Commit | Result |
+|---|---|---|
+| merge check (gacd401) | 53e7db6bc | exit 0: SAME AS WRITTEN, check, clippy, Direct3D 12 tests |
+| plants, every list (gacd404) | 81fda08ce | 298: 283 caught, 14 survived, 1 invalid (a plant of mine); each survivor a missing test, added |
+| plants, every list (gacd408) | 0540d87a0 | 301: 297 caught, 4 survived (a stream output's two addresses of one buffer); tests added |
+| templates cargo-mutants (gacd405) | 81fda08ce | 212: 142 caught, 70 unviable, 0 missed |
+| generator cargo-mutants, lines since ed84c4285 (gacd405) | 81fda08ce | 244: 214 caught, 22 unviable, 8 missed, all in code no line reaches; removed (5fd33f3a4, 7a2c28c2a) |
+| generator cargo-mutants, the removals' lines (gacd410) | 7a2c28c2a | 12: 11 caught, 1 unviable, 0 missed |
+| plants, every list (gacd412) | 066848905 | 301 of 301 caught, every baseline status 0 |
+| bar, C test under ASan, Direct3D 12 fuzz (gacd413) | 066848905 | exit 0 after 2393 s (below) |
+| gate (gacd406): bar, C test under ASan, linter, unsafe, fuzz 3 seeds x 10M under ASan | 81fda08ce | exit 0 after 11701 s: hostile 2569, 2697, 2665 s; C caller 297, 269, 284 s; Direct3D 12 94, 95, 92 s; all status 0, 0 reports |
+
+81fda08ce and 066848905 hold the same glue: between them only the descriptor C test (its template and its generated
+main.rs) and the generator's removal of code no line reaches changed, and the generator writes the same crates (SAME AS
+WRITTEN at 066848905).
+
+The bar at 066848905 (gacd413): generated twice, identical and the same as written; check, clippy, windows-gnu and
+windows-msvc check, windows-gnu tests check, tests, length, exact default and ASan, tests under ASan (0 reports), the C
+caller (753 of 755 cases, 9 of 9 exports), the descriptor and address C test default and under ASan (0 reports): all
+status 0. Direct3D 12: "88 lines directly, 88 through both glues" (76 before: the six methods and the buffer). Marks
+1085. Direct3D 12's fuzz through both glues under ASan, seeds 31, 32, 33, 10 million calls each: status 0, 0 reports,
+the six address methods reaching the implementation 29,626 to 91,659 times each.
+
+Linter at 81fda08ce (gacd406): 32,501 findings (+196 on 548704f4b): magic_literal +158, summary_not_one_line +14,
+constant_defined_twice +10, public_outside_interface +6, summary_too_long +4, comment_too_long +3, number_constant_without_link
++2, comment_budget_exceeded +1, summary_starts_with_name +1, summary_not_one_sentence -3. INFERRED: the literals are the
+suite's and the driver's buffer description and address arguments and the glues' read sizes. No lint table was lowered
+and no exclusion added. The generator's own clippy has 4 findings, all older than this run.
+
+### XIII.5 For the orchestrator (one line each)
+- Should a Direct3D 12 object hold its device, as d3d12.h's objects do (INFERRED)? It would make the "no device on either
+  side" case unreachable, which this run's task asks to test: templates heaps.rs `device_record` would also push the
+  device's `Counted`.
+- Should an object argument of a kind the lines record by device (a resource, a heap, a list) be refused when recorded
+  with another device (CreateRenderTargetView, CopyBufferRegion, SetDescriptorHeaps)? An object no device method made
+  (a swap chain's buffer) has none, so the rule would refuse only another device's.
+
+### XIII.6 Next
+D3, the rest, part 3: CreateGraphicsPipelineState and CreateComputePipelineState (descriptions holding shader bytecode,
+the input layout, stream output and the root signature). Waits on nothing.
+
 ## XII. Run of 2026-12-03 night: owner refusals with no device, and GPU descriptors (logs d3d/evidence/run-1206/)
 
 His main 2cdee58f9 (a capability table constructor, one failure type per method) merged with a normal merge
