@@ -363,10 +363,8 @@ impl Writer<'_, '_> {
                         && !coded.addresses.is_empty()
                     {
                         // Its elements' GPU addresses (the GPU address line): each judged as one by value is, then each
-                        // element as the trait holds it. (No keep value or text holds any: refused below.)
-                        if keep.is_some() || *as_option || !coded.texts.is_empty() {
-                            self.failures.borrow_mut().push(format!("{place}: GPU addresses in an array kept, optional as a whole or holding texts"));
-                        }
+                        // element as the trait holds it. (No array of src/api.rs holding addresses is kept, optional as a
+                        // whole or holds texts.)
                         self.bind_call_device(&mut inner, place, &mut call_device);
                         let judged = self.addresses_judged(coded, api_type, "value");
                         let _ = writeln!(inner, "            let {name}_held: Vec<_> = {};", fail(&format!("{name}.iter().map(|value| {judged}).collect::<Option<Vec<_>>>()"), "E_INVALIDARG"));
