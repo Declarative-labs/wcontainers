@@ -2108,12 +2108,10 @@ const SLOT_CALLS: [(i32, u32, bool); 5] = [(0, 32, false), (1, 16, false), (2, 1
 /// `wc_caller_slots`'s number of vertex elements made (a count, no first slot) and given back.
 const VERTEX_ELEMENTS: i32 = 4;
 
-/// The (start, count, unbind) lists tried against a bound (no start where there are no `slots`).
+/// The (start, count, unbind) lists tried against a bound (no start where there are no `slots`), each once.
 ///
-/// Each term in turn, the others at every pattern of 1 and 0, at: 0, the bound reached, one past it, 2^32 less the
-/// others (a 32-bit sum wraps to 0) and u32::MAX; each list once.
-///
-/// Each pair of terms is past the bound with the rest 0, so a sum leaving one term out accepts a list.
+/// Each term in turn at 0, the bound, one past it, where a 32-bit sum wraps, and u32::MAX; the others at every pattern
+/// of 1 and 0, so a sum leaving out any one term accepts some list.
 fn slot_cases(bound: u32, unbinds: bool, slots: bool) -> Vec<[u32; 3]> {
     let terms = if unbinds { 3 } else { 2 };
     let first = if slots { 0 } else { 1 };
@@ -2288,9 +2286,9 @@ fn program_of(stage: i32) -> usize {
 /// The plain data of a program wc_caller_program_create gives.
 #[derive(Clone, Copy)]
 enum Filled {
-    /// Zero, with streamed outputs counted.
+    /// All zero but the count of streamed outputs.
     Zero,
-    /// caller.c's own (`filled_shader_state`, `filled_compute_state`).
+    /// What caller.c fills (`filled_shader_state`, `filled_compute_state`).
     Own,
     /// Zero, with streamed outputs counted and each output numbered by its place.
     Numbered,
@@ -2310,22 +2308,17 @@ fn program_made(context: usize, which: i32, given: bool, form: u32, program: usi
 
 /// Every program of each stage made from Mesa's shader, bound, unbound and given back.
 ///
-/// The implementation receives the very shader Mesa gave, as the bridge's received program of its stage, with the
-/// plain data caller.c filled. A binding or a give back of a program already given back reaches nothing.
-///
-/// No value of the implementation and no memory is left. A process of its own.
+/// The implementation receives the very shader Mesa gave, of its stage, with caller.c's plain data. A program given
+/// back reaches nothing again. Nothing is left. A process of its own.
 #[test]
 fn programs_made_bound_and_given_back() {
     panicking_runs(&["programs".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// Every program Mesa gives in a way a driver must refuse is refused, and given back where the driver owns it.
+/// Every program a driver must refuse is refused, and given back where the driver owns it.
 ///
-/// No structure; a structure of another form (TGSI, or none Mesa declares: no program the driver owns, which its maker
-/// then gives back itself); no program; a program of each other stage; more streamed outputs counted than its 128.
-///
-/// None reaches the implementation, and nothing is left. One counting all 128, each output numbered by its place, is
-/// taken as given. A process of its own.
+/// No structure, another form (its maker keeps the program), no program, another stage, more than 128 outputs: none
+/// reaches the implementation. All 128, each numbered, are taken as given. Nothing is left. A process of its own.
 #[test]
 fn programs_refused_and_given_back() {
     panicking_runs(&["refused programs".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
