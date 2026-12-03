@@ -426,13 +426,9 @@ fn convert_stream(
     // the rest: every invocation has its element.
     let whole = count / GROUP;
     let most = u64::from(limits.max_compute_workgroups_per_dimension);
-    let mut runs = Vec::new();
-    let mut done = 0;
-    while done < whole {
-        let groups = (whole - done).min(most);
-        runs.push((&pipeline, done * GROUP, groups));
-        done += groups;
-    }
+    let mut runs: Vec<_> = crate::memory::pieces(whole, most)
+        .map(|(done, groups)| (&pipeline, done * GROUP, groups))
+        .collect();
     runs.push((&single, whole * GROUP, count % GROUP));
     src.used_in.set(gpu.serial);
     for (pipeline, first, groups) in runs {

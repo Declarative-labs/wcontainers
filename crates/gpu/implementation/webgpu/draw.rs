@@ -341,6 +341,12 @@ impl Caches {
         )
     }
 
+    /// How many bind groups the table holds.
+    #[cfg(test)]
+    pub(crate) fn groups(&self) -> usize {
+        self.groups.len()
+    }
+
     /// Forgets binding sets and bind groups nothing holds any more.
     pub(crate) fn prune(&mut self) {
         prune(&mut self.sets, &mut self.sets_alive);

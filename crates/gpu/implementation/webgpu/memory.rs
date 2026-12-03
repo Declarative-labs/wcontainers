@@ -1756,9 +1756,7 @@ pub(crate) fn clear_buffer_impl(
         .collect();
     let at = word_place(offset);
     let (staging, base) = staging_at(gpu, at, &block);
-    let mut done = 0;
-    while done < size {
-        let n = block_size.min(size - done);
+    for (done, n) in pieces(size, PATTERN_BLOCK) {
         copy_bytes(
             gpu,
             Stream::Main,
@@ -1768,8 +1766,14 @@ pub(crate) fn clear_buffer_impl(
             offset + done,
             n,
         );
-        done += n;
     }
+}
+
+/// The pieces of at most `most` (above zero) that cover `0..total` in order, as (start, length).
+pub(crate) fn pieces(total: u64, most: u64) -> impl Iterator<Item = (u64, u64)> {
+    (0..total)
+        .step_by(usize::try_from(most).unwrap_or(usize::MAX))
+        .map(move |at| (at, most.min(total - at)))
 }
 
 fn map_target(gpu: &WebGpu, size: u64) -> wgpu::Buffer {

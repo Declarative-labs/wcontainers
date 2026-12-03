@@ -165,9 +165,18 @@ pub(crate) fn derive(
             }
         }
     }
-    let mut dynamic = 0;
     for entries in &mut groups {
         entries.sort_by_key(|e| e.binding);
+    }
+    dynamic_offsets(&mut groups, max_dynamic);
+    Ok(groups)
+}
+
+/// Gives uniform buffers dynamic offsets in set and binding order, up to `max_dynamic` in all and
+/// [`crate::draw::MAX_GROUP_DYNAMIC`] in one group.
+pub(crate) fn dynamic_offsets(groups: &mut GroupEntries, max_dynamic: u32) {
+    let mut dynamic = 0;
+    for entries in groups {
         let mut in_group = 0;
         for e in entries {
             if let BindingType::Buffer {
@@ -184,7 +193,6 @@ pub(crate) fn derive(
             }
         }
     }
-    Ok(groups)
 }
 
 fn image_dimension(dim: ImageDimension, arrayed: bool) -> wgpu::TextureViewDimension {

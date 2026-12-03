@@ -112,11 +112,8 @@ fn merge(
         ((u64::from(limits.max_compute_workgroups_per_dimension) - 1) * GROUP * STORAGE_WORD)
             .min(limits.max_storage_buffer_binding_size - align - STORAGE_WORD)
             & !(STORAGE_WORD - 1);
-    let mut done = 0;
-    while done < size {
-        let n = (size - done).min(piece);
+    for (done, n) in crate::memory::pieces(size, piece) {
         merge_piece(gpu, stream, src, src_at + done, dst, dst_at + done, n);
-        done += n;
     }
 }
 
