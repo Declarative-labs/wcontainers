@@ -2901,6 +2901,68 @@ this run added (the 18 summary findings of bcfb19d79 fixed by one-line summaries
 Not reached, as before: 11 survivors of the last run's files, 9 reached only through a window, 1 only in the browser,
 1 by no call (`write_resource_table`); they wait on a host with a display or the browser suite with mutants.
 
+## The thirty-first run (2026-12-03): what a webgl draw hands its program, one plant per value
+
+His main is still 850e27cfe, an ancestor of the branch (no merge needed); his 35 top-level interface files are
+byte-identical to it and the lock is unchanged (MEASURED). Evidence is in scratch graphics-implementations/evidence/r31.
+ARM64 only.
+
+- (1) The check's blocking item: its plant w05 (apply_vertices ignores the vertex binding's offset) survived the whole
+  webgl suite, as every webgl `VertexBinding` had offset 0. The class is every value a webgl draw hands its program:
+  streams (binding and attribute offsets, stride, step rate, buffer), indices (offset, first, format, buffer), the
+  draw's numbers (first vertex, base vertex, first instance, instances, also in fans and in rewritten indices),
+  uniform blocks (buffer, offset, size, point), textures and samplers (unit, level range, base and size uniforms),
+  immediates of every type, viewport, depth range, scissor, blend constant and stencil reference, and each guard that
+  skips handing one over again: 114 plants at 270c4c439, one per argument of each call, per field of each copy and
+  per guard (scratch evidence/r31/tools/make_plants.py). 26 survived, w05 among them.
+- New checks in examples/common/checks.rs (run natively on Mesa by tests/checks_on_mesa.rs, on ANGLE by tests/suite.rs
+  and in Chrome by examples/browser.rs), each stating its values from the interface's rules:
+  `streams_read_at_their_offsets` (eight point draws of one pass, streams bound at 0, 16, 0 again, another buffer,
+  attribute offsets and strides not tight, a step rate of 2, indices at byte offsets 2 and 4, base vertices and first
+  instances: each pixel's vertex, instance and both elements stated); `uniform_blocks_read_their_own_buffers_and_ranges`
+  (two blocks in one program, their buffers swapped between draws, a 16-byte range then a 32-byte one of one buffer,
+  viewports at y 1); `sampled_views_read_only_their_levels` (level 1 of a one-level view clamps to its level 0);
+  `a_draw_without_streams_after_a_streams_buffer_is_destroyed`; `blend_constants_weigh_each_channel`;
+  `immediates_of_every_type_reach_the_program` (scalars and vectors of 1 to 4 of each kind, the nine matrix shapes, at
+  WGSL's offsets); `fans_and_rewritten_indices_keep_their_numbers` (sequential and guest fans, the ring's later parts,
+  rewritten indices with instances and base vertices).
+- Removed, each shown by its survivor and a reason: the attribute count in apply_vertices' changed guard (v11: a
+  layout's id is never reused and never 0, so the same id holds as many attributes); the index binding of the call
+  draw_unrestarted hands draw_from (u04: draw_from reads the index from the held copy only, so the call's is `None`);
+  the fan's own restart rewrite (f09: `draw` rewrites such indices itself, as any index buffer's, the result the same).
+  The last costs such a fan one read back of its indices (INFERRED: rare, a fan with GL's restart value and no
+  restart).
+
+Plants and cargo-mutants (MEASURED, the whole webgl suite on Mesa's surfaceless EGL, baseline passed):
+
+| What | Commit | Count | Caught | Unviable | Survived or missed |
+|---|---|---|---|---|---|
+| the check's ten webgl plants, inside the list below | 270c4c439 | 10 | 9 | 0 | 1 (w05) |
+| plants: every value a webgl draw hands its program | 270c4c439 | 114 | 88 | 0 | 26 |
+| the same with the new plants of immediates and fans | 35c7d78d3 | 127 | 126 | 0 | 1 (f09) |
+| the same after the removals (f08, f09, u04, v11 gone with their code) | 3fa398d08 | 125 | 124 | 0 | 1 (f05) |
+| the same after a guest fan of the check takes a base vertex | 12b3ca1ec | 125 | 125 | 0 | 0 |
+| cargo-mutants `--in-diff` over every changed `.rs` file | 35c7d78d3 | 5 | 4 | 1 | 0 |
+| the same | 3fa398d08 | 8 | 7 | 1 | 0 |
+
+cargo-mutants mutates implementation.rs only: the checks are included by `#[path]` from tests and examples, which it
+does not walk; the plants above stand for them.
+
+f05 (a guest fan loses its base vertex) survived at 3fa398d08 once the fan's own rewrite was gone: every guest fan of
+the check had base vertex 0. Its second fan now reads indices 4, 5, 6 with base vertex 6.
+
+At 3fa398d08 (MEASURED): webgl native 183 passed (176 at the last run), OpenGL ES direct 18, recording 377; in Chrome
+155 the fan, immediates and stream checks pass (3 passed; all 7 new checks and the two older stream and immediates
+checks at 35c7d78d3, 9 passed); wasm32 libraries, examples and clippy exit 0; CLIPPY-GPU, CLIPPY-NIR and FMT 0. At
+12b3ca1ec: webgl native 183 passed, OpenGL ES direct 18; CLIPPY-GPU, CLIPPY-NIR and FMT 0. At 35c7d78d3:
+every graphics package checks with Mesa as before (opengl 1,412 errors, 1,403 `unsafe`; nir all-targets 47; the rest
+0); webgpu on lavapipe 358 passed, the known 3 failed, 4 ignored; shaders 158 passed, 5 ignored; the shared suite in
+Chrome 89 passed. The linter's findings: 92,432 in the workspace; on lines this run added 507, all `magic_literal`
+(the stated values of the new checks), a text rule the brief leaves for after the moves.
+
+Not reached, as before: 11 survivors of earlier runs' files, 9 reached only through a window, 1 only in the browser,
+1 by no call (`write_resource_table`); they wait on a host with a display or the browser suite with mutants.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -3045,3 +3107,8 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   run's .rs diff adds no line naming `unsafe`; no marked exception written; no new dependency (the lock unchanged).
   Tools on the machine only: cargo-mutants 27.1.0, the linter build, deleted at the end. No hostile-guest suite
   exists, none was run.
+- Thirty-first run (e33d42785 to the record): the same 424 lines (MEASURED with count-unsafe.sh at 270c4c439 and
+  3fa398d08: webgpu 19, shaders 71, shader-converters 5, nir 56, opengl 261, test-window 12, the rest 0; BLOCK 0); the
+  run's .rs diff adds no line naming `unsafe`; no marked exception written; no new dependency (the lock unchanged).
+  Tools on the machine only: cargo-mutants 27.1.0, wasm-bindgen-cli, playwright-core, the linter build, deleted at the
+  end. No hostile-guest suite exists, none was run.
