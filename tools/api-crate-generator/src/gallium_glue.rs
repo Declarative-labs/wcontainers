@@ -671,9 +671,10 @@ fn caller_fills(header: &Header) -> Result<(String, String), String> {
 /// The plain data beside a program, each structure that carries one (C function, Rust constant, structure).
 const PROGRAM_FILLS: &[(&str, &str, &str)] = &[("filled_shader_state", "SHADER_FILLED", "pipe_shader_state"), ("filled_compute_state", "COMPUTE_FILLED", "pipe_compute_state")];
 
-/// The hostile caller's plain data beside a program, every field the trait carries a value of its own (caller.c's
-/// `filled_shader_state` and `filled_compute_state`, which leave the program to their caller), and the owned structure
-/// each must reach the implementation as (tests/served.rs's `SHADER_FILLED` and `COMPUTE_FILLED`).
+/// The hostile caller's plain data beside a program, each field the trait carries a value of its own.
+///
+/// caller.c's `filled_shader_state` and `filled_compute_state` (which leave the program to their caller), and the owned
+/// structure each must reach the implementation as (tests/served.rs's `SHADER_FILLED` and `COMPUTE_FILLED`).
 fn program_fills(header: &Header) -> Result<(String, String), String> {
     // (Past every value the resource template takes.)
     let mut counter = 7000_u64;

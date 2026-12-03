@@ -741,11 +741,12 @@ fn convert(kind: &FieldKind, place: &str) -> String {
     }
 }
 
-/// The parameter of a mirror's `owned` that makes a shader by stage of the caller's stage (`owning_prepared`).
-/// The bridge's shaders by stage that Mesa's frontend hands a driver (`pipe_shader_state.ir.nir`): a Mesa driver's
-/// serving glue takes them (crates/gallium's direct crate), each `taking`.
+/// The bridge's shaders by stage that Mesa's frontend hands a driver (`pipe_shader_state.ir.nir`).
+///
+/// A Mesa driver's serving glue takes them (crates/gallium's direct crate), each by `taking`.
 const GIVEN_TO_DRIVERS: &[&str] = &["wc_received"];
 
+/// The parameter of a mirror's `owned` that makes a shader by stage of the caller's stage (`owning_prepared`).
 fn owning_parameter(handle: &str) -> String {
     format!("owning_{}", handle.trim_start_matches("wc_"))
 }
@@ -1113,7 +1114,7 @@ pub fn generate(texts: &[String], out: &std::path::Path) -> Result<String, Strin
         // shader is its own and of the stage.
         let given = if GIVEN_TO_DRIVERS.contains(&handle.as_str()) {
             marks += 1;
-            format!("\n    /// Takes a shader Mesa's frontend gave a driver, which the driver owns from then on; None for null.\n    ///\n    /// p_state.h:300: \"the driver takes ownership of the nir_shader\"; a `struct {handle}` is that `nir_shader` (bridge.h).\n    ///\n    /// # Safety\n    ///\n    /// `nir` is null or a `nir_shader` of the stage `S` names, which the caller owns and gives up here: nothing else frees\n    /// or uses it after.\n    #[expect(unsafe_code, reason = \"p_state.h:300: a driver owns the nir_shader Mesa gives it; only the caller knows the shader is its own and of the stage S names\")]\n    pub unsafe fn taking(nir: *mut c_void) -> Option<Self> {{\n        Self::owning(nir)\n    }}\n")
+            format!("\n    /// Takes a shader Mesa's frontend gave a driver, which the driver owns from then on; None for null.\n    ///\n    /// p_state.h:300: \"the driver takes ownership of the nir_shader\"; a `struct {handle}` is that `nir_shader`.\n    ///\n    /// # Safety\n    ///\n    /// `nir` is null or a `nir_shader` of the stage `S` names, owned by the caller and given up here.\n    #[expect(unsafe_code, reason = \"p_state.h:300: a driver owns the nir_shader Mesa gives it; only the caller knows the shader is its own and of the stage S names\")]\n    pub unsafe fn taking(nir: *mut c_void) -> Option<Self> {{\n        Self::owning(nir)\n    }}\n")
         } else {
             String::new()
         };

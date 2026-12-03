@@ -1105,8 +1105,10 @@ void wc_caller_program_free(uintptr_t program)
 
 /* A program made through the context at `context` by its maker `which` (0 to 5: create_vs_state, create_fs_state,
  * create_gs_state, create_tcs_state, create_tes_state, create_compute_state): no structure where `given` is 0; else one
- * of the form `form` (an enum pipe_shader_ir, or a value of none) carrying `program`, its plain data caller.c's own
- * (`filled`) or zero with `num_outputs` streamed outputs counted. The state made as an address, or 0. */
+ * of the form `form` (an enum pipe_shader_ir, or a value of none) carrying `program`. Its plain data: caller.c's own
+ * where `filled` is 1; else zero with `num_outputs` streamed outputs counted, and where `filled` is 2 each output i
+ * numbered by i: register_index i % 64, start_component i % 4, num_components i % 8, output_buffer i / 8 % 8,
+ * dst_offset i, stream i / 4 % 4. The state made as an address, or 0. */
 uintptr_t wc_caller_program_create(uintptr_t context, int which, int given, uint32_t form, uintptr_t program, int filled, uint32_t num_outputs)
 {
     struct pipe_context *ctx = (struct pipe_context *)context;
@@ -1121,11 +1123,20 @@ uintptr_t wc_caller_program_create(uintptr_t context, int which, int given, uint
         return (uintptr_t)ctx->create_compute_state(ctx, given ? &compute : NULL);
     }
     struct pipe_shader_state state;
-    if (filled) {
+    if (filled == 1) {
         filled_shader_state(&state);
     } else {
         memset(&state, 0, sizeof state);
         state.stream_output.num_outputs = num_outputs;
+    }
+    for (unsigned i = 0; filled == 2 && i < PIPE_MAX_SO_OUTPUTS; i++) {
+        struct pipe_stream_output *output = &state.stream_output.output[i];
+        output->register_index = i % 64;
+        output->start_component = i % 4;
+        output->num_components = i % 8;
+        output->output_buffer = i / 8 % 8;
+        output->dst_offset = i;
+        output->stream = i / 4 % 4;
     }
     state.type = (enum pipe_shader_ir)form;
     state.ir.nir = (struct nir_shader *)program;
