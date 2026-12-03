@@ -14,7 +14,7 @@ use wcontainers_gpu::{
 };
 use wcontainers_gpu_webgpu::WebGpu;
 
-fn device() -> WebGpu {
+pub(super) fn device() -> WebGpu {
     let backends = match std::env::var("WEBGPU_API").as_deref() {
         Ok("dx12") => wgpu::Backends::DX12,
         Ok("vulkan") => wgpu::Backends::VULKAN,
@@ -26,7 +26,7 @@ fn device() -> WebGpu {
         .0
 }
 
-fn words(v: u32) -> Vec<u8> {
+pub(super) fn words(v: u32) -> Vec<u8> {
     (0..4u32).flat_map(|i| (v + i).to_le_bytes()).collect()
 }
 
@@ -99,7 +99,7 @@ fn ordered_write_in_a_pass_splits_it() {
     );
 }
 
-fn read_buffer_back(
+pub(super) fn read_buffer_back(
     b: &mut WebGpu,
     buffer: &<WebGpu as Gpu>::Buffer,
     size: u64,
@@ -112,14 +112,14 @@ fn read_buffer_back(
     .unwrap()
 }
 
-fn finish(b: &mut WebGpu, rb: <WebGpu as Gpu>::Readback, len: usize) -> Vec<u8> {
+pub(super) fn finish(b: &mut WebGpu, rb: <WebGpu as Gpu>::Readback, len: usize) -> Vec<u8> {
     b.wait_read(&rb);
     let mut got = vec![0; len];
     b.finish_read(rb, &mut got);
     got
 }
 
-fn buffer(
+pub(super) fn buffer(
     b: &mut WebGpu,
     size: u64,
     usage: BufferUsage,

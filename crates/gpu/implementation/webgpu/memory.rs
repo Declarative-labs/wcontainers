@@ -2111,7 +2111,7 @@ fn resolved(
 
 /// Adds the counts of the resolved spare slots `pairs` names (place in `sums`, slot in
 /// `spare`) into the resolved results; regions as (buffer, offset, size).
-fn add_segments(
+pub(crate) fn add_segments(
     gpu: &mut WebGpu,
     sums: (&wgpu::Buffer, u64, u64),
     spare: (&wgpu::Buffer, u64, u64),

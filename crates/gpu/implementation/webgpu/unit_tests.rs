@@ -54,6 +54,7 @@ mod arena_ranges;
 mod arena_slices;
 mod bindings;
 mod bounds;
+mod carried_queries;
 mod copies;
 mod copy_routes;
 mod depth_probe;
