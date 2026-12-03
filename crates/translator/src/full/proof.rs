@@ -828,9 +828,9 @@ impl<G: Guest> FullEmitter<'_, G> {
     }
 
     /// Set i64 local `to` to an induction's step as `domain` reads its changes: sign extended from 32 bits
-    /// when only the low 32 bits count.
+    /// when only the low 32 bits count (a 32-bit change is only ever read at 32 bits).
     fn step_value(&mut self, i: &Induction, domain: Domain, to: u32) {
-        let narrow = i.bits == U32_BITS || matches!(domain, Domain::U32 | Domain::S32);
+        let narrow = matches!(domain, Domain::U32 | Domain::S32);
         self.read(i.step, if narrow { Domain::S32 } else { Domain::S64 }, to);
         let mut s = self.sink();
         if let Value::Imm(_) = i.step
