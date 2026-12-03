@@ -50,31 +50,6 @@ impl Writer<'_, '_> {
         Some((device_kind, resource_kind))
     }
 
-    /// The kinds with a method taking a GPU address of the line (src/api.rs `AddressOf`), by value or in a structure.
-    fn address_user_kinds(&self, api: usize) -> BTreeSet<usize> {
-        if self.address_kinds(api).is_none() {
-            return BTreeSet::new();
-        }
-        self.g
-            .read
-            .interfaces
-            .iter()
-            .filter(|(key, interface)| {
-                self.g.interface_api.get(*key) == Some(&api)
-                    && interface.methods.iter().any(|method| {
-                        let place = format!("{}::{}", key.1, method.name);
-                        let mut seen = BTreeSet::new();
-                        let mut found = Vec::new();
-                        for param in &method.params {
-                            super::uint64s(&self.g.read.records, &place, &param.name, &param.ty, &mut seen, &mut found);
-                        }
-                        found.iter().any(|(owner, field)| self.g.address_of(owner, field).is_some())
-                    })
-            })
-            .filter_map(|(key, _)| self.g.kind_of.get(key).copied())
-            .collect()
-    }
-
     /// An expression converting the structure `value` (as the trait holds it) to its C form (`<u64>`), each GPU address the
     /// system's of a buffer the calling glue recorded, of the call's device `device`, the bytes read within its width; an
     /// address a field leaves unused passed as zero. None when any is refused.
@@ -122,9 +97,11 @@ impl Writer<'_, '_> {
             Exception::DescriptorOf { method, .. } => method.split("::").next().and_then(|interface| self.g.interface_api.keys().find(|k| k.1 == interface)).and_then(|k| self.g.kind_of.get(k)).copied(),
             _ => None,
         });
-        // The GPU address line's resource, and the kinds whose methods take its addresses.
+        // The GPU address line's resource. (The kinds whose methods take its addresses are the descriptor line's users: in
+        // Direct3D 12, the command list. A kind that is neither has no device recorded, and every address it is passed is
+        // refused.)
         let resource = self.address_kinds(api).map(|(_, resource)| resource);
-        std::iter::once(heap_kind).chain(users).chain(resource).chain(self.address_user_kinds(api)).filter(|&kind| kind != device_kind).collect()
+        std::iter::once(heap_kind).chain(users).chain(resource).filter(|&kind| kind != device_kind).collect()
     }
 
     /// The calling glue's own fields of a kind's object type beyond its object, each with its type: the descriptor line's
@@ -509,10 +486,10 @@ impl Writer<'_, '_> {
                         args.push(format!("{{ let held = {name}; {raw} }}"));
                     }
                 }
-                Part::ValuesIn { element, count, optional, size, .. } if matches!(element.as_ref(), Part::StructIn { .. }) => {
-                    // Structures copied as C lays them out, into words so that the system reads them aligned.
-                    let kept = glued.ranges.iter().any(|(c, _, _, keep, _)| c == count && keep.is_some());
-                    let mut source = if kept { format!("{name}.unwrap_or_default()") } else { name.clone() };
+                Part::ValuesIn { element, optional, size, .. } if matches!(element.as_ref(), Part::StructIn { .. }) => {
+                    // Structures copied as C lays them out, into words so that the system reads them aligned. (No count's keep value
+                    // of src/api.rs keeps an array of structures.)
+                    let mut source = name.clone();
                     if let Part::StructIn { coded, .. } = element.as_ref()
                         && !coded.addresses.is_empty()
                     {
@@ -527,7 +504,7 @@ impl Writer<'_, '_> {
                     let _ = writeln!(body, "        let mut {name}_bytes = vec![u8::MIN; {name}_length.next_multiple_of(8)];");
                     let _ = writeln!(body, "        for (value, bytes) in {source}.iter().zip({name}_bytes.as_chunks_mut::<{size}>().0.iter_mut()) {{ {write} }}");
                     let _ = writeln!(body, "        let {name}_c: Vec<u64> = {name}_bytes.as_chunks::<8>().0.iter().map(|word| u64::from_ne_bytes(*word)).collect();");
-                    if *optional || kept {
+                    if *optional {
                         args.push(format!("if {name}_c.is_empty() {{ null() }} else {{ {name}_c.as_ptr().cast::<u8>() }}"));
                     } else {
                         args.push(format!("{name}_c.as_ptr().cast::<u8>()"));

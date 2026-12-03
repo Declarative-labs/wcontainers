@@ -924,12 +924,9 @@ impl<'g, 'a> Writer<'g, 'a> {
         // The descriptor line: a descriptor, a list of them, and a list's count and range flag.
         // (A line naming a parameter of another type, which src/api.rs never does, would write glue the crate does not
         // compile: the handle's type is the trait's `Descriptor`.)
-        if let Some((need, unused_when)) = self.g.address_of(place, &param.name) {
-            // (A line on a parameter that is no UINT64 by value, or naming a field of a structure, which src/api.rs never
-            // writes, is refused.)
-            if param.ty != Type::U64 || unused_when.is_some() || matches!(need, crate::api::Need::Field(_)) {
-                return Err("a GPU address line on a parameter that is not a UINT64 by value, or naming a field".to_string());
-            }
+        // The GPU address line: an address by value. (A line on a parameter that is no UINT64, or naming a field of a
+        // structure, which src/api.rs never writes, would write glue the crate does not compile.)
+        if let Some((need, _)) = self.g.address_of(place, &param.name) {
             return Ok(Some(Part::Address { need }));
         }
         if let Some((heap_type, list, gpu)) = self.g.descriptor_of(place, &param.name) {
