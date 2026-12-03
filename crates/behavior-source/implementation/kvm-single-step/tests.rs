@@ -833,3 +833,39 @@ fn only_a_branch_may_end_past_its_next_word() {
         );
     }
 }
+
+/// LDR X0 reads the eight bytes at X1 in little-endian order, so a value across the end of one page and the start of
+/// the next loads whole in every loading, and a second state with other bytes there loads those.
+#[test]
+#[ignore = "needs KVM"]
+fn a_value_across_two_pages_loads_whole_in_every_loading() {
+    let address = DATA + PAGE_SIZE - 4;
+    let state = |bytes: [u8; 8]| {
+        let mut state = to_state(LOAD, address, ConditionFlags::empty());
+        state.memory_mutations.extend([
+            to_permission(DATA + PAGE_SIZE..DATA + 2 * PAGE_SIZE, READ_WRITE),
+            MemoryDelta::ValueAssignment {
+                start: address,
+                bytes: Cow::Owned(bytes.to_vec()),
+            },
+        ]);
+        state
+    };
+    for loading in LOADINGS {
+        let mut chip = to_machine(loading);
+        for (bytes, loaded) in [
+            ([1, 2, 3, 4, 5, 6, 7, 8], 0x0807_0605_0403_0201),
+            (
+                [0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18],
+                0x1817_1615_1413_1211,
+            ),
+        ] {
+            let after = to_after(&mut chip, state(bytes));
+            assert_eq!(after.processor.exception, None, "{loading:?}");
+            assert_eq!(
+                after.processor.general_purpose_registers[0], loaded,
+                "{loading:?} {bytes:?}"
+            );
+        }
+    }
+}
