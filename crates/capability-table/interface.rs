@@ -19,6 +19,8 @@ pub trait CapabilityTable<
     /// What the table needs of its identifiers and capabilities to be made.
     spec fn type_requirements() -> bool;
 
+    spec fn ensures_on_change(&self, after: &Self) -> bool;
+
     fn new() -> (made: Result<Self, NewFailure>) where Self: Sized
         requires
             Self::type_requirements(),
@@ -31,6 +33,7 @@ pub trait CapabilityTable<
         CreateError<CreateFailure>,
     >)
         ensures
+            old(self).ensures_on_change(final(self)),
             match created {
                 Ok(_) => !old(self).state().contains_key(identifier)
                     && final(self).state().contains_key(identifier) && final(self).state().remove(
@@ -54,6 +57,7 @@ pub trait CapabilityTable<
 
     fn drop(&mut self, identifier: &Identifier)
         ensures
+            old(self).ensures_on_change(final(self)),
             final(self).state() == old(self).state().remove(*identifier),
     ;
 
@@ -63,6 +67,7 @@ pub trait CapabilityTable<
         new_identifier: Identifier,
     ) -> (duplicated: Result<(), DuplicateWithinError<DuplicateWithinFailure>>)
         ensures
+            old(self).ensures_on_change(final(self)),
             match duplicated {
                 Ok(_) => old(self).state().contains_key(*identifier) && !old(
                     self,
@@ -90,6 +95,7 @@ pub trait CapabilityTable<
         new_identifier: Identifier,
     ) -> (duplicated: Result<(), DuplicateFromError<DuplicateFromFailure>>)
         ensures
+            old(self).ensures_on_change(final(self)),
             final(other).state() == old(other).state(),
             match duplicated {
                 Ok(_) => old(other).state().contains_key(*identifier) && !old(

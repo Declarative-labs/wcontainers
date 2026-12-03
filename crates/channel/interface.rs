@@ -42,7 +42,13 @@ pub trait Message: Sized {
 pub trait Channel<M: Message> {
     type WriteError;
 
+    #[allow(
+        reviewable::explicit_shared_error,
+        reason = "read_into only runs read and passes its error on unchanged"
+    )]
     type ReadError;
+
+    type PeekError;
 
     /// The bytes that a write hands over, which the channel may lend to a reader while the write waits.
     type WriteBuffer: VolatileBytes;
@@ -70,6 +76,9 @@ pub trait Channel<M: Message> {
 
     /// Whether the channel is in the state that this error reports.
     spec fn read_error_is_applicable(&self, error: Self::ReadError) -> bool;
+
+    /// Whether the channel is in the state that this error reports.
+    spec fn peek_error_is_applicable(&self, error: Self::PeekError) -> bool;
 
     /// Writes whole messages from the buffers in order, once, and completes with the number of bytes written.
     fn write<'call>(&'call mut self, buffers: &'call [Self::WriteBuffer]) -> (writing: Self::Write<
@@ -120,7 +129,7 @@ pub trait Channel<M: Message> {
     ;
 
     /// Lends at most `limit` bytes of the next messages, which stay undelivered.
-    fn peek(&self, limit: u64) -> (peeked: Result<Self::Peeked<'_>, Self::ReadError>)
+    fn peek(&self, limit: u64) -> (peeked: Result<Self::Peeked<'_>, Self::PeekError>)
         ensures
             match peeked {
                 Ok(bytes) => {
@@ -132,7 +141,7 @@ pub trait Channel<M: Message> {
                         delivered_messages(self.written(), self.readable(limit)),
                     )
                 },
-                Err(error) => self.readable(limit).len() == 0 && self.read_error_is_applicable(
+                Err(error) => self.readable(limit).len() == 0 && self.peek_error_is_applicable(
                     error,
                 ),
             },
