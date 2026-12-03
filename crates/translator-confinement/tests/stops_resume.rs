@@ -37,7 +37,7 @@ use std::cmp::Reverse;
 use wcontainers_arm64::way::{Kept, SLOT_BITS};
 use wcontainers_arm64::{Arm64 as Translating, Way};
 use wcontainers_guest_cpu::Translation;
-use wcontainers_guest_cpu::position::{Fixup, Held, Resume, Side, Span};
+use wcontainers_guest_cpu::position::{Fixup, Held, Resume, Side, Span, Stopping};
 use wcontainers_processor_architecture::{
     MemoryDelta, MemorySnapshot, ProcessorArchitecture, Simulator,
 };
@@ -454,25 +454,31 @@ fn arm_presented(word: u32) -> bool {
     })
 }
 
-/// The model's listed instruction of a word, by the fixed bits that fix most bits first.
-fn listed(word: u32) -> Option<<Arm64<User> as ProcessorArchitecture>::Instruction> {
-    type Listed = Vec<(
-        u32,
-        u32,
-        <Arm64<User> as ProcessorArchitecture>::Instruction,
-    )>;
-    static LISTED: std::sync::OnceLock<Listed> = std::sync::OnceLock::new();
-    let listed = LISTED.get_or_init(|| {
-        let mut listed: Listed = Arm64::<User>::list_instructions()
+/// The model's listed instructions with their fixed bits, those that fix most bits first, so that a word's first match
+/// is its instruction.
+type Listing = Vec<(
+    u32,
+    u32,
+    <Arm64<User> as ProcessorArchitecture>::Instruction,
+)>;
+
+fn listing() -> &'static Listing {
+    static LISTING: std::sync::OnceLock<Listing> = std::sync::OnceLock::new();
+    LISTING.get_or_init(|| {
+        let mut listing: Listing = Arm64::<User>::list_instructions()
             .map(|i| {
                 let fixed = i.to_fixed_bits();
                 (fixed.mask, fixed.value, i)
             })
             .collect();
-        listed.sort_by_key(|(mask, ..)| Reverse(mask.count_ones()));
-        listed
-    });
-    (listed.iter())
+        listing.sort_by_key(|(mask, ..)| Reverse(mask.count_ones()));
+        listing
+    })
+}
+
+/// The model's listed instruction of a word ([`listing`]).
+fn listed(word: u32) -> Option<<Arm64<User> as ProcessorArchitecture>::Instruction> {
+    (listing().iter())
         .find(|(mask, value, _)| word & mask == *value)
         .map(|&(.., i)| i)
 }
@@ -528,17 +534,18 @@ fn kind_of_behavior(behavior: &Behavior) -> &'static str {
     }
 }
 
-/// The chip of the CPU we present: each instruction's first behavior a chip of it may have ([`presented_behaviors`]).
+/// The chip of the CPU we present: each instruction of the [`listing`], in its order, with its first behavior a chip of
+/// it may have ([`presented_behaviors`]).
 fn chip() -> Chip {
-    let mut chip: Chip = Arm64::<User>::list_instructions()
-        .map(|instruction| {
-            let fixed = instruction.to_fixed_bits();
-            let first = presented_behaviors(instruction).into_iter().next();
-            (fixed.mask, fixed.value, first)
+    (listing().iter())
+        .map(|&(mask, value, instruction)| {
+            (
+                mask,
+                value,
+                presented_behaviors(instruction).into_iter().next(),
+            )
         })
-        .collect();
-    chip.sort_by_key(|(mask, ..)| Reverse(mask.count_ones()));
-    chip
+        .collect()
 }
 
 /// The host's chip: where the manual leaves a load's or store's behavior open, or chips differ, the behavior least like
@@ -716,14 +723,12 @@ fn simulate(
     processor: &mut Processor<()>,
     memory: &mut Memory,
 ) -> Option<Exception> {
-    let at = processor.program_counter;
     let Some(precise) = chip
         .iter()
         .find(|(mask, value, _)| word & mask == *value)
         .and_then(|(.., first)| *first)
     else {
-        return at_el0(word, processor, memory)
-            .unwrap_or_else(|| panic!("the model knows a behavior of {word:#010x} at {at:#x}"));
+        return at_el0(word, processor, memory);
     };
     let mut changes: Vec<MemoryDelta<'_, Arm64<User>>> = Vec::new();
     let snapshot = MemorySnapshot {
@@ -735,9 +740,9 @@ fn simulate(
     processor.exception.take()
 }
 
-/// What a system instruction the model lists but knows no behavior of does at EL0 on the CPU we present, as Linux sets
-/// up EL0 (Arm ARM, SYS, SYSL, MSR (immediate), HINT; SCTLR_EL1.UCI and DZE set, UMA clear): the exception it raises, if
-/// any; none for any other word.
+/// What an instruction the model lists but knows no behavior of does at EL0 on the CPU we present, as Linux sets up
+/// EL0: the exception it raises, if any. These are HINT, MSR (immediate), SYSL and SYS
+/// ([`the_model_knows_no_behavior_of_four_system_instructions`]); Arm ARM, with SCTLR_EL1.UCI and DZE set, UMA clear:
 ///
 /// - A hint no instruction of its own takes runs as NOP.
 /// - `msr` of a PSTATE field raises an undefined instruction: SPSel, DAIFSet, DAIFClr, UAO, PAN, ALLINT and PM are
@@ -748,22 +753,15 @@ fn simulate(
 ///   `dc zva` (CRm 4, op2 1) writes zeros over the 64 bytes (DCZID_EL0 4) that hold the address, as a write is checked.
 ///   Every other `sys` raises an undefined instruction: EL1's operations, and DC CVAP, DC CVADP and the tag operations
 ///   need features we do not present.
-fn at_el0(
-    word: u32,
-    processor: &mut Processor<()>,
-    memory: &mut Memory,
-) -> Option<Option<Exception>> {
+fn at_el0(word: u32, processor: &mut Processor<()>, memory: &mut Memory) -> Option<Exception> {
     use wcontainers_processor_architecture_arm64::{AccessDirection, FaultStatus};
-    let undefined = Some(Some(Exception::UndefinedInstruction));
+    let undefined = Some(Exception::UndefinedInstruction);
     if word & 0xffff_f01f == 0xd503_201f {
         processor.program_counter += 4;
-        return Some(None);
+        return None;
     }
     if word & 0xfff8_f01f == 0xd500_401f || word & 0xfff8_0000 == 0xd528_0000 {
         return undefined;
-    }
-    if word & 0xfff8_0000 != 0xd508_0000 {
-        return None;
     }
     let (op1, crn, crm, op2) = (
         word >> 16 & 7,
@@ -792,7 +790,7 @@ fn at_el0(
             PagePermission::Unmapped => false,
         };
     if !allowed {
-        return Some(Some(Exception::DataAbort {
+        return Some(Exception::DataAbort {
             status: FaultStatus::TranslationFaultLevel3,
             access: if write {
                 AccessDirection::Write
@@ -800,7 +798,7 @@ fn at_el0(
                 AccessDirection::Read
             },
             address,
-        }));
+        });
     }
     if write {
         memory.push(MemoryDelta::ValueAssignment {
@@ -809,7 +807,7 @@ fn at_el0(
         });
     }
     processor.program_counter += 4;
-    Some(None)
+    None
 }
 
 /// What a stop says of the guest, or what the guest's own run is at: everything a guest program can read back.
@@ -915,6 +913,15 @@ impl Program {
 /// The states the guest's own words go through, from the first, until they leave their words, raise an exception, or
 /// have run [`PIECE_WORDS`] instructions.
 fn guest_run(chip: &Chip, p: &Program) -> Vec<State> {
+    guest_ending(chip, p).0
+}
+
+/// How the guest's own run ended: it raised this exception (`None`: one the program says the CPU we present raises,
+/// [`Program::raises`]), or it did not raise one.
+type Ending = Option<Option<Exception>>;
+
+/// [`guest_run`], with how it ended.
+fn guest_ending(chip: &Chip, p: &Program) -> (Vec<State>, Ending) {
     let bytes: Vec<u8> = p.code.iter().flat_map(|w| w.to_le_bytes()).collect();
     let end = p.at + bytes.len() as u64;
     let mut memory: Memory = Vec::new();
@@ -971,7 +978,7 @@ fn guest_run(chip: &Chip, p: &Program) -> Vec<State> {
         states.push(state);
         let at = processor.program_counter;
         if !(p.at..end).contains(&at) {
-            return states;
+            return (states, None);
         }
         let word = u32::from_le_bytes(bytes_at::<4>(&memory, at));
         if is_event(word, at) {
@@ -986,7 +993,7 @@ fn guest_run(chip: &Chip, p: &Program) -> Vec<State> {
             continue;
         }
         if p.raises.contains(&at) {
-            return states;
+            return (states, Some(None));
         }
         // A system call, answered as the inside answers it here: x0 gets the result.
         if is_system_call(word) {
@@ -996,8 +1003,11 @@ fn guest_run(chip: &Chip, p: &Program) -> Vec<State> {
         }
         // The state before an instruction that raises an exception is the last: one the CPU we present lacks
         // raises an undefined instruction.
-        if raises_undefined(word) || simulate(chip, word, &mut processor, &mut memory).is_some() {
-            return states;
+        if raises_undefined(word) {
+            return (states, Some(Some(Exception::UndefinedInstruction)));
+        }
+        if let Some(exception) = simulate(chip, word, &mut processor, &mut memory) {
+            return (states, Some(Some(exception)));
         }
         for &(_, r, value) in p.chosen.iter().filter(|(a, ..)| *a == at) {
             processor.general_purpose_registers[r] = value;
@@ -1005,7 +1015,7 @@ fn guest_run(chip: &Chip, p: &Program) -> Vec<State> {
     }
     // A guest that loops (a system call answered and branched back to) is followed as far as a piece is run: each
     // guest instruction a piece carries out takes at least one of its words.
-    states
+    (states, None)
 }
 
 /// How a run of a piece ended.
@@ -1192,7 +1202,7 @@ fn run_translated(p: &Program, way: &Way, translated: &Translation) -> Ran {
 /// [`run_translated`], the guest's own run made on `guest_chip`.
 fn run_against(p: &Program, way: &Way, translated: &Translation, guest_chip: &Chip) -> Ran {
     let (_, chip, choices) = chips();
-    let guest = guest_run(guest_chip, p);
+    let (guest, ending) = guest_ending(guest_chip, p);
     let words: Vec<u32> = (translated.bytes.as_chunks::<4>().0.iter())
         .map(|w| u32::from_le_bytes(*w))
         .collect();
@@ -1293,6 +1303,23 @@ fn run_against(p: &Program, way: &Way, translated: &Translation, guest_chip: &Ch
                 "{what} is not where the guest's run ends: {:x?}",
                 guest.last()
             );
+        }
+        // A trap is the exception the guest's run raised there, as the span tells the inside: an illegal instruction
+        // (an undefined one, or a system register access Linux does not emulate) or the breakpoint of its comment.
+        if call == TRAP {
+            let raised = match ending {
+                Some(Some(Exception::UndefinedInstruction | Exception::SystemAccessTrapped(_))) => {
+                    Some(Stopping::Illegal)
+                }
+                Some(Some(Exception::Breakpoint { comment })) => {
+                    Some(Stopping::Breakpoint(comment))
+                }
+                Some(None) => None,
+                other => panic!("{what}: a trap where the guest's run ends {other:?}"),
+            };
+            if let Some(raised) = raised {
+                assert_eq!(span.stopping, raised, "{what}");
+            }
         }
     };
     let mut stops = Vec::new();
@@ -2351,8 +2378,7 @@ fn agreement(p: &Program, way: &Way) -> Agreement {
     Agreement::Differs(message)
 }
 
-/// The kinds of a difference [`explained`] judges, each from the harness's message: the model knows no behavior of the
-/// guest's word ([`simulate`]'s panic at a guest address, not at a host word's in `CODE`); a stack pointer moved out of
+/// The kinds of a difference [`explained`] judges, each from the harness's message: a stack pointer moved out of
 /// the window ([`agreement`]); a loop the harness stopped following ([`run_translated`]'s limit); a fault at a rule c
 /// probe, the `ldr wzr, [sp]` after a `sub` or the `ldur wzr, [sp, #-4]` after an `add` (carry.rs
 /// `stack_pointer_in_process`), at an unmapped page or on a misaligned stack pointer. Any other is "unexplained".
@@ -2362,8 +2388,6 @@ fn kind_of(message: &str) -> &'static str {
         "the stack pointer leaves the window"
     } else if message.contains("the piece leaves within") {
         "a loop followed to the limit, every stop agreeing"
-    } else if message.contains("the model knows a behavior of") && !message.contains(" at 0x7000") {
-        "the model knows no behavior of the guest's word"
     } else if probe && message.contains("raised StackPointerAlignmentFault") {
         "a rule c probe raises a stack pointer alignment fault"
     } else if probe && message.contains("faulted at") {
@@ -2522,9 +2546,8 @@ fn every_form_of_the_instruction_list_runs_as_the_guest_s_word_in_every_way() {
     assert_eq!(unexplained(&sweeps), Vec::<String>::new());
 }
 
-/// The kinds a run may end in besides agreeing ([`Agreement::Agrees`], with any behavior the model lists), each with
-/// why: a word the model knows no behavior of, so that no reference exists (counted, a gap of the reference); a loop followed as
-/// far as the harness follows a piece, every stop agreeing; and in the window, not displaced, the stack rules of
+/// The kinds a run may end in besides agreeing ([`Agreement::Agrees`], with a behavior a chip of the CPU we present may
+/// have), each with why: a loop followed as far as the harness follows a piece, every stop agreeing; and in the window, not displaced, the stack rules of
 /// carry.rs `stack_pointer_in_process`: a stack pointer moved out of the window faults where it is written, and a rule
 /// c probe faults where the step reaches an unmapped page (the state after the step; status doc `Probed`).
 fn explained(kind: &str, way: &Way) -> bool {
@@ -2535,8 +2558,7 @@ fn explained(kind: &str, way: &Way) -> bool {
             ..
         }
     );
-    kind == "the model knows no behavior of the guest's word"
-        || kind == "a loop followed to the limit, every stop agreeing"
+    kind == "a loop followed to the limit, every stop agreeing"
         || window && kind == "the stack pointer leaves the window"
         || window && kind == "a rule c probe faults where the guest's step does not"
 }
@@ -2576,7 +2598,6 @@ fn the_sweep_s_rules_are_the_documented_ones() {
     expected[0] = 9;
     assert_eq!(registers, expected);
     let loops = "a loop followed to the limit, every stop agreeing";
-    let lacks = "the model knows no behavior of the guest's word";
     let out = "the stack pointer leaves the window";
     let probe = "a rule c probe faults where the guest's step does not";
     let misaligned = "a rule c probe raises a stack pointer alignment fault";
@@ -2586,14 +2607,6 @@ fn the_sweep_s_rules_are_the_documented_ones() {
             out,
         ),
         ("p Process: the piece leaves within 100000 words", loops),
-        (
-            "the model knows a behavior of 0x19000000 at 0x401000",
-            lacks,
-        ),
-        (
-            "the model knows a behavior of 0x19000000 at 0x70000004",
-            "unexplained",
-        ),
         (
             "p W word 2 0xb94003ff: [d10023ff, b94003ff]: raised StackPointerAlignmentFault",
             misaligned,
@@ -2627,7 +2640,6 @@ fn the_sweep_s_rules_are_the_documented_ones() {
     }
     for way in ALL_WAYS {
         let window = way == WINDOW_WAY;
-        assert!(explained(lacks, &way));
         assert!(explained(loops, &way));
         assert_eq!(explained(out, &way), window, "{way:?}");
         assert_eq!(explained(probe, &way), window, "{way:?}");
@@ -2777,9 +2789,12 @@ fn a_system_instruction_does_at_el0_what_the_cpu_we_present_does() {
     let after: u64 = u64::from_le_bytes(core::array::from_fn(|k| {
         (64 + k as u8).wrapping_mul(37) ^ 0x5a
     }));
-    let p =
-        program("dc zva, ldr, ldr", &[0xd50b_7421, 0xf940_0066, 0xf940_2067]).with(1, DATA + 16);
-    runs_to_its_end(&p, "at EL0", &[(6, 0), (7, after)]);
+    let p = program(
+        "dc zva, ldr, ldr, ldr",
+        &[0xd50b_7421, 0xf940_0066, 0xf940_1c68, 0xf940_2067],
+    )
+    .with(1, DATA + 16);
+    runs_to_its_end(&p, "at EL0", &[(6, 0), (8, 0), (7, after)]);
     runs_to_its_end(
         &program("hint #0x7f", &[0xd503_2fff]),
         "at EL0",
@@ -2814,6 +2829,80 @@ fn a_branch_through_or_a_status_into_the_zero_register_runs_as_the_guest_s() {
     .with(2, 0xabcd);
     p.data = vec![(DATA, old.to_le_bytes().to_vec())];
     runs_to_its_end(&p, "LoadStore", &[(5, old), (6, 0xabcd)]);
+}
+
+/// The instructions the model lists but knows no behavior of are HINT, MSR (immediate), SYS and SYSL, which [`at_el0`]
+/// takes; a chip of the CPU we present has a behavior for every other listed instruction or raises at once
+/// ([`raises_undefined`]): each instruction one of its own words names (the listing's fixed bits) is one of them.
+#[test]
+fn the_model_knows_no_behavior_of_four_system_instructions() {
+    let mut none: Vec<&str> = listing()
+        .iter()
+        .filter(|&&(.., i)| presented_behaviors(i).is_empty())
+        .map(|&(.., i)| {
+            i.to_every_level()
+                .and_then(|i| i.to_record())
+                .map_or("?", |r| r.mnemonic)
+        })
+        .collect();
+    none.sort_unstable();
+    assert_eq!(none, ["hint", "msr", "sys", "sysl"]);
+}
+
+/// A HINT OF A FEATURE WE DO NOT PRESENT runs as the hint a chip without the feature runs, never as the instruction:
+/// `xpaclri`, which with FEAT_PAuth strips the authentication code from x30 (here bits 54 to 48 set), leaves x30 as it
+/// is, alone and with a `nop` after it; and `prfm` of a register offset with Rt 11xxx (RPRFM, FEAT_RPRFM) is a prefetch
+/// that changes nothing.
+#[test]
+fn a_hint_of_a_feature_we_do_not_present_does_nothing() {
+    let x30 = 0x007f_0000_0040_1400;
+    let alone = program("xpaclri", &[0xd503_20ff]).with(30, x30);
+    for way in ALL_WAYS {
+        let found = agreement(&alone, &way);
+        assert!(
+            matches!(found, Agreement::Agrees(0, "Unimplemented")),
+            "{way:?}: {found:?}"
+        );
+    }
+    runs_to_its_end(&alone, "Unimplemented", &[(30, x30)]);
+    let followed = program("xpaclri, nop", &[0xd503_20ff, 0xd503_201f]).with(30, x30);
+    runs_to_its_end(&followed, "Unimplemented", &[(30, x30)]);
+    let rprfm = program("rprfm", &[0xf8a0_6838]);
+    assert!(!raises_undefined(0xf8a0_6838));
+    assert_eq!(guest_run(&chips().0, &rprfm).len(), 2);
+    for way in ALL_WAYS {
+        assert!(
+            matches!(agreement(&rprfm, &way), Agreement::Agrees(0, _)),
+            "{way:?}"
+        );
+    }
+}
+
+/// An instruction of a feature we present is judged against the behaviors of chips with it alone (each the model lists
+/// but the last, a chip's without it): `crc32b`, `add v0.4s`, `fadd d0` documented, `ldadd` and `cas` loads and stores.
+#[test]
+fn an_offered_instruction_is_judged_as_chips_with_its_feature_run_it() {
+    for (word, kind) in [
+        (0x1ac2_4020u32, "Documented"),
+        (0x4ea2_8420, "Documented"),
+        (0x1e62_2820, "Documented"),
+        (0xf822_0025, "LoadStore"),
+        (0xc8a5_7c26, "LoadStore"),
+    ] {
+        let listed_count =
+            Arm64::<User>::list_known_behaviors(listed(word).expect("listed")).count();
+        let kinds: Vec<&str> = chips_for(word)
+            .iter()
+            .map(|chip| {
+                let (.., behavior) = chip
+                    .iter()
+                    .find(|(mask, value, _)| word & mask == *value)
+                    .expect("an entry");
+                behavior.as_ref().map_or("none", kind_of_behavior)
+            })
+            .collect();
+        assert_eq!(kinds, vec![kind; listed_count - 1], "{word:#010x}");
+    }
 }
 
 /// [`presented`] as the list's feature column is documented (listing.rs `InstructionRecord::feature`: `&` all of, `|`
@@ -2952,6 +3041,13 @@ fn the_presented_features_are_the_cpu_we_present_s() {
         (0xf822_0025, true),
         (0x0000_0000, true),
         (0x0200_0000, false),
+        // `prfm` of a register offset: Rt 0 a prefetch, Rt 11000 RPRFM (Arm: `!(RtIN{'11xxx'})`).
+        (0xf8a0_6820, true),
+        (0xf8a0_6838, false),
+        // `msr` of a PSTATE field: op1 000 with op2 001 or 010 are XAFLAG and AXFLAG (FEAT_FlagM2), 011 is UAO.
+        (0xd500_403f, false),
+        (0xd500_405f, false),
+        (0xd500_407f, true),
     ] {
         assert_eq!(arm_presented(word), has, "{word:#010x}");
     }
