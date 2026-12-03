@@ -153,7 +153,8 @@ impl CriticalValueCut {
             all: Vec::new(),
             bound,
         };
-        if cut.register_assignments.is_empty() && cut.descend(0, Facts::UNKNOWN, &mut walk).is_break()
+        if cut.register_assignments.is_empty()
+            && cut.descend(0, Facts::UNKNOWN, &mut walk).is_break()
         {
             return None;
         }
@@ -165,7 +166,10 @@ impl CriticalValueCut {
                 register_representative: number == 0,
                 ..Facts::UNKNOWN
             };
-            if cut.descend(cut.register_operands, facts, &mut walk).is_break() {
+            if cut
+                .descend(cut.register_operands, facts, &mut walk)
+                .is_break()
+            {
                 return None;
             }
         }
