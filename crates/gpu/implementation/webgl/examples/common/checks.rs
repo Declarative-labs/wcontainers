@@ -9270,6 +9270,7 @@ pub fn immediates_reach_both_stages() {
 ///
 /// Each is name, kind (`f`, `i` or `u`), columns (1 for a vector), rows and byte offset by WGSL's
 /// layout: a vector of 2 aligned to 8, of 3 or 4 to 16; a matrix's columns as its column vector.
+/// The rules: https://www.w3.org/TR/WGSL/#alignment-and-size
 const IMMEDIATE_MEMBERS: &[&[(&str, char, usize, usize, usize)]] = &[
     &[
         ("f1", 'f', 1, 1, 0),
@@ -9312,7 +9313,7 @@ fn immediate_word(kind: char, at: usize) -> u32 {
     }
 }
 
-/// Immediates of every type reach the program at the offsets WGSL's layout gives them.
+/// Every type of immediate reaches the program at the offset WGSL's layout gives it.
 ///
 /// Scalars and vectors of 1 to 4 floats, signed and unsigned integers, and the nine float matrix
 /// shapes: one program per struct of [`IMMEDIATE_MEMBERS`], each drawing one row of the target.
