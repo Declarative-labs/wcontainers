@@ -124,7 +124,9 @@ pub(crate) fn derive(
                             multisampled: multi,
                         },
                         ImageClass::Storage { format, access } => BindingType::StorageTexture {
-                            access: if access.contains(StorageAccess::LOAD | StorageAccess::STORE) {
+                            access: if access
+                                .contains(StorageAccess::LOAD.union(StorageAccess::STORE))
+                            {
                                 wgpu::StorageTextureAccess::ReadWrite
                             } else if access.contains(StorageAccess::STORE) {
                                 wgpu::StorageTextureAccess::WriteOnly
