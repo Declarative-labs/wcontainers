@@ -1688,7 +1688,7 @@ fn an_object_any_method_of_the_device_makes_while_the_device_is_released_is_refu
             UnknownObject<SystemDirect3D12>,
             wcontainers_component_object_model::structures::HResult,
         > + 'a;
-    let makers: [(&'static str, Box<Make<'_>>); 10] = [
+    let makers: [(&'static str, Box<Make<'_>>); 13] = [
         (
             "ID3D12Device::CreateCommandQueue",
             Box::new(|device, _| device.create_command_queue(&queue, list_id)),
@@ -1716,6 +1716,24 @@ fn an_object_any_method_of_the_device_makes_while_the_device_is_released_is_refu
         (
             "ID3D12Device::CreateRootSignature",
             Box::new(|device, _| device.create_root_signature(0, &[1, 2, 3], list_id)),
+        ),
+        (
+            "ID3D12Device::CreateRootSignature",
+            Box::new(|device, _| {
+                device.create_root_signature(0, &[1, 2, 3], &ids::IID_ID3D12_ROOT_SIGNATURE)
+            }),
+        ),
+        (
+            "ID3D12Device::CreateGraphicsPipelineState",
+            Box::new(|device, _| {
+                device.create_graphics_pipeline_state(&graphics_desc(None), list_id)
+            }),
+        ),
+        (
+            "ID3D12Device::CreateComputePipelineState",
+            Box::new(|device, _| {
+                device.create_compute_pipeline_state(&compute_desc(None), list_id)
+            }),
         ),
         (
             "ID3D12Device::CreateCommittedResource",
@@ -2917,5 +2935,741 @@ fn a_gpu_address_passes_through_both_glues_as_its_buffer_and_offset() {
         ),
         Vec::<String>::new(),
         "at its width"
+    );
+}
+
+// ---- The pipeline state descriptions (CreateGraphicsPipelineState, CreateComputePipelineState) and the texture copy's
+// locations (CopyTextureRegion): each byte their pointers name reaches the other side, exactly the count or length the
+// description states, and their root signature or resource passes only with the call's device, both alive (heaps.rs
+// `owned_by` and `same_owner`). Each outcome is d3d12.h's documentation's (ns-d3d12-d3d12_shader_bytecode,
+// -d3d12_stream_output_desc, -d3d12_input_layout_desc, -d3d12_cached_pipeline_state) and the descriptor line's rule of
+// owners, never the glues' code: the C side lays every description out with descriptors.c's own declarations.
+
+#[expect(
+    unsafe_code,
+    reason = "descriptors.c, which build.rs compiles under the c-caller feature"
+)]
+unsafe extern "C" {
+    fn pso_create_root_signature(device: Raw, riid: *const u8, out: *mut Raw) -> i32;
+    fn pso_create_graphics(
+        device: Raw,
+        root: Raw,
+        variant: i32,
+        riid: *const u8,
+        out: *mut Raw,
+    ) -> i32;
+    fn pso_create_compute(device: Raw, root: Raw, riid: *const u8, out: *mut Raw) -> i32;
+    fn pso_copy_texture_region(list: Raw, destination: Raw, source: Raw);
+    fn standin_pipeline_text() -> *const core::ffi::c_char;
+    fn standin_pipeline_calls() -> u32;
+}
+
+/// The stand-in's root signature kind (descriptors.c).
+const STAND_IN_ROOT: i32 = 5;
+
+/// The graphics pipeline state description descriptors.c's `pso_create_graphics` lays out (variant 0), its root signature
+/// `root`: three bytes of vertex shader, two of pixel shader, none of domain shader, one of hull shader, none of geometry
+/// shader; two stream output entries and two strides; eight render targets' blending, each its own; two input elements; four
+/// bytes of cached state.
+fn graphics_desc<'a, A: wcontainers_direct3d_12::Direct3D12>(
+    root: Option<&'a A::RootSignature>,
+) -> wcontainers_direct3d_12::structures::GraphicsPipelineStateDesc<'a, A> {
+    use wcontainers_direct3d_12::enumerations as kinds;
+    use wcontainers_direct3d_12::structures as data;
+    use wcontainers_directx_graphics_infrastructure as dxgi;
+    let target = |at: i32| data::RenderTargetBlendDesc {
+        blend_enable: at % 2 == 1,
+        logic_op_enable: false,
+        src_blend: kinds::Blend(1 + at),
+        dest_blend: kinds::Blend(2 + at),
+        blend_op: kinds::BlendOp(1 + at % 5),
+        src_blend_alpha: kinds::Blend(3 + at),
+        dest_blend_alpha: kinds::Blend(4 + at),
+        blend_op_alpha: kinds::BlendOp(1 + (at + 1) % 5),
+        logic_op: kinds::LogicOp(at),
+        render_target_write_mask: 1_u8 << at,
+    };
+    let element = |name: &core::ffi::CStr,
+                   index: u32,
+                   format: i32,
+                   slot: u32,
+                   offset: u32,
+                   class: i32,
+                   rate: u32| data::InputElementDesc {
+        semantic_name: name.into(),
+        semantic_index: index,
+        format: dxgi::enumerations::Format(format),
+        input_slot: slot,
+        aligned_byte_offset: offset,
+        input_slot_class: kinds::InputClassification(class),
+        instance_data_step_rate: rate,
+    };
+    let op = |fail: i32, depth_fail: i32, pass: i32, func: i32| data::DepthStencilopDesc {
+        stencil_fail_op: kinds::StencilOp(fail),
+        stencil_depth_fail_op: kinds::StencilOp(depth_fail),
+        stencil_pass_op: kinds::StencilOp(pass),
+        stencil_func: kinds::ComparisonFunc(func),
+    };
+    let format = dxgi::enumerations::Format;
+    data::GraphicsPipelineStateDesc {
+        root_signature: root,
+        vs: data::ShaderBytecode {
+            shader_bytecode: vec![0x11, 0x12, 0x13],
+        },
+        ps: data::ShaderBytecode {
+            shader_bytecode: vec![0x21, 0x22],
+        },
+        ds: data::ShaderBytecode {
+            shader_bytecode: vec![],
+        },
+        hs: data::ShaderBytecode {
+            shader_bytecode: vec![0x41],
+        },
+        gs: data::ShaderBytecode {
+            shader_bytecode: vec![],
+        },
+        stream_output: data::StreamOutputDesc {
+            so_declaration: vec![
+                data::SoDeclarationEntry {
+                    stream: 1,
+                    semantic_name: c"SV_Position".into(),
+                    semantic_index: 2,
+                    start_component: 0,
+                    component_count: 4,
+                    output_slot: 0,
+                },
+                data::SoDeclarationEntry {
+                    stream: 0,
+                    semantic_name: c"TEXCOORD".into(),
+                    semantic_index: 1,
+                    start_component: 1,
+                    component_count: 2,
+                    output_slot: 1,
+                },
+            ],
+            buffer_strides: vec![16, 20],
+            rasterized_stream: 3,
+        },
+        blend_state: data::BlendDesc {
+            alpha_to_coverage_enable: true,
+            independent_blend_enable: true,
+            render_target: core::array::from_fn(|at| target(i32::try_from(at).unwrap_or_default())),
+        },
+        sample_mask: 0xffff_fff0,
+        rasterizer_state: data::RasterizerDesc {
+            fill_mode: kinds::FillMode(3),
+            cull_mode: kinds::CullMode(2),
+            front_counter_clockwise: true,
+            depth_bias: -5,
+            depth_bias_clamp: 0.5,
+            slope_scaled_depth_bias: 1.25,
+            depth_clip_enable: true,
+            multisample_enable: false,
+            antialiased_line_enable: true,
+            forced_sample_count: 4,
+            conservative_raster: kinds::ConservativeRasterizationMode(1),
+        },
+        depth_stencil_state: data::DepthStencilDesc {
+            depth_enable: true,
+            depth_write_mask: kinds::DepthWriteMask(1),
+            depth_func: kinds::ComparisonFunc(4),
+            stencil_enable: true,
+            stencil_read_mask: 0xf0,
+            stencil_write_mask: 0x0f,
+            front_face: op(2, 3, 4, 5),
+            back_face: op(6, 7, 8, 1),
+        },
+        input_layout: data::InputLayoutDesc {
+            input_element_descs: vec![
+                element(c"POSITION", 0, 6, 0, 0, 0, 0),
+                element(c"COLOR", 1, 28, 1, 12, 1, 2),
+            ],
+        },
+        ib_strip_cut_value: kinds::IndexBufferStripCutValue(1),
+        primitive_topology_type: kinds::PrimitiveTopologyType(3),
+        num_render_targets: 2,
+        rtv_formats: [
+            format(28),
+            format(87),
+            format(0),
+            format(0),
+            format(0),
+            format(0),
+            format(0),
+            format(0),
+        ],
+        dsv_format: format(40),
+        sample_desc: dxgi::structures::SampleDesc {
+            count: 1,
+            quality: 0,
+        },
+        node_mask: 1,
+        cached_pso: data::CachedPipelineState {
+            cached_blob: vec![0x77, 0x88, 0x99, 0xaa],
+        },
+        flags: kinds::PipelineStateFlags(0),
+    }
+}
+
+/// What the stand-in writes for `graphics_desc`, its root signature at `root` (descriptors.c `create_graphics`): an empty
+/// shader passed as null.
+fn graphics_text(root: usize) -> String {
+    let targets: String = (0..8)
+        .map(|at| {
+            format!(
+                "({} 0 {} {} {} {} {} {} {at} {})",
+                at % 2,
+                1 + at,
+                2 + at,
+                1 + at % 5,
+                3 + at,
+                4 + at,
+                1 + (at + 1) % 5,
+                1_u32 << at
+            )
+        })
+        .collect();
+    format!(
+        "root={root:x} vs=[17,18,19] ps=[33,34] ds=null/0 hs=[65] gs=null/0 so=(1 SV_Position 2 0 4 0)(0 TEXCOORD 1 1 2 1) strides=16,20, rasterized=3 blend=1,1{targets} mask=fffffff0 raster=3,2,1,-5,0.5,1.25,1,0,1,4,1 depth=1,1,4,1,240,15,(2 3 4 5),(6 7 8 1) layout=(POSITION 0 6 0 0 0 0)(COLOR 1 28 1 12 1 2) cut=1 topology=3 targets=2 rtv=28,87,0,0,0,0,0,0, dsv=40 sample=1,0 node=1 cached=[119,136,153,170] flags=0"
+    )
+}
+
+/// The compute description descriptors.c's `pso_create_compute` lays out, its root signature `root`.
+fn compute_desc<'a, A: wcontainers_direct3d_12::Direct3D12>(
+    root: Option<&'a A::RootSignature>,
+) -> wcontainers_direct3d_12::structures::ComputePipelineStateDesc<'a, A> {
+    use wcontainers_direct3d_12::structures as data;
+    data::ComputePipelineStateDesc {
+        root_signature: root,
+        cs: data::ShaderBytecode {
+            shader_bytecode: vec![0x51, 0x52],
+        },
+        node_mask: 1,
+        cached_pso: data::CachedPipelineState {
+            cached_blob: vec![0x66],
+        },
+        flags: wcontainers_direct3d_12::enumerations::PipelineStateFlags(0),
+    }
+}
+
+/// A root signature of the serving glue's, made by `device`, the recorder's of identity `identity`.
+fn root_signature(device: Raw, identity: u64) -> Raw {
+    answer_next(identity);
+    let mut root: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `device` is a device the serving glue served; the id and the out-pointer are ours.
+    let status = unsafe {
+        pso_create_root_signature(
+            device,
+            iid(&ids::IID_ID3D12_ROOT_SIGNATURE).as_ptr(),
+            &raw mut root,
+        )
+    };
+    assert_eq!(status, 0, "a root signature");
+    root
+}
+
+/// CreateGraphicsPipelineState through the serving glue (descriptors.c's `variant`): its status, and what the recorder
+/// received.
+fn graphics(device: Raw, root: Raw, variant: i32) -> (i32, Vec<String>) {
+    let mut status = 0;
+    let mut made: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `device` is a device the serving glue served, `root` null or an object; the id and the out-pointer are ours.
+    let received = received_by_the_implementation(|| {
+        status = unsafe {
+            pso_create_graphics(
+                device,
+                root,
+                variant,
+                iid(&ids::IID_ID3D12_PIPELINE_STATE).as_ptr(),
+                &raw mut made,
+            )
+        }
+    });
+    if !made.is_null() {
+        let _ = release(made);
+    }
+    (status, received)
+}
+
+/// CreateComputePipelineState through the serving glue: its status, and what the recorder received.
+fn compute(device: Raw, root: Raw) -> (i32, Vec<String>) {
+    let mut status = 0;
+    let mut made: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: as `graphics`.
+    let received = received_by_the_implementation(|| {
+        status = unsafe {
+            pso_create_compute(
+                device,
+                root,
+                iid(&ids::IID_ID3D12_PIPELINE_STATE).as_ptr(),
+                &raw mut made,
+            )
+        }
+    });
+    if !made.is_null() {
+        let _ = release(made);
+    }
+    (status, received)
+}
+
+/// What the recorder receives for the same description passed to it directly: a device and a root signature of its own,
+/// the root signature of identity `identity` (none for `None`), then the creation made of `make`.
+fn received_directly(
+    identity: Option<u64>,
+    make: impl FnOnce(
+        &<Recorder as wcontainers_direct3d_12::Direct3D12>::Device,
+        Option<&<Recorder as wcontainers_direct3d_12::Direct3D12>::RootSignature>,
+    ),
+) -> Vec<String> {
+    let Ok(UnknownObject::Device(device)) =
+        Recorder.create_device(None, FeatureLevel(0xb000), &ids::IID_ID3D12_DEVICE)
+    else {
+        panic!("the recorder's device")
+    };
+    let root = identity.map(|identity| {
+        answer_next(identity);
+        match device.create_root_signature(1, &[1, 2, 3, 4], &ids::IID_ID3D12_ROOT_SIGNATURE) {
+            Ok(UnknownObject::RootSignature(root)) => root,
+            _ => panic!("the recorder's root signature"),
+        }
+    });
+    received_by_the_implementation(|| make(&device, root.as_ref()))
+}
+
+#[test]
+fn a_pipeline_state_description_reaches_the_implementation_as_c_laid_it_out() {
+    let served = Served::new();
+    let device = served.device();
+    let root = root_signature(device, 7601);
+    let wanted = received_directly(Some(7601), |device, root| {
+        let _ = device
+            .create_graphics_pipeline_state(&graphics_desc(root), &ids::IID_ID3D12_PIPELINE_STATE);
+    });
+    assert_eq!(wanted.len(), 1, "one call, directly");
+    assert_eq!(
+        graphics(device, root, 0),
+        (0, wanted),
+        "every field, every byte each pointer names, the root signature by its identity"
+    );
+    let none = received_directly(None, |device, _| {
+        let _ = device
+            .create_graphics_pipeline_state(&graphics_desc(None), &ids::IID_ID3D12_PIPELINE_STATE);
+    });
+    assert_eq!(
+        graphics(device, null_mut(), 0),
+        (0, none),
+        "no root signature: none"
+    );
+    let wanted = received_directly(Some(7602), |device, root| {
+        let _ = device
+            .create_compute_pipeline_state(&compute_desc(root), &ids::IID_ID3D12_PIPELINE_STATE);
+    });
+    let root = root_signature(device, 7602);
+    assert_eq!(
+        compute(device, root),
+        (0, wanted),
+        "a compute description, every field"
+    );
+}
+
+#[test]
+fn a_description_past_the_glues_limit_null_where_it_counts_or_with_a_null_text_is_refused() {
+    let served = Served::new();
+    let device = served.device();
+    let root = root_signature(device, 7611);
+    let none: Vec<String> = Vec::new();
+    assert_eq!(
+        graphics(device, root, 1),
+        (E_INVALIDARG, none.clone()),
+        "strides past the glue's limit (1 << 16)"
+    );
+    assert_eq!(
+        graphics(device, root, 2),
+        (E_INVALIDARG, none.clone()),
+        "two input elements at null"
+    );
+    assert_eq!(
+        graphics(device, root, 4),
+        (E_INVALIDARG, none.clone()),
+        "an input element's semantic name null"
+    );
+    assert_eq!(
+        graphics(device, root, 5),
+        (E_INVALIDARG, none),
+        "three bytes of vertex shader at null"
+    );
+    // No strides at an address nothing may read: none read, the rest passed.
+    let (status, received) = graphics(device, root, 3);
+    assert_eq!((status, received.len()), (0, 1), "no strides");
+    assert!(
+        received[0].contains("buffer_strides: []"),
+        "no strides reach the implementation: {received:?}"
+    );
+}
+
+#[test]
+fn a_root_signature_passes_only_with_the_same_device_on_both_sides_alive() {
+    let served = Served::new();
+    let device = served.device();
+    let other = served.device();
+    let gone = served.device();
+    let none: Vec<String> = Vec::new();
+    // Same device: passes (the first test compares every field).
+    let mine = root_signature(device, 7621);
+    assert_eq!(
+        graphics(device, mine, 0).1.len(),
+        1,
+        "the same device's root signature"
+    );
+    assert_eq!(
+        compute(device, mine).1.len(),
+        1,
+        "the same device's root signature, compute"
+    );
+    // Another device's: refused before the implementation.
+    let theirs = root_signature(other, 7622);
+    assert_eq!(
+        graphics(device, theirs, 0),
+        (E_INVALIDARG, none.clone()),
+        "another device's root signature"
+    );
+    assert_eq!(
+        compute(device, theirs),
+        (E_INVALIDARG, none.clone()),
+        "another device's root signature, compute"
+    );
+    // A device no longer alive (a root signature does not hold its device): no owner, refused to every device.
+    let orphan = root_signature(gone, 7623);
+    assert_eq!(release(gone), 0, "the device's last reference");
+    assert_eq!(
+        graphics(device, orphan, 0),
+        (E_INVALIDARG, none.clone()),
+        "a root signature whose device is gone"
+    );
+    assert_eq!(
+        compute(other, orphan),
+        (E_INVALIDARG, none.clone()),
+        "a root signature whose device is gone, compute"
+    );
+    // An object that is no root signature of the serving glue's.
+    let heap = heap(device, RTV, 1, 7624);
+    assert_eq!(
+        graphics(device, heap, 0),
+        (E_INVALIDARG, none),
+        "a heap passed as a root signature"
+    );
+}
+
+#[test]
+fn a_root_signature_made_while_its_device_is_released_is_refused() {
+    let served = Served::new();
+    let device = served.device();
+    let address = device.expose_provenance();
+    during_next("ID3D12Device::CreateRootSignature", move || {
+        assert_eq!(
+            release(core::ptr::with_exposed_provenance_mut(address)),
+            0,
+            "the device's last reference"
+        )
+    });
+    let before = live();
+    let mut root: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `device` is a device the serving glue served, released only during the call; the id and the out-pointer are ours.
+    let status = unsafe {
+        pso_create_root_signature(
+            device,
+            iid(&ids::IID_ID3D12_ROOT_SIGNATURE).as_ptr(),
+            &raw mut root,
+        )
+    };
+    assert_eq!(
+        (status, root.is_null()),
+        (E_NOINTERFACE, true),
+        "a root signature with no device to record"
+    );
+    assert_eq!(
+        live(),
+        before - 1,
+        "the root signature given back, and the device with it"
+    );
+}
+
+/// CopyTextureRegion through the serving glue (descriptors.c): what the recorder received.
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn copy_region(list: Raw, destination: Raw, source: Raw) -> Vec<String> {
+    // SAFETY: `list` is a list the serving glue served, the resources null or objects.
+    received_by_the_implementation(|| unsafe { pso_copy_texture_region(list, destination, source) })
+}
+
+#[test]
+fn a_texture_copys_resources_pass_only_with_the_lists_device_on_both_sides_alive() {
+    let served = Served::new();
+    let device = served.device();
+    let other = served.device();
+    let gone = served.device();
+    let list = list(device);
+    let destination = resource(device, BUFFER, 512, 7631);
+    let source = resource(device, TEXTURE_2D, 64, 7632);
+    let received = copy_region(list, destination, source);
+    assert_eq!(received.len(), 1, "both of the list's device");
+    for (identity, what) in [(7631, "the destination"), (7632, "the source")] {
+        assert!(
+            received[0].contains(&format!("resource: #direct3d_12::Resource@{identity}")),
+            "{what} by its identity: {received:?}"
+        );
+    }
+    assert!(
+        received[0].contains("dst_x=1, dst_y=2, dst_z=0"),
+        "the place: {received:?}"
+    );
+    let none: Vec<String> = Vec::new();
+    let theirs = resource(other, BUFFER, 512, 7633);
+    assert_eq!(
+        copy_region(list, theirs, source),
+        none,
+        "another device's destination"
+    );
+    assert_eq!(
+        copy_region(list, destination, theirs),
+        none,
+        "another device's source"
+    );
+    let orphan = resource(gone, BUFFER, 512, 7634);
+    assert_eq!(release(gone), 0, "the device's last reference");
+    assert_eq!(
+        copy_region(list, orphan, source),
+        none,
+        "a destination whose device is gone"
+    );
+}
+
+// The calling glue, over the stand-in.
+
+/// What the stand-in was passed by the last pipeline state creation or texture copy, and how many came.
+#[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+fn stand_in_pipeline() -> (u32, String) {
+    // SAFETY: the stand-in's record, read on the test's one thread; its text ends at a zero byte.
+    unsafe {
+        (
+            standin_pipeline_calls(),
+            core::ffi::CStr::from_ptr(standin_pipeline_text())
+                .to_string_lossy()
+                .into_owned(),
+        )
+    }
+}
+
+fn system_root(
+    device: &SystemDevice<SystemDirect3D12>,
+) -> wcontainers_direct3d_12_direct::SystemRootSignature<SystemDirect3D12> {
+    match device.create_root_signature(1, &[1, 2, 3, 4], &ids::IID_ID3D12_ROOT_SIGNATURE) {
+        Ok(UnknownObject::RootSignature(root)) => root,
+        _ => panic!("the stand-in's root signature"),
+    }
+}
+
+#[test]
+fn the_system_is_passed_every_field_and_a_copy_of_every_byte_the_description_names() {
+    let api = system();
+    let device = system_device(&api);
+    let root = system_root(&device);
+    assert!(
+        device
+            .create_graphics_pipeline_state(
+                &graphics_desc(Some(&root)),
+                &ids::IID_ID3D12_PIPELINE_STATE
+            )
+            .is_ok(),
+        "a pipeline state"
+    );
+    let (_, text) = stand_in_pipeline();
+    assert_eq!(
+        text,
+        graphics_text(root.raw().addr()),
+        "every field, each empty list null"
+    );
+    assert!(
+        device
+            .create_graphics_pipeline_state(&graphics_desc(None), &ids::IID_ID3D12_PIPELINE_STATE)
+            .is_ok(),
+        "no root signature"
+    );
+    assert_eq!(
+        stand_in_pipeline().1,
+        graphics_text(0),
+        "no root signature: null"
+    );
+    assert!(
+        device
+            .create_compute_pipeline_state(
+                &compute_desc(Some(&root)),
+                &ids::IID_ID3D12_PIPELINE_STATE
+            )
+            .is_ok(),
+        "a compute pipeline state"
+    );
+    assert_eq!(
+        stand_in_pipeline().1,
+        format!(
+            "root={:x} cs=[81,82] node=1 cached=[102] flags=0",
+            root.raw().addr()
+        ),
+        "every field"
+    );
+}
+
+#[test]
+fn the_calling_glue_passes_a_root_signature_only_of_the_calls_device() {
+    use wcontainers_component_object_model::constants::E_INVALIDARG as REFUSED;
+    let api = system();
+    let device = system_device(&api);
+    let other = system_device(&api);
+    let theirs = system_root(&other);
+    // A root signature no device method made (the export's): no device recorded.
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's next making, on the test's one thread.
+    unsafe {
+        standin_answer_next(STAND_IN_ROOT)
+    };
+    let Ok(UnknownObject::RootSignature(unrecorded)) =
+        api.create_device(None, FeatureLevel(0xb000), &ids::IID_ID3D12_ROOT_SIGNATURE)
+    else {
+        panic!("a root signature by the export")
+    };
+    let mine = system_root(&device);
+    let (before, _) = stand_in_pipeline();
+    for (root, what) in [(&theirs, "another device's"), (&unrecorded, "no device's")] {
+        assert!(
+            matches!(device.create_graphics_pipeline_state(&graphics_desc(Some(root)), &ids::IID_ID3D12_PIPELINE_STATE), Err(status) if status == REFUSED),
+            "{what} root signature"
+        );
+        assert!(
+            matches!(device.create_compute_pipeline_state(&compute_desc(Some(root)), &ids::IID_ID3D12_PIPELINE_STATE), Err(status) if status == REFUSED),
+            "{what} root signature, compute"
+        );
+    }
+    assert_eq!(stand_in_pipeline().0, before, "the system never called");
+    assert!(
+        device
+            .create_compute_pipeline_state(
+                &compute_desc(Some(&mine)),
+                &ids::IID_ID3D12_PIPELINE_STATE
+            )
+            .is_ok(),
+        "the device's own"
+    );
+    assert_eq!(stand_in_pipeline().0, before + 1, "the system called once");
+}
+
+/// A texture copy location of `resource`: the placed footprint (offset 256, R8G8B8A8_UNORM, 4 x 2 x 1, rows 256 apart), or
+/// subresource 2; each union member read from the same bytes, as the Rust form holds it.
+fn location<'a>(
+    resource: Option<&'a SystemResource<SystemDirect3D12>>,
+    placed: bool,
+) -> wcontainers_direct3d_12::structures::TextureCopyLocation<'a, SystemDirect3D12> {
+    use wcontainers_direct3d_12::structures as data;
+    let format = wcontainers_directx_graphics_infrastructure::enumerations::Format;
+    let footprint = if placed {
+        data::PlacedSubresourceFootprint {
+            offset: 256,
+            footprint: data::SubresourceFootprint {
+                format: format(28),
+                width: 4,
+                height: 2,
+                depth: 1,
+                row_pitch: 256,
+            },
+        }
+    } else {
+        data::PlacedSubresourceFootprint {
+            offset: 2,
+            footprint: data::SubresourceFootprint {
+                format: format(0),
+                width: 0,
+                height: 0,
+                depth: 0,
+                row_pitch: 0,
+            },
+        }
+    };
+    data::TextureCopyLocation {
+        resource,
+        type_: wcontainers_direct3d_12::enumerations::TextureCopyType(i32::from(placed)),
+        anonymous: data::TextureCopyLocationAnonymous {
+            placed_footprint: footprint,
+            subresource_index: if placed { 256 } else { 2 },
+        },
+    }
+}
+
+#[test]
+fn the_calling_glue_passes_a_texture_copys_resources_only_of_the_lists_device() {
+    let api = system();
+    let device = system_device(&api);
+    let other = system_device(&api);
+    let list = system_list(&device);
+    let destination = system_resource(&device, BUFFER, 512);
+    let source = system_resource(&device, TEXTURE_2D, 64);
+    list.copy_texture_region(
+        &location(Some(&destination), true),
+        1,
+        2,
+        0,
+        &location(Some(&source), false),
+        None,
+    );
+    let (calls, text) = stand_in_pipeline();
+    assert_eq!(
+        text,
+        format!(
+            "at=1,2,0 box=null dst={:x},1,256,28,4,2,1,256 src={:x},0,2",
+            destination.raw().addr(),
+            source.raw().addr()
+        ),
+        "both of the list's device, every field"
+    );
+    let theirs = system_resource(&other, BUFFER, 512);
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's next making, on the test's one thread.
+    unsafe {
+        standin_answer_next(STAND_IN_RESOURCE)
+    };
+    let Ok(UnknownObject::Resource(unrecorded)) =
+        api.create_device(None, FeatureLevel(0xb000), &ids::IID_ID3D12_RESOURCE)
+    else {
+        panic!("a resource by the export")
+    };
+    list.copy_texture_region(
+        &location(Some(&theirs), true),
+        1,
+        2,
+        0,
+        &location(Some(&source), false),
+        None,
+    );
+    list.copy_texture_region(
+        &location(Some(&destination), true),
+        1,
+        2,
+        0,
+        &location(Some(&theirs), false),
+        None,
+    );
+    list.copy_texture_region(
+        &location(Some(&unrecorded), true),
+        1,
+        2,
+        0,
+        &location(Some(&source), false),
+        None,
+    );
+    assert_eq!(
+        stand_in_pipeline().0,
+        calls,
+        "another device's resource, or one no device made: the system never called"
     );
 }

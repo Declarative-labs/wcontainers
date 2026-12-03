@@ -1635,11 +1635,9 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                     .ok_or(E_INVALIDARG)?,
                 )
             };
-            let call_device = crate::heaps::identity_of(&found);
-            if desc_0_found
-                .as_ref()
-                .is_some_and(|found| !crate::heaps::owned_by(found, call_device.as_ref()))
-            {
+            if desc_0_found.as_ref().is_some_and(|held| {
+                !crate::heaps::owned_by(held, crate::heaps::identity_of(&found).as_ref())
+            }) {
                 return Err(E_INVALIDARG);
             }
             desc.root_signature = desc_0_found.as_ref().map(|found| found.value());
@@ -2121,11 +2119,9 @@ pub(crate) unsafe extern "system" fn device_create_compute_pipeline_state<
                     .ok_or(E_INVALIDARG)?,
                 )
             };
-            let call_device = crate::heaps::identity_of(&found);
-            if desc_0_found
-                .as_ref()
-                .is_some_and(|found| !crate::heaps::owned_by(found, call_device.as_ref()))
-            {
+            if desc_0_found.as_ref().is_some_and(|held| {
+                !crate::heaps::owned_by(held, crate::heaps::identity_of(&found).as_ref())
+            }) {
                 return Err(E_INVALIDARG);
             }
             desc.root_signature = desc_0_found.as_ref().map(|found| found.value());
@@ -4934,11 +4930,12 @@ pub(crate) unsafe extern "system" fn graphics_command_list_copy_texture_region<
                     dst_0_address,
                 )?)
             };
-            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, 0);
-            if dst_0_found
-                .as_ref()
-                .is_some_and(|found| !crate::heaps::owned_by(found, call_device.as_ref()))
-            {
+            if dst_0_found.as_ref().is_some_and(|held| {
+                !crate::heaps::owned_by(
+                    held,
+                    related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                )
+            }) {
                 return None;
             }
             dst.resource = dst_0_found.as_ref().map(|found| found.value());
@@ -4971,10 +4968,12 @@ pub(crate) unsafe extern "system" fn graphics_command_list_copy_texture_region<
                     src_0_address,
                 )?)
             };
-            if src_0_found
-                .as_ref()
-                .is_some_and(|found| !crate::heaps::owned_by(found, call_device.as_ref()))
-            {
+            if src_0_found.as_ref().is_some_and(|held| {
+                !crate::heaps::owned_by(
+                    held,
+                    related_of(&found, crate::heaps::DEVICE_ROLE, 0).as_ref(),
+                )
+            }) {
                 return None;
             }
             src.resource = src_0_found.as_ref().map(|found| found.value());
