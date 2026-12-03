@@ -37,6 +37,6 @@ Written by tools/api-crate-generator from src/mapping.rs; do not edit.
 | ObjectField | interface pointer field -> Option<owned object kind>, the struct generic over the API |
 | UnionField | C union -> a struct of every member, each read from the same bytes |
 | LargeInteger | LARGE_INTEGER -> i64 |
-| Descriptor | CPU descriptor handle (D3D12_CPU_DESCRIPTOR_HANDLE) -> Descriptor { heap, index }: a heap the call holds and an index into it; a list of them -> &[Descriptor], its count and range flag dropped (the descriptor line of src/api.rs) |
+| Descriptor | CPU or GPU descriptor handle (D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE) -> Descriptor { heap, index }: a heap the call holds and an index into it (a GPU one: shader visible); a list of them -> &[Descriptor], its count and range flag dropped (the descriptor line of src/api.rs) |
 | ExceptionLine | a form the metadata alone does not describe -> as its exception line in src/api.rs says |
 | Unmapped | no row: written as &mut impl VolatileBytesMut (caller bytes) or Vec<u8>, and listed |

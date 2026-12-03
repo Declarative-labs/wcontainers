@@ -14,6 +14,8 @@
 //!   either side, or one no longer alive, is no owner, and a descriptor is refused when either side has none. The
 //!   serving glue serves a list or a numbered heap only with its device recorded (`device_record`): an export, which has
 //!   no device (D3D12CreateDevice serves whatever kind the implementation answers), refuses one.
+//! - A GPU descriptor is judged the same way, of a shader-visible heap of any type: the system only reads it, and the
+//!   implementation, which holds the heap, judges its type against the root signature.
 
 use core::sync::atomic::{AtomicU32, Ordering};
 use std::collections::HashMap;
@@ -22,37 +24,48 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 use wcontainers_component_object_model_direct::{
     Counted, Found, Raw, Record, Recorded, Weak, object, record_related, related_of,
 };
+use wcontainers_direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
 use wcontainers_direct3d_12::structures::DescriptorHeapDesc;
 
 use crate::descriptors::{
-    served_address, served_descriptor, served_fits, served_start, system_address,
+    served_address, served_descriptor, served_fits, served_gpu_descriptor, served_gpu_start,
+    served_start, system_address, system_gpu_address,
 };
+
+/// Whether a heap of this description is shader visible: its descriptors have GPU handles.
+pub(crate) fn shader_visible(desc: &DescriptorHeapDesc) -> bool {
+    desc.flags.0 & D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE.0 != 0
+}
 
 // ---- The calling glue.
 
 /// What the calling glue recorded of a heap it made.
 ///
-/// Where the system's descriptors start, how many the description asked for and of which type, and the device's increment
-/// for that type.
+/// Where the system's descriptors start (and its GPU descriptors, zero for a heap not shader visible), how many the
+/// description asked for and of which type, and the device's increment for that type.
 #[derive(Debug)]
 pub(crate) struct HeapRecord {
     start: usize,
+    gpu_start: u64,
     count: u32,
     heap_type: i32,
     increment: u32,
 }
 
 impl HeapRecord {
-    /// The record of a heap made with `desc`, its descriptors from `start`, `increment` bytes apart.
+    /// The record of a heap made with `desc`, its descriptors from `start` (its GPU descriptors from `gpu_start`, which the
+    /// glue asks only of a shader-visible heap: zero otherwise), `increment` bytes apart.
     ///
     /// None for a start of zero, where the system answered no heap memory.
     pub(crate) fn new(
         desc: &DescriptorHeapDesc,
         start: usize,
+        gpu_start: u64,
         increment: u32,
     ) -> Option<HeapRecord> {
         (start != 0).then_some(HeapRecord {
             start,
+            gpu_start,
             count: desc.num_descriptors,
             heap_type: desc.type_.0,
             increment,
@@ -76,6 +89,23 @@ pub(crate) fn system_descriptor(
         return None;
     }
     system_address(record.start, record.increment, record.count, index)
+}
+
+/// The system's GPU address of descriptor `index` of a shader-visible heap the calling glue recorded.
+///
+/// As `system_descriptor`, of a heap of any type; none also for a heap whose GPU start is zero (not shader visible, or the
+/// system answered none).
+pub(crate) fn system_gpu_descriptor(
+    record: Option<&HeapRecord>,
+    heap_device: Option<Raw>,
+    device: Option<Raw>,
+    index: u32,
+) -> Option<u64> {
+    let record = record?;
+    if heap_device? != device? || record.gpu_start == 0 {
+        return None;
+    }
+    system_gpu_address(record.gpu_start, record.increment, record.count, index)
 }
 
 // ---- The serving glue.
@@ -158,6 +188,18 @@ pub(crate) fn served_start_of<H>(found: &Found<H>) -> usize {
         .unwrap_or(0)
 }
 
+/// The GPU start the serving glue answers for one of its heaps: its number's, for a shader-visible description.
+///
+/// Zero for an object whose record holds no number or a description not shader visible.
+pub(crate) fn served_gpu_start_of<H>(found: &Found<H>) -> u64 {
+    found
+        .part::<HeapNumber>()
+        .zip(found.part::<Recorded<DescriptorHeapDesc>>())
+        .filter(|(_, Recorded(desc))| shader_visible(desc))
+        .and_then(|(number, _)| served_gpu_start(number.0))
+        .unwrap_or(0)
+}
+
 /// The heap of type `H` holding the descriptor at `address`, and the descriptor's index.
 ///
 /// The C side passed `address` to a call of the device `device` taking a descriptor of a heap of type `heap_type`. None for
@@ -169,11 +211,33 @@ pub(crate) fn served_heap<H: Send + Sync + 'static>(
     device: Option<&Counted>,
 ) -> Option<(Found<H>, u32)> {
     let (number, index) = served_descriptor(address)?;
+    judged::<H>(number, index, |desc| desc.type_.0 == heap_type, device)
+}
+
+/// The heap of type `H` holding the GPU descriptor at `address`, and the descriptor's index.
+///
+/// As `served_heap`, of a shader-visible heap of any type.
+pub(crate) fn served_gpu_heap<H: Send + Sync + 'static>(
+    address: usize,
+    device: Option<&Counted>,
+) -> Option<(Found<H>, u32)> {
+    let (number, index) = served_gpu_descriptor(address)?;
+    judged::<H>(number, index, shader_visible, device)
+}
+
+/// The heap numbered `number` and `index`, when the heap is alive, an `H`, of a description `takes` takes, of the device
+/// `device` (both alive), and the index is below its count.
+fn judged<H: Send + Sync + 'static>(
+    number: u32,
+    index: u32,
+    takes: impl Fn(&DescriptorHeapDesc) -> bool,
+    device: Option<&Counted>,
+) -> Option<(Found<H>, u32)> {
     let weak = lock().get(&number).copied()?;
     let counted = weak.upgrade()?;
     let found = object::<H>(crate::KEY, counted.address())?;
     let Recorded(desc) = found.part::<Recorded<DescriptorHeapDesc>>()?;
-    if desc.type_.0 != heap_type || index >= desc.num_descriptors {
+    if !takes(desc) || index >= desc.num_descriptors {
         return None;
     }
     let heap_device = related_of(&found, DEVICE_ROLE, 0)?;

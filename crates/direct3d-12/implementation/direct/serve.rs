@@ -117,7 +117,7 @@ impl<V: direct3d_12::DescriptorHeap> Tables<V> {
         descriptor_heap_get_cpu_descriptor_handle_for_heap_start:
             descriptor_heap_get_cpu_descriptor_handle_for_heap_start_answered::<V>,
         descriptor_heap_get_gpu_descriptor_handle_for_heap_start:
-            descriptor_heap_get_gpu_descriptor_handle_for_heap_start_refused,
+            descriptor_heap_get_gpu_descriptor_handle_for_heap_start_answered::<V>,
     };
 }
 
@@ -260,7 +260,7 @@ impl<V: direct3d_12::GraphicsCommandList> Tables<V> {
             graphics_command_list_set_compute_root_descriptor_table:
                 graphics_command_list_set_compute_root_descriptor_table_refused,
             graphics_command_list_set_graphics_root_descriptor_table:
-                graphics_command_list_set_graphics_root_descriptor_table_refused,
+                graphics_command_list_set_graphics_root_descriptor_table::<V>,
             graphics_command_list_set_compute_root32_bit_constant:
                 graphics_command_list_set_compute_root32_bit_constant_refused,
             graphics_command_list_set_graphics_root32_bit_constant:
@@ -1101,26 +1101,31 @@ pub(crate) unsafe extern "system" fn descriptor_heap_get_cpu_descriptor_handle_f
     p0
 }
 
-/// `ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers the caller's pointer, zero bytes written through it. The call is counted (`refusals_reached`).
+/// `ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart` as the C side calls it, answered by the serving glue (the descriptor line, src/api.rs): the start of the
+/// heap's own GPU descriptors, its CPU start plus `SERVED_GPU_OFFSET`, for a heap it numbered whose description is shader
+/// visible; zero for any other object. The implementation is never asked.
 ///
 /// # Safety
-/// Every pointer it writes through is what the metadata describes for this entry: writable for the call, or null.
+/// The pointer it writes through is what the metadata describes for this entry: writable for the call, or null.
 #[expect(
     unsafe_code,
     reason = "ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart, which the C side calls"
 )]
-pub(crate) unsafe extern "system" fn descriptor_heap_get_gpu_descriptor_handle_for_heap_start_refused(
-    _this: Raw,
+pub(crate) unsafe extern "system" fn descriptor_heap_get_gpu_descriptor_handle_for_heap_start_answered<
+    V: Send + Sync + 'static,
+>(
+    this: Raw,
     p0: *mut u8,
 ) -> *mut u8 {
-    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    let start = guarded(0, || {
+        object::<V>(KEY, this.addr()).map_or(0, |found| crate::heaps::served_gpu_start_of(&found))
+    });
     #[expect(
         unsafe_code,
         reason = "ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart: RetVal, as the header declares it for the C side"
     )]
-    // SAFETY: the metadata's `RetVal` is `Out`: one value of this size to write, or null, for the call.
-    let _ = unsafe { write_bytes(p0, &[u8::MIN; 8]) };
+    // SAFETY: the metadata's `RetVal` is `Out`: one GPU descriptor handle (a UINT64) to write, or null, for the call.
+    let _ = unsafe { write_bytes(p0, &start.to_le_bytes()) };
     p0
 }
 
@@ -4346,6 +4351,48 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_graphics_root_sig
     guarded((), body)
 }
 
+/// `ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable` as the C side calls it.
+///
+/// # Safety
+/// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.
+#[expect(
+    unsafe_code,
+    reason = "ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable, which the C side calls"
+)]
+pub(crate) unsafe extern "system" fn graphics_command_list_set_graphics_root_descriptor_table<
+    V: direct3d_12::GraphicsCommandList,
+>(
+    this: Raw,
+    root_parameter_index: u32,
+    base_descriptor: u64,
+) {
+    #[deny(unsafe_code)]
+    let body = move || {
+        let answer = guarded(None, move || {
+            let found = object::<V>(KEY, this.addr())?;
+            let root_parameter_index = root_parameter_index;
+            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, 0);
+            let base_descriptor_found =
+                usize::try_from(base_descriptor).ok().and_then(|address| {
+                    crate::heaps::served_gpu_heap::<
+                        <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
+                    >(address, call_device.as_ref())
+                })?;
+            let () = found.value().set_graphics_root_descriptor_table(
+                root_parameter_index,
+                direct3d_12::Descriptor {
+                    heap: base_descriptor_found.0.value(),
+                    index: base_descriptor_found.1,
+                },
+            );
+            drop(found);
+            Some(())
+        });
+        let _ = answer;
+    };
+    guarded((), body)
+}
+
 /// `ID3D12GraphicsCommandList::OMSetRenderTargets` as the C side calls it.
 ///
 /// # Safety
@@ -4771,16 +4818,6 @@ pub(crate) extern "system" fn graphics_command_list_execute_bundle_refused(_this
 /// `ID3D12GraphicsCommandList::SetComputeRootDescriptorTable` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
 /// answers no result (nothing done). The call is counted (`refusals_reached`).
 pub(crate) extern "system" fn graphics_command_list_set_compute_root_descriptor_table_refused(
-    _this: Raw,
-    _p0: u32,
-    _p1: u64,
-) {
-    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-}
-
-/// `ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers no result (nothing done). The call is counted (`refusals_reached`).
-pub(crate) extern "system" fn graphics_command_list_set_graphics_root_descriptor_table_refused(
     _this: Raw,
     _p0: u32,
     _p1: u64,

@@ -1541,8 +1541,9 @@ fn made_by_device<A: System>(
     }
 }
 
-/// Records in a heap made with `desc` where the system's descriptors start and the device's increment for its type (the
-/// descriptor line, src/api.rs); a heap whose start the system answers as zero gets no record, and no descriptor of it passes.
+/// Records in a heap made with `desc` where the system's descriptors start (and, shader visible, its GPU descriptors) and
+/// the device's increment for its type (the descriptor line, src/api.rs); a heap whose start the system answers as zero
+/// gets no record, and no descriptor of it passes.
 fn record_heap<A: System>(
     made: direct3d_12::UnknownObject<A>,
     device: &ForeignObject<DeviceTable>,
@@ -1576,9 +1577,30 @@ fn record_heap<A: System>(
             .entry_points()
             .device_get_descriptor_handle_increment_size)(device.raw(), desc.type_.0)
     };
-    heap.descriptors =
-        crate::heaps::HeapRecord::new(desc, get_usize(&start.0, usize::MIN), increment)
-            .map(std::sync::Arc::new);
+    let mut gpu_start = Aligned::<{ size_of::<u64>() }>::default();
+    if crate::heaps::shader_visible(desc) {
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart` where the metadata orders it; the structure it returns by value (one UINT64) is written to our buffer, which it is passed.
+        let _ = unsafe {
+            (heap
+                .object
+                .entry_points()
+                .descriptor_heap_get_gpu_descriptor_handle_for_heap_start)(
+                heap.object.raw(),
+                gpu_start.0.as_mut_ptr(),
+            )
+        };
+    }
+    heap.descriptors = crate::heaps::HeapRecord::new(
+        desc,
+        get_usize(&start.0, usize::MIN),
+        get_u64(&gpu_start.0, usize::MIN),
+        increment,
+    )
+    .map(std::sync::Arc::new);
     direct3d_12::UnknownObject::DescriptorHeap(heap)
 }
 
@@ -1673,12 +1695,6 @@ impl<A: System> direct3d_12::DescriptorHeap for SystemDescriptorHeap<A> {
             decode_windows_win32_graphics_direct_3d12_d_3d12_descriptor_heap_desc(&ret_val.0);
         let _ = returned;
         ret_val
-    }
-    fn get_gpu_descriptor_handle_for_heap_start(
-        &self,
-    ) -> direct3d_12::structures::GpuDescriptorHandle {
-        // Refused by its form (the report's NOT GLUED): the system is not called.
-        direct3d_12::structures::GpuDescriptorHandle { ptr: 0_u64 }
     }
 }
 
@@ -2548,11 +2564,36 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
     fn set_graphics_root_descriptor_table(
         &self,
         root_parameter_index: u32,
-        base_descriptor: direct3d_12::structures::GpuDescriptorHandle,
+        base_descriptor: direct3d_12::Descriptor<'_, Self::Api>,
     ) {
-        let _ = root_parameter_index;
-        let _ = base_descriptor;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+        let Some(base_descriptor_address) = crate::heaps::system_gpu_descriptor(
+            base_descriptor.heap.descriptors.as_deref(),
+            base_descriptor
+                .heap
+                .device
+                .as_ref()
+                .map(|device| device.raw()),
+            self.device.as_ref().map(|device| device.raw()),
+            base_descriptor.index,
+        ) else {
+            return;
+        };
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_set_graphics_root_descriptor_table)(
+                self.object.raw(),
+                root_parameter_index,
+                base_descriptor_address,
+            )
+        };
+        let () = returned;
     }
     fn set_compute_root_constant_buffer_view(
         &self,

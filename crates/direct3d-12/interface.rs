@@ -54,8 +54,6 @@ pub trait CommandQueue: Pageable {
 pub trait DescriptorHeap: Pageable {
     /// The header's `GetDesc`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12descriptorheap-getdesc).
     fn get_desc(&self) -> structures::DescriptorHeapDesc;
-    /// The header's `GetGPUDescriptorHandleForHeapStart`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12descriptorheap-getgpudescriptorhandleforheapstart).
-    fn get_gpu_descriptor_handle_for_heap_start(&self) -> structures::GpuDescriptorHandle;
 }
 
 #[allow(
@@ -262,7 +260,7 @@ pub trait GraphicsCommandList: CommandList {
     fn set_graphics_root_descriptor_table(
         &self,
         root_parameter_index: u32,
-        base_descriptor: structures::GpuDescriptorHandle,
+        base_descriptor: Descriptor<'_, Self::Api>,
     );
     /// The header's `SetComputeRootConstantBufferView`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-setcomputerootconstantbufferview).
     fn set_compute_root_constant_buffer_view(
@@ -361,9 +359,10 @@ pub trait Resource: Pageable {
 /// The header's `ID3D12RootSignature`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nn-d3d12-id3d12rootsignature).
 pub trait RootSignature: DeviceChild {}
 
-/// The header's `D3D12_CPU_DESCRIPTOR_HANDLE`: the descriptor `heap` holds at `index`, a heap the call holds.
+/// The header's `D3D12_CPU_DESCRIPTOR_HANDLE` or `D3D12_GPU_DESCRIPTOR_HANDLE`: the descriptor `heap` holds at `index`, a heap the call holds.
 ///
-/// A glue refuses a heap it did not record, of another device or type, or an index past its count.
+/// A glue refuses a heap it did not record, of another device or type, or an index past its count; a GPU descriptor,
+/// a heap not shader visible.
 pub struct Descriptor<'a, A: Direct3D12> {
     pub heap: &'a <A as Direct3D12>::DescriptorHeap,
     pub index: u32,

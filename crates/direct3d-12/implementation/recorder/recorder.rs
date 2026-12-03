@@ -793,13 +793,6 @@ impl<A: Recorded> direct3d_12::DescriptorHeap for RecordedDescriptorHeap<A> {
             node_mask: 25_u32,
         }
     }
-    fn get_gpu_descriptor_handle_for_heap_start(
-        &self,
-    ) -> direct3d_12::structures::GpuDescriptorHandle {
-        record("ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart()".to_string());
-        record_arguments("ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart()".to_string());
-        direct3d_12::structures::GpuDescriptorHandle { ptr: 0_u64 }
-    }
 }
 
 impl<A: Recorded> direct3d_12::Pageable for RecordedDescriptorHeap<A> {}
@@ -2098,14 +2091,25 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
     fn set_graphics_root_descriptor_table(
         &self,
         root_parameter_index: u32,
-        base_descriptor: direct3d_12::structures::GpuDescriptorHandle,
+        base_descriptor: direct3d_12::Descriptor<'_, Self::Api>,
     ) {
         let _ = &root_parameter_index;
         let _ = &base_descriptor;
-        record("ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable()".to_string());
+        record(format!(
+            "ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable(root_parameter_index={:?})",
+            root_parameter_index
+        ));
         record_arguments(format!(
             "ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable(root_parameter_index={:?}, base_descriptor={:?})",
-            root_parameter_index, base_descriptor
+            root_parameter_index,
+            format!(
+                "{} at {}",
+                named(
+                    "direct3d_12::DescriptorHeap",
+                    base_descriptor.heap.identity()
+                ),
+                base_descriptor.index
+            )
         ));
     }
     fn set_compute_root_constant_buffer_view(

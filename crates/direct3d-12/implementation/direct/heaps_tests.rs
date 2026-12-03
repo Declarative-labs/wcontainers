@@ -3,7 +3,9 @@
 //! The calling glue's judgment of a descriptor against the heap it recorded, and the serving glue's numbering, on chosen
 //! values, each stating the right answer.
 
-use super::{HeapRecord, number, served_heap_fits, system_descriptor};
+use super::{
+    HeapRecord, number, served_heap_fits, shader_visible, system_descriptor, system_gpu_descriptor,
+};
 use wcontainers_component_object_model_direct::Raw;
 use wcontainers_direct3d_12::enumerations::{DescriptorHeapFlags, DescriptorHeapType};
 use wcontainers_direct3d_12::structures::DescriptorHeapDesc;
@@ -15,6 +17,14 @@ fn desc(heap_type: i32, count: u32) -> DescriptorHeapDesc {
         num_descriptors: count,
         flags: DescriptorHeapFlags(0),
         node_mask: 0,
+    }
+}
+
+/// The same, shader visible (D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, 1), with other flags' bits set too.
+fn visible(heap_type: i32, count: u32) -> DescriptorHeapDesc {
+    DescriptorHeapDesc {
+        flags: DescriptorHeapFlags(0x7),
+        ..desc(heap_type, count)
     }
 }
 
@@ -30,7 +40,7 @@ fn devices() -> (Raw, Raw) {
 fn a_descriptor_of_a_recorded_heap_is_its_start_plus_the_index_times_the_increment() {
     let (device, _) = devices();
     // An RTV heap (type 2) of 3 descriptors from 0x9000, 48 bytes apart.
-    let record = HeapRecord::new(&desc(2, 3), 0x9000, 48).expect("a start");
+    let record = HeapRecord::new(&desc(2, 3), 0x9000, 0, 48).expect("a start");
     assert_eq!(
         system_descriptor(Some(&record), Some(device), Some(device), 2, 0),
         Some(0x9000)
@@ -49,7 +59,7 @@ fn a_descriptor_of_a_recorded_heap_is_its_start_plus_the_index_times_the_increme
 #[test]
 fn a_descriptor_past_the_heap_of_another_type_or_device_or_of_no_record_is_refused() {
     let (device, other) = devices();
-    let record = HeapRecord::new(&desc(2, 3), 0x9000, 48).expect("a start");
+    let record = HeapRecord::new(&desc(2, 3), 0x9000, 0, 48).expect("a start");
     assert_eq!(
         system_descriptor(Some(&record), Some(device), Some(device), 2, 3),
         None,
@@ -103,19 +113,19 @@ fn a_descriptor_past_the_heap_of_another_type_or_device_or_of_no_record_is_refus
 
 #[test]
 fn a_heap_whose_start_is_zero_gets_no_record() {
-    assert!(HeapRecord::new(&desc(0, 4), 0, 32).is_none());
-    assert!(HeapRecord::new(&desc(0, 4), 1, 32).is_some());
+    assert!(HeapRecord::new(&desc(0, 4), 0, 0, 32).is_none());
+    assert!(HeapRecord::new(&desc(0, 4), 1, 0, 32).is_some());
 }
 
 #[test]
 fn an_increment_of_zero_or_an_empty_heap_passes_no_descriptor() {
     let (device, _) = devices();
-    let zero = HeapRecord::new(&desc(1, 4), 0x4000, 0).expect("a start");
+    let zero = HeapRecord::new(&desc(1, 4), 0x4000, 0, 0).expect("a start");
     assert_eq!(
         system_descriptor(Some(&zero), Some(device), Some(device), 1, 1),
         None
     );
-    let empty = HeapRecord::new(&desc(1, 0), 0x4000, 32).expect("a start");
+    let empty = HeapRecord::new(&desc(1, 0), 0x4000, 0, 32).expect("a start");
     assert_eq!(
         system_descriptor(Some(&empty), Some(device), Some(device), 1, 0),
         None
@@ -142,4 +152,89 @@ fn a_served_heap_fits_its_span() {
     assert!(served_heap_fits(&desc(0, 1 << 27)));
     assert!(!served_heap_fits(&desc(0, (1 << 27) + 1)));
     assert!(served_heap_fits(&desc(3, 0)));
+}
+
+#[test]
+fn shader_visible_is_the_flags_first_bit() {
+    assert!(!shader_visible(&desc(0, 1)));
+    assert!(shader_visible(&visible(0, 1)));
+    assert!(
+        !shader_visible(&DescriptorHeapDesc {
+            flags: DescriptorHeapFlags(0x6),
+            ..desc(0, 1)
+        }),
+        "other bits only"
+    );
+}
+
+#[test]
+fn a_gpu_descriptor_is_the_gpu_start_plus_the_index_times_the_increment_of_the_same_device() {
+    let (device, other) = devices();
+    // A shader-visible CBV_SRV_UAV heap of 3 descriptors, its GPU descriptors from 0x7_0000_0000, 64 bytes apart.
+    let record = HeapRecord::new(&visible(0, 3), 0x9000, 0x7_0000_0000, 64).expect("a start");
+    assert_eq!(
+        system_gpu_descriptor(Some(&record), Some(device), Some(device), 0),
+        Some(0x7_0000_0000),
+        "same device"
+    );
+    assert_eq!(
+        system_gpu_descriptor(Some(&record), Some(device), Some(device), 2),
+        Some(0x7_0000_0080),
+        "the last"
+    );
+    assert_eq!(
+        system_gpu_descriptor(Some(&record), Some(device), Some(device), 3),
+        None,
+        "past the count"
+    );
+    assert_eq!(
+        system_gpu_descriptor(Some(&record), Some(other), Some(device), 1),
+        None,
+        "a heap of another device"
+    );
+    assert_eq!(
+        system_gpu_descriptor(Some(&record), Some(device), Some(other), 1),
+        None,
+        "a call of another device"
+    );
+    assert_eq!(
+        system_gpu_descriptor(Some(&record), None, Some(device), 1),
+        None,
+        "a heap no device made"
+    );
+    assert_eq!(
+        system_gpu_descriptor(Some(&record), Some(device), None, 1),
+        None,
+        "a call of an object no device made"
+    );
+    assert_eq!(
+        system_gpu_descriptor(Some(&record), None, None, 1),
+        None,
+        "no device on either side"
+    );
+    assert_eq!(
+        system_gpu_descriptor(None, Some(device), Some(device), 1),
+        None,
+        "a heap the glue did not record"
+    );
+    // A heap of any type: a sampler heap's too.
+    let samplers = HeapRecord::new(&visible(1, 2), 0x4000, 0x8_0000_0000, 16).expect("a start");
+    assert_eq!(
+        system_gpu_descriptor(Some(&samplers), Some(device), Some(device), 1),
+        Some(0x8_0000_0010)
+    );
+}
+
+#[test]
+fn a_heap_with_no_gpu_start_passes_no_gpu_descriptor_but_its_cpu_ones() {
+    let (device, _) = devices();
+    let record = HeapRecord::new(&desc(0, 3), 0x9000, 0, 64).expect("a start");
+    assert_eq!(
+        system_gpu_descriptor(Some(&record), Some(device), Some(device), 1),
+        None
+    );
+    assert_eq!(
+        system_descriptor(Some(&record), Some(device), Some(device), 0, 1),
+        Some(0x9040)
+    );
 }

@@ -50,7 +50,18 @@ unsafe extern "C" {
         riid: *const u8,
         out: *mut Raw,
     ) -> i32;
+    fn desc_create_heap_flagged(
+        device: Raw,
+        heap_type: i32,
+        count: u32,
+        flags: i32,
+        riid: *const u8,
+        out: *mut Raw,
+    ) -> i32;
     fn desc_start(heap: Raw) -> u64;
+    fn desc_gpu_start(heap: Raw) -> u64;
+    fn desc_gpu_start_as(heap: Raw, this: Raw) -> u64;
+    fn desc_set_table(list: Raw, index: u32, handle: u64);
     fn desc_increment(device: Raw, heap_type: i32) -> u32;
     fn desc_start_as(heap: Raw, this: Raw) -> u64;
     fn desc_increment_as(device: Raw, this: Raw, heap_type: i32) -> u32;
@@ -78,6 +89,8 @@ unsafe extern "C" {
     fn standin_answer_next(kind: i32);
     fn standin_zero_start_next();
     fn standin_heap_start(heap: Raw) -> u64;
+    fn standin_heap_gpu_start(heap: Raw) -> u64;
+    fn standin_table_index() -> u32;
     fn standin_forget();
     fn standin_received_count() -> u32;
     fn standin_received(at: u32) -> u64;
@@ -96,8 +109,14 @@ unsafe extern "system" {
     fn standin_create_device(adapter: Raw, level: i32, riid: *const u8, out: *mut Raw) -> i32;
 }
 
-/// D3D12_DESCRIPTOR_HEAP_TYPE: CBV_SRV_UAV, RTV and DSV.
+/// D3D12_DESCRIPTOR_HEAP_TYPE: CBV_SRV_UAV, SAMPLER, RTV and DSV.
 const CBV_SRV_UAV: i32 = 0;
+const SAMPLER: i32 = 1;
+/// D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE.
+const SHADER_VISIBLE: i32 = 1;
+/// Where the serving glue's GPU descriptors are from its CPU ones (descriptors.rs, as its design states it: half an
+/// increment on).
+const SERVED_GPU_OFFSET: u64 = 16;
 const RTV: i32 = 2;
 const DSV: i32 = 3;
 /// Where the serving glue's first heap starts, the span each heap gets and the bytes between two of its descriptors
@@ -105,8 +124,9 @@ const DSV: i32 = 3;
 const SERVED_BASE: u64 = 1 << 44;
 const SPAN: u64 = 1 << 32;
 const SERVED_INCREMENT: u64 = 32;
-/// The stand-in's increments (descriptors.c `INCREMENTS`): CBV_SRV_UAV 64, RTV 48, DSV 40.
+/// The stand-in's increments (descriptors.c `INCREMENTS`): CBV_SRV_UAV 64, SAMPLER 24, RTV 48, DSV 40.
 const STAND_IN_CBV_SRV_UAV: u64 = 64;
+const STAND_IN_SAMPLER: u64 = 24;
 const STAND_IN_RTV: u64 = 48;
 const STAND_IN_DSV: u64 = 40;
 /// The stand-in's kinds of object (descriptors.c).
@@ -847,6 +867,197 @@ fn a_heap_whose_device_is_gone_has_no_owner_and_is_refused_to_every_device() {
     );
 }
 
+// GPU descriptors (SetGraphicsRootDescriptorTable): of a shader-visible heap, its GPU start the serving glue's own.
+
+/// A shader-visible heap of the serving glue's, made by `device`.
+fn visible_heap(device: Raw, heap_type: i32, count: u32, identity: u64) -> Raw {
+    answer_next(identity);
+    let mut heap: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `device` is a device the serving glue served; the id and the out-pointer are ours.
+    let status = unsafe {
+        desc_create_heap_flagged(
+            device,
+            heap_type,
+            count,
+            SHADER_VISIBLE,
+            iid(&ids::IID_ID3D12_DESCRIPTOR_HEAP).as_ptr(),
+            &raw mut heap,
+        )
+    };
+    assert_eq!(status, 0, "a shader-visible heap");
+    heap
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn gpu_start(heap: Raw) -> u64 {
+    // SAFETY: `heap` is a heap the serving glue served.
+    unsafe { desc_gpu_start(heap) }
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn set_table(list: Raw, index: u32, handle: u64) -> Vec<String> {
+    // SAFETY: `list` is a list the serving glue served; a GPU handle is a number.
+    received_by_the_implementation(|| unsafe { desc_set_table(list, index, handle) })
+}
+
+fn table_line(root: u32, identity: u64, index: u32) -> Vec<String> {
+    vec![format!(
+        "ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable(root_parameter_index={root}, base_descriptor=\"#direct3d_12::DescriptorHeap@{identity} at {index}\")"
+    )]
+}
+
+#[test]
+fn a_shader_visible_heaps_gpu_start_is_its_start_plus_sixteen_and_no_other_object_has_one() {
+    let served = Served::new();
+    let device = served.device();
+    let visible = visible_heap(device, CBV_SRV_UAV, 3, 7301);
+    let samplers = visible_heap(device, SAMPLER, 2, 7302);
+    let hidden = heap(device, CBV_SRV_UAV, 2, 7303);
+    assert!(
+        start(visible) >= SERVED_BASE && (start(visible) - SERVED_BASE).is_multiple_of(SPAN),
+        "a span of its own"
+    );
+    assert_eq!(gpu_start(visible), start(visible) + SERVED_GPU_OFFSET);
+    assert_eq!(
+        gpu_start(samplers),
+        start(samplers) + SERVED_GPU_OFFSET,
+        "a sampler heap's too"
+    );
+    assert_eq!(gpu_start(hidden), 0, "a heap not shader visible has none");
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `visible` is a heap the serving glue served, whose GPU start entry is called with another of its objects.
+    let others = unsafe {
+        [
+            desc_gpu_start_as(visible, device),
+            desc_gpu_start_as(visible, hidden),
+        ]
+    };
+    assert_eq!(others, [0, 0], "a device, a heap not shader visible: none");
+}
+
+#[test]
+fn a_gpu_descriptor_reaches_the_implementation_as_its_heap_and_index_of_a_shader_visible_heap_of_any_type()
+ {
+    let served = Served::new();
+    let device = served.device();
+    let list = list(device);
+    let visible = visible_heap(device, CBV_SRV_UAV, 3, 7311);
+    let samplers = visible_heap(device, SAMPLER, 2, 7312);
+    let g = gpu_start(visible);
+    assert_eq!(
+        set_table(list, 3, g + SERVED_INCREMENT),
+        table_line(3, 7311, 1)
+    );
+    assert_eq!(
+        set_table(list, 0, g + 2 * SERVED_INCREMENT),
+        table_line(0, 7311, 2),
+        "the last"
+    );
+    assert_eq!(
+        set_table(list, 1, gpu_start(samplers)),
+        table_line(1, 7312, 0),
+        "a sampler table"
+    );
+}
+
+#[test]
+fn a_gpu_descriptor_past_its_heap_of_a_heap_not_shader_visible_or_a_cpu_one_is_refused() {
+    let served = Served::new();
+    let device = served.device();
+    let list = list(device);
+    let visible = visible_heap(device, CBV_SRV_UAV, 3, 7321);
+    let hidden = heap(device, CBV_SRV_UAV, 3, 7322);
+    let g = gpu_start(visible);
+    let none: Vec<String> = Vec::new();
+    assert_eq!(
+        set_table(list, 0, g + 3 * SERVED_INCREMENT),
+        none,
+        "one past the count"
+    );
+    assert_eq!(set_table(list, 0, g + 1), none, "between two descriptors");
+    assert_eq!(
+        set_table(list, 0, start(visible) + SERVED_INCREMENT),
+        none,
+        "a CPU descriptor of the same heap"
+    );
+    assert_eq!(
+        set_table(
+            list,
+            0,
+            start(hidden) + SERVED_GPU_OFFSET + SERVED_INCREMENT
+        ),
+        none,
+        "a heap not shader visible"
+    );
+    assert_eq!(set_table(list, 0, 0), none, "zero");
+    assert_eq!(set_table(list, 0, u64::MAX), none);
+    assert_eq!(
+        set_table(list, 0, g + SERVED_INCREMENT),
+        table_line(0, 7321, 1),
+        "the same heap's own GPU descriptor"
+    );
+    assert_eq!(release(visible), 0, "the heap's last reference");
+    assert_eq!(
+        set_table(list, 0, g + SERVED_INCREMENT),
+        none,
+        "a heap no longer alive"
+    );
+}
+
+#[test]
+fn a_gpu_descriptor_passes_only_with_the_same_device_on_both_sides_alive() {
+    let served = Served::new();
+    let gone = served.device();
+    let device = served.device();
+    let alive = list(device);
+    let orphan = list(gone);
+    let mine = visible_heap(device, CBV_SRV_UAV, 2, 7331);
+    let theirs = visible_heap(gone, CBV_SRV_UAV, 2, 7332);
+    let (m, t) = (gpu_start(mine), gpu_start(theirs));
+    let none: Vec<String> = Vec::new();
+    assert_eq!(
+        set_table(alive, 0, m + SERVED_INCREMENT),
+        table_line(0, 7331, 1),
+        "same device"
+    );
+    assert_eq!(
+        set_table(orphan, 0, t + SERVED_INCREMENT),
+        table_line(0, 7332, 1),
+        "same device, the other one"
+    );
+    assert_eq!(
+        set_table(alive, 0, t + SERVED_INCREMENT),
+        none,
+        "another device's heap"
+    );
+    assert_eq!(
+        set_table(orphan, 0, m + SERVED_INCREMENT),
+        none,
+        "another device's list"
+    );
+    assert_eq!(
+        release(gone),
+        0,
+        "the device's last reference: its list and heap hold none"
+    );
+    assert_eq!(
+        set_table(orphan, 0, m + SERVED_INCREMENT),
+        none,
+        "a list with no device"
+    );
+    assert_eq!(
+        set_table(alive, 0, t + SERVED_INCREMENT),
+        none,
+        "a heap with no device"
+    );
+    assert_eq!(
+        set_table(orphan, 0, t + SERVED_INCREMENT),
+        none,
+        "no device on either side"
+    );
+}
+
 // ---- The calling glue, over the stand-in.
 
 /// The calling glue over the stand-in d3d12.dll.
@@ -885,6 +1096,27 @@ fn system_heap(
         Ok(UnknownObject::DescriptorHeap(heap)) => heap,
         _ => panic!("the stand-in's heap"),
     }
+}
+
+fn system_visible_heap(
+    device: &SystemDevice<SystemDirect3D12>,
+    heap_type: i32,
+    count: u32,
+) -> SystemDescriptorHeap<SystemDirect3D12> {
+    let visible = DescriptorHeapDesc {
+        flags: DescriptorHeapFlags(SHADER_VISIBLE),
+        ..desc(heap_type, count)
+    };
+    match device.create_descriptor_heap(&visible, &ids::IID_ID3D12_DESCRIPTOR_HEAP) {
+        Ok(UnknownObject::DescriptorHeap(heap)) => heap,
+        _ => panic!("the stand-in's shader-visible heap"),
+    }
+}
+
+#[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+fn heap_gpu_start(heap: &SystemDescriptorHeap<SystemDirect3D12>) -> u64 {
+    // SAFETY: the heap's pointer is a stand-in heap, live while `heap` is.
+    unsafe { standin_heap_gpu_start(heap.raw()) }
 }
 
 fn system_list(
@@ -1278,6 +1510,85 @@ fn a_list_any_method_of_the_device_makes_passes_the_devices_descriptors_through_
             "a list {method} made"
         );
     }
+}
+
+#[test]
+fn the_system_is_passed_a_shader_visible_heaps_gpu_start_plus_the_index_times_its_increment() {
+    let api = system();
+    let device = system_device(&api);
+    let list = system_list(&device);
+    let visible = system_visible_heap(&device, CBV_SRV_UAV, 3);
+    let samplers = system_visible_heap(&device, SAMPLER, 2);
+    let g = heap_gpu_start(&visible);
+    assert_eq!(
+        received_by_the_system(|| list.set_graphics_root_descriptor_table(2, d(&visible, 1))),
+        [g + STAND_IN_CBV_SRV_UAV]
+    );
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's record, on the test's one thread.
+    let root = unsafe { standin_table_index() };
+    assert_eq!(root, 2, "the root parameter index passed on");
+    assert_eq!(
+        received_by_the_system(|| list.set_graphics_root_descriptor_table(0, d(&visible, 2))),
+        [g + 2 * STAND_IN_CBV_SRV_UAV],
+        "the last"
+    );
+    assert_eq!(
+        received_by_the_system(|| list.set_graphics_root_descriptor_table(1, d(&samplers, 1))),
+        [heap_gpu_start(&samplers) + STAND_IN_SAMPLER],
+        "a sampler table"
+    );
+}
+
+#[test]
+fn the_calling_glue_refuses_a_gpu_descriptor_past_its_heap_of_a_heap_not_shader_visible_or_of_another_device()
+ {
+    let api = system();
+    let device = system_device(&api);
+    let other = system_device(&api);
+    let list = system_list(&device);
+    let visible = system_visible_heap(&device, CBV_SRV_UAV, 3);
+    let hidden = system_heap(&device, CBV_SRV_UAV, 3);
+    let theirs = system_visible_heap(&other, CBV_SRV_UAV, 3);
+    let none: [u64; 0] = [];
+    assert_eq!(
+        received_by_the_system(|| list.set_graphics_root_descriptor_table(0, d(&visible, 3))),
+        none,
+        "one past the count"
+    );
+    assert_eq!(
+        received_by_the_system(|| list.set_graphics_root_descriptor_table(0, d(&hidden, 1))),
+        none,
+        "a heap not shader visible"
+    );
+    assert_eq!(
+        received_by_the_system(|| list.set_graphics_root_descriptor_table(0, d(&theirs, 1))),
+        none,
+        "another device's heap"
+    );
+    let theirs_list = system_list(&other);
+    assert_eq!(
+        received_by_the_system(|| theirs_list.set_graphics_root_descriptor_table(0, d(&visible, 1))),
+        none,
+        "another device's list"
+    );
+    assert_eq!(
+        received_by_the_system(|| theirs_list.set_graphics_root_descriptor_table(0, d(&theirs, 1))),
+        [heap_gpu_start(&theirs) + STAND_IN_CBV_SRV_UAV],
+        "its own"
+    );
+    // A heap whose start the system answers as zero: no record, CPU or GPU.
+    #[expect(unsafe_code, reason = "descriptors.c's stand-in")]
+    // SAFETY: the stand-in's next making, on the test's one thread.
+    unsafe {
+        standin_zero_start_next()
+    };
+    let zero = system_visible_heap(&device, CBV_SRV_UAV, 3);
+    assert_eq!(
+        received_by_the_system(|| list.set_graphics_root_descriptor_table(0, d(&zero, 0))),
+        none,
+        "a heap of no memory"
+    );
 }
 
 #[test]

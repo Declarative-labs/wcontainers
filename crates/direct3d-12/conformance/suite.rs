@@ -306,6 +306,8 @@ struct Objects<A: direct3d_12::Direct3D12> {
     s60: Option<<A as direct3d_12::Direct3D12>::RootSignature>,
     /// A descriptor heap of type 0, for the descriptors of that type the methods take.
     d0: Option<<A as direct3d_12::Direct3D12>::DescriptorHeap>,
+    /// A descriptor heap of type 0 (shader visible: a GPU descriptor's), for the descriptors of that type the methods take.
+    pub g0: Option<<A as direct3d_12::Direct3D12>::DescriptorHeap>,
     /// A descriptor heap of type 2, for the descriptors of that type the methods take.
     d2: Option<<A as direct3d_12::Direct3D12>::DescriptorHeap>,
     /// A descriptor heap of type 3, for the descriptors of that type the methods take.
@@ -341,6 +343,7 @@ impl<A: direct3d_12::Direct3D12> Objects<A> {
             k60: None,
             s60: None,
             d0: None,
+            g0: None,
             d2: None,
             d3: None,
         }
@@ -4192,6 +4195,27 @@ fn make_all<A: direct3d_12::Direct3D12>(o: &mut Objects<A>) -> usize {
             _ => None,
         };
     }
+    if o.g0.is_none()
+        && let Some(device) = o.k54.as_ref()
+    {
+        let made = made(|| {
+            direct3d_12::Device::create_descriptor_heap(
+                device,
+                &direct3d_12::structures::DescriptorHeapDesc {
+                    type_: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                    num_descriptors: 2_u32,
+                    flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE,
+                    node_mask: 1_u32,
+                },
+                &direct3d_12::constants::IID_ID3D12_DESCRIPTOR_HEAP,
+            )
+            .ok()
+        });
+        o.g0 = match made {
+            Some(direct3d_12::UnknownObject::DescriptorHeap(heap)) => Some(heap),
+            _ => None,
+        };
+    }
     if o.d2.is_none()
         && let Some(device) = o.k54.as_ref()
     {
@@ -4362,13 +4386,6 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         })
     });
     answers.not_called_since(noted, "ID3D12DescriptorHeap::GetDesc on DescriptorHeap");
-    // ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart on DescriptorHeap
-    driven.attempt(|| {
-        let Some(this) = o.k53.as_ref() else {
-            return false;
-        };
-        answered(direct3d_12::DescriptorHeap::get_gpu_descriptor_handle_for_heap_start(this))
-    });
     // ID3D12Device::CreateCommandQueue on Device
     let noted = answers.len();
     answers.start();
@@ -4862,18 +4879,31 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
         "ID3D12GraphicsCommandList::SetGraphicsRootSignature on GraphicsCommandList",
     );
     // ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable on GraphicsCommandList
+    let noted = answers.len();
+    answers.start();
     driven.attempt(|| {
         let Some(this) = o.k56.as_ref() else {
             return false;
         };
-        answered(
-            direct3d_12::GraphicsCommandList::set_graphics_root_descriptor_table(
+        let Some(v1) = o.g0.as_ref() else {
+            return false;
+        };
+        answered({
+            let answer = direct3d_12::GraphicsCommandList::set_graphics_root_descriptor_table(
                 this,
                 107_u32,
-                direct3d_12::structures::GpuDescriptorHandle { ptr: 76_u64 },
-            ),
-        )
+                direct3d_12::Descriptor { heap: v1, index: 1 },
+            );
+            answers.push(
+                "ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable -> nothing".to_string(),
+            );
+            answer
+        })
     });
+    answers.not_called_since(
+        noted,
+        "ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable on GraphicsCommandList",
+    );
     // ID3D12GraphicsCommandList::SetComputeRootConstantBufferView on GraphicsCommandList
     driven.attempt(|| {
         let Some(this) = o.k56.as_ref() else {
@@ -5190,11 +5220,11 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
 }
 
 /// The number of methods and exports the suite calls where it holds the objects and can make the arguments.
-const CALLS: usize = 51;
+const CALLS: usize = 50;
 
 /// The number of answers the suite notes and compares: each answer of a method both glues carry to the
 /// implementation, and the caller's bytes after each such method that writes them.
-const COMPARED: usize = 37;
+const COMPARED: usize = 38;
 
 /// Makes an object of every kind the implementation makes and calls every method of every kind and every export on
 /// them: no method panics, a failure is negative, an object handed out equals its clone.

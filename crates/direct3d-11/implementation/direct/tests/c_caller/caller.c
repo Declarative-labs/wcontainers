@@ -8692,7 +8692,7 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (w0) {
             uint64_t value;
             memcpy(&value, w0, 8);
-            if (value && (value < (1ull << 44) || (value - (1ull << 44)) % (1ull << 32))) s->counted[ANSWERED_WRONG]++;
+            if (value && (value < (1ull << 44) + 0u || (value - (1ull << 44) - 0u) % (1ull << 32))) s->counted[ANSWERED_WRONG]++;
             remember_start(s, value);
             free(w0);
         }
@@ -8701,13 +8701,20 @@ static void call_slot(State *s, uint64_t which, void *right) {
     case 459: { /* ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart */
         void *this = pick_this(s, right);
         if (this == right) s->reached[459]++;
-        uint8_t *w0 = out_bytes_fixed(s, 8);
-        typedef uint8_t * (*F)(void *, uint8_t *);
+        typedef uint8_t *(*F)(void *, uint8_t *);
         F f = (F)((*(void ***)right)[10]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        (void)f(this, w0);
-        if (w0) { for (uint64_t i = 0; i < 8; i++) if (w0[i]) { s->counted[REFUSED_WRONG]++; break; } free(w0); }
-        s->counted[REFUSED]++;
+        uint8_t *w0 = out_bytes_fixed(s, 8);
+        uint8_t *returned = f(this, w0);
+        s->counted[ANSWERED]++;
+        if (returned != w0) s->counted[ANSWERED_WRONG]++;
+        if (w0) {
+            uint64_t value;
+            memcpy(&value, w0, 8);
+            if (value && (value < (1ull << 44) + 16u || (value - (1ull << 44) - 16u) % (1ull << 32))) s->counted[ANSWERED_WRONG]++;
+            remember_start(s, value);
+            free(w0);
+        }
         break;
     }
     case 460: { /* ID3D12Device::GetNodeCount */
@@ -9583,8 +9590,12 @@ static void call_slot(State *s, uint64_t which, void *right) {
         typedef void (*F)(void *, uint32_t, uint64_t);
         F f = (F)((*(void ***)right)[32]);
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
-        f(this, (uint32_t)pick_value(s), (uint64_t)pick_value(s));
-        s->counted[REFUSED]++;
+        uint32_t a0 = (uint32_t)pick_value(s);
+        uint64_t a1 = (uint64_t)pick_descriptor(s);
+        f(this, a0, a1);
+        int ok = 1;
+        s->counted[ok ? SUCCEEDED : FAILED]++;
+        s->last_ok = ok;
         break;
     }
     case 525: { /* ID3D12GraphicsCommandList::SetComputeRoot32BitConstant */
