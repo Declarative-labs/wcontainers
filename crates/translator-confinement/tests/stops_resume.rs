@@ -751,6 +751,8 @@ fn simulate(
 /// - `sys` (op1 3, CRn 7) `dc cvac`, `dc cvau`, `dc civac` (CRm 10, 11, 14) and `ic ivau` (CRm 5), op2 1, change no
 ///   register and no byte, but are checked as reads of the address in Xt: one whose page is not readable faults there;
 ///   `dc zva` (CRm 4, op2 1) writes zeros over the 64 bytes (DCZID_EL0 4) that hold the address, as a write is checked.
+///   The block is aligned, so it lies in the page of the address. A fault is reported at the address in Xt, as Linux
+///   reports it (si_addr): a translation fault where nothing is mapped, a permission fault where the page is mapped.
 ///   Every other `sys` raises an undefined instruction: EL1's operations, and DC CVAP, DC CVADP and the tag operations
 ///   need features we do not present.
 fn at_el0(word: u32, processor: &mut Processor<()>, memory: &mut Memory) -> Option<Exception> {
@@ -779,18 +781,20 @@ fn at_el0(word: u32, processor: &mut Processor<()>, memory: &mut Memory) -> Opti
         (true, 3, 7, 4, 1) => true,
         _ => return undefined,
     };
-    let start = if write { address & !63 } else { address };
-    let allowed =
-        match wcontainers_processor_architecture_arm64::memory::read_permission(memory, start) {
-            PagePermission::Mapped { data_access, .. } => {
-                data_access == DataAccess::ReadWrite
-                    || !write && data_access == DataAccess::ReadOnly
+    let status =
+        match wcontainers_processor_architecture_arm64::memory::read_permission(memory, address) {
+            PagePermission::Mapped { data_access, .. }
+                if data_access == DataAccess::ReadWrite
+                    || !write && data_access == DataAccess::ReadOnly =>
+            {
+                None
             }
-            PagePermission::Unmapped => false,
+            PagePermission::Mapped { .. } => Some(FaultStatus::PermissionFaultLevel3),
+            PagePermission::Unmapped => Some(FaultStatus::TranslationFaultLevel3),
         };
-    if !allowed {
+    if let Some(status) = status {
         return Some(Exception::DataAbort {
-            status: FaultStatus::TranslationFaultLevel3,
+            status,
             access: if write {
                 AccessDirection::Write
             } else {
@@ -801,7 +805,7 @@ fn at_el0(word: u32, processor: &mut Processor<()>, memory: &mut Memory) -> Opti
     }
     if write {
         memory.push(MemoryDelta::ValueAssignment {
-            start,
+            start: address & !63,
             bytes: Cow::Owned(vec![0; 64]),
         });
     }
@@ -2804,6 +2808,76 @@ fn a_system_instruction_does_at_el0_what_the_cpu_we_present_does() {
         "at EL0",
         &[(0, registers()[0])],
     );
+}
+
+/// `DC ZVA` AND THE CACHE OPERATIONS AT ADDRESSES THAT TELL THE DOCUMENTED NUMBERS FROM THEIR NEIGHBOURS ([`at_el0`]):
+/// DCZID_EL0 4 is a block of 64 bytes (4-byte words, 2 to the 4th of them), aligned to 64. `dc zva` from DATA + 0x70
+/// (bits 4, 5 and 6 set) zeroes DATA + 0x40 to DATA + 0x7f and no other byte: x6 (at + 0x38) and x9 (at + 0x80) keep
+/// their bytes, x7 (at + 0x40) and x8 (at + 0x78) read 0. A fault is at the address in Xt (Linux's si_addr, measured
+/// on the native track): `dc zva` from + 0x30 into the read-only code page is a permission fault of a write there,
+/// `dc zva` and `dc cvau` at the unmapped address in x5 a translation fault of a write and of a read.
+#[test]
+fn dc_zva_zeroes_its_documented_block_and_a_fault_is_at_the_address_in_xt() {
+    use wcontainers_processor_architecture_arm64::{AccessDirection, FaultStatus};
+    let byte = |k: u64| (k as u8).wrapping_mul(37) ^ 0xa5;
+    let old = |at: u64| u64::from_le_bytes(core::array::from_fn(|k| byte(at + k as u64)));
+    let mut p = program(
+        "dc zva, ldr, ldr, ldr, ldr",
+        &[
+            0xd50b_7421,
+            0xf940_1c66,
+            0xf940_2067,
+            0xf940_3c68,
+            0xf940_4069,
+        ],
+    )
+    .with(1, DATA + 0x70);
+    p.data = vec![(DATA, (0..256).map(byte).collect())];
+    runs_to_its_end(
+        &p,
+        "at EL0",
+        &[(6, old(0x38)), (7, 0), (8, 0), (9, old(0x80))],
+    );
+    let unmapped = registers()[5];
+    for (name, word, x, status, access) in [
+        (
+            "dc zva read-only",
+            0xd50b_743e,
+            (30, GUEST + 0x430),
+            FaultStatus::PermissionFaultLevel3,
+            AccessDirection::Write,
+        ),
+        (
+            "dc zva unmapped",
+            0xd50b_7425,
+            (5, unmapped),
+            FaultStatus::TranslationFaultLevel3,
+            AccessDirection::Write,
+        ),
+        (
+            "dc cvau unmapped",
+            0xd50b_7b25,
+            (5, unmapped),
+            FaultStatus::TranslationFaultLevel3,
+            AccessDirection::Read,
+        ),
+    ] {
+        let p = program(name, &[word]).with(x.0, x.1);
+        assert_eq!(
+            guest_ending(&chips().0, &p).1,
+            Some(Some(Exception::DataAbort {
+                status,
+                access,
+                address: x.1,
+            })),
+            "{name}"
+        );
+    }
+    each(&[(
+        program("dc zva unmapped", &[0xd50b_7425]),
+        &ALL_WAYS,
+        |_| Ends::Fault,
+    )]);
 }
 
 /// THE ZERO REGISTER WHERE A STOP NAMES IT: `blr xzr` goes to address 0 with x30 the word after it; `stxr wzr, x2, [x1]`
