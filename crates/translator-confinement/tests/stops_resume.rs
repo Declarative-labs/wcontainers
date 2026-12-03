@@ -72,6 +72,22 @@ const UNREACHABLE: u16 = 6;
 const LAST_TARGET: u16 = 7;
 /// `svc #0`, and the result the inside gives every system call here.
 const SVC: u32 = 0xd400_0001;
+
+/// The most words a piece's run is followed for, and so the most instructions the guest's own run is.
+const PIECE_WORDS: usize = 100_000;
+
+/// Whether `word` is a system call: `svc #imm`, any immediate (Arm ARM SVC: 0xd4000001 with imm16 in bits 5 to 20;
+/// Linux takes the call whatever the immediate).
+fn is_system_call(word: u32) -> bool {
+    word & 0xffe0_001f == SVC
+}
+
+/// Whether `word` is in the hint space (Arm ARM HINT: 0xd503201f with CRm and op2 in bits 5 to 11): the CPU we present
+/// offers no feature there (arm64 decode.rs), so each hint, `wfi` and `wfe` among them (which may complete at once),
+/// does nothing.
+fn is_hint(word: u32) -> bool {
+    word & 0xffff_f01f == 0xd503_201f
+}
 const SYSTEM_CALL_RESULT: u64 = 0x05ca_11ed;
 /// The bits of FPCR the CPU we present has (thread_state.rs `FPCR_BITS`): a write of every bit keeps these.
 const FPCR_BITS: u64 = 0x07c0_0000;
@@ -201,6 +217,12 @@ fn host_chip() -> Chip {
         .collect();
     chip.sort_by_key(|(mask, ..)| Reverse(mask.count_ones()));
     chip
+}
+
+/// [`chip`], [`host_chip`] and [`host_choices`], made once for every run.
+fn chips() -> &'static (Chip, Chip, Choices) {
+    static CHIPS: std::sync::OnceLock<(Chip, Chip, Choices)> = std::sync::OnceLock::new();
+    CHIPS.get_or_init(|| (chip(), host_chip(), host_choices()))
 }
 
 /// Every behavior a chip running Linux may have for each listed load and store: each the model lists for a case Arm
@@ -458,7 +480,8 @@ impl Program {
     }
 }
 
-/// The states the guest's own words go through, from the first, until they leave their words or raise an exception.
+/// The states the guest's own words go through, from the first, until they leave their words, raise an exception, or
+/// have run [`PIECE_WORDS`] instructions.
 fn guest_run(chip: &Chip, p: &Program) -> Vec<State> {
     let bytes: Vec<u8> = p.code.iter().flat_map(|w| w.to_le_bytes()).collect();
     let end = p.at + bytes.len() as u64;
@@ -496,7 +519,7 @@ fn guest_run(chip: &Chip, p: &Program) -> Vec<State> {
     processor.general_purpose_registers = p.x;
     let mut events = 0;
     let mut states = Vec::new();
-    for _ in 0..20_000 {
+    for _ in 0..PIECE_WORDS {
         let state = State {
             pc: processor.program_counter,
             x: processor.general_purpose_registers,
@@ -534,8 +557,12 @@ fn guest_run(chip: &Chip, p: &Program) -> Vec<State> {
             return states;
         }
         // A system call, answered as the inside answers it here: x0 gets the result.
-        if word == SVC {
+        if is_system_call(word) {
             processor.general_purpose_registers[0] = SYSTEM_CALL_RESULT;
+            processor.program_counter += 4;
+            continue;
+        }
+        if is_hint(word) {
             processor.program_counter += 4;
             continue;
         }
@@ -547,10 +574,9 @@ fn guest_run(chip: &Chip, p: &Program) -> Vec<State> {
             processor.general_purpose_registers[r] = value;
         }
     }
-    panic!(
-        "{}: the guest's words leave within 20000 instructions",
-        p.name
-    );
+    // A guest that loops (a system call answered and branched back to) is followed as far as a piece is run: each
+    // guest instruction a piece carries out takes at least one of its words.
+    states
 }
 
 /// How a run of a piece ended.
@@ -719,9 +745,13 @@ fn run(p: &Program, way: &Way) -> Ran {
 
 /// [`run`] of a piece already translated.
 fn run_translated(p: &Program, way: &Way, translated: &Translation) -> Ran {
-    let guest = guest_run(&chip(), p);
-    let chip = host_chip();
-    let choices = host_choices();
+    run_against(p, way, translated, &chips().0)
+}
+
+/// [`run_translated`], the guest's own run made on `guest_chip`.
+fn run_against(p: &Program, way: &Way, translated: &Translation, guest_chip: &Chip) -> Ran {
+    let (_, chip, choices) = chips();
+    let guest = guest_run(guest_chip, p);
     let words: Vec<u32> = (translated.bytes.as_chunks::<4>().0.iter())
         .map(|w| u32::from_le_bytes(*w))
         .collect();
@@ -811,7 +841,10 @@ fn run_translated(p: &Program, way: &Way, translated: &Translation) -> Ran {
         let what = format!("{} {way:?}: the call {call} at word {at}, {span:?}", p.name);
         if call == ANSWER {
             let word = p.code[((guest[*j].pc - p.at) / 4) as usize];
-            assert_eq!(word, SVC, "{what} is not at the system call");
+            assert!(
+                is_system_call(word),
+                "{what} is not at the system call: {word:#010x}"
+            );
         } else {
             assert_eq!(
                 *j,
@@ -823,7 +856,7 @@ fn run_translated(p: &Program, way: &Way, translated: &Translation) -> Ran {
     };
     let mut stops = Vec::new();
     let mut last = 0;
-    for _ in 0..100_000 {
+    for _ in 0..PIECE_WORDS {
         let at = processor.program_counter;
         let word = if (CODE..end).contains(&at) {
             let index = ((at - CODE) / 4) as usize;
@@ -842,7 +875,7 @@ fn run_translated(p: &Program, way: &Way, translated: &Translation) -> Ran {
             };
             last = j;
             stops.push((index, span.clone(), j));
-            if let Some(k) = differs(&choices, words[index], &processor, &memory) {
+            if let Some(k) = differs(choices, words[index], &processor, &memory) {
                 panic!(
                     "{}: on a chip of the model's behavior {k} the word does what it does not on its first",
                     what(index)
@@ -853,9 +886,14 @@ fn run_translated(p: &Program, way: &Way, translated: &Translation) -> Ran {
             // A fetch outside the words, which the model faults at its first instruction's fetch.
             0xd420_0000
         };
-        match simulate(&chip, word, &mut processor, &mut memory) {
+        match simulate(chip, word, &mut processor, &mut memory) {
             None => {}
-            Some(Exception::InstructionAbort { address, .. }) => {
+            // A fetch at a slot faults, or, for a misaligned guest target, its slot's misaligned address faults as the
+            // guest's own fetch there does (the jump's `ubfiz` keeps the target's low bits in the slot's).
+            Some(
+                Exception::InstructionAbort { address, .. }
+                | Exception::ProgramCounterAlignmentFault { address },
+            ) => {
                 let call = address
                     .checked_sub(entries)
                     .filter(|by| by % 16 == 0 && by / 16 < 16);
@@ -939,10 +977,16 @@ fn run_translated(p: &Program, way: &Way, translated: &Translation) -> Ran {
                     words,
                 };
             }
-            Some(other) => panic!("{}: raised {other:?}", what(((at - CODE) / 4) as usize)),
+            Some(other) if (CODE..end).contains(&at) => {
+                panic!("{}: raised {other:?}", what(((at - CODE) / 4) as usize))
+            }
+            Some(other) => panic!("{} {way:?}: raised {other:?} at {at:#x}", p.name),
         }
     }
-    panic!("{} {way:?}: the piece leaves within 100000 words", p.name);
+    panic!(
+        "{} {way:?}: the piece leaves within {PIECE_WORDS} words",
+        p.name
+    );
 }
 
 /// How a program's run must end: at an exit to the slot of this guest address, at any exit (where the guest goes on
@@ -1768,4 +1812,360 @@ fn an_access_into_an_unmapped_page_faults_with_nothing_written() {
     looped.look_ahead = LookAhead::Full;
     cases.push((looped, &ALL_WAYS, |_| Ends::Fault));
     each(&cases);
+}
+
+/// What one run of the sweep found: the piece ran as the guest's own words did at every stop, the translator made no
+/// piece, or the harness found a difference (its message).
+#[derive(Debug)]
+enum Agreement {
+    Agrees,
+    /// It agrees with the guest's word run as another behavior the model lists for it (a case Arm leaves open, the
+    /// CPU we present choosing another of its outcomes): that behavior's index.
+    Choice(usize),
+    Untranslated,
+    Differs(String),
+}
+
+/// The message of a caught panic.
+fn message_of(payload: Box<dyn std::any::Any + Send>) -> String {
+    payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| payload.downcast_ref::<&str>().map(|s| s.to_string()))
+        .unwrap_or_default()
+}
+
+/// The model's chip with the instruction of `word` running its behavior `k` instead of its first, if it lists one.
+fn chip_choosing(word: u32, k: usize) -> Option<Chip> {
+    let mut chip = chips().0.clone();
+    let entry = chip
+        .iter_mut()
+        .find(|(mask, value, _)| word & *mask == *value)?;
+    let instruction = Arm64::<User>::list_instructions().find(|i| {
+        let fixed = i.to_fixed_bits();
+        (fixed.mask, fixed.value) == (entry.0, entry.1)
+    })?;
+    entry.2 = Some(Arm64::<User>::list_known_behaviors(instruction).nth(k)?);
+    Some(chip)
+}
+
+/// [`run`] of `p` in `way`, its panic caught as a difference.
+fn agreement(p: &Program, way: &Way) -> Agreement {
+    let request = NativeRequest {
+        look_ahead: p.look_ahead,
+        exact_replay: true,
+        stop: false,
+        step: false,
+    };
+    let bytes: Vec<u8> = p.code.iter().flat_map(|w| w.to_le_bytes()).collect();
+    if translate_instructions::<Translating>(&bytes, p.at, &request, way, &()).is_none() {
+        return Agreement::Untranslated;
+    }
+    let message = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(p, way))) {
+        Ok(_) => return Agreement::Agrees,
+        Err(payload) => message_of(payload),
+    };
+    // A program of one word: the guest's word run as each other behavior the model lists for it.
+    if let [word] = p.code[..] {
+        let translated = translation(p, way);
+        for k in 1.. {
+            let Some(chip) = chip_choosing(word, k) else {
+                break;
+            };
+            let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run_against(p, way, &translated, &chip)
+            }));
+            if ran.is_ok() {
+                return Agreement::Choice(k);
+            }
+        }
+    }
+    // In the window, a stack pointer the guest moves out of it faults where it is written (carry.rs
+    // `stack_pointer_in_process`, `stack_check`), where the guest's own run need not.
+    let leaves =
+        std::panic::catch_unwind(|| guest_run(&chips().0, p).iter().any(|s| s.sp >= 1 << 32));
+    if matches!(
+        way,
+        Way::InProcess {
+            displaced: false,
+            ..
+        }
+    ) && leaves.unwrap_or(false)
+    {
+        return Agreement::Differs(format!("the stack pointer leaves the window: {message}"));
+    }
+    Agreement::Differs(message)
+}
+
+/// The kind of a difference: the harness's words that name it, without the piece's own numbers.
+fn kind_of(message: &str) -> &'static str {
+    if message.contains("0xb94003ff") || message.contains("0xb85fc3ff") {
+        return if message.contains("StackPointerAlignmentFault") {
+            "a rule c probe raises a stack pointer alignment fault"
+        } else if message.contains("faulted at") {
+            "a rule c probe faults where the guest's step does not"
+        } else {
+            "a rule c probe differs otherwise"
+        };
+    }
+    if message.starts_with("the stack pointer leaves the window") {
+        return "the stack pointer leaves the window";
+    }
+    if message.contains("the piece leaves within") {
+        return "a loop followed to the limit, every stop agreeing";
+    }
+    if message.contains("the call 4 at word") && message.contains("stopping: Illegal") {
+        return "a trap where the guest's word runs";
+    }
+    if message.contains("the model knows a behavior of") {
+        return if message.contains(" at 0x7") {
+            "the model knows no behavior of a host word"
+        } else {
+            "the model knows no behavior of the guest's word"
+        };
+    }
+    [
+        "which is no state of the guest's run",
+        "is no state of the guest's",
+        "the model knows a behavior of",
+        "is not where the guest's run ends",
+        "is not at the system call",
+        "x28 between pieces",
+        "x24 between pieces",
+        "left at",
+        "faulted at",
+        "raised",
+        "the piece leaves within",
+        "the guest's words leave within",
+        "does what it does not on its first",
+    ]
+    .into_iter()
+    .find(|k| message.contains(k))
+    .unwrap_or("other")
+}
+
+/// The sweep's counts, in each way: runs, pieces agreeing, no piece made, and each kind of difference with its count
+/// and first example.
+#[derive(Default)]
+struct Sweep {
+    runs: u64,
+    agrees: u64,
+    untranslated: u64,
+    differs: std::collections::BTreeMap<String, (u64, String)>,
+}
+
+/// Runs every program in every way on `threads` threads, the harness's panics kept quiet, and prints the counts.
+fn sweep(what: &str, programs: &[Program], threads: usize) -> Vec<Sweep> {
+    let hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(|_| {}));
+    let chunk = programs.len().div_ceil(threads.max(1)).max(1);
+    let parts: Vec<Vec<Sweep>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = programs
+            .chunks(chunk)
+            .map(|part| {
+                scope.spawn(move || {
+                    let mut sweeps: Vec<Sweep> =
+                        ALL_WAYS.iter().map(|_| Sweep::default()).collect();
+                    for p in part {
+                        for (way, s) in ALL_WAYS.iter().zip(sweeps.iter_mut()) {
+                            s.runs += 1;
+                            match agreement(p, way) {
+                                Agreement::Agrees => s.agrees += 1,
+                                Agreement::Choice(k) => {
+                                    let key =
+                                        format!("{}: agrees as the model's behavior {k}", p.name);
+                                    let entry = s.differs.entry(key).or_insert((0, String::new()));
+                                    entry.0 += 1;
+                                    if entry.1.is_empty() {
+                                        entry.1 = format!("{:08x?}", p.code);
+                                    }
+                                }
+                                Agreement::Untranslated => s.untranslated += 1,
+                                Agreement::Differs(message) => {
+                                    let key = format!("{}: {}", p.name, kind_of(&message));
+                                    let entry = s.differs.entry(key).or_insert((0, String::new()));
+                                    entry.0 += 1;
+                                    if entry.1.is_empty() {
+                                        entry.1 = format!(
+                                            "{:08x?} at {:#x}: {}",
+                                            p.code.iter().take(4).collect::<Vec<_>>(),
+                                            p.at,
+                                            message.chars().take(1500).collect::<String>()
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    sweeps
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().expect("a sweep thread"))
+            .collect()
+    });
+    std::panic::set_hook(hook);
+    let mut all: Vec<Sweep> = ALL_WAYS.iter().map(|_| Sweep::default()).collect();
+    for part in parts {
+        for (s, p) in all.iter_mut().zip(part) {
+            s.runs += p.runs;
+            s.agrees += p.agrees;
+            s.untranslated += p.untranslated;
+            for (k, (n, example)) in p.differs {
+                let entry = s.differs.entry(k).or_insert((0, example));
+                entry.0 += n;
+            }
+        }
+    }
+    for (way, s) in ALL_WAYS.iter().zip(&all) {
+        let differing: u64 = s.differs.values().map(|(n, _)| n).sum();
+        println!(
+            "{what} {way:?}: runs {} agree {} untranslated {} differ {differing}",
+            s.runs, s.agrees, s.untranslated
+        );
+        let mut kinds: std::collections::BTreeMap<&str, u64> = std::collections::BTreeMap::new();
+        for (k, (n, _)) in &s.differs {
+            *kinds.entry(k.rsplit(": ").next().unwrap_or(k)).or_default() += n;
+        }
+        for (kind, n) in &kinds {
+            println!("    {n} {kind}");
+        }
+        for kind in kinds.keys() {
+            let of_kind: Vec<_> = s
+                .differs
+                .iter()
+                .filter(|(k, _)| k.ends_with(kind))
+                .collect();
+            let names: Vec<&str> = of_kind
+                .iter()
+                .map(|(k, _)| k.split(": ").next().unwrap_or(k))
+                .collect();
+            println!("    {kind}: forms {}: {}", names.len(), names.join(" "));
+            for (k, (n, example)) in of_kind.iter().take(12) {
+                println!("      {n} {k}: e.g. {example}");
+            }
+        }
+    }
+    all
+}
+
+fn threads() -> usize {
+    std::env::var("RUST_TEST_THREADS")
+        .ok()
+        .and_then(|t| t.parse().ok())
+        .unwrap_or(4)
+}
+
+/// THE TRANSLATIONS AGREE, OVER THE INSTRUCTION LIST: for each form of the list, eight words of it (its free bits
+/// drawn from a fixed seed), each alone as a program, translated in each way and run with every stop resolved
+/// ([`run`]): the piece runs as the guest's own word does, or ends in a kind [`explained`] accounts for.
+#[test]
+fn every_form_of_the_instruction_list_runs_as_the_guest_s_word_in_every_way() {
+    let mut rng = fastrand::Rng::with_seed(0x51a7_e5a9_2ee0_0019);
+    let mut programs = Vec::new();
+    for form in wcontainers_arm64::forms::all() {
+        let name: &'static str = Box::leak(form.name.clone().into_boxed_str());
+        for _ in 0..8 {
+            programs.push(program(name, &[form.word(rng.u32(..))]));
+        }
+    }
+    let sweeps = sweep("forms", &programs, threads());
+    assert_eq!(unexplained(&sweeps), Vec::<String>::new());
+}
+
+/// The kinds a run may end in besides agreeing, each with why: another behavior the model lists for the word (a case
+/// Arm leaves open, among them an instruction the CPU we present lacks, which the model lists as undefined); a word
+/// the model knows no behavior of, so that no reference exists (counted, a gap of the reference); a loop followed as
+/// far as the harness follows a piece, every stop agreeing; and in the window, not displaced, the stack rules of
+/// carry.rs `stack_pointer_in_process`: a stack pointer moved out of the window faults where it is written, and a rule
+/// c probe faults where the step reaches an unmapped page (the state after the step; status doc `Probed`).
+fn explained(kind: &str, way: &Way) -> bool {
+    let window = matches!(
+        way,
+        Way::InProcess {
+            displaced: false,
+            ..
+        }
+    );
+    kind.starts_with("agrees as the model's behavior")
+        || kind == "the model knows no behavior of the guest's word"
+        || kind == "a loop followed to the limit, every stop agreeing"
+        || window && kind == "the stack pointer leaves the window"
+        || window && kind == "a rule c probe faults where the guest's step does not"
+}
+
+/// The differences no kind of [`explained`] accounts for, as `way: program: kind`.
+fn unexplained(sweeps: &[Sweep]) -> Vec<String> {
+    let mut found = Vec::new();
+    for (way, s) in ALL_WAYS.iter().zip(sweeps) {
+        for key in s.differs.keys() {
+            let kind = key.rsplit(": ").next().unwrap_or(key);
+            if !explained(kind, way) {
+                found.push(format!("{way:?}: {key}"));
+            }
+        }
+    }
+    found
+}
+
+/// The test programs' text sections (crates/translator-test/programs, built for aarch64 Linux, named in `ELVES`).
+fn text_of(path: &str) -> Vec<(u64, Vec<u8>)> {
+    use object::{Object, ObjectSection, SectionKind};
+    let data = std::fs::read(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let file = object::File::parse(&*data).unwrap_or_else(|e| panic!("{path}: {e}"));
+    file.sections()
+        .filter(|s| s.kind() == SectionKind::Text)
+        .filter_map(|s| Some((s.address(), s.data().ok()?.to_vec())))
+        .collect()
+}
+
+/// THE TRANSLATIONS AGREE, OVER THE TEST PROGRAMS: from every `STEP`th word (default 8) of each program's text, the
+/// next 256 words as a program at their own address, translated in each way and run with every stop resolved
+/// ([`run`]). Run when asked: `ELVES="..." cargo test --release --test stops_resume -- --ignored`.
+#[test]
+#[ignore = "a measurement: needs the test programs built, named in ELVES"]
+fn every_piece_of_the_test_programs_runs_as_the_guest_s_words_in_every_way() {
+    let elves: Vec<String> = std::env::var("ELVES")
+        .expect("ELVES names the built test programs")
+        .split_whitespace()
+        .map(String::from)
+        .collect();
+    let step: usize = std::env::var("STEP")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(8);
+    let mut programs = Vec::new();
+    for path in &elves {
+        let name: &'static str = Box::leak(
+            path.rsplit('/')
+                .next()
+                .unwrap_or(path)
+                .to_string()
+                .into_boxed_str(),
+        );
+        for (address, text) in text_of(path) {
+            let words: Vec<u32> = text
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|w| u32::from_le_bytes(*w))
+                .collect();
+            for at in (0..words.len()).step_by(step) {
+                let mut p = program(name, &words[at..words.len().min(at + 256)]);
+                p.at = address + 4 * at as u64;
+                programs.push(p);
+            }
+        }
+    }
+    let sweeps = sweep("programs", &programs, threads());
+    // Known, open (a finding for the translator): in the window, the rule c probe after `sub sp, sp, #8` reads
+    // through the stack pointer, which SA0 checks, so a callee that leaves the stack pointer misaligned faults at its
+    // step, where the guest's own run faults only at the caller's next access through it.
+    let window = format!("{WINDOW_WAY:?}");
+    let known = format!(
+        "{window}: arm64-callee_misaligns_sp.elf: a rule c probe raises a stack pointer alignment fault"
+    );
+    assert_eq!(unexplained(&sweeps), [known], "{} programs", elves.len());
 }
