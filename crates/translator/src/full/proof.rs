@@ -245,13 +245,14 @@ pub(super) fn versioned<G: Guest>(shape: &LoopShape<'_, G>) -> Option<Versioned>
         let Some(base) = G::reg_bit(base) else {
             continue;
         };
-        let moves = |bit: u32, domain: Domain| -> Option<Option<Moving>> {
+        // Whether a register read at all 64 bits (`wide`) or at its low 32 moves, and how.
+        let moves = |bit: u32, wide: bool| -> Option<Option<Moving>> {
             if invariant(bit) {
                 return Some(None);
             }
             let i = induction(bit)?;
             // A 32 bit change read as 64 bits is not a fixed step from a value with high bits set.
-            if i.bits == U32_BITS && matches!(domain, Domain::U64 | Domain::S64) {
+            if i.bits == U32_BITS && wide {
                 return None;
             }
             let (first, short) = steps(&i, b, o);
@@ -262,24 +263,26 @@ pub(super) fn versioned<G: Guest>(shape: &LoopShape<'_, G>) -> Option<Versioned>
                 short,
             }))
         };
-        let Some(base_moves) = moves(base, Domain::U64) else {
+        let Some(base_moves) = moves(base, true) else {
             continue;
         };
         let mut index_max = None;
         let index_moves = match index {
-            Some((bit, domain, shift)) => match moves(bit, domain) {
-                Some(m) => m,
-                None => {
-                    let Some(max) = index_bound(shape, b, o, bit, domain) else {
-                        continue;
-                    };
-                    if base_moves.is_some() || max << shift > MAX_STEP {
-                        continue;
+            Some((bit, domain, shift)) => {
+                match moves(bit, matches!(domain, Domain::U64 | Domain::S64)) {
+                    Some(m) => m,
+                    None => {
+                        let Some(max) = index_bound(shape, b, o, bit, domain) else {
+                            continue;
+                        };
+                        if base_moves.is_some() || max > MAX_STEP >> shift {
+                            continue;
+                        }
+                        index_max = Some(max);
+                        None
                     }
-                    index_max = Some(max);
-                    None
                 }
-            },
+            }
             None => None,
         };
         let moving = match (base_moves, index_moves) {
@@ -486,7 +489,8 @@ fn index_bound<G: Guest>(
     if G::reg_bit(c.left) != Some(bit) || between.iter().any(sets) {
         return None;
     }
-    if !(0..=i64::from(i32::MAX)).contains(&max) {
+    // A guard below 0 lets no index through.
+    if max < 0 {
         return None;
     }
     // A 32 bit comparison bounds all 64 bits only when what set the register cleared the top half.
@@ -501,8 +505,6 @@ fn index_bound<G: Guest>(
 const MAX_STEP: i64 = 1 << 24;
 /// The most turns a proven loop may run.
 const MAX_TURNS: i64 = 1 << u32::BITS;
-/// Addresses at the loop's entry must lie within this far of zero.
-const MAX_ADDRESS: i64 = 1 << 61;
 
 impl<G: Guest> FullEmitter<'_, G> {
     /// Push 1 when every page each region of the loop can reach allows its access, 0 otherwise.
@@ -697,9 +699,11 @@ impl<G: Guest> FullEmitter<'_, G> {
                 .i64_shl()
                 .i64_add();
         }
+        // The sums here wrap as the access's address does, and as the turns move it by at most 2^60 (2^32 turns of
+        // MAX_STEP shifted by at most 4, the largest index shift of ARM64 and x86-64) the table check below refuses
+        // every range that crossed 0 or 2^63.
         let mut s = self.sink();
         s.i64_const(r.offset).i64_add().local_set(a0);
-        within(&mut s, a0, -MAX_ADDRESS, MAX_ADDRESS, 0);
         match r.moving {
             None => {
                 // A bounded index covers 0 to its largest value.
@@ -777,8 +781,9 @@ impl<G: Guest> FullEmitter<'_, G> {
                     .local_set(low);
             }
         }
-        // The bytes covered: from low + from up to high + from + len, all within the table, and with address windows
-        // within window 0, where an address as computed is its place.
+        // The bytes covered, from low + from up to high + from + len - 1 read unsigned (so a range that wrapped past 0
+        // has its low end above its high one), end within the table, and with address windows within window 0, where
+        // an address as computed is its place.
         let table = Table {
             windows: G::address_windows(self.code.offer),
             ..Table::GLOBALS
@@ -788,17 +793,17 @@ impl<G: Guest> FullEmitter<'_, G> {
             .i64_const(r.from)
             .i64_add()
             .local_tee(low)
-            .i64_const(0)
-            .i64_lt_s()
-            .br_if(0)
             .local_get(high)
             .i64_const(r.from + i64::from(r.len) - 1)
             .i64_add()
-            .local_tee(high);
+            .local_tee(high)
+            .i64_gt_u()
+            .br_if(0)
+            .local_get(high);
         table.push_pages(&mut s, Placed::AsComputed);
         s.i64_const(i64::from(wcontainers_abi::PAGE_SHIFT))
             .i64_shl()
-            .i64_ge_s()
+            .i64_ge_u()
             .br_if(0);
         pages_allow(&mut s, low, high, r.this, a0);
     }
@@ -831,7 +836,7 @@ impl<G: Guest> FullEmitter<'_, G> {
     /// when only the low 32 bits count (a 32-bit change is only ever read at 32 bits).
     fn step_value(&mut self, i: &Induction, domain: Domain, to: u32) {
         let narrow = matches!(domain, Domain::U32 | Domain::S32);
-        self.read(i.step, if narrow { Domain::S32 } else { Domain::S64 }, to);
+        self.read(i.step, if narrow { Domain::S32 } else { domain }, to);
         let mut s = self.sink();
         if let Value::Imm(_) = i.step
             && narrow
