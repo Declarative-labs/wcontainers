@@ -79,8 +79,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }
 "#;
 
-/// Bytes of the program's parameters: eight words and 32 operations.
-const PARAMS: usize = 32 + 32 * 16;
+/// Bytes of the program's parameters: eight words and 32 operations of four words.
+const PARAMS: usize = size_of::<([u32; 8], [[u32; 4]; 32])>();
 
 /// One converted stream: its shadow element and how it is made.
 #[derive(Debug)]
@@ -318,6 +318,12 @@ impl Vertices {
         if !self.shadows.is_empty() {
             self.shadows.retain(|k, _| k.0 != buffer);
         }
+    }
+
+    /// How many vertex layouts have plans and how many shadows are held.
+    #[cfg(test)]
+    pub(crate) fn held(&self) -> (usize, usize) {
+        (self.plans.len(), self.shadows.len())
     }
 
     /// Drops the plan and shadows of a destroyed vertex layout.
