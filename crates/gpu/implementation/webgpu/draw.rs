@@ -1362,7 +1362,7 @@ pub(crate) fn draw_impl(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) {
         .is_some_and(|p| reads_target(&blend.0.desc, p.packed_slots));
     let pieces = match reads {
         true => match primitives(gpu, call) {
-            Some(p) => p,
+            Some(p) => Some(p),
             None => return,
         },
         false => None,
@@ -1391,9 +1391,6 @@ pub(crate) fn draw_impl(gpu: &mut WebGpu, call: &DrawCall<'_, WebGpu>) {
     }
 }
 
-/// The primitives of a draw of more than one, with the base vertex of an indexed draw; None
-/// inside when it has at most one. Indirect arguments, and a strip's indices where it restarts,
-/// are read back first, which ends the pass part and waits. None when the read failed.
 /// Refuses a draw whose vertex or index buffer is bound past its end, before anything reads from
 /// there.
 fn streams_inside(gpu: &WebGpu, call: &DrawCall<'_, WebGpu>) -> Result<(), &'static str> {
@@ -1412,10 +1409,13 @@ fn streams_inside(gpu: &WebGpu, call: &DrawCall<'_, WebGpu>) -> Result<(), &'sta
     Ok(())
 }
 
+/// The primitives of a draw, each drawn alone, with the base vertex of an indexed draw.
+/// Indirect arguments, and a strip's indices where it restarts, are read back first, which ends
+/// the pass part and waits. None when the read failed.
 fn primitives(
     gpu: &mut WebGpu,
     call: &DrawCall<'_, WebGpu>,
-) -> Option<Option<(Vec<crate::packed::Piece>, Option<i32>)>> {
+) -> Option<(Vec<crate::packed::Piece>, Option<i32>)> {
     let topology = convert::topology(call.topology)?;
     let read = |w: &mut WebGpu, buffer: &crate::Buffer, offset: u64, size: u64| {
         let mut bytes = vec![0; size as usize];
@@ -1490,9 +1490,7 @@ fn primitives(
         wgpu::PrimitiveTopology::LineStrip | wgpu::PrimitiveTopology::TriangleStrip
     );
     let mut cuts = Vec::new();
-    if let (true, true, Some(index)) = (strip, call.restart, &call.index)
-        && count > 0
-    {
+    if let (true, true, Some(index)) = (strip, call.restart, &call.index) {
         let size = INDEX_FORMATS[index.format as usize].size as u64;
         let start = index.offset + u64::from(first) * size;
         let Some(index_buffer) = buffer_of(gpu, index.buffer) else {
@@ -1500,9 +1498,10 @@ fn primitives(
             return None;
         };
         let end = (start + u64::from(count) * size).min(index_buffer.desc.size);
-        let bytes = match end > start {
-            true => read(gpu, index.buffer, start, end - start)?,
-            false => Vec::new(),
+        // Indices past the buffer's end draw nothing; none, nothing to read.
+        let bytes = match (start..end).is_empty() {
+            true => Vec::new(),
+            false => read(gpu, index.buffer, start, end - start)?,
         };
         cuts = match index.format {
             wcontainers_gpu::state::IndexFormat::U16 => bytes
@@ -1515,7 +1514,7 @@ fn primitives(
         };
     }
     let pieces = crate::packed::pieces(topology, first, count, instances, &cuts);
-    Some((pieces.len() > 1).then_some((pieces, base)))
+    Some((pieces, base))
 }
 
 fn draw_in(

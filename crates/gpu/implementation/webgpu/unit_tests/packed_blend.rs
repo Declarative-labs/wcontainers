@@ -169,6 +169,17 @@ fn cases() -> Vec<Case> {
             primitives: 6,
         },
         Case {
+            name: "a 16-bit strip from the buffer's start restarting once",
+            topology: Topology::TriangleStrip,
+            indices: Some(Indices {
+                format: IndexFormat::U16,
+                offset: 0,
+                values: vec![0, 1, 2, x16, 3, 4, 5],
+            }),
+            range: indexed(0, 7, 0, 0, 1),
+            primitives: 2,
+        },
+        Case {
             name: "a 16-bit strip whose restart ends it: 1 triangle",
             topology: Topology::TriangleStrip,
             indices: Some(Indices {
