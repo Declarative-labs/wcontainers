@@ -2441,3 +2441,53 @@ The first run differs from the run that counts in two things only: the own page'
 - BAS and PMC: no chip at hand tells them apart.
 - The self-comparing suite cases: his word on a reference in the suite.
 - SCTLR bits with no EL0 effect here, SME, linux-process's SA_SIGINFO guard, Hypervisor.framework's crate: as in the twelfth run.
+
+## The refusal reached, the breakpoint's control read back (run of 2026-12-03, sixteenth)
+
+His main is still 850e27cfe, merged before this run. 37 `interface.rs` files of his main and the 92 files beside its top-level ones: 0 differ (MEASURED). The four `interface.rs` files only this branch has (hypervisor-framework, kvm, linux-process, linux-socket-options) are this track's own crates and unchanged since b8cf7878b (MEASURED). All runs below are at 0ea46827a, Graviton4, Linux 7.0.0-1018-aws.
+
+### (1) M14: the NotOneInstruction refusal is now reached end to end
+
+- New KVM test `a_run_that_goes_on_past_where_the_instruction_leads_is_refused`. It writes MDSCR_EL1 with SS set and MDE clear: software step stays on and breakpoints are off (Arm manual), so breakpoint 0 at the next word stops nothing. That is the chip the guard is for.
+- The state is CPP RCTX, MOV X0, #5, BRK. On Neoverse V2 a step over CPP RCTX lets the next instruction run too. The first run, with nothing fetchable after CPP RCTX, leads to CODE+4; the run as given runs MOV as well and ends at CODE+8.
+- Every loading gives "NotOneInstruction { next: Some(1004), program_counter: 1008, exception: None }", with the processor and the hook untouched and the next states running as on a fresh machine (MEASURED, job nr16b). Where a chip traps CPP RCTX at EL0, both runs agree and the test says so and goes on.
+- M14 (the refusal swallowed) is CAUGHT by it, and so are B10 (the processor taken as the run gave it) and B11 (the refusal made Ok).
+
+### (2) M16 (the changes reversed): still equivalent
+
+The runs of one instruction never meet, and two snapshots are equal "regardless of the order of mutations" (READ: processor-architecture interface.rs:342). No caller relies on an order, so none is promised.
+
+### (3) The breakpoint's control: K03, K20, F03 and the BAS mutant
+
+- Unit test `the_breakpoint_controls_hold_the_fields_the_arm_manual_gives`: the control put on is 0b1_1110_0101 (E 1, PMC 0b10, BAS 0b1111, every other field 0), and the one taken off is 0.
+- KVM test `breakpoint_0_is_on_at_el0_where_the_instruction_leads_and_off_where_it_leads_nowhere`: after NOP, DBGBCR0_EL1 reads 0x1E5 and DBGBVR0_EL1 CODE+4; after SVC, the control reads E and PMC 0.
+- Measured: a control written as 0 reads back 0x1E0 here. BAS is RES1 where no exception level has AArch32, as on a Neoverse V2, which is why BAS 0b0000 and 0b1111 act alike on this chip. The test reads ID_AA64PFR0_EL1 and expects BAS all ones only there.
+- K03 (PMC 0b11), K20 (BAS 0), B01 (BAS `>>`), B02 to B07 (PMC 0b00 and 0b01, E clear, BAS 0b0011, BT linked, the off control made the on one), B08 (address a word on), B09 (the off control not written): all CAUGHT.
+
+### (4) C14d
+
+CAUGHT against the whole suite (by `each_boot_register_holds_the_value_its_reference_gives_bit_by_bit` and `the_cpu_holds_each_system_register_its_set_up_writes`). The plants run the whole suite only.
+
+### (5) More of the own-page class
+
+The own-page test adds STLXR W11, W5 and STXP W11, W5, W7 (monitor open: nothing stored, W11 = 1), and, where the chip has SVE, STR Z0 and ST1W {Z0.S} with P0 on for each word (the sixteen bytes already there: no change). Encodings by the host assembler: 880bfc45, 882b1c45, e5804040, e540e040 (MEASURED, job nr16d). LDEOR, LDADD and LDCLR change nothing in either run only with a 0 operand, so they are not in the M11 class.
+
+### Plants (MEASURED; job nr16p 20261203-171735-2233023 at 0ea46827a, each alone, release, the library with the ignored tests)
+
+"COUNTS 41 {'SURVIVED': 2, 'CAUGHT': 39}". The two are the control, which passes as it must, and M16 (equivalent, above).
+
+### The bar (MEASURED, job nr16b 20261203-171800-2268447 at 0ea46827a, exit 0 after 1421 s)
+
+- fmt 0, clippy -D warnings 0 over kvm-single-step, kvm and kvm direct.
+- Their tests with the ignored ones, but the known failure: 9 binaries, 105 passed, 0 failed. Both new KVM tests, the own-page tests and the other named tests ok.
+- The known failure alone still panics at crates/behavior-source/conformance/suite.rs:90:9 (his word on a reference is still owed).
+- kvm-single-step's library tests with the ignored ones, 3 rounds: 56 passed, 0 failed each.
+- The linter: "ADDED-LINES 179 FINDINGS-ON-ADDED 0".
+
+### The mutation bar (MEASURED, cargo-mutants 27.1.0 in a target folder on the machine, never in a lock file)
+
+implementation.rs whole (this run changes only its doc there; tests.rs is test code, which cargo-mutants does not mutate), every mutant with 900 s, job nr16m 20261203-171826-2305735 at 0ea46827a: "448 mutants tested in 37m: 357 caught, 91 unviable". Missed 0, timeouts 0. The BAS mutant the fifteenth run missed is caught.
+
+### Next
+
+- Nothing of this track waits on nobody. The self-comparing suite cases wait on his word on a reference in the suite. SCTLR bits with no EL0 effect here, SME, linux-process's SA_SIGINFO guard and Hypervisor.framework's crate stay as in the twelfth run. R2 to R4 build on the executors and kernel being removed, so nothing is done there.
