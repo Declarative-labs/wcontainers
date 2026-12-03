@@ -31,7 +31,7 @@ use wcontainers_direct3d_12::enumerations::{CommandListType, DescriptorHeapFlags
 use wcontainers_direct3d_12::structures::{DescriptorHeapDesc, IndexBufferView, StreamOutputBufferView, VertexBufferView};
 use wcontainers_direct3d_12::{Descriptor, Device as _, Direct3D12 as _, GpuAddress, GraphicsCommandList as _, UnknownObject};
 use wcontainers_direct3d_12_direct::{Library, SystemDescriptorHeap, SystemDevice, SystemDirect3D12, SystemGraphicsCommandList, SystemResource, buffers_ranged, exports, heaps_numbered};
-use wcontainers_direct3d_12_recorder::{Recorder, answer_next, arguments_logged, arguments_since, calls, live};
+use wcontainers_direct3d_12_recorder::{Recorder, answer_next, arguments_logged, arguments_since, calls, during_next, live};
 use wcontainers_direct3d_common::enumerations::FeatureLevel;
 
 #[expect(unsafe_code, reason = "descriptors.c, which build.rs compiles under the c-caller feature")]
@@ -50,6 +50,7 @@ unsafe extern "C" {
     fn desc_create_srv(device: Raw, handle: u64);
     fn desc_create_list(device: Raw, allocator_riid: *const u8, list_riid: *const u8, allocator: *mut Raw, list: *mut Raw) -> i32;
     fn desc_create_by_allocator(device: Raw, riid: *const u8, out: *mut Raw) -> i32;
+    fn desc_create_list_with(device: Raw, allocator: Raw, list_riid: *const u8, list: *mut Raw) -> i32;
     fn desc_clear(list: Raw, handle: u64);
     fn desc_om_set(list: Raw, count: u32, handles: *const u64, given: u32, range: i32, has_depth: i32, depth: u64);
     fn desc_release(object: Raw) -> u32;
@@ -577,6 +578,63 @@ fn a_gpu_descriptor_passes_only_with_the_same_device_on_both_sides_alive() {
     assert_eq!(set_table(orphan, 0, t + SERVED_INCREMENT), none, "no device on either side");
 }
 
+#[test]
+fn a_shader_visible_rtv_or_dsv_heap_has_no_gpu_start_and_no_gpu_descriptor() {
+    // d3d12.h's D3D12_DESCRIPTOR_HEAP_FLAGS: the shader-visible flag on an RTV or DSV heap is invalid.
+    let served = Served::new();
+    let device = served.device();
+    let list = list(device);
+    let none: Vec<String> = Vec::new();
+    for (heap_type, identity) in [(RTV, 7341), (DSV, 7342)] {
+        let invalid = visible_heap(device, heap_type, 2, identity);
+        assert_eq!(gpu_start(invalid), 0, "type {heap_type}: no GPU start");
+        assert_eq!(set_table(list, 0, start(invalid) + SERVED_GPU_OFFSET + SERVED_INCREMENT), none, "type {heap_type}: no GPU descriptor");
+    }
+}
+
+#[test]
+fn an_object_whose_device_is_released_during_its_making_is_refused() {
+    // Another holder of the device releases its last reference while the device's method runs: the object made has no
+    // device to record, and is refused and given back.
+    let served = Served::new();
+    let release_during = |place: &'static str, device: Raw| {
+        let address = device.expose_provenance();
+        during_next(place, move || assert_eq!(release(core::ptr::with_exposed_provenance_mut(address)), 0, "{place}: the device's last reference"));
+    };
+    let device = served.device();
+    let mut allocator: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: `device` is a device the serving glue served; the id and the out-pointer are ours.
+    let status = unsafe { desc_create_by_allocator(device, iid(&ids::IID_ID3D12_COMMAND_ALLOCATOR).as_ptr(), &raw mut allocator) };
+    assert_eq!(status, 0, "an allocator");
+    let before = live();
+    release_during("ID3D12Device::CreateCommandList", device);
+    let mut list: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: as above, `allocator` an allocator the serving glue served.
+    let status = unsafe { desc_create_list_with(device, allocator, iid(&ids::IID_ID3D12_GRAPHICS_COMMAND_LIST).as_ptr(), &raw mut list) };
+    assert_eq!((status, list.is_null()), (E_NOINTERFACE, true), "a list");
+    assert_eq!(live(), before - 1, "the list given back, and the device with it");
+    let device = served.device();
+    let numbered = heaps_numbered();
+    release_during("ID3D12Device::CreateDescriptorHeap", device);
+    let mut heap: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: as above.
+    let status = unsafe { desc_create_heap(device, RTV, 2, iid(&ids::IID_ID3D12_DESCRIPTOR_HEAP).as_ptr(), &raw mut heap) };
+    assert_eq!((status, heap.is_null()), (E_NOINTERFACE, true), "a heap");
+    assert_eq!(heaps_numbered(), numbered, "its number given back");
+    let device = served.device();
+    let ranged = buffers_ranged();
+    release_during("ID3D12Device::CreateCommittedResource", device);
+    let mut buffer: Raw = null_mut();
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: as above.
+    let status = unsafe { addr_create_resource(device, BUFFER, 256, iid(&ids::IID_ID3D12_RESOURCE).as_ptr(), &raw mut buffer) };
+    assert_eq!((status, buffer.is_null()), (E_NOINTERFACE, true), "a buffer");
+    assert_eq!(buffers_ranged(), ranged, "its range given back");
+}
+
 // ---- The calling glue, over the stand-in.
 
 /// The calling glue over the stand-in d3d12.dll.
@@ -842,6 +900,12 @@ fn the_calling_glue_refuses_a_gpu_descriptor_past_its_heap_of_a_heap_not_shader_
     unsafe { standin_zero_start_next() };
     let zero = system_visible_heap(&device, CBV_SRV_UAV, 3);
     assert_eq!(received_by_the_system(|| list.set_graphics_root_descriptor_table(0, d(&zero, 0))), none, "a heap of no memory");
+    // An RTV or DSV heap made with the shader-visible flag, which is invalid on them: the stand-in answers a GPU start for
+    // every heap, so only the glue's own reading of the description refuses.
+    for heap_type in [RTV, DSV] {
+        let invalid = system_visible_heap(&device, heap_type, 3);
+        assert_eq!(received_by_the_system(|| list.set_graphics_root_descriptor_table(0, d(&invalid, 1))), none, "type {heap_type} shader visible");
+    }
 }
 
 #[test]

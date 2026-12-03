@@ -159,6 +159,12 @@ HRESULT desc_create_list(void *device, const uint8_t *allocator_riid, const uint
                                                                                                          list_riid, list);
 }
 
+/* A direct list with `allocator`, by `list_riid`. */
+HRESULT desc_create_list_with(void *device, void *allocator, const uint8_t *list_riid, void **list) {
+    return SLOT(device, 12, HRESULT(*)(void *, uint32_t, int32_t, void *, void *, const uint8_t *, void **))(device, 0, 0, allocator, NULL, list_riid,
+                                                                                                         list);
+}
+
 /* An object asked for by CreateCommandAllocator with `riid` (the recorder answers the kind the id names). */
 HRESULT desc_create_by_allocator(void *device, const uint8_t *riid, void **out) {
     return SLOT(device, 9, HRESULT(*)(void *, int32_t, const uint8_t *, void **))(device, 0, riid, out);
