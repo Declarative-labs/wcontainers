@@ -2304,7 +2304,7 @@ fn two_ways_in_a_turn_moved_first() -> Vec<u8> {
     })
 }
 
-/// A loop whose count is placed after the comparison it comes before.
+/// Count laid out last, compared first.
 ///
 /// `movz x5, #4` and a jump to a block placed last that counts x5 down and jumps back to a block placed before it,
 /// which loads at x4 and moves it up by 8 (`ldr x2, [x4], #8`) and goes back while x5 is not 0: the count comes before
@@ -2412,7 +2412,7 @@ fn counted_after_a_way_back_placed_first() -> Vec<u8> {
     })
 }
 
-/// A loop whose count is placed before a way back that skips it.
+/// Count laid out ahead of a skipping return path.
 ///
 /// [`counted_on_one_way_back`] with the way back that counts x5 down placed first, before the top: the top loads at x4
 /// and moves it up by 8 and leaves when x5 is 0, a block after it goes back to the top while bit 3 of x4 is set, and
@@ -2511,7 +2511,7 @@ fn counted_on_one_way_placed_before_its_comparison() -> Vec<u8> {
     })
 }
 
-/// A loop counted on one way of its turn, placed after the comparison.
+/// Count on one path, laid out last.
 ///
 /// [`counted_on_one_way_placed_before_its_comparison`] with the count placed last, after the comparison, reached by a
 /// jump while bit 3 of x4 is set and jumping back to the comparison: the turns run as there, and the loop has no proof.
@@ -2541,7 +2541,7 @@ fn counted_on_one_way_placed_after_its_comparison() -> Vec<u8> {
     })
 }
 
-/// The steps rule goes by the order a turn runs its blocks, never by their placing.
+/// Steps follow execution order, never layout.
 ///
 /// The rule for how many steps a moving register has taken where it is read goes by which block comes first in every
 /// turn, never by which is placed first: in loops whose blocks are placed in an order that differs from the order the
@@ -2849,7 +2849,7 @@ fn counted_around_an_inner_loop(inside: bool) -> Vec<u8> {
     })
 }
 
-/// Only a counting exit outside every inner loop bounds the turns.
+/// Exits nested deeper bound nothing.
 ///
 /// Only a block the loop runs at most once a turn, outside every loop within it, is looked at for the counting exit:
 /// translated for speed (for size a loop with a loop inside it has no copy without checks), with the comparison of the
@@ -2875,7 +2875,7 @@ fn only_a_counting_exit_outside_every_inner_loop_bounds_the_turns() {
     );
 }
 
-/// The x4, in bytes from [`STACK`], that puts the loads of [`moving_32_bit_index`] below `top`.
+/// Where x4 starts for a given index start and top.
 ///
 /// The bytes x4 is from [`STACK`] for the loads of [`moving_32_bit_index`] from `start` to cover 32 bytes up to `top`
 /// bytes from [`STACK`]: its first load, at x4 plus `start` read as `extend` reads it, times 8, is 8 bytes below `top`.
@@ -2888,7 +2888,7 @@ fn index_base(start: u32, signed: bool, top: i64) -> i64 {
     top - 8 - index * 8
 }
 
-/// A loop of four loads through a 32-bit index that counts down from `start`.
+/// Four indexed loads, descending.
 ///
 /// `movz x5, #4` and w6 set to `start`, then a loop of one block: a load at x4 plus w6 read as 32 bits, zero extended
 /// (or sign extended when `signed`) and times 8 (`ldr x2, [x4, w6, uxtw #3]`), w6 counted down by one, and x5 counted
