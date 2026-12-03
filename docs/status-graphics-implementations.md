@@ -2770,6 +2770,94 @@ the text after them (MEASURED on the final text): the workspace's findings 91,89
 text rules: `magic_literal` 1 (the moved dynamic offset count) and `constant_defined_twice` 2 (`DRAWS` in two new
 tests).
 
+## The twenty-ninth run (2026-12-03): spare query slots given back, the BC route and the draw rules stated, two defects found
+
+His main moved to 850e27cfe (the channel's single-buffer read form): merged in 41b0aed21; no graphics file changed; his 35
+top-level interface files are byte-identical to it after the merge and the lock is unchanged since the last run
+(MEASURED). Evidence is in scratch graphics-implementations/evidence/r29. ARM64 only.
+
+- (1) The check's blocking items. Spare query slots given back were never freed (its plant m13) and a re-begun query's
+  slots were never given back (m14), and no test saw either. Now unit_tests/carried_queries.rs states the page count
+  from `create_query_set`'s rule (a set's own page holds as many spare slots again as it has queries; a further page
+  is 4096 slots): a set of 2 queries carried over 2 splits in each of 6 frames keeps 1 page with every frame's counts;
+  a set of 1 query whose slot is given back in an open pass part takes another and keeps 2 pages over 2 frames; a
+  resolve ending before a carried query, and one ending at a page edge before a carried query of the next page,
+  leave it out (the check's m06, which panics at the page edge). The class: every place that gives back, collects and
+  hands out again (query slots, arena slices, the rename pool, storage destroyed at a submit, a ring, blocks and
+  binding sets, caches, vertex shadows) has plants (scratch evidence/r29/tools/siblings-webgpu.txt).
+- (2) cargo-mutants' survivors of the last run, by function, each to a test with a stated value or the code removed:
+  the BC route against a model of the blocks (levels, layers, 3D slices, edges, buffer pitches, copies from and into
+  uncompressed textures) and golden BC6H mode 11 and BC7 mode 6 blocks worked from the formats' definitions; packed
+  targets blended primitive by primitive (the count of steps a 5:6:5 target holds, per draw kind, topology, restart
+  and instance); draw limits, the scissor, the blend constant, indirect offsets, two layouts of one set; format uses
+  and usages from WebGPU's table; resolves into a named level and layer by both routes; dispatch limits and offsets;
+  edge merges' bytes and pieces (new counters) on the device and on one with a 1 MiB storage binding; converted
+  vertex streams up to one binding and their dispatches (a new counter); shadows going with their buffer or layout;
+  clears' bits and when they are drawn; pipeline rules (integer targets, unblendable formats, no fragment stage, depth
+  bias on triangles only, storage offsets, static bindings in the arena); refused calls (transform feedback,
+  timestamps, buffer size, two kinds of one slot).
+- Defects found and fixed, each with its test: a new decoded BC texture sampled as zero where its zero blocks decode
+  to opaque black (BC1) or alpha one (BC6H); a device with the adapter's own format features but without
+  float32-filterable or float32-blendable declared FILTER and BLEND for 32-bit floats, so a sampler with an `r32float`
+  texture failed the device.
+- Removed as redundant, each shown by its survivor and a reason: the settle at a pass's begin (every spare slot is
+  taken after a split, which settles); `COPY_SRC` on the depth read's colour texture (`create_texture` adds copies);
+  the vertex window's word mask (WebGPU's limit is whole words); the count and range guards before a strip's index
+  read; the one-piece special case of a blend-reading draw; the second group-reuse path in `draw_in`; the guards
+  around empty immediates; the resolve views' dimension (WebGPU's default). Flag sets and tolerances are written with
+  set methods and ranges, as the last run's rule.
+
+Plants (MEASURED, each applied alone, the webgpu suite on lavapipe, baseline passed with no plant):
+
+| List | Commit | Plants | Caught | Survived |
+|---|---|---|---|---|
+| give back, collect, hand out again (with the check's m06, m13, m14, m17, w03, u03) | c8435e343 | 34 | 27 | 7 |
+| the same after this run's tests (s04 and u03 removed with their code) | 3f73d8d7a | 32 | 32 | 0 |
+| static bindings in the arena, a set's buffer until its submit | ec0512316 to e1f9384d7 | 3 | 3 | 0 |
+| resolve routes and view fields | a3e440b4f | 7 | 7 | 0 |
+| the edge window start, the layout kind guard, the conversion's workgroups | 8db7f4d3e to 5a509d316 | 4 | 4 | 0 |
+
+cargo-mutants 27.1.0 (MEASURED; the suite's three known failures skipped as before):
+
+| Run | Commit | Mutants | Caught | Unviable | Missed |
+|---|---|---|---|---|---|
+| blocks.rs whole, draw.rs `primitives` and `reads_target` | c8435e343 | 287 | 256 | 10 | 21 |
+| the last run's 249 by pattern, blocks.rs and edge.rs whole (stopped at 375 of 610) | a8bd2c245 | 375 | 324 | 10 | 41 |
+| every line this run changed (`--in-diff`) | f228472e5 | 93 | 79 | 14 | 0 |
+| the 41's and the rest of the 249's patterns, edge.rs whole | 6d514ec7f | 320 | 284 | 2 | 34 |
+| every line this run changed (`--in-diff`), again | 5a509d316 | 98 | 84 | 14 | 0 |
+| the 34's patterns | 5a509d316 | 60 | 40 | 0 | 20 |
+| every line changed after 5a509d316 (`--in-diff`) | 025ffd9c8 | 9 | 9 | 0 | 0 |
+
+Of the last run's 249 survivors, these remain, none of them a weak test (MEASURED at 5a509d316, the edge.rs ones then
+closed by a counter of the words merged and 9 plants caught at 025ffd9c8):
+
+- Reached only through a window, which the rented machine has not (INFERRED): `surface_of`, `add_window`,
+  `configure_surface` 5, `present` 2 (the frames presented count).
+- Reached only in the browser (INFERRED): resolve_impl's `format != stored` inside `cfg!(target_arch = "wasm32") &&`.
+- Reached by no call: `write_resource_table`, whose table type `NoTable` has no values (its body is `match *table {}`;
+  the trait requires the method).
+- edge.rs `merge_piece` 8: the window start and the count of words; now stated through `edge_words` (plants ex1 to
+  ex9 caught, and the `--in-diff` run over the last changes caught all 9).
+- draw.rs `draw_in`'s update of the last group, made unconditional at 025ffd9c8 (the condition only saved a move).
+
+### Milestones
+
+- Reached: the check's blocking items m13, m14 (and m17, m06) with tests stating page counts and results; their
+  class (32 plants, 0 survivors); the 249 survivors by function, all but the window, browser and uninhabited ones
+  above closed by a test with a stated value or the code removed; every line this run changed has no surviving
+  mutant (MEASURED, `--in-diff`).
+- Not reached: survivors 0 over the eight files: 11 remain, 9 reached only through a window, 1 only in the browser,
+  1 by no call.
+
+At 025ffd9c8 (MEASURED): every graphics package checks with Mesa as before (opengl 1,412 errors, 1,403 `unsafe`; nir
+all-targets 47; the rest 0); webgpu on lavapipe 351 passed (296 at the last run), the known 3 failed (BC7 tolerance,
+16-bit floats, the window read), 4 ignored; webgl native 176, OpenGL ES direct 18, shaders 158, recording 377;
+CLIPPY-GPU, CLIPPY-NIR and FMT 0. Lock fdd7799aac949c0c before and after every job. Linter at 025ffd9c8: the
+workspace's findings 91,927; on lines this run added 41, all text rules (`summary_repeated` 26, `magic_literal` 8,
+`summary_starts_with_name` 4, `summary_not_one_sentence` 1, `constant_defined_twice` 1 (`TARGET_SIDE`, also a
+Direct3D 12 test's), `number_constant_without_link` 1 (`PARAMS`)), which the brief leaves for after the moves.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -2904,3 +2992,8 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   run's .rs diff adds no line naming `unsafe`; no marked exception written; no new dependency (the lock changes only by
   his main's merge). Tools on the machine only: cargo-mutants 27.1.0, the linter build, deleted at the end. No
   hostile-guest suite exists, none was run.
+- Twenty-ninth run (41b0aed21 to 025ffd9c8): the same 424 lines (MEASURED with count-unsafe.sh at 8f02d7ed5 and
+  025ffd9c8: webgpu 19, shaders 71, shader-converters 5, nir 56, opengl 261, test-window 12, the rest 0; BLOCK 0); the
+  run's .rs diff adds no line naming `unsafe`; no marked exception written; no new dependency (the lock unchanged).
+  Tools on the machine only: cargo-mutants 27.1.0, the linter build, deleted at the end. No hostile-guest suite
+  exists, none was run.
