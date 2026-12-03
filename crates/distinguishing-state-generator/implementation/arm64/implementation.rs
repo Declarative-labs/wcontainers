@@ -770,8 +770,7 @@ impl Cut {
                             if self.selection != Selection::Always =>
                         {
                             chosen[index] == 0
-                                && Some(chosen[self.flags_index()])
-                                    == self.find_first_flags(condition, holds)
+                                && chosen[self.flags_index()] == self.find_first_flags(condition, holds)
                         }
                         _ => true,
                     };
@@ -1069,10 +1068,18 @@ impl Cut {
     }
 
     /// The first value of the flags where the condition holds, or where it fails.
-    fn find_first_flags(&self, condition: u64, holds: bool) -> Option<usize> {
-        self.values[self.flags_index()].iter().position(|flags| {
+    ///
+    /// # Panics
+    ///
+    /// When no value of the flags gives the condition that outcome.
+    fn find_first_flags(&self, condition: u64, holds: bool) -> usize {
+        let first = self.values[self.flags_index()].iter().position(|flags| {
             matches!(flags, OperandValue::ConditionFlags(flags) if CONDITIONS[condition as usize].holds(*flags) == holds)
-        })
+        });
+        let Some(first) = first else {
+            panic!("the flags give condition {condition} each outcome");
+        };
+        first
     }
 
     /// The value an operand takes off the representative path: the source of rank r takes value r + 1, so that two
@@ -1112,7 +1119,8 @@ impl Cut {
 ///
 /// # Panics
 ///
-/// When an instruction names more registers of a kind than the domain gives distinct numbers.
+/// When an instruction names more registers of a kind than the domain gives distinct numbers, or when two operands that
+/// encode one field take different register numbers.
 fn to_register_assignments(
     domain: Arm64InputDomain,
     types: &[OperandType],
@@ -1201,11 +1209,14 @@ fn to_register_assignments(
         .map(|assignment| {
             places
                 .iter()
-                .filter_map(|&(index, place)| {
-                    let value = values[index]
+                .map(|&(index, place)| {
+                    let Some(value) = values[index]
                         .iter()
-                        .position(|value| *value == assignment[place])?;
-                    Some((index, value))
+                        .position(|value| *value == assignment[place])
+                    else {
+                        panic!("operands that encode one field take the same register numbers in {types:?}")
+                    };
+                    (index, value)
                 })
                 .collect()
         })
