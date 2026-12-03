@@ -362,11 +362,10 @@ HRESULT pso_create_root_signature(void *device, const uint8_t *riid, void **out)
    state): bytes for a shader and the cached state, elements for the rest. */
 static uint64_t graphics_limit(int list) { return list < 5 || list == 8 ? MOST_BYTES : MOST_ELEMENTS; }
 
-/* A block of exactly graphics list k's limit, each element of its own (descriptors.rs `at_limit` states the same): byte
-   `at` of a shader or the cached state (at * 7 + k) mod 256; entry `at` (at mod 4, "A", at, at mod 3, 1, at mod 4); stride
-   `at` at; element `at` ("A", at, 6, 0, 4 * at, 0, 0). */
-static void *limit_block(int list) {
-    uint64_t count = graphics_limit(list);
+/* A block of exactly `count` elements of graphics list k, each element of its own (descriptors.rs `graphics_at_limit`
+   states the same): byte `at` of a shader or the cached state (at * 7 + k) mod 256; entry `at` (at mod 4, "A", at, at mod
+   3, 1, at mod 4); stride `at` at; element `at` ("A", at, 6, 0, 4 * at, 0, 0). */
+static void *list_block(int list, uint64_t count) {
     if (list == 5) {
         SO_ENTRY *entries = malloc(count * sizeof *entries);
         for (uint64_t at = 0; at < count; at++) entries[at] = (SO_ENTRY){(uint32_t)(at % 4), "A", (uint32_t)at, (uint8_t)(at % 3), 1, (uint8_t)(at % 4)};
@@ -400,8 +399,9 @@ void pso_name_next(int which, const char *name) {
    signature `root`; `variant` breaks one part: 1 the strides' count past the glue's limit, 2 two input elements at null, 3
    no strides at an address nothing may read, 4 an element's semantic name null, 5 three bytes of vertex shader at null; 6
    every list empty at null, 7 every list empty at an address nothing may read; 8 the semantic name `pso_name_next` named;
-   100 + k list k one past its limit (`graphics_limit`), at an address nothing may read; 200 + k list k one long, at null;
-   300 + k list k exactly at its limit, in a block of exactly that size (`limit_block`). */
+   100 + k list k one past its limit (`graphics_limit`), in a block of exactly that size (`list_block`), which a glue that
+   took it would pass on whole; 200 + k list k one long, at null; 300 + k list k exactly at its limit, in a block of exactly
+   that size; 400 + k list k one past its limit at an address nothing may read, which a glue that read it would crash on. */
 static void pso_list(GRAPHICS_PSO_DESC *desc, int list, const void *at, uint64_t count) {
     switch (list) {
     case 0: desc->vs = (SHADER_BYTECODE){at, (size_t)count}; break;
@@ -457,10 +457,12 @@ HRESULT pso_create_graphics(void *device, void *root, int variant, const uint8_t
         if (NAMED_WHICH == 0) entries[1].name = NAMED_NAME;
         else elements[1].name = NAMED_NAME;
     }
-    if (variant >= 100 && variant < 109) pso_list(&desc, variant - 100, unreadable, graphics_limit(variant - 100) + 1);
+    if (variant >= 400 && variant < 409) pso_list(&desc, variant - 400, unreadable, graphics_limit(variant - 400) + 1);
     if (variant >= 200 && variant < 209) pso_list(&desc, variant - 200, NULL, 1);
-    void *block = variant >= 300 && variant < 309 ? limit_block(variant - 300) : NULL;
-    if (block) pso_list(&desc, variant - 300, block, graphics_limit(variant - 300));
+    int list = variant % 100;
+    uint64_t count = variant >= 100 && variant < 109 ? graphics_limit(list) + 1 : variant >= 300 && variant < 309 ? graphics_limit(list) : 0;
+    void *block = count ? list_block(list, count) : NULL;
+    if (block) pso_list(&desc, list, block, count);
     HRESULT status = SLOT(device, 10, HRESULT(*)(void *, const GRAPHICS_PSO_DESC *, const uint8_t *, void **))(device, &desc, riid, out);
     free(block);
     return status;
@@ -468,8 +470,9 @@ HRESULT pso_create_graphics(void *device, void *root, int variant, const uint8_t
 
 /* The test's compute pipeline state description (descriptors.rs `compute_desc`), its root signature `root`; `variant`
    breaks one part: 1 both lists empty at null, 100 + k list k (the shader, the cached state) one past the glue's limit
-   (MOST_BYTES) at an address nothing may read, 200 + k list k one long at null, 300 + k list k exactly at the limit, in a
-   block of exactly that size, byte `at` (at * 7 + k) mod 256. */
+   (MOST_BYTES) in a block of exactly that size, 200 + k list k one long at null, 300 + k list k exactly at the limit, in a
+   block of exactly that size, byte `at` (at * 7 + k) mod 256; 400 + k list k one past the limit at an address nothing may
+   read. */
 HRESULT pso_create_compute(void *device, void *root, int variant, const uint8_t *riid, void **out) {
     static const uint8_t CS[2] = {0x51, 0x52}, CACHED[1] = {0x66};
     COMPUTE_PSO_DESC desc = {root, {CS, sizeof CS}, 1, {CACHED, sizeof CACHED}, 0};
@@ -478,16 +481,17 @@ HRESULT pso_create_compute(void *device, void *root, int variant, const uint8_t 
         desc.cs = (SHADER_BYTECODE){NULL, 0};
         desc.cached = (CACHED_PSO){NULL, 0};
     }
-    if (variant == 100) desc.cs = (SHADER_BYTECODE){unreadable, (size_t)MOST_BYTES + 1};
-    if (variant == 101) desc.cached = (CACHED_PSO){unreadable, (size_t)MOST_BYTES + 1};
+    if (variant == 400) desc.cs = (SHADER_BYTECODE){unreadable, (size_t)MOST_BYTES + 1};
+    if (variant == 401) desc.cached = (CACHED_PSO){unreadable, (size_t)MOST_BYTES + 1};
     if (variant == 200) desc.cs = (SHADER_BYTECODE){NULL, 1};
     if (variant == 201) desc.cached = (CACHED_PSO){NULL, 1};
     uint8_t *block = NULL;
-    if (variant == 300 || variant == 301) {
-        block = malloc(MOST_BYTES);
-        for (uint64_t at = 0; at < MOST_BYTES; at++) block[at] = (uint8_t)(at * 7 + (uint64_t)(variant - 300));
-        if (variant == 300) desc.cs = (SHADER_BYTECODE){block, MOST_BYTES};
-        else desc.cached = (CACHED_PSO){block, MOST_BYTES};
+    if (variant == 100 || variant == 101 || variant == 300 || variant == 301) {
+        size_t length = variant < 300 ? (size_t)MOST_BYTES + 1 : MOST_BYTES;
+        block = malloc(length);
+        for (size_t at = 0; at < length; at++) block[at] = (uint8_t)(at * 7 + (uint64_t)(variant % 100));
+        if (variant % 100 == 0) desc.cs = (SHADER_BYTECODE){block, length};
+        else desc.cached = (CACHED_PSO){block, length};
     }
     HRESULT status = SLOT(device, 11, HRESULT(*)(void *, const COMPUTE_PSO_DESC *, const uint8_t *, void **))(device, &desc, riid, out);
     free(block);

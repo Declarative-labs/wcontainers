@@ -3015,14 +3015,14 @@ const GRAPHICS_LISTS: [(&str, usize); 9] = [
     ("cached state", MOST_BYTES),
 ];
 
-/// `limit` bytes of list `list`, as descriptors.c's `limit_block` lays them out: byte `at` is (at * 7 + list) mod 256.
+/// `limit` bytes of list `list`, as descriptors.c's `list_block` lays them out: byte `at` is (at * 7 + list) mod 256.
 fn bytes_at_limit(list: usize, limit: usize) -> Vec<u8> {
     (0..limit)
         .map(|at| u8::try_from((at * 7 + list) % 256).unwrap_or_default())
         .collect()
 }
 
-/// `graphics_desc` with list `list` exactly at its limit, as descriptors.c's `limit_block` lays it out.
+/// `graphics_desc` with list `list` exactly at its limit, as descriptors.c's `list_block` lays it out.
 fn graphics_at_limit<'a, A: wcontainers_direct3d_12::Direct3D12>(
     root: Option<&'a A::RootSignature>,
     list: usize,
@@ -3528,7 +3528,12 @@ fn each_list_past_the_glues_limit_or_at_null_with_a_count_is_refused() {
         assert_eq!(
             graphics(device, root, 100 + at),
             (E_INVALIDARG, none.clone()),
-            "{list}: one past the glue's limit (1 << 24 bytes, 1 << 16 elements), never read"
+            "{list}: one past the glue's limit (1 << 24 bytes, 1 << 16 elements), readable: refused, the implementation never asked"
+        );
+        assert_eq!(
+            graphics(device, root, 400 + at),
+            (E_INVALIDARG, none.clone()),
+            "{list}: one past the glue's limit, at an address nothing may read: never read"
         );
         assert_eq!(
             graphics(device, root, 200 + at),
@@ -3540,7 +3545,12 @@ fn each_list_past_the_glues_limit_or_at_null_with_a_count_is_refused() {
         assert_eq!(
             compute(device, root, 100 + at),
             (E_INVALIDARG, none.clone()),
-            "compute {list}: one past the glue's limit, never read"
+            "compute {list}: one past the glue's limit, readable: refused, the implementation never asked"
+        );
+        assert_eq!(
+            compute(device, root, 400 + at),
+            (E_INVALIDARG, none.clone()),
+            "compute {list}: one past the glue's limit, at an address nothing may read: never read"
         );
         assert_eq!(
             compute(device, root, 200 + at),
@@ -4204,6 +4214,34 @@ fn the_calling_glue_passes_a_texture_copys_resources_only_of_the_lists_device() 
         stand_in_pipeline().0,
         calls,
         "another device's resource, one no device made, or a list no device made: the system never called"
+    );
+}
+
+#[test]
+fn the_system_is_passed_each_shader_from_its_own_bytes() {
+    // Every shader of its own length and bytes, none empty: a shader passed with another's bytes or length differs.
+    let api = system();
+    let device = system_device(&api);
+    let mut desc = graphics_desc::<SystemDirect3D12>(None);
+    desc.vs.shader_bytecode = vec![1, 2, 3];
+    desc.ps.shader_bytecode = vec![4, 5];
+    desc.ds.shader_bytecode = vec![6];
+    desc.hs.shader_bytecode = vec![7, 8, 9, 10];
+    desc.gs.shader_bytecode = vec![11, 12, 13, 14, 15];
+    assert!(
+        device
+            .create_graphics_pipeline_state(&desc, &ids::IID_ID3D12_PIPELINE_STATE)
+            .is_ok(),
+        "five shaders"
+    );
+    let wanted = graphics_text(0).replace(
+        "vs=[17,18,19] ps=[33,34] ds=null/0 hs=[65] gs=null/0",
+        "vs=[1,2,3] ps=[4,5] ds=[6] hs=[7,8,9,10] gs=[11,12,13,14,15]",
+    );
+    assert_eq!(
+        stand_in_pipeline().1,
+        wanted,
+        "each shader its own bytes, its own length"
     );
 }
 
