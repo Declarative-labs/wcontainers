@@ -77,6 +77,8 @@ unsafe extern "C" {
     fn exact_discard_view1(context: usize, view: usize, rects: *const i32, count: u32);
     fn exact_set_protected(multithread: usize, protect: i32) -> i32;
     fn exact_context_state(device: usize, flags: u32, iid: *const u8, state: *mut usize) -> i32;
+    fn exact_input_layout(device: usize, name: *const core::ffi::c_char, out: *mut usize) -> i32;
+    fn exact_stream_output(device: usize, name: *const core::ffi::c_char, out: *mut usize) -> i32;
 }
 
 #[expect(unsafe_code, reason = "exact.c's stand-in d3d11.dll exports, which take what d3d11.h declares")]
@@ -684,6 +686,99 @@ fn touch_one_past_the_lent_memory() {
 /// The last call of `place` the recorder behind the serving glue received.
 fn last_call(place: &str) -> String {
     wcontainers_direct3d_11_recorder::calls(place).pop().unwrap_or_default()
+}
+
+/// The two input elements exact.c's `exact_input_layout` lays out, the second's semantic name `name`.
+fn named_elements(name: &core::ffi::CStr) -> Vec<d3d11::structures::InputElementDesc> {
+    use wcontainers_directx_graphics_infrastructure::enumerations::Format;
+    let element = |name: &core::ffi::CStr, index: u32, format: i32, slot: u32, offset: u32, class: i32, rate: u32| d3d11::structures::InputElementDesc {
+        semantic_name: name.into(),
+        semantic_index: index,
+        format: Format(format),
+        input_slot: slot,
+        aligned_byte_offset: offset,
+        input_slot_class: d3d11::enumerations::InputClassification(class),
+        instance_data_step_rate: rate,
+    };
+    vec![element(c"POSITION", 0, 6, 0, 0, 0, 0), element(name, 1, 28, 1, 12, 1, 2)]
+}
+
+/// The two stream output entries exact.c's `exact_stream_output` lays out, the second's semantic name `name` (none: a gap).
+fn named_entries(name: Option<&core::ffi::CStr>) -> Vec<d3d11::structures::SoDeclarationEntry> {
+    vec![
+        d3d11::structures::SoDeclarationEntry { stream: 0, semantic_name: Some(c"SV_Position".into()), semantic_index: 0, start_component: 0, component_count: 4, output_slot: 0 },
+        d3d11::structures::SoDeclarationEntry { stream: 0, semantic_name: name.map(Into::into), semantic_index: 1, start_component: 0, component_count: 8, output_slot: 0 },
+    ]
+}
+
+/// The serving glue's documented limit on a text (pointers.rs `read_text`): a text with no zero unit within 1 << 16 units is
+/// refused, so the longest it copies is one unit shorter.
+const TEXT_UNITS: usize = 1 << 16;
+
+/// d3d11.h's D3D11_SO_DECLARATION_ENTRY: "If SemanticName is NULL then ComponentCount can be greater than 4 and the
+/// described entry will be a gap in the stream out where no data will be written". C passes a gap of 8 components through
+/// the serving glue: it reaches the implementation as none. Every other semantic name, of an entry or of an input element,
+/// is copied whole, empty or up to the glue's limit, and refused one unit past it; an input element's null name (to which
+/// d3d11.h gives no meaning) is refused.
+#[test]
+fn a_stream_output_gap_reaches_the_implementation_as_none_and_every_other_text_is_copied_up_to_the_limit() {
+    let _serial = serial();
+    let library = exports(Recorder);
+    let (mut device, mut context) = (0_usize, 0_usize);
+    #[expect(unsafe_code, reason = "exact.c's caller, given the serving glue's own D3D11CreateDevice")]
+    // SAFETY: `create` is the serving glue's export, which takes what d3d11.h declares; the two outs are ours.
+    let status = unsafe { exact_create_device(library.d_3d11_create_device as usize, &mut device, &mut context) };
+    assert!(status >= 0, "a device through the serving glue: {status:#x}");
+    const STREAM: &str = "ID3D11Device::CreateGeometryShaderWithStreamOutput";
+    const LAYOUT: &str = "ID3D11Device::CreateInputLayout";
+    // Through the serving glue: its status, and what the recorder received of the call's place.
+    let call = |place: &str, name: Option<&core::ffi::CStr>| {
+        let from = wcontainers_direct3d_11_recorder::arguments_logged();
+        let mut made = 0_usize;
+        let name = name.map_or(core::ptr::null(), core::ffi::CStr::as_ptr);
+        #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+        // SAFETY: `device` is the serving glue's device; the name is null or a text that lives for the call; the out is ours.
+        let status = unsafe { if place == STREAM { exact_stream_output(device, name, &mut made) } else { exact_input_layout(device, name, &mut made) } };
+        if made != 0 {
+            #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+            // SAFETY: the reference the serving glue handed out, released once.
+            let _ = unsafe { exact_release(made) };
+        }
+        (status, received_since(from, place))
+    };
+    let refused = wcontainers_component_object_model::constants::E_INVALIDARG.0;
+    let (status, received) = call(STREAM, None);
+    assert_eq!(status, 0, "a gap: accepted");
+    assert_eq!(received, [format!("{STREAM}(shader_bytecode=[85], so_declaration={:?}, buffer_strides=[48], rasterized_stream=0, class_linkage=\"none\")", named_entries(None))], "a gap: its name none");
+    let text = |units: usize| std::ffi::CString::new(vec![b'a'; units]).unwrap_or_default();
+    for (units, what) in [(0, "empty"), (1, "one unit"), (TEXT_UNITS - 1, "at the glue's limit")] {
+        let name = text(units);
+        let (status, received) = call(STREAM, Some(&name));
+        assert_eq!((status, received), (0, vec![format!("{STREAM}(shader_bytecode=[85], so_declaration={:?}, buffer_strides=[48], rasterized_stream=0, class_linkage=\"none\")", named_entries(Some(&name)))]), "an entry's name, {what}");
+        let (status, received) = call(LAYOUT, Some(&name));
+        assert_eq!((status, received), (0, vec![format!("{LAYOUT}(input_element_descs={:?}, shader_bytecode_with_input_signature=[68])", named_elements(&name))]), "an element's name, {what}");
+    }
+    let past = text(TEXT_UNITS);
+    assert_eq!(call(STREAM, Some(&past)), (refused, Vec::new()), "an entry's name one unit past the glue's limit: refused");
+    assert_eq!(call(LAYOUT, Some(&past)), (refused, Vec::new()), "an element's name one unit past the glue's limit: refused");
+    assert_eq!(call(LAYOUT, None), (refused, Vec::new()), "an element's name null: refused");
+    #[expect(unsafe_code, reason = "exact.c's caller over the serving glue")]
+    // SAFETY: references the serving glue handed out, each released once.
+    let _ = unsafe { (exact_release(context), exact_release(device)) };
+}
+
+/// The same gap through both glues: the calling glue passes a null name for none, and the serving glue reads it as none.
+#[test]
+fn a_stream_output_gap_crosses_both_glues_as_none() {
+    let _serial = serial();
+    let api = wcontainers_direct3d_11_direct::served(Recorder);
+    let (device, _, _) = api.create_device(None, DriverType(1), Hmodule(0), CreateDeviceFlag(0), &LEVELS, SDK_VERSION).expect("a device through both glues");
+    const STREAM: &str = "ID3D11Device::CreateGeometryShaderWithStreamOutput";
+    for name in [None, Some(c""), Some(c"TEXCOORD")] {
+        let from = wcontainers_direct3d_11_recorder::arguments_logged();
+        assert!(device.create_geometry_shader_with_stream_output(&[0x55], &named_entries(name), &[48], 0, None).is_ok(), "{name:?}");
+        assert_eq!(received_since(from, STREAM), [format!("{STREAM}(shader_bytecode=[85], so_declaration={:?}, buffer_strides=[48], rasterized_stream=0, class_linkage=\"none\")", named_entries(name))], "{name:?}: as passed");
+    }
 }
 
 /// The calling glue's pins hold for the system only: the serving glue passes on what a C caller gives, so that our own

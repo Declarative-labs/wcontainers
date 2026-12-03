@@ -1459,12 +1459,102 @@ unsafe extern "C" {
     fn pso_create_graphics(device: Raw, root: Raw, variant: i32, riid: *const u8, out: *mut Raw) -> i32;
     fn pso_create_compute(device: Raw, root: Raw, variant: i32, riid: *const u8, out: *mut Raw) -> i32;
     fn pso_copy_texture_region(list: Raw, destination: Raw, source: Raw);
+    fn pso_name_next(which: i32, name: *const core::ffi::c_char);
     fn standin_pipeline_text() -> *const core::ffi::c_char;
     fn standin_pipeline_calls() -> u32;
 }
 
 /// The stand-in's root signature kind (descriptors.c).
 const STAND_IN_ROOT: i32 = 5;
+
+/// The serving glue's documented limits on a description's lists (serve.rs's reading of each, as src/glue.rs states them
+/// for both glues): 1 << 16 elements, and 1 << 24 bytes of a shader or a cached state.
+const MOST_ELEMENTS: usize = 1 << 16;
+const MOST_BYTES: usize = 1 << 24;
+
+/// The serving glue's documented limit on a text (pointers.rs `read_text`): a text with no zero unit within 1 << 16 units is
+/// refused, so the longest it copies is one unit shorter.
+const TEXT_UNITS: usize = 1 << 16;
+
+/// The graphics lists in descriptors.c's order (`pso_list`), each with its limit: VS, PS, DS, HS, GS, stream output
+/// entries, strides, input elements, cached state.
+const GRAPHICS_LISTS: [(&str, usize); 9] = [
+    ("VS", MOST_BYTES),
+    ("PS", MOST_BYTES),
+    ("DS", MOST_BYTES),
+    ("HS", MOST_BYTES),
+    ("GS", MOST_BYTES),
+    ("stream output entries", MOST_ELEMENTS),
+    ("strides", MOST_ELEMENTS),
+    ("input elements", MOST_ELEMENTS),
+    ("cached state", MOST_BYTES),
+];
+
+/// `limit` bytes of list `list`, as descriptors.c's `limit_block` lays them out: byte `at` is (at * 7 + list) mod 256.
+fn bytes_at_limit(list: usize, limit: usize) -> Vec<u8> {
+    (0..limit).map(|at| u8::try_from((at * 7 + list) % 256).unwrap_or_default()).collect()
+}
+
+/// `graphics_desc` with list `list` exactly at its limit, as descriptors.c's `limit_block` lays it out.
+fn graphics_at_limit<'a, A: wcontainers_direct3d_12::Direct3D12>(root: Option<&'a A::RootSignature>, list: usize) -> wcontainers_direct3d_12::structures::GraphicsPipelineStateDesc<'a, A> {
+    use wcontainers_direct3d_12::structures as data;
+    let mut desc = graphics_desc::<A>(root);
+    let limit = GRAPHICS_LISTS[list].1;
+    let first = desc.input_layout.input_element_descs[0].clone();
+    match list {
+        0 => desc.vs.shader_bytecode = bytes_at_limit(list, limit),
+        1 => desc.ps.shader_bytecode = bytes_at_limit(list, limit),
+        2 => desc.ds.shader_bytecode = bytes_at_limit(list, limit),
+        3 => desc.hs.shader_bytecode = bytes_at_limit(list, limit),
+        4 => desc.gs.shader_bytecode = bytes_at_limit(list, limit),
+        5 => {
+            desc.stream_output.so_declaration = (0..limit)
+                .map(|at| data::SoDeclarationEntry {
+                    stream: u32::try_from(at % 4).unwrap_or_default(),
+                    semantic_name: Some(c"A".into()),
+                    semantic_index: u32::try_from(at).unwrap_or_default(),
+                    start_component: u8::try_from(at % 3).unwrap_or_default(),
+                    component_count: 1,
+                    output_slot: u8::try_from(at % 4).unwrap_or_default(),
+                })
+                .collect();
+        }
+        6 => desc.stream_output.buffer_strides = (0..limit).map(|at| u32::try_from(at).unwrap_or_default()).collect(),
+        7 => {
+            desc.input_layout.input_element_descs = (0..limit)
+                .map(|at| data::InputElementDesc { semantic_name: c"A".into(), semantic_index: u32::try_from(at).unwrap_or_default(), input_slot: 0, aligned_byte_offset: u32::try_from(4 * at).unwrap_or_default(), input_slot_class: wcontainers_direct3d_12::enumerations::InputClassification(0), instance_data_step_rate: 0, ..first.clone() })
+                .collect();
+        }
+        _ => desc.cached_pso.cached_blob = bytes_at_limit(list, limit),
+    }
+    desc
+}
+
+/// What the stand-in writes for list `list` of `graphics_desc` holding `count` elements as `graphics_at_limit` lays them
+/// out (descriptors.c: a list past 16 elements as its count and sum), in place of the list's text in `graphics_text`.
+fn long_list_text(list: usize, count: usize) -> (String, String) {
+    let sum: usize = match list {
+        // Each entry's stream, index, start, count and slot, and its name's one byte.
+        5 => (0..count).map(|at| at % 4 + at + at % 3 + 1 + at % 4 + 1).sum(),
+        6 => (0..count).sum(),
+        // Each element's index, format (6), slot (0), offset, class (0), rate (0), and its name's one byte.
+        7 => (0..count).map(|at| at + 6 + 4 * at + 1).sum(),
+        _ => (0..count).map(|at| (at * 7 + list) % 256).sum(),
+    };
+    let names = ["vs", "ps", "ds", "hs", "gs"];
+    let short = graphics_text(0);
+    let (old, new) = match list {
+        0..=4 => {
+            let old = short.split(' ').find(|part| part.starts_with(&format!("{}=", names[list]))).unwrap_or_default().to_string();
+            (old, format!("{}={count}:{sum}", names[list]))
+        }
+        5 => ("so=(1 SV_Position 2 0 4 0)(0 TEXCOORD 1 1 2 1)".to_string(), format!("so={count}:{sum}")),
+        6 => ("strides=16,20,".to_string(), format!("strides={count}:{sum}")),
+        7 => ("layout=(POSITION 0 6 0 0 0 0)(COLOR 1 28 1 12 1 2)".to_string(), format!("layout={count}:{sum}")),
+        _ => ("cached=[119,136,153,170]".to_string(), format!("cached={count}:{sum}")),
+    };
+    (old, new)
+}
 
 /// The graphics pipeline state description descriptors.c's `pso_create_graphics` lays out (variant 0), its root signature
 /// `root`: three bytes of vertex shader, two of pixel shader, none of domain shader, one of hull shader, none of geometry
@@ -1506,8 +1596,8 @@ fn graphics_desc<'a, A: wcontainers_direct3d_12::Direct3D12>(root: Option<&'a A:
         gs: data::ShaderBytecode { shader_bytecode: vec![] },
         stream_output: data::StreamOutputDesc {
             so_declaration: vec![
-                data::SoDeclarationEntry { stream: 1, semantic_name: c"SV_Position".into(), semantic_index: 2, start_component: 0, component_count: 4, output_slot: 0 },
-                data::SoDeclarationEntry { stream: 0, semantic_name: c"TEXCOORD".into(), semantic_index: 1, start_component: 1, component_count: 2, output_slot: 1 },
+                data::SoDeclarationEntry { stream: 1, semantic_name: Some(c"SV_Position".into()), semantic_index: 2, start_component: 0, component_count: 4, output_slot: 0 },
+                data::SoDeclarationEntry { stream: 0, semantic_name: Some(c"TEXCOORD".into()), semantic_index: 1, start_component: 1, component_count: 2, output_slot: 1 },
             ],
             buffer_strides: vec![16, 20],
             rasterized_stream: 3,
@@ -1690,7 +1780,7 @@ fn each_list_past_the_glues_limit_or_at_null_with_a_count_is_refused() {
     let none: Vec<String> = Vec::new();
     let lists = ["VS", "PS", "DS", "HS", "GS", "stream output entries", "strides", "input elements", "cached state"];
     for (at, list) in (0..).zip(lists) {
-        assert_eq!(graphics(device, root, 100 + at), (E_INVALIDARG, none.clone()), "{list}: one past the glue's limit (1 << 16), never read");
+        assert_eq!(graphics(device, root, 100 + at), (E_INVALIDARG, none.clone()), "{list}: one past the glue's limit (1 << 24 bytes, 1 << 16 elements), never read");
         assert_eq!(graphics(device, root, 200 + at), (E_INVALIDARG, none.clone()), "{list}: one long, at null");
     }
     for (at, list) in (0..).zip(["CS", "cached state"]) {
@@ -1713,6 +1803,90 @@ fn a_description_past_the_glues_limit_null_where_it_counts_or_with_a_null_text_i
     let (status, received) = graphics(device, root, 3);
     assert_eq!((status, received.len()), (0, 1), "no strides");
     assert!(received[0].contains("buffer_strides: []"), "no strides reach the implementation: {received:?}");
+}
+
+/// CreateGraphicsPipelineState through the serving glue with stream output entry 1's (`which` 0) or input element 1's (1)
+/// semantic name `name` (null for none): its status, and what the recorder received.
+fn graphics_named(device: Raw, root: Raw, which: i32, name: Option<&core::ffi::CStr>) -> (i32, Vec<String>) {
+    #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+    // SAFETY: the name lives until the call below ends; descriptors.c only keeps it for that call.
+    unsafe { pso_name_next(which, name.map_or(core::ptr::null(), core::ffi::CStr::as_ptr)) };
+    graphics(device, root, 8)
+}
+
+/// `graphics_desc` with stream output entry 1's (`which` 0) or input element 1's (1) semantic name `name`.
+fn graphics_named_desc<A: wcontainers_direct3d_12::Direct3D12>(root: Option<&A::RootSignature>, which: i32, name: Option<std::ffi::CString>) -> wcontainers_direct3d_12::structures::GraphicsPipelineStateDesc<'_, A> {
+    let mut desc = graphics_desc::<A>(root);
+    if which == 0 {
+        desc.stream_output.so_declaration[1].semantic_name = name;
+    } else {
+        desc.input_layout.input_element_descs[1].semantic_name = name.unwrap_or_default();
+    }
+    desc
+}
+
+#[test]
+fn a_stream_output_entry_with_no_semantic_name_is_a_gap_that_reaches_the_implementation_as_none() {
+    // d3d12.h's D3D12_SO_DECLARATION_ENTRY: "If SemanticName is NULL then ComponentCount can be greater than 4 and the
+    // described entry will be a gap in the stream out where no data will be written."
+    let served = Served::new();
+    let device = served.device();
+    let root = root_signature(device, 7661);
+    let wanted = received_directly(Some(7661), |device, root| {
+        let _ = device.create_graphics_pipeline_state(&graphics_named_desc(root, 0, None), &ids::IID_ID3D12_PIPELINE_STATE);
+    });
+    assert!(wanted[0].contains("SoDeclarationEntry { stream: 0, semantic_name: None, semantic_index: 1, "), "the gap, directly: {wanted:?}");
+    assert_eq!(graphics_named(device, root, 0, None), (0, wanted), "a gap: accepted, its name none, every other field as given");
+}
+
+#[test]
+fn each_text_of_a_description_is_copied_whole_up_to_the_glues_limit_and_refused_past_it() {
+    let served = Served::new();
+    let device = served.device();
+    let root = root_signature(device, 7671);
+    let none: Vec<String> = Vec::new();
+    let text = |units: usize| std::ffi::CString::new(vec![b'a'; units]).unwrap_or_default();
+    for (which, field) in [(0, "a stream output entry's semantic name"), (1, "an input element's semantic name")] {
+        for (units, what) in [(0, "empty"), (1, "one unit"), (TEXT_UNITS - 1, "at the glue's limit")] {
+            let name = text(units);
+            let wanted = received_directly(Some(7671), |device, root| {
+                let _ = device.create_graphics_pipeline_state(&graphics_named_desc(root, which, Some(name.clone())), &ids::IID_ID3D12_PIPELINE_STATE);
+            });
+            // (The recorder writes the description as a text, its quotes escaped.)
+            let shown = format!("semantic_name: {}", if which == 0 { format!("Some({name:?})") } else { format!("{name:?}") });
+            assert!(wanted[0].contains(&shown.escape_debug().to_string()), "{field}, {what}, directly");
+            assert_eq!(graphics_named(device, root, which, Some(&name)), (0, wanted), "{field}, {what}: copied whole");
+        }
+        assert_eq!(graphics_named(device, root, which, Some(&text(TEXT_UNITS))), (E_INVALIDARG, none.clone()), "{field} one unit past the glue's limit: refused");
+    }
+    assert_eq!(graphics_named(device, root, 1, None), (E_INVALIDARG, none), "an input element's semantic name null: refused (d3d12.h gives no meaning to it)");
+}
+
+#[test]
+fn each_list_of_a_description_at_the_glues_limit_is_read_whole() {
+    let served = Served::new();
+    let device = served.device();
+    let root = root_signature(device, 7681);
+    for (at, (list, _)) in GRAPHICS_LISTS.iter().enumerate() {
+        let wanted = received_directly(Some(7681), |device, root| {
+            let _ = device.create_graphics_pipeline_state(&graphics_at_limit(root, at), &ids::IID_ID3D12_PIPELINE_STATE);
+        });
+        assert_eq!(wanted.len(), 1, "{list} at its limit, directly");
+        let variant = 300 + i32::try_from(at).unwrap_or_default();
+        assert_eq!(graphics(device, root, variant), (0, wanted), "{list} exactly at the glue's limit: every element, as C laid it out");
+    }
+    for (at, list) in [(0, "CS"), (1, "cached state")] {
+        let wanted = received_directly(Some(7681), |device, root| {
+            let mut desc = compute_desc::<Recorder>(root);
+            if at == 0 {
+                desc.cs.shader_bytecode = bytes_at_limit(at, MOST_BYTES);
+            } else {
+                desc.cached_pso.cached_blob = bytes_at_limit(at, MOST_BYTES);
+            }
+            let _ = device.create_compute_pipeline_state(&desc, &ids::IID_ID3D12_PIPELINE_STATE);
+        });
+        assert_eq!(compute(device, root, 300 + i32::try_from(at).unwrap_or_default()), (0, wanted), "compute {list} exactly at the glue's limit: every byte");
+    }
 }
 
 #[test]
@@ -1916,6 +2090,66 @@ fn the_calling_glue_passes_a_texture_copys_resources_only_of_the_lists_device() 
 }
 
 #[test]
+fn the_system_is_passed_null_for_a_gap_and_every_other_text_as_given() {
+    let api = system();
+    let device = system_device(&api);
+    let mut desc = graphics_named_desc::<SystemDirect3D12>(None, 0, None);
+    desc.input_layout.input_element_descs[1].semantic_name = std::ffi::CString::default();
+    assert!(device.create_graphics_pipeline_state(&desc, &ids::IID_ID3D12_PIPELINE_STATE).is_ok(), "a gap and an empty name");
+    let wanted = graphics_text(0).replace("(0 TEXCOORD 1 1 2 1)", "(0 <gap> 1 1 2 1)").replace("(COLOR 1 28 1 12 1 2)", "( 1 28 1 12 1 2)");
+    assert_eq!(stand_in_pipeline().1, wanted, "the gap's name null, the empty name an empty text");
+}
+
+#[test]
+fn the_calling_glue_passes_each_list_at_the_glues_limit_and_refuses_one_past_it() {
+    use wcontainers_component_object_model::constants::E_INVALIDARG as REFUSED;
+    let api = system();
+    let device = system_device(&api);
+    for (at, (list, limit)) in GRAPHICS_LISTS.iter().enumerate() {
+        assert!(device.create_graphics_pipeline_state(&graphics_at_limit(None, at), &ids::IID_ID3D12_PIPELINE_STATE).is_ok(), "{list} at its limit");
+        let (calls, text) = stand_in_pipeline();
+        let (old, new) = long_list_text(at, *limit);
+        assert_eq!(text, graphics_text(0).replace(&old, &new), "{list} at its limit: every element, its count");
+        let mut past = graphics_at_limit::<SystemDirect3D12>(None, at);
+        match at {
+            0 => past.vs.shader_bytecode.push(1),
+            1 => past.ps.shader_bytecode.push(1),
+            2 => past.ds.shader_bytecode.push(1),
+            3 => past.hs.shader_bytecode.push(1),
+            4 => past.gs.shader_bytecode.push(1),
+            5 => past.stream_output.so_declaration.push(past.stream_output.so_declaration[0].clone()),
+            6 => past.stream_output.buffer_strides.push(1),
+            7 => past.input_layout.input_element_descs.push(past.input_layout.input_element_descs[0].clone()),
+            _ => past.cached_pso.cached_blob.push(1),
+        }
+        assert!(matches!(device.create_graphics_pipeline_state(&past, &ids::IID_ID3D12_PIPELINE_STATE), Err(status) if status == REFUSED), "{list} one past its limit: refused");
+        assert_eq!(stand_in_pipeline().0, calls, "{list} one past its limit: the system never called");
+    }
+    for (at, list) in [(0, "cs"), (1, "cached")] {
+        let mut desc = compute_desc::<SystemDirect3D12>(None);
+        let bytes = bytes_at_limit(at, MOST_BYTES);
+        let sum: usize = bytes.iter().map(|byte| usize::from(*byte)).sum();
+        if at == 0 {
+            desc.cs.shader_bytecode = bytes;
+        } else {
+            desc.cached_pso.cached_blob = bytes;
+        }
+        assert!(device.create_compute_pipeline_state(&desc, &ids::IID_ID3D12_PIPELINE_STATE).is_ok(), "compute {list} at its limit");
+        let (calls, text) = stand_in_pipeline();
+        let short = "root=0 cs=[81,82] node=1 cached=[102] flags=0";
+        let old = if at == 0 { "cs=[81,82]" } else { "cached=[102]" };
+        assert_eq!(text, short.replace(old, &format!("{list}={MOST_BYTES}:{sum}")), "compute {list} at its limit: every byte");
+        if at == 0 {
+            desc.cs.shader_bytecode.push(1);
+        } else {
+            desc.cached_pso.cached_blob.push(1);
+        }
+        assert!(matches!(device.create_compute_pipeline_state(&desc, &ids::IID_ID3D12_PIPELINE_STATE), Err(status) if status == REFUSED), "compute {list} one past its limit: refused");
+        assert_eq!(stand_in_pipeline().0, calls, "compute {list} one past its limit: the system never called");
+    }
+}
+
+#[test]
 fn the_system_is_passed_every_element_of_a_long_list() {
     use wcontainers_direct3d_12::structures::{InputElementDesc, SoDeclarationEntry};
     // Nine stream output entries and nine input elements (d3d12.h allows 512 and 32): each copied as C lays it out, none
@@ -1924,7 +2158,7 @@ fn the_system_is_passed_every_element_of_a_long_list() {
     let device = system_device(&api);
     let mut desc = graphics_desc::<SystemDirect3D12>(None);
     let names = [c"A", c"B", c"C", c"D", c"E", c"F", c"G", c"H", c"I"];
-    desc.stream_output.so_declaration = (0_u8..9).zip(names).map(|(at, name)| SoDeclarationEntry { stream: u32::from(at % 4), semantic_name: name.into(), semantic_index: u32::from(at), start_component: at % 3, component_count: 1, output_slot: at % 4 }).collect();
+    desc.stream_output.so_declaration = (0_u8..9).zip(names).map(|(at, name)| SoDeclarationEntry { stream: u32::from(at % 4), semantic_name: Some(name.into()), semantic_index: u32::from(at), start_component: at % 3, component_count: 1, output_slot: at % 4 }).collect();
     let first = desc.input_layout.input_element_descs[0].clone();
     desc.input_layout.input_element_descs = (0_u32..9).zip(names).map(|(at, name)| InputElementDesc { semantic_name: name.into(), semantic_index: at, aligned_byte_offset: 4 * at, ..first.clone() }).collect();
     assert!(device.create_graphics_pipeline_state(&desc, &ids::IID_ID3D12_PIPELINE_STATE).is_ok(), "long lists");

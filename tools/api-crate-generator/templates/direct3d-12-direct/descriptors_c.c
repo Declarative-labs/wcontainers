@@ -27,7 +27,8 @@
    CreateRootSignature 16; ID3D12GraphicsCommandList CopyTextureRegion 16. The caller lays each description out with this
    file's own declarations of d3d12.h's structures; the stand-in reads every byte each of their pointers names (exactly the
    count or length the description states: a byte past it is an AddressSanitizer report) and writes all it was passed as
-   one text, for the test to compare. */
+   one text, for the test to compare: a list of more than `SHORT` elements as its count and the sum `list_sum` gives, and a
+   null semantic name of a stream output entry (a gap, d3d12.h's D3D12_SO_DECLARATION_ENTRY) as `<gap>`. */
 
 #include <stdarg.h>
 #include <stdatomic.h>
@@ -41,6 +42,11 @@ typedef void *Entry;
 
 #define S_OK 0
 #define E_INVALIDARG ((HRESULT)0x80070057u)
+
+/* The serving glue's documented limits on a description's lists (as its tests state them, not taken from the glue): 1 << 16
+   elements, and 1 << 24 bytes of a shader or a cached state. */
+#define MOST_ELEMENTS (1u << 16)
+#define MOST_BYTES (1u << 24)
 
 /* The entry at `index` of an object's table. */
 #define SLOT(object, index, type) ((type)((*(Entry **)(object))[index]))
@@ -352,12 +358,50 @@ HRESULT pso_create_root_signature(void *device, const uint8_t *riid, void **out)
     return SLOT(device, 16, HRESULT(*)(void *, uint32_t, const void *, size_t, const uint8_t *, void **))(device, 1, BLOB, sizeof BLOB, riid, out);
 }
 
+/* The limit of graphics list k (in the order VS, PS, DS, HS, GS, stream output entries, strides, input elements, cached
+   state): bytes for a shader and the cached state, elements for the rest. */
+static uint64_t graphics_limit(int list) { return list < 5 || list == 8 ? MOST_BYTES : MOST_ELEMENTS; }
+
+/* A block of exactly graphics list k's limit, each element of its own (descriptors.rs `at_limit` states the same): byte
+   `at` of a shader or the cached state (at * 7 + k) mod 256; entry `at` (at mod 4, "A", at, at mod 3, 1, at mod 4); stride
+   `at` at; element `at` ("A", at, 6, 0, 4 * at, 0, 0). */
+static void *limit_block(int list) {
+    uint64_t count = graphics_limit(list);
+    if (list == 5) {
+        SO_ENTRY *entries = malloc(count * sizeof *entries);
+        for (uint64_t at = 0; at < count; at++) entries[at] = (SO_ENTRY){(uint32_t)(at % 4), "A", (uint32_t)at, (uint8_t)(at % 3), 1, (uint8_t)(at % 4)};
+        return entries;
+    }
+    if (list == 6) {
+        uint32_t *strides = malloc(count * sizeof *strides);
+        for (uint64_t at = 0; at < count; at++) strides[at] = (uint32_t)at;
+        return strides;
+    }
+    if (list == 7) {
+        INPUT_ELEMENT *elements = malloc(count * sizeof *elements);
+        for (uint64_t at = 0; at < count; at++) elements[at] = (INPUT_ELEMENT){"A", (uint32_t)at, 6, 0, (uint32_t)(4 * at), 0, 0};
+        return elements;
+    }
+    uint8_t *bytes = malloc(count);
+    for (uint64_t at = 0; at < count; at++) bytes[at] = (uint8_t)(at * 7 + (uint64_t)list);
+    return bytes;
+}
+
+/* The semantic name `pso_create_graphics`'s variant 8 gives stream output entry 1 (`NAMED_WHICH` 0) or input element 1
+   (1); `pso_name_next` sets both. */
+static int NAMED_WHICH;
+static const char *NAMED_NAME;
+void pso_name_next(int which, const char *name) {
+    NAMED_WHICH = which;
+    NAMED_NAME = name;
+}
+
 /* The test's graphics pipeline state description (descriptors.rs `graphics_desc` states the same values), its root
    signature `root`; `variant` breaks one part: 1 the strides' count past the glue's limit, 2 two input elements at null, 3
    no strides at an address nothing may read, 4 an element's semantic name null, 5 three bytes of vertex shader at null; 6
-   every list empty at null, 7 every list empty at an address nothing may read; 100 + k list k (in the order VS, PS, DS, HS,
-   GS, stream output entries, strides, input elements, cached state) one past the glue's limit (1 << 16), at an address
-   nothing may read; 200 + k list k one long, at null. */
+   every list empty at null, 7 every list empty at an address nothing may read; 8 the semantic name `pso_name_next` named;
+   100 + k list k one past its limit (`graphics_limit`), at an address nothing may read; 200 + k list k one long, at null;
+   300 + k list k exactly at its limit, in a block of exactly that size (`limit_block`). */
 static void pso_list(GRAPHICS_PSO_DESC *desc, int list, const void *at, uint64_t count) {
     switch (list) {
     case 0: desc->vs = (SHADER_BYTECODE){at, (size_t)count}; break;
@@ -409,14 +453,23 @@ HRESULT pso_create_graphics(void *device, void *root, int variant, const uint8_t
     const void *unreadable = (const void *)(uintptr_t)16;
     if (variant == 6 || variant == 7)
         for (int list = 0; list < 9; list++) pso_list(&desc, list, variant == 6 ? NULL : unreadable, 0);
-    if (variant >= 100 && variant < 109) pso_list(&desc, variant - 100, unreadable, (1u << 16) + 1);
+    if (variant == 8) {
+        if (NAMED_WHICH == 0) entries[1].name = NAMED_NAME;
+        else elements[1].name = NAMED_NAME;
+    }
+    if (variant >= 100 && variant < 109) pso_list(&desc, variant - 100, unreadable, graphics_limit(variant - 100) + 1);
     if (variant >= 200 && variant < 209) pso_list(&desc, variant - 200, NULL, 1);
-    return SLOT(device, 10, HRESULT(*)(void *, const GRAPHICS_PSO_DESC *, const uint8_t *, void **))(device, &desc, riid, out);
+    void *block = variant >= 300 && variant < 309 ? limit_block(variant - 300) : NULL;
+    if (block) pso_list(&desc, variant - 300, block, graphics_limit(variant - 300));
+    HRESULT status = SLOT(device, 10, HRESULT(*)(void *, const GRAPHICS_PSO_DESC *, const uint8_t *, void **))(device, &desc, riid, out);
+    free(block);
+    return status;
 }
 
 /* The test's compute pipeline state description (descriptors.rs `compute_desc`), its root signature `root`; `variant`
-   breaks one part: 1 both lists empty at null, 100 + k list k (the shader, the cached state) one past the glue's limit at
-   an address nothing may read, 200 + k list k one long at null. */
+   breaks one part: 1 both lists empty at null, 100 + k list k (the shader, the cached state) one past the glue's limit
+   (MOST_BYTES) at an address nothing may read, 200 + k list k one long at null, 300 + k list k exactly at the limit, in a
+   block of exactly that size, byte `at` (at * 7 + k) mod 256. */
 HRESULT pso_create_compute(void *device, void *root, int variant, const uint8_t *riid, void **out) {
     static const uint8_t CS[2] = {0x51, 0x52}, CACHED[1] = {0x66};
     COMPUTE_PSO_DESC desc = {root, {CS, sizeof CS}, 1, {CACHED, sizeof CACHED}, 0};
@@ -425,11 +478,20 @@ HRESULT pso_create_compute(void *device, void *root, int variant, const uint8_t 
         desc.cs = (SHADER_BYTECODE){NULL, 0};
         desc.cached = (CACHED_PSO){NULL, 0};
     }
-    if (variant == 100) desc.cs = (SHADER_BYTECODE){unreadable, (1u << 16) + 1};
-    if (variant == 101) desc.cached = (CACHED_PSO){unreadable, (1u << 16) + 1};
+    if (variant == 100) desc.cs = (SHADER_BYTECODE){unreadable, (size_t)MOST_BYTES + 1};
+    if (variant == 101) desc.cached = (CACHED_PSO){unreadable, (size_t)MOST_BYTES + 1};
     if (variant == 200) desc.cs = (SHADER_BYTECODE){NULL, 1};
     if (variant == 201) desc.cached = (CACHED_PSO){NULL, 1};
-    return SLOT(device, 11, HRESULT(*)(void *, const COMPUTE_PSO_DESC *, const uint8_t *, void **))(device, &desc, riid, out);
+    uint8_t *block = NULL;
+    if (variant == 300 || variant == 301) {
+        block = malloc(MOST_BYTES);
+        for (uint64_t at = 0; at < MOST_BYTES; at++) block[at] = (uint8_t)(at * 7 + (uint64_t)(variant - 300));
+        if (variant == 300) desc.cs = (SHADER_BYTECODE){block, MOST_BYTES};
+        else desc.cached = (CACHED_PSO){block, MOST_BYTES};
+    }
+    HRESULT status = SLOT(device, 11, HRESULT(*)(void *, const COMPUTE_PSO_DESC *, const uint8_t *, void **))(device, &desc, riid, out);
+    free(block);
+    return status;
 }
 
 /* CopyTextureRegion from subresource 2 of `source` to the placed footprint of `destination` (offset 256, R8G8B8A8_UNORM
@@ -742,10 +804,19 @@ static void say(const char *format, ...) {
     va_end(arguments);
 }
 
-/* `length` bytes from `bytes`, each read, as `[a,b,...]`; `null` for a null pointer. */
+/* A list longer than this is written as its count and its sum. */
+#define SHORT 16
+
+/* `length` bytes from `bytes`, each read, as `[a,b,...]` (past `SHORT`, `length:sum`); `null` for a null pointer. */
 static void say_bytes(const char *name, const void *bytes, size_t length) {
     if (!bytes) {
         say(" %s=null/%zu", name, length);
+        return;
+    }
+    if (length > SHORT) {
+        unsigned long long sum = 0;
+        for (size_t at = 0; at < length; at++) sum += ((const volatile uint8_t *)bytes)[at];
+        say(" %s=%zu:%llu", name, length, sum);
         return;
     }
     say(" %s=[", name);
@@ -770,12 +841,22 @@ static HRESULT create_graphics(void *self, const GRAPHICS_PSO_DESC *desc, const 
     say_bytes("hs", desc->hs.code, desc->hs.length);
     say_bytes("gs", desc->gs.code, desc->gs.length);
     say(" so=%s", desc->so.entries ? "" : "null");
+    unsigned long long sum = 0;
     for (uint32_t at = 0; at < desc->so.entry_count; at++) {
         const SO_ENTRY *entry = &desc->so.entries[at];
-        say("(%u %s %u %u %u %u)", entry->stream, entry->name, entry->index, entry->start, entry->count, entry->slot);
+        if (desc->so.entry_count > SHORT)
+            sum += entry->stream + entry->index + entry->start + entry->count + entry->slot + (entry->name ? strlen(entry->name) : 0);
+        else
+            say("(%u %s %u %u %u %u)", entry->stream, entry->name ? entry->name : "<gap>", entry->index, entry->start, entry->count, entry->slot);
     }
+    if (desc->so.entry_count > SHORT) say("%u:%llu", desc->so.entry_count, sum);
     say(" strides=%s", desc->so.strides ? "" : "null");
-    for (uint32_t at = 0; at < desc->so.stride_count; at++) say("%u,", desc->so.strides[at]);
+    sum = 0;
+    for (uint32_t at = 0; at < desc->so.stride_count; at++) {
+        if (desc->so.stride_count > SHORT) sum += desc->so.strides[at];
+        else say("%u,", desc->so.strides[at]);
+    }
+    if (desc->so.stride_count > SHORT) say("%u:%llu", desc->so.stride_count, sum);
     say(" rasterized=%u blend=%d,%d", desc->so.rasterized, desc->blend.alpha_to_coverage, desc->blend.independent);
     for (int at = 0; at < 8; at++) {
         const RT_BLEND *target = &desc->blend.targets[at];
@@ -789,11 +870,17 @@ static HRESULT create_graphics(void *self, const GRAPHICS_PSO_DESC *desc, const 
     say(" depth=%d,%d,%d,%d,%u,%u,(%d %d %d %d),(%d %d %d %d)", d->enable, d->write_mask, d->func, d->stencil_enable, d->read_mask, d->stencil_write_mask,
         d->front.fail, d->front.depth_fail, d->front.pass, d->front.func, d->back.fail, d->back.depth_fail, d->back.pass, d->back.func);
     say(" layout=%s", desc->layout.elements ? "" : "null");
+    sum = 0;
     for (uint32_t at = 0; at < desc->layout.count; at++) {
         const INPUT_ELEMENT *element = &desc->layout.elements[at];
-        say("(%s %u %d %u %u %d %u)", element->name, element->index, element->format, element->slot, element->offset, element->classification,
-            element->rate);
+        if (desc->layout.count > SHORT)
+            sum += element->index + (uint32_t)element->format + element->slot + element->offset + (uint32_t)element->classification + element->rate +
+                   strlen(element->name);
+        else
+            say("(%s %u %d %u %u %d %u)", element->name, element->index, element->format, element->slot, element->offset, element->classification,
+                element->rate);
     }
+    if (desc->layout.count > SHORT) say("%u:%llu", desc->layout.count, sum);
     say(" cut=%d topology=%d targets=%u rtv=", desc->strip_cut, desc->topology, desc->rt_count);
     for (int at = 0; at < 8; at++) say("%d,", desc->rtv[at]);
     say(" dsv=%d sample=%u,%u node=%u", desc->dsv, desc->sample_count, desc->sample_quality, desc->node_mask);
