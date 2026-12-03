@@ -1013,8 +1013,9 @@ mod tests {
         assert_eq!(rust, debug);
     }
 
-    /// A declared value takes its carrier's sign bit as a whole number does (an unsigned carrier's top bit set, a signed
-    /// one's value negated); one that is a bit-field a value within its width.
+    /// A declared value takes its carrier's sign bit as a whole number does; a bit-field one stays within its width.
+    ///
+    /// An unsigned carrier's top bit is set, a signed one's value negated.
     #[test]
     fn declared_values_filled_with_their_sign_bit() {
         let mut header = read(&["enum pipe_format { PIPE_FORMAT_NONE };\nenum mesa_shader_stage { MESA_SHADER_VERTEX };\nstruct d { enum pipe_format f; enum mesa_shader_stage g; enum pipe_format h:8; };".to_string()]);

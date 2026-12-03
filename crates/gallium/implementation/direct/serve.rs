@@ -1867,8 +1867,9 @@ mod tests {
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
     }
 
-    /// draw_vbo given a key not held, a flag (of the indirect draw or of the draw) other than 0 or 1, or a value past its
-    /// width is refused: nothing reaches the implementation. An indirect draw not given is not looked at. With every key held the
+    /// `draw_vbo` refuses each key not held, each flag other than 0 or 1 and each value past its width.
+    ///
+    /// Nothing reaches the implementation then. An indirect draw not given is not looked at. With every key held the
     /// implementation receives the draw as given, the draws and the user indices lent, and the indirect draw only where
     /// given.
     #[test]

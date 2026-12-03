@@ -494,8 +494,9 @@ const MIXED_VIEW: usize = 3;
 const PAST_8_BITS: u32 = 1 << u8::BITS;
 const PAST_16_BITS: u32 = 1 << u16::BITS;
 
-/// The top bit of a number of 16 and of 32 bits (caller.c's WC_TOP_BIT_16 and WC_TOP_BIT_32): each value the tests give a
-/// whole number of 16 bits or more holds it, so that a copy or a check wrong only at the sign bit changes it.
+/// The top bit of a number of 16 and of 32 bits (caller.c's WC_TOP_BIT_16 and WC_TOP_BIT_32).
+///
+/// Each value the tests give a whole number of 16 bits or more holds it, so a copy wrong only at the sign bit changes it.
 const TOP_BIT_16: u16 = 1 << (u16::BITS - 1);
 const TOP_BIT_32: u32 = 1 << (u32::BITS - 1);
 
@@ -959,8 +960,9 @@ struct CallerStartCountBias {
     index_bias: i32,
 }
 
-/// One draw as caller.c's `struct wc_caller_draw`, the same layout: each value of Mesa's draw structure, the index buffer's
-/// address, the list of draws' address, and the indirect draw's values and addresses.
+/// One draw as caller.c's `struct wc_caller_draw`, the same layout.
+///
+/// Each value of Mesa's draw structure, the index buffer's and the list's addresses, and the indirect draw's.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 struct CallerDraw {
@@ -993,12 +995,14 @@ struct CallerDraw {
     count_from_stream_output: usize,
 }
 
-/// An address no object of the glue's has: given where the glue must read nothing (the index union of a draw not
-/// indexed), or naming a stream output target, of which the glue holds none (caller.c's WC_NEVER_HANDED_OUT).
+/// An address no object of the glue's has (caller.c's WC_NEVER_HANDED_OUT).
+///
+/// Given where the glue must read nothing (a draw not indexed), or naming a stream output target, which it holds none of.
 const NEVER_AN_OBJECT: usize = 0x7f_00ff;
 
-/// A draw not indexed with every value past every narrower type and with bit 31 set, and each flag set to one of its
-/// values (`draw_flipped` the others); no list of draws yet and no indirect draw.
+/// A draw not indexed, every value past every narrower type with bit 31 set, each flag at one value.
+///
+/// `draw_flipped` sets the others. No list of draws yet and no indirect draw.
 fn draw_base() -> CallerDraw {
     CallerDraw {
         info_given: 1,
@@ -1036,9 +1040,10 @@ fn draw_flipped() -> CallerDraw {
     CallerDraw { primitive_restart: 0, index_bounds_valid: 1, increment_draw_id: 0, index_bias_varies: 1, was_line_loop: 0, pad: 1, ..draw_base() }
 }
 
-/// What the implementation must receive of a draw given as `draw` with the list `draws`: every value as given, the
-/// index buffer as the resource numbered `resource` or the indices `user` (none of either for a draw not indexed), and the
-/// indirect draw as given with its buffers the resources numbered as `indirect` says.
+/// What the implementation must receive of a draw given as `draw` with the list `draws`.
+///
+/// Every value as given, the index buffer as the resource numbered `resource` or the indices `user` (neither for a draw
+/// not indexed), and the indirect draw as given, its buffers the resources numbered as `indirect` says.
 fn drawn(draw: &CallerDraw, resource: Option<usize>, user: Option<&[u8]>, indirect: Option<(Option<usize>, Option<usize>)>, draws: &[CallerStartCountBias]) -> String {
     let objects: Vec<Arc<wcontainers_gallium_recording::Object>> = (0..2).map(|number| Arc::new(wcontainers_gallium_recording::Object::new("Resource", number))).collect();
     let named = |number: Option<usize>| number.and_then(|number| objects.get(number));
@@ -1085,8 +1090,9 @@ fn user_indices() -> Vec<u8> {
     (0..80_u8).map(|at| at.wrapping_mul(3).wrapping_add(1)).collect()
 }
 
-/// Every draw the draws' run gives, with the resources made on the screen (numbered 0 and 1, at `resources`), one of
-/// another screen (`elsewhere`) and the user indices at `indices`.
+/// Every draw the draws' run gives, naming the resources made at `resources`, one `elsewhere`, and `indices`.
+///
+/// The screen's resources are numbered 0 and 1; `elsewhere` is another screen's.
 ///
 /// Draws not indexed (whatever the index union holds), indexed by a resource, and by user indices of each size, whose
 /// furthest draw's end (start + count, the first, a middle or the last draw's) times the index size is the length read,
@@ -1159,7 +1165,7 @@ fn draws_reach_the_implementation_as_given_or_are_refused() {
     panicking_runs(&["draws".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// A draw whose call panics stays in Rust: C frees its copies, the process lives and nothing is left. A process of its own.
+/// A draw whose call panics stays in Rust: C frees its copies, the process lives and nothing is left (a process of its own).
 #[test]
 fn a_panicking_draw_stays_in_rust() {
     panicking_runs(&["panicking draw".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));

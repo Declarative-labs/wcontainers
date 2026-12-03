@@ -1054,8 +1054,9 @@ mod tests {
         assert!(copied("other").is_err_and(|problem| problem.contains("other.u: a union no rule")), "a union with no rule");
     }
 
-    /// An object is copied as the key C keeps beside Mesa's object of it; one of a kind the glue holds no map of yet as
-    /// Mesa's address (which no map holds); any other kind is a failure.
+    /// An object is copied as its key, one of a kind held nowhere yet as Mesa's address, and any other kind fails.
+    ///
+    /// The key is the one C keeps beside Mesa's object; no map holds an address.
     #[test]
     fn objects_copied_as_their_keys() {
         let header = read(&[String::new()]);
@@ -1068,8 +1069,9 @@ mod tests {
         assert!(c_copy(&field(Kind::Object("Context"), &[]), "in->x", "out->x", &header, 0, &mut String::new(), &mut Vec::new()).is_err(), "a kind neither held nor listed as not held yet");
     }
 
-    /// A union whose structure selects no member under a condition copies none there: that condition first, then each
-    /// member's, then the member otherwise; each condition read from the flat copy's fields copied before it.
+    /// A union whose structure selects no member under a condition copies none there.
+    ///
+    /// That condition first, then each member's, then the member otherwise; each read from the flat copy's fields.
     #[test]
     fn a_union_copies_no_member_where_none_is_selected() {
         let header = read(&["struct pipe_resource; struct pipe_draw_info { uint16_t index_size; bool has_user_indices; union { struct pipe_resource *resource; const void *user; } index; };".to_string()]);

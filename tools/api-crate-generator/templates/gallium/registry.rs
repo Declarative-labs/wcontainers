@@ -199,8 +199,7 @@ mod tests {
         }
     }
 
-    /// A value the glue holds is dropped under a guard as its shield ends: its drop runs once, and its panic stays in the
-    /// shield.
+    /// A held value is dropped under a guard as its shield ends: dropped once, its panic kept in the shield.
     #[test]
     fn a_shield_drops_its_value_under_a_guard() {
         let drops = Arc::new(AtomicUsize::new(0));
