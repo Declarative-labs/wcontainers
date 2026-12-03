@@ -770,7 +770,8 @@ impl Cut {
                             if self.selection != Selection::Always =>
                         {
                             chosen[index] == 0
-                                && chosen[self.flags_index()] == self.find_first_flags(condition, holds)
+                                && chosen[self.flags_index()]
+                                    == self.find_first_flags(condition, holds)
                         }
                         _ => true,
                     };
