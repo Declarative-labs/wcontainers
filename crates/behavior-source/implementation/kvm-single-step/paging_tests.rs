@@ -15,23 +15,23 @@ use crate::{
 };
 
 /// Bit 0: the descriptor is valid.
-const VALID: u64 = 1;
+pub(crate) const VALID: u64 = 1;
 /// Bit 1: a table descriptor above the last level, a page descriptor at it.
-const TABLE_OR_PAGE: u64 = 1 << 1;
+pub(crate) const TABLE_OR_PAGE: u64 = 1 << 1;
 /// AP[1], bit 6: EL0 may access.
-const EL0_ACCESS: u64 = 1 << 6;
+pub(crate) const EL0_ACCESS: u64 = 1 << 6;
 /// AP[2], bit 7: read-only.
-const READ_ONLY: u64 = 1 << 7;
+pub(crate) const READ_ONLY: u64 = 1 << 7;
 /// SH[1:0], bits 9:8, 0b11: inner shareable.
-const INNER_SHAREABLE: u64 = 0b11 << 8;
+pub(crate) const INNER_SHAREABLE: u64 = 0b11 << 8;
 /// AF, bit 10: accessed.
-const ACCESSED: u64 = 1 << 10;
+pub(crate) const ACCESSED: u64 = 1 << 10;
 /// nG, bit 11: not global.
-const NOT_GLOBAL: u64 = 1 << 11;
+pub(crate) const NOT_GLOBAL: u64 = 1 << 11;
 /// PXN, bit 53: EL1 may not execute.
-const PXN: u64 = 1 << 53;
+pub(crate) const PXN: u64 = 1 << 53;
 /// UXN, bit 54: EL0 may not execute.
-const UXN: u64 = 1 << 54;
+pub(crate) const UXN: u64 = 1 << 54;
 
 const KIB_4: u64 = 0x1000;
 const MIB_2: u64 = 0x20_0000;
