@@ -316,6 +316,14 @@ const UNIFORM: wgpu::BindingType = wgpu::BindingType::Buffer {
 };
 
 /// A fragment stage writing nothing, for programs without one that draw into colour targets.
+impl Fills {
+    /// Whether the program writing nothing was made.
+    #[cfg(test)]
+    pub(crate) fn no_fragment_made(&self) -> bool {
+        self.no_fragment.is_some()
+    }
+}
+
 pub(crate) fn no_fragment(gpu: &mut WebGpu) -> wgpu::ShaderModule {
     let device = &gpu.device;
     gpu.fills

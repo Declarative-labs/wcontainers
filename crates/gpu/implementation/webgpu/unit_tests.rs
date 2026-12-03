@@ -71,6 +71,7 @@ mod format_caps;
 mod layout_kinds;
 mod packed_blend;
 mod pieces;
+mod pipeline_rules;
 mod polling;
 mod pulled_costs;
 mod query_layout;
