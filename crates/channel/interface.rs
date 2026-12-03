@@ -152,50 +152,36 @@ pub trait Channel<M: Message> {
             },
     ;
 
-    /// Copies the next messages into the buffers, one message for each buffer in order, and returns the number of bytes placed.
-    // TODO: state, once `read` says what holds when its borrow ends: `written()` is as it was, the buffers are
-    // the same views, the guarantee holds over both logs, and the bytes placed are exactly the messages delivered.
-    fn read_into<Bytes: VolatileBytesMut>(&mut self, buffers: &mut [Bytes]) -> (read: Result<
-        usize,
-        Self::ReadError,
-    >)
+    /// Copies the next messages, at most `limit` of them, into the buffer, and returns the number of bytes placed.
+    // TODO: state, once `read` says what holds when its borrow ends: `written()` is as it was, the buffer is
+    // the same view, the guarantee holds over both logs, and the bytes placed are exactly the messages delivered.
+    fn read_into<Bytes: VolatileBytesMut>(
+        &mut self,
+        buffer: &mut Bytes,
+        limit: NonZeroU64,
+    ) -> (read: Result<usize, Self::ReadError>)
         requires
-            forall|index: int|
-                0 <= index < old(buffers)@.len() ==> (#[trigger] old(
-                    buffers,
-                )@[index]).spec_view_target().length == M::length(),
+            old(buffer).spec_view_target().length == M::length() * limit.get(),
     {
-        let Some(limit) = NonZeroU64::new(buffers.len() as u64) else {
-            return Ok(usize::MIN);
-        };
         let borrowed = self.read(limit)?;
+        let length = buffer.len();
         let mut count = usize::MIN;
-        for index in usize::MIN..buffers.len()
+        while (count as u64) < length
             invariant
-                buffers@.len() == old(buffers)@.len(),
+                count as u64 <= length,
+            decreases length - count as u64,
         {
-            let length = buffers[index].len();
-            let mut offset = u64::MIN;
-            while offset < length
-                invariant
-                    offset <= length,
-                    index < buffers@.len(),
-                    buffers@.len() == old(buffers)@.len(),
-                decreases length - offset,
-            {
-                if count == usize::MAX {
-                    return Ok(count);
-                }
-                match borrowed.read_array_at(count as u64) {
-                    Some([byte]) => {
-                        if !buffers[index].write_array_at(offset, [byte]) {
-                            return Ok(count);
-                        }
-                        count += 1;
-                        offset += 1;
-                    },
-                    None => return Ok(count),
-                }
+            if count == usize::MAX {
+                return Ok(count);
+            }
+            match borrowed.read_array_at(count as u64) {
+                Some([byte]) => {
+                    if !buffer.write_array_at(count as u64, [byte]) {
+                        return Ok(count);
+                    }
+                    count += 1;
+                },
+                None => return Ok(count),
             }
         }
         Ok(count)
