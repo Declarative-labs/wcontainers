@@ -1026,7 +1026,6 @@ impl Cut {
             Group::Written => match operand_type {
                 _ if facts.undefined => one,
                 OperandType::MemoryFill if facts.moved && !facts.partial_store => one,
-                OperandType::MemoryFill => all,
                 // No flag and every flag with every control; each flag alone with the first.
                 OperandType::StatusFlags if !facts.first_control => vec![0, 1],
                 _ => all,
