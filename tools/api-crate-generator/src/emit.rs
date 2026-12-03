@@ -515,6 +515,11 @@ impl<'a> Generator<'a> {
         })
     }
 
+    /// Whether `record`'s text field `field` may be null (src/api.rs `Exception::TextOrNull`): its Rust form an `Option`.
+    pub(crate) fn text_or_null(&self, record: &str, field: &str) -> bool {
+        self.exceptions().any(|e| matches!(e, Exception::TextOrNull { record: r, field: f } if (*r, *f) == (record, field)))
+    }
+
     /// Whether `record`'s field `field` is left out of its Rust form: the length of a bytes field (an exception line), or
     /// the count of exactly one array field (its `NativeArrayInfo` names it), which the `Vec`'s length is.
     fn dropped_field(&self, record: &Record, field: &str) -> bool {
@@ -1563,7 +1568,16 @@ impl<'a> Generator<'a> {
     fn field(&self, field: &Field, record: &Record, record_name: &str, at: At<'_>, place: &str) -> String {
         let place = format!("{place}.{}", field.name);
         match pointee(&field.ty) {
-            None => self.value(&field.ty, at, Some((record, record_name)), &place),
+            None => {
+                let value = self.value(&field.ty, at, Some((record, record_name)), &place);
+                if self.text_or_null(&record.name, &field.name) {
+                    if value != "std::ffi::CString" {
+                        self.unmapped(Row::ExceptionLine, format!("{place}: a text-or-null exception line on a field of type {value}"));
+                    }
+                    return format!("Option<{value}>");
+                }
+                value
+            }
             Some((inner, 1, _)) => {
                 if let Some(array) = attribute_named(&field.attributes, "NativeArrayInfo")
                     && text_argument(array, "CountFieldName").is_some()

@@ -26,6 +26,16 @@ use crate::names;
 /// it allocate without bound.
 const MOST_ELEMENTS: &str = "1 << 16";
 
+/// The most bytes a structure's field of bytes (src/api.rs `Exception::BytesField`: a shader, a cached state) may hold
+/// before either glue refuses it: a limit of its own, as such bytes are not elements, so that no length C passes can make
+/// the serving glue allocate without bound. (d3d12.h states no limit; a shader or a cached state past 16 MiB is refused.)
+const MOST_BYTES: &str = "1 << 24";
+
+/// The limit on what an `Indirect` field points at: `MOST_BYTES` for bytes, `MOST_ELEMENTS` for elements.
+fn most_of(what: &Pointed) -> &'static str {
+    if matches!(what, Pointed::Bytes) { MOST_BYTES } else { MOST_ELEMENTS }
+}
+
 /// Where a rendering is: a direct crate, which names every API by its alias, never as `crate`.
 const NOWHERE: usize = usize::MAX;
 
@@ -71,9 +81,10 @@ struct Coded {
     ident: String,
     path: String,
     decode_only: bool,
-    /// The record's own text fields (`PSTR`), each by its name, its offset as the mirror gives it and as a number: carried
-    /// only in an array in, the calling glue passing each text's address and the serving glue copying each text once.
-    texts: Vec<(String, String, u64)>,
+    /// The record's own text fields (`PSTR`), each by its name, its offset as the mirror gives it and as a number, and
+    /// whether it may be null (src/api.rs `Exception::TextOrNull`): carried only in an array in, the calling glue passing
+    /// each text's address (null for none) and the serving glue copying each text once (none for a null one that may be).
+    texts: Vec<(String, String, u64, bool)>,
     /// Each field's name in the record's Rust form, in order.
     fields: Vec<String>,
     /// The record's GPU addresses (the line of src/api.rs, `AddressOf`): each field's name, what the system reads from it,
@@ -387,7 +398,7 @@ impl<'g, 'a> Writer<'g, 'a> {
         let mut encode = String::new();
         let union = record.kind == RecordKind::Union;
         let mut decode_only = false;
-        let mut texts: Vec<(String, String, u64)> = Vec::new();
+        let mut texts: Vec<(String, String, u64, bool)> = Vec::new();
         let mut decode_with = String::new();
         let mut used = BTreeSet::new();
         // A lent record crosses with its memory's address: `Record<usize>`.
@@ -428,11 +439,18 @@ impl<'g, 'a> Writer<'g, 'a> {
                 && self.g.read.records.get(&text_key).is_some_and(|r| r.kind == RecordKind::Typedef)
                 && matches!(self.g.typedef_form(&text_key), Typedef::String)
             {
+                let or_null = self.g.text_or_null(&record.name, &field.name);
                 let _ = writeln!(mirror_fields, "    {name}: usize,");
-                let _ = writeln!(decode, "        {name}: std::ffi::CString::default(),");
-                let _ = writeln!(decode_with, "        {name}: texts.next().unwrap_or_default(),");
-                let _ = writeln!(encode, "    put_usize(bytes, {at}, value.{name}.as_ptr().expose_provenance());");
-                texts.push((name.clone(), at.clone(), places.get(field_index).map_or(0, |place| place.0)));
+                if or_null {
+                    let _ = writeln!(decode, "        {name}: None,");
+                    let _ = writeln!(decode_with, "        {name}: texts.next().flatten(),");
+                    let _ = writeln!(encode, "    put_usize(bytes, {at}, value.{name}.as_ref().map_or(0, |text| text.as_ptr().expose_provenance()));");
+                } else {
+                    let _ = writeln!(decode, "        {name}: std::ffi::CString::default(),");
+                    let _ = writeln!(decode_with, "        {name}: texts.next().flatten().unwrap_or_default(),");
+                    let _ = writeln!(encode, "    put_usize(bytes, {at}, value.{name}.as_ptr().expose_provenance());");
+                }
+                texts.push((name.clone(), at.clone(), places.get(field_index).map_or(0, |place| place.0), or_null));
                 continue;
             }
             if lent_field == Some(field.name.as_str()) {
@@ -576,10 +594,10 @@ impl<'g, 'a> Writer<'g, 'a> {
         let unread = if decode.contains("bytes") { "" } else { "    let _ = bytes;\n" };
         let _ = writeln!(text, "pub fn decode_{ident}{bound}(bytes: &[u8]) -> {typed} {{\n{unread}    {expression} {{\n{decode}    }}\n}}\n");
         if !texts.is_empty() {
-            let offsets: Vec<&str> = texts.iter().map(|(_, at, _)| at.as_str()).collect();
+            let offsets: Vec<&str> = texts.iter().map(|(_, at, _, _)| at.as_str()).collect();
             let _ = writeln!(text, "/// The offsets of `{}`'s texts, in the order of its fields.\npub(crate) const TEXTS_{}: [usize; {}] = [{}];\n", record.name, ident.to_ascii_uppercase(), texts.len(), offsets.join(", "));
-            let _ = writeln!(text, "/// Reads `{}` from the {size} bytes C lays it out in, its texts the ones given, in the order of its fields.", record.name);
-            let _ = writeln!(text, "pub fn decode_{ident}_with(bytes: &[u8], texts: Vec<std::ffi::CString>) -> {path} {{\n    let mut texts = texts.into_iter();\n    {expression} {{\n{decode_with}    }}\n}}\n");
+            let _ = writeln!(text, "/// Reads `{}` from the {size} bytes C lays it out in, its texts the ones given, in the order of its fields{}.", record.name, if texts.iter().any(|text| text.3) { " (none for a null one that may be)" } else { "" });
+            let _ = writeln!(text, "pub fn decode_{ident}_with(bytes: &[u8], texts: Vec<Option<std::ffi::CString>>) -> {path} {{\n    let mut texts = texts.into_iter();\n    {expression} {{\n{decode_with}    }}\n}}\n");
         }
         if !decode_only {
             let left = if indirect.is_empty() { "" } else { "; each field pointing at memory of its own, or an object, and its count left zero (the calling glue writes them)" };
@@ -1180,7 +1198,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             return None;
         }
         let coded = self.codec_of(&named_key)?;
-        (!coded.texts.is_empty()).then(|| coded.texts.iter().map(|(name, _, _)| name.as_str()).collect::<Vec<_>>().join(", "))
+        (!coded.texts.is_empty()).then(|| coded.texts.iter().map(|(name, _, _, _)| name.as_str()).collect::<Vec<_>>().join(", "))
     }
 
     /// An element of an array: a value, or a structure the glue copies as bytes both ways.

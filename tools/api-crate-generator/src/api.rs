@@ -338,6 +338,10 @@ pub enum Exception {
     /// only reads, as the structure's documentation states. The trait's `Vec<u8>`, the length dropped (its len): the serving
     /// glue copies that many once, the calling glue passes a copy of its own and its length.
     BytesField { record: &'static str, field: &'static str, length: &'static str },
+    /// The structure `record`'s text field `field` (a `PSTR`) may be null, as the structure's documentation states, and
+    /// null says something of its own. The trait's `Option<CString>`: the serving glue reads none for null (and copies any
+    /// other text as every text is copied), the calling glue passes null for none.
+    TextOrNull { record: &'static str, field: &'static str },
 }
 
 /// What the system reads from a GPU address (the line's `AddressOf`): the glues refuse an address from which it would read
@@ -490,6 +494,10 @@ pub const DIRECT3D_11: Api = Api {
 
 /// Direct3D 11's exception lines, each with the page of Microsoft's documentation that states the fact.
 const DIRECT3D_11_EXCEPTIONS: &[Exception] = &[
+    // https://learn.microsoft.com/windows/win32/api/d3d11/ns-d3d11-d3d11_so_declaration_entry: "If SemanticName is NULL
+    // then ComponentCount can be greater than 4 and the described entry will be a gap in the stream out where no data
+    // will be written."
+    Exception::TextOrNull { record: "D3D11_SO_DECLARATION_ENTRY", field: "SemanticName" },
     // https://learn.microsoft.com/windows/win32/api/d3d11/ns-d3d11-d3d11_subresource_data: pSysMem holds the
     // initial data, its length from the description; one per subresource for a texture, in subresource order.
     Exception::InitialData { method: "ID3D11Device::CreateBuffer", param: "pInitialData", desc: "pDesc", shape: Shape::Buffer, per_subresource: false, record: "D3D11_SUBRESOURCE_DATA", bytes: "pSysMem", pitch: "SysMemPitch", slice_pitch: "SysMemSlicePitch" },
@@ -926,6 +934,9 @@ const DIRECT3D_12_EXCEPTIONS: &[Exception] = &[
     // ns-d3d12-d3d12_cached_pipeline_state: "pCachedBlob: Specifies pointer that references the memory location of the
     // cache. CachedBlobSizeInBytes: Specifies the size of the cache in bytes."
     Exception::BytesField { record: "D3D12_CACHED_PIPELINE_STATE", field: "pCachedBlob", length: "CachedBlobSizeInBytes" },
+    // ns-d3d12-d3d12_so_declaration_entry: "If SemanticName is NULL then ComponentCount can be greater than 4 and the
+    // described entry will be a gap in the stream out where no data will be written."
+    Exception::TextOrNull { record: "D3D12_SO_DECLARATION_ENTRY", field: "SemanticName" },
 ];
 
 /// The judgments of the enumerations Direct3D 12's subset meets, and of its numbers named as masks that the metadata

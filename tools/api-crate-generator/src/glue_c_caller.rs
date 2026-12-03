@@ -24,6 +24,9 @@ use crate::metadata::Method;
 /// The glue's limit on array elements, as a number for C (src/glue.rs `MOST_ELEMENTS`).
 const MOST: u64 = 1 << 16;
 
+/// The glue's limit on a structure's field of bytes, as a number for C (src/glue.rs `MOST_BYTES`).
+const MOST_BYTES: u64 = 1 << 24;
+
 /// How many calls the null sweep makes of one out-pointer of one case at most, until one succeeds having asked the
 /// implementation as the case asks it.
 const NULL_TRIES: u32 = 1024;
@@ -210,10 +213,12 @@ impl Writer<'_, '_> {
                             }
                             super::Pointed::Bytes => (1, Vec::new()),
                             super::Pointed::Values { size, .. } => (*size, Vec::new()),
-                            super::Pointed::Records { coded: element } => (element.size, element.texts.iter().map(|(_, _, offset)| *offset).collect()),
+                            super::Pointed::Records { coded: element } => (element.size, element.texts.iter().map(|(_, _, offset, _)| *offset).collect()),
                         };
                         let Some((_, count_at, count_type, _)) = &item.count else { continue };
-                        let _ = writeln!(text, "        uint64_t {p}_n = pick_count(s);\n        uint8_t *{p} = elements(s, {p}_n, {size});");
+                        // Against the glue's limit on what the field points at (src/glue.rs `most_of`).
+                        let most = if super::most_of(&item.what) == super::MOST_BYTES { "MOST_BYTES" } else { "MOST" };
+                        let _ = writeln!(text, "        uint64_t {p}_n = pick_count_most(s, {most});\n        uint8_t *{p} = elements_most(s, {p}_n, {size}, {most});");
                         for offset in texts {
                             let _ = writeln!(text, "        if ({p}) for (uint64_t i = 0; i < ({p}_n > MOST ? 1 : {p}_n); i++) put_text(s, {p} + i * {size} + {offset});");
                         }
@@ -227,7 +232,7 @@ impl Writer<'_, '_> {
                     let _ = writeln!(text, "        uint8_t *{a} = elements(s, {n}, {size});");
                     // A structure's texts: each a text of ours or null, never the random bytes' address.
                     if let Part::StructIn { coded, .. } = element.as_ref() {
-                        for (_, _, offset) in &coded.texts {
+                        for (_, _, offset, _) in &coded.texts {
                             let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ({n} > MOST ? 1 : {n}); i++) put_text(s, {a} + i * {size} + {offset});");
                         }
                         // Its GPU addresses (the GPU address line): each of C's choosing, mostly a buffer's.
@@ -387,7 +392,7 @@ impl Writer<'_, '_> {
         let _ = writeln!(c, "/* {HEADER}\n   The hostile C caller (tools/api-crate-generator/src/glue_c_caller.rs). */\n");
         c.push_str(C_PRELUDE);
         let count = plan.interfaces.len();
-        let _ = writeln!(c, "#define INTERFACES {count}\n#define MOST {MOST}u\n#define CHECKED_BIT {CHECKED_BIT}\n#define NULL_TRIES {NULL_TRIES}\n");
+        let _ = writeln!(c, "#define INTERFACES {count}\n#define MOST {MOST}u\n#define MOST_BYTES {MOST_BYTES}u\n#define CHECKED_BIT {CHECKED_BIT}\n#define NULL_TRIES {NULL_TRIES}\n");
         // Interface ids, bases and the interfaces each one's slots may be called through.
         let _ = writeln!(c, "static const uint8_t IIDS[INTERFACES][16] = {{");
         for key in &plan.interfaces {
@@ -1304,12 +1309,12 @@ static double pick_float(State *s) {
     return value;
 }
 
-/* A count of C's choosing: mostly small, sometimes at the glue's limit, past it, or all ones. */
-static uint64_t pick_count(State *s) {
+/* A count of C's choosing: mostly small, sometimes at the glue's limit `most`, past it, or all ones. */
+static uint64_t pick_count_most(State *s, uint64_t most) {
     if (s->polite) return below(s, 2);
     uint64_t roll = below(s, 1024);
-    if (roll == 0) { s->counted[BIG_COUNTS]++; return MOST; }
-    if (roll <= 8) { s->counted[PAST_LIMIT]++; return MOST + 1 + below(s, 1000); }
+    if (roll == 0) { s->counted[BIG_COUNTS]++; return most; }
+    if (roll <= 8) { s->counted[PAST_LIMIT]++; return most + 1 + below(s, 1000); }
     if (roll <= 16) { s->counted[PAST_LIMIT]++; return 0xffffffffu; }
     if (roll < 64) return 0;
     if (roll < 256) return below(s, 300);
@@ -1342,21 +1347,27 @@ static void fill(State *s, uint8_t *bytes, uint64_t length) {
     }
 }
 
-/* `count` elements of `size` bytes at exactly that size, or one element's memory past the glue's limit (which the glue
-   must refuse before reading), or null now and then. */
-static uint8_t *elements(State *s, uint64_t count, uint64_t size) {
+/* A count of C's choosing against the glue's limit on elements. */
+static uint64_t pick_count(State *s) { return pick_count_most(s, MOST); }
+
+/* `count` elements of `size` bytes at exactly that size, or one element's memory past the glue's limit `most` (which the
+   glue must refuse before reading), or null now and then. */
+static uint8_t *elements_most(State *s, uint64_t count, uint64_t size, uint64_t most) {
     if (s->polite) {
-        uint64_t length = (count > MOST ? 1 : count) * size;
+        uint64_t length = (count > most ? 1 : count) * size;
         uint8_t *bytes = malloc(length ? length : 1);
         if (bytes) small_words(s, bytes, length);
         return bytes;
     }
     if (below(s, 32) == 0) { s->counted[NULL_POINTERS]++; return NULL; }
-    uint64_t length = (count > MOST ? 1 : count) * size;
+    uint64_t length = (count > most ? 1 : count) * size;
     uint8_t *bytes = malloc(length ? length : 1);
     if (bytes) fill(s, bytes, length);
     return bytes;
 }
+
+/* The same against the glue's limit on elements. */
+static uint8_t *elements(State *s, uint64_t count, uint64_t size) { return elements_most(s, count, size, MOST); }
 
 /* Bytes the callee writes: exactly `count` of them, or null now and then and past a mebibyte. */
 static uint8_t *out_bytes(State *s, uint64_t count) {

@@ -1235,6 +1235,9 @@ impl Writer<'_, '_> {
                     format!("core::array::from_fn(|_| {element})")
                 } else if field_type.ends_with("CString") {
                     "if r.coin() { std::ffi::CString::from(c\"POSITION\") } else { std::ffi::CString::default() }".to_string()
+                } else if field_type == "Option<std::ffi::CString>" {
+                    // A text that may be null (src/api.rs `Exception::TextOrNull`): one of two, or none.
+                    "match r.below(3) { 0 => None, 1 => Some(std::ffi::CString::from(c\"POSITION\")), _ => Some(std::ffi::CString::default()) }".to_string()
                 } else if let Some(object) = field_type.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
                     let kind = object.strip_prefix("&'a <A as ").and_then(|rest| rest.split_once(">::")).and_then(|(top, name)| self.kind_named(top, name, scope));
                     match kind {
@@ -1685,6 +1688,9 @@ impl Shapes {
         }
         if let Some(element) = ty.strip_prefix("Vec<").and_then(|rest| rest.strip_suffix('>')) {
             return self.known(element, salt, valid).map(|value| format!("vec![{value}]"));
+        }
+        if ty == "Option<std::ffi::CString>" {
+            return Some("Some(std::ffi::CString::from(c\"known\"))".to_string());
         }
         if ty.starts_with("Option<") {
             return Some("None".to_string());

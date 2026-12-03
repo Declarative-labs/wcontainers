@@ -349,17 +349,17 @@ impl Writer<'_, '_> {
                     if let Part::StructIn { coded, .. } = element.as_ref()
                         && !coded.texts.is_empty()
                     {
-                        // Each element's texts, copied once each up to its first zero unit; a null or unended text refuses
-                        // the call.
+                        // Each element's texts, copied once each up to its first zero unit; an unended text refuses the
+                        // call, and so does a null one unless it may be null (`text_kept`).
                         let _ = writeln!(inner, "            let mut {name} = Vec::new();");
                         let _ = writeln!(inner, "            for element in {}.as_chunks::<{size}>().0 {{", fail(&format!("{name}_bytes"), "E_INVALIDARG"));
                         let _ = writeln!(inner, "                let mut texts = Vec::new();");
-                        for (index, (field, _, _)) in coded.texts.iter().enumerate() {
+                        for (index, (field, _, _, or_null)) in coded.texts.iter().enumerate() {
                             let _ = writeln!(inner, "                let address = core::ptr::with_exposed_provenance::<u8>(get_usize(element, TEXTS_{}[{index}]));", coded.ident.to_ascii_uppercase());
                             let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}'s {field}, as the header declares it for the C side\")]");
                             let _ = writeln!(inner, "                // SAFETY: each element's `{field}` is a `PSTR` and `In`: bytes ending at the first zero byte, readable for the call, or null.");
                             let _ = writeln!(inner, "                let text = unsafe {{ read_text(address, size_of::<u8>(), MOST_TEXT_UNITS) }};");
-                            let _ = writeln!(inner, "                texts.push(std::ffi::CString::new({}).unwrap_or_default());", fail("text", "E_INVALIDARG"));
+                            let _ = writeln!(inner, "                {}", Self::text_kept(*or_null, &fail("text", "E_INVALIDARG")));
                         }
                         let _ = writeln!(inner, "                {name}.push(decode_{}_with(element, texts));\n            }}", coded.ident);
                     } else {
@@ -1282,9 +1282,20 @@ impl Writer<'_, '_> {
         }
     }
 
+    /// The statement keeping one text of an element the serving glue read (`text`, none for null or an unended text):
+    /// `read` refuses the call for none. A text that may be null (src/api.rs `Exception::TextOrNull`) is none for a null
+    /// address, and only an unended one refuses the call.
+    fn text_kept(or_null: bool, read: &str) -> String {
+        if or_null {
+            format!("texts.push(if address.is_null() {{ None }} else {{ Some(std::ffi::CString::new({read}).unwrap_or_default()) }});")
+        } else {
+            format!("texts.push(Some(std::ffi::CString::new({read}).unwrap_or_default()));")
+        }
+    }
+
     /// The serving glue's reading of each field of the structure `name` (read from C into `{name}_bytes`, decoded into the
     /// mutable `name`) that points at memory of its own or is an object (src/glue.rs `Indirect`): what each points at is
-    /// copied once, as many elements as its count field says (none past the glue's limit; none read for a count of zero),
+    /// copied once, as many elements as its count field says (none past the glue's limit, `most_of`; none read for a count of zero),
     /// each element's texts copied up to their first zero unit; an object is one of the serving glue's of the field's kind,
     /// or null, and an object the descriptor line judges by its device only of the call's device (heaps.rs `owned_by`).
     /// Anything else refuses the call before the implementation is asked.
@@ -1321,7 +1332,8 @@ impl Writer<'_, '_> {
                 super::Pointed::Object { .. } => 0,
             };
             let count = if *count_type == "usize" { format!("Some(get_usize(&{name}_bytes, {count_at}))") } else { format!("usize::try_from(get_{count_type}(&{name}_bytes, {count_at})).ok()") };
-            let _ = writeln!(inner, "            let {at_name}_count = {};", fail(&format!("{count}.filter(|count| *count <= {MOST_ELEMENTS})")));
+            let most = super::most_of(&item.what);
+            let _ = writeln!(inner, "            let {at_name}_count = {};", fail(&format!("{count}.filter(|count| *count <= {most})")));
             let _ = writeln!(inner, "            let {at_name}_bytes = if {at_name}_count == 0 {{ Some(Vec::new()) }} else {{");
             let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}'s {label}, as the header declares it for the C side\")]");
             let why = match &item.what {
@@ -1340,16 +1352,16 @@ impl Writer<'_, '_> {
                 }
                 // (Every array of structures a description of the set points at holds texts: the only form written.)
                 super::Pointed::Records { coded: element } => {
-                    // Each element's texts, copied once each up to its first zero unit; a null or unended text refuses the
-                    // call.
+                    // Each element's texts, copied once each up to its first zero unit; an unended text refuses the call,
+                    // and so does a null one unless it may be null (`text_kept`).
                     let _ = writeln!(inner, "            for element in {at_name}_bytes.as_chunks::<{size}>().0 {{");
                     let _ = writeln!(inner, "                let mut texts = Vec::new();");
-                    for (text_index, (field, _, _)) in element.texts.iter().enumerate() {
+                    for (text_index, (field, _, _, or_null)) in element.texts.iter().enumerate() {
                         let _ = writeln!(inner, "                let address = core::ptr::with_exposed_provenance::<u8>(get_usize(element, TEXTS_{}[{text_index}]));", element.ident.to_ascii_uppercase());
                         let _ = writeln!(inner, "                #[expect(unsafe_code, reason = \"{place}: {metadata}'s {label}'s {field}, as the header declares it for the C side\")]");
                         let _ = writeln!(inner, "                // SAFETY: each element's `{field}` is a `PSTR` and `In`: bytes ending at the first zero byte, readable for the call, or null.");
                         let _ = writeln!(inner, "                let text = unsafe {{ read_text(address, size_of::<u8>(), MOST_TEXT_UNITS) }};");
-                        let _ = writeln!(inner, "                texts.push(std::ffi::CString::new({}).unwrap_or_default());", fail("text"));
+                        let _ = writeln!(inner, "                {}", Self::text_kept(*or_null, &fail("text")));
                     }
                     let _ = writeln!(inner, "                {name}.{rust}.push(decode_{}_with(element, texts));\n            }}", element.ident);
                 }

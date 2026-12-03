@@ -84,8 +84,8 @@ impl Writer<'_, '_> {
 
     /// The calling glue's writing of each field of the structure `name` (encoded into `{name}_bytes`) that points at memory
     /// of its own or is an object (src/glue.rs `Indirect`): each points at a copy of the glue's own, its count the copy's
-    /// length; an object is the system's, of the call's device where the descriptor line judges its kind by its device
-    /// (heaps.rs `same_owner`); else `fail`.
+    /// length, none past the glue's limit (`most_of`, the serving glue's own); an object is the system's, of the call's
+    /// device where the descriptor line judges its kind by its device (heaps.rs `same_owner`); else `fail`.
     fn indirect_written(&self, body: &mut String, coded: &super::Coded, name: &str, place: &str, fail: &str) {
         let judged = self.descriptor_device_kinds(self.current.get());
         for (index, item) in coded.indirect.iter().enumerate() {
@@ -94,6 +94,11 @@ impl Writer<'_, '_> {
             let offsets = format!("POINTED_{}[{index}]", coded.ident.to_ascii_uppercase());
             let at = format!("{offsets}.0");
             let _ = writeln!(body, "        // `{label}`.");
+            // Its count, the copy's length, within the glue's limit and the C count's type; else `fail`.
+            if let Some((_, _, count_type, _)) = &item.count {
+                let length = if *count_type == "usize" { format!("Some({name}.{rust}.len())") } else { format!("{count_type}::try_from({name}.{rust}.len()).ok()") };
+                let _ = writeln!(body, "        let Some({at_name}_count) = {length}.filter(|count| *count <= {}) else {{ {fail} }};", super::most_of(&item.what));
+            }
             let pointer = match &item.what {
                 super::Pointed::Object { kind } => {
                     let owner = if judged.contains(kind) {
@@ -112,8 +117,8 @@ impl Writer<'_, '_> {
                 super::Pointed::Records { coded: element } => {
                     // Structures copied as C lays them out, into words so that the system reads them aligned.
                     let size = element.size;
-                    let _ = writeln!(body, "        let Some({at_name}_length) = {name}.{rust}.len().checked_mul({size}) else {{ {fail} }};");
-                    let _ = writeln!(body, "        let mut {at_name}_bytes = vec![u8::MIN; {at_name}_length.next_multiple_of(8)];");
+                    // (Within the glue's limit, checked above: the length cannot overflow.)
+                    let _ = writeln!(body, "        let mut {at_name}_bytes = vec![u8::MIN; ({name}.{rust}.len() * {size}).next_multiple_of(8)];");
                     let _ = writeln!(body, "        for (value, bytes) in {name}.{rust}.iter().zip({at_name}_bytes.as_chunks_mut::<{size}>().0.iter_mut()) {{ encode_{}(value, bytes); }}", element.ident);
                     let _ = writeln!(body, "        let {at_name}: Vec<u64> = {at_name}_bytes.as_chunks::<8>().0.iter().map(|word| u64::from_ne_bytes(*word)).collect();");
                     format!("{at_name}.as_ptr().expose_provenance()")
@@ -123,12 +128,7 @@ impl Writer<'_, '_> {
             let count_at = format!("{offsets}.1");
             // None given is null, as the header's empty array is.
             let _ = writeln!(body, "        put_usize(&mut {name}_bytes.0, {at}, if {name}.{rust}.is_empty() {{ 0 }} else {{ {pointer} }});");
-            if *count_type == "usize" {
-                let _ = writeln!(body, "        put_usize(&mut {name}_bytes.0, {count_at}, {name}.{rust}.len());");
-            } else {
-                let _ = writeln!(body, "        let Ok({at_name}_count) = {count_type}::try_from({name}.{rust}.len()) else {{ {fail} }};");
-                let _ = writeln!(body, "        put_{count_type}(&mut {name}_bytes.0, {count_at}, {at_name}_count);");
-            }
+            let _ = writeln!(body, "        put_{count_type}(&mut {name}_bytes.0, {count_at}, {at_name}_count);");
         }
     }
 
