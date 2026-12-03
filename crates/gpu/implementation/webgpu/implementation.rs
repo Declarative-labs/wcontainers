@@ -503,7 +503,9 @@ impl QuerySetObj {
         }
     }
 
-    /// Frees the slots given back while the pass part that just ended was open.
+    /// Frees the slots given back while the pass part that just ended was open. Every spare slot
+    /// is taken after a split, which settles first: a pass begins on page 0, whose slots are all
+    /// own slots wherever a query has another own page.
     fn settle(&self) {
         let mut free = self.free.borrow_mut();
         for (page, slot) in self.released.borrow_mut().drain(..) {
@@ -1073,6 +1075,13 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
         let copies = wgpu::TextureUsages::COPY_SRC.union(wgpu::TextureUsages::COPY_DST);
         let mut u = (ff.allowed_usages - copies).union(guaranteed.allowed_usages & copies);
         let mut flags = ff.flags;
+        // Filtering and blending follow the device's features, as wgpu validates them, whatever
+        // the adapter's flags say: 32-bit floats filter only with float32-filterable and blend
+        // only with float32-blendable. wgpu's table for the device's features states both.
+        let by_features = wgpu::TextureFormatFeatureFlags::FILTERABLE
+            .union(wgpu::TextureFormatFeatureFlags::BLENDABLE);
+        flags.remove(by_features);
+        flags.insert(guaranteed.flags.intersection(by_features));
         // `bgra8unorm` is stored into only on a device with its feature, which gives programs
         // storage writes without a format, whatever the adapter's own flags say.
         if raw == wgpu::TextureFormat::Bgra8Unorm && !f.contains(wgpu::Features::BGRA8UNORM_STORAGE)
@@ -2072,12 +2081,10 @@ impl Gpu for WebGpu {
     }
 
     fn end_query(&mut self) {
-        match &mut self.pass {
-            Some(p) if p.query_running.is_some() => {
-                p.rp.end_occlusion_query();
-                p.query_running = None;
-            }
-            _ => self.fail("end_query without a running query"),
+        let ended = (self.pass.as_mut()).and_then(|p| p.query_running.take().map(|_| p));
+        match ended {
+            Some(p) => p.rp.end_occlusion_query(),
+            None => self.fail("end_query without a running query"),
         }
     }
 

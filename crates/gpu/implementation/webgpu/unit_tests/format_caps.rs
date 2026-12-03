@@ -145,6 +145,35 @@ fn formats_declare_what_webgpu_guarantees_and_the_back_end_adds() {
     assert!(differ.is_empty(), "{differ:#?}");
 }
 
+/// 32-bit floats filter and blend only on a device with float32-filterable and float32-blendable,
+/// whatever the adapter's own format features say.
+///
+/// On a device made with the adapter's own format features: without the two features, `r32float`
+/// and `rgba32float` neither filter nor blend; with them (where the adapter has them), both do.
+#[test]
+fn float32_filters_and_blends_only_with_its_features() {
+    let floats = wgpu::Features::FLOAT32_FILTERABLE.union(wgpu::Features::FLOAT32_BLENDABLE);
+    let both = FormatUse::FILTER | FormatUse::BLEND;
+    for (without, has) in [(floats, false), (wgpu::Features::empty(), true)] {
+        let b = pollster::block_on(draw::device_without(&draw::instance(backends()), without))
+            .expect("a GPU adapter")
+            .0;
+        if has && !b.device.features().contains(floats) {
+            eprintln!("the adapter lacks the float32 features: nothing more to check");
+            continue;
+        }
+        for format in [Format::R32Float, Format::Rgba32Float] {
+            let uses = b.caps().formats.uses[format as usize];
+            let want = if has { both } else { FormatUse::empty() };
+            assert_eq!(
+                uses.intersection(both),
+                want,
+                "{format:?} with the features {has}"
+            );
+        }
+    }
+}
+
 /// The device takes the adapter's highest limits, and says a CPU adapter is software.
 ///
 /// Stated from the adapter's own report through wgpu, which shares no code with the back end.
