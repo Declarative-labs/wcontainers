@@ -1887,7 +1887,8 @@ pub(crate) fn resolve_impl(
         t.used_in.set(gpu.serial);
         t.raw().create_view(&wgpu::TextureViewDescriptor {
             format: Some(format),
-            dimension: Some(wgpu::TextureViewDimension::D2),
+            // One level and one layer, of WebGPU's default dimension: `2d` for a texture of one
+            // layer, `2d-array` for an array, either taken by a pass with one layer.
             base_mip_level: r.mip,
             mip_level_count: Some(1),
             base_array_layer: r.layer,
