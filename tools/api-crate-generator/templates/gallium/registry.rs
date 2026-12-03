@@ -149,6 +149,7 @@ pub fn take_screen<S: Any + Send + Sync>(key: usize) -> Option<Arc<S>> {
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::{Map, Shield, keep_screen, screen, take_screen};
 
@@ -186,5 +187,24 @@ mod tests {
         assert_eq!(screen::<u32>(key).as_deref(), Some(&7), "still served");
         assert_eq!(take_screen::<u32>(key).as_deref(), Some(&7), "its own type takes it out");
         assert!(screen::<u32>(key).is_none(), "no longer served");
+    }
+
+    /// A value of the implementation's whose drop panics.
+    struct Exploding(Arc<AtomicUsize>);
+
+    impl Drop for Exploding {
+        fn drop(&mut self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            panic!("a drop of the implementation's value");
+        }
+    }
+
+    /// A value the glue holds is dropped under a guard as its shield ends: its drop runs once, and its panic stays in the
+    /// shield.
+    #[test]
+    fn a_shield_drops_its_value_under_a_guard() {
+        let drops = Arc::new(AtomicUsize::new(0));
+        drop(Shield::new(Exploding(Arc::clone(&drops))));
+        assert_eq!(drops.load(Ordering::SeqCst), 1, "dropped once, its panic kept in the shield");
     }
 }

@@ -51,6 +51,7 @@ unsafe extern "C" {
     fn wc_caller_program_create(context: usize, which: i32, given: i32, form: u32, program: usize, filled: i32, num_outputs: u32) -> usize;
     fn wc_caller_program_bind(context: usize, which: i32, state: usize);
     fn wc_caller_program_delete(context: usize, which: i32, state: usize);
+    fn wc_caller_draw(context: usize, draw: *const CallerDraw);
 }
 
 /// Whether memory nothing reaches is left now (LeakSanitizer's check, in a build with it; never in one without).
@@ -493,14 +494,19 @@ const MIXED_VIEW: usize = 3;
 const PAST_8_BITS: u32 = 1 << u8::BITS;
 const PAST_16_BITS: u32 = 1 << u16::BITS;
 
+/// The top bit of a number of 16 and of 32 bits (caller.c's WC_TOP_BIT_16 and WC_TOP_BIT_32): each value the tests give a
+/// whole number of 16 bits or more holds it, so that a copy or a check wrong only at the sign bit changes it.
+const TOP_BIT_16: u16 = 1 << (u16::BITS - 1);
+const TOP_BIT_32: u32 = 1 << (u32::BITS - 1);
+
 /// The `tex` member of caller.c's `filled_view`.
 const VIEW_TEX: wcontainers_gallium::SamplerViewUTex = wcontainers_gallium::SamplerViewUTex { first_layer: 1002, last_layer: 1003, first_level: 14, last_level: 15, min_lod_clamp: 1.25 };
 
 /// The `buf` member of caller.c's `filled_view`.
-const VIEW_BUF: wcontainers_gallium::SamplerViewUBuf = wcontainers_gallium::SamplerViewUBuf { offset: PAST_16_BITS + 1004, size: PAST_16_BITS + 1005 };
+const VIEW_BUF: wcontainers_gallium::SamplerViewUBuf = wcontainers_gallium::SamplerViewUBuf { offset: TOP_BIT_32 + PAST_16_BITS + 1004, size: TOP_BIT_32 + PAST_16_BITS + 1005 };
 
 /// The `tex2d_from_buf` member of caller.c's `filled_view`.
-const VIEW_TEX2D: wcontainers_gallium::Tex2dFromBuf = wcontainers_gallium::Tex2dFromBuf { offset: PAST_16_BITS + 1006, row_stride: 1007, width: 1008, height: 1009 };
+const VIEW_TEX2D: wcontainers_gallium::Tex2dFromBuf = wcontainers_gallium::Tex2dFromBuf { offset: TOP_BIT_32 + PAST_16_BITS + 1006, row_stride: TOP_BIT_16 + 1007, width: TOP_BIT_16 + 1008, height: TOP_BIT_16 + 1009 };
 
 /// The call a view made from caller.c's `filled_view(member)` must reach the implementation as.
 ///
@@ -749,7 +755,7 @@ fn framebuffer_set(pls_enabled: bool, downscale_cbufs: bool) -> String {
     use wcontainers_gallium::values::Format;
     use wcontainers_gallium::{FramebufferState, Reference, Surface};
     let (a, b) = (Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0)), Arc::new(wcontainers_gallium_recording::Object::new("Resource", 1)));
-    let surface = |at: u32, texture| Surface { reference: Reference { count: i32::try_from(PAST_16_BITS + 10 + at).unwrap_or(i32::MAX) }, format: Format(PAST_8_BITS + 20 + at), nr_samples: PAST_8_BITS + 30 + at, first_layer: PAST_8_BITS + 40 + at, last_layer: PAST_8_BITS + 50 + at, level: PAST_16_BITS + 60 + at, texture };
+    let surface = |at: u32, texture| Surface { reference: Reference { count: -i32::try_from(PAST_16_BITS + 10 + at).unwrap_or(i32::MAX) }, format: Format(PAST_8_BITS + 20 + at), nr_samples: PAST_8_BITS + 30 + at, first_layer: PAST_8_BITS + 40 + at, last_layer: PAST_8_BITS + 50 + at, level: TOP_BIT_32 + PAST_16_BITS + 60 + at, texture };
     let cbufs = std::array::from_fn(|at| {
         let texture = match at {
             0 => Some(&a),
@@ -758,8 +764,8 @@ fn framebuffer_set(pls_enabled: bool, downscale_cbufs: bool) -> String {
         };
         surface(u32::try_from(at).unwrap_or(u32::MAX), texture)
     });
-    let zsbuf = Surface { reference: Reference { count: i32::try_from(PAST_16_BITS + 70).unwrap_or(i32::MAX) }, format: Format(PAST_8_BITS + 71), nr_samples: PAST_8_BITS + 72, first_layer: PAST_8_BITS + 73, last_layer: PAST_8_BITS + 74, level: PAST_16_BITS + 75, texture: Some(&b) };
-    let state = FramebufferState { width: PAST_16_BITS + 1001, height: PAST_16_BITS + 1002, layers: 1003, samples: 4, nr_cbufs: 2, pls_enabled, downscale_cbufs, _pad: 5, viewmask: 7, cbufs, zsbuf, resolve: Some(&a) };
+    let zsbuf = Surface { reference: Reference { count: -i32::try_from(PAST_16_BITS + 70).unwrap_or(i32::MAX) }, format: Format(PAST_8_BITS + 71), nr_samples: PAST_8_BITS + 72, first_layer: PAST_8_BITS + 73, last_layer: PAST_8_BITS + 74, level: TOP_BIT_32 + PAST_16_BITS + 75, texture: Some(&b) };
+    let state = FramebufferState { width: TOP_BIT_32 + PAST_16_BITS + 1001, height: TOP_BIT_32 + PAST_16_BITS + 1002, layers: TOP_BIT_16 + 1003, samples: 4, nr_cbufs: 2, pls_enabled, downscale_cbufs, _pad: 5, viewmask: 7, cbufs, zsbuf, resolve: Some(&a) };
     format!("set_framebuffer_state arg1 {state:?}")
 }
 
@@ -944,6 +950,315 @@ fn slot_run(run: &str) -> Option<Result<(), String>> {
     Some(result)
 }
 
+/// One of a draw's list as Mesa's `struct pipe_draw_start_count_bias` (p_state.h:833): start, count and index bias.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+struct CallerStartCountBias {
+    start: u32,
+    count: u32,
+    index_bias: i32,
+}
+
+/// One draw as caller.c's `struct wc_caller_draw`, the same layout: each value of Mesa's draw structure, the index buffer's
+/// address, the list of draws' address, and the indirect draw's values and addresses.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+struct CallerDraw {
+    info_given: u32,
+    mode: u32,
+    index_size: u32,
+    primitive_restart: u32,
+    has_user_indices: u32,
+    index_bounds_valid: u32,
+    increment_draw_id: u32,
+    index_bias_varies: u32,
+    was_line_loop: u32,
+    pad: u32,
+    start_instance: u32,
+    instance_count: u32,
+    restart_index: u32,
+    min_index: u32,
+    max_index: u32,
+    drawid_offset: u32,
+    num_draws: u32,
+    indirect_given: u32,
+    offset: u32,
+    stride: u32,
+    draw_count: u32,
+    indirect_draw_count_offset: u32,
+    index: usize,
+    draws: usize,
+    buffer: usize,
+    indirect_draw_count: usize,
+    count_from_stream_output: usize,
+}
+
+/// An address no object of the glue's has: given where the glue must read nothing (the index union of a draw not
+/// indexed), or naming a stream output target, of which the glue holds none (caller.c's WC_NEVER_HANDED_OUT).
+const NEVER_AN_OBJECT: usize = 0x7f_00ff;
+
+/// A draw not indexed with every value past every narrower type and with bit 31 set, and each flag set to one of its
+/// values (`draw_flipped` the others); no list of draws yet and no indirect draw.
+fn draw_base() -> CallerDraw {
+    CallerDraw {
+        info_given: 1,
+        mode: wcontainers_gallium::values::MesaPrim::MESA_PRIM_TRIANGLE_STRIP.0,
+        index_size: 0,
+        primitive_restart: 1,
+        has_user_indices: 0,
+        index_bounds_valid: 0,
+        increment_draw_id: 1,
+        index_bias_varies: 0,
+        was_line_loop: 1,
+        pad: 2,
+        start_instance: 0x8001_1001,
+        instance_count: 0x8001_1002,
+        restart_index: 0xfffe_ffff,
+        min_index: 0x8001_1003,
+        max_index: 0x8001_0000,
+        drawid_offset: 0x8001_0001,
+        num_draws: 0,
+        indirect_given: 0,
+        offset: 0,
+        stride: 0,
+        draw_count: 0,
+        indirect_draw_count_offset: 0,
+        index: NEVER_AN_OBJECT,
+        draws: 0,
+        buffer: 0,
+        indirect_draw_count: 0,
+        count_from_stream_output: 0,
+    }
+}
+
+/// `draw_base` with each flag at its other value.
+fn draw_flipped() -> CallerDraw {
+    CallerDraw { primitive_restart: 0, index_bounds_valid: 1, increment_draw_id: 0, index_bias_varies: 1, was_line_loop: 0, pad: 1, ..draw_base() }
+}
+
+/// What the implementation must receive of a draw given as `draw` with the list `draws`: every value as given, the
+/// index buffer as the resource numbered `resource` or the indices `user` (none of either for a draw not indexed), and the
+/// indirect draw as given with its buffers the resources numbered as `indirect` says.
+fn drawn(draw: &CallerDraw, resource: Option<usize>, user: Option<&[u8]>, indirect: Option<(Option<usize>, Option<usize>)>, draws: &[CallerStartCountBias]) -> String {
+    let objects: Vec<Arc<wcontainers_gallium_recording::Object>> = (0..2).map(|number| Arc::new(wcontainers_gallium_recording::Object::new("Resource", number))).collect();
+    let named = |number: Option<usize>| number.and_then(|number| objects.get(number));
+    let info = wcontainers_gallium::DrawInfo {
+        mode: wcontainers_gallium::values::MesaPrim(draw.mode),
+        index_size: u16::try_from(draw.index_size).unwrap_or(u16::MAX),
+        primitive_restart: draw.primitive_restart != 0,
+        has_user_indices: draw.has_user_indices != 0,
+        index_bounds_valid: draw.index_bounds_valid != 0,
+        increment_draw_id: draw.increment_draw_id != 0,
+        index_bias_varies: draw.index_bias_varies != 0,
+        was_line_loop: draw.was_line_loop != 0,
+        _pad: u8::try_from(draw.pad).unwrap_or(u8::MAX),
+        start_instance: draw.start_instance,
+        instance_count: draw.instance_count,
+        restart_index: draw.restart_index,
+        index: wcontainers_gallium::DrawInfoIndex { resource: named(resource), user },
+        min_index: draw.min_index,
+        max_index: draw.max_index,
+    };
+    let indirect = indirect.map(|(buffer, count)| wcontainers_gallium::DrawIndirectInfo::<'_, wcontainers_gallium_recording::Object, wcontainers_gallium_recording::Object> {
+        offset: draw.offset,
+        stride: draw.stride,
+        draw_count: draw.draw_count,
+        indirect_draw_count_offset: draw.indirect_draw_count_offset,
+        buffer: named(buffer),
+        indirect_draw_count: named(count),
+        count_from_stream_output: None,
+    });
+    let draws: Vec<wcontainers_gallium::DrawStartCountBias> = draws.iter().map(|draw| wcontainers_gallium::DrawStartCountBias { start: draw.start, count: draw.count, index_bias: draw.index_bias }).collect();
+    format!("draw_vbo info {info:?} drawid_offset {} indirect {:?} draws {draws:?}", draw.drawid_offset, indirect.as_ref())
+}
+
+/// One draw of `draw_cases`: its name, the draw, its list, and what the implementation must receive (none: refused).
+type DrawCase = (&'static str, CallerDraw, Vec<CallerStartCountBias>, Option<String>);
+
+/// The list of draws `(start, count, index bias)`.
+fn draw_list(draws: &[(u32, u32, i32)]) -> Vec<CallerStartCountBias> {
+    draws.iter().map(|&(start, count, index_bias)| CallerStartCountBias { start, count, index_bias }).collect()
+}
+
+/// The user indices the cases read: 80 bytes, each its own value.
+fn user_indices() -> Vec<u8> {
+    (0..80_u8).map(|at| at.wrapping_mul(3).wrapping_add(1)).collect()
+}
+
+/// Every draw the draws' run gives, with the resources made on the screen (numbered 0 and 1, at `resources`), one of
+/// another screen (`elsewhere`) and the user indices at `indices`.
+///
+/// Draws not indexed (whatever the index union holds), indexed by a resource, and by user indices of each size, whose
+/// furthest draw's end (start + count, the first, a middle or the last draw's) times the index size is the length read,
+/// no byte more; ends at 2^32 - 1 kept and those past it refused, in any draw of the list; and each refusal: no draw
+/// structure, no list or an empty one, an index size Mesa does not have, user indices with no index size, no address
+/// or none read, and a resource or stream output target not held, as the index buffer or in an indirect draw. A list of
+/// 300 draws reaches the implementation whole.
+fn draw_cases(resources: [usize; 2], elsewhere: usize, indices: &[u8]) -> Vec<DrawCase> {
+    let address = indices.as_ptr().expose_provenance();
+    let mixed = draw_list(&[(70_010, 70_011, -70_012), (0x8001_0002, 5, 70_013), (3, 0x8001_0004, i32::MIN)]);
+    let mut cases: Vec<DrawCase> = Vec::new();
+    let mut accepted = |name: &'static str, draw: CallerDraw, list: Vec<CallerStartCountBias>, resource: Option<usize>, user: Option<&[u8]>, indirect: Option<(Option<usize>, Option<usize>)>| {
+        let expected = drawn(&draw, resource, user, indirect, &list);
+        cases.push((name, draw, list, Some(expected)));
+    };
+    accepted("not indexed", draw_base(), mixed.clone(), None, None, None);
+    accepted("not indexed, every flag flipped", draw_flipped(), mixed.clone(), None, None, None);
+    accepted("indexed by a resource", CallerDraw { index_size: 2, index: resources[0], ..draw_base() }, mixed.clone(), Some(0), None, None);
+    let user = CallerDraw { has_user_indices: 1, index: address, ..draw_base() };
+    // (Ends 10 and 11: 11 indices of 4 bytes.)
+    accepted("user indices of 4 bytes, the last draw furthest", CallerDraw { index_size: 4, ..user }, draw_list(&[(7, 3, 0), (2, 9, -1)]), None, indices.get(..44), None);
+    accepted("user indices of 2 bytes, the last draw furthest", CallerDraw { index_size: 2, ..user }, draw_list(&[(7, 3, 0), (2, 9, -1)]), None, indices.get(..22), None);
+    accepted("user indices of 1 byte, the first draw furthest", CallerDraw { index_size: 1, ..user }, draw_list(&[(2, 9, 0), (7, 3, 0)]), None, indices.get(..11), None);
+    // (Ends 2, 32 and 7: 32 indices of 2 bytes.)
+    accepted("user indices of 2 bytes, a middle draw furthest", CallerDraw { index_size: 2, has_user_indices: 1, index: address, ..draw_flipped() }, draw_list(&[(1, 1, 0), (30, 2, 0), (3, 4, 0)]), None, indices.get(..64), None);
+    accepted("an end at 2^32 - 1", draw_base(), draw_list(&[(u32::MAX - 5, 5, 0)]), None, None, None);
+    accepted("an end at 2^32 - 1 with no count", draw_base(), draw_list(&[(u32::MAX, 0, 0)]), None, None, None);
+    let indirect = CallerDraw { indirect_given: 1, offset: 0x8001_1020, stride: 0x8001_1021, draw_count: 0x8001_0003, indirect_draw_count_offset: 0x8001_1022, ..draw_base() };
+    accepted("an indirect draw", CallerDraw { buffer: resources[0], indirect_draw_count: resources[1], ..indirect }, draw_list(&[(0, 0, 0)]), None, None, Some((Some(0), Some(1))));
+    accepted("an indirect draw naming no resource", indirect, draw_list(&[(0, 0, 0)]), None, None, Some((None, None)));
+    let many: Vec<(u32, u32, i32)> = (0..300_u16).map(|at| (u32::from(at) * 70_000, 1, -i32::from(at))).collect();
+    accepted("300 draws", draw_base(), draw_list(&many), None, None, None);
+    let mut refused = |name: &'static str, draw: CallerDraw, list: Vec<CallerStartCountBias>| cases.push((name, draw, list, None));
+    refused("an end past 2^32 - 1", draw_base(), draw_list(&[(u32::MAX - 5, 6, 0)]));
+    refused("an end of exactly 2^32", draw_base(), draw_list(&[(0x8000_0000, 0x8000_0000, 0)]));
+    refused("an end past 2^32 - 1 in the second draw", draw_base(), draw_list(&[(1, 1, 0), (u32::MAX, 1, 0), (2, 2, 0)]));
+    refused("an end past 2^32 - 1 in the last draw", draw_base(), draw_list(&[(1, 1, 0), (u32::MAX, u32::MAX, 0)]));
+    refused("no draw structure", CallerDraw { info_given: 0, ..draw_base() }, mixed.clone());
+    refused("no list of draws", CallerDraw { num_draws: 1, ..draw_base() }, Vec::new());
+    refused("an empty list of draws", CallerDraw { num_draws: 0, draws: address, ..draw_base() }, Vec::new());
+    // (0x8002: an index size of 2 with its top bit, which a check wrong at the top bit would take.)
+    for size in [3, 5, 8, 0x8002, 0xffff] {
+        refused("an index size Mesa does not have", CallerDraw { index_size: size, index: resources[0], ..draw_base() }, mixed.clone());
+    }
+    refused("user indices of no index size", CallerDraw { index_size: 0, ..user }, draw_list(&[(2, 9, 0)]));
+    refused("user indices at no address", CallerDraw { index_size: 4, index: 0, ..user }, draw_list(&[(2, 9, 0)]));
+    refused("user indices of which none is read", CallerDraw { index_size: 4, ..user }, draw_list(&[(0, 0, 0), (0, 0, 7)]));
+    refused("indexed by a resource of another screen", CallerDraw { index_size: 2, index: elsewhere, ..draw_base() }, mixed.clone());
+    refused("an indirect draw of a buffer of another screen", CallerDraw { buffer: elsewhere, ..indirect }, draw_list(&[(0, 0, 0)]));
+    refused("an indirect draw counted by a buffer of another screen", CallerDraw { buffer: resources[0], indirect_draw_count: elsewhere, ..indirect }, draw_list(&[(0, 0, 0)]));
+    refused("an indirect draw counted by a stream output target", CallerDraw { count_from_stream_output: NEVER_AN_OBJECT, ..indirect }, draw_list(&[(0, 0, 0)]));
+    cases
+}
+
+/// Gives one draw through the context: the list's address and count set in it (an empty list keeps the count given).
+fn give_draw(context: usize, draw: CallerDraw, list: &[CallerStartCountBias]) {
+    let given = if list.is_empty() { draw } else { CallerDraw { draws: list.as_ptr().expose_provenance(), num_draws: u32::try_from(list.len()).unwrap_or(u32::MAX), ..draw } };
+    #[expect(unsafe_code, reason = "caller.c: wc_caller_draw takes a live context of wc_caller_context's and a draw whose addresses are caller.c's or this test's own, live for the call")]
+    // SAFETY: the context is live; the list and the indices outlive the call; every resource named is live.
+    unsafe { wc_caller_draw(context, &raw const given) };
+}
+
+/// Every draw of `draw_cases` reaches the implementation exactly as given, or is refused, as the case says.
+///
+/// Also a draw whose list (the first allocation of serve.c's draw) or whose indices (the second) cannot be allocated is
+/// refused and leaves nothing, while a draw with no user indices, which allocates its list alone, is not refused by the
+/// second allocation's refusal. Nothing is left. A process of its own.
+#[test]
+fn draws_reach_the_implementation_as_given_or_are_refused() {
+    panicking_runs(&["draws".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// A draw whose call panics stays in Rust: C frees its copies, the process lives and nothing is left. A process of its own.
+#[test]
+fn a_panicking_draw_stays_in_rust() {
+    panicking_runs(&["panicking draw".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Runs the draws' runs in the process `one_panicking_run` makes for each.
+///
+/// None for a run of another name.
+fn draw_run(run: &str) -> Option<Result<(), String>> {
+    let result = match run {
+        "draws" => (|| -> Result<(), String> {
+            let recording = Recording::new();
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+            let other = wcontainers_gallium_direct::serve::serve(Recording::new()).ok_or("the other screen is not served")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_context and wc_caller_resource take an address serve returned (serve.c's live struct pipe_screen) and make a context or a resource of it")]
+            // SAFETY: both screens were made just now, not yet destroyed.
+            let (context, resources, elsewhere) = unsafe { (wc_caller_context(address), [wc_caller_resource(address), wc_caller_resource(address)], wc_caller_resource(other)) };
+            same(context != 0 && resources.iter().all(|resource| *resource != 0) && elsewhere != 0, true, "a context and three resources made")?;
+            let indices = user_indices();
+            let mut wrong = Vec::new();
+            let cases = draw_cases(resources, elsewhere, &indices);
+            for (name, draw, list, expected) in &cases {
+                let before = log.calls().len();
+                give_draw(context, *draw, list);
+                let reached = log.calls().get(before..).map(<[String]>::to_vec).unwrap_or_default();
+                let expected: Vec<String> = expected.iter().cloned().collect();
+                if reached != expected {
+                    wrong.push(format!("{name}: reached {reached:?}, expected {expected:?}"));
+                }
+            }
+            // (The list's allocation refused, then the indices'.)
+            let user = CallerDraw { has_user_indices: 1, index_size: 4, index: indices.as_ptr().expose_provenance(), ..draw_base() };
+            for refused in [0, 1] {
+                let before = log.calls().len();
+                #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
+                // SAFETY: a plain call of our own C function.
+                unsafe { wc_gallium_refuse_allocation(refused) };
+                give_draw(context, user, &draw_list(&[(2, 9, 0)]));
+                #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
+                // SAFETY: a plain call of our own C function.
+                unsafe { wc_gallium_refuse_allocation(-1) };
+                if log.calls().len() != before {
+                    wrong.push(format!("allocation {refused} refused: reached {:?}", log.calls().get(before..)));
+                }
+            }
+            // (A draw with no user indices makes one allocation, its list's: the second refused is not its.)
+            let before = log.calls().len();
+            let list = draw_list(&[(2, 9, 0)]);
+            #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
+            // SAFETY: a plain call of our own C function.
+            unsafe { wc_gallium_refuse_allocation(1) };
+            give_draw(context, draw_base(), &list);
+            #[expect(unsafe_code, reason = "serve.c: wc_gallium_refuse_allocation sets a count on this thread and reads nothing of ours")]
+            // SAFETY: a plain call of our own C function.
+            unsafe { wc_gallium_refuse_allocation(-1) };
+            same(log.calls().get(before..).map(<[String]>::to_vec), Some(vec![drawn(&draw_base(), None, None, None, &list)]), "a draw with no user indices, the second allocation refused")?;
+            #[expect(unsafe_code, reason = "caller.c: each call takes a live object made above and lets go of it or destroys it once")]
+            // SAFETY: the resources, the context and both screens are live and each let go of or destroyed once, here.
+            unsafe {
+                wc_caller_resource_let_go(address, resources[0]);
+                wc_caller_resource_let_go(address, resources[1]);
+                wc_caller_resource_let_go(other, elsewhere);
+                wc_caller_context_destroy(context);
+                wc_caller_screen_destroy(address);
+                wc_caller_screen_destroy(other);
+            }
+            same(cases.len(), 31, "draws tried (12 accepted, 19 refused; counted apart from draw_cases)")?;
+            same(wrong, Vec::<String>::new(), "draws whose outcome is not the case's")?;
+            same(log.alive(), 0, "values of the implementation alive")?;
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        "panicking draw" => (|| -> Result<(), String> {
+            let recording = Recording::panicking(SCREEN_MADE.len() + 1, SCREEN_MADE.len() + 2, Drops::Quiet);
+            let log = Arc::clone(&recording.log);
+            let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_context takes the address serve returned (serve.c's live struct pipe_screen) and makes a context of it")]
+            // SAFETY: the address is the screen serve made just now, not yet destroyed.
+            let context = unsafe { wc_caller_context(address) };
+            same(context != 0, true, "the context made")?;
+            let indices = user_indices();
+            let list = draw_list(&[(2, 9, 0)]);
+            give_draw(context, CallerDraw { has_user_indices: 1, index_size: 4, index: indices.as_ptr().expose_provenance(), ..draw_base() }, &list);
+            #[expect(unsafe_code, reason = "caller.c: each call takes a live object made above and destroys it once")]
+            // SAFETY: the context and the screen are live and each destroyed once, here.
+            unsafe {
+                wc_caller_context_destroy(context);
+                wc_caller_screen_destroy(address);
+            }
+            let names: Vec<String> = log.calls().iter().skip(SCREEN_MADE.len()).map(|call| call.split(' ').next().unwrap_or_default().to_string()).collect();
+            same(names, ["context_create", "draw_vbo", "destroy", "destroy"].map(str::to_string).to_vec(), "the calls after the screen was made (the draw's panicking)")?;
+            same(log.alive(), 0, "values of the implementation alive")?;
+            same(leaks_now(), false, "memory serve.c allocated is left")
+        })(),
+        _ => return None,
+    };
+    Some(result)
+}
+
 // PROGRAMS FILLED
 /// Each program's maker in caller.c's order (`which`).
 ///
@@ -1017,7 +1332,9 @@ fn programs_made_bound_and_given_back() {
 /// Every program a driver must refuse is refused, and given back where the driver owns it.
 ///
 /// No structure, another form (its maker keeps the program), no program, another stage, more than 128 outputs (129,
-/// 65,664, which a copy through 8 or 16 bits would read as 128, and u32::MAX): none reaches the implementation. All 128, each numbered, are taken as given. Nothing is left. A process of its own.
+/// 65,664, which a copy through 8 or 16 bits would read as 128, 128 with the top bit, which a check wrong at the top bit
+/// would read as 128, and u32::MAX): none reaches the implementation. All 128, each numbered, are taken as given.
+/// Nothing is left. A process of its own.
 #[test]
 fn programs_refused_and_given_back() {
     panicking_runs(&["refused programs".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
@@ -1099,7 +1416,7 @@ fn program_run(run: &str) -> Option<Result<(), String>> {
                         }
                     }
                     if which != COMPUTE {
-                        refused.extend([("one output past", true, NIR, program_of(stage), Filled::Zero, STREAMED_OUTPUTS + 1), ("one output past by a 16-bit wrap", true, NIR, program_of(stage), Filled::Zero, (1 << u16::BITS) + STREAMED_OUTPUTS), ("u32::MAX outputs", true, NIR, program_of(stage), Filled::Zero, u32::MAX)]);
+                        refused.extend([("one output past", true, NIR, program_of(stage), Filled::Zero, STREAMED_OUTPUTS + 1), ("one output past by a 16-bit wrap", true, NIR, program_of(stage), Filled::Zero, (1 << u16::BITS) + STREAMED_OUTPUTS), ("all outputs with the top bit", true, NIR, program_of(stage), Filled::Zero, TOP_BIT_32 + STREAMED_OUTPUTS), ("u32::MAX outputs", true, NIR, program_of(stage), Filled::Zero, u32::MAX)]);
                     }
                     for (what, given, form, program, filled, outputs) in refused {
                         let before = log.calls().len();
@@ -1311,7 +1628,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)) {
         return result;
     }
     let refused = match run {

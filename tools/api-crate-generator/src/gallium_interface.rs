@@ -414,6 +414,12 @@ impl Structures<'_> {
         Ok((format!("{} {{ {} }}", type_name(name), parts.join(", ")), format!("{} {{ {} }}", type_name(name), rust_parts.join(", "))))
     }
 
+    /// The Rust type carrying the declared value a field of a structure holds (`u32` or `i32`), as the header says.
+    fn carrier(&self, structure: &str, field: &str) -> Option<&'static str> {
+        let declared = self.header.structures.get(structure)?.iter().find(|candidate| candidate.name == field)?;
+        self.header.field_value_type(structure, field).or_else(|| self.header.value_type(&declared.base)).map(|(_, rust)| rust)
+    }
+
     /// One field (an element of it where `lengths` remain): the C assignments, the Debug text and the Rust expression.
     #[expect(clippy::too_many_arguments, reason = "the field, where it is, its shape and the counter")]
     fn filled_value(&mut self, structure: &str, field: &str, place: &str, lengths: &[usize], element: &str, nested: Option<&str>, width: Option<u32>, counter: &mut u64, assignments: &mut String) -> Result<(String, String), String> {
@@ -450,8 +456,8 @@ impl Structures<'_> {
         let value = match (length, width.or_else(|| number_bits(numeric))) {
             (Some(length), _) => u64::try_from(length).unwrap_or(u64::MAX),
             (None, Some(bits)) => {
-                // (A bit-field's values are all within its width; a whole number's stay below its sign bit, whether its
-                // type is signed or not, as a declared value's may be.)
+                // (A bit-field's values are all within its width; a whole number's are below its sign bit here, whether
+                // its type is signed or not, as a declared value's may be; the sign bit is given below, by type.)
                 let top = if width.is_some() { bits } else { bits - 1 };
                 let (least, most) = (past_narrower(bits), u64::MAX >> (64 - top.clamp(1, 64)));
                 least + *counter % (most - least + 1)
@@ -469,7 +475,28 @@ impl Structures<'_> {
                 (small.clone(), small.clone(), small)
             }
             "u8" | "i8" => (value.to_string(), value.to_string(), value.to_string()),
-            values if values.starts_with("values::") => (value.to_string(), format!("{}({value})", values.trim_start_matches("values::")), format!("{values}({value})")),
+            // (A declared value that is not a bit-field takes its carrier's sign bit as a whole number does.)
+            values if values.starts_with("values::") => {
+                let name = values.trim_start_matches("values::");
+                match self.carrier(structure, field).filter(|_| width.is_none() && length.is_none()) {
+                    Some("u32") => {
+                        let signed = value + (1 << (u32::BITS - 1));
+                        (format!("{signed}u"), format!("{name}({signed})"), format!("{values}({signed})"))
+                    }
+                    Some("i32") => (format!("-{value}"), format!("{name}(-{value})"), format!("{values}(-{value})")),
+                    _ => (value.to_string(), format!("{name}({value})"), format!("{values}({value})")),
+                }
+            }
+            // (A whole number wider than a byte that is not a bit-field nor a count takes its sign bit too: an unsigned
+            // one the value with its top bit set, a signed one the value negated; so a copy or a check wrong only at the
+            // sign bit changes it. Every lower bit still varies with the counter.)
+            "u16" | "u32" | "u64" if width.is_none() && length.is_none() => {
+                let top = number_bits(numeric).map_or(0, |bits| 1_u64 << (bits - 1));
+                let signed = value + top;
+                let suffix = if numeric == "u64" { "ull" } else { "u" };
+                (format!("{signed}{suffix}"), signed.to_string(), signed.to_string())
+            }
+            "i16" | "i32" | "i64" if width.is_none() && length.is_none() => (format!("-{value}"), format!("-{value}"), format!("-{value}")),
             "u32" | "i32" | "u16" | "i16" | "u64" | "i64" => (value.to_string(), value.to_string(), value.to_string()),
             other => return Err(format!("{structure}.{field}: no value for a field of {other}")),
         };
@@ -973,25 +1000,40 @@ mod tests {
 
     /// The caller's filling: each number a value within its width (a bit-field's, else its type's, below its sign bit)
     /// that no narrower C type holds (2^8 and more past 8 bits, 2^16 past 16, 2^32 past 32), so that a copy
-    /// through a narrower type loses it; one of 8 bits or fewer a value within it that is not zero; flags change every
-    /// second field, so that both values cross.
+    /// through a narrower type loses it; a whole number that is not a bit-field takes its sign bit too (an unsigned
+    /// one's top bit set, a signed one negated); one of 8 bits or fewer a value within it that is not zero; flags
+    /// change every second field, so that both values cross.
     #[test]
     fn filled_values_fit_their_fields() {
-        let header = read(&["struct s { unsigned a:32; unsigned b:3; bool c; bool d; bool e; bool f; unsigned g:12; uint16_t h; uint64_t i; int j; };".to_string()]);
+        let header = read(&["struct s { unsigned a:32; unsigned b:3; bool c; bool d; bool e; bool f; unsigned g:12; uint16_t h; uint64_t i; int j; int16_t k; unsigned l; unsigned m; };".to_string()]);
         let mut counter = 0;
         let (assignments, debug, rust) = filled(&header, "s", "x->", &mut counter).expect("filled");
-        assert_eq!(assignments, "    x->a = 65537;\n    x->b = 3;\n    x->c = 1;\n    x->d = 0;\n    x->e = 0;\n    x->f = 1;\n    x->g = 263;\n    x->h = 264;\n    x->i = 4294967305;\n    x->j = 65546;\n");
-        assert_eq!(debug, "S { a: 65537, b: 3, c: true, d: false, e: false, f: true, g: 263, h: 264, i: 4294967305, j: 65546 }");
+        assert_eq!(assignments, "    x->a = 65537;\n    x->b = 3;\n    x->c = 1;\n    x->d = 0;\n    x->e = 0;\n    x->f = 1;\n    x->g = 263;\n    x->h = 33032u;\n    x->i = 9223372041149743113ull;\n    x->j = -65546;\n    x->k = -267;\n    x->l = 2147549196u;\n    x->m = 2147549197u;\n");
+        assert_eq!(debug, "S { a: 65537, b: 3, c: true, d: false, e: false, f: true, g: 263, h: 33032, i: 9223372041149743113, j: -65546, k: -267, l: 2147549196, m: 2147549197 }");
         assert_eq!(rust, debug);
     }
 
+    /// A declared value takes its carrier's sign bit as a whole number does (an unsigned carrier's top bit set, a signed
+    /// one's value negated); one that is a bit-field a value within its width.
+    #[test]
+    fn declared_values_filled_with_their_sign_bit() {
+        let mut header = read(&["enum pipe_format { PIPE_FORMAT_NONE };\nenum mesa_shader_stage { MESA_SHADER_VERTEX };\nstruct d { enum pipe_format f; enum mesa_shader_stage g; enum pipe_format h:8; };".to_string()]);
+        header.value_types.insert("pipe_format".to_string(), ("values::Format".to_string(), "u32"));
+        header.value_types.insert("mesa_shader_stage".to_string(), ("values::MesaShaderStage".to_string(), "i32"));
+        let mut counter = 0;
+        let (assignments, debug, rust) = filled(&header, "d", "x->", &mut counter).expect("filled");
+        assert_eq!(assignments, "    x->f = 2147549185u;\n    x->g = -65538;\n    x->h = 4;\n");
+        assert_eq!(debug, "D { f: Format(2147549185), g: MesaShaderStage(-65538), h: Format(4) }");
+        assert_eq!(rust, "D { f: values::Format(2147549185), g: values::MesaShaderStage(-65538), h: values::Format(4) }");
+    }
+
     /// Far into the counter, a bit-field of 32 bits takes a value past the sign bit, a whole number of 32 or 64 bits one
-    /// below its own sign bit and still past every narrower type.
+    /// still past every narrower type, with its own sign bit.
     #[test]
     fn filled_values_far_into_the_counter() {
         let header = read(&["struct t { unsigned a:32; int j; uint64_t i; };".to_string()]);
         let mut counter = (1 << 31) - (1 << 16) + 4;
         let (assignments, _, _) = filled(&header, "t", "x->", &mut counter).expect("filled");
-        assert_eq!(assignments, "    x->a = 2147483653;\n    x->j = 65542;\n    x->i = 6442385415;\n");
+        assert_eq!(assignments, "    x->a = 2147483653;\n    x->j = -65542;\n    x->i = 9223372043297161223ull;\n");
     }
 }

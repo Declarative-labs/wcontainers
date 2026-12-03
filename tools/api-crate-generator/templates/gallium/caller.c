@@ -48,6 +48,41 @@ void wc_caller_program_free(uintptr_t program);
 uintptr_t wc_caller_program_create(uintptr_t context, int which, int given, uint32_t form, uintptr_t program, int filled, uint32_t num_outputs);
 void wc_caller_program_bind(uintptr_t context, int which, uintptr_t state);
 void wc_caller_program_delete(uintptr_t context, int which, uintptr_t state);
+
+/* One draw as a test gives it to wc_caller_draw (tests/served.rs `CallerDraw`, the same layout): whether Mesa's draw
+ * structure is given, each of its values, the index buffer (a resource's address, or the user indices' where
+ * `has_user_indices`), the list of draws (an address of `num_draws` pipe_draw_start_count_bias, or 0), and the indirect
+ * draw, given where `indirect_given`, with its resources' and stream output target's addresses. */
+struct wc_caller_draw {
+    uint32_t info_given;
+    uint32_t mode;
+    uint32_t index_size;
+    uint32_t primitive_restart;
+    uint32_t has_user_indices;
+    uint32_t index_bounds_valid;
+    uint32_t increment_draw_id;
+    uint32_t index_bias_varies;
+    uint32_t was_line_loop;
+    uint32_t pad;
+    uint32_t start_instance;
+    uint32_t instance_count;
+    uint32_t restart_index;
+    uint32_t min_index;
+    uint32_t max_index;
+    uint32_t drawid_offset;
+    uint32_t num_draws;
+    uint32_t indirect_given;
+    uint32_t offset;
+    uint32_t stride;
+    uint32_t draw_count;
+    uint32_t indirect_draw_count_offset;
+    uintptr_t index;
+    uintptr_t draws;
+    uintptr_t buffer;
+    uintptr_t indirect_draw_count;
+    uintptr_t count_from_stream_output;
+};
+void wc_caller_draw(uintptr_t context, const struct wc_caller_draw *draw);
 /* serve.c's: how many objects of C's (contexts, resources, sampler views) the screen at `address` holds. */
 size_t wc_gallium_held(uintptr_t address);
 /* serve.c's: asks for its allocation `count` from now on this thread to be refused (negative: none). */
@@ -63,6 +98,10 @@ int drmGetCap(int fd, uint64_t capability, uint64_t *value);
  * past them, so that a copy through a narrower type loses it (tests/served.rs's PAST_8_BITS and PAST_16_BITS). */
 #define WC_PAST_8_BITS 256u
 #define WC_PAST_16_BITS 65536u
+/* The top bit of a number of 16 and of 32 bits: each value the tests give a whole number of 16 bits or more holds it, so
+ * that a copy or a check wrong only at the sign bit changes it (tests/served.rs's TOP_BIT_16 and TOP_BIT_32). */
+#define WC_TOP_BIT_16 0x8000u
+#define WC_TOP_BIT_32 0x80000000u
 
 static void *made_blend(struct pipe_context *ctx)
 {
@@ -478,13 +517,13 @@ static void filled_view(struct pipe_sampler_view *templat, int member)
         templat->u.tex.last_level = 15;
         templat->u.tex.min_lod_clamp = 1.25f;
     } else if (member == 1) {
-        templat->u.buf.offset = WC_PAST_16_BITS + 1004;
-        templat->u.buf.size = WC_PAST_16_BITS + 1005;
+        templat->u.buf.offset = WC_TOP_BIT_32 + WC_PAST_16_BITS + 1004;
+        templat->u.buf.size = WC_TOP_BIT_32 + WC_PAST_16_BITS + 1005;
     } else {
-        templat->u.tex2d_from_buf.offset = WC_PAST_16_BITS + 1006;
-        templat->u.tex2d_from_buf.row_stride = 1007;
-        templat->u.tex2d_from_buf.width = 1008;
-        templat->u.tex2d_from_buf.height = 1009;
+        templat->u.tex2d_from_buf.offset = WC_TOP_BIT_32 + WC_PAST_16_BITS + 1006;
+        templat->u.tex2d_from_buf.row_stride = WC_TOP_BIT_16 + 1007;
+        templat->u.tex2d_from_buf.width = WC_TOP_BIT_16 + 1008;
+        templat->u.tex2d_from_buf.height = WC_TOP_BIT_16 + 1009;
     }
 }
 
@@ -884,9 +923,9 @@ int wc_caller_views_kept(uintptr_t address)
 static void filled_framebuffer(struct pipe_framebuffer_state *framebuffer, struct pipe_resource *a, struct pipe_resource *b, bool pls, bool downscale)
 {
     memset(framebuffer, 0, sizeof *framebuffer);
-    framebuffer->width = WC_PAST_16_BITS + 1001;
-    framebuffer->height = WC_PAST_16_BITS + 1002;
-    framebuffer->layers = 1003;
+    framebuffer->width = WC_TOP_BIT_32 + WC_PAST_16_BITS + 1001;
+    framebuffer->height = WC_TOP_BIT_32 + WC_PAST_16_BITS + 1002;
+    framebuffer->layers = WC_TOP_BIT_16 + 1003;
     framebuffer->samples = 4;
     framebuffer->nr_cbufs = 2;
     framebuffer->pls_enabled = pls;
@@ -895,20 +934,20 @@ static void filled_framebuffer(struct pipe_framebuffer_state *framebuffer, struc
     framebuffer->viewmask = 7;
     for (unsigned i = 0; i < PIPE_MAX_COLOR_BUFS; i++) {
         struct pipe_surface *surface = &framebuffer->cbufs[i];
-        surface->reference.count = WC_PAST_16_BITS + 10 + i;
+        surface->reference.count = -(int32_t)(WC_PAST_16_BITS + 10 + i);
         surface->format = WC_PAST_8_BITS + 20 + i;
         surface->nr_samples = WC_PAST_8_BITS + 30 + i;
         surface->first_layer = WC_PAST_8_BITS + 40 + i;
         surface->last_layer = WC_PAST_8_BITS + 50 + i;
-        surface->level = WC_PAST_16_BITS + 60 + i;
+        surface->level = WC_TOP_BIT_32 + WC_PAST_16_BITS + 60 + i;
         surface->texture = i == 0 ? a : i == 1 ? b : NULL;
     }
-    framebuffer->zsbuf.reference.count = WC_PAST_16_BITS + 70;
+    framebuffer->zsbuf.reference.count = -(int32_t)(WC_PAST_16_BITS + 70);
     framebuffer->zsbuf.format = WC_PAST_8_BITS + 71;
     framebuffer->zsbuf.nr_samples = WC_PAST_8_BITS + 72;
     framebuffer->zsbuf.first_layer = WC_PAST_8_BITS + 73;
     framebuffer->zsbuf.last_layer = WC_PAST_8_BITS + 74;
-    framebuffer->zsbuf.level = WC_PAST_16_BITS + 75;
+    framebuffer->zsbuf.level = WC_TOP_BIT_32 + WC_PAST_16_BITS + 75;
     framebuffer->zsbuf.texture = b;
     framebuffer->resolve = a;
 }
@@ -1220,4 +1259,42 @@ void wc_caller_program_delete(uintptr_t context, int which, uintptr_t state)
     default:
         break;
     }
+}
+
+/* The draw `draw` given through the context at `context` as a hostile Mesa may give it (draw_vbo). Mesa's draw structure
+ * starts with every byte 0xa5, so a field the glue reads that the draw does not set is not zero: a draw not indexed sets
+ * no member of the index union beyond the address given, which must not be read. */
+void wc_caller_draw(uintptr_t context, const struct wc_caller_draw *draw)
+{
+    struct pipe_context *ctx = (struct pipe_context *)context;
+    struct pipe_draw_info info;
+    memset(&info, 0xa5, sizeof info);
+    info.mode = (enum mesa_prim)draw->mode;
+    info.index_size = (uint16_t)draw->index_size;
+    info.primitive_restart = draw->primitive_restart != 0;
+    info.has_user_indices = draw->has_user_indices != 0;
+    info.index_bounds_valid = draw->index_bounds_valid != 0;
+    info.increment_draw_id = draw->increment_draw_id != 0;
+    info.index_bias_varies = draw->index_bias_varies != 0;
+    info.was_line_loop = draw->was_line_loop != 0;
+    info._pad = draw->pad & 3;
+    info.start_instance = draw->start_instance;
+    info.instance_count = draw->instance_count;
+    info.restart_index = draw->restart_index;
+    info.min_index = draw->min_index;
+    info.max_index = draw->max_index;
+    if (draw->has_user_indices)
+        info.index.user = (const void *)draw->index;
+    else
+        info.index.resource = (struct pipe_resource *)draw->index;
+    struct pipe_draw_indirect_info indirect;
+    memset(&indirect, 0, sizeof indirect);
+    indirect.offset = draw->offset;
+    indirect.stride = draw->stride;
+    indirect.draw_count = draw->draw_count;
+    indirect.indirect_draw_count_offset = draw->indirect_draw_count_offset;
+    indirect.buffer = (struct pipe_resource *)draw->buffer;
+    indirect.indirect_draw_count = (struct pipe_resource *)draw->indirect_draw_count;
+    indirect.count_from_stream_output = (struct pipe_stream_output_target *)draw->count_from_stream_output;
+    ctx->draw_vbo(ctx, draw->info_given ? &info : NULL, draw->drawid_offset, draw->indirect_given ? &indirect : NULL, (const struct pipe_draw_start_count_bias *)draw->draws, draw->num_draws);
 }

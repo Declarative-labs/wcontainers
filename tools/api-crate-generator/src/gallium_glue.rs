@@ -349,6 +349,9 @@ fn keys_of(field: &Field, place: &str, siblings: &[Field], depth: usize, out: &m
     }
     let value = if depth > 0 { format!("*{place}") } else { place.to_string() };
     match &field.kind {
+        // (An object of a kind no map holds yet is not listed: nothing would be held for it, and its owned value is
+        // refused all the same.)
+        Kind::Object(kind) if NOT_HELD_KINDS.contains(kind) => {}
         Kind::Object(kind) => {
             let _ = writeln!(out, "{indent}keys.object(ObjectKind::{kind}, {value});");
         }
@@ -449,10 +452,14 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
         }
         Kind::Object(kind) => {
             // (An object is named by the key C keeps beside Mesa's object of it, serve.c's `wc_key_of_*`; none is 0.)
-            if !crate::gallium_serve::is_counted(kind) {
+            if crate::gallium_serve::is_counted(kind) {
+                let _ = writeln!(out, "{pad}{to} = wc_key_of_{}({from});", crate::names::snake_case(kind));
+            } else if NOT_HELD_KINDS.contains(kind) {
+                // (A kind not held yet: named by Mesa's address, which no map holds, so the value naming one is refused.)
+                let _ = writeln!(out, "{pad}{to} = (uintptr_t){from};");
+            } else {
                 return Err(format!("an object of {kind}: no key C keeps of it"));
             }
-            let _ = writeln!(out, "{pad}{to} = wc_key_of_{}({from});", crate::names::snake_case(kind));
         }
         Kind::Memory(_) => {
             let _ = writeln!(out, "{pad}{to} = (uintptr_t){from};");
@@ -462,12 +469,18 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
         }
         Kind::Nested(inner) if header.unions.contains(inner) => {
             // A union: the one member the structure around it selects, the others left zero.
-            let UnionSelected { conditions, otherwise, .. } = UNION_SELECTED.iter().find(|rule| rule.union == inner).ok_or_else(|| format!("{inner}: a union no rule of UNION_SELECTED says the member of"))?;
-            let around = from.strip_suffix(field.c.as_str()).ok_or_else(|| format!("{from}: not the field {}", field.c))?;
+            let UnionSelected { none, conditions, otherwise, .. } = UNION_SELECTED.iter().find(|rule| rule.union == inner).ok_or_else(|| format!("{inner}: a union no rule of UNION_SELECTED says the member of"))?;
+            // (Its conditions read the flat copy's fields, copied before it: C decides from its copy, never from Mesa's
+            // structure read again.)
+            let around = to.strip_suffix(field.c.as_str()).ok_or_else(|| format!("{to}: not the field {}", field.c))?;
             let members = fields(inner, header)?;
             let member = |name: &str| members.iter().find(|member| member.c == name).ok_or_else(|| format!("{inner}: no member {name}"));
+            // (Where the structure around it selects no member, none is read: every member stays zero.)
+            if let Some(none) = none {
+                let _ = writeln!(out, "{pad}if ({around}{none}) {{\n{pad}    /* No member selected: none read, each left zero. */");
+            }
             for (at, (condition, name)) in conditions.iter().enumerate() {
-                let opening = if at == 0 { "if" } else { "} else if" };
+                let opening = if at == 0 && none.is_none() { "if" } else { "} else if" };
                 let _ = writeln!(out, "{pad}{opening} ({around}{condition}) {{");
                 c_copy(member(name)?, &format!("{from}.{name}"), &format!("{to}.{name}"), header, indent + 1, out, flags)?;
             }
@@ -490,6 +503,8 @@ fn c_copy_at(field: &Field, from: &str, to: &str, header: &Header, dim: usize, i
 struct UnionSelected {
     /// The union.
     union: &'static str,
+    /// A condition on the structure around it (C, of its fields) under which it selects no member, first.
+    none: Option<&'static str>,
     /// Each condition on the structure around it (C, of its fields) with the member it selects, in order.
     conditions: &'static [(&'static str, &'static str)],
     /// The member selected where no condition holds.
@@ -500,8 +515,17 @@ struct UnionSelected {
 const UNION_SELECTED: &[UnionSelected] = &[
     // ("true if union is tex2d_from_buf", p_state.h:510; a view of a buffer reads `buf`, llvmpipe_create_sampler_view
     // and st_sampler_view.c alike; any other view `tex`.)
-    UnionSelected { union: "pipe_sampler_view.u", conditions: &[("is_tex2d_from_buf", "tex2d_from_buf"), ("target == PIPE_BUFFER", "buf")], otherwise: "tex" },
+    UnionSelected { union: "pipe_sampler_view.u", none: None, conditions: &[("is_tex2d_from_buf", "tex2d_from_buf"), ("target == PIPE_BUFFER", "buf")], otherwise: "tex" },
+    // ("If has_user_indices, use index.user, else use index.resource", p_state.h:896; "if 0, the draw is not indexed",
+    // :870, and st/mesa then leaves the union unwritten, main/draw.c:1153 to 1171.)
+    UnionSelected { union: "pipe_draw_info.index", none: Some("index_size == 0"), conditions: &[("has_user_indices", "user")], otherwise: "resource" },
 ];
+
+/// The kinds of object a served structure may name that the glue holds no map of yet (no key of C's names one).
+///
+/// The flat copy names such an object by Mesa's address: no map holds an object of the kind, so the owned value naming
+/// one is refused (`Served::held` lends none).
+const NOT_HELD_KINDS: &[&str] = &["StreamOutputTarget"];
 
 /// Each count a served structure holds of an array of its own: structure, count, array.
 ///
@@ -1025,19 +1049,35 @@ mod tests {
             }
             Ok(out)
         };
-        let union = "    if (in->is_tex2d_from_buf) {\n        out->u.tex2d_from_buf.offset = in->u.tex2d_from_buf.offset;\n    } else if (in->target == PIPE_BUFFER) {\n        out->u.buf.size = in->u.buf.size;\n    } else {\n        out->u.tex.first_layer = in->u.tex.first_layer;\n    }\n";
+        let union = "    if (out->is_tex2d_from_buf) {\n        out->u.tex2d_from_buf.offset = in->u.tex2d_from_buf.offset;\n    } else if (out->target == PIPE_BUFFER) {\n        out->u.buf.size = in->u.buf.size;\n    } else {\n        out->u.tex.first_layer = in->u.tex.first_layer;\n    }\n";
         assert_eq!(copied("pipe_sampler_view"), Ok(format!("    out->is_tex2d_from_buf = in->is_tex2d_from_buf;\n    out->target = in->target;\n{union}")));
         assert!(copied("other").is_err_and(|problem| problem.contains("other.u: a union no rule")), "a union with no rule");
     }
 
-    /// An object is copied as the key C keeps beside Mesa's object of it, and only of a kind the slice holds.
+    /// An object is copied as the key C keeps beside Mesa's object of it; one of a kind the glue holds no map of yet as
+    /// Mesa's address (which no map holds); any other kind is a failure.
     #[test]
     fn objects_copied_as_their_keys() {
         let header = read(&[String::new()]);
         let mut out = String::new();
         assert_eq!(c_copy(&field(Kind::Object("Resource"), &[]), "in->x", "out->x", &header, 0, &mut out, &mut Vec::new()), Ok(()));
         assert_eq!(out, "    out->x = wc_key_of_resource(in->x);\n");
-        assert!(c_copy(&field(Kind::Object("StreamOutputTarget"), &[]), "in->x", "out->x", &header, 0, &mut String::new(), &mut Vec::new()).is_err(), "a kind the slice holds no key of");
+        let mut not_held = String::new();
+        assert_eq!(c_copy(&field(Kind::Object("StreamOutputTarget"), &[]), "in->x", "out->x", &header, 0, &mut not_held, &mut Vec::new()), Ok(()));
+        assert_eq!(not_held, "    out->x = (uintptr_t)in->x;\n");
+        assert!(c_copy(&field(Kind::Object("Context"), &[]), "in->x", "out->x", &header, 0, &mut String::new(), &mut Vec::new()).is_err(), "a kind neither held nor listed as not held yet");
+    }
+
+    /// A union whose structure selects no member under a condition copies none there: that condition first, then each
+    /// member's, then the member otherwise; each condition read from the flat copy's fields copied before it.
+    #[test]
+    fn a_union_copies_no_member_where_none_is_selected() {
+        let header = read(&["struct pipe_resource; struct pipe_draw_info { uint16_t index_size; bool has_user_indices; union { struct pipe_resource *resource; const void *user; } index; };".to_string()]);
+        let mut out = String::new();
+        for field in fields("pipe_draw_info", &header).expect("fields") {
+            c_copy(&field, &format!("in->{}", field.c), &format!("out->{}", field.c), &header, 0, &mut out, &mut Vec::new()).expect("copied");
+        }
+        assert_eq!(out, "    out->index_size = in->index_size;\n    out->has_user_indices = in->has_user_indices;\n    if (out->index_size == 0) {\n        /* No member selected: none read, each left zero. */\n    } else if (out->has_user_indices) {\n        out->index.user = (uintptr_t)in->index.user;\n    } else {\n        out->index.resource = wc_key_of_resource(in->index.resource);\n    }\n");
     }
 
     /// Each call of a function in a line is found with its argument, nested parentheses kept inside it.
@@ -1091,6 +1131,15 @@ mod tests {
         let header = read(&["struct a { struct a again; int n; };\nstruct b { struct a inner; struct pipe_resource *r; };".to_string()]);
         assert!(!names_keys(&Kind::Nested("a".to_string()), &header, &[]));
         assert!(names_keys(&Kind::Nested("b".to_string()), &header, &[]));
+    }
+
+    /// An object of a kind the glue holds is listed by its key; one of a kind no map holds yet is not listed.
+    #[test]
+    fn objects_of_kinds_not_held_are_not_listed() {
+        let mut keys = String::new();
+        keys_of(&field(Kind::Object("Resource"), &[]), "self.x", &[], 0, &mut keys);
+        keys_of(&field(Kind::Object("StreamOutputTarget"), &[]), "self.y", &[], 0, &mut keys);
+        assert_eq!(keys, "        keys.object(ObjectKind::Resource, self.x);\n");
     }
 
     /// A structure held by value is made with `?` exactly where it can be refused; an array whose elements cannot be refused
