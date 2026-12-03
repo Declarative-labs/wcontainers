@@ -2517,8 +2517,9 @@ impl Gpu for WebGpu {
         first: u32,
         entries: &[BindingEntry<'_, Self>],
     ) -> Result<(), GpuError> {
-        let _ = (table, first, entries);
-        Err(GpuError::Absent(Features::RESOURCE_TABLES))
+        // No table exists to write: `NoTable` has no values.
+        let _ = (first, entries);
+        match *table {}
     }
 }
 
