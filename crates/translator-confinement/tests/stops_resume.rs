@@ -14,8 +14,12 @@
 //! - the count is the count register (x18) less the span's lead, and the exclusive monitor the register page's (its
 //!   bytes, 0 when nothing is remembered, and address), a remembering or forgetting fix-up made.
 //!
-//! The guest's own words, run on the same model at their guest addresses, give the states the guest goes through, a
-//! reference that shares no code with the translator. Each stop must resolve to one of them, never to an earlier one
+//! The guest's own words, run on the same model at their guest addresses as a chip of the CPU we present runs them,
+//! give the states the guest goes through, a reference that shares no code with the translator: an instruction of a
+//! feature we present with each behavior the model lists for a chip with it, never as a chip without it; a word of a
+//! feature we do not present, by the model's list and by Arm's forms and decode checks, raising an undefined
+//! instruction, a hint excepted; a word no listed instruction has raising one too; the system instructions the model
+//! knows no behavior of as EL0 has them under Linux. Each stop must resolve to one of them, never to an earlier one
 //! than the stop before it resolved to: its program counter, every general register, the stack pointer, the
 //! condition flags, the vector registers, the exclusive monitor's address, the count of the guest's events (each call, return and jump through a register, and each direct
 //! branch to its own address or back, taken or not: guest-cpu `counted`, docs/native.md section 4) and the guest's
@@ -83,6 +87,12 @@ fn is_system_call(word: u32) -> bool {
 }
 
 const SYSTEM_CALL_RESULT: u64 = 0x05ca_11ed;
+
+/// Whether the inside answers the word: a system call, or `ic ivau` (Arm ARM: SYS op1 3, CRn 7, CRm 5, op2 1), after
+/// which it drops what it translated from that line.
+fn is_answered(word: u32) -> bool {
+    is_system_call(word) || word & 0xffff_ffe0 == 0xd50b_7520
+}
 /// The bits of FPCR the CPU we present has (thread_state.rs `FPCR_BITS`): a write of every bit keeps these.
 const FPCR_BITS: u64 = 0x07c0_0000;
 /// The value of CTR_EL0 the CPU we present has (arm64 lib.rs `CACHE_TYPE`).
@@ -165,11 +175,373 @@ type Chip = Vec<(
     Option<<Arm64<User> as ProcessorArchitecture>::PreciseInstruction>,
 )>;
 
+type Behavior = <Arm64<User> as ProcessorArchitecture>::PreciseInstruction;
+
+/// The optional features the CPU we present has, by Arm's names: those whose `AT_HWCAP` bits the kernel reports (FP,
+/// ASIMD, CRC32, ATOMICS: abi `HWCAP`, which the translator's `forms::OFFERED_FEATURES` must match).
+const PRESENTED: [&str; 4] = ["FEAT_FP", "FEAT_AdvSIMD", "FEAT_CRC32", "FEAT_LSE"];
+
+/// A condition over feature names and a word's fields, read as Arm writes its form conditions (`!`, `&&`, `||`,
+/// brackets, `true`, `FEAT_` names, `Field=='bits'`, `Field!='bits'` and `FieldIN{'bits',...}`, `x` any bit) and as
+/// the model's list writes its feature column (`base`, `&`, `|`, brackets): a feature holds where the CPU we present
+/// has it ([`PRESENTED`]).
+struct Holds<'a> {
+    fields: &'a [(String, u32, u32)],
+    word: u32,
+}
+
+impl Holds<'_> {
+    fn of(&self, condition: &str) -> bool {
+        let mut rest = condition;
+        let value = self.any(&mut rest);
+        assert_eq!(rest.trim(), "", "the whole condition {condition:?} is read");
+        value
+    }
+
+    fn any(&self, rest: &mut &str) -> bool {
+        let mut value = self.all(rest);
+        loop {
+            let trimmed = rest.trim_start();
+            let Some(after) = trimmed.strip_prefix("||").or(trimmed.strip_prefix('|')) else {
+                return value;
+            };
+            *rest = after;
+            value |= self.all(rest);
+        }
+    }
+
+    fn all(&self, rest: &mut &str) -> bool {
+        let mut value = self.one(rest);
+        loop {
+            let trimmed = rest.trim_start();
+            let Some(after) = trimmed.strip_prefix("&&").or(trimmed.strip_prefix('&')) else {
+                return value;
+            };
+            *rest = after;
+            value &= self.one(rest);
+        }
+    }
+
+    fn one(&self, rest: &mut &str) -> bool {
+        let trimmed = rest.trim_start();
+        if let Some(after) = trimmed.strip_prefix('!') {
+            *rest = after;
+            return !self.one(rest);
+        }
+        if let Some(after) = trimmed.strip_prefix('(') {
+            *rest = after;
+            let value = self.any(rest);
+            *rest = rest
+                .trim_start()
+                .strip_prefix(')')
+                .unwrap_or_else(|| panic!("a closing bracket in {rest:?}"));
+            return value;
+        }
+        let end = trimmed
+            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '{'))
+            .unwrap_or(trimmed.len());
+        let (name, after) = trimmed.split_at(end);
+        *rest = after;
+        if name == "true" || name == "base" {
+            return true;
+        }
+        if name.starts_with("FEAT_") {
+            return PRESENTED.contains(&name);
+        }
+        let set = name.strip_suffix("IN{");
+        let field_name = set.unwrap_or(name);
+        let &(_, low, width) = self
+            .fields
+            .iter()
+            .find(|(f, ..)| f == field_name)
+            .unwrap_or_else(|| panic!("a field {field_name}"));
+        let field = self.word >> low & ((1u64 << width) - 1) as u32;
+        // One quoted pattern, most significant bit first, after `rest`'s start.
+        let pattern = |rest: &mut &str| {
+            let inner = rest.strip_prefix('\'').expect("a quoted pattern");
+            let close = inner.find('\'').expect("a closing quote");
+            *rest = &inner[close + 1..];
+            let bits = &inner[..close];
+            bits.chars()
+                .rev()
+                .enumerate()
+                .all(|(bit, c)| c == 'x' || u32::from(c == '1') == field >> bit & 1)
+        };
+        if set.is_some() {
+            let mut any = false;
+            loop {
+                any |= pattern(rest);
+                match rest.strip_prefix(',') {
+                    Some(after) => *rest = after,
+                    None => break,
+                }
+            }
+            *rest = rest.strip_prefix('}').expect("a closing brace");
+            any
+        } else if let Some(after) = rest.strip_prefix("==") {
+            *rest = after;
+            pattern(rest)
+        } else if let Some(after) = rest.strip_prefix("!=") {
+            *rest = after;
+            !pattern(rest)
+        } else {
+            panic!("a comparison after {name}")
+        }
+    }
+}
+
+/// Whether a chip of the CPU we present has an instruction of the model's list: its feature column holds.
+fn presented(feature: &str) -> bool {
+    Holds {
+        fields: &[],
+        word: 0,
+    }
+    .of(feature)
+}
+
+/// One of Arm's forms (crates/arm64/arm/a64-forms.txt, taken from Arm's machine readable specification): its fixed
+/// bits, the condition under which it exists, and its fields.
+struct ArmForm {
+    name: String,
+    mask: u32,
+    value: u32,
+    condition: String,
+    fields: Vec<(String, u32, u32)>,
+}
+
+/// Arm's forms, and for each value of a word's bits 31 to 21 the forms whose fixed bits there agree with it.
+fn arm_forms() -> &'static (Vec<ArmForm>, Vec<Vec<usize>>) {
+    static FORMS: std::sync::OnceLock<(Vec<ArmForm>, Vec<Vec<usize>>)> = std::sync::OnceLock::new();
+    FORMS.get_or_init(|| {
+        let forms: Vec<ArmForm> = include_str!("../../arm64/arm/a64-forms.txt")
+            .lines()
+            .filter(|line| !line.starts_with('#') && !line.is_empty())
+            .map(|line| {
+                let parts: Vec<&str> = line.split(' ').collect();
+                let hex = |s: &str| u32::from_str_radix(&s[2..], 16).expect("hexadecimal");
+                ArmForm {
+                    name: parts[0].to_string(),
+                    condition: parts[2].to_string(),
+                    mask: hex(parts[3]),
+                    value: hex(parts[4]),
+                    fields: parts[7..]
+                        .iter()
+                        .map(|field| {
+                            let f: Vec<&str> = field.split(':').collect();
+                            (
+                                f[0].to_string(),
+                                f[1].parse().expect("a low bit"),
+                                f[2].parse().expect("a width"),
+                            )
+                        })
+                        .collect(),
+                }
+            })
+            .collect();
+        let top = u32::MAX << 21;
+        let index = (0..1u32 << 11)
+            .map(|key| {
+                (forms.iter().enumerate())
+                    .filter(|(_, f)| (key << 21 ^ f.value) & f.mask & top == 0)
+                    .map(|(k, _)| k)
+                    .collect()
+            })
+            .collect();
+        (forms, index)
+    })
+}
+
+/// The features Arm's decode pseudocode checks within a form, beyond its condition, by form (Arm ARM: PMULL, `if size
+/// == '11' && !IsFeatureImplemented(FEAT_PMULL) then UNDEFINED`; SCVTF, UCVTF, FCVTZS and FCVTZU (vector and scalar,
+/// fixed-point), `if immh == '001x' && !IsFeatureImplemented(FEAT_FP16) then UNDEFINED`); and for MRS and MSR
+/// (register), the feature each system register EL0 may reach exists with (Arm's register index: DIT FEAT_DIT, SSBS
+/// FEAT_SSBS, TCO FEAT_MTE, RNDR and RNDRRS FEAT_RNG, CNTPCTSS_EL0 and CNTVCTSS_EL0 FEAT_ECV, SVCR FEAT_SME, TPIDR2_EL0
+/// FEAT_SME): an access to one without it is UNDEFINED.
+const DECODE_CHECKS: [(&str, &str); 25] = [
+    ("PMULL_asimddiff_L", "(size!='11'||FEAT_PMULL)"),
+    ("SCVTF_asimdshf_C", FP16_FIXED_POINT),
+    ("UCVTF_asimdshf_C", FP16_FIXED_POINT),
+    ("FCVTZS_asimdshf_C", FP16_FIXED_POINT),
+    ("FCVTZU_asimdshf_C", FP16_FIXED_POINT),
+    ("SCVTF_asisdshf_C", FP16_FIXED_POINT),
+    ("UCVTF_asisdshf_C", FP16_FIXED_POINT),
+    ("FCVTZS_asisdshf_C", FP16_FIXED_POINT),
+    ("FCVTZU_asisdshf_C", FP16_FIXED_POINT),
+    (
+        "MRS_RS_systemmove",
+        "(!(o0=='1'&&op1=='011'&&CRn=='0100'&&CRm=='0010'&&op2=='101')||FEAT_DIT)",
+    ),
+    (
+        "MSR_SR_systemmove",
+        "(!(o0=='1'&&op1=='011'&&CRn=='0100'&&CRm=='0010'&&op2=='101')||FEAT_DIT)",
+    ),
+    (
+        "MRS_RS_systemmove",
+        "(!(o0=='1'&&op1=='011'&&CRn=='0100'&&CRm=='0010'&&op2=='110')||FEAT_SSBS)",
+    ),
+    (
+        "MSR_SR_systemmove",
+        "(!(o0=='1'&&op1=='011'&&CRn=='0100'&&CRm=='0010'&&op2=='110')||FEAT_SSBS)",
+    ),
+    (
+        "MRS_RS_systemmove",
+        "(!(o0=='1'&&op1=='011'&&CRn=='0100'&&CRm=='0010'&&op2=='111')||FEAT_MTE)",
+    ),
+    (
+        "MSR_SR_systemmove",
+        "(!(o0=='1'&&op1=='011'&&CRn=='0100'&&CRm=='0010'&&op2=='111')||FEAT_MTE)",
+    ),
+    (
+        "MRS_RS_systemmove",
+        "(!(o0=='1'&&op1=='011'&&CRn=='0010'&&CRm=='0100'&&op2=='00x')||FEAT_RNG)",
+    ),
+    (
+        "MSR_SR_systemmove",
+        "(!(o0=='1'&&op1=='011'&&CRn=='0010'&&CRm=='0100'&&op2=='00x')||FEAT_RNG)",
+    ),
+    (
+        "MRS_RS_systemmove",
+        "(!(o0=='1'&&op1=='011'&&CRn=='1110'&&CRm=='0000'&&op2=='101')||FEAT_ECV)",
+    ),
+    (
+        "MSR_SR_systemmove",
+        "(!(o0=='1'&&op1=='011'&&CRn=='1110'&&CRm=='0000'&&op2=='101')||FEAT_ECV)",
+    ),
+    (
+        "MRS_RS_systemmove",
+        "(!(o0=='1'&&op1=='011'&&CRn=='1110'&&CRm=='0000'&&op2=='110')||FEAT_ECV)",
+    ),
+    (
+        "MSR_SR_systemmove",
+        "(!(o0=='1'&&op1=='011'&&CRn=='1110'&&CRm=='0000'&&op2=='110')||FEAT_ECV)",
+    ),
+    (
+        "MRS_RS_systemmove",
+        "(!(o0=='1'&&op1=='011'&&CRn=='0100'&&CRm=='0010'&&op2=='010')||FEAT_SME)",
+    ),
+    (
+        "MSR_SR_systemmove",
+        "(!(o0=='1'&&op1=='011'&&CRn=='0100'&&CRm=='0010'&&op2=='010')||FEAT_SME)",
+    ),
+    (
+        "MRS_RS_systemmove",
+        "(!(o0=='1'&&op1=='011'&&CRn=='1101'&&CRm=='0000'&&op2=='101')||FEAT_SME)",
+    ),
+    (
+        "MSR_SR_systemmove",
+        "(!(o0=='1'&&op1=='011'&&CRn=='1101'&&CRm=='0000'&&op2=='101')||FEAT_SME)",
+    ),
+];
+
+/// SCVTF, UCVTF, FCVTZS and FCVTZU with a fixed point: half precision where immh is 001x.
+const FP16_FIXED_POINT: &str = "(immh!='001x'||FEAT_FP16)";
+
+/// Whether the word is an instruction of the CPU we present by Arm's forms: one of them has its fixed bits, and its
+/// condition, and any feature its decode checks ([`DECODE_CHECKS`]), hold with the features we present.
+fn arm_presented(word: u32) -> bool {
+    let (forms, index) = arm_forms();
+    index[(word >> 21) as usize].iter().any(|&k| {
+        let form = &forms[k];
+        let holds = Holds {
+            fields: &form.fields,
+            word,
+        };
+        word & form.mask == form.value
+            && holds.of(&form.condition)
+            && (DECODE_CHECKS.iter())
+                .filter(|(name, _)| *name == form.name)
+                .all(|(_, check)| holds.of(check))
+    })
+}
+
+/// The model's listed instruction of a word, by the fixed bits that fix most bits first.
+fn listed(word: u32) -> Option<<Arm64<User> as ProcessorArchitecture>::Instruction> {
+    type Listed = Vec<(
+        u32,
+        u32,
+        <Arm64<User> as ProcessorArchitecture>::Instruction,
+    )>;
+    static LISTED: std::sync::OnceLock<Listed> = std::sync::OnceLock::new();
+    let listed = LISTED.get_or_init(|| {
+        let mut listed: Listed = Arm64::<User>::list_instructions()
+            .map(|i| {
+                let fixed = i.to_fixed_bits();
+                (fixed.mask, fixed.value, i)
+            })
+            .collect();
+        listed.sort_by_key(|(mask, ..)| Reverse(mask.count_ones()));
+        listed
+    });
+    (listed.iter())
+        .find(|(mask, value, _)| word & mask == *value)
+        .map(|&(.., i)| i)
+}
+
+/// Whether a guest word raises an undefined instruction on a chip of the CPU we present before it does anything (Arm
+/// ARM: an unallocated encoding, or one of a feature the chip lacks, is UNDEFINED): no instruction of the model's list
+/// has it (the list holds every A64 encoding of Arm's release, the operand values its conditions exclude left out), or
+/// no form of Arm's that exists on the CPU we present has it, and the model's instruction of it is not a hint, which a
+/// chip without its feature runs as that hint.
+fn raises_undefined(word: u32) -> bool {
+    match listed(word) {
+        None => true,
+        Some(i) => {
+            !arm_presented(word)
+                && !i
+                    .to_every_level()
+                    .is_some_and(|i| i.is_executed_as_hint_without_feature())
+        }
+    }
+}
+
+/// Every behavior a chip of the CPU we present may have for the instruction (the model lists each chip's, those of a
+/// chip without the instruction's feature too): where the CPU we present has the feature, every one but a chip's
+/// without it; where it has not, a chip's without it, or all the model lists where it lists none such (a hint, which a
+/// chip without its feature runs as that hint). A word of it the CPU we present lacks by Arm's forms raises at once
+/// ([`raises_undefined`]).
+fn presented_behaviors(
+    instruction: <Arm64<User> as ProcessorArchitecture>::Instruction,
+) -> Vec<Behavior> {
+    let all: Vec<Behavior> = Arm64::<User>::list_known_behaviors(instruction).collect();
+    let lacking = |b: &Behavior| matches!(b, PreciseInstruction::Unimplemented(_));
+    let feature = instruction
+        .to_every_level()
+        .and_then(|i| i.to_record())
+        .map(|record| record.feature);
+    match feature {
+        Some(feature) if !presented(feature) && all.iter().any(lacking) => {
+            all.into_iter().filter(lacking).collect()
+        }
+        Some(feature) if !presented(feature) => all,
+        _ => all.into_iter().filter(|b| !lacking(b)).collect(),
+    }
+}
+
+/// The name of a behavior's kind in the model, to count agreements by.
+fn kind_of_behavior(behavior: &Behavior) -> &'static str {
+    match behavior {
+        PreciseInstruction::Documented(_) => "Documented",
+        PreciseInstruction::LoadStore { .. } => "LoadStore",
+        PreciseInstruction::Brk => "Brk",
+        PreciseInstruction::Rdvl(_) => "Rdvl",
+        PreciseInstruction::WaitForInterrupt(_) => "WaitForInterrupt",
+        PreciseInstruction::SystemRegisterMove { .. } => "SystemRegisterMove",
+        PreciseInstruction::MrsCtrEl0 { .. } => "MrsCtrEl0",
+        PreciseInstruction::Scalable { .. } => "Scalable",
+        PreciseInstruction::ScalableAccess { .. } => "ScalableAccess",
+        PreciseInstruction::TagAccess { .. } => "TagAccess",
+        PreciseInstruction::Structure { .. } => "Structure",
+        PreciseInstruction::Unimplemented(_) => "Unimplemented",
+        PreciseInstruction::LevelSpecific(_) => "LevelSpecific",
+    }
+}
+
+/// The chip of the CPU we present: each instruction's first behavior a chip of it may have ([`presented_behaviors`]).
 fn chip() -> Chip {
     let mut chip: Chip = Arm64::<User>::list_instructions()
         .map(|instruction| {
             let fixed = instruction.to_fixed_bits();
-            let first = Arm64::<User>::list_known_behaviors(instruction).next();
+            let first = presented_behaviors(instruction).into_iter().next();
             (fixed.mask, fixed.value, first)
         })
         .collect();
@@ -353,17 +725,14 @@ fn simulate(
     memory: &mut Memory,
 ) -> Option<Exception> {
     let at = processor.program_counter;
-    // `dc cvau`, `dc cvac`, `dc civac` (Arm ARM: SYS, op1 3, CRn 7, CRm 11, 10 or 14, op2 1), which the model does not
-    // list: a cache clean changes no register and no byte of memory.
-    if [0xd50b_7b20, 0xd50b_7a20, 0xd50b_7e20].contains(&(word & 0xffff_ffe0)) {
-        processor.program_counter += 4;
-        return None;
-    }
-    let precise = chip
+    let Some(precise) = chip
         .iter()
         .find(|(mask, value, _)| word & mask == *value)
         .and_then(|(.., first)| *first)
-        .unwrap_or_else(|| panic!("the model knows a behavior of {word:#010x} at {at:#x}"));
+    else {
+        return at_el0(word, processor, memory)
+            .unwrap_or_else(|| panic!("the model knows a behavior of {word:#010x} at {at:#x}"));
+    };
     let mut changes: Vec<MemoryDelta<'_, Arm64<User>>> = Vec::new();
     let snapshot = MemorySnapshot {
         mutations: memory.as_slice(),
@@ -372,6 +741,83 @@ fn simulate(
     *processor = after.processor;
     memory.extend(changes.into_iter().map(MemoryDelta::into_owned));
     processor.exception.take()
+}
+
+/// What a system instruction the model lists but knows no behavior of does at EL0 on the CPU we present, as Linux sets
+/// up EL0 (Arm ARM, SYS, SYSL, MSR (immediate), HINT; SCTLR_EL1.UCI and DZE set, UMA clear): the exception it raises, if
+/// any; none for any other word.
+///
+/// - A hint no instruction of its own takes runs as NOP.
+/// - `msr` of a PSTATE field raises an undefined instruction: SPSel, DAIFSet, DAIFClr, UAO, PAN, ALLINT and PM are
+///   EL1's, and SSBS, DIT, TCO and SVCR need features we do not present.
+/// - Every `sysl` raises one (the ones EL0 may use need FEAT_GCS).
+/// - `sys` (op1 3, CRn 7) `dc cvac`, `dc cvau`, `dc civac` (CRm 10, 11, 14) and `ic ivau` (CRm 5), op2 1, change no
+///   register and no byte, but are checked as reads of the address in Xt: one whose page is not readable faults there;
+///   `dc zva` (CRm 4, op2 1) writes zeros over the 64 bytes (DCZID_EL0 4) that hold the address, as a write is checked.
+///   Every other `sys` raises an undefined instruction: EL1's operations, and DC CVAP, DC CVADP and the tag operations
+///   need features we do not present.
+fn at_el0(
+    word: u32,
+    processor: &mut Processor<()>,
+    memory: &mut Memory,
+) -> Option<Option<Exception>> {
+    use wcontainers_processor_architecture_arm64::{AccessDirection, FaultStatus};
+    let undefined = Some(Some(Exception::UndefinedInstruction));
+    if word & 0xffff_f01f == 0xd503_201f {
+        processor.program_counter += 4;
+        return Some(None);
+    }
+    if word & 0xfff8_f01f == 0xd500_401f || word & 0xfff8_0000 == 0xd528_0000 {
+        return undefined;
+    }
+    if word & 0xfff8_0000 != 0xd508_0000 {
+        return None;
+    }
+    let (op1, crn, crm, op2) = (
+        word >> 16 & 7,
+        word >> 12 & 15,
+        word >> 8 & 15,
+        word >> 5 & 7,
+    );
+    let rt = (word & 31) as usize;
+    let address = processor
+        .general_purpose_registers
+        .get(rt)
+        .copied()
+        .unwrap_or(0);
+    let write = match (op1, crn, crm, op2) {
+        (3, 7, 10 | 11 | 14 | 5, 1) => false,
+        (3, 7, 4, 1) => true,
+        _ => return undefined,
+    };
+    let start = if write { address & !63 } else { address };
+    let allowed =
+        match wcontainers_processor_architecture_arm64::memory::read_permission(memory, start) {
+            PagePermission::Mapped { data_access, .. } => {
+                data_access == DataAccess::ReadWrite
+                    || !write && data_access == DataAccess::ReadOnly
+            }
+            PagePermission::Unmapped => false,
+        };
+    if !allowed {
+        return Some(Some(Exception::DataAbort {
+            status: FaultStatus::TranslationFaultLevel3,
+            access: if write {
+                AccessDirection::Write
+            } else {
+                AccessDirection::Read
+            },
+            address,
+        }));
+    }
+    if write {
+        memory.push(MemoryDelta::ValueAssignment {
+            start,
+            bytes: Cow::Owned(vec![0; 64]),
+        });
+    }
+    processor.program_counter += 4;
+    Some(None)
 }
 
 /// What a stop says of the guest, or what the guest's own run is at: everything a guest program can read back.
@@ -556,8 +1002,9 @@ fn guest_run(chip: &Chip, p: &Program) -> Vec<State> {
             processor.program_counter += 4;
             continue;
         }
-        // The state before an instruction that raises an exception is the last.
-        if simulate(chip, word, &mut processor, &mut memory).is_some() {
+        // The state before an instruction that raises an exception is the last: one the CPU we present lacks
+        // raises an undefined instruction.
+        if raises_undefined(word) || simulate(chip, word, &mut processor, &mut memory).is_some() {
             return states;
         }
         for &(_, r, value) in p.chosen.iter().filter(|(a, ..)| *a == at) {
@@ -598,6 +1045,18 @@ fn span_at(spans: &[Span], offset: u32) -> &Span {
         .expect("a span holds every word")
 }
 
+/// A host register's value by number, as an instruction that reads the zero register by number 31 reads it.
+fn read(registers: &[u64; 31], r: u8) -> u64 {
+    registers.get(usize::from(r)).copied().unwrap_or(0)
+}
+
+/// A host register written by number: number 31, the zero register, keeps nothing (a status written to `wzr`).
+fn write(registers: &mut [u64; 31], r: u8, value: u64) {
+    if let Some(register) = registers.get_mut(usize::from(r)) {
+        *register = value;
+    }
+}
+
 /// The guest state a stop before the word at the program counter means, by its span.
 fn resolve(way: &Way, span: &Span, processor: &Processor<()>, memory: &Memory) -> State {
     let page = |memory: &Memory, offset: u64| word_at(memory, PAGE_X28 + offset);
@@ -605,7 +1064,7 @@ fn resolve(way: &Way, span: &Span, processor: &Processor<()>, memory: &Memory) -
     // the guest registers the rest of the sequence would have given them (a call's x30 among them).
     let found = processor.general_purpose_registers;
     let held_value = |held: Held| match held {
-        Held::Register(r) => found[usize::from(r)],
+        Held::Register(r) => read(&found, r),
         Held::Page(offset) => page(memory, offset.into()),
         Held::Rebased(_) => panic!("ARM64 rebases nothing"),
     };
@@ -621,24 +1080,24 @@ fn resolve(way: &Way, span: &Span, processor: &Processor<()>, memory: &Memory) -
     for fixup in &span.fixups {
         match *fixup {
             Fixup::Constant { register, value } | Fixup::Address { register, value } => {
-                h[usize::from(register)] = value;
+                write(&mut h, register, value);
             }
-            Fixup::Move { register: 31, from } => sp = found[usize::from(from)],
-            Fixup::Move { register, from } => h[usize::from(register)] = found[usize::from(from)],
-            Fixup::Forget { status, read } => {
+            Fixup::Move { register: 31, from } => sp = read(&found, from),
+            Fixup::Move { register, from } => write(&mut h, register, read(&found, from)),
+            Fixup::Forget { status, read: held } => {
                 let value = |held: Held| match held {
-                    Held::Register(r) => found[usize::from(r)],
+                    Held::Register(r) => read(&found, r),
                     Held::Page(offset) => page(memory, offset.into()),
                     Held::Rebased(_) => panic!("ARM64 rebases nothing"),
                 };
-                let same = match read {
+                let same = match held {
                     [Some(low), high] => {
                         value(low) == page(memory, EXCLUSIVE_LOW)
                             && high.is_none_or(|high| value(high) == page(memory, EXCLUSIVE_HIGH))
                     }
                     _ => false,
                 };
-                h[usize::from(status)] = u64::from(!same);
+                write(&mut h, status, u64::from(!same));
                 monitor = None;
             }
             Fixup::Remember { address, .. } => monitor = Some(held_value(address)),
@@ -648,7 +1107,7 @@ fn resolve(way: &Way, span: &Span, processor: &Processor<()>, memory: &Memory) -
         }
     }
     let value = |held: Held| match held {
-        Held::Register(r) => h[usize::from(r)],
+        Held::Register(r) => read(&h, r),
         Held::Page(offset) => page(memory, offset.into()),
         Held::Rebased(_) => panic!("ARM64 rebases nothing"),
     };
@@ -832,8 +1291,8 @@ fn run_against(p: &Program, way: &Way, translated: &Translation, guest_chip: &Ch
         if call == ANSWER {
             let word = p.code[((guest[*j].pc - p.at) / 4) as usize];
             assert!(
-                is_system_call(word),
-                "{what} is not at the system call: {word:#010x}"
+                is_answered(word),
+                "{what} is not at a system call or an `ic ivau`: {word:#010x}"
             );
         } else {
             assert_eq!(
@@ -932,9 +1391,17 @@ fn run_against(p: &Program, way: &Way, translated: &Translation, guest_chip: &Ch
             // A call of the machine way, and a `brk` any way writes in line (the Misaligned call of a check SA0
             // would make): the call its comment names.
             Some(Exception::Breakpoint { comment }) => {
-                if goes_on(comment) {
+                // The inside answers as the guest's instruction does: a system call's result in x0; `ic ivau`
+                // writes no register; where the guest's run raised there, the run ends there.
+                let answered = stops.last().map(|&(_, _, j)| j);
+                let raised = comment == ANSWER && answered == Some(guest.len() - 1);
+                if goes_on(comment) && !raised {
                     if comment == ANSWER {
-                        processor.general_purpose_registers[0] = SYSTEM_CALL_RESULT;
+                        let j = answered.expect("a stop before a call");
+                        let word = p.code[((guest[j].pc - p.at) / 4) as usize];
+                        if is_system_call(word) {
+                            processor.general_purpose_registers[0] = SYSTEM_CALL_RESULT;
+                        }
                     }
                     processor.program_counter = at + 4;
                     continue;
@@ -1808,10 +2275,10 @@ fn an_access_into_an_unmapped_page_faults_with_nothing_written() {
 /// word run as another behavior the model lists, or the harness found a difference (its message).
 #[derive(Debug)]
 enum Agreement {
-    /// Every stop resolved to a state of the guest's own run, made with the model's behavior of this index for the
-    /// guest's word in a program of one word (0 its first; another where Arm leaves a case open, or where the CPU we
-    /// present lacks the instruction, which the model lists as undefined), with the first of each in a longer one.
-    Agrees(usize),
+    /// Every stop resolved to a state of the guest's own run, made with the behavior of this index among those a chip
+    /// of the CPU we present may have for the guest's word in a program of one word (0 the first; another where Arm
+    /// leaves a case open), with the first of each in a longer one; and the kind of the first word's behavior.
+    Agrees(usize, &'static str),
     Differs(String),
 }
 
@@ -1822,21 +2289,18 @@ fn message_of(payload: Box<dyn std::any::Any + Send>) -> String {
         .expect("the harness's panics carry formatted messages")
 }
 
-/// The model's chip with the instruction of `word` running each behavior the model lists for it, in its order; the
-/// model's chip alone where it lists none (a run then says the model knows no behavior of the word).
+/// The presented chip with the instruction of `word` running each behavior a chip of the CPU we present may have for it
+/// ([`presented_behaviors`]), in the model's order; the chip alone where there is none (a run then says the model knows
+/// no behavior of the word).
 fn chips_for(word: u32) -> Vec<Chip> {
     let first = &chips().0;
     let behaviors: Vec<Chip> = first
         .iter()
         .position(|(mask, value, _)| word & *mask == *value)
         .map(|at| {
-            let instruction = Arm64::<User>::list_instructions()
-                .find(|i| {
-                    let fixed = i.to_fixed_bits();
-                    (fixed.mask, fixed.value) == (first[at].0, first[at].1)
-                })
-                .expect("each entry of the chip is a listed instruction");
-            Arm64::<User>::list_known_behaviors(instruction)
+            let instruction = listed(word).expect("each entry of the chip is a listed instruction");
+            presented_behaviors(instruction)
+                .into_iter()
                 .map(|behavior| {
                     let mut chip = first.clone();
                     chip[at].2 = Some(behavior);
@@ -1852,20 +2316,36 @@ fn chips_for(word: u32) -> Vec<Chip> {
     }
 }
 
-/// [`run`] of `p` in `way`, its panic caught as a difference: a program of one word against each behavior the model
-/// lists for its word ([`chips_for`]), a longer one against the model's first behaviors.
-fn agreement(p: &Program, way: &Way) -> Agreement {
-    let guests = match p.code[..] {
+/// The guest chips a program is judged against: for a program of one word each behavior a chip of the CPU we present
+/// may have for it ([`chips_for`]), for a longer one the presented chip's first behaviors.
+fn guests_of(p: &Program) -> Vec<Chip> {
+    match p.code[..] {
         [word] => chips_for(word),
         _ => vec![chips().0.clone()],
-    };
+    }
+}
+
+/// [`run`] of `p` in `way`, its panic caught as a difference, against each chip of [`guests_of`] in turn.
+fn agreement(p: &Program, way: &Way) -> Agreement {
+    let guests = guests_of(p);
     let translated = translation(p, way);
     let mut message = String::new();
     for (k, guest) in guests.iter().enumerate() {
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             run_against(p, way, &translated, guest)
         })) {
-            Ok(_) => return Agreement::Agrees(k),
+            Ok(_) => {
+                let kind = if raises_undefined(p.code[0]) {
+                    "Undefined"
+                } else {
+                    guest
+                        .iter()
+                        .find(|(mask, value, _)| p.code[0] & mask == *value)
+                        .and_then(|(.., behavior)| behavior.as_ref())
+                        .map_or("at EL0", kind_of_behavior)
+                };
+                return Agreement::Agrees(k, kind);
+            }
             Err(payload) => message = message_of(payload),
         }
     }
@@ -1907,8 +2387,11 @@ fn kind_of(message: &str) -> &'static str {
 struct Sweep {
     runs: u64,
     agrees: u64,
-    /// Agreements by the index of the model's behavior the guest's word ran as.
-    by_behavior: std::collections::BTreeMap<usize, u64>,
+    /// Agreements by the index of the behavior the guest's word ran as, and that behavior's kind.
+    by_behavior: std::collections::BTreeMap<(usize, &'static str), u64>,
+    /// The forms that agreed under a behavior other than the first, or as a chip without their feature.
+    unusual:
+        std::collections::BTreeMap<(usize, &'static str), std::collections::BTreeSet<&'static str>>,
     differs: std::collections::BTreeMap<String, (u64, String)>,
 }
 
@@ -1928,9 +2411,12 @@ fn sweep(what: &str, programs: &[Program], threads: usize) -> Vec<Sweep> {
                         for (way, s) in ALL_WAYS.iter().zip(sweeps.iter_mut()) {
                             s.runs += 1;
                             match agreement(p, way) {
-                                Agreement::Agrees(k) => {
+                                Agreement::Agrees(k, kind) => {
                                     s.agrees += 1;
-                                    *s.by_behavior.entry(k).or_default() += 1;
+                                    *s.by_behavior.entry((k, kind)).or_default() += 1;
+                                    if k > 0 || kind == "Unimplemented" {
+                                        s.unusual.entry((k, kind)).or_default().insert(p.name);
+                                    }
                                 }
                                 Agreement::Differs(message) => {
                                     let key = format!("{}: {}", p.name, kind_of(&message));
@@ -1966,6 +2452,9 @@ fn sweep(what: &str, programs: &[Program], threads: usize) -> Vec<Sweep> {
             for (k, n) in p.by_behavior {
                 *s.by_behavior.entry(k).or_default() += n;
             }
+            for (k, names) in p.unusual {
+                s.unusual.entry(k).or_default().extend(names);
+            }
             for (k, (n, example)) in p.differs {
                 let entry = s.differs.entry(k).or_insert((0, example));
                 entry.0 += n;
@@ -1978,7 +2467,14 @@ fn sweep(what: &str, programs: &[Program], threads: usize) -> Vec<Sweep> {
             "{what} {way:?}: runs {} agree {} differ {differing}",
             s.runs, s.agrees
         );
-        println!("    agreeing by the model's behavior: {:?}", s.by_behavior);
+        println!(
+            "    agreeing by the presented behavior and its kind: {:?}",
+            s.by_behavior
+        );
+        for ((k, kind), names) in &s.unusual {
+            let names: Vec<&str> = names.iter().copied().collect();
+            println!("    agreeing as behavior {k} ({kind}): {}", names.join(" "));
+        }
         let mut kinds: std::collections::BTreeMap<&str, u64> = std::collections::BTreeMap::new();
         for (k, (n, _)) in &s.differs {
             *kinds.entry(k.rsplit(": ").next().unwrap_or(k)).or_default() += n;
@@ -2018,10 +2514,15 @@ fn threads() -> usize {
 #[test]
 fn every_form_of_the_instruction_list_runs_as_the_guest_s_word_in_every_way() {
     let mut rng = fastrand::Rng::with_seed(0x51a7_e5a9_2ee0_0019);
+    // Eight words of each form every time; more when asked (`WORDS`), as a measurement.
+    let words: usize = std::env::var("WORDS")
+        .ok()
+        .and_then(|w| w.parse().ok())
+        .unwrap_or(8);
     let mut programs = Vec::new();
     for form in wcontainers_arm64::forms::all() {
         let name: &'static str = Box::leak(form.name.clone().into_boxed_str());
-        for _ in 0..8 {
+        for _ in 0..words {
             programs.push(program(name, &[form.word(rng.u32(..))]));
         }
     }
@@ -2061,6 +2562,27 @@ fn the_sweep_s_rules_are_the_documented_ones() {
     ] {
         assert_eq!(is_system_call(word), call, "{word:#010x}");
     }
+    // A system call and `ic ivau, x1`, x5 or xzr; not `dc cvau, x1`, `ic iallu`, `hvc #0`.
+    for (word, answered) in [
+        (0xd400_0001, true),
+        (0xd50b_7521, true),
+        (0xd50b_7525, true),
+        (0xd50b_753f, true),
+        (0xd50b_7b21, false),
+        (0xd508_751f, false),
+        (0xd400_0002, false),
+    ] {
+        assert_eq!(is_answered(word), answered, "{word:#010x}");
+    }
+    // Number 31 is the zero register: it reads as zero and keeps nothing.
+    let mut registers: [u64; 31] = core::array::from_fn(|r| r as u64 + 100);
+    assert_eq!(read(&registers, 30), 130);
+    assert_eq!(read(&registers, 31), 0);
+    write(&mut registers, 31, 7);
+    write(&mut registers, 0, 9);
+    let mut expected: [u64; 31] = core::array::from_fn(|r| r as u64 + 100);
+    expected[0] = 9;
+    assert_eq!(registers, expected);
     let loops = "a loop followed to the limit, every stop agreeing";
     let lacks = "the model knows no behavior of the guest's word";
     let out = "the stack pointer leaves the window";
@@ -2137,37 +2659,325 @@ fn a_stack_pointer_moved_past_the_window_differs_in_the_window_alone() {
                 "{found:?}"
             );
         } else {
-            assert!(matches!(found, Agreement::Agrees(0)), "{way:?}: {found:?}");
+            assert!(
+                matches!(found, Agreement::Agrees(0, "Documented")),
+                "{way:?}: {found:?}"
+            );
         }
         let found = agreement(&inside, &way);
-        assert!(matches!(found, Agreement::Agrees(0)), "{way:?}: {found:?}");
-    }
-}
-
-/// An instruction the CPU we present lacks: `aese v1.16b, v29.16b` (the AES feature) is refused as an illegal
-/// instruction, which the model lists as one of its behaviors, the one under which the guest's word raises at once. A
-/// program of one word agrees with that behavior in every way; with a `nop` after it, the guest's words run as the
-/// model's first behaviors (the word runs) and the piece's trap is a difference.
-#[test]
-fn an_instruction_the_cpu_lacks_agrees_as_the_model_s_undefined_behavior() {
-    let alone = program("aese", &[0x4e28_4ba1]);
-    let undefined = chips_for(0x4e28_4ba1)
-        .iter()
-        .position(|chip| guest_run(chip, &alone).len() == 1)
-        .expect("the model lists the word undefined");
-    let followed = program("aese, nop", &[0x4e28_4ba1, 0xd503_201f]);
-    for way in ALL_WAYS {
-        let found = agreement(&alone, &way);
         assert!(
-            matches!(found, Agreement::Agrees(k) if k == undefined),
-            "{way:?}: {found:?}, the undefined behavior is {undefined}"
-        );
-        let found = agreement(&followed, &way);
-        assert!(
-            matches!(&found, Agreement::Differs(m) if kind_of(m) == "unexplained"),
+            matches!(found, Agreement::Agrees(0, "Documented")),
             "{way:?}: {found:?}"
         );
     }
+}
+
+/// A WORD THE CPU WE PRESENT LACKS raises an undefined instruction before it does anything, alone and with a `nop` after
+/// it, and the piece agrees in every way: one of a feature it lacks (`aese v1.16b, v29.16b`, FEAT_AES; `sdot v0.4s,
+/// v1.16b, v2.16b`, FEAT_DotProd; `cpyfp [x0]!, [x1]!, x2!`, FEAT_MOPS), one whose field values need a feature it lacks
+/// (Arm's conditions: `scvtf v10.4h, v29.4h, #6`, FEAT_FP16; `pmull v3.1q, v7.1d, v11.1d`, FEAT_PMULL), one of a
+/// reserved field value no encoding has (`cnt v0.8h, v1.8h`, size 01; `ldr x0, [x1, w2, uxtb]`, option 000). A hint of
+/// a feature it lacks runs as that hint (`bti c`, `paciasp`): nothing changes but the program counter.
+#[test]
+fn a_word_the_cpu_lacks_raises_at_once_and_a_hint_runs_as_one() {
+    for (name, word) in [
+        ("aese", 0x4e28_4ba1),
+        ("sdot", 0x4e82_9420),
+        ("cpyfp", 0x1901_0440),
+        ("scvtf .4h", 0x0f1a_e7aa),
+        ("pmull .1q", 0x0eeb_e0e3),
+        ("cnt .8h", 0x4e60_5820),
+        ("ldr uxtb", 0xf862_0820),
+    ] {
+        let alone = program(name, &[word]);
+        let followed = program(name, &[word, 0xd503_201f]);
+        for p in [&alone, &followed] {
+            assert_eq!(guest_run(&chips().0, p).len(), 1, "{name}");
+            for way in ALL_WAYS {
+                let found = agreement(p, &way);
+                assert!(
+                    matches!(found, Agreement::Agrees(0, "Undefined")),
+                    "{name} {way:?}: {found:?}"
+                );
+            }
+        }
+    }
+    for (name, word) in [("bti c", 0xd503_245f), ("paciasp", 0xd503_233f)] {
+        let p = program(name, &[word]);
+        runs_to_its_end(
+            &p,
+            "Documented",
+            &[(30, GUEST + 0x400), (0, registers()[0])],
+        );
+    }
+}
+
+/// SYSTEM INSTRUCTIONS AT EL0 ([`at_el0`]): `msr daifset, #2`, `sysl x0, #0, c0, c0, #0` and `ic iallu` raise an
+/// undefined instruction before they do anything; `dc cvau, x1` and `ic ivau, x1` on the data change nothing, and on an
+/// unmapped address (x5) fault there (`ic ivau` in the inside, which answers it); `dc zva, x1` from 16 bytes into the data zeroes its first 64 bytes and no more
+/// (read back by `ldr x6, [x3]` and `ldr x7, [x3, #64]`); `hint #0x7f`, a hint of no instruction, runs as NOP.
+#[test]
+fn a_system_instruction_does_at_el0_what_the_cpu_we_present_does() {
+    for (name, word) in [
+        ("msr daifset", 0xd503_42df),
+        ("sysl", 0xd528_0000),
+        ("ic iallu", 0xd508_751f),
+    ] {
+        let p = program(name, &[word]);
+        assert_eq!(guest_run(&chips().0, &p).len(), 1, "{name}");
+        for way in ALL_WAYS {
+            let found = agreement(&p, &way);
+            assert!(
+                matches!(found, Agreement::Agrees(0, "at EL0")),
+                "{name} {way:?}: {found:?}"
+            );
+        }
+    }
+    runs_to_its_end(&program("dc cvau", &[0xd50b_7b21]), "at EL0", &[(1, DATA)]);
+    // `ic ivau` is the inside's: the machine way's goes on after it, the others leave the piece at its call.
+    each(&[(program("ic ivau", &[0xd50b_7521]), &ALL_WAYS, |_| {
+        Ends::MachineGoesOn(ANSWER)
+    })]);
+    for (name, word) in [("dc cvau", 0xd50b_7b21), ("ic ivau", 0xd50b_7521)] {
+        let found = agreement(&program(name, &[word]), &Way::Machine);
+        assert!(
+            matches!(found, Agreement::Agrees(0, "at EL0")),
+            "{name}: {found:?}"
+        );
+        let unmapped = program(name, &[word & !31 | 5]);
+        assert_eq!(guest_run(&chips().0, &unmapped).len(), 1, "{name}");
+        for way in ALL_WAYS {
+            let found = agreement(&unmapped, &way);
+            assert!(
+                matches!(found, Agreement::Agrees(0, "at EL0")),
+                "{name} unmapped {way:?}: {found:?}"
+            );
+        }
+    }
+    // `dc cvau` faults in the piece itself; `ic ivau` is the inside's, which raises the guest's fault.
+    each(&[(
+        program("dc cvau unmapped", &[0xd50b_7b25]),
+        &ALL_WAYS,
+        |_| Ends::Fault,
+    )]);
+    each(&[(
+        program("ic ivau unmapped", &[0xd50b_7525]),
+        &ALL_WAYS,
+        |_| Ends::Call(ANSWER),
+    )]);
+    let after: u64 = u64::from_le_bytes(core::array::from_fn(|k| {
+        (64 + k as u8).wrapping_mul(37) ^ 0x5a
+    }));
+    let p =
+        program("dc zva, ldr, ldr", &[0xd50b_7421, 0xf940_0066, 0xf940_2067]).with(1, DATA + 16);
+    runs_to_its_end(&p, "at EL0", &[(6, 0), (7, after)]);
+    runs_to_its_end(
+        &program("hint #0x7f", &[0xd503_2fff]),
+        "at EL0",
+        &[(0, registers()[0])],
+    );
+}
+
+/// THE ZERO REGISTER WHERE A STOP NAMES IT: `blr xzr` goes to address 0 with x30 the word after it; `stxr wzr, x2, [x1]`
+/// after `ldxr x5, [x1]` stores x2 and writes its status nowhere (read back by `ldr x6, [x1]`).
+#[test]
+fn a_branch_through_or_a_status_into_the_zero_register_runs_as_the_guest_s() {
+    let p = program("blr xzr", &[0xd63f_03e0]);
+    for way in ALL_WAYS {
+        let found = agreement(&p, &way);
+        assert!(
+            matches!(found, Agreement::Agrees(0, "Documented")),
+            "{way:?}: {found:?}"
+        );
+        let ran = run(&p, &way);
+        assert_eq!(ran.left, Left::Exit(0), "{way:?}");
+        assert_eq!(
+            ran.guest.last().map(|s| s.x[30]),
+            Some(GUEST + 4),
+            "{way:?}"
+        );
+    }
+    let old: u64 = 0x1122_3344_5566_7788;
+    let mut p = program(
+        "ldxr, stxr wzr, ldr",
+        &[0xc85f_7c25, 0xc81f_7c22, 0xf940_0026],
+    )
+    .with(2, 0xabcd);
+    p.data = vec![(DATA, old.to_le_bytes().to_vec())];
+    runs_to_its_end(&p, "LoadStore", &[(5, old), (6, 0xabcd)]);
+}
+
+/// [`presented`] as the list's feature column is documented (listing.rs `InstructionRecord::feature`: `&` all of, `|`
+/// any of), with the features of the CPU we present, which are the translator's; and the number of the model's listed
+/// instructions a chip of it has (counted from `a64-instructions.tsv`'s feature column: 369 `base` and 846 of FP,
+/// AdvSIMD, CRC32 or LSE alone).
+#[test]
+fn the_presented_features_are_the_cpu_we_present_s() {
+    assert_eq!(PRESENTED, wcontainers_arm64::forms::OFFERED_FEATURES);
+    for (feature, has) in [
+        ("base", true),
+        ("FEAT_FP", true),
+        ("FEAT_AdvSIMD", true),
+        ("FEAT_CRC32", true),
+        ("FEAT_LSE", true),
+        ("FEAT_SVE", false),
+        ("FEAT_MOPS", false),
+        ("FEAT_SVE | FEAT_SME", false),
+        ("FEAT_AdvSIMD & FEAT_FP16", false),
+        ("FEAT_FP16 & FEAT_AdvSIMD", false),
+        ("FEAT_SVE | FEAT_LSE", true),
+        ("FEAT_LSE | FEAT_SVE", true),
+        ("FEAT_FP & FEAT_AdvSIMD", true),
+        ("(FEAT_SVE | FEAT_SME) & FEAT_BF16", false),
+        ("(FEAT_SVE | FEAT_FP) & FEAT_CRC32", true),
+        ("(FEAT_SVE | FEAT_FP) & FEAT_BF16", false),
+        ("(FEAT_SVE2 & FEAT_FP8DOT4) | FEAT_SSVE_FP8DOT4", false),
+        ("(FEAT_SVE2 & FEAT_FP8DOT4) | FEAT_LSE", true),
+        ("FEAT_LSE & (FEAT_SVE | FEAT_SME)", false),
+        ("FEAT_LSE & (FEAT_SVE | FEAT_AdvSIMD)", true),
+    ] {
+        assert_eq!(presented(feature), has, "{feature}");
+    }
+    let has = Arm64::<User>::list_instructions()
+        .filter(|i| {
+            i.to_every_level()
+                .and_then(|i| i.to_record())
+                .is_some_and(|record| presented(record.feature))
+        })
+        .count();
+    assert_eq!(has, 1215);
+    // A chip of the CPU we present has no behavior of a chip without an offered instruction's feature.
+    let crc32b = Arm64::<User>::list_instructions()
+        .find(|i| i.to_fixed_bits().value == 0x1ac0_4000)
+        .expect("crc32b is listed");
+    let kinds: Vec<_> = presented_behaviors(crc32b)
+        .iter()
+        .map(kind_of_behavior)
+        .collect();
+    assert_eq!(kinds, ["Documented"]);
+    // Arm's forms: crc32b; pmull of bytes, and of doublewords (FEAT_PMULL); scvtf of words with a fixed point, and of
+    // halves (FEAT_FP16); ldadd; `udf #0`, a form that is always undefined; a word of no form (op0 0001, unallocated).
+    let (forms, _) = arm_forms();
+    for (name, check) in DECODE_CHECKS {
+        let form = forms
+            .iter()
+            .find(|f| f.name == name)
+            .expect("a form of Arm's");
+        // Every field a check names is the form's: the check reads.
+        let word = form.value;
+        Holds {
+            fields: &form.fields,
+            word,
+        }
+        .of(check);
+    }
+    // `msr ssbs, x29`, `mrs x0, dit`, `mrs x0, rndr`, `mrs x0, cntvctss_el0` need features we do not present; `mrs x0,
+    // nzcv`, `mrs x0, tpidr_el0` do not.
+    for (word, has) in [
+        (0xd51b_42dd, false),
+        (0xd53b_42a0, false),
+        (0xd53b_2400, false),
+        (0xd53b_e0c0, false),
+        (0xd53b_4200, true),
+        (0xd53b_d040, true),
+    ] {
+        assert_eq!(arm_presented(word), has, "{word:#010x}");
+    }
+    for (word, has) in [
+        (0x1ac2_4020, true),
+        (0x0e2b_e0e3, true),
+        (0x0eeb_e0e3, false),
+        (0x4f3a_e7aa, true),
+        (0x0f1a_e7aa, false),
+        (0xf822_0025, true),
+        (0x0000_0000, true),
+        (0x0200_0000, false),
+    ] {
+        assert_eq!(arm_presented(word), has, "{word:#010x}");
+    }
+}
+
+/// Runs `p` in every way against the guest chips it is judged by ([`guests_of`]): the piece agrees with the guest's
+/// run under a behavior of the kind `kind`, leaves at the exit of the word after its last, and the guest's state there
+/// holds each register's value of `values`, stated from the instructions' documentation.
+fn runs_to_its_end(p: &Program, kind: &str, values: &[(usize, u64)]) {
+    let end = p.at + 4 * p.code.len() as u64;
+    let guests = guests_of(p);
+    for way in ALL_WAYS {
+        let k = match agreement(p, &way) {
+            Agreement::Agrees(k, found) => {
+                assert_eq!(found, kind, "{} {way:?}", p.name);
+                k
+            }
+            Agreement::Differs(message) => panic!("{} {way:?}: {message}", p.name),
+        };
+        let ran = run_against(p, &way, &translation(p, &way), &guests[k]);
+        assert_eq!(ran.left, Left::Exit(end), "{} {way:?}", p.name);
+        let last = ran.guest.last().expect("a state");
+        assert_eq!(last.pc, end, "{} {way:?}", p.name);
+        for &(r, value) in values {
+            assert_eq!(last.x[r], value, "{} {way:?}: x{r}", p.name);
+        }
+    }
+}
+
+/// AN INSTRUCTION OF AN OFFERED FEATURE RUNS, with its documented effect, in every way (never refused as one the CPU
+/// lacks): CRC32 (FEAT_CRC32), the CRC-32 and CRC-32C check values of "123456789" (0xcbf43926, 0xe3069283; the
+/// instructions neither invert before nor after, so the state is their inverse from all ones) and of "a" (0xe8b7be43);
+/// LSE (FEAT_LSE) `ldadd`, `swp` and `cas` on a doubleword the program sets; Advanced SIMD (FEAT_AdvSIMD) `dup`,
+/// `add` and `umov`; floating point (FEAT_FP) `fmov` immediates, `fadd` and `fcvtzs`.
+#[test]
+fn an_instruction_of_an_offered_feature_runs_with_its_documented_effect() {
+    let old: u64 = 0x1122_3344_5566_7788;
+    let with_data = |name, code: &[u32]| {
+        let mut p = program(name, code);
+        p.data = vec![(DATA, old.to_le_bytes().to_vec())];
+        p
+    };
+    // crc32b w0, w1, w2: "a" from all ones.
+    let p = program("crc32b", &[0x1ac2_4020])
+        .with(1, 0xffff_ffff)
+        .with(2, 0x61);
+    runs_to_its_end(&p, "Documented", &[(0, !0xe8b7_be43u32 as u64)]);
+    // crc32x w0, w1, x2; crc32b w0, w0, w3: "12345678" then "9".
+    let p = program("crc32x, crc32b", &[0x9ac2_4c20, 0x1ac3_4000])
+        .with(1, 0xffff_ffff)
+        .with(2, u64::from_le_bytes(*b"12345678"))
+        .with(3, 0x39);
+    runs_to_its_end(&p, "Documented", &[(0, !0xcbf4_3926u32 as u64)]);
+    // crc32cx w0, w1, x2; crc32cb w0, w0, w3.
+    let p = program("crc32cx, crc32cb", &[0x9ac2_5c20, 0x1ac3_5000])
+        .with(1, 0xffff_ffff)
+        .with(2, u64::from_le_bytes(*b"12345678"))
+        .with(3, 0x39);
+    runs_to_its_end(&p, "Documented", &[(0, !0xe306_9283u32 as u64)]);
+    // ldadd x2, x5, [x1]: x5 the old doubleword; alone, and with ldr x6, [x1] after it, the sum stored.
+    let p = with_data("ldadd", &[0xf822_0025]).with(2, 0x1111);
+    runs_to_its_end(&p, "LoadStore", &[(5, old)]);
+    let p = with_data("ldadd, ldr", &[0xf822_0025, 0xf940_0026]).with(2, 0x1111);
+    runs_to_its_end(&p, "LoadStore", &[(5, old), (6, old + 0x1111)]);
+    // swp x2, x5, [x1]; ldr x6, [x1].
+    let p = with_data("swp, ldr", &[0xf822_8025, 0xf940_0026]).with(2, 0xabcd);
+    runs_to_its_end(&p, "LoadStore", &[(5, old), (6, 0xabcd)]);
+    // cas x5, x6, [x1] with x5 the doubleword: x6 stored; ldr x7, [x1].
+    let p = with_data("cas, ldr", &[0xc8a5_7c26, 0xf940_0027])
+        .with(5, old)
+        .with(6, 0xabcd);
+    runs_to_its_end(&p, "LoadStore", &[(5, old), (7, 0xabcd)]);
+    // dup v1.4s, w1; dup v2.4s, w2; add v0.4s, v1.4s, v2.4s; umov w5, v0.s[3].
+    let p = program(
+        "dup, dup, add, umov",
+        &[0x4e04_0c21, 0x4e04_0c42, 0x4ea2_8420, 0x0e1c_3c05],
+    )
+    .with(1, 0x1000_0001)
+    .with(2, 0x2000_0002);
+    runs_to_its_end(&p, "Documented", &[(5, 0x3000_0003)]);
+    // fmov d1, #2.5; fmov d2, #0.5; fadd d0, d1, d2; fcvtzs x5, d0.
+    let p = program(
+        "fmov, fmov, fadd, fcvtzs",
+        &[0x1e60_9001, 0x1e6c_1002, 0x1e62_2820, 0x9e78_0005],
+    );
+    runs_to_its_end(&p, "Documented", &[(5, 3)]);
 }
 
 /// The differences no kind of [`explained`] accounts for, as `way: program: kind`.
