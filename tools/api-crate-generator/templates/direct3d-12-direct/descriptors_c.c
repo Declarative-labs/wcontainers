@@ -464,7 +464,8 @@ static HRESULT create_resource(void *self, const HEAP_PROPERTIES *properties, in
 
 static uint64_t gpu_address(void *self) { return ((StandIn *)self)->start; }
 
-/* The root views: one byte read at the address (the least a view reads). */
+/* The root views: one byte read at the address (the least a view reads). Each view below is received field by field: its
+   address, its size, and its stride, format or filled size's address. */
 static void root_view(uint32_t index, uint64_t address) {
     TABLE_INDEX = index;
     received(address);
@@ -481,6 +482,8 @@ static void vertex_buffers(void *self, uint32_t start, uint32_t count, const VER
     OM_HANDLES_NULL = views == NULL;
     for (uint32_t at = 0; at < count; at++) {
         received(views[at].location);
+        received(views[at].size);
+        received(views[at].stride);
         read_memory(views[at].location, views[at].size);
     }
 }
@@ -490,6 +493,8 @@ static void index_buffer(void *self, const INDEX_BUFFER_VIEW *view) {
     OM_HANDLES_NULL = view == NULL;
     if (!view) return;
     received(view->location);
+    received(view->size);
+    received((uint64_t)(uint32_t)view->format);
     read_memory(view->location, view->size);
 }
 
@@ -500,6 +505,7 @@ static void stream_output(void *self, uint32_t start, uint32_t count, const STRE
     OM_COUNT = count;
     for (uint32_t at = 0; at < count; at++) {
         received(views[at].location);
+        received(views[at].size);
         received(views[at].filled);
         if (views[at].size) {
             read_memory(views[at].location, views[at].size);

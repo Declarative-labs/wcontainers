@@ -21,11 +21,14 @@ fn bytes_fit_only_within_the_width() {
     assert!(fits(256, 16, 240));
     assert!(fits(256, 16, 0));
     assert!(!fits(256, 16, 241));
-    assert!(!fits(256, 256, 0));
+    // No byte read at its end is within it; one byte is not, nor anything past it.
+    assert!(fits(256, 256, 0));
     assert!(!fits(256, 256, 1));
+    assert!(!fits(256, 257, 0));
     assert!(!fits(256, u64::MAX, 1));
     assert!(!fits(256, 0, 257));
-    assert!(!fits(0, 0, 0));
+    assert!(fits(0, 0, 0));
+    assert!(!fits(0, 0, 1));
     // No overflow at the top: an offset and a need whose sum passes 2^64 do not fit.
     assert!(!fits(u64::MAX, u64::MAX - 1, 2));
     assert!(fits(u64::MAX, u64::MAX - 1, 1));
@@ -37,7 +40,8 @@ fn the_systems_address_is_its_start_plus_the_offset_within_the_width() {
     assert_eq!(system_address(0x1_0000, 256, 0, 1), Some(0x1_0000));
     assert_eq!(system_address(0x1_0000, 256, 255, 1), Some(0x1_00ff));
     assert_eq!(system_address(0x1_0000, 256, 255, 2), None);
-    assert_eq!(system_address(0x1_0000, 256, 256, 0), None);
+    assert_eq!(system_address(0x1_0000, 256, 256, 1), None);
+    assert_eq!(system_address(0x1_0000, 256, 256, 0), Some(0x1_0100), "nothing read at its end");
     // A start of zero is no address the system answered.
     assert_eq!(system_address(0, 256, 16, 1), None);
     // A start near the top whose sum passes the largest address.

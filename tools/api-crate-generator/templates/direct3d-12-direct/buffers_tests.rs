@@ -53,7 +53,8 @@ fn an_address_of_a_recorded_buffer_is_its_start_plus_the_offset() {
 fn an_address_past_the_buffer_of_another_device_or_of_no_record_is_refused() {
     let (device, other) = devices();
     let record = BufferRecord::new(&desc(1, 256), 0x7_0000).expect("a buffer");
-    assert_eq!(system_buffer_address(Some(&record), Some(device), Some(device), 256, 1), None, "an offset at the width");
+    assert_eq!(system_buffer_address(Some(&record), Some(device), Some(device), 256, 1), None, "a byte at the width");
+    assert_eq!(system_buffer_address(Some(&record), Some(device), Some(device), 256, 0), Some(0x7_0100), "nothing read at the width");
     assert_eq!(system_buffer_address(Some(&record), Some(device), Some(device), 16, 241), None, "bytes past the width");
     assert_eq!(system_buffer_address(Some(&record), Some(device), Some(device), u64::MAX, 1), None);
     assert_eq!(system_buffer_address(Some(&record), Some(other), Some(device), 16, 1), None, "a buffer of another device");

@@ -1080,6 +1080,7 @@ fn a_gpu_address_reaches_the_implementation_as_its_buffer_and_offset() {
     assert_eq!(root_view(list, COMPUTE_CBV, 0, s), root_line("SetComputeRootConstantBufferView", 0, 7411, 0), "its first byte");
     assert_eq!(root_view(list, COMPUTE_UAV, 1, s + 255), root_line("SetComputeRootUnorderedAccessView", 1, 7411, 255), "its last byte");
     assert_eq!(vertex(list, 2, &[(s + 16, 32), (s + 64, 192)]), vertex_line(2, &[(7411, 16, 32), (7411, 64, 192)]), "the second to its end");
+    assert_eq!(vertex(list, 0, &[(s + 256, 0)]), vertex_line(0, &[(7411, 256, 0)]), "no byte, at its end");
     assert_eq!(index(list, Some((s, 256))), index_line(Some((7411, 0, 256))), "the whole buffer");
     assert_eq!(index(list, None), index_line(None), "none");
     assert_eq!(stream(list, 1, s + 16, 32, s + 252), stream_line(1, Some((7411, 16, 32, 252))), "the filled size's 4 bytes to its end");
@@ -1227,19 +1228,19 @@ fn the_system_is_passed_the_buffers_address_plus_the_offset() {
     assert_eq!(received_by_the_system(|| list.set_compute_root_constant_buffer_view(0, ga(&buffer, 0))), [s], "its first byte");
     assert_eq!(received_by_the_system(|| list.set_compute_root_unordered_access_view(1, ga(&buffer, 255))), [s + 255], "its last byte");
     let views = [VertexBufferView { buffer_location: ga(&buffer, 16), size_in_bytes: 32, stride_in_bytes: 8 }, VertexBufferView { buffer_location: ga(&buffer, 64), size_in_bytes: 192, stride_in_bytes: 4 }];
-    assert_eq!(received_by_the_system(|| list.ia_set_vertex_buffers(2, &views)), [s + 16, s + 64]);
+    assert_eq!(received_by_the_system(|| list.ia_set_vertex_buffers(2, &views)), [s + 16, 32, 8, s + 64, 192, 4], "each view's address, size and stride");
     assert_eq!(stand_in_counts(), (2, 2, 0), "from slot 2, two views, an array");
     assert_eq!(received_by_the_system(|| list.ia_set_vertex_buffers(0, &[])), [0_u64; 0]);
     assert_eq!(stand_in_counts().2, 1, "none: no array (null, as the header's _In_opt_ allows)");
     let view = IndexBufferView { buffer_location: ga(&buffer, 0), size_in_bytes: 256, format: wcontainers_directx_graphics_infrastructure::enumerations::Format(R16_UINT) };
-    assert_eq!(received_by_the_system(|| list.ia_set_index_buffer(Some(&view))), [s], "the whole buffer");
+    assert_eq!(received_by_the_system(|| list.ia_set_index_buffer(Some(&view))), [s, 256, 57], "the whole buffer, its size and format");
     assert_eq!(received_by_the_system(|| list.ia_set_index_buffer(None)), [0_u64; 0]);
     assert_eq!(stand_in_counts().2, 1, "none: null");
     let output = [StreamOutputBufferView { buffer_location: Some(ga(&buffer, 16)), size_in_bytes: 32, buffer_filled_size_location: Some(ga(&buffer, 252)) }];
-    assert_eq!(received_by_the_system(|| list.so_set_targets(1, &output)), [s + 16, s + 252], "the output, then its filled size");
+    assert_eq!(received_by_the_system(|| list.so_set_targets(1, &output)), [s + 16, 32, s + 252], "the output, its size, its filled size");
     // A size of zero: both addresses unused, passed as zero whatever they are.
     let unused = [StreamOutputBufferView { buffer_location: Some(ga(&buffer, 1000)), size_in_bytes: 0, buffer_filled_size_location: None }];
-    assert_eq!(received_by_the_system(|| list.so_set_targets(1, &unused)), [0, 0]);
+    assert_eq!(received_by_the_system(|| list.so_set_targets(1, &unused)), [0, 0, 0]);
 }
 
 #[test]
@@ -1305,5 +1306,10 @@ fn a_gpu_address_passes_through_both_glues_as_its_buffer_and_offset() {
     assert_eq!(received_by_the_implementation(|| list.set_graphics_root_constant_buffer_view(2, ga(&buffer, 16))), root_line("SetGraphicsRootConstantBufferView", 2, 7491, 16));
     let views = [VertexBufferView { buffer_location: ga(&buffer, 64), size_in_bytes: 192, stride_in_bytes: 8 }];
     assert_eq!(received_by_the_implementation(|| list.ia_set_vertex_buffers(1, &views)), vertex_line(1, &[(7491, 64, 192)]));
+    let view = IndexBufferView { buffer_location: ga(&buffer, 16), size_in_bytes: 32, format: wcontainers_directx_graphics_infrastructure::enumerations::Format(R16_UINT) };
+    assert_eq!(received_by_the_implementation(|| list.ia_set_index_buffer(Some(&view))), index_line(Some((7491, 16, 32))));
+    let output = [StreamOutputBufferView { buffer_location: Some(ga(&buffer, 16)), size_in_bytes: 32, buffer_filled_size_location: Some(ga(&buffer, 128)) }];
+    assert_eq!(received_by_the_implementation(|| list.so_set_targets(0, &output)), stream_line(0, Some((7491, 16, 32, 128))));
+    assert_eq!(received_by_the_implementation(|| list.set_compute_root_unordered_access_view(1, ga(&buffer, 255))), root_line("SetComputeRootUnorderedAccessView", 1, 7491, 255));
     assert_eq!(received_by_the_implementation(|| list.set_graphics_root_constant_buffer_view(2, ga(&buffer, 256))), Vec::<String>::new(), "at its width");
 }

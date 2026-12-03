@@ -1184,10 +1184,9 @@ impl Writer<'_, '_> {
                     .and_then(|(inner, _, _)| crate::emit::named(inner))
                     .map(|k| self.record_path(&k))
                     .unwrap_or_default();
-                let _ = writeln!(text, "/// Records in a resource made with `desc` the system's GPU address of a buffer and its width (the GPU address line,\n/// src/api.rs); a resource that is no buffer, or whose address the system answers as zero, gets no record, and no\n/// address of it passes.");
+                let _ = writeln!(text, "/// Records in a resource made with `desc` the system's GPU address of a buffer and its width (the GPU address line,\n/// src/api.rs); a resource that is no buffer (whose address d3d12.h answers as zero), or whose address the system\n/// answers as zero, gets no record, and no address of it passes.");
                 let _ = writeln!(text, "fn record_buffer<A: System>(made: {enum_path}<A>, desc: &{desc_path}) -> {enum_path}<A> {{");
                 let _ = writeln!(text, "    let {enum_path}::{resource_name}(mut resource) = made else {{ return made; }};");
-                let _ = writeln!(text, "    if !crate::buffers::is_buffer(desc) {{\n        return {enum_path}::{resource_name}(resource);\n    }}");
                 let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{address}, called out\")]\n    // SAFETY: a live object whose table holds `{address}` where the metadata orders it; it takes nothing and returns a UINT64.");
                 let _ = writeln!(text, "    let start = unsafe {{ (resource.object.entry_points().{})(resource.object.raw()) }};", slot_of(address));
                 let _ = writeln!(text, "    resource.buffer = crate::buffers::BufferRecord::new(desc, start).map(std::sync::Arc::new);\n    {enum_path}::{resource_name}(resource)\n}}\n");

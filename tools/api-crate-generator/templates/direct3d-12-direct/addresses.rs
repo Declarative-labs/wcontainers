@@ -3,7 +3,8 @@
 //! offset into it.
 //!
 //! - The calling glue turns (resource, offset) into the system's address: the system's own answer for the buffer plus the
-//!   offset, only when what the system reads from there (`need` bytes, at least one) stays within the buffer's width.
+//!   offset, only when what the system reads from there (`need` bytes: one for a root view, whose size the root signature
+//!   gives) stays within the buffer's width.
 //! - The serving glue hands the C side addresses of its own, never the implementation's: each buffer it serves gets a
 //!   range of its own, `width` bytes from a start aligned as d3d12.h aligns a buffer, above every 32-bit number, and never
 //!   given twice; an address the C side passes back is decoded to (buffer, offset) by the range holding it, or refused.
@@ -17,10 +18,9 @@ pub(crate) const SERVED_BASE: u64 = 1 << 32;
 /// d3d12.h gives a buffer's address.
 pub(crate) const SERVED_ALIGNMENT: u64 = 1 << 16;
 
-/// Whether `need` bytes read at `offset` stay within a buffer `width` bytes wide: the offset is within it (at least its
-/// one byte is), and the bytes from it end at or before its end.
+/// Whether `need` bytes read at `offset` stay within a buffer `width` bytes wide: they end at or before its end.
 pub(crate) fn fits(width: u64, offset: u64, need: u64) -> bool {
-    offset < width && need <= width - offset
+    width.checked_sub(offset).is_some_and(|room| need <= room)
 }
 
 /// The system's address of the byte `offset` of a buffer whose addresses start at `start`, `width` bytes, from which the
