@@ -1424,29 +1424,45 @@ mod tests {
         assert_eq!(FlatShaderState { report_compile_error: 1, ..state }.owned(&held).map(|owned| owned.report_compile_error), Some(true), "a flag of 1");
     }
 
-    /// A program given on a screen not served or a context not held is refused and given back.
+    /// A program given on a screen not served or a context not held is refused and given back, by every maker.
     ///
     /// `taking` comes first, so the program's drop gives it back: nothing reaches the implementation and nothing is left
     /// (LeakSanitizer's check, in a build with it).
     #[cfg(all(mesa, feature = "hostile"))]
     #[test]
     fn programs_on_keys_not_held_are_given_back() {
+        use wcontainers_gallium::values::MesaShaderStage;
         #[expect(unsafe_code, reason = "caller.c defines wc_caller_program and wc_caller_leaks_now as declared here")]
         unsafe extern "C" {
             fn wc_caller_program(stage: i32) -> *mut core::ffi::c_void;
             fn wc_caller_leaks_now() -> i32;
         }
+        /// A maker of a program of a stage with streamed outputs.
+        type Maker = extern "C" fn(usize, usize, *mut core::ffi::c_void, crate::flat::FlatShaderState) -> usize;
+        let program = |stage: MesaShaderStage| {
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_program makes a nir_shader of the stage given and returns it")]
+            // SAFETY: a plain call of our own C function.
+            unsafe { wc_caller_program(stage.0) }
+        };
         let recording = Recording::new();
         let log = Arc::clone(&recording.log);
         let key = registry::keep_screen(Arc::new(Served::new(recording)));
         let context = context_create::<Recording>(key, 0, 0, 0);
         let none = crate::flat::FlatStreamOutput { register_index: 0, start_component: 0, num_components: 0, output_buffer: 0, dst_offset: 0, stream: 0 };
         let state = crate::flat::FlatShaderState { stream_output: crate::flat::FlatStreamOutputInfo { num_outputs: 0, stride: [0; 4], output: [none; 128] }, report_compile_error: 0 };
+        let makers: [(MesaShaderStage, Maker); 5] = [
+            (MesaShaderStage::MESA_SHADER_VERTEX, super::create_vs_state::<Recording>),
+            (MesaShaderStage::MESA_SHADER_FRAGMENT, super::create_fs_state::<Recording>),
+            (MesaShaderStage::MESA_SHADER_GEOMETRY, super::create_gs_state::<Recording>),
+            (MesaShaderStage::MESA_SHADER_TESS_CTRL, super::create_tcs_state::<Recording>),
+            (MesaShaderStage::MESA_SHADER_TESS_EVAL, super::create_tes_state::<Recording>),
+        ];
         for (screen, given) in [(NEVER_HANDED_OUT, context), (key, NEVER_HANDED_OUT)] {
-            #[expect(unsafe_code, reason = "caller.c: wc_caller_program makes a nir_shader of the stage given and returns it")]
-            // SAFETY: a plain call of our own C function.
-            let program = unsafe { wc_caller_program(wcontainers_gallium::values::MesaShaderStage::MESA_SHADER_FRAGMENT.0) };
-            assert_eq!(super::create_fs_state::<Recording>(screen, given, program, state), 0, "a program on a screen or a context not held");
+            for (stage, maker) in makers {
+                assert_eq!(maker(screen, given, program(stage), state), 0, "{stage:?}: a program on a screen or a context not held");
+            }
+            let compute = crate::flat::FlatComputeState { static_shared_mem: 0 };
+            assert_eq!(super::create_compute_state::<Recording>(screen, given, program(MesaShaderStage::MESA_SHADER_COMPUTE), compute), 0, "compute: a program on a screen or a context not held");
         }
         assert_eq!(log.calls().len(), 1, "nothing reached the implementation after the context: {:?}", log.calls());
         #[expect(unsafe_code, reason = "caller.c: wc_caller_leaks_now reads nothing of ours and returns a number")]

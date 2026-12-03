@@ -2111,8 +2111,9 @@ const VERTEX_ELEMENTS: i32 = 4;
 /// The (start, count, unbind) lists tried against a bound (no start where there are no `slots`).
 ///
 /// Each term in turn, the others at every pattern of 1 and 0, at: 0, the bound reached, one past it, 2^32 less the
-/// others (a 32-bit sum wraps to 0) and u32::MAX; each list once. Each pair of terms is past the bound with the rest 0,
-/// so a sum leaving one term out accepts a list.
+/// others (a 32-bit sum wraps to 0) and u32::MAX; each list once.
+///
+/// Each pair of terms is past the bound with the rest 0, so a sum leaving one term out accepts a list.
 fn slot_cases(bound: u32, unbinds: bool, slots: bool) -> Vec<[u32; 3]> {
     let terms = if unbinds { 3 } else { 2 };
     let first = if slots { 0 } else { 1 };
@@ -2247,8 +2248,9 @@ const SHADER_FILLED: &str = "ShaderState { stream_output: StreamOutputInfo { num
 /// The `pipe_compute_state` caller.c's `filled_compute_state` fills, as the implementation must receive it.
 const COMPUTE_FILLED: &str = "ComputeState { static_shared_mem: 8775 }";
 
-/// Each program's maker in caller.c's order (`which`): its Mesa stage, the pointers' middle name and the stage's type
-/// name in the Mesa compiler bridge.
+/// Each program's maker in caller.c's order (`which`).
+///
+/// Its Mesa stage, the pointers' middle name and the stage's type name in the Mesa compiler bridge.
 const PROGRAM_CALLS: [(i32, &str, &str, &str); 6] = [
     (wcontainers_gallium::values::MesaShaderStage::MESA_SHADER_VERTEX.0, "VertexShader", "vs", "Vertex"),
     (wcontainers_gallium::values::MesaShaderStage::MESA_SHADER_FRAGMENT.0, "FragmentShader", "fs", "Fragment"),
@@ -2258,7 +2260,7 @@ const PROGRAM_CALLS: [(i32, &str, &str, &str); 6] = [
     (wcontainers_gallium::values::MesaShaderStage::MESA_SHADER_COMPUTE.0, "ComputeShader", "compute", "Compute"),
 ];
 
-/// caller.c's maker of a compute program, the one whose plain data carries no streamed outputs.
+/// The number caller.c gives the maker of a compute program, whose plain data carries no streamed outputs.
 const COMPUTE: i32 = 5;
 
 /// The forms of a program (p_defines.h:802, enum pipe_shader_ir): TGSI, NIR, and one past them that Mesa declares not.
@@ -2269,8 +2271,9 @@ const NO_FORM: u32 = 2;
 /// The most streamed outputs a program's plain data counts (p_state.h:76, PIPE_MAX_SO_OUTPUTS).
 const STREAMED_OUTPUTS: u32 = 128;
 
-/// The program at `address` as the implementation receives it: the Mesa compiler bridge's received program of `stage`,
-/// holding that very shader (as Rust's derived Debug shows the bridge's type).
+/// The program at `address` as the implementation receives it.
+///
+/// The Mesa compiler bridge's received program of `stage`, holding that very shader (as Rust's derived Debug shows it).
 fn received(address: usize, stage: &str) -> String {
     format!("Received {{ nir: {address:#x}, _stage: PhantomData<fn() -> wcontainers_mesa_compiler_direct::stage::{stage}>, _thread: PhantomData<*const ()> }}")
 }
@@ -2282,18 +2285,35 @@ fn program_of(stage: i32) -> usize {
     unsafe { wc_caller_program(stage) }
 }
 
+/// The plain data of a program wc_caller_program_create gives.
+#[derive(Clone, Copy)]
+enum Filled {
+    /// Zero, with streamed outputs counted.
+    Zero,
+    /// caller.c's own (`filled_shader_state`, `filled_compute_state`).
+    Own,
+    /// Zero, with streamed outputs counted and each output numbered by its place.
+    Numbered,
+}
+
 /// Makes a program through the context's maker `which` (wc_caller_program_create's arguments); the state made or 0.
-fn program_made(context: usize, which: i32, given: bool, form: u32, program: usize, filled: bool, num_outputs: u32) -> usize {
+fn program_made(context: usize, which: i32, given: bool, form: u32, program: usize, filled: Filled, num_outputs: u32) -> usize {
+    let filled = match filled {
+        Filled::Zero => 0,
+        Filled::Own => 1,
+        Filled::Numbered => 2,
+    };
     #[expect(unsafe_code, reason = "caller.c: wc_caller_program_create takes a live context of wc_caller_context's, and a program it owns or none, which it gives to the maker")]
     // SAFETY: the context is live; the program is caller.c's own, given up by this call when the form is NIR.
-    unsafe { wc_caller_program_create(context, which, i32::from(given), form, program, i32::from(filled), num_outputs) }
+    unsafe { wc_caller_program_create(context, which, i32::from(given), form, program, filled, num_outputs) }
 }
 
 /// Every program of each stage made from Mesa's shader, bound, unbound and given back.
 ///
 /// The implementation receives the very shader Mesa gave, as the bridge's received program of its stage, with the
-/// plain data caller.c filled; a binding or a give back of a program already given back reaches nothing; no value of
-/// the implementation and no memory is left. A process of its own.
+/// plain data caller.c filled. A binding or a give back of a program already given back reaches nothing.
+///
+/// No value of the implementation and no memory is left. A process of its own.
 #[test]
 fn programs_made_bound_and_given_back() {
     panicking_runs(&["programs".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
@@ -2302,24 +2322,33 @@ fn programs_made_bound_and_given_back() {
 /// Every program Mesa gives in a way a driver must refuse is refused, and given back where the driver owns it.
 ///
 /// No structure; a structure of another form (TGSI, or none Mesa declares: no program the driver owns, which its maker
-/// then gives back itself); no program; a program of each other stage; more streamed outputs counted than its 128. None
-/// reaches the implementation, and nothing is left. A structure counting all 128 is taken. A process of its own.
+/// then gives back itself); no program; a program of each other stage; more streamed outputs counted than its 128.
+///
+/// None reaches the implementation, and nothing is left. One counting all 128, each output numbered by its place, is
+/// taken as given. A process of its own.
 #[test]
 fn programs_refused_and_given_back() {
     panicking_runs(&["refused programs".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// Programs the implementation refuses, or whose calls panic: Mesa is given none, the implementation received each, and
-/// nothing is left (each run a process of its own).
+/// Programs the implementation refuses, or whose calls panic, are none.
+///
+/// Mesa is given none, the implementation received each, and nothing is left (each run a process of its own).
 #[test]
 fn programs_the_implementation_refuses_are_none() {
     panicking_runs(&["refused program".to_string(), "panicking program".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// The plain data of an unfilled program counting `num_outputs` streamed outputs, as the implementation receives it.
-fn zero_shader_state(num_outputs: u32) -> String {
-    let none = wcontainers_gallium::StreamOutput { register_index: 0, start_component: 0, num_components: 0, output_buffer: 0, dst_offset: 0, stream: 0 };
-    format!("{:?}", wcontainers_gallium::ShaderState { stream_output: wcontainers_gallium::StreamOutputInfo { num_outputs, stride: [0; 4], output: [none; 128] }, report_compile_error: false })
+/// The plain data of a program whose outputs caller.c numbers, counting `num_outputs`, as the implementation receives it.
+///
+/// Output i: register_index i % 64, start_component i % 4, num_components i % 8, output_buffer i / 8 % 8, dst_offset i,
+/// stream i / 4 % 4 (wc_caller_program_create's numbering, each within its width).
+fn numbered_shader_state(num_outputs: u32) -> String {
+    let output = std::array::from_fn(|at| {
+        let i = u32::try_from(at).unwrap_or(u32::MAX);
+        wcontainers_gallium::StreamOutput { register_index: i % 64, start_component: i % 4, num_components: i % 8, output_buffer: i / 8 % 8, dst_offset: i, stream: i / 4 % 4 }
+    });
+    format!("{:?}", wcontainers_gallium::ShaderState { stream_output: wcontainers_gallium::StreamOutputInfo { num_outputs, stride: [0; 4], output }, report_compile_error: false })
 }
 
 /// Runs a run of programs in the process `one_panicking_run` makes for it; None for a run of another name.
@@ -2346,7 +2375,7 @@ fn program_run(run: &str) -> Option<Result<(), String>> {
             match run {
                 "programs" => {
                     let program = program_of(stage);
-                    let state = program_made(context, which, true, NIR, program, true, 0);
+                    let state = program_made(context, which, true, NIR, program, Filled::Own, 0);
                     same(state != 0, true, &format!("{short}: the program made"))?;
                     let made_object = object(kind, made);
                     made += 1;
@@ -2371,14 +2400,14 @@ fn program_run(run: &str) -> Option<Result<(), String>> {
                     ]);
                 }
                 "refused programs" => {
-                    let mut refused = vec![("no structure", false, NIR, program_of(stage), true, 0), ("no program", true, NIR, 0, true, 0)];
+                    let mut refused = vec![("no structure", false, NIR, program_of(stage), Filled::Own, 0), ("no program", true, NIR, 0, Filled::Own, 0)];
                     for (others, (other, ..)) in (0_i32..).zip(PROGRAM_CALLS) {
                         if others != which {
-                            refused.push(("a program of another stage", true, NIR, program_of(other), true, 0));
+                            refused.push(("a program of another stage", true, NIR, program_of(other), Filled::Own, 0));
                         }
                     }
                     if which != COMPUTE {
-                        refused.extend([("one output past", true, NIR, program_of(stage), false, STREAMED_OUTPUTS + 1), ("u32::MAX outputs", true, NIR, program_of(stage), false, u32::MAX)]);
+                        refused.extend([("one output past", true, NIR, program_of(stage), Filled::Zero, STREAMED_OUTPUTS + 1), ("u32::MAX outputs", true, NIR, program_of(stage), Filled::Zero, u32::MAX)]);
                     }
                     for (what, given, form, program, filled, outputs) in refused {
                         let before = log.calls().len();
@@ -2395,7 +2424,7 @@ fn program_run(run: &str) -> Option<Result<(), String>> {
                     }
                     for form in [TGSI, NO_FORM] {
                         let program = program_of(stage);
-                        let state = program_made(context, which, true, form, program, true, 0);
+                        let state = program_made(context, which, true, form, program, Filled::Own, 0);
                         if state != 0 {
                             wrong.push(format!("{short}, form {form}: made {state:#x}"));
                         }
@@ -2405,20 +2434,20 @@ fn program_run(run: &str) -> Option<Result<(), String>> {
                     }
                     if which != COMPUTE {
                         let program = program_of(stage);
-                        let state = program_made(context, which, true, NIR, program, false, STREAMED_OUTPUTS);
+                        let state = program_made(context, which, true, NIR, program, Filled::Numbered, STREAMED_OUTPUTS);
                         same(state != 0, true, &format!("{short}: a program counting all {STREAMED_OUTPUTS} outputs made"))?;
                         #[expect(unsafe_code, reason = "caller.c: wc_caller_program_delete takes a live context and a state's address, and gives it back")]
                         // SAFETY: the context is live; the state was made just now.
                         unsafe { wc_caller_program_delete(context, which, state) };
                         let made_object = object(kind, made);
                         made += 1;
-                        expected.extend([format!("create_{short}_state program {} arg1 {}", received(program, name), zero_shader_state(STREAMED_OUTPUTS)), format!("delete_{short}_state arg1 {made_object}")]);
+                        expected.extend([format!("create_{short}_state program {} arg1 {}", received(program, name), numbered_shader_state(STREAMED_OUTPUTS)), format!("delete_{short}_state arg1 {made_object}")]);
                     }
                 }
                 _ => {
                     // (Refused or panicking: the implementation received the program, and Mesa none.)
                     let program = program_of(stage);
-                    let state = program_made(context, which, true, NIR, program, true, 0);
+                    let state = program_made(context, which, true, NIR, program, Filled::Own, 0);
                     same(state, 0, &format!("{short}: the state Mesa is given"))?;
                     expected.push(format!("create_{short}_state program {} arg1 {filled}", received(program, name)));
                 }

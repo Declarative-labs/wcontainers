@@ -745,12 +745,11 @@ impl<S> Received<S> {
 
     /// Takes a shader Mesa's frontend gave a driver, which the driver owns from then on; None for null.
     ///
-    /// p_state.h:300: "the driver takes ownership of the nir_shader"; a `struct wc_received` is that `nir_shader` (bridge.h).
+    /// p_state.h:300: "the driver takes ownership of the nir_shader"; a `struct wc_received` is that `nir_shader`.
     ///
     /// # Safety
     ///
-    /// `nir` is null or a `nir_shader` of the stage `S` names, which the caller owns and gives up here: nothing else frees
-    /// or uses it after.
+    /// `nir` is null or a `nir_shader` of the stage `S` names, owned by the caller and given up here.
     #[expect(unsafe_code, reason = "p_state.h:300: a driver owns the nir_shader Mesa gives it; only the caller knows the shader is its own and of the stage S names")]
     pub unsafe fn taking(nir: *mut c_void) -> Option<Self> {
         Self::owning(nir)
