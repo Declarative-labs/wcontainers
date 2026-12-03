@@ -425,6 +425,11 @@ fn the_export_refuses_a_list_it_would_serve_with_no_device() {
     assert_eq!(status, E_NOINTERFACE);
     assert!(list.is_null(), "nothing served");
     assert_eq!(live(), before, "the implementation's list given back");
+    // The same of a root signature, which a description passes only with its device.
+    let mut root: Raw = core::ptr::without_provenance_mut(1);
+    // SAFETY: as above.
+    let status = unsafe { desc_create_device(served.create, iid(&ids::IID_ID3D12_ROOT_SIGNATURE).as_ptr(), &raw mut root) };
+    assert_eq!((status, root.is_null(), live()), (E_NOINTERFACE, true, before), "a root signature with no device: refused, given back");
     let device = served.device();
     assert!(!device.is_null(), "a device is still served");
     assert_eq!(release(device), 0);
