@@ -6,6 +6,7 @@ mod foreign_implementation {
 }
 
 use core::future::Future;
+use core::num::NonZeroU64;
 #[cfg(verus_keep_ghost)]
 use vstd::future::FutureSpec;
 use vstd::prelude::*;
@@ -36,6 +37,9 @@ pub struct DeliveryGuarantee {
 pub trait Message: Sized {
     /// The messages, in order, that the bytes of one buffer are, if they are whole messages and nothing else.
     spec fn deserialize(bytes: Seq<u8>) -> Option<Seq<Self>>;
+
+    /// The number of bytes that one message takes.
+    spec fn length() -> nat;
 }
 
 /// A carrier of messages from a writer to a reader.
@@ -68,8 +72,8 @@ pub trait Channel<M: Message> {
     /// Each message that `read` has returned, oldest first, as the position in `written()` of the write it came from.
     spec fn deliveries(&self) -> Seq<nat>;
 
-    /// Each message that `read` or `peek` lends next within the limit of bytes, oldest first, as its position in `written()`.
-    spec fn readable(&self, limit: u64) -> Seq<nat>;
+    /// Each message that `read` or `peek` lends next, at most `limit` of them, oldest first, as its position in `written()`.
+    spec fn readable(&self, limit: NonZeroU64) -> Seq<nat>;
 
     /// Whether the channel is in the state that this error reports.
     spec fn write_error_is_applicable(&self, error: Self::WriteError) -> bool;
@@ -85,6 +89,7 @@ pub trait Channel<M: Message> {
         'call,
     >)
         ensures
+            writing.obeys_future_laws(),
             final(self).deliveries() == old(self).deliveries(),
             match writing@ {
                 Ok(count) => {
@@ -102,10 +107,10 @@ pub trait Channel<M: Message> {
             },
     ;
 
-    /// Lends at most `limit` bytes of the next messages, which are counted as delivered when the borrowed bytes are dropped.
+    /// Lends the next messages, at most `limit` of them, which are counted as delivered when the borrowed bytes are dropped.
     // TODO: state what holds when the borrow ends: `written()` is as it was, and `deliveries()` grew by
     // `readable(limit)`.
-    fn read(&mut self, limit: u64) -> (borrowed: Result<Self::Borrowed<'_>, Self::ReadError>)
+    fn read(&mut self, limit: NonZeroU64) -> (borrowed: Result<Self::Borrowed<'_>, Self::ReadError>)
         ensures
             delivers(
                 Self::delivery_guarantee(),
@@ -115,7 +120,7 @@ pub trait Channel<M: Message> {
             match borrowed {
                 Ok(bytes) => {
                     &&& old(self).readable(limit).len() > 0
-                    &&& bytes.spec_view_target().length <= limit
+                    &&& old(self).readable(limit).len() <= limit.get()
                     &&& deserializes_to(
                         Seq::empty().push(bytes.spec_view_target()),
                         bytes.spec_view_target().length as usize,
@@ -128,13 +133,13 @@ pub trait Channel<M: Message> {
             },
     ;
 
-    /// Lends at most `limit` bytes of the next messages, which stay undelivered.
-    fn peek(&self, limit: u64) -> (peeked: Result<Self::Peeked<'_>, Self::PeekError>)
+    /// Lends the next messages, at most `limit` of them, which stay undelivered.
+    fn peek(&self, limit: NonZeroU64) -> (peeked: Result<Self::Peeked<'_>, Self::PeekError>)
         ensures
             match peeked {
                 Ok(bytes) => {
                     &&& self.readable(limit).len() > 0
-                    &&& bytes.spec_view_target().length <= limit
+                    &&& self.readable(limit).len() <= limit.get()
                     &&& deserializes_to(
                         Seq::empty().push(bytes.spec_view_target()),
                         bytes.spec_view_target().length as usize,
@@ -147,51 +152,36 @@ pub trait Channel<M: Message> {
             },
     ;
 
-    /// Reads whole messages into the buffers in order, once, by copying, and returns the number of bytes read.
-    // TODO: state, once `read` says what holds when its borrow ends: `written()` is as it was, the buffers are
-    // the same views, the guarantee holds over both logs, and the bytes placed are exactly the messages delivered.
-    fn read_into<Bytes: VolatileBytesMut>(&mut self, buffers: &mut [Bytes]) -> (read: Result<
-        usize,
-        Self::ReadError,
-    >) {
-        let mut limit = u64::MIN;
-        for index in usize::MIN..buffers.len() {
-            let length = buffers[index].len();
-            limit =
-            if length <= u64::MAX - limit {
-                limit + length
-            } else {
-                u64::MAX
-            };
-        }
+    /// Copies the next messages, at most `limit` of them, into the buffer, and returns the number of bytes placed.
+    // TODO: state, once `read` says what holds when its borrow ends: `written()` is as it was, the buffer is
+    // the same view, the guarantee holds over both logs, and the bytes placed are exactly the messages delivered.
+    fn read_into<Bytes: VolatileBytesMut>(
+        &mut self,
+        buffer: &mut Bytes,
+        limit: NonZeroU64,
+    ) -> (read: Result<usize, Self::ReadError>)
+        requires
+            old(buffer).spec_view_target().length == M::length() * limit.get(),
+    {
         let borrowed = self.read(limit)?;
+        let length = buffer.len();
         let mut count = usize::MIN;
-        for index in usize::MIN..buffers.len()
+        while (count as u64) < length
             invariant
-                buffers@.len() == old(buffers)@.len(),
+                count as u64 <= length,
+            decreases length - count as u64,
         {
-            let length = buffers[index].len();
-            let mut offset = u64::MIN;
-            while offset < length
-                invariant
-                    offset <= length,
-                    index < buffers@.len(),
-                    buffers@.len() == old(buffers)@.len(),
-                decreases length - offset,
-            {
-                if count == usize::MAX {
-                    return Ok(count);
-                }
-                match borrowed.read_array_at(count as u64) {
-                    Some([byte]) => {
-                        if !buffers[index].write_array_at(offset, [byte]) {
-                            return Ok(count);
-                        }
-                        count += 1;
-                        offset += 1;
-                    },
-                    None => return Ok(count),
-                }
+            if count == usize::MAX {
+                return Ok(count);
+            }
+            match borrowed.read_array_at(count as u64) {
+                Some([byte]) => {
+                    if !buffer.write_array_at(count as u64, [byte]) {
+                        return Ok(count);
+                    }
+                    count += 1;
+                },
+                None => return Ok(count),
             }
         }
         Ok(count)
@@ -226,7 +216,7 @@ pub open spec fn deserializes_to<M: Message>(
         }
 }
 
-/// Whether the buffer at the index held the bytes from its start, with every buffer before it used whole.
+/// Whether the buffer at the index held the bytes from its start, with every buffer before it processed whole.
 pub open spec fn is_held_in_order(
     targets: Seq<wcontainers_volatile_bytes::MemoryViewTarget>,
     held: Seq<Seq<u8>>,
@@ -239,7 +229,8 @@ pub open spec fn is_held_in_order(
         held[index],
         held[index].len() as usize,
     )
-    &&& index > 0 && held[index].len() > 0 ==> held[index - 1].len() == targets[index - 1].length
+    &&& held[index].len() > 0 ==> forall|earlier: int|
+        0 <= earlier < index ==> #[trigger] held[earlier].len() == targets[earlier].length
 }
 
 /// The messages that the bytes of each buffer are, buffer after buffer, if each holds whole messages and nothing else.
