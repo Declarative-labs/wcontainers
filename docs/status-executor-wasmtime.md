@@ -8,7 +8,82 @@ byte-identical to his main (MEASURED: `git diff --stat owner/main HEAD` over tho
 
 Marks: MEASURED (run on a rented machine, the command given), READ (read in a file), INFERRED (not run).
 
-## X2, 2026-12-03: the whole loop proof under cargo-mutants (newest)
+## X2, 2026-12-03 evening: a hand plant for every Wasm-builder term of the loop proof (newest)
+
+His main is still `850e27cfe` (MEASURED, fetched from his checkout), an ancestor of this branch; all 92 files of his
+interface folders are byte-identical to it (MEASURED). Only `full/proof.rs`, `translator-test/src/runner.rs` and
+`translator-test/tests/full_runs.rs` change.
+
+The check of run 56 found four ways for guest memory to be reached unchecked that no test stated. Each now has a row
+that states the right value from ARM64 meaning, and its plant fails that row (MEASURED, gen=101):
+
+- C05, the below ceiling made a floor: steps of 3 whose distance is not a multiple of the step, below and above, in
+  and out, counted first and after (`every_counting_exit_relation_and_step_ahead_tests_exactly_its_turns`).
+- C06, no domain check on the last value: `a_counter_that_would_wrap_gets_no_proof` (down by 3 from 5 above 1 at 64
+  and 32 bits, up by 3 to just below 2^32 - 1).
+- C14 and C15, a signed guard and a 32-bit guard on a 64-bit index trusted: the index -1 and 2^32 stored before the
+  loop, so the access is checked and faults at x4 - 8 or x4 + 2^35 (`every_index_bound_covers_exactly_its_values`).
+- C18, the sign extension of a narrow constant step: `a_narrow_constant_step_counts_as_its_32_bits_x86_64`
+  (`add ecx, 0xFFFFFFFF` with a 4-byte and a 1-byte immediate).
+
+The check's own five plants (its `plants.py`, applied alone at `77d4d3b4f`, job `xw57-p3`): 5 of 5 caught at a stated
+value; planted, the runs finish or fault without registers where a checked fault is stated.
+
+The class: `evidence/run57/plants.py` has 129 plants, one per guard, per branch and per arithmetic term of every
+Wasm-builder call in `proof`, `turns`, `region`, `read`, `step_value`, `within` and `pages_allow`, and of the Rust
+guards there that cargo-mutants does not change (match patterns, `if` conditions, `?` exits). Each was applied alone,
+built and run at `1f447b61b` (jobs `xw57-p1` to `p5`): 126 fail a test at a stated value (123 a generator; R30
+and R32 a generator after their texts were fixed for the moved table bound; R31, the table bound taken without
+windows, the executor suite, which runs with address windows). Three run every translator and executor test and
+survive, each equivalent:
+
+- N14 and N19, the not-equal arm's remainder and division made signed (READ, `turns`): at 32 bits the distance is
+  masked to 0..2^32 - 1, so both signs agree; at 64 bits a distance at or above 2^63 is refused either way (unsigned it
+  gives at least 2^39 turns, signed a negative count, both at or above `MAX_TURNS`).
+- R29, a last byte exactly at the table's end (or window 0's) accepted (READ, `contract.rs`): the page it then reads is
+  the byte after the table, which the contract makes zero, or with address windows the byte of the first page past
+  window 0's place, which the contract makes the next window's first page. Either way the answer is the same.
+
+Rows the plants asked for (all stated by hand and held on the first run, except one noted below): the largest step and
+one more, up and down, for not equal, below, above and a moving base; a step of 0 for each relation; exactly the most
+turns and one more; a counter that never meets its bound or steps away from it; a counter past its bound by less than a
+step (proven, one turn) and by a step or more (refused); counters and bounds outside the domain (2^64 - 1, 2^64 - 5);
+32-bit bounds with the top half set, from 2^31, and up to 2^32 - 1; guards at most 3 (signed and not), a guard on an
+index 4 at the entry, a 32-bit guard in the block after the 64-bit load; a fixed index of 1 with a moving base, an index
+moved before its load, a 64-bit index moved by 2^32 + 1 read as 32 bits, two loads through one base with the higher
+first; an exit under equal, a base and an index both moving, a base moved in an inner loop; addresses 2^44 above and
+below the stack, 8 below 0 and 4 below 2^63. One run was not stated: from 8 bytes below the allowed page, the higher-
+first group run fails the proof twice (MEASURED); no document says that code which checks each access proves the loop
+again, so `a_group_proof_covers_its_lowest_access_from_the_first_turn` states the stop alone.
+
+`no_proof_reads_beside_the_table`: the runner gains `fill_before_the_table`, which sets the unused bytes between the
+thread state and the permission table (with address windows the window table ends there, READ `contract.rs`); with
+them all ones, proofs from 4 below 2^63 and 8 below 0 are still refused, and one from address 0 holds. Its own unit
+test states exactly which bytes it writes.
+
+`full/proof.rs`, each change general and with no special case:
+
+- The page check reads one table byte a page. The eight-at-a-time path had two equivalent cargo-mutants survivors
+  (`PAGES_PER_LOAD - 1`) and saves nothing a test or a guest can see. Its test is now
+  `a_proof_tests_every_page_for_its_access`.
+- The ordered arms work out the turns as the rounded-up steps to the bound with no branch for a counter already past
+  it: past by less than a step is one turn, as before; past by a step or more is now refused (it runs one turn anyway).
+  The branch's two plants (N14, N15 of the last check) were equivalent.
+- The entry check of the counter and the bound applies at 32 bits too (it always holds there), and a step is read as 32
+  bits exactly when its domain is (no caller reads a 32-bit change at 64 bits, READ `versioned`, `counting_exit`).
+- The table bound comes from `Table::push_pages` instead of a copy of its window branch.
+
+cargo-mutants 27.1.0 at `1f447b61b` (job `xw57-m`): `full/proof.rs`, 144 mutants, 124 caught and 19 unviable by the
+tests that reach the proof; the one left (the `windows` field of the table deleted) is caught by every translator and
+executor test. The new runner function: 3 mutants, 3 caught by its unit test (MEASURED). The bar at `1f447b61b` holds: fmt 0 in all 6 packages, clippy 0 (and on the test files and the runner's unit
+test), the translator, the translator test library, the translator suites, the random and the executor suites 0;
+`full_runs` 41 passed; 14.97 ns per call and return (MEASURED, job `xw57-bar`). The last commit changes three test
+summaries only; its first pass is clean (job `xw57-b`).
+
+The linter (reviewable-rust `da55b9d7`) on lines this run added: 4 doc findings in `full_runs.rs`, now fixed; 3 in
+`proof.rs`, branch depths written as numbers as every other branch there (56 findings of that kind in the file before).
+
+## X2, 2026-12-03: the whole loop proof under cargo-mutants
 
 His main `850e27cfe` (the capability table's constructor and failure types, the channel and memory capability table
 interfaces) is merged (`b072f200b`, no conflict); all 92 files of his interface folders are byte-identical to it
