@@ -3138,19 +3138,35 @@ fn a_32_bit_not_equal_count_reads_every_bit_of_its_distance() {
 /// A 32-bit count by a register step reads the step's low 32 bits signed.
 ///
 /// w5 from 4, moved each turn by w6, which is 2^32 - 1 (its top half clear), so at 32 bits a step of -1: 3, 2 and 1 go
-/// on while above 0 and 0 stops, four turns, and the proof covers exactly the bytes they touch.
+/// on while above 0 and 0 stops, four turns, and the proof covers exactly the bytes they touch. The same holds for x5
+/// moved by all 64 bits of x6 (`add x5, x5, x6`) and compared at 32 bits: its low 32 bits fall by one a turn.
 #[test]
 fn a_narrow_register_step_counts_as_its_32_bits_signed() {
-    runs_as_stated(vec![StatedRuns {
-        place: "down from 4 by w6 = 2^32 - 1 while above 0 (b.hi), 32 bits",
-        code: counted_from(
-            4,
-            u64::from(u32::MAX),
-            |ops| dynasm!(ops ; .arch aarch64 ; add w5, w5, w6),
-            |ops, top| dynasm!(ops ; .arch aarch64 ; cmp w5, #0 ; b.hi =>top),
-        ),
-        runs: at_both_bounds(-32, 0, 1),
-    }]);
+    let compare: fn(&mut Ops, DynamicLabel) = |ops, top| {
+        dynasm!(ops ; .arch aarch64 ; cmp w5, #0 ; b.hi =>top);
+    };
+    runs_as_stated(vec![
+        StatedRuns {
+            place: "down from 4 by w6 = 2^32 - 1 while above 0 (b.hi), 32 bits",
+            code: counted_from(
+                4,
+                u64::from(u32::MAX),
+                |ops| dynasm!(ops ; .arch aarch64 ; add w5, w5, w6),
+                compare,
+            ),
+            runs: at_both_bounds(-32, 0, 1),
+        },
+        StatedRuns {
+            place: "x5 from 4 by x6 = 2^32 - 1, w5 while above 0 (b.hi)",
+            code: counted_from(
+                4,
+                u64::from(u32::MAX),
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, x6),
+                compare,
+            ),
+            runs: at_both_bounds(-32, 0, 1),
+        },
+    ]);
 }
 
 /// The largest step a proven loop allows, as the translator documents it.
