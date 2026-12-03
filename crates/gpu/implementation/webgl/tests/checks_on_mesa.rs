@@ -152,6 +152,41 @@ fn vertex_and_instance_numbers_include_the_bases() {
 }
 
 #[test]
+fn streams_read_at_their_offsets() {
+    reached(checks::streams_read_at_their_offsets);
+}
+
+#[test]
+fn fans_and_rewritten_indices_keep_their_numbers() {
+    reached(checks::fans_and_rewritten_indices_keep_their_numbers);
+}
+
+#[test]
+fn immediates_of_every_type_reach_the_program() {
+    reached(checks::immediates_of_every_type_reach_the_program);
+}
+
+#[test]
+fn uniform_blocks_read_their_own_buffers_and_ranges() {
+    reached(checks::uniform_blocks_read_their_own_buffers_and_ranges);
+}
+
+#[test]
+fn sampled_views_read_only_their_levels() {
+    reached(checks::sampled_views_read_only_their_levels);
+}
+
+#[test]
+fn a_draw_without_streams_after_a_streams_buffer_is_destroyed() {
+    reached(checks::a_draw_without_streams_after_a_streams_buffer_is_destroyed);
+}
+
+#[test]
+fn blend_constants_weigh_each_channel() {
+    reached(checks::blend_constants_weigh_each_channel);
+}
+
+#[test]
 fn discard_then_no_overwrite_writes() {
     reached(checks::discard_then_no_overwrite_writes);
 }

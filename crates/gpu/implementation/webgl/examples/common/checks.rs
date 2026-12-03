@@ -516,6 +516,790 @@ pub fn vertex_and_instance_numbers_include_the_bases() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// One draw of [`streams_read_at_their_offsets`]: its range, its streams' buffers and binding offsets,
+/// and its index buffer, offset and format.
+struct OffsetDraw {
+    vertices: Range,
+    first_instance: u32,
+    instances: u32,
+    per_vertex: (usize, u64),
+    per_instance: u64,
+    index: Option<(usize, u64)>,
+}
+
+/// Each draw of one pass reads its streams and its indices from its own bindings' offsets, whatever
+/// the draw before it bound: a stream runs from its binding's offset (`draw::DrawRange`), its element
+/// `k` at `k` times the stride, each attribute at its offset in the element.
+///
+/// The layout reads location 1 (per vertex) at byte 4 of an 8-byte element and location 2 (per
+/// instance, stepping every 2 instances) at byte 8 of a 12-byte element. Word `j` of per-vertex buffer
+/// A holds 1000 + `j`, of B 2000 + `j`, of the per-instance buffer 3000 + `j`. So per-vertex element
+/// `k` bound at byte `o` reads 1000 (or 2000) + `o`/4 + 2`k` + 1, and per-instance element `e` reads
+/// 3000 + `o`/4 + 3`e` + 2, `e` = `first_instance` + (`i` - `first_instance`) / 2. Eight draws of
+/// points into one 8 by 4 target, each to pixels no other draw writes: A at 0, at 16, at 0 again; B at
+/// 0; instances 1 to 3; and three indexed draws (16-bit at byte 2, 32-bit at byte 4, the 16-bit buffer
+/// again at byte 0) with base vertices and first instances.
+pub fn streams_read_at_their_offsets() {
+    let mut b = host::make();
+    let vs = b
+        .create_shader(&module("vs", ShaderStage::Vertex))
+        .expect("create_shader");
+    let fs = b
+        .create_shader(&module("fs", ShaderStage::Fragment))
+        .expect("create_shader");
+    let program = b
+        .create_program(&Program::Render {
+            vertex: &vs,
+            fragment: Some(&fs),
+        })
+        .expect("create_program");
+    let mut desc = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    desc.streams[0] = Some(VertexStream {
+        stride: 8,
+        step: StepMode::Vertex,
+    });
+    desc.streams[1] = Some(VertexStream {
+        stride: 12,
+        step: StepMode::Instance(2),
+    });
+    desc.attributes[0] = Some(VertexAttribute {
+        location: 1,
+        stream: 0,
+        offset: 4,
+        format: VertexFormat::Uint32x1,
+    });
+    desc.attributes[1] = Some(VertexAttribute {
+        location: 2,
+        stream: 1,
+        offset: 8,
+        format: VertexFormat::Uint32x1,
+    });
+    let layout = b.create_vertex_layout(&desc).expect("create_vertex_layout");
+    let blend = b
+        .create_blend(&BlendDesc {
+            targets: [RenderTargetBlend {
+                blend: None,
+                writes: ColorWrites::all(),
+            }; MAX_COLOR_TARGETS],
+            same_for_all: true,
+            alpha_to_coverage: false,
+            logic_op: None,
+        })
+        .expect("create_blend");
+    let depth = b
+        .create_depth_stencil(&DepthStencilDesc {
+            depth_compare: None,
+            depth_write: false,
+            stencil: None,
+            stencil_read_mask: [0xff; 2],
+            stencil_write_mask: [0xff; 2],
+            depth_bounds: None,
+        })
+        .expect("create_depth_stencil");
+    let raster = b
+        .create_raster(&RasterDesc {
+            fill: FillMode::Solid,
+            cull: CullMode::None,
+            front: FrontFace::Clockwise,
+            depth_bias: 0,
+            depth_bias_slope: 0,
+            depth_bias_clamp: 0,
+            depth_clip: true,
+            scissor: false,
+            line_width: 1.0f32.to_bits(),
+            provoking: ProvokingVertex::Last,
+            depth_minus_one: !b.caps().features.contains(Features::CLIP_DEPTH_ZERO_ONE),
+            sample_mask: u32::MAX,
+        })
+        .expect("create_raster");
+    let per_vertex = [1000, 2000].map(|base| {
+        buffer(
+            &mut b,
+            BufferUsage::VERTEX,
+            &words(&(base..base + 32).collect::<Vec<_>>()),
+        )
+    });
+    let per_instance = buffer(
+        &mut b,
+        BufferUsage::VERTEX,
+        &words(&(3000..3032).collect::<Vec<_>>()),
+    );
+    let short: Vec<u32> = vec![9, 9, 1, 3, 5];
+    let long: Vec<u32> = vec![7, 0, 2];
+    let index_bytes = [
+        short
+            .iter()
+            .flat_map(|i| (*i as u16).to_le_bytes())
+            .collect(),
+        words(&long),
+    ];
+    let index_buffers = index_bytes
+        .each_ref()
+        .map(|bytes: &Vec<u8>| buffer(&mut b, BufferUsage::INDEX, bytes));
+    let indexed = |list: &[u32],
+                   format: IndexFormat,
+                   offset: u64,
+                   first: u32,
+                   count: u32,
+                   base_vertex: i32| {
+        let size = if format == IndexFormat::U16 { 2 } else { 4 };
+        // The binding's offset moves the indices read by its whole indices.
+        let skipped = (offset / size) as usize;
+        Range::Indexed {
+            format,
+            indices: list[skipped..].to_vec(),
+            first,
+            count,
+            base_vertex,
+        }
+    };
+    let vertices = |first, count| Range::Vertices { first, count };
+    let draws = [
+        (vertices(0, 2), 0, 1, (0, 0), 0, None),
+        (vertices(2, 2), 0, 1, (0, 16), 0, None),
+        (vertices(4, 2), 0, 1, (0, 0), 0, None),
+        (vertices(6, 2), 0, 1, (1, 0), 0, None),
+        (vertices(0, 1), 1, 3, (0, 8), 24, None),
+        (
+            indexed(&short, IndexFormat::U16, 2, 1, 3, 2),
+            1,
+            1,
+            (0, 4),
+            12,
+            Some((0, 2)),
+        ),
+        (
+            indexed(&long, IndexFormat::U32, 4, 0, 2, 1),
+            2,
+            1,
+            (1, 8),
+            0,
+            Some((1, 4)),
+        ),
+        (
+            indexed(&short, IndexFormat::U16, 0, 2, 2, 4),
+            3,
+            1,
+            (0, 0),
+            0,
+            Some((0, 0)),
+        ),
+    ]
+    .map(
+        |(vertices, first_instance, instances, per_vertex, per_instance, index)| OffsetDraw {
+            vertices,
+            first_instance,
+            instances,
+            per_vertex,
+            per_instance,
+            index,
+        },
+    );
+    let target = b
+        .create_texture(&TextureDesc {
+            dimension: TextureDimension::D2,
+            format: Format::Rgba32Uint,
+            width: 8,
+            height: 4,
+            depth_or_layers: 1,
+            mip_levels: 1,
+            samples: 1,
+            usage: TextureUsage::RENDER | TextureUsage::COPY_SRC,
+            cube: false,
+            reinterpret: false,
+        })
+        .expect("create_texture");
+    let view = b
+        .create_view(
+            &target,
+            &TextureViewDesc {
+                format: Format::Rgba32Uint,
+                dimension: ViewDimension::D2,
+                base_mip: 0,
+                mip_count: 1,
+                base_layer: 0,
+                layer_count: 1,
+                stencil: false,
+            },
+        )
+        .expect("create_view");
+    let viewport = [Viewport {
+        x: 0f32.to_bits(),
+        y: 0f32.to_bits(),
+        width: 8f32.to_bits(),
+        height: 4f32.to_bits(),
+        min_depth: 0f32.to_bits(),
+        max_depth: 1f32.to_bits(),
+    }];
+    b.begin_pass(&PassDesc {
+        colors: core::array::from_fn(|i| {
+            (i == 0).then_some(ColorAttachment {
+                view: &view,
+                depth_slice: 0,
+                load: LoadOp::Clear([u32::MAX; 4]),
+                store: StoreOp::Store,
+                resolve: None,
+            })
+        }),
+        depth: None,
+        occlusion: None,
+        empty: None,
+    });
+    for d in &draws {
+        let streams = [
+            Some(VertexBinding {
+                buffer: &per_vertex[d.per_vertex.0],
+                offset: d.per_vertex.1,
+            }),
+            Some(VertexBinding {
+                buffer: &per_instance,
+                offset: d.per_instance,
+            }),
+        ];
+        let format = |range: &Range| match range {
+            Range::Indexed { format, .. } => *format,
+            Range::Vertices { .. } => IndexFormat::U16,
+        };
+        b.draw(&DrawCall {
+            program: &program,
+            blend: &blend,
+            depth_stencil: &depth,
+            raster: &raster,
+            vertex_layout: &layout,
+            bindings: [None; MAX_BINDING_SETS],
+            vertex_buffers: &streams,
+            index: d.index.map(|(n, offset)| IndexBinding {
+                buffer: &index_buffers[n],
+                offset,
+                format: format(&d.vertices),
+            }),
+            topology: Topology::PointList,
+            restart: false,
+            viewports: &viewport,
+            scissors: &[],
+            blend_constant: [0; 4],
+            stencil_reference: [0; 2],
+            immediates: &[],
+            range: match &d.vertices {
+                Range::Vertices { first, count } => DrawRange::Vertices {
+                    first: *first,
+                    count: *count,
+                    first_instance: d.first_instance,
+                    instances: d.instances,
+                },
+                Range::Indexed {
+                    first,
+                    count,
+                    base_vertex,
+                    ..
+                } => DrawRange::Indexed {
+                    first: *first,
+                    count: *count,
+                    base_vertex: *base_vertex,
+                    first_instance: d.first_instance,
+                    instances: d.instances,
+                },
+            },
+        });
+    }
+    b.end_pass();
+    let mut got = vec![0u8; 8 * 4 * 16];
+    b.read_back_now(
+        &ReadSource::Texture {
+            region: TextureRegion {
+                texture: &target,
+                mip: 0,
+                layer: 0,
+                origin: Origin::default(),
+                stencil: false,
+            },
+            extent: Extent {
+                width: 8,
+                height: 4,
+                depth_or_layers: 1,
+            },
+        },
+        &mut got,
+    )
+    .expect("read_back_now");
+    let texel = |p: usize| -> [u32; 4] {
+        core::array::from_fn(|c| {
+            u32::from_le_bytes(got[p * 16 + c * 4..p * 16 + c * 4 + 4].try_into().unwrap())
+        })
+    };
+    let mut written = Vec::new();
+    for (n, d) in draws.iter().enumerate() {
+        let base = [1000, 2000][d.per_vertex.0] + d.per_vertex.1 as u32 / 4;
+        for (pixel, [v, i, _, element]) in expected(&d.vertices, d.first_instance, d.instances, 2) {
+            let e = element - 100;
+            let want = [
+                v,
+                i,
+                base + 2 * v + 1,
+                3000 + d.per_instance as u32 / 4 + 3 * e + 2,
+            ];
+            assert_eq!(texel(pixel), want, "draw {n}: pixel {pixel}");
+            assert!(
+                !written.contains(&pixel),
+                "draw {n} writes pixel {pixel} again"
+            );
+            written.push(pixel);
+        }
+    }
+    for p in (0..32).filter(|p| !written.contains(p)) {
+        assert_eq!(texel(p), [u32::MAX; 4], "pixel {p} should be untouched");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A triangle covering the viewport, writing what its uniform blocks hold: `two` the first block
+/// times 16 plus the second, `one` the first, `wide` the second half of a 32-byte block.
+const BLOCKS: &str = "
+struct Four { v: vec4<u32> }
+struct Eight { skipped: vec4<u32>, v: vec4<u32> }
+@group(0) @binding(0) var<uniform> first: Four;
+@group(0) @binding(1) var<uniform> second: Four;
+@group(0) @binding(2) var<uniform> late: Eight;
+@vertex fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
+    let c = vec2<f32>(f32((v << 1u) & 2u), f32(v & 2u));
+    return vec4<f32>(c * 2.0 - 1.0, 0.0, 1.0);
+}
+@fragment fn two() -> @location(0) vec4<u32> { return first.v * 16u + second.v; }
+@fragment fn one() -> @location(0) vec4<u32> { return first.v; }
+@fragment fn wide() -> @location(0) vec4<u32> { return late.v; }
+";
+
+/// Each draw reads every uniform block from its own buffer and range, whatever the draw before it
+/// bound, into the pixel its viewport names (the viewport's x and y count from the top left).
+///
+/// X holds the words 1 to 8, Y 10, 20, 30, 40, Z 100, 200, 300, 400. Pixel (0, 0): `two` with Y then
+/// Z, (10, 20, 30, 40) * 16 + (100, 200, 300, 400) = (260, 520, 780, 1040). Pixel (1, 0): `two`
+/// with Z then Y, (1610, 3220, 4830, 6440). Pixel (0, 1): `one` with the first 16 bytes of X,
+/// (1, 2, 3, 4). Pixel (1, 1): `wide` with all 32 bytes of X, its second half (5, 6, 7, 8).
+pub fn uniform_blocks_read_their_own_buffers_and_ranges() {
+    use crate::kit::{self, Kit};
+    let mut b = host::make();
+    let k = Kit::new(&mut b);
+    let programs = ["two", "one", "wide"].map(|fs| kit::program(&mut b, BLOCKS, "vs", fs));
+    let [x, y, z] = [
+        (1..=8).collect::<Vec<u32>>(),
+        vec![10, 20, 30, 40],
+        vec![100, 200, 300, 400],
+    ]
+    .map(|v| buffer(&mut b, BufferUsage::UNIFORM, &words(&v)));
+    let set = |b: &mut host::Backend, entries: &[(u32, &<host::Backend as Gpu>::Buffer, u64)]| {
+        let entries: Vec<_> = entries
+            .iter()
+            .map(|(binding, buffer, size)| BindingEntry {
+                binding: *binding,
+                stages: StageSet::FRAGMENT,
+                resource: BindingResource::UniformBuffer(BufferRange {
+                    buffer: *buffer,
+                    offset: 0,
+                    size: *size,
+                }),
+            })
+            .collect();
+        b.create_binding_set(&entries).expect("create_binding_set")
+    };
+    let draws = [
+        (0, set(&mut b, &[(0, &y, 16), (1, &z, 16)]), [0.0, 0.0]),
+        (0, set(&mut b, &[(0, &z, 16), (1, &y, 16)]), [1.0, 0.0]),
+        (1, set(&mut b, &[(0, &x, 16)]), [0.0, 1.0]),
+        (2, set(&mut b, &[(2, &x, 32)]), [1.0, 1.0]),
+    ];
+    let f = Format::Rgba32Uint;
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let t = kit::texture(&mut b, TextureDimension::D2, f, [2, 2, 1], 1, usage, false);
+    let v = kit::target(&mut b, &t, f, 0, 0);
+    b.begin_pass(&kit::pass(&v, [u32::MAX; 4], None));
+    for (program, set, [px, py]) in &draws {
+        let vp = [kit::viewport(*px, *py, 1.0, 1.0)];
+        b.draw(&kit::call(
+            &k,
+            &programs[*program],
+            Some(set),
+            &vp,
+            Topology::TriangleList,
+            3,
+        ));
+    }
+    b.end_pass();
+    let got: Vec<u32> = kit::read(&mut b, &t, 0, 0, [2, 2, 1], 16, false)
+        .chunks(4)
+        .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+        .collect();
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    let want = [
+        [260, 520, 780, 1040],
+        [1610, 3220, 4830, 6440],
+        [1, 2, 3, 4],
+        [5, 6, 7, 8],
+    ];
+    assert_eq!(got, want.concat());
+}
+
+/// Samples level 1 of `t` at its centre, nearest.
+const LEVEL_ONE: &str = "
+@group(0) @binding(16) var s: sampler;
+@group(0) @binding(32) var t: texture_2d<f32>;
+@vertex fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32((v & 1u) << 2u) - 1.0, f32((v & 2u) << 1u) - 1.0, 0.0, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> {
+    return textureSampleLevel(t, s, vec2<f32>(0.5), 1.0);
+}
+";
+
+/// A sampled view reads only its own levels: level 1 of a two-level view of a two-level texture is
+/// the texture's level 1 (200 in every byte), and of a view of level 0 alone it is clamped to the
+/// view's last level, the texture's level 0 (10 in every byte), as WebGPU clamps a level past a view.
+pub fn sampled_views_read_only_their_levels() {
+    use crate::kit::{self, Kit};
+    let mut b = host::make();
+    let k = Kit::new(&mut b);
+    let program = kit::program(&mut b, LEVEL_ONE, "vs", "fs");
+    let f = Format::Rgba8Unorm;
+    let usage = TextureUsage::SAMPLE | TextureUsage::COPY_DST;
+    let t = kit::texture(&mut b, TextureDimension::D2, f, [2, 2, 1], 2, usage, false);
+    for (mip, byte) in [(0u32, 10u8), (1, 200)] {
+        let n = 2 >> mip;
+        b.write_texture(
+            &TextureRegion {
+                texture: &t,
+                mip,
+                layer: 0,
+                origin: Origin::default(),
+                stencil: false,
+            },
+            Extent {
+                width: n,
+                height: n,
+                depth_or_layers: 1,
+            },
+            &vec![byte; (n * n * 4) as usize],
+            n * 4,
+            n,
+            WriteMode::Ordered,
+        );
+    }
+    let nearest = b
+        .create_sampler(&SamplerDesc {
+            min: Filter::Nearest,
+            mag: Filter::Nearest,
+            mip: Filter::Nearest,
+            address: [AddressMode::Clamp; 3],
+            lod_range: [0.0f32.to_bits(), 32.0f32.to_bits()],
+            anisotropy: 1,
+            compare: None,
+            border: BorderColor::TransparentBlack,
+        })
+        .expect("create_sampler");
+    let out_usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let out = kit::texture(
+        &mut b,
+        TextureDimension::D2,
+        f,
+        [1, 1, 1],
+        1,
+        out_usage,
+        false,
+    );
+    let out_view = kit::target(&mut b, &out, f, 0, 0);
+    let vp = [kit::viewport(0.0, 0.0, 1.0, 1.0)];
+    for (mips, want) in [(2, 200u8), (1, 10)] {
+        let view = kit::view(&mut b, &t, f, ViewDimension::D2, 0, mips, 0, 1);
+        let set = b
+            .create_binding_set(&[
+                BindingEntry {
+                    binding: 16,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Sampler(&nearest),
+                },
+                BindingEntry {
+                    binding: 32,
+                    stages: StageSet::FRAGMENT,
+                    resource: BindingResource::Texture(&view),
+                },
+            ])
+            .expect("create_binding_set");
+        b.begin_pass(&kit::pass(&out_view, [0; 4], None));
+        b.draw(&kit::call(
+            &k,
+            &program,
+            Some(&set),
+            &vp,
+            Topology::TriangleList,
+            3,
+        ));
+        b.end_pass();
+        let got = kit::read(&mut b, &out, 0, 0, [1, 1, 1], 4, false);
+        assert_eq!(b.status(), DeviceStatus::Ok);
+        assert_eq!(got, vec![want; 4], "a view of {mips} levels");
+    }
+}
+
+/// A triangle covering the viewport: `streamed` writes its first vertex's attribute, `plain` 9.
+const STREAMED: &str = "
+struct O { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) n: u32 }
+fn corner(v: u32) -> vec4<f32> {
+    let c = vec2<f32>(f32((v << 1u) & 2u), f32(v & 2u));
+    return vec4<f32>(c * 2.0 - 1.0, 0.0, 1.0);
+}
+@vertex fn vs_streamed(@builtin(vertex_index) v: u32, @location(0) n: u32) -> O {
+    return O(corner(v), n);
+}
+@vertex fn vs_plain(@builtin(vertex_index) v: u32) -> O { return O(corner(v), 9u); }
+@fragment fn fs(o: O) -> @location(0) vec4<u32> { return vec4<u32>(o.n, 0u, 0u, 1u); }
+";
+
+/// A draw with no streams draws after the buffer of an earlier draw's stream is destroyed: pixel 0
+/// shows that stream's value 7, pixel 1 the second draw's 9. WebGL refuses a draw while an
+/// attribute is on with no buffer, so the earlier stream must be off.
+pub fn a_draw_without_streams_after_a_streams_buffer_is_destroyed() {
+    use crate::kit::{self, Kit};
+    let mut b = host::make();
+    let k = Kit::new(&mut b);
+    let streamed = kit::program(&mut b, STREAMED, "vs_streamed", "fs");
+    let plain = kit::program(&mut b, STREAMED, "vs_plain", "fs");
+    let mut desc = VertexLayoutDesc {
+        streams: [None; MAX_VERTEX_STREAMS],
+        attributes: [None; MAX_VERTEX_STREAMS],
+    };
+    desc.streams[0] = Some(VertexStream {
+        stride: 4,
+        step: StepMode::Vertex,
+    });
+    desc.attributes[0] = Some(VertexAttribute {
+        location: 0,
+        stream: 0,
+        offset: 0,
+        format: VertexFormat::Uint32x1,
+    });
+    let layout = b.create_vertex_layout(&desc).expect("create_vertex_layout");
+    let sevens = buffer(&mut b, BufferUsage::VERTEX, &words(&[7, 7, 7]));
+    let f = Format::Rgba32Uint;
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let t = kit::texture(&mut b, TextureDimension::D2, f, [2, 1, 1], 1, usage, false);
+    let v = kit::target(&mut b, &t, f, 0, 0);
+    b.begin_pass(&kit::pass(&v, [0; 4], None));
+    let left = [kit::viewport(0.0, 0.0, 1.0, 1.0)];
+    let streams = [Some(VertexBinding {
+        buffer: &sevens,
+        offset: 0,
+    })];
+    b.draw(&DrawCall {
+        vertex_layout: &layout,
+        vertex_buffers: &streams,
+        ..kit::call(&k, &streamed, None, &left, Topology::TriangleList, 3)
+    });
+    b.end_pass();
+    b.destroy(Object::Buffer(sevens));
+    b.begin_pass(&PassDesc {
+        colors: core::array::from_fn(|i| {
+            (i == 0).then_some(ColorAttachment {
+                view: &v,
+                depth_slice: 0,
+                load: LoadOp::Load,
+                store: StoreOp::Store,
+                resolve: None,
+            })
+        }),
+        ..kit::pass(&v, [0; 4], None)
+    });
+    let right = [kit::viewport(1.0, 0.0, 1.0, 1.0)];
+    b.draw(&kit::call(
+        &k,
+        &plain,
+        None,
+        &right,
+        Topology::TriangleList,
+        3,
+    ));
+    b.end_pass();
+    let got: Vec<u32> = kit::read(&mut b, &t, 0, 0, [2, 1, 1], 16, false)
+        .chunks(4)
+        .map(|w| u32::from_le_bytes(w.try_into().unwrap()))
+        .collect();
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    assert_eq!(got, [7, 0, 0, 1, 9, 0, 0, 1]);
+}
+
+/// Opaque white, for blends that weigh it.
+const WHITE: &str = "
+@vertex fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32((v & 1u) << 2u) - 1.0, f32((v & 2u) << 1u) - 1.0, 0.0, 1.0);
+}
+@fragment fn fs() -> @location(0) vec4<f32> { return vec4<f32>(1.0); }
+";
+
+/// The blend constant weighs each channel by its own component: white times the constant
+/// (0.2, 0.4, 0.6, 0.8) is (51, 102, 153, 204) in `rgba8unorm`, within one step (the GPU's blend may
+/// round either way); then (0.8, 0.6, 0.4, 0.2) in the next draw of the same pass, as
+/// (204, 153, 102, 51) in the second pixel.
+pub fn blend_constants_weigh_each_channel() {
+    use crate::kit::{self, Kit};
+    let mut b = host::make();
+    let k = Kit::new(&mut b);
+    let program = kit::program(&mut b, WHITE, "vs", "fs");
+    let c = BlendComponent {
+        src: BlendFactor::Constant,
+        dst: BlendFactor::Zero,
+        op: BlendOp::Add,
+    };
+    let blend = kit::blend(&mut b, Some((c, c)));
+    let f = Format::Rgba8Unorm;
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let t = kit::texture(&mut b, TextureDimension::D2, f, [2, 1, 1], 1, usage, false);
+    let v = kit::target(&mut b, &t, f, 0, 0);
+    b.begin_pass(&kit::pass(&v, [0; 4], None));
+    for (x, constant) in [(0.0, [0.2f32, 0.4, 0.6, 0.8]), (1.0, [0.8, 0.6, 0.4, 0.2])] {
+        let vp = [kit::viewport(x, 0.0, 1.0, 1.0)];
+        b.draw(&DrawCall {
+            blend: &blend,
+            blend_constant: constant.map(f32::to_bits),
+            ..kit::call(&k, &program, None, &vp, Topology::TriangleList, 3)
+        });
+    }
+    b.end_pass();
+    let got = kit::read(&mut b, &t, 0, 0, [2, 1, 1], 4, false);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    let want = [51u8, 102, 153, 204, 204, 153, 102, 51];
+    let close = got.iter().zip(want).all(|(g, w)| g.abs_diff(w) <= 1);
+    assert!(close, "got {got:?}, want {want:?}");
+}
+
+/// Vertex `v` of instance `i` is corner `v` mod 3 of a small triangle in the pixel
+/// ((`v` - 1) / 3 mod 8, `i` mod 4) of an 8 by 4 target, covering that pixel's centre alone, and
+/// writes ((`v` - 1) / 3, `i`, 0, 1). Vertices 3`m` + 1 to 3`m` + 3 make one triangle writing `m`,
+/// whichever vertex is the provoking one.
+const BLOCKS_OF_THREE: &str = "
+struct O { @builtin(position) p: vec4<f32>, @location(0) @interpolate(flat) n: vec4<u32> }
+@vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> O {
+    let m = (v - 1u) / 3u;
+    let c = v % 3u;
+    let corner = vec2<f32>(select(0.1, 1.6, c == 1u), select(0.1, 1.6, c == 2u));
+    let at = (vec2<f32>(f32(m % 8u), f32(i % 4u)) + corner) / vec2<f32>(8.0, 4.0);
+    return O(vec4<f32>(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0, 0.0, 1.0), vec4<u32>(m, i, 0u, 1u));
+}
+@fragment fn fs(o: O) -> @location(0) vec4<u32> { return o.n; }
+";
+
+/// Fans and indexed draws whose indices are rewritten keep their vertex and instance numbers
+/// (`DrawRange`'s rule: first plus place, or index plus base vertex; first instance plus place),
+/// in one pass:
+///
+/// - a fan of vertices 4 to 6, instances 2 and 3: block 1 in pixels (1, 2) and (1, 3);
+/// - a fan of the guest's 16-bit indices 7, 8, 9, instance 1: block 2 in (2, 1);
+/// - a fan of 10, 11, 12, instance 0 (the ring's second part): block 3 in (3, 0);
+/// - a fan of 65533, 65534, 65535 without restart (rewritten as 32-bit), instances 3 and 4:
+///   block 21844 in (4, 3) and (4, 0);
+/// - an indexed list of 65533, 65534, 65535 at byte 0 of a buffer, without restart (rewritten),
+///   instances 1 and 2: block 21844 in (4, 1) and (4, 2);
+/// - its indices 3 to 5, 65535, 65533, 65534, with base vertex 3 (rewritten again, the ring's next
+///   part), instance 0: vertices 65538, 65536, 65537, block 21845 in (5, 0).
+///
+/// Every other pixel keeps its clear value.
+pub fn fans_and_rewritten_indices_keep_their_numbers() {
+    use crate::kit::{self, Kit};
+    let mut b = host::make();
+    assert!(b.caps().features.contains(Features::FAN_AND_LOOP));
+    let k = Kit::new(&mut b);
+    let program = kit::program(&mut b, BLOCKS_OF_THREE, "vs", "fs");
+    let f = Format::Rgba32Uint;
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let t = kit::texture(&mut b, TextureDimension::D2, f, [8, 4, 1], 1, usage, false);
+    let v = kit::target(&mut b, &t, f, 0, 0);
+    let shorts = |v: &[u16]| -> Vec<u8> { v.iter().flat_map(|i| i.to_le_bytes()).collect() };
+    let list = shorts(&[65533, 65534, 65535, 65535, 65533, 65534]);
+    let indices = buffer(&mut b, BufferUsage::INDEX, &list);
+    let vp = [kit::viewport(0.0, 0.0, 8.0, 4.0)];
+    let call = kit::call(&k, &program, None, &vp, Topology::TriangleList, 3);
+    // Each draw's vertex numbers and its first instance and instances.
+    let mut drawn: Vec<(Vec<u32>, u32, u32)> = Vec::new();
+    b.begin_pass(&kit::pass(&v, [u32::MAX; 4], None));
+    let fans = [
+        (None, 0, 2, 2),
+        (Some([7, 8, 9]), 0, 1, 1),
+        (Some([10, 11, 12]), 0, 0, 1),
+        (Some([65533, 65534, 65535]), 0, 3, 2),
+    ];
+    for (guest, base_vertex, first_instance, instances) in fans {
+        let bytes = guest.map(|g: [u16; 3]| shorts(&g));
+        let source = match &bytes {
+            Some(indices) => IndexSource::Guest {
+                indices,
+                format: IndexFormat::U16,
+                base_vertex,
+            },
+            None => IndexSource::Sequential { first: 4, count: 3 },
+        };
+        b.draw_fan_or_loop(
+            &call,
+            FanOrLoop::TriangleFan,
+            source,
+            ProvokingVertex::Last,
+            first_instance,
+            instances,
+        )
+        .expect("draw_fan_or_loop");
+        let vertices = match guest {
+            Some(g) => g.map(|i| (i32::from(i) + base_vertex) as u32).to_vec(),
+            None => vec![4, 5, 6],
+        };
+        drawn.push((vertices, first_instance, instances));
+    }
+    for (first, base_vertex, first_instance, instances) in [(0u32, 0i32, 1u32, 2u32), (3, 3, 0, 1)]
+    {
+        b.draw(&DrawCall {
+            index: Some(IndexBinding {
+                buffer: &indices,
+                offset: 0,
+                format: IndexFormat::U16,
+            }),
+            range: DrawRange::Indexed {
+                first,
+                count: 3,
+                base_vertex,
+                first_instance,
+                instances,
+            },
+            ..kit::call(&k, &program, None, &vp, Topology::TriangleList, 3)
+        });
+        let at = 2 * first as usize;
+        let vertices = list[at..at + 6]
+            .chunks(2)
+            .map(|w| (i32::from(u16::from_le_bytes([w[0], w[1]])) + base_vertex) as u32)
+            .collect();
+        drawn.push((vertices, first_instance, instances));
+    }
+    b.end_pass();
+    let got: Vec<u32> = kit::read(&mut b, &t, 0, 0, [8, 4, 1], 16, false)
+        .chunks(4)
+        .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+        .collect();
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    let mut want = vec![u32::MAX; 8 * 4 * 4];
+    for (n, (vertices, first_instance, instances)) in drawn.iter().enumerate() {
+        let m = (vertices[0] - 1) / 3;
+        assert!(
+            vertices.iter().all(|v| (v - 1) / 3 == m),
+            "draw {n} is one block"
+        );
+        for i in *first_instance..first_instance + instances {
+            let pixel = (8 * (i % 4) + m % 8) as usize;
+            assert_eq!(want[4 * pixel], u32::MAX, "draw {n} shares pixel {pixel}");
+            want[4 * pixel..4 * pixel + 4].copy_from_slice(&[m, i, 0, 1]);
+        }
+    }
+    for (pixel, (got, want)) in got.chunks(4).zip(want.chunks(4)).enumerate() {
+        assert_eq!(got, want, "pixel {pixel}");
+    }
+}
+
 /// A `Discard` write of part of a buffer gives it fresh storage: a read back recorded before it sees the
 /// old bytes, and `NoOverwrite` writes above the part land beside it.
 pub fn discard_then_no_overwrite_writes() {
@@ -8488,6 +9272,174 @@ pub fn immediates_reach_both_stages() {
         "texels: the first immediates, the second, the short ones"
     );
     assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// The members of the three immediates structs of [`immediates_of_every_type_reach_the_program`]:
+/// name, scalar kind (`f`, `i` or `u`), columns (1 for a scalar or vector), rows (components) and
+/// byte offset by WGSL's layout rules (a vector of 2 aligned to 8, of 3 or 4 to 16; a matrix's
+/// columns aligned as its column vector).
+const IMMEDIATE_MEMBERS: [&[(&str, char, usize, usize, usize)]; 3] = [
+    &[
+        ("f1", 'f', 1, 1, 0),
+        ("i1", 'i', 1, 1, 4),
+        ("u1", 'u', 1, 1, 8),
+        ("f2", 'f', 1, 2, 16),
+        ("i2", 'i', 1, 2, 24),
+        ("u2", 'u', 1, 2, 32),
+        ("f3", 'f', 1, 3, 48),
+        ("i3", 'i', 1, 3, 64),
+        ("u3", 'u', 1, 3, 80),
+        ("f4", 'f', 1, 4, 96),
+        ("i4", 'i', 1, 4, 112),
+        ("u4", 'u', 1, 4, 128),
+    ],
+    &[
+        ("m22", 'f', 2, 2, 0),
+        ("m23", 'f', 2, 3, 16),
+        ("m24", 'f', 2, 4, 48),
+        ("m32", 'f', 3, 2, 80),
+        ("m33", 'f', 3, 3, 112),
+        ("m34", 'f', 3, 4, 160),
+    ],
+    &[
+        ("m42", 'f', 4, 2, 0),
+        ("m43", 'f', 4, 3, 32),
+        ("m44", 'f', 4, 4, 96),
+    ],
+];
+
+/// The word an immediates test puts at byte `at` for a member of `kind`: a float `at`/4 + 0.5, a
+/// signed -(`at`/4) - 1, an unsigned 7000 + `at`/4, each as its bits.
+fn immediate_word(kind: char, at: usize) -> u32 {
+    let n = (at / 4) as u32;
+    match kind {
+        'f' => (n as f32 + 0.5).to_bits(),
+        'i' => (-(n as i32) - 1) as u32,
+        _ => 7000 + n,
+    }
+}
+
+/// Immediates of every type set_immediates writes (scalars and vectors of 1 to 4 floats, signed and
+/// unsigned integers, and the nine float matrix shapes) reach the program at the offsets WGSL's
+/// layout gives them. Three programs, one per struct of [`IMMEDIATE_MEMBERS`], each draw one row
+/// of a 12 by 3 `rgba32uint` target in one pass; pixel `x` of a row shows words 4`x` to 4`x` + 3 of
+/// its struct's members in order (matrices column by column), then zeros. Each word is
+/// [`immediate_word`] of the byte it lies at.
+pub fn immediates_of_every_type_reach_the_program() {
+    use crate::kit::{self, Kit};
+    let mut b = host::make();
+    let k = Kit::new(&mut b);
+    let f = Format::Rgba32Uint;
+    let usage = TextureUsage::RENDER | TextureUsage::COPY_SRC;
+    let t = kit::texture(&mut b, TextureDimension::D2, f, [12, 3, 1], 1, usage, false);
+    let target = kit::target(&mut b, &t, f, 0, 0);
+    let mut want = Vec::new();
+    let mut draws = Vec::new();
+    for members in IMMEDIATE_MEMBERS {
+        let mut fields = Vec::new();
+        let mut reads = Vec::new();
+        let mut words = Vec::new();
+        let size = members
+            .iter()
+            .map(|(_, _, columns, rows, offset)| {
+                let stride = if *rows == 2 { 8 } else { 16 };
+                offset + (columns - 1) * stride + 4 * rows
+            })
+            .max()
+            .unwrap_or(0);
+        let mut bytes = vec![0u8; size];
+        for (name, kind, columns, rows, offset) in members.iter() {
+            let scalar = match kind {
+                'f' => "f32",
+                'i' => "i32",
+                _ => "u32",
+            };
+            fields.push(match (columns, rows) {
+                (1, 1) => format!("{name}: {scalar}"),
+                (1, n) => format!("{name}: vec{n}<{scalar}>"),
+                (c, r) => format!("{name}: mat{c}x{r}<f32>"),
+            });
+            let stride = if *rows == 2 { 8 } else { 16 };
+            for c in 0..*columns {
+                for r in 0..*rows {
+                    let at = offset + c * stride + 4 * r;
+                    let word = immediate_word(*kind, at);
+                    bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
+                    words.push(word);
+                    let read = match (columns, rows) {
+                        (1, 1) => format!("k.{name}"),
+                        (1, _) => format!("k.{name}[{r}]"),
+                        _ => format!("k.{name}[{c}][{r}]"),
+                    };
+                    reads.push(if *kind == 'u' {
+                        read
+                    } else {
+                        format!("bitcast<u32>({read})")
+                    });
+                }
+            }
+        }
+        words.resize(48, 0);
+        reads.resize(48, "0u".to_string());
+        want.extend(words);
+        let source = format!(
+            "struct Imm {{ {} }}
+var<immediate> k: Imm;
+@vertex fn vs(@builtin(vertex_index) v: u32) -> @builtin(position) vec4<f32> {{
+    return vec4<f32>(f32((v & 1u) << 2u) - 1.0, f32((v & 2u) << 1u) - 1.0, 0.0, 1.0);
+}}
+@fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<u32> {{
+    var w = array<u32, 48>({});
+    let n = u32(p.x) * 4u;
+    return vec4<u32>(w[n], w[n + 1u], w[n + 2u], w[n + 3u]);
+}}",
+            fields.join(", "),
+            reads.join(", ")
+        );
+        let modules =
+            [("vs", ShaderStage::Vertex), ("fs", ShaderStage::Fragment)].map(|(entry, stage)| {
+                let module = naga::front::wgsl::parse_str(&source).expect("the WGSL parses");
+                let info = naga::valid::Validator::new(
+                    naga::valid::ValidationFlags::all(),
+                    naga::valid::Capabilities::IMMEDIATES,
+                )
+                .validate(&module)
+                .expect("the WGSL validates");
+                ShaderModule {
+                    module,
+                    info,
+                    entry_point: entry.into(),
+                    stage,
+                    key: [0; 32],
+                }
+            });
+        let v = b.create_shader(&modules[0]).expect("create_shader");
+        let fs = b.create_shader(&modules[1]).expect("create_shader");
+        let program = b
+            .create_program(&Program::Render {
+                vertex: &v,
+                fragment: Some(&fs),
+            })
+            .expect("create_program");
+        draws.push((program, bytes));
+    }
+    b.begin_pass(&kit::pass(&target, [u32::MAX; 4], None));
+    for (row, (program, bytes)) in draws.iter().enumerate() {
+        let vp = [kit::viewport(0.0, row as f32, 12.0, 1.0)];
+        b.draw(&DrawCall {
+            immediates: bytes,
+            ..kit::call(&k, program, None, &vp, Topology::TriangleList, 3)
+        });
+    }
+    b.end_pass();
+    let got: Vec<u32> = kit::read(&mut b, &t, 0, 0, [12, 3, 1], 16, false)
+        .chunks(4)
+        .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
+        .collect();
+    assert_eq!(b.status(), DeviceStatus::Ok);
+    for (n, (got, want)) in got.chunks(48).zip(want.chunks(48)).enumerate() {
+        assert_eq!(got, want, "row {n}: {:?}", IMMEDIATE_MEMBERS[n]);
+    }
 }
 
 /// Reads the three vertex formats GL ES cannot read as stored and writes what it read: row 0 the

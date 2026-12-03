@@ -162,6 +162,13 @@ macro_rules! suite {
 
 suite!(
     vertex_and_instance_numbers_include_the_bases,
+    streams_read_at_their_offsets,
+    fans_and_rewritten_indices_keep_their_numbers,
+    immediates_of_every_type_reach_the_program,
+    uniform_blocks_read_their_own_buffers_and_ranges,
+    sampled_views_read_only_their_levels,
+    a_draw_without_streams_after_a_streams_buffer_is_destroyed,
+    blend_constants_weigh_each_channel,
     discard_then_no_overwrite_writes,
     depth_and_stencil_read_back,
     stencil_sampled_and_read_back,
