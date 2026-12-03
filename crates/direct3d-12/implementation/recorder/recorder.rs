@@ -36,8 +36,32 @@ static LIVE: AtomicI64 = AtomicI64::new(0);
 /// (`Debug`, every field), an object named only as one.
 static ARGUMENTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// Logs one call.
+/// What the next call of a place runs first, by the place (`Interface::Method`), and what it runs: a test's code that
+/// does what another thread of the caller's could do during the call (release the caller's own object).
+type During = (&'static str, Box<dyn FnOnce() + Send>);
+static DURING: Mutex<Vec<During>> = Mutex::new(Vec::new());
+
+/// Runs `run` at the start of the next call of `place` (`Interface::Method`) any object of this crate receives, outside
+/// every lock of the recorder's.
+pub fn during_next(place: &'static str, run: impl FnOnce() + Send + 'static) {
+    DURING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push((place, Box::new(run)));
+}
+
+/// Logs one call, after running what `during_next` named for its place.
 fn record(call: String) {
+    let due = {
+        let mut during = DURING.lock().unwrap_or_else(PoisonError::into_inner);
+        let at = during
+            .iter()
+            .position(|(place, _)| call.starts_with(place) && call[place.len()..].starts_with('('));
+        at.map(|at| during.remove(at).1)
+    };
+    if let Some(run) = due {
+        run();
+    }
     LOG.lock()
         .unwrap_or_else(PoisonError::into_inner)
         .push(call);

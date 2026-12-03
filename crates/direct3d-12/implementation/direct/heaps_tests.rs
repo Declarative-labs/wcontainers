@@ -165,6 +165,12 @@ fn shader_visible_is_the_flags_first_bit() {
         }),
         "other bits only"
     );
+    // Only a CBV_SRV_UAV (0) or SAMPLER (1) heap may be shader visible: the flag on an RTV (2) or DSV (3) heap is invalid.
+    assert!(shader_visible(&visible(1, 1)), "a sampler heap");
+    assert!(!shader_visible(&visible(2, 1)), "an RTV heap");
+    assert!(!shader_visible(&visible(3, 1)), "a DSV heap");
+    assert!(!shader_visible(&visible(4, 1)), "no heap type");
+    assert!(!shader_visible(&visible(-1, 1)), "no heap type");
 }
 
 #[test]
