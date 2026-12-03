@@ -2385,7 +2385,6 @@ impl Reference {
                 _ if known.undefined => one,
                 OperandType::MemoryFill if known.moved && !known.partial_store => one,
                 OperandType::MemoryFill => all,
-                _ if known.moved => one,
                 // No flag and every flag with every control; each flag alone with the first.
                 OperandType::StatusFlags if !known.first_control => vec![0, 1],
                 _ => all,

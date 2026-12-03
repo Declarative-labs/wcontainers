@@ -1011,10 +1011,10 @@ impl Cut {
                         return true;
                     };
                     let mode = (control >> ROUNDING_MODE_SHIFT) & ((1 << ROUNDING_MODE_BITS) - 1);
-                    let flush = control & (FLUSH_TO_ZERO | FLUSH_HALF_TO_ZERO);
+                    let flushes = control & FLUSH_TO_ZERO != 0 || control & FLUSH_HALF_TO_ZERO != 0;
                     let flushes_nothing = facts.nonfinite_source && !facts.subnormal_source;
                     (!facts.nonfinite_source || mode == 0)
-                        && (!flushes_nothing || flush == 0)
+                        && (!flushes_nothing || !flushes)
                         && self.domain.is_value_of_word(
                             self.instruction,
                             operand_type,
@@ -1027,7 +1027,6 @@ impl Cut {
                 _ if facts.undefined => one,
                 OperandType::MemoryFill if facts.moved && !facts.partial_store => one,
                 OperandType::MemoryFill => all,
-                _ if facts.moved => one,
                 // No flag and every flag with every control; each flag alone with the first.
                 OperandType::StatusFlags if !facts.first_control => vec![0, 1],
                 _ => all,
