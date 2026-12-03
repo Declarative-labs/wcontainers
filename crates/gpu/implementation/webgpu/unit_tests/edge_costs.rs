@@ -119,7 +119,8 @@ fn a_copy_within_one_buffer_merges_only_its_edges() {
 /// A merge as large as a piece is one piece; one byte more is two.
 ///
 /// On the device as made (its limits the adapter's), and on one made with a storage binding of
-/// 1 MiB, where the window bounds the piece; there the copy also starts past the binding size.
+/// 1 MiB, where the window bounds the piece; there the copy starts past the binding size, at byte
+/// 9 past 3 MiB, in a word on no 16-byte boundary, so its window starts at the boundary below.
 #[test]
 fn merges_split_into_pieces_within_the_limits() {
     let instance = draw::instance(wgpu::Backends::all());
@@ -138,8 +139,8 @@ fn merges_split_into_pieces_within_the_limits() {
         let mut b = WebGpu::new(&adapter, device, queue);
         let start = if small { 3 << 20 } else { 0 };
         for (size, pieces) in [(piece, 1), (piece + 1, 2)] {
-            let total = start + size + 16;
-            let got = copy(&mut b, total, start + 1, start + 2, size);
+            let total = start + size + 24;
+            let got = copy(&mut b, total, start + 9, start + 10, size);
             assert_eq!(got, (size, pieces), "{size} bytes, small binding {small}");
         }
     }
