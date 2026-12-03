@@ -2155,6 +2155,31 @@ table interfaces); no owner interface file differs from it. MEASURED on ARM64, M
 Next in AC8 step 2: the draws (draw_vbo with its user indices and its list of draws, the first client memory the glue
 copies), then blits, transfers, queries, fences and stream output targets. Waits on nothing.
 
+## Run 31: the check of bb8fed90b did not hold; every taking method and every wide copy tested (2026-12-03, logs wcontainers-scratch/orchestrator/cloud/logs/gac-z*/, evidence graphics-api-crates/r31/)
+
+His main is still 850e27cfe; no owner interface file differs from it. MEASURED on ARM64, Mesa 26.3.1, at 4e8ed4865 (the
+crates) and 40cfaf868 (the generator; the crates are the same there).
+- **No deleter was tested with a context not held.** Each of the eleven deleters now has a generated unit test: a
+  screen not served, a context not held, a state not held, none, and a state another call holds are each refused,
+  reaching no implementation, ending nothing, and leaving both states held at their keys; with every key held the
+  implementation receives the very state of its key, which alone leaves the map. The class: the screen's and the
+  context's destroy and the resource's and the sampler view's release are tested with each key not held, the refusal
+  (0) and every map unchanged stated; registry.rs's `Map::take`, `Map::remove` and `take_screen` are tested with a key
+  not held, an object another call holds and a screen of another type.
+- **Copies tested only with values that fit a narrower type.** The filling now gives every number wider than a byte a
+  value past every narrower C type (2^8 past 8 bits, 2^16 past 16, 2^32 past 32; a whole number's below its sign bit),
+  and the hand-written framebuffer and sampler view values are past them too (an ASTC format, 260, for the view's 12-bit
+  format). A count of streamed outputs of 65,664, which a copy through 8 or 16 bits would read as 128, is refused.
+- Plants at 4e8ed4865, each alone, all caught by a named test: every method taking a key out 22 (the check's K13 and F01
+  to F07 among them), every copy of a field wider than a byte through the next narrower type 193 (the check's K08, F08
+  and F09 among them), run 30's 192, run 29's 47, the cleanup list 9, the programs' flags 14, the capabilities list 799.
+  The slot bounds' list against its test alone: 30 of 33, the 3 null-list guards caught by run 29's list.
+  cargo-mutants at 40cfaf868: the generator lines changed since bb8fed90b 54 caught of 54 viable; registry.rs whole
+  15 caught of 15 viable.
+- **Linter** (against bb8fed90b): gallium direct 2,380 -> 2,423 (the new tests' literals and summaries), the others
+  unchanged.
+
+
 This track owns every outside graphics API crate, including the OpenGL ES and EGL calls of the WebGL native route
 (glow over ANGLE, crates/gpu-webgl) and the Mesa compiler calls of the shader path (crates/nir's bridge). They are
 milestones AC10 (OpenGL ES and EGL) and AC11 (the Mesa compiler), after Direct3D 12. The implementations track uses
