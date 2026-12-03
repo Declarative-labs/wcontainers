@@ -11,6 +11,98 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## XIV. Run of 2026-12-03 afternoon: the pipeline state descriptions, and the texture copy's locations (logs d3d/evidence/run-1208/)
+
+His main 850e27cfe was already merged (53e7db6bc, an ancestor of the run's start c55e90a3f; `git fetch` of his checkout
+gives 850e27cfe, MEASURED): nothing to merge. No interface file of his is touched. Every job ran on the ARM64 machine.
+
+### XIV.1 Descriptions that point at memory or hold an object (src/glue.rs `Indirect`, `Pointed`)
+- The byte form of a structure now follows, at any depth of the structures it holds by value: a `void*` field whose length
+  another field states (a new exception line, src/api.rs `Exception::BytesField`: D3D12_SHADER_BYTECODE's pShaderBytecode
+  of BytecodeLength bytes, D3D12_CACHED_PIPELINE_STATE's pCachedBlob of CachedBlobSizeInBytes); an array field whose count
+  its `NativeArrayInfo` names (primitives: the strides; structures with their texts: the stream output entries and the
+  input elements); an object field of one kind of the set (the root signature, a texture copy's resource).
+- The trait (MAPPING.md, three rows restated): such a count or length is dropped (the `Vec`'s length); an object field is
+  borrowed, `Option<&'a Kind>`, the structure generic over its lifetime and the API (the glue never clones an
+  implementation's object, src/trust.rs). This reaches every structure of the set with such fields (Direct3D 11's video
+  structures among them); only those of carried methods have glue.
+- Serving glue: the description is read once; each field it points at is read once, as many elements as its count says (a
+  count past the glue's limit, 1 << 16, refused before any read; none read for a count of zero, whatever the pointer; a
+  null pointer with a count refused), each element's texts copied once (a null text refused); an object field is null or
+  one of the serving glue's objects of the field's kind (anything else refused), and an object of a kind the descriptor
+  line judges by its device passes only with the call's device, both alive (templates heaps.rs `owned_by`; the device is
+  held only for the comparison, never while the implementation runs).
+- Calling glue: each list points at a copy of the glue's own, its count the copy's length, null for an empty list; an
+  object is the system's, of the call's device (heaps.rs `same_owner`): another device's, or one no device method made, is
+  refused before the system is called.
+- The root signature joins the kinds recorded by their device (the kinds an object field of a description names): every
+  making method serves one only with its device recorded, and the export refuses one.
+- Carried by both glues now: CreateGraphicsPipelineState, CreateComputePipelineState, and CopyTextureRegion (its two
+  D3D12_TEXTURE_COPY_LOCATIONs hold a resource; the general form reaches it, so it is carried and tested here). NOT GLUED
+  131 -> 128 (MEASURED, the report).
+- Chosen: a null root signature passes as none (the trait's `Option`; INFERRED that d3d12.h takes it with a root
+  signature in the shader); a null text (an SO entry's gap) is refused, as every text is; the limit of 1 << 16 elements and
+  bytes is the glue's own, as for every array (MOST_ELEMENTS).
+- Removed, reached by no form of the set (the cargo-mutants misses, XIV.3): the guard on an out or optional description,
+  nested records' pointers, an array of structures without texts, several-kind object fields, and two alternatives of the
+  recorder's naming.
+
+### XIV.2 Tests stating each outcome (tests/descriptors: C over both glues, default and AddressSanitizer)
+- Serving glue over the recorder, the C side laying each description out with descriptors.c's own declarations: every field
+  and every byte reaches the implementation, compared with the same description passed to the recorder directly (graphics
+  with and without a root signature, compute with and without); every list empty at null, and at an address nothing may
+  read; each list of nine one past the limit and one long at null, refused; a null semantic name refused; the owner cases:
+  the same device, another device's root signature, one whose device is gone, an object that is no root signature; a
+  texture copy's resources of the list's device, another device's, a gone device's, a list whose device is gone (with its
+  own resources and with a live device's); a root signature made while its device is released, and asked of the export,
+  refused.
+- Calling glue over the stand-in (it reads every byte each pointer names and writes what it got as one text): every field
+  and a copy of every byte; null for every empty list; nine entries and nine elements; the owner cases (another device's
+  root signature, one the export made, the device's own); a texture copy's resources (another device's, one no device
+  made, a list no device made).
+- Both glues over the recorder: every making method asked for a list and for a root signature while its device is released.
+- The conformance suite through both glues: 94 lines directly, 94 through both glues (88 before).
+
+### XIV.3 Results (MEASURED)
+| Run | Commit | Result |
+|---|---|---|
+| plants, plants_pso.py (gacd510) | 2666d1c19 | 357: 353 caught, 3 survived, 1 invalid (a plant of mine); tests added, plant fixed |
+| templates cargo-mutants, heaps.rs's lines (gacd511) | 2666d1c19 | 6: 6 caught |
+| generator cargo-mutants, lines since c55e90a3f (gacd511) | 2666d1c19 | 175: 144 caught, 15 unviable, 15 missed, 1 timeout; each miss in code no form reaches, removed (8c7359532^^) |
+| generator cargo-mutants, the removals' lines (gacd512) | 8c7359532 | 28: 21 caught, 7 unviable, 0 missed |
+| plants, plants_pso.py (gacd513) | 8c7359532 | 357 of 357 caught, every baseline status 0 |
+| bar, C test under ASan, Direct3D 12 fuzz (gacd514) | 8c7359532 | exit 0 after 2055 s |
+| generator: build, clippy, written twice (gacd516) | 0d06a3bd8 | no warning; clippy 4 findings, all older; IDENTICAL, SAME AS WRITTEN |
+| gate rest: linter, unsafe, Direct3D 11 hostile and C caller fuzz (gacd515) | 8c7359532 | exit 0 after 9073 s: hostile 2498, 2246, 2598 s; C caller 366, 275, 344 s; all status 0, 0 reports; marks 1094 |
+
+0d06a3bd8 differs from 8c7359532 only by a field of the generator nothing read; it writes the same crates.
+
+The bar at 8c7359532 (gacd514): generated twice, identical and the same as written; check, clippy, windows-gnu and
+windows-msvc check, windows-gnu tests check, tests, length, exact default and ASan, tests under ASan (0 reports), the C
+caller (753 of 755 cases, 9 of 9 exports, default and ASan), the descriptor C test (50 tests) default and under ASan (0
+reports): all status 0. Direct3D 12: "94 lines directly, 94 through both glues"; Direct3D 11 1616 and DXGI 400, equal.
+Direct3D 12's fuzz through both glues under ASan, seeds 31, 32 and 33, 10 million calls each: status 0, 0 reports, 100,
+98 and 98 s; CreateGraphicsPipelineState reached the implementation 211,538 to 213,401 times, CreateComputePipelineState
+212,461 to 213,656, CopyTextureRegion 53,010 to 53,513.
+
+Linter at 8c7359532 (gacd515): 34,045 findings (+1,544 on 32,501): magic_literal +1,525, summary_too_long +18,
+summary_not_one_line +6, number_constant_without_link +2, constant_defined_twice +1, comment_too_long -1,
+summary_not_one_sentence -3. INFERRED: the literals are the suites' and drivers' known descriptions (a structure generic
+over the API now has a known value, Direct3D 11's video structures too) and the C test's; the most per file: Direct3D 11's
+suite 4,927, recorder 4,471, hostile 3,666, Direct3D 12's suite 1,708. No lint table was lowered and no exclusion added.
+
+### XIV.4 For the orchestrator (one line each)
+- Ruled and done here: an object argument made by another device is refused, and one no device method made is refused,
+  for the object fields of descriptions (root signature, texture copy resource); the same rule for the other object
+  arguments (SetPipelineState, SetGraphicsRootSignature, CopyBufferRegion, CreateCommandList's allocator) is not yet written.
+- READ: the calling glue's record of an object's device holds the system's device by a counted reference (since the
+  descriptor line); should it hold none, as the serving glue's does?
+
+### XIV.5 Next
+D3, the rest: ResourceBarrier (a union holding a resource), ExecuteCommandLists, ID3D12Resource Map/Unmap, and the owner
+comparison for every other object argument. Waits on nothing. AC4 and later wait on the orchestrator's merge of
+graphics-layout; AC9 on the Windows desktop.
+
 ## XIII. Run of 2026-12-03 morning: GPU virtual addresses on the (resource, offset) line (logs d3d/evidence/run-1207/)
 
 His main 850e27cfe (the channel's single buffer read form) merged with a normal merge (53e7db6bc); no interface file of
