@@ -2858,6 +2858,49 @@ workspace's findings 91,927; on lines this run added 41, all text rules (`summar
 `summary_starts_with_name` 4, `summary_not_one_sentence` 1, `constant_defined_twice` 1 (`TARGET_SIDE`, also a
 Direct3D 12 test's), `number_constant_without_link` 1 (`PARAMS`)), which the brief leaves for after the moves.
 
+## The thirtieth run (2026-12-03): what a draw or a dispatch hands its program, one plant per value
+
+His main is still 850e27cfe (merged at the last run); his 35 top-level interface files are byte-identical to it and
+the lock is unchanged (MEASURED). Evidence is in scratch graphics-implementations/evidence/r30. ARM64 only.
+
+- (1) The check's blocking item: its plant c23 (a dispatch never sets its immediates) survived, as no compute program
+  read them. The class is every value a draw or a dispatch hands its program: immediates, binding sets and their
+  indexes, dynamic offsets, vertex and index buffers (offset, format, storage, slot, shadow), the draw and dispatch
+  ranges, the indirect offsets, the viewport, scissor, blend constant and stencil reference, and each guard that skips
+  handing one over again (55 plants, scratch evidence/r30/tools/args-webgpu.txt). At b3d3eba29 20 survived.
+- New tests, each stating its values from the interface's rules: unit_tests/dispatch_args.rs (a compute program
+  stores the immediates 7, 11, 13, 9 it reads; a 2 by 3 by 4 grid writes 1 + x + 10y + 100z at x + 2y + 6z; sets 1
+  and 2 read at their indexes; two arena constants read at their dynamic offsets give 5 to 8 and 25 to 28);
+  unit_tests/draw_inputs.rs (six indexed draws of one pass, each reading its own index offset, format and storage,
+  the first vertex and instance stated per pixel by `DrawRange`'s rule; four draws reading their vertex stream at
+  their own offset, directly and through two shadows made in an earlier pass); unit_tests/packed_blend.rs (a draw
+  drawn primitive by primitive keeps each piece's instance and the base vertex: the steps of each column stated).
+- Removed, shown by its survivors (rv3, rx2, dw5, rr7, rr9) and a reason: the arena base added to vertex, index and
+  indirect buffers' offsets, and to a converted stream's source. Only uniform-only buffers live in the arena, and
+  its usage has no VERTEX, INDEX or INDIRECT, so those buffers start at byte 0 of their storage.
+
+Plants and cargo-mutants (MEASURED, the webgpu suite on lavapipe, the three known failures skipped, baseline passed):
+
+| What | Commit | Count | Caught | Unviable | Survived or missed |
+|---|---|---|---|---|---|
+| plants: the values a draw or dispatch hands its program | b3d3eba29 | 55 | 35 | 0 | 20 |
+| the same after this run (the 5 arena-base plants gone with their code) | 5f39786ff | 50 | 50 | 0 | 0 |
+| cargo-mutants `--in-diff` over every changed `.rs` file | 5f39786ff | 23 | 10 | 11 | 2 |
+| the same after the test outputs use the shared buffer helper | bcfb19d79 | 21 | 10 | 11 | 0 |
+
+The 2 missed at 5f39786ff were the `|` of a test helper's usage flags; this back end gives every buffer outside the
+arena COPY_SRC and STORAGE whatever its flags, so the helper now takes `writes::buffer`, which adds them itself.
+
+At 5f39786ff (MEASURED): every graphics package checks with Mesa as before (opengl 1,412 errors, 1,403 `unsafe`; nir
+all-targets 47; the rest 0); webgpu on lavapipe 358 passed (351 at the last run), the known 3 failed, 4 ignored;
+webgl native 176, OpenGL ES direct 18, shaders 158, recording 377; CLIPPY-GPU, CLIPPY-NIR and FMT 0.
+
+At 1bb660b7d (MEASURED): FMT 0; the new tests 9 passed; the linter's findings 91,927 in the workspace, 0 on lines
+this run added (the 18 summary findings of bcfb19d79 fixed by one-line summaries).
+
+Not reached, as before: 11 survivors of the last run's files, 9 reached only through a window, 1 only in the browser,
+1 by no call (`write_resource_table`); they wait on a host with a display or the browser suite with mutants.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -2994,6 +3037,11 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   hostile-guest suite exists, none was run.
 - Twenty-ninth run (41b0aed21 to 025ffd9c8): the same 424 lines (MEASURED with count-unsafe.sh at 8f02d7ed5 and
   025ffd9c8: webgpu 19, shaders 71, shader-converters 5, nir 56, opengl 261, test-window 12, the rest 0; BLOCK 0); the
+  run's .rs diff adds no line naming `unsafe`; no marked exception written; no new dependency (the lock unchanged).
+  Tools on the machine only: cargo-mutants 27.1.0, the linter build, deleted at the end. No hostile-guest suite
+  exists, none was run.
+- Thirtieth run (5005afee2 to the record): the same 424 lines (MEASURED with count-unsafe.sh at b3d3eba29 and
+  bcfb19d79: webgpu 19, shaders 71, shader-converters 5, nir 56, opengl 261, test-window 12, the rest 0; BLOCK 0); the
   run's .rs diff adds no line naming `unsafe`; no marked exception written; no new dependency (the lock unchanged).
   Tools on the machine only: cargo-mutants 27.1.0, the linter build, deleted at the end. No hostile-guest suite
   exists, none was run.
