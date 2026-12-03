@@ -31,9 +31,9 @@ Written by tools/api-crate-generator from src/mapping.rs; do not edit.
 | CountDropped | a count another parameter's or field's annotation names, or a length a bytes field's exception line names -> dropped (the slice's or the Vec's len) |
 | StatusResult | HRESULT return -> Result<outs, HResult> |
 | FixedArrayField | fixed array field -> [T; N] |
-| BytesField | void pointer field -> Vec<u8>, its length the field an exception line names, dropped |
-| ArrayField | pointer field with a count field -> Vec<T>, the count dropped where it counts that field alone |
-| StringField | PCSTR field -> CString |
+| BytesField | void pointer field -> Vec<u8>, its length the field an exception line names, dropped; at most 1 << 24 bytes in either glue |
+| ArrayField | pointer field (one level) whose NativeArrayInfo names a count field -> Vec<T>, the count dropped where it counts that field alone; at most 1 << 16 elements in either glue |
+| StringField | PCSTR field -> CString; Option<CString> where an exception line says null is documented (a gap) |
 | ObjectField | interface pointer field -> Option<&'a object kind>, borrowed as an object passed in is, the struct generic over the lifetime and the API |
 | UnionField | C union -> a struct of every member, each read from the same bytes |
 | LargeInteger | LARGE_INTEGER -> i64 |

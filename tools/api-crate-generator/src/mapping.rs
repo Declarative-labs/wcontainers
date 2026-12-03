@@ -114,7 +114,7 @@ impl Row {
             Row::StatusResult => "HRESULT return -> Result<outs, HResult>",
             Row::FixedArrayField => "fixed array field -> [T; N]",
             Row::BytesField => "void pointer field -> Vec<u8>, its length the field an exception line names, dropped; at most 1 << 24 bytes in either glue",
-            Row::ArrayField => "pointer field with a count field -> Vec<T>, the count dropped where it counts that field alone; at most 1 << 16 elements in either glue",
+            Row::ArrayField => "pointer field (one level) whose NativeArrayInfo names a count field -> Vec<T>, the count dropped where it counts that field alone; at most 1 << 16 elements in either glue",
             Row::StringField => "PCSTR field -> CString; Option<CString> where an exception line says null is documented (a gap)",
             Row::ObjectField => "interface pointer field -> Option<&'a object kind>, borrowed as an object passed in is, the struct generic over the lifetime and the API",
             Row::UnionField => "C union -> a struct of every member, each read from the same bytes",
