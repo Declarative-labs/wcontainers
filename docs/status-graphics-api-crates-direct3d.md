@@ -11,6 +11,56 @@ HEAD..FETCH_HEAD` 0, MEASURED): nothing to merge. origin/graphics-api-crates (ce
 (9333bd4b4); only Cargo.lock conflicted (both sides kept: the Gallium direct crate's entry). No interface file of his is
 touched by any commit of this branch.
 
+## XV. Run of 2026-12-03 evening: gaps, every text and list at its limit (logs d3d/evidence/run-1209/)
+
+His main 850e27cfe was already merged: `git fetch` of his checkout gives 850e27cfe, HEAD..FETCH_HEAD 0 (MEASURED). No
+interface file of his is touched. Every job ran on the ARM64 machine.
+
+### XV.1 The check's blocking items
+- SG2: a stream output entry's null SemanticName is a gap (d3d11.h and d3d12.h: "If SemanticName is NULL then
+  ComponentCount can be greater than 4 and the described entry will be a gap", READ learn.microsoft.com). New exception
+  line src/api.rs `Exception::TextOrNull`, for D3D12_SO_DECLARATION_ENTRY and D3D11_SO_DECLARATION_ENTRY: the trait field
+  is `Option<CString>`; the serving glue reads none for null, the calling glue passes null for none. The input element's
+  name stays required (its pages give null no meaning).
+- SG1: every list of a description is tested exactly at its limit (accepted, every element through) and one past it
+  (refused), on both glues.
+- The class, each with its outcome stated: every text a glue reads from a description (Direct3D 12's two, Direct3D 11's
+  two) null, empty, one unit, at the limit (1 << 16 - 1 units, copied whole) and one past (refused); every list empty at
+  null and at an unreadable address, one long at null, at its limit, one past it readable (refused by assertion), one past
+  it unreadable (never read).
+
+### XV.2 The non-blocking items
+- Byte lengths have a limit of their own, 1 << 24 (src/glue.rs `MOST_BYTES`): shaders and cached states. Elements keep
+  1 << 16. The calling glue now applies the same limits, so both sides are tested at and past them.
+- A null view array with NumViews > 0: kept. The pages of IASetVertexBuffers and SOSetTargets state no meaning for it
+  (READ: "[in, optional] pViews ... The number of views in the pViews array").
+- Root views counted as 1 byte: kept, the stated choice.
+- Plants caught only by a crash: the past-limit cases now use readable blocks, so a raised limit fails an assertion; a
+  new test gives every shader its own bytes. All 228 plants of this run fail the suite with status 101.
+- The video decoder extension's kept counts: those fields are no ArrayField (a void* with no exception line, a list of
+  objects two levels deep). The row now says "one level, NativeArrayInfo".
+- The generator mutant that times out (glue.rs `!` in the name loop) loops forever; a timeout is not a pass.
+
+### XV.3 Measured (jobs gacd603 to gacd612)
+- Bar at 5439c75ff (gacd608, exit 0): generated twice IDENTICAL, SAME AS WRITTEN; check, clippy -D warnings, windows-gnu
+  and -msvc checks, windows-gnu tests check, tests, length tests, exact default and ASan, tests under ASan (0 reports),
+  C caller 753 of 755 cases and 9 of 9 exports (default and ASan), descriptor C test default and ASan (0 reports). Through
+  both glues: Direct3D 11 1616 = 1616, DXGI 400 = 400, Direct3D 12 94 = 94.
+- Plants (gacd609, plants_1209.py): 228, all caught, each by a failing test (status 101); 8 baselines status 0.
+- cargo-mutants on the generator's changed lines (gacd610, gacd611): one miss (an unreached guard), removed in
+  190f32660; then 36 mutants, 34 caught, 2 unviable, 0 missed. Generator at 190f32660: builds with no warning, tests pass,
+  SAME AS WRITTEN.
+- Fuzz under ASan at 3bea323d7 (the glue files are equal at the tip; only test files changed): Direct3D 12 through both
+  glues 3 x 10M (seeds 31 to 33, 101 to 102 s each), Direct3D 11 hostile driver 3 x 10M (2379 to 2706 s) and the C caller over every table 3 x 10M (263 to 422 s): every run status 0, 0 reports (gacd603, gacd606).
+- Linter at 190f32660: 34,082 findings, +37 (magic_literal +15, summary_too_long +9, summary_not_one_line +7,
+  constant_defined_twice +5, summary_not_one_sentence +1), all from the new tests.
+
+### XV.4 Next
+ResourceBarrier: D3D12_RESOURCE_BARRIER's union holds resources, chosen by its Type. Planned: an exception line naming
+the selector and the member per value, the union as a Rust enum (the Type dropped), arrays of structures holding objects
+in both glues, each resource judged by the list's device. Then ExecuteCommandLists, Map/Unmap, and the owner comparison
+for the plain object arguments.
+
 ## XIV. Run of 2026-12-03 afternoon: the pipeline state descriptions, and the texture copy's locations (logs d3d/evidence/run-1208/)
 
 His main 850e27cfe was already merged (53e7db6bc, an ancestor of the run's start c55e90a3f; `git fetch` of his checkout
