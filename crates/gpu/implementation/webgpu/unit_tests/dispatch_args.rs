@@ -1,5 +1,7 @@
-//! A dispatch's limits, its indirect arguments, and every value it hands its program (immediates,
-//! binding sets at their indexes, dynamic offsets, workgroup counts) as the interface states them.
+//! A dispatch's limits, its arguments and every value it hands its program.
+//!
+//! Immediates, binding sets at their indexes, dynamic offsets, workgroup counts and indirect
+//! arguments, each as the interface states it.
 //!
 //! Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
 
@@ -123,8 +125,9 @@ var<immediate> value: vec4u;
     out[3] = value.w;
 }";
 
-/// A storage buffer of `size` bytes a program writes and a read back reads (every test here writes
-/// each word it reads back).
+/// A storage buffer of `size` bytes a program writes and a read back reads.
+///
+/// Every test here writes each word it reads back.
 fn output(b: &mut WebGpu, size: usize) -> <WebGpu as Gpu>::Buffer {
     writes::buffer(b, size as u64, BufferUsage::STORAGE, MapIntent::Rarely)
 }
@@ -157,8 +160,9 @@ fn words_of(bytes: &[u8]) -> Vec<u32> {
         .collect()
 }
 
-/// A compute program reads the immediates its dispatch set, every word at its place: the words
-/// 7, 11, 13 and 9 come back as 7, 11, 13 and 9.
+/// A compute program reads the immediates its dispatch set, every word at its place.
+///
+/// The words 7, 11, 13 and 9 come back as 7, 11, 13 and 9.
 #[test]
 fn a_dispatch_hands_its_program_every_immediate_word() {
     let mut b = device();
@@ -206,9 +210,10 @@ fn a_dispatch_hands_its_program_every_immediate_word() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// Every workgroup a direct dispatch names runs once: 2 by 3 by 4 workgroups of one invocation each
-/// write their own word, the one at x + 2y + 6z, as 1 + x + 10y + 100z (WebGPU's
-/// `global_invocation_id` spans the grid the dispatch names).
+/// Every workgroup a direct dispatch names runs once.
+///
+/// 2 by 3 by 4 workgroups of one invocation each write their own word, the one at x + 2y + 6z, as
+/// 1 + x + 10y + 100z (WebGPU's `global_invocation_id` spans the grid the dispatch names).
 #[test]
 fn a_dispatch_runs_each_workgroup_of_its_grid() {
     const GRID: &str = "
@@ -242,8 +247,10 @@ fn a_dispatch_runs_each_workgroup_of_its_grid() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// Each binding set a dispatch names is bound at its own index: the program copies the words of
-/// sets 1 and 2 into set 0's buffer, 5 to 8 then 30 to 33, with set 3 left empty.
+/// Each binding set a dispatch names is bound at its own index.
+///
+/// The program copies the words of sets 1 and 2 into set 0's buffer, 5 to 8 then 30 to 33, with set
+/// 3 left empty.
 #[test]
 fn a_dispatch_binds_each_set_at_its_index() {
     const SETS: &str = "
@@ -299,8 +306,9 @@ fn a_dispatch_binds_each_set_at_its_index() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
-/// A uniform buffer of the arena is read at its own place there and at its binding's offset: two
-/// such buffers, each with words 1 to 4 (the first) or 21 to 24 (the second) at byte 0 and 5 to 8
+/// A uniform buffer of the arena is read at its own place there and at its binding's offset.
+///
+/// Two such buffers, each with words 1 to 4 (the first) or 21 to 24 (the second) at byte 0 and 5 to 8
 /// or 25 to 28 at the uniform offset alignment, bound from that offset, give 5 to 8 and 25 to 28 to
 /// two dispatches, each writing its own buffer.
 #[test]

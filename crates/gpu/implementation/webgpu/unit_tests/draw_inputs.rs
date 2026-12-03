@@ -1,7 +1,7 @@
-//! What a draw hands its program when only one of its vertex or index bindings changed since the
-//! draw before it in the same pass: each draw reads its own offset, format and storage.
+//! What a draw hands its program when only one of its vertex or index bindings changed.
 //!
-//! Every draw here covers one pixel of a one-row target (its viewport), so each pixel shows what one
+//! Each draw reads its own offset, format and storage, whatever the draw before it in the same pass
+//! bound. Every draw here covers one pixel of a one-row target (its viewport), so each pixel shows what one
 //! draw read. Needs a GPU; `WEBGPU_API` as in unit_tests/scenes.rs.
 
 use super::draw;
@@ -19,8 +19,10 @@ use wcontainers_gpu::{
 };
 use wcontainers_gpu_webgpu::WebGpu;
 
-/// A triangle covering the viewport whatever its vertices' numbers (corner `vertex_index % 3`),
-/// writing the first vertex's `vertex_index` and `instance_index` as they reach the program.
+/// A triangle covering the viewport, writing its first vertex's index and instance.
+///
+/// It covers the viewport whatever its vertices' numbers (corner `vertex_index % 3`), and writes
+/// `vertex_index` and `instance_index` as they reach the program.
 const IDS_WGSL: &str = "
 struct O { @builtin(position) p: vec4f, @location(0) @interpolate(flat) id: vec4u }
 @vertex fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> O {
@@ -86,8 +88,9 @@ fn u16_bytes(v: &[u16]) -> Vec<u8> {
     v.iter().flat_map(|i| i.to_le_bytes()).collect()
 }
 
-/// Each indexed draw of one pass reads its own index buffer's offset, format and storage, and its
-/// program sees index plus base vertex and first instance plus the instance's place
+/// Each indexed draw of one pass reads its own index buffer's offset, format and storage.
+///
+/// Its program sees index plus base vertex and first instance plus the instance's place
 /// ([`DrawRange`]'s rule), here for the first vertex of each draw's one triangle:
 ///
 /// - pixel 0: 16-bit indices 0, 1, 2 at byte 0 of buffer X: vertex 0, instance 0;
@@ -178,8 +181,7 @@ fn each_indexed_draw_reads_its_own_index_offset_format_and_storage() {
     assert_eq!(got, want);
 }
 
-/// Each draw of one pass reads its vertex stream at its own offset, read directly or through a
-/// converted shadow.
+/// Each draw of one pass reads its vertex stream at its own offset, directly or through a shadow.
 ///
 /// One buffer holds the colour (10, 20, 30, 255) for vertices 0 to 2 and (200, 100, 50, 255) for 3
 /// to 5, 4 bytes each. Read as `Unorm8x4` from byte 0 and from byte 12, and as `Unorm8x3` (which
