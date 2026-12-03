@@ -62,6 +62,7 @@ mod copy_routes;
 mod depth_probe;
 mod fills;
 mod first_draws;
+mod packed_blend;
 mod pieces;
 mod polling;
 mod pulled_costs;
