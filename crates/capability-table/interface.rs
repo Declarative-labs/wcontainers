@@ -5,14 +5,35 @@ use vstd::prelude::*;
 
 verus! {
 
-pub trait CapabilityTable<Identifier, Capability, Config: CapabilityConfig<Capability>, Error> {
+pub trait CapabilityTable<
+    Identifier,
+    Capability,
+    Config: CapabilityConfig<Capability>,
+    NewFailure,
+    CreateFailure,
+    DuplicateWithinFailure,
+    DuplicateFromFailure,
+> {
     spec fn state(&self) -> Map<Identifier, Capability>;
+
+    /// What the table needs of its identifiers and capabilities to be made.
+    spec fn type_requirements() -> bool;
+
+    spec fn ensures_on_change(&self, after: &Self) -> bool;
+
+    fn new() -> (made: Result<Self, NewFailure>) where Self: Sized
+        requires
+            Self::type_requirements(),
+        ensures
+            made matches Ok(table) ==> table.state() == Map::<Identifier, Capability>::empty(),
+    ;
 
     fn create(&mut self, identifier: Identifier, config: Config) -> (created: Result<
         (),
-        CreateError<Error>,
+        CreateError<CreateFailure>,
     >)
         ensures
+            old(self).ensures_on_change(final(self)),
             match created {
                 Ok(_) => !old(self).state().contains_key(identifier)
                     && final(self).state().contains_key(identifier) && final(self).state().remove(
@@ -36,6 +57,7 @@ pub trait CapabilityTable<Identifier, Capability, Config: CapabilityConfig<Capab
 
     fn drop(&mut self, identifier: &Identifier)
         ensures
+            old(self).ensures_on_change(final(self)),
             final(self).state() == old(self).state().remove(*identifier),
     ;
 
@@ -43,21 +65,24 @@ pub trait CapabilityTable<Identifier, Capability, Config: CapabilityConfig<Capab
         &mut self,
         identifier: &Identifier,
         new_identifier: Identifier,
-    ) -> (duplicated: Result<(), DuplicateError<Error>>)
+    ) -> (duplicated: Result<(), DuplicateWithinError<DuplicateWithinFailure>>)
         ensures
+            old(self).ensures_on_change(final(self)),
             match duplicated {
                 Ok(_) => old(self).state().contains_key(*identifier) && !old(
                     self,
                 ).state().contains_key(new_identifier) && final(self).state() == old(
                     self,
                 ).state().insert(new_identifier, old(self).state().index(*identifier)),
-                Err(DuplicateError::NothingHeld) => !old(self).state().contains_key(*identifier)
-                    && final(self).state() == old(self).state(),
-                Err(DuplicateError::IdentifierTaken) => old(self).state().contains_key(*identifier)
-                    && old(self).state().contains_key(new_identifier) && final(self).state() == old(
+                Err(DuplicateWithinError::NothingHeld) => !old(self).state().contains_key(
+                    *identifier,
+                ) && final(self).state() == old(self).state(),
+                Err(DuplicateWithinError::IdentifierTaken) => old(self).state().contains_key(
+                    *identifier,
+                ) && old(self).state().contains_key(new_identifier) && final(self).state() == old(
                     self,
                 ).state(),
-                Err(DuplicateError::Failed(_)) => old(self).state().contains_key(*identifier)
+                Err(DuplicateWithinError::Failed(_)) => old(self).state().contains_key(*identifier)
                     && !old(self).state().contains_key(new_identifier) && final(self).state()
                     == old(self).state(),
             },
@@ -68,8 +93,9 @@ pub trait CapabilityTable<Identifier, Capability, Config: CapabilityConfig<Capab
         other: &mut Self,
         identifier: &Identifier,
         new_identifier: Identifier,
-    ) -> (duplicated: Result<(), DuplicateError<Error>>)
+    ) -> (duplicated: Result<(), DuplicateFromError<DuplicateFromFailure>>)
         ensures
+            old(self).ensures_on_change(final(self)),
             final(other).state() == old(other).state(),
             match duplicated {
                 Ok(_) => old(other).state().contains_key(*identifier) && !old(
@@ -77,13 +103,15 @@ pub trait CapabilityTable<Identifier, Capability, Config: CapabilityConfig<Capab
                 ).state().contains_key(new_identifier) && final(self).state() == old(
                     self,
                 ).state().insert(new_identifier, old(other).state().index(*identifier)),
-                Err(DuplicateError::NothingHeld) => !old(other).state().contains_key(*identifier)
-                    && final(self).state() == old(self).state(),
-                Err(DuplicateError::IdentifierTaken) => old(other).state().contains_key(*identifier)
-                    && old(self).state().contains_key(new_identifier) && final(self).state() == old(
+                Err(DuplicateFromError::NothingHeld) => !old(other).state().contains_key(
+                    *identifier,
+                ) && final(self).state() == old(self).state(),
+                Err(DuplicateFromError::IdentifierTaken) => old(other).state().contains_key(
+                    *identifier,
+                ) && old(self).state().contains_key(new_identifier) && final(self).state() == old(
                     self,
                 ).state(),
-                Err(DuplicateError::Failed(_)) => old(other).state().contains_key(*identifier)
+                Err(DuplicateFromError::Failed(_)) => old(other).state().contains_key(*identifier)
                     && !old(self).state().contains_key(new_identifier) && final(self).state()
                     == old(self).state(),
             },
@@ -106,7 +134,18 @@ pub enum CreateError<Error> {
 
 #[derive(Debug, Error)]
 #[verifier::external_derive]
-pub enum DuplicateError<Error> {
+pub enum DuplicateWithinError<Error> {
+    #[error("no capability is held under the identifier")]
+    NothingHeld,
+    #[error("the new identifier already holds a capability")]
+    IdentifierTaken,
+    #[error(transparent)]
+    Failed(Error),
+}
+
+#[derive(Debug, Error)]
+#[verifier::external_derive]
+pub enum DuplicateFromError<Error> {
     #[error("no capability is held under the identifier")]
     NothingHeld,
     #[error("the new identifier already holds a capability")]
