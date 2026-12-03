@@ -49,6 +49,8 @@ mod machine;
 #[cfg(test)]
 mod paging_tests;
 mod slot;
+#[cfg(test)]
+mod status_tests;
 mod syndrome;
 #[cfg(test)]
 mod tests;
