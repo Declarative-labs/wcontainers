@@ -3410,6 +3410,29 @@ fn no_proof_reads_beside_the_table() {
     );
 }
 
+/// A group's proof covers its lowest access from the first turn.
+///
+/// Two loads through one base, the higher (`ldr x3, [x4, #8]`) first, then x4 up by 16, four turns: from 8 bytes below
+/// [`STACK`] with only the page above allowed, the lower load of the first turn faults there, checked. The times the
+/// proof failed are not stated: no document says whether code that checks each access proves the loop again.
+#[test]
+fn a_group_proof_covers_its_lowest_access_from_the_first_turn() {
+    let code = assembled(|ops| {
+        let top = ops.new_dynamic_label();
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; =>top
+            ; ldr x3, [x4, #8]
+            ; ldr x2, [x4]
+            ; add x4, x4, #16
+            ; subs x5, x5, #1
+            ; b.ne =>top
+        );
+    });
+    let (stopped, _) = proven(&code, -8, &[page(0)]);
+    assert_eq!(stopped, read_fault(STACK - 8), "how the run stopped");
+}
+
 /// A loop counted in its own block around an inner loop, its exit outside or inside the inner loop.
 ///
 /// `movz x5, #4`, then a top that loads at x4 and moves it up by 8, counts x5 down and sets x7 to 2, then an inner loop

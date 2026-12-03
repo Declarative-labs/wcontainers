@@ -763,10 +763,6 @@ impl<G: GuestTest> Machine<G> {
     pub fn fill_before_the_table(&mut self, byte: u8) {
         let from = BLOCK_AT as usize + thread_state_size::<G>();
         let to = PERMISSIONS_AT as usize;
-        assert!(
-            from < to,
-            "a byte lies between the thread state and the table"
-        );
         self.state.write(from, &vec![byte; to - from]);
     }
 
@@ -2208,4 +2204,27 @@ fn unmap<G: GuestTest>(caller: &mut Caller<'_, Host<G>>, address: u64, length: u
     }
     unmap_pages(caller.data_mut(), pages);
     DONE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wcontainers_arm64::Arm64;
+
+    /// Filling before the table writes every byte from the end of the thread state up to the table, and no other.
+    ///
+    /// On a new machine every state byte is 0: after the fill the thread state's last byte and the table's first are still
+    /// 0, and every byte between them is the byte given.
+    #[test]
+    fn filling_before_the_table_writes_exactly_the_bytes_between() {
+        let mut machine = Machine::<Arm64>::new(WASM_PAGE_BYTES, 0, 1, Syscalls::StandIn);
+        machine.fill_before_the_table(u8::MAX);
+        let last = BLOCK_AT as usize + thread_state_size::<Arm64>() - 1;
+        let mut bytes = vec![0; PERMISSIONS_AT as usize + 1 - last];
+        machine.state.read(last, &mut bytes);
+        let mut stated = vec![u8::MAX; bytes.len()];
+        stated[0] = 0;
+        *stated.last_mut().expect("bytes") = 0;
+        assert_eq!(bytes, stated);
+    }
 }
