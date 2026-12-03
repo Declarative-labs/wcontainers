@@ -505,7 +505,7 @@ fn a_shader_visible_heaps_gpu_start_is_its_start_plus_sixteen_and_no_other_objec
     let visible = visible_heap(device, CBV_SRV_UAV, 3, 7301);
     let samplers = visible_heap(device, SAMPLER, 2, 7302);
     let hidden = heap(device, CBV_SRV_UAV, 2, 7303);
-    assert!(start(visible) >= SERVED_BASE && (start(visible) - SERVED_BASE) % SPAN == 0, "a span of its own");
+    assert!(start(visible) >= SERVED_BASE && (start(visible) - SERVED_BASE).is_multiple_of(SPAN), "a span of its own");
     assert_eq!(gpu_start(visible), start(visible) + SERVED_GPU_OFFSET);
     assert_eq!(gpu_start(samplers), start(samplers) + SERVED_GPU_OFFSET, "a sampler heap's too");
     assert_eq!(gpu_start(hidden), 0, "a heap not shader visible has none");
