@@ -1001,15 +1001,15 @@ mod tests {
     /// The caller's filling: each number a value within its width (a bit-field's, else its type's, below its sign bit)
     /// that no narrower C type holds (2^8 and more past 8 bits, 2^16 past 16, 2^32 past 32), so that a copy
     /// through a narrower type loses it; a whole number that is not a bit-field takes its sign bit too (an unsigned
-    /// one's top bit set, a signed one negated); one of 8 bits or fewer a value within it that is not zero; flags
+    /// one's top bit set, a signed one negated; a signed bit-field stays within its width); one of 8 bits or fewer a value within it that is not zero; flags
     /// change every second field, so that both values cross.
     #[test]
     fn filled_values_fit_their_fields() {
-        let header = read(&["struct s { unsigned a:32; unsigned b:3; bool c; bool d; bool e; bool f; unsigned g:12; uint16_t h; uint64_t i; int j; int16_t k; unsigned l; unsigned m; };".to_string()]);
+        let header = read(&["struct s { unsigned a:32; unsigned b:3; bool c; bool d; bool e; bool f; unsigned g:12; uint16_t h; uint64_t i; int j; int16_t k; unsigned l; unsigned m; int n:12; };".to_string()]);
         let mut counter = 0;
         let (assignments, debug, rust) = filled(&header, "s", "x->", &mut counter).expect("filled");
-        assert_eq!(assignments, "    x->a = 65537;\n    x->b = 3;\n    x->c = 1;\n    x->d = 0;\n    x->e = 0;\n    x->f = 1;\n    x->g = 263;\n    x->h = 33032u;\n    x->i = 9223372041149743113ull;\n    x->j = -65546;\n    x->k = -267;\n    x->l = 2147549196u;\n    x->m = 2147549197u;\n");
-        assert_eq!(debug, "S { a: 65537, b: 3, c: true, d: false, e: false, f: true, g: 263, h: 33032, i: 9223372041149743113, j: -65546, k: -267, l: 2147549196, m: 2147549197 }");
+        assert_eq!(assignments, "    x->a = 65537;\n    x->b = 3;\n    x->c = 1;\n    x->d = 0;\n    x->e = 0;\n    x->f = 1;\n    x->g = 263;\n    x->h = 33032u;\n    x->i = 9223372041149743113ull;\n    x->j = -65546;\n    x->k = -267;\n    x->l = 2147549196u;\n    x->m = 2147549197u;\n    x->n = 270;\n");
+        assert_eq!(debug, "S { a: 65537, b: 3, c: true, d: false, e: false, f: true, g: 263, h: 33032, i: 9223372041149743113, j: -65546, k: -267, l: 2147549196, m: 2147549197, n: 270 }");
         assert_eq!(rust, debug);
     }
 
