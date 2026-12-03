@@ -2696,6 +2696,154 @@ fn an_instruction_that_reads_or_writes_its_own_page_reports_what_the_state_gives
     });
 }
 
+/// The value X5 holds in the states that leave their own page as it is: the first of [`OWN_PAGE_WORDS`].
+const SAME_WORD: u64 = 0x1111_1111;
+/// What X10 holds: the first two of [`OWN_PAGE_WORDS`] but for the lowest byte of the second, 0x33.
+const ONE_BYTE_DIFFERENT: u64 = 0x33_1111_1111;
+/// What X8 and X9 hold: the pair compare-and-swap stores where it succeeds.
+const PAIR_STORED: [u64; 2] = [0x5555_5555, 0x6666_6666];
+/// The status store-exclusive gives where it stores nothing.
+const EXCLUSIVE_FAILED: u64 = 1;
+
+/// [STR W5, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/STR--immediate---Store-register--immediate--).
+const STORE_SAME_WORD: u32 = 0xB900_0045;
+/// [STRB W5, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/STRB--immediate---Store-register-byte--immediate--).
+const STORE_SAME_BYTE: u32 = 0x3900_0045;
+/// [STP W5, W7, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/STP--Store-pair-of-registers-).
+const STORE_SAME_PAIR: u32 = 0x2900_1C45;
+/// [STR Q0, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/STR--immediate--SIMD-FP---Store-SIMD-FP-register--immediate-offset--).
+const STORE_SAME_VECTOR: u32 = 0x3D80_0040;
+/// [STLR W5, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/STLR--Store-release-register-).
+const STORE_RELEASE_SAME_WORD: u32 = 0x889F_FC45;
+/// [STR X10, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/STR--immediate---Store-register--immediate--).
+const STORE_ONE_BYTE_DIFFERENT: u32 = 0xF900_004A;
+/// [CAS W6, W5, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/CAS--CASA--CASAL--CASL--Compare-and-swap-word-or-doubleword-in-memory-).
+const COMPARE_AND_SWAP: u32 = 0x88A6_7C45;
+/// [CASP W6, W7, W8, W9, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/CASP--CASPA--CASPAL--CASPL--Compare-and-swap-pair-of-words-or-doublewords-in-memory-).
+const COMPARE_AND_SWAP_PAIR: u32 = 0x0826_7C48;
+/// [SWP W5, W7, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/SWP--SWPA--SWPAL--SWPL--Swap-word-or-doubleword-in-memory-).
+const SWAP_SAME: u32 = 0xB825_8047;
+/// [LDSET W5, W7, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDSET--LDSETA--LDSETAL--LDSETL--Atomic-bit-set-on-word-or-doubleword-in-memory-).
+const ATOMIC_SET_SAME: u32 = 0xB825_3047;
+/// [LDUMAX W5, W7, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDUMAX--LDUMAXA--LDUMAXAL--LDUMAXL--Atomic-unsigned-maximum-on-word-or-doubleword-in-memory-).
+const ATOMIC_UNSIGNED_MAXIMUM_SAME: u32 = 0xB825_6047;
+/// [LDSMAX W5, W7, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDSMAX--LDSMAXA--LDSMAXAL--LDSMAXL--Atomic-signed-maximum-on-word-or-doubleword-in-memory-).
+const ATOMIC_SIGNED_MAXIMUM_SAME: u32 = 0xB825_4047;
+/// [STXR W11, W5, \[X2\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/STXR--Store-exclusive-register-).
+const STORE_EXCLUSIVE: u32 = 0x880B_7C45;
+
+/// An instruction that leaves its own page as the state holds it reports no change there, though against a page of
+/// zeros it would change it.
+///
+/// Each value is the one the Arm manual gives. X2 holds the address after the instruction, where the words are
+/// 0x1111_1111, 0, 0x2222_2222 and 0; X5 holds 0x1111_1111, X6 and X7 0, X8 and X9 0x5555_5555 and 0x6666_6666, X10
+/// 0x33_1111_1111, and V0 the sixteen bytes. STR, STRB, STP, STLR and STR Q0 store the bytes already there. CAS
+/// compares 0 with 0x1111_1111, stores nothing and loads 0x1111_1111 into W6; CASP compares 0, 0 with 0x1111_1111, 0,
+/// stores nothing and loads the pair into W6 and W7. SWP stores 0x1111_1111 over itself, and LDSET, LDUMAX and LDSMAX
+/// leave 0x1111_1111 as it is; each loads it into W7. STXR with the monitor open stores nothing and gives W11 1. STR
+/// X10 changes only the byte after the first word, to 0x33. Each leads to the next word.
+#[test]
+#[ignore = "needs KVM"]
+fn an_instruction_that_leaves_its_own_page_as_the_state_holds_it_reports_no_change_there() {
+    within_deadline(|| {
+        let after_instruction = CODE + 4;
+        let second_word = CODE + 8;
+        let own_bytes = u128::from(OWN_PAGE_WORDS[0]) | u128::from(OWN_PAGE_WORDS[2]) << 64;
+        let none = Vec::new;
+        let cases = [
+            ("str same", STORE_SAME_WORD, none(), [0, 0, 0]),
+            ("strb same", STORE_SAME_BYTE, none(), [0, 0, 0]),
+            ("stp same", STORE_SAME_PAIR, none(), [0, 0, 0]),
+            ("str q0 same", STORE_SAME_VECTOR, none(), [0, 0, 0]),
+            ("stlr same", STORE_RELEASE_SAME_WORD, none(), [0, 0, 0]),
+            ("cas fails", COMPARE_AND_SWAP, none(), [SAME_WORD, 0, 0]),
+            (
+                "casp fails",
+                COMPARE_AND_SWAP_PAIR,
+                none(),
+                [SAME_WORD, 0, 0],
+            ),
+            ("swp same", SWAP_SAME, none(), [0, SAME_WORD, 0]),
+            ("ldset same", ATOMIC_SET_SAME, none(), [0, SAME_WORD, 0]),
+            (
+                "ldumax same",
+                ATOMIC_UNSIGNED_MAXIMUM_SAME,
+                none(),
+                [0, SAME_WORD, 0],
+            ),
+            (
+                "ldsmax same",
+                ATOMIC_SIGNED_MAXIMUM_SAME,
+                none(),
+                [0, SAME_WORD, 0],
+            ),
+            (
+                "stxr fails",
+                STORE_EXCLUSIVE,
+                none(),
+                [0, 0, EXCLUSIVE_FAILED],
+            ),
+            (
+                "str one byte different",
+                STORE_ONE_BYTE_DIFFERENT,
+                vec![(second_word, vec![0x33])],
+                [0, 0, 0],
+            ),
+        ];
+        for loading in LOADINGS {
+            for entry_path in ENTRY_PATHS {
+                let mut chip = to_machine(loading);
+                chip.entry_path = entry_path;
+                for (name, word, changed, loaded) in &cases {
+                    let words: Vec<u32> = [*word].into_iter().chain(OWN_PAGE_WORDS).collect();
+                    let mut state = to_program(CODE, &words, CODE..CODE + PAGE_SIZE);
+                    state.memory_mutations[0] = to_permission(
+                        CODE..CODE + PAGE_SIZE,
+                        PagePermission::Mapped {
+                            data_access: DataAccess::ReadWrite,
+                            instruction_fetch: InstructionFetch::Allowed,
+                        },
+                    );
+                    let registers = &mut state.processor.general_purpose_registers;
+                    registers[2] = after_instruction;
+                    registers[5] = SAME_WORD;
+                    registers[8] = PAIR_STORED[0];
+                    registers[9] = PAIR_STORED[1];
+                    registers[10] = ONE_BYTE_DIFFERENT;
+                    state.processor.vector_registers[0] = own_bytes;
+                    let own = state.memory_mutations.len();
+                    let after = to_after(&mut chip, state);
+                    let mut changes: Vec<(u64, Vec<u8>)> = after.memory_mutations[own..]
+                        .iter()
+                        .map(|mutation| match mutation {
+                            MemoryDelta::ValueAssignment { start, bytes } => {
+                                (*start, bytes.to_vec())
+                            }
+                            MemoryDelta::PermissionAssignment { .. } => {
+                                panic!("the chip changed a permission")
+                            }
+                        })
+                        .collect();
+                    changes.sort();
+                    let registers = after.processor.general_purpose_registers;
+                    let observed = (
+                        after.processor.exception,
+                        after.processor.program_counter,
+                        changes,
+                        [registers[6], registers[7], registers[11]],
+                    );
+                    println!("{loading:?} {entry_path:?} {name}: {observed:x?}");
+                    assert_eq!(
+                        observed,
+                        (None, after_instruction, changed.clone(), *loaded),
+                        "{loading:?} {entry_path:?} {name}"
+                    );
+                }
+            }
+        }
+    });
+}
+
 /// A processor that ended at the address with the exception, X0 holding 7.
 fn to_ended(
     exception: Option<Exception>,
@@ -2743,15 +2891,18 @@ fn the_next_address_is_where_the_cpu_went_on_to_unless_the_instruction_took_its_
         ),
     ];
     for (found, next) in cases {
-        assert_eq!(crate::to_next(start, &found), next, "{found:x?}");
+        assert_eq!(
+            crate::to_next(start, (found.exception, found.program_counter)),
+            next,
+            "{found:x?}"
+        );
     }
 }
 
 /// The run as given counts as one instruction only where it ends as the run that found its next address says.
 ///
 /// That is at the next address, with no exception or one the CPU took there before running anything, or with the
-/// exception the instruction took in the run that found it; any other end is refused, also one that ends as the run
-/// that found an address did.
+/// exception the instruction took in the run that found it; any other end is refused.
 #[test]
 fn a_run_is_one_instruction_only_where_it_ends_as_the_run_that_found_its_next_address_says() {
     let start = CODE + 8;
@@ -2762,11 +2913,11 @@ fn a_run_is_one_instruction_only_where_it_ends_as_the_run_that_found_its_next_ad
         fault_address: 0,
     });
     let call = Some(Exception::SupervisorCall { immediate: 0 });
-    let anything = to_ended(None, 0);
+    let stepped = to_ended(None, next);
+    let branched_to_itself = to_ended(None, start);
     let one = |found: &wcontainers_processor_architecture_arm64::Processor<()>,
-               next,
                after: wcontainers_processor_architecture_arm64::Processor<()>| {
-        crate::to_one_instruction(start, next, (found.exception, found.program_counter), after)
+        crate::to_one_instruction(start, (found.exception, found.program_counter), after)
             .map(|after| {
                 (
                     after.exception,
@@ -2788,58 +2939,52 @@ fn a_run_is_one_instruction_only_where_it_ends_as_the_run_that_found_its_next_ad
     };
     let cases = [
         (
-            anything.clone(),
+            stepped.clone(),
             Some(next),
             to_ended(None, next),
             Ok((None, next, 7)),
         ),
         (
-            anything.clone(),
+            stepped.clone(),
             Some(next),
             to_ended(at_breakpoint, next),
             Ok((None, next, 7)),
         ),
         (
-            anything.clone(),
+            stepped.clone(),
             Some(next),
             to_ended(undefined, next),
             Ok((None, next, 7)),
         ),
         (
-            anything.clone(),
+            stepped.clone(),
             Some(next),
             to_ended(None, next + 4),
             refused(Some(next), next + 4, None),
         ),
         (
-            anything.clone(),
+            stepped.clone(),
             Some(next),
             to_ended(undefined, start),
             refused(Some(next), start, undefined),
         ),
         (
-            anything.clone(),
+            stepped.clone(),
             Some(next),
             to_ended(call, next),
             refused(Some(next), next, call),
         ),
         (
-            anything.clone(),
+            branched_to_itself.clone(),
             Some(start),
             to_ended(None, start),
             Ok((None, start, 7)),
         ),
         (
-            anything.clone(),
+            branched_to_itself.clone(),
             Some(start),
             to_ended(undefined, start),
             refused(Some(start), start, undefined),
-        ),
-        (
-            anything.clone(),
-            Some(next),
-            anything.clone(),
-            refused(Some(next), 0, None),
         ),
         (
             to_ended(undefined, start),
@@ -2874,7 +3019,9 @@ fn a_run_is_one_instruction_only_where_it_ends_as_the_run_that_found_its_next_ad
     ];
     for (found, next, after, expected) in cases {
         let case = format!("{next:x?} {:x?}", (after.exception, after.program_counter));
-        assert_eq!(one(&found, next, after), expected, "{case}");
+        let found_at = (found.exception, found.program_counter);
+        assert_eq!(crate::to_next(start, found_at), next, "{case}");
+        assert_eq!(one(&found, after), expected, "{case}");
     }
 }
 

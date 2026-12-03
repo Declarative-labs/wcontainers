@@ -259,28 +259,28 @@ pub enum Refusal {
 ///
 /// That is the address the CPU went on to, or `None` where the instruction took an exception of its own, whose return
 /// address is its own or, for one taken after it, the next.
-fn to_next(start: u64, found: &Processor<()>) -> Option<u64> {
-    match found.exception {
-        Some(exception)
-            if exception.is_taken_after_instruction() || found.program_counter == start =>
-        {
+fn to_next(start: u64, found: (Option<Exception>, u64)) -> Option<u64> {
+    let (exception, program_counter) = found;
+    match exception {
+        Some(exception) if exception.is_taken_after_instruction() || program_counter == start => {
             None
         }
-        _ => Some(found.program_counter),
+        _ => Some(program_counter),
     }
 }
 
-/// Gives the processor after exactly one instruction, from the run as given with a breakpoint at `next`.
+/// Gives the processor after exactly one instruction, from the run as given with a breakpoint where `found` leads.
 ///
-/// It refuses where that run did not end as `found`, the exception and program counter the run that found `next` ended
-/// with, says one instruction ends. Where `next` is an address, the run ends there after the step, or at the breakpoint
-/// or a faulting fetch once the CPU went on.
+/// It refuses where that run did not end as `found`, the exception and program counter the run that can fetch nothing
+/// after the instruction ended with, says one instruction ends. Where it leads to an address, the run ends there after
+/// the step, or at the breakpoint or a faulting fetch once the CPU went on; where it leads nowhere, the run ends as
+/// `found`.
 fn to_one_instruction(
     start: u64,
-    next: Option<u64>,
     found: (Option<Exception>, u64),
     after: Processor<()>,
 ) -> Result<Processor<()>, Refusal> {
+    let next = to_next(start, found);
     let ends_at_next = next == Some(after.program_counter)
         && after.exception.is_none_or(|exception| {
             after.program_counter != start && !exception.is_taken_after_instruction()
@@ -291,7 +291,7 @@ fn to_one_instruction(
             ..after
         });
     }
-    if next.is_none() && (after.exception, after.program_counter) == found {
+    if (after.exception, after.program_counter) == found {
         return Ok(after);
     }
     Err(Refusal::NotOneInstruction {
@@ -1098,10 +1098,10 @@ impl KvmSingleStepMachine {
         let mut found = processor.clone();
         let mut discarded: Vec<MemoryDelta<'static, Arm64<User>>> = Vec::new();
         self.execute_resolved(&mut found, &bounded, resolved, &mut discarded)?;
-        let next = to_next(start, &found);
         // Only where the first run ended decides anything: every other value it leaves comes from a page that is not
         // the state's.
         let found = (found.exception, found.program_counter);
+        let next = to_next(start, found);
         // Nothing runs at an address off a word, and a breakpoint at the instruction's own stops it before it runs.
         self.set_breakpoint(
             next.filter(|&next| next != start && next.is_multiple_of(INSTRUCTION_BYTES)),
@@ -1109,7 +1109,7 @@ impl KvmSingleStepMachine {
         let mut changes: Vec<MemoryDelta<'static, Arm64<User>>> = Vec::new();
         let mut after = processor.clone();
         self.execute_resolved(&mut after, memory, resolved, &mut changes)?;
-        *processor = to_one_instruction(start, next, found, after)?;
+        *processor = to_one_instruction(start, found, after)?;
         Ok(changes)
     }
 
