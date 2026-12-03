@@ -3447,8 +3447,8 @@ fn apply_vertices<O: OpenGlEs>(
     }
     let n = layout.attributes.len();
     let wanted = &wanted[..n];
+    // Ids are never reused and never 0, so the applied layout's id holds as many attributes as this.
     let changed = gpu.applied.layout != drawn.vertex_layout.0.0
-        || gpu.applied.attributes.len() != n
         || wanted
             .iter()
             .flatten()
@@ -3576,14 +3576,11 @@ fn draw_unrestarted<O: OpenGlEs>(gpu: &mut Gl<O>, call: &DrawCall<'_, Gl<O>>, dr
         }),
         ..drawn.clone()
     };
+    // draw_from reads the index buffer from `rewritten` alone, never from the call.
     draw_from(
         gpu,
         &DrawCall {
-            index: Some(IndexBinding {
-                buffer: &ring,
-                offset: offset[0],
-                format: IndexFormat::U32,
-            }),
+            index: None,
             range: DrawRange::Indexed {
                 first: 0,
                 count,
