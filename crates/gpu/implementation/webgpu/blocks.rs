@@ -166,7 +166,7 @@ fn take(desc: &TextureDesc, blocks: &[Vec<u8>], area: &Area) -> Vec<u8> {
 }
 
 /// Decodes one block into `SIDE` by `SIDE` texels of `decoded(format)`, rows packed.
-fn decode_block(format: Format, block: &[u8], out: &mut [u8]) {
+pub(crate) fn decode_block(format: Format, block: &[u8], out: &mut [u8]) {
     use Format::*;
     // The decoder's pitches are a row's elements: bytes, floats or halves.
     let row_bytes = SIDE * decoded(format).map_or(0, |d| FORMAT_FACTS[d as usize].block.2 as usize);
