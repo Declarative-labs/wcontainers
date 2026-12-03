@@ -154,7 +154,8 @@ fn a_served_address_is_its_heaps_start_plus_the_index_times_thirty_two() {
         None,
         "past the span's room: the next heap's first"
     );
-    assert_eq!(served_address(3, u32::MAX), None);
+    assert_eq!(served_address(3, u64::from(u32::MAX)), None);
+    assert_eq!(served_address(3, u64::MAX), None, "the widest index");
     assert_eq!(
         served_address(u32::MAX - 4096, (1 << 27) - 1),
         Some(usize::MAX - 31),
@@ -167,7 +168,7 @@ fn a_served_address_is_its_heaps_start_plus_the_index_times_thirty_two() {
     );
     for (number, index) in [(0_u32, 0_u32), (9, 1), (200, (1 << 27) - 1)] {
         assert_eq!(
-            served_address(number, index).and_then(served_descriptor),
+            served_address(number, u64::from(index)).and_then(served_descriptor),
             Some((number, index)),
             "decoded again"
         );

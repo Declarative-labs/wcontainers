@@ -655,6 +655,24 @@ fn a_list_refuses_a_descriptor_past_its_heap_of_another_type_or_device_and_more_
         om_line(&eight, None),
         "a range of eight, the most"
     );
+    assert_eq!(
+        om_set(list, 2, &[r + 1], true, None),
+        none,
+        "a range from an address between two descriptors"
+    );
+    // A heap as large as a span holds (2^27 descriptors): a range from its last passes its span's room.
+    let widest = heap(device, RTV, 1 << 27, 7076);
+    let last = start(widest) + ((1 << 27) - 1) * SERVED_INCREMENT;
+    assert_eq!(
+        om_set(list, 1, &[last], true, None),
+        om_line(&[(7076, (1 << 27) - 1)], None),
+        "the span's last descriptor"
+    );
+    assert_eq!(
+        om_set(list, 2, &[last], true, None),
+        none,
+        "a range of two from the span's last"
+    );
 }
 
 /// What the recorder logs for a clear of descriptor `index` of the heap `identity`, with descriptors.c's color.
