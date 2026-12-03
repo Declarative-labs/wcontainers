@@ -1209,12 +1209,12 @@ pub fn fans_and_rewritten_indices_keep_their_numbers() {
     let mut drawn: Vec<(Vec<u32>, u32, u32)> = Vec::new();
     b.begin_pass(&kit::pass(&v, [u32::MAX; 4], None));
     // A fan of vertices 4 to 6, instances 2 and 3; fans of the guest's 16-bit indices 7, 8, 9
-    // (instance 1) and 10, 11, 12 (instance 0, the ring's second part); a fan of 65533, 65534,
-    // 65535 without restart (rewritten as 32-bit), instances 3 and 4.
+    // (instance 1) and 4, 5, 6 with base vertex 6 (instance 0, the ring's second part); a fan of
+    // 65533, 65534, 65535 without restart (rewritten as 32-bit), instances 3 and 4.
     let fans = [
         (None, 0, 2, 2),
         (Some([7, 8, 9]), 0, 1, 1),
-        (Some([10, 11, 12]), 0, 0, 1),
+        (Some([4, 5, 6]), 6, 0, 1),
         (Some([65533, 65534, 65535]), 0, 3, 2),
     ];
     for (guest, base_vertex, first_instance, instances) in fans {
