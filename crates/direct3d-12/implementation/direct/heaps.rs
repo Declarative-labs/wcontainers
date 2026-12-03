@@ -10,13 +10,17 @@
 //! - The serving glue numbers each heap it serves from CreateDescriptorHeap (`HeapNumber`, held in the heap's record) and
 //!   finds a heap again by its number while the heap lives; the number leaves the numbering when the heap dies and is never
 //!   given again, so that a descriptor of a dead heap finds nothing, not a later heap.
+//! - Each glue compares owners the same way: the heap's device against the call's, both alive. No device recorded on
+//!   either side, or one no longer alive, is no owner, and a descriptor is refused when either side has none. The
+//!   serving glue serves a list or a numbered heap only with its device recorded (`device_record`): an export, which has
+//!   no device (D3D12CreateDevice serves whatever kind the implementation answers), refuses one.
 
 use core::sync::atomic::{AtomicU32, Ordering};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex, PoisonError};
 
 use wcontainers_component_object_model_direct::{
-    Counted, Found, Raw, Recorded, Weak, object, related_of,
+    Counted, Found, Raw, Record, Recorded, Weak, object, record_related, related_of,
 };
 use wcontainers_direct3d_12::structures::DescriptorHeapDesc;
 
@@ -78,6 +82,15 @@ pub(crate) fn system_descriptor(
 
 /// The role the device that made an object plays in its record (its kind's name).
 pub(crate) const DEVICE_ROLE: &str = "Device";
+
+/// The record of an object the line judges by its device (a list, a heap the making method made): `device`, the device the
+/// call is of, related as `DEVICE_ROLE`.
+///
+/// None where the call has no device to record (an export, or a device no longer alive as the call made the object): the
+/// object is then refused, never served without its device.
+pub(crate) fn device_record(device: Option<Weak>) -> Option<Record> {
+    device.map(|weak| record_related(DEVICE_ROLE, weak))
+}
 
 /// The number of a heap the serving glue serves, held in the heap's record.
 ///
@@ -149,7 +162,7 @@ pub(crate) fn served_start_of<H>(found: &Found<H>) -> usize {
 ///
 /// The C side passed `address` to a call of the device `device` taking a descriptor of a heap of type `heap_type`. None for
 /// an address that is no descriptor of a served heap, a heap no longer alive or not an `H`, a heap of another device or
-/// heap type, or an index past the count of its description.
+/// heap type, an index past the count of its description, or no device on either side (none recorded, or none alive).
 pub(crate) fn served_heap<H: Send + Sync + 'static>(
     address: usize,
     heap_type: i32,
@@ -169,9 +182,9 @@ pub(crate) fn served_heap<H: Send + Sync + 'static>(
 
 /// The heaps and indices of a list of `count` descriptors the C side passed to a call of the device `device`.
 ///
-/// The list is the addresses it gave, or with `range` that many from the one address given, in one heap. None when any is
-/// refused as `served_heap` refuses one, when a range passes the heap's count, or when the addresses are not as many as the
-/// form takes (one for a range, `count` for an array).
+/// The list is the addresses it gave (the caller reads `count` of them), or with `range` that many from each address given
+/// (the caller reads one), in its heap. None when any is refused as `served_heap` refuses one, or when a range passes the
+/// heap's count.
 pub(crate) fn served_list<H: Send + Sync + 'static>(
     addresses: &[usize],
     range: bool,
@@ -179,27 +192,23 @@ pub(crate) fn served_list<H: Send + Sync + 'static>(
     heap_type: i32,
     device: Option<&Counted>,
 ) -> Option<Vec<(Found<H>, u32)>> {
-    if range {
-        let [first] = addresses else { return None };
-        let (number, index) = served_descriptor(*first)?;
-        (0..count)
-            .map(|at| {
-                served_heap::<H>(
-                    served_address(number, index.checked_add(at)?)?,
-                    heap_type,
-                    device,
-                )
+    let listed: Vec<Option<usize>> = if range {
+        addresses
+            .iter()
+            .flat_map(|&first| {
+                (0..count).map(move |at| {
+                    let (number, index) = served_descriptor(first)?;
+                    served_address(number, index.checked_add(at)?)
+                })
             })
             .collect()
     } else {
-        if u32::try_from(addresses.len()).ok() != Some(count) {
-            return None;
-        }
-        addresses
-            .iter()
-            .map(|address| served_heap::<H>(*address, heap_type, device))
-            .collect()
-    }
+        addresses.iter().copied().map(Some).collect()
+    };
+    listed
+        .into_iter()
+        .map(|address| served_heap::<H>(address?, heap_type, device))
+        .collect()
 }
 
 /// The first word of an object, the one its identity answers, as a reference the call holds.

@@ -1259,9 +1259,7 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
                     let served = serve(
                         KEY,
                         object,
-                        this_weak.map_or_else(record, |weak| {
-                            record_related(crate::heaps::DEVICE_ROLE, weak)
-                        }),
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
                         graphics_command_list_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
                         >,
@@ -1482,9 +1480,7 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
                     let served = serve(
                         KEY,
                         object,
-                        this_weak.map_or_else(record, |weak| {
-                            record_related(crate::heaps::DEVICE_ROLE, weak)
-                        }),
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
                         graphics_command_list_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
                         >,
@@ -1730,9 +1726,7 @@ pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::
                     let served = serve(
                         KEY,
                         object,
-                        this_weak.map_or_else(record, |weak| {
-                            record_related(crate::heaps::DEVICE_ROLE, weak)
-                        }),
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
                         graphics_command_list_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
                         >,
@@ -1928,9 +1922,8 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
                         KEY,
                         object,
                         {
-                            let mut made = this_weak.map_or_else(record, |weak| {
-                                record_related(crate::heaps::DEVICE_ROLE, weak)
-                            });
+                            let mut made =
+                                crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?;
                             made.push(Box::new(Recorded(descriptor_heap_desc)));
                             made.push(Box::new(ppv_heap_number));
                             made
@@ -1984,9 +1977,7 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
                     let served = serve(
                         KEY,
                         object,
-                        this_weak.map_or_else(record, |weak| {
-                            record_related(crate::heaps::DEVICE_ROLE, weak)
-                        }),
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
                         graphics_command_list_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
                         >,
@@ -2234,9 +2225,7 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
                     let served = serve(
                         KEY,
                         object,
-                        this_weak.map_or_else(record, |weak| {
-                            record_related(crate::heaps::DEVICE_ROLE, weak)
-                        }),
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
                         graphics_command_list_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
                         >,
@@ -2637,9 +2626,7 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
                     let served = serve(
                         KEY,
                         object,
-                        this_weak.map_or_else(record, |weak| {
-                            record_related(crate::heaps::DEVICE_ROLE, weak)
-                        }),
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
                         graphics_command_list_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
                         >,
@@ -2867,9 +2854,7 @@ pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>
                     let served = serve(
                         KEY,
                         object,
-                        this_weak.map_or_else(record, |weak| {
-                            record_related(crate::heaps::DEVICE_ROLE, weak)
-                        }),
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
                         graphics_command_list_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
                         >,
@@ -3242,9 +3227,7 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
                     let served = serve(
                         KEY,
                         object,
-                        this_weak.map_or_else(record, |weak| {
-                            record_related(crate::heaps::DEVICE_ROLE, weak)
-                        }),
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
                         graphics_command_list_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
                         >,
@@ -5397,7 +5380,7 @@ pub(crate) unsafe extern "system" fn export_d_3d12_create_device<M: direct3d_12:
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        crate::heaps::device_record(None).ok_or(E_NOINTERFACE)?,
                         graphics_command_list_interfaces::<
                             <M as direct3d_12::Direct3D12>::GraphicsCommandList,
                         >,
