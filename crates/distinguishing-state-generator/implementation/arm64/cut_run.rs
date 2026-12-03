@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 
-use wcontainers_distinguishing_state_generator_arm64::CriticalValueCut;
+use wcontainers_distinguishing_state_generator_arm64::{BeyondBound, CriticalValueCut};
 use wcontainers_instruction_input_domain::InstructionInputDomain;
 use wcontainers_instruction_input_domain_arm64::advanced_simd::{
     LaneKind, LaneWidth, SimdOperand, SimdRole,
@@ -3163,23 +3163,36 @@ fn every_fact_from_every_operand_kind_gives_the_documented_states() {
             let reference = Reference::new(instruction);
             let expected = reference.to_classes();
             let states: usize = expected.values().map(|(rows, _)| rows).sum();
-            if done.is_empty()
-                && let Some(fewer) =
-                    CriticalValueCut::default().generate_operands_within(instruction, states - 1)
-            {
-                failures.push(format!(
-                    "{name}: asked for at most {} states, gave {}",
-                    states - 1,
-                    fewer.len()
-                ));
+            if states == 0 {
+                failures.push(format!("{name}: documents no states"));
             }
-            let Some(operands) =
+            // Under the documented count the walk stops at the state after its bound, having made only that many.
+            for bound in [0, states / 2, states.saturating_sub(1)] {
+                let given =
+                    CriticalValueCut::default().generate_operands_within(instruction, bound);
+                if given != Err(BeyondBound { made: bound + 1 }) {
+                    failures.push(format!(
+                        "{name} ({states} documented states): asked for at most {bound}, gave {:?}",
+                        given.map(|operands| operands.len())
+                    ));
+                }
+            }
+            let Ok(operands) =
                 CriticalValueCut::default().generate_operands_within(instruction, states)
             else {
                 failures.push(format!("{name}: more than the documented {states} states"));
                 done.insert(name.clone(), (states, reference.witnessed.take()));
                 continue;
             };
+            // Over the documented count the bound changes nothing.
+            if CriticalValueCut::default().generate_operands_within(instruction, states + 1)
+                != Ok(operands.clone())
+            {
+                failures.push(format!(
+                    "{name}: asked for at most {} states, gave other states than at most {states}",
+                    states + 1
+                ));
+            }
             let actual = reference.classify(&operands);
             if expected != actual {
                 let missing: Vec<_> = expected
