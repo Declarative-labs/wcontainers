@@ -161,6 +161,7 @@ fn two_stages_binding_one_slot_as_different_kinds_fail_the_device() {
                 resource: BindingResource::Texture(&sampled),
             }])
             .unwrap();
+        let made = b.counters().pipelines;
         draw_once(&mut b, &program, &view, Some(&set));
         let want = if taken {
             DeviceStatus::Ok
@@ -168,6 +169,12 @@ fn two_stages_binding_one_slot_as_different_kinds_fail_the_device() {
             DeviceStatus::Lost(LossReason::Error)
         };
         assert_eq!(b.status(), want, "{what}");
+        // Refused before a pipeline is made; taken, one is.
+        assert_eq!(
+            b.counters().pipelines - made,
+            u64::from(taken),
+            "{what}: pipelines"
+        );
     }
 }
 
