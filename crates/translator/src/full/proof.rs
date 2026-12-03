@@ -637,13 +637,8 @@ impl<G: Guest> FullEmitter<'_, G> {
                     .i64_mul()
                     .i64_add()
                     .local_set(x);
-                // Turns: 1 when x is already past the bound, otherwise the steps to reach it plus 1.
-                if below {
-                    s.local_get(x).local_get(y).i64_ge_s();
-                } else {
-                    s.local_get(x).local_get(y).i64_le_s();
-                }
-                s.if_(BlockType::Result(ValType::I64)).i64_const(0).else_();
+                // Turns: the steps x needs to reach the bound, rounded up, plus 1. Past it by less than a step that is
+                // one turn; further past, the sum is negative, so read unsigned it is far above MAX_TURNS.
                 if below {
                     s.local_get(y)
                         .local_get(x)
@@ -669,11 +664,7 @@ impl<G: Guest> FullEmitter<'_, G> {
                         .i64_sub()
                         .i64_div_u();
                 }
-                s.end()
-                    .local_tee(turns)
-                    .i64_const(MAX_TURNS)
-                    .i64_ge_u()
-                    .br_if(0);
+                s.local_tee(turns).i64_const(MAX_TURNS).i64_ge_u().br_if(0);
                 // The last value compared stays within the domain, so the counter never wraps.
                 s.local_get(x)
                     .local_get(turns)
@@ -865,10 +856,9 @@ fn within(s: &mut InstructionSink<'_>, v: u32, min: i64, max: i64, depth: u32) {
 }
 
 /// Branch out (depth 0) unless every page from the one holding address `low` to the one holding `high` (i64
-/// locals, both within the table) allows an access as `this` says. Eight table bytes are read at a time
-/// while eight or more pages are left. Uses `low` and `page` as its own.
+/// locals, both within the table) allows an access as `this` says, reading the table a byte a page. Uses
+/// `high` and `page` as its own.
 fn pages_allow(s: &mut InstructionSink<'_>, low: u32, high: u32, this: u8, page: u32) {
-    let every = i64::from(this) * crate::code::EVERY_BYTE;
     s.local_get(low)
         .i64_const(i64::from(wcontainers_abi::PAGE_SHIFT))
         .i64_shr_u()
@@ -877,28 +867,7 @@ fn pages_allow(s: &mut InstructionSink<'_>, low: u32, high: u32, this: u8, page:
         .i64_const(i64::from(wcontainers_abi::PAGE_SHIFT))
         .i64_shr_u()
         .local_set(high)
-        .loop_(BlockType::Empty)
-        .local_get(high)
-        .local_get(page)
-        .i64_sub()
-        .i64_const(crate::code::PAGES_PER_LOAD - 1)
-        .i64_ge_u()
-        .if_(BlockType::Empty);
-    Table::GLOBALS.at.push(s);
-    s.local_get(page)
-        .i32_wrap_i64()
-        .i32_add()
-        .i64_load(memarg(MEMORY_STATE, 0, 0))
-        .i64_const(every)
-        .i64_and()
-        .i64_const(every)
-        .i64_ne()
-        .br_if(2)
-        .local_get(page)
-        .i64_const(crate::code::PAGES_PER_LOAD)
-        .i64_add()
-        .local_set(page)
-        .else_();
+        .loop_(BlockType::Empty);
     Table::GLOBALS.at.push(s);
     s.local_get(page)
         .i32_wrap_i64()
@@ -907,13 +876,11 @@ fn pages_allow(s: &mut InstructionSink<'_>, low: u32, high: u32, this: u8, page:
         .i32_const(this.into())
         .i32_and()
         .i32_eqz()
-        .br_if(2)
+        .br_if(1)
         .local_get(page)
         .i64_const(1)
         .i64_add()
-        .local_set(page)
-        .end()
-        .local_get(page)
+        .local_tee(page)
         .local_get(high)
         .i64_le_u()
         .br_if(0)
