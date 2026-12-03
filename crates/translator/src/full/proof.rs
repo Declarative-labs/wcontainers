@@ -707,7 +707,7 @@ impl<G: Guest> FullEmitter<'_, G> {
         }
         let mut s = self.sink();
         s.i64_const(r.offset).i64_add().local_set(a0);
-        within(&mut s, a0, -MAX_ADDRESS, MAX_ADDRESS - 1, 0);
+        within(&mut s, a0, -MAX_ADDRESS, MAX_ADDRESS, 0);
         match r.moving {
             None => {
                 // A bounded index covers 0 to its largest value.

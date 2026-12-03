@@ -3331,3 +3331,205 @@ fn every_index_bound_covers_exactly_its_values() {
         },
     ]);
 }
+
+/// Every remaining kind of counter, step and moving base reads its turns and steps as the instructions do.
+///
+/// A 32-bit count that wraps to 0 (from 2^32 - 4, `b.ne`), a count below 16 by steps of 4, a base that moves with an
+/// index that does not change (the step is the base's, not scaled as the index), and a 64-bit count by a register
+/// step of 2^32 + 1 compared at 32 bits (a step of 1 there) each turn four times and get a proof of exactly the bytes
+/// the turns touch. A base moved by a register step of 2^32 + 8 moves too far to prove: from 16 bytes below
+/// [`STACK`] the proof fails and the second load faults, checked, 2^32 + 8 bytes above the first.
+#[test]
+fn every_remaining_step_kind_gives_exactly_its_turns() {
+    let rows: [(&'static str, Vec<u8>); 4] = [
+        (
+            "a 32-bit count up from 2^32 - 4 to 0, wrapping (b.ne)",
+            counted_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movn w5, #3),
+                |ops| dynasm!(ops ; .arch aarch64 ; add w5, w5, #1),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp w5, #0 ; b.ne =>top),
+            ),
+        ),
+        (
+            "below 16 by steps of 4 (b.lo)",
+            counted_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movz x5, #0),
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #4),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #16 ; b.lo =>top),
+            ),
+        ),
+        (
+            "a moving base with an index that does not change (ldr x2, [x4, x6, lsl #3], x6 0)",
+            assembled(|ops| {
+                let top = ops.new_dynamic_label();
+                dynasm!(ops ; .arch aarch64
+                    ; movz x5, #4
+                    ; movz x6, #0
+                    ; =>top
+                    ; ldr x2, [x4, x6, lsl #3]
+                    ; add x4, x4, #8
+                    ; subs x5, x5, #1
+                    ; b.ne =>top
+                );
+            }),
+        ),
+        (
+            "a 64-bit count by a register step of 2^32 + 1 compared at 32 bits (b.lo)",
+            counted_after(
+                |ops| dynasm!(ops ; .arch aarch64 ; movz x5, #0 ; movz x6, #1 ; movk x6, #1, lsl #32),
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, x6),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp w5, #4 ; b.lo =>top),
+            ),
+        ),
+    ];
+    let mut loops: Vec<StatedRuns> = rows
+        .into_iter()
+        .map(|(place, code)| StatedRuns {
+            place,
+            code,
+            runs: at_both_bounds(-32, 0, 1),
+        })
+        .collect();
+    let far = (1 << u32::BITS) + 8;
+    loops.push(StatedRuns {
+        place: "a base moved by a register step of 2^32 + 8, two turns",
+        code: assembled(|ops| {
+            let top = ops.new_dynamic_label();
+            dynasm!(ops ; .arch aarch64
+                ; movz x5, #2
+                ; movz x6, #8
+                ; movk x6, #1, lsl #32
+                ; =>top
+                ; ldr x2, [x4]
+                ; add x4, x4, x6
+                ; subs x5, x5, #1
+                ; b.ne =>top
+            );
+        }),
+        runs: vec![(-16, -1, (read_fault(STACK - 16 + far), 1))],
+    });
+    runs_as_stated(loops);
+}
+
+/// `code` run for size from x4 `x4` bytes from [`STACK`] with the pages of `read_only` allowing reading alone.
+///
+/// How it stopped, and the times the proof that a loop's accesses are allowed failed at its entry.
+fn proven_on_read_only(code: &[u8], x4: i64, read_only: Range<u64>) -> (Stopped, u64) {
+    let slots = (PAGE_SIZE / Arm64::ALIGN) as u32;
+    let mut machine = Machine::<Arm64>::new(MEMORY_BYTES, LOAD, slots, Syscalls::StandIn);
+    machine.optimise_for(Optimise::Size);
+    machine.set_permissions(
+        LOAD..LOAD + PAGE_SIZE,
+        Permissions::READ | Permissions::EXECUTE,
+    );
+    machine.set_permissions(read_only, Permissions::READ);
+    machine.load(
+        code,
+        0..code.len() as u64,
+        (LOAD, None),
+        &[0],
+        LookAhead::Full,
+    );
+    let mut x = [0; 31];
+    x[4] = STACK.wrapping_add_signed(x4);
+    machine.set_registers(&RegisterBlock {
+        x,
+        pc: LOAD,
+        sp: STACK,
+        ..RegisterBlock::ZERO
+    });
+    let (stopped, _) = machine.run();
+    (stopped, machine.count(Reason::LoopNotProven))
+}
+
+/// A proof reads the page table eight pages at a time for the access it makes.
+///
+/// A loop that loads the first byte of each of the eight pages below [`STACK`] is proven when all eight allow reading
+/// alone, and runs without checks; with the lowest seven allowing reading and the eighth nothing, the proof fails and
+/// the checked load faults at the eighth page's first byte.
+#[test]
+fn a_proof_tests_eight_pages_at_a_time_for_its_access() {
+    let page_bytes = PAGE_SIZE as i64;
+    let code = assembled(|ops| {
+        let top = ops.new_dynamic_label();
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #8
+            ; =>top
+            ; ldr x2, [x4]
+            ; add x4, x4, #1, lsl #12
+            ; subs x5, x5, #1
+            ; b.ne =>top
+        );
+    });
+    let start = -8 * page_bytes;
+    assert_eq!(
+        [
+            proven_on_read_only(&code, start, pages(-8, -1)),
+            proven_on_read_only(&code, start, pages(-8, -2)),
+        ],
+        [
+            (Stopped::Finished(0), 0),
+            (read_fault(STACK - PAGE_SIZE), 1),
+        ],
+        "eight read-only pages, then the eighth allowing nothing",
+    );
+}
+
+/// `code` run for size on x86-64 with the stack pointer at `sp` and the pages of `writable` reading and writing.
+///
+/// How it stopped, and the times the proof that a loop's accesses are allowed failed at its entry.
+fn proven_x86_64(code: &[u8], writable: &[Range<u64>], sp: u64) -> (Stopped, u64) {
+    let slots = (PAGE_SIZE / X86_64::ALIGN) as u32;
+    let mut machine = Machine::<X86_64>::new(MEMORY_BYTES, LOAD, slots, Syscalls::StandIn);
+    machine.optimise_for(Optimise::Size);
+    machine.set_permissions(
+        LOAD..LOAD + PAGE_SIZE,
+        Permissions::READ | Permissions::EXECUTE,
+    );
+    for range in writable {
+        machine.set_permissions(range.clone(), Permissions::READ | Permissions::WRITE);
+    }
+    machine.load(
+        code,
+        0..code.len() as u64,
+        (LOAD, None),
+        &[0],
+        LookAhead::Full,
+    );
+    machine.set_registers(&X86_64::initial_block(LOAD, sp));
+    let (stopped, _) = machine.run();
+    (stopped, machine.count(Reason::LoopNotProven))
+}
+
+/// `mov ecx, 4`.
+const RCX_FOUR_X86_64: [u8; 5] = [0xB9, 0x04, 0x00, 0x00, 0x00];
+
+/// `mov rax, fs:[rdi]`.
+const LOAD_RAX_AT_FS_RDI: [u8; 4] = [0x64, 0x48, 0x8B, 0x07];
+
+/// `sub rcx, 1` and `jne` back 10 bytes, to the start of the load before it.
+const COUNT_RCX_BACK_TO_THE_LOAD_X86_64: [u8; 6] = [0x48, 0x83, 0xE9, 0x01, 0x75, 0xF6];
+
+/// An access through a segment gets no region, so a loop of it alone has no proof.
+///
+/// Four loads at fs plus rdi, which is the stack pointer at the start (fs is 0 here): from [`STACK`] with the page above
+/// allowed the run finishes, and from a byte below it the first load faults there, checked, with no proof made.
+#[test]
+fn an_access_through_a_segment_has_no_proof_x86_64() {
+    let code = [
+        &RDI_FROM_RSP_X86_64[..],
+        &RCX_FOUR_X86_64,
+        &LOAD_RAX_AT_FS_RDI,
+        &COUNT_RCX_BACK_TO_THE_LOAD_X86_64,
+        &EXIT_X86_64,
+    ]
+    .concat();
+    assert_eq!(
+        [
+            proven_x86_64(&code, &[page(0)], STACK),
+            proven_x86_64(&code, &[page(0)], STACK - 1),
+        ],
+        [(Stopped::Finished(0), 0), (read_fault(STACK - 1), 0)],
+        "from the page's first byte, then from a byte below it",
+    );
+}
