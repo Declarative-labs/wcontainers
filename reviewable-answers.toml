@@ -5619,6 +5619,7 @@ restates_name = "The paragraph only says again what the name and the declaration
 "crate\twcontainers_behavior_source_conformance\t\tThe tests every implementation of wcontainers-behavior-source runs, written against its traits alone." = { answer = "adds_information", confidence = 0.7257785492627586, model = "perplexity/pplx-decider-v1.2-20261016" }
 "crate\twcontainers_byte_sink_conformance\t\tThe tests every implementation of wcontainers-byte-sink runs, written against its traits alone." = { answer = "adds_information", confidence = 0.5981235423944267, model = "perplexity/pplx-decider-v1.2-20261016" }
 "crate\twcontainers_byte_source_conformance\t\tThe tests every implementation of wcontainers-byte-source runs, written against its traits alone." = { answer = "adds_information", confidence = 0.6280891530496966, model = "perplexity/pplx-decider-v1.2-20261016" }
+"crate\twcontainers_capability_table_btree_map\t\tCapabilities under their identifiers in the standard library's `BTreeMap`, for any identifier with a total order." = { answer = "adds_information", confidence = 0.6429407844301154, model = "perplexity/pplx-decider-v1.2-20261016" }
 "crate\twcontainers_clock_conformance\t\tThe tests every implementation of wcontainers-clock runs, written against its traits alone." = { answer = "adds_information", confidence = 0.6807779753652305, model = "perplexity/pplx-decider-v1.2-20261016" }
 "crate\twcontainers_clock_host\t\tThe operating system's clocks, read through [clock_gettime](https://man7.org/linux/man-pages/man2/clock_gettime.2.html)." = { answer = "adds_information", confidence = 0.96904962602695, model = "perplexity/pplx-decider-v1.2-20261016" }
 "crate\twcontainers_clock_seeded\t\tSimulated time from a seed: the same readings in the same order for the same seed." = { answer = "adds_information", confidence = 0.8179161965280943, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -19040,6 +19041,7 @@ restates_name = "The paragraph only says again what the name and the declaration
 "struct\tAuthenticationKeyName\tstruct AuthenticationKeyName {\tThe `TCP_AO_*` fields that name a key: its peer, prefix, interface flag and index, and identifiers." = { answer = "adds_information", confidence = 0.8689936229083628, model = "perplexity/pplx-decider-v1.2-20261016" }
 "struct\tAuthenticationOption\tstruct AuthenticationOption {\tA segment's TCP Authentication Option." = { answer = "adds_information", confidence = 0.8201625410743991, model = "perplexity/pplx-decider-v1.2-20261016" }
 "struct\tAway\tpub(crate) struct Away {\tWhat the kernel keeps of a task taken off it: the signals it blocked, those sent to it since (which it takes when it is put back), what `/proc` shows of it, and what its end does if its process ends while it is away." = { answer = "adds_information", confidence = 0.9834739593191326, model = "perplexity/pplx-decider-v1.2-20261016" }
+"struct\tBTreeMapTable\tpub struct BTreeMapTable<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> {\tCapabilities under their identifiers, held in the standard library's ordered map." = { answer = "adds_information", confidence = 0.2301251341318105, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 "struct\tBackend\tpub struct Backend {\tOne running server, reached over one connection to its container." = { answer = "adds_information", confidence = 0.9211384775702504, model = "perplexity/pplx-decider-v1.2-20261016" }
 "struct\tBases\tpub struct Bases {\tA draw's range with bases, direct or from an argument buffer; an indexed draw's indices are 0, 1, 2 and so on." = { answer = "adds_information", confidence = 0.9311252227852118, model = "perplexity/pplx-decider-v1.2-20261016" }
 "struct\tBasic\tpub struct Basic {\tA scalar type and a vector size (1 to 4)." = { answer = "adds_information", confidence = 0.8141077848143552, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -19712,6 +19714,7 @@ restates_name = "The paragraph only says again what the name and the declaration
 "struct\tOptions\tpub struct Options {\t`D3D12_FEATURE_DATA_D3D12_OPTIONS`, field for field." = { answer = "adds_information", confidence = 0.9370373058439428, model = "perplexity/pplx-decider-v1.2-20261016" }
 "struct\tOptions1\tpub struct Options1 {\t`D3D12_FEATURE_DATA_D3D12_OPTIONS1`: wave operations where the back end has subgroups, with the lane counts WebGPU bounds subgroups by." = { answer = "adds_information", confidence = 0.943285779926098, model = "perplexity/pplx-decider-v1.2-20261016" }
 "struct\tOrder\tpub struct Order {\tOne thing for the program to do with its one process and thread." = { answer = "adds_information", confidence = 0.7727772467802725, model = "perplexity/pplx-decider-v1.2-20261016" }
+"struct\tOrderedCapabilities\tstruct OrderedCapabilities<Identifier: Ord, Capability: CapabilityConfig<Capability> + Clone> {\tThe map, with the laws its identifiers and capabilities obey." = { answer = "restates_name", confidence = 0.2564459980596252, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 "struct\tOrigin\tpub struct Origin {\tWhere in a texture a copy starts." = { answer = "adds_information", confidence = 0.9433120768556732, model = "perplexity/pplx-decider-v1.2-20261016" }
 "struct\tOut\tstruct Out<'a> {\tHost code written for one guest instruction." = { answer = "adds_information", confidence = 0.9605540557414168, model = "perplexity/pplx-decider-v1.2-20261016" }
 "struct\tOutcome\tpub struct Outcome {\tHow a case ended (the fields before the vectors): the stop, x0 to x30, sp, pc, the flags and the thread pointer, v0 to v31, FPSR and FPCR, and the data bytes it changed (offset from `DATA`, new value)." = { answer = "adds_information", confidence = 0.9452338162747562, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -22452,6 +22455,7 @@ other = 'Neither a noun phrase nor a clause, such as "Used for parsing."'
 "Bytes relative to the stack pointer whose pages are known to allow reading and writing." = { answer = "noun_phrase", confidence = 0.8803522209769316, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Bytes that something else may be changing while they are held." = { answer = "noun_phrase", confidence = 0.7900314248489139, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Called at every pause of the thread." = { answer = "other", confidence = 0.5867472434184643, model = "perplexity/pplx-decider-v1.2-20261016" }
+"Capabilities under their identifiers, held in the standard library's ordered map." = { answer = "noun_phrase", confidence = 0.5631126959711144, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Choices for one comparison." = { answer = "noun_phrase", confidence = 0.8733449294104664, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Clocks that move only with the work run and the waits skipped, so the kernel's choices repeat for a seed." = { answer = "sentence_with_a_verb", confidence = 0.5351012653048708, model = "perplexity/pplx-decider-v1.2-20261016" }
 "Code out of line: a test's other way, entered from the branch at `from` in the state it had there." = { answer = "noun_phrase", confidence = 0.3114682687990363, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
@@ -23012,6 +23016,7 @@ other = 'Neither a noun phrase nor a clause, such as "Used for parsing."'
 "The loop's answer to the running thread's exits." = { answer = "noun_phrase", confidence = 0.8551207919585648, model = "perplexity/pplx-decider-v1.2-20261016" }
 "The loop's part: takes the one exit and leaves." = { answer = "sentence_with_a_verb", confidence = 0.24229998153983837, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 "The loop, one step at a time, for a caller with its own event loop." = { answer = "noun_phrase", confidence = 0.501977300553133, model = "perplexity/pplx-decider-v1.2-20261016" }
+"The map, with the laws its identifiers and capabilities obey." = { answer = "noun_phrase", confidence = 0.7484051264925042, model = "perplexity/pplx-decider-v1.2-20261016" }
 "The memory a task holds, as shards under their starting virtual addresses." = { answer = "noun_phrase", confidence = 0.823597492964431, model = "perplexity/pplx-decider-v1.2-20261016" }
 "The memory behind a shared mapping, in one order on every host, so announcements are." = { answer = "noun_phrase", confidence = 0.19724396490548352, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 "The memory behind a shared mapping." = { answer = "noun_phrase", confidence = 0.94124724877981, model = "perplexity/pplx-decider-v1.2-20261016" }
@@ -26863,6 +26868,7 @@ input_vertices = { answer = "first_word", confidence = 0.8151505061521529, model
 input_wanted = { answer = "later_word", confidence = 0.4923576899211951, model = "perplexity/pplx-decider-v1.2-20261016", uncertain = true }
 inputs = { answer = "no_verb", confidence = 0.8664803913011874, model = "perplexity/pplx-decider-v1.2-20261016" }
 insert = { answer = "first_word", confidence = 0.9912332552075208, model = "perplexity/pplx-decider-v1.2-20261016" }
+insert_new = { answer = "first_word", confidence = 0.987726640161279, model = "perplexity/pplx-decider-v1.2-20261016" }
 insert_raw = { answer = "first_word", confidence = 0.9956873728318528, model = "perplexity/pplx-decider-v1.2-20261016" }
 inside = { answer = "no_verb", confidence = 0.8059065642517879, model = "perplexity/pplx-decider-v1.2-20261016" }
 inside_attributes = { answer = "no_verb", confidence = 0.8529596008936899, model = "perplexity/pplx-decider-v1.2-20261016" }

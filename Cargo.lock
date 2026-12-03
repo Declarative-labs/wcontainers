@@ -4239,6 +4239,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wcontainers-capability-table-btree-map"
+version = "0.1.0"
+dependencies = [
+ "vstd",
+ "wcontainers-capability-table",
+]
+
+[[package]]
 name = "wcontainers-clock"
 version = "0.1.0"
 

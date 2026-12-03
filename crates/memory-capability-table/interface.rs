@@ -78,6 +78,9 @@ pub trait MemoryCapabilityTable<MemoryView: VolatileBytes>: CapabilityTable<
     MemoryShard<MemoryView>,
     MemoryShard<MemoryView>,
     MemoryError,
+    MemoryError,
+    MemoryError,
+    MemoryError,
 > + GuestMemoryAccess<MemoryView> {
     proof fn lemma_shards_are_disjoint(&self)
         ensures
