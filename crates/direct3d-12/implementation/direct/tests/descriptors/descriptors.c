@@ -354,7 +354,24 @@ HRESULT pso_create_root_signature(void *device, const uint8_t *riid, void **out)
 
 /* The test's graphics pipeline state description (descriptors.rs `graphics_desc` states the same values), its root
    signature `root`; `variant` breaks one part: 1 the strides' count past the glue's limit, 2 two input elements at null, 3
-   no strides at an address nothing may read, 4 an element's semantic name null, 5 three bytes of vertex shader at null. */
+   no strides at an address nothing may read, 4 an element's semantic name null, 5 three bytes of vertex shader at null; 6
+   every list empty at null, 7 every list empty at an address nothing may read; 100 + k list k (in the order VS, PS, DS, HS,
+   GS, stream output entries, strides, input elements, cached state) one past the glue's limit (1 << 16), at an address
+   nothing may read; 200 + k list k one long, at null. */
+static void pso_list(GRAPHICS_PSO_DESC *desc, int list, const void *at, uint64_t count) {
+    switch (list) {
+    case 0: desc->vs = (SHADER_BYTECODE){at, (size_t)count}; break;
+    case 1: desc->ps = (SHADER_BYTECODE){at, (size_t)count}; break;
+    case 2: desc->ds = (SHADER_BYTECODE){at, (size_t)count}; break;
+    case 3: desc->hs = (SHADER_BYTECODE){at, (size_t)count}; break;
+    case 4: desc->gs = (SHADER_BYTECODE){at, (size_t)count}; break;
+    case 5: desc->so.entries = at; desc->so.entry_count = (uint32_t)count; break;
+    case 6: desc->so.strides = at; desc->so.stride_count = (uint32_t)count; break;
+    case 7: desc->layout.elements = at; desc->layout.count = (uint32_t)count; break;
+    default: desc->cached = (CACHED_PSO){at, (size_t)count}; break;
+    }
+}
+
 HRESULT pso_create_graphics(void *device, void *root, int variant, const uint8_t *riid, void **out) {
     static const uint8_t VS[3] = {0x11, 0x12, 0x13}, PS[2] = {0x21, 0x22}, HS[1] = {0x41}, CACHED[4] = {0x77, 0x88, 0x99, 0xaa};
     SO_ENTRY entries[2] = {{1, "SV_Position", 2, 0, 4, 0}, {0, "TEXCOORD", 1, 1, 2, 1}};
@@ -389,13 +406,29 @@ HRESULT pso_create_graphics(void *device, void *root, int variant, const uint8_t
     if (variant == 3) desc.so = (STREAM_OUTPUT_DESC){entries, 2, (const uint32_t *)(uintptr_t)16, 0, 3};
     if (variant == 4) elements[1].name = NULL;
     if (variant == 5) desc.vs.code = NULL;
+    const void *unreadable = (const void *)(uintptr_t)16;
+    if (variant == 6 || variant == 7)
+        for (int list = 0; list < 9; list++) pso_list(&desc, list, variant == 6 ? NULL : unreadable, 0);
+    if (variant >= 100 && variant < 109) pso_list(&desc, variant - 100, unreadable, (1u << 16) + 1);
+    if (variant >= 200 && variant < 209) pso_list(&desc, variant - 200, NULL, 1);
     return SLOT(device, 10, HRESULT(*)(void *, const GRAPHICS_PSO_DESC *, const uint8_t *, void **))(device, &desc, riid, out);
 }
 
-/* The test's compute pipeline state description (descriptors.rs `compute_desc`), its root signature `root`. */
-HRESULT pso_create_compute(void *device, void *root, const uint8_t *riid, void **out) {
+/* The test's compute pipeline state description (descriptors.rs `compute_desc`), its root signature `root`; `variant`
+   breaks one part: 1 both lists empty at null, 100 + k list k (the shader, the cached state) one past the glue's limit at
+   an address nothing may read, 200 + k list k one long at null. */
+HRESULT pso_create_compute(void *device, void *root, int variant, const uint8_t *riid, void **out) {
     static const uint8_t CS[2] = {0x51, 0x52}, CACHED[1] = {0x66};
     COMPUTE_PSO_DESC desc = {root, {CS, sizeof CS}, 1, {CACHED, sizeof CACHED}, 0};
+    const void *unreadable = (const void *)(uintptr_t)16;
+    if (variant == 1) {
+        desc.cs = (SHADER_BYTECODE){NULL, 0};
+        desc.cached = (CACHED_PSO){NULL, 0};
+    }
+    if (variant == 100) desc.cs = (SHADER_BYTECODE){unreadable, (1u << 16) + 1};
+    if (variant == 101) desc.cached = (CACHED_PSO){unreadable, (1u << 16) + 1};
+    if (variant == 200) desc.cs = (SHADER_BYTECODE){NULL, 1};
+    if (variant == 201) desc.cached = (CACHED_PSO){NULL, 1};
     return SLOT(device, 11, HRESULT(*)(void *, const COMPUTE_PSO_DESC *, const uint8_t *, void **))(device, &desc, riid, out);
 }
 
