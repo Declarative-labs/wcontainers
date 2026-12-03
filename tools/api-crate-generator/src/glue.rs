@@ -74,6 +74,13 @@ struct Coded {
     /// The record's own text fields (`PSTR`), each by its name, its offset as the mirror gives it and as a number: carried
     /// only in an array in, the calling glue passing each text's address and the serving glue copying each text once.
     texts: Vec<(String, String, u64)>,
+    /// Each field's name in the record's Rust form, in order.
+    fields: Vec<String>,
+    /// The record's GPU addresses (the line of src/api.rs, `AddressOf`): each field's name, what the system reads from it,
+    /// the field whose zero leaves it unused, its offset, and whether the size field it reads (`Need::Field`) is already a
+    /// UINT64. A record holding any is generic over its addresses: it crosses as
+    /// `<u64>`, and each glue maps its addresses to or from the trait's `GpuAddress`.
+    addresses: Vec<(String, crate::api::Need, Option<String>, u64, bool)>,
 }
 
 /// One parameter of a method, as the glue passes it.
@@ -136,6 +143,9 @@ enum Part {
     Descriptors { count: usize, range: usize, heap_type: i32, most: String },
     /// A list of descriptors' range flag (a BOOL): whether the list is that many from the one given; dropped from the trait.
     RangeFlag,
+    /// A GPU address by value (the GPU address line of src/api.rs): C's `u64`, the trait's `GpuAddress { resource, offset }`,
+    /// from which the system reads what `need` says.
+    Address { need: crate::api::Need },
 }
 
 /// What an entry that refuses its method writes through one of its parameters.
@@ -429,7 +439,22 @@ impl<'g, 'a> Writer<'g, 'a> {
             let _ = writeln!(checks, "    assert_eq!(size_of::<{mirror}>(), {size}, \"{} size\");", record.name);
             self.mirror_checks.borrow_mut().push_str(&checks);
         }
-        let path = if lent_field.is_some() { format!("{path}<usize>") } else { path.to_string() };
+        let wide = |need: crate::api::Need| matches!(need, crate::api::Need::Field(size) if record.fields.iter().any(|field| field.name == size && field.ty == Type::U64));
+        let addresses: Vec<(String, crate::api::Need, Option<String>, u64, bool)> = record
+            .fields
+            .iter()
+            .zip(&mirror_names)
+            .zip(&places)
+            .filter_map(|((field, name), place)| self.g.address_of(&record.name, &field.name).map(|(need, unused_when)| (name.clone(), need, unused_when.map(names::value_name), place.0, wide(need))))
+            .collect();
+        let path = if lent_field.is_some() {
+            format!("{path}<usize>")
+        } else if !addresses.is_empty() {
+            // Its GPU addresses as C lays them out.
+            format!("{path}<u64>")
+        } else {
+            path.to_string()
+        };
         let path = path.as_str();
         let expression = path.replace('<', "::<");
         let _ = writeln!(text, "/// Reads `{}` from the {size} bytes C lays it out in.", record.name);
@@ -445,7 +470,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             let _ = writeln!(text, "pub fn encode_{ident}(value: &{path}, bytes: &mut [u8]) {{\n{encode}}}\n");
         }
         self.codecs.borrow_mut().push_str(&text);
-        let coded = Coded { size, mirror, ident: ident.to_string(), path: path.to_string(), decode_only, texts };
+        let coded = Coded { size, mirror, ident: ident.to_string(), path: path.to_string(), decode_only, texts, fields: mirror_names, addresses };
         self.coded.borrow_mut().insert(ident.to_string(), Some(coded.clone()));
         Some(coded)
     }
@@ -797,6 +822,8 @@ impl<'g, 'a> Writer<'g, 'a> {
                 self.uint64s(place, &param.name, &param.ty, &mut seen, &mut found);
             }
             self.uint64s(place, "return", &method.return_type, &mut seen, &mut found);
+            // A GPU address is carried by its own line, as (resource, offset).
+            found.retain(|(owner, field)| self.g.address_of(owner, field).is_none());
             let refused = uint64_refusals(found, crate::api::UINT64_JUDGED);
             if !refused.is_empty() {
                 return Err(refused.join("; "));
@@ -897,6 +924,14 @@ impl<'g, 'a> Writer<'g, 'a> {
         // The descriptor line: a descriptor, a list of them, and a list's count and range flag.
         // (A line naming a parameter of another type, which src/api.rs never does, would write glue the crate does not
         // compile: the handle's type is the trait's `Descriptor`.)
+        if let Some((need, unused_when)) = self.g.address_of(place, &param.name) {
+            // (A line on a parameter that is no UINT64 by value, or naming a field of a structure, which src/api.rs never
+            // writes, is refused.)
+            if param.ty != Type::U64 || unused_when.is_some() || matches!(need, crate::api::Need::Field(_)) {
+                return Err("a GPU address line on a parameter that is not a UINT64 by value, or naming a field".to_string());
+            }
+            return Ok(Some(Part::Address { need }));
+        }
         if let Some((heap_type, list, gpu)) = self.g.descriptor_of(place, &param.name) {
             return Ok(Some(match list {
                 Some((count, range, most)) => Part::Descriptors { count: position(count)?, range: position(range)?, heap_type, most: self.g.descriptor_constant(most).ok_or("the descriptor line's API")? },
@@ -1128,7 +1163,7 @@ impl<'g, 'a> Writer<'g, 'a> {
             return Ok(Part::StructIn { optional: param.is_optional, coded });
         }
         if named_key.as_ref().is_some_and(|k| *k == key(GUID.0, GUID.1)) {
-            let coded = Coded { size: 16, mirror: "GuidLayout".to_string(), ident: "guid".to_string(), path: self.g.guid_path(NOWHERE), decode_only: false, texts: Vec::new() };
+            let coded = Coded { size: 16, mirror: "GuidLayout".to_string(), ident: "guid".to_string(), path: self.g.guid_path(NOWHERE), decode_only: false, texts: Vec::new(), fields: Vec::new(), addresses: Vec::new() };
             if is_out {
                 return Ok(Part::StructOut { coded });
             }

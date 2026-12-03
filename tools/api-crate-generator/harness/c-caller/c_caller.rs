@@ -191,11 +191,13 @@ fn an_honest_short_run_calls_every_kind_of_entry() {
     assert!(count(&counted, "adopted") > 0, "no object was handed out: {}", printed(&counted));
     assert_eq!(count(&counted, "query_left_pointer"), 0, "a failed QueryInterface left a pointer: {}", printed(&counted));
     assert_eq!(count(&counted, "refused_wrong"), 0, "a refusing entry answered other than E_NOTIMPL or wrote other than null and zeros: {}", printed(&counted));
-    // The descriptor line: the entries the serving glue answers itself were called, and each answer was one the line
-    // promises (a heap's start or zero; 32 for a heap type of a device of ours, else zero); descriptors were passed.
+    // The descriptor and GPU address lines: the entries the serving glue answers itself were called, and each answer was
+    // one the line promises (a heap's start or zero; 32 for a heap type of a device of ours, else zero; a buffer's address,
+    // aligned above every 32-bit number, or zero); descriptors and addresses were passed.
     assert!(count(&counted, "answered") > 0, "no entry the serving glue answers was called: {}", printed(&counted));
-    assert_eq!(count(&counted, "answered_wrong"), 0, "an entry the serving glue answers answered other than the descriptor line promises: {}", printed(&counted));
+    assert_eq!(count(&counted, "answered_wrong"), 0, "an entry the serving glue answers answered other than its line promises: {}", printed(&counted));
     assert!(count(&counted, "descriptors_passed") > 0, "no descriptor was passed: {}", printed(&counted));
+    assert!(count(&counted, "addresses_passed") > 0, "no GPU address was passed: {}", printed(&counted));
     // Every case was called with each of its out-pointers null: a required one answered E_POINTER, and no reference
     // went through a null one (every object the implementation made died with the run).
     assert!(count(&counted, "null_outs") > 0, "no out-pointer was passed null: {}", printed(&counted));

@@ -390,6 +390,9 @@ impl Writer<'_, '_> {
     /// reference of several kinds, or a list of optional objects; none for any other form.
     fn identity_of(&self, name: &str, ty: &str) -> Option<String> {
         let ty = ty.trim();
+        if let Some(addressed) = self.address_identity(name, ty) {
+            return Some(addressed);
+        }
         if let Some(inner) = ty.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
             let one = self.identity_of("object", inner)?;
             if inner.trim().starts_with("&[") || inner.trim().starts_with("&'_ [") {
@@ -434,6 +437,45 @@ impl Writer<'_, '_> {
         }
         arms.dedup();
         Some(format!("match &{name} {{ {} }}", arms.join(", ")))
+    }
+
+    /// An argument holding GPU addresses (the GPU address line's `GpuAddress<'_, ...>`), each named by its buffer's
+    /// identity and its offset: one by value, a structure holding them (by its fields, each address so named), an optional
+    /// one or a list of them; none for any other type.
+    pub(super) fn address_identity(&self, name: &str, ty: &str) -> Option<String> {
+        let api = self.g.address_api()?;
+        let address = format!("{}::GpuAddress<", alias(self.g.apis[api]));
+        let ty = ty.trim();
+        if !ty.contains(&address) {
+            return None;
+        }
+        let Some(crate::api::Exception::Addresses { resource, .. }) = self.g.addresses_line() else { return None };
+        let kind = self.g.interface_api.keys().find(|k| k.1 == *resource).and_then(|k| self.g.kind_of.get(k)).copied()?;
+        let one = |value: &str| format!("format!(\"{{}} at byte {{}}\", named(\"{}::{}\", {value}.resource.identity()), {value}.offset)", alias(self.g.apis[api]), self.g.kinds[kind].name);
+        if ty.starts_with(&address) {
+            return Some(one(name));
+        }
+        let structure = |value: &str, path: &str| -> Option<String> {
+            let coded = self.coded.borrow().values().flatten().find(|coded| !coded.addresses.is_empty() && coded.path.trim_end_matches("<u64>") == path)?.clone();
+            let fields: Vec<String> = coded
+                .fields
+                .iter()
+                .map(|field| match coded.addresses.iter().find(|(named, ..)| named == field) {
+                    Some((_, _, Some(_), ..)) => format!("{field}: {value}.{field}.as_ref().map(|address| {})", one("address")),
+                    Some(_) => format!("{field}: {}", one(&format!("{value}.{field}"))),
+                    None => format!("{field}: {value}.{field}"),
+                })
+                .collect();
+            Some(format!("format!(\"{{:?}}\", {path} {{ {} }})", fields.join(", ")))
+        };
+        let path_of = |inner: &str| inner.trim().trim_start_matches('&').split_once('<').map(|(path, _)| path.to_string());
+        if let Some(inner) = ty.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
+            return Some(format!("{name}.map(|value| {})", structure("value", &path_of(inner)?)?));
+        }
+        if let Some(element) = ty.strip_prefix("&[").or_else(|| ty.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']')) {
+            return Some(format!("{name}.iter().map(|value| {}).collect::<Vec<_>>()", structure("value", &path_of(element)?)?));
+        }
+        structure(name, &path_of(ty)?)
     }
 
     /// A descriptor (the descriptor line's `Descriptor<'_, ...>`) named by its heap's identity and its index (`#n@i`); none

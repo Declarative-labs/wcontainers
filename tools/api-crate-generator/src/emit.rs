@@ -569,6 +569,44 @@ impl<'a> Generator<'a> {
         self.interface_api.iter().find(|(k, _)| k.1 == *heap).map(|(_, &api)| api)
     }
 
+    /// The (resource, offset) GPU address line of the set, if any (src/api.rs `Exception::Addresses`).
+    fn addresses_line(&self) -> Option<&'static Exception> {
+        self.exceptions().find(|e| matches!(e, Exception::Addresses { .. }))
+    }
+
+    /// What the system reads from `owner`'s GPU address `field` and the field whose zero leaves it unused, if it is one
+    /// (src/api.rs `Exception::AddressOf`).
+    fn address_of(&self, owner: &str, field: &str) -> Option<(crate::api::Need, Option<&'static str>)> {
+        self.exceptions().find_map(|e| match e {
+            Exception::AddressOf { owner: o, field: f, need, unused_when } if *o == owner && *f == field => Some((*need, *unused_when)),
+            _ => None,
+        })
+    }
+
+    /// Whether the structure `record` holds GPU addresses of the line: it is then generic over the type its addresses
+    /// are (`u64` as C lays it out, the trait's `GpuAddress` as the call holds it), and the field whose zero leaves them
+    /// unused, if any.
+    fn address_record(&self, record: &str) -> Option<Option<&'static str>> {
+        self.exceptions().find_map(|e| match e {
+            Exception::AddressOf { owner, unused_when, .. } if *owner == record => Some(*unused_when),
+            _ => None,
+        })
+    }
+
+    /// The type a GPU address of the line is in the trait, inside the API typed `api_type`: `GpuAddress`, or an `Option` of
+    /// one where a field of its structure leaves it unused.
+    fn address_type(&self, api_type: &str, unused_when: Option<&str>) -> String {
+        // The line's methods and structures are its own API's, so the path is the crate's own.
+        let one = format!("crate::GpuAddress<'_, {api_type}>");
+        if unused_when.is_some() { format!("Option<{one}>") } else { one }
+    }
+
+    /// The API whose interface crate holds the GPU address line's `GpuAddress`: the one of its resource's interface.
+    fn address_api(&self) -> Option<usize> {
+        let Some(Exception::Addresses { resource, .. }) = self.addresses_line() else { return None };
+        self.interface_api.iter().find(|(k, _)| k.1 == *resource).map(|(_, &api)| api)
+    }
+
     /// The kinds an interface pointer of this type may point at.
     fn kinds_deriving(&self, interface_key: &Key) -> Vec<usize> {
         (0..self.kinds.len()).filter(|&kind| self.kinds[kind].ancestors.contains(interface_key)).collect()
@@ -769,7 +807,14 @@ impl<'a> Generator<'a> {
                         self.count(Row::StructureByValue);
                         let owner = self.record_owner(&named_key);
                         let path = self.data_path(owner, Module::Structures, &self.record_name(&named_key), at.api);
-                        if self.record_is_generic(&named_key) { format!("{path}<{}>", at.api_type) } else { path }
+                        if self.record_is_generic(&named_key) {
+                            format!("{path}<{}>", at.api_type)
+                        } else if let Some(unused_when) = self.address_record(&named_key.1) {
+                            // A structure holding GPU addresses of the line: its addresses as the trait holds them.
+                            format!("{path}<{}>", self.address_type(at.api_type, unused_when))
+                        } else {
+                            path
+                        }
                     }
                     RecordKind::Delegate => {
                         self.unmapped(Row::Unmapped, format!("{place}: function pointer {}", named_key.1));
@@ -895,7 +940,13 @@ impl<'a> Generator<'a> {
                 continue;
             }
             if let Some(passed) = self.exception_parameter(method_place, param, at) {
-                self.count(if self.descriptor_of(method_place, &param.name).is_some() { Row::Descriptor } else { Row::ExceptionLine });
+                self.count(if self.descriptor_of(method_place, &param.name).is_some() {
+                    Row::Descriptor
+                } else if self.address_of(method_place, &param.name).is_some() {
+                    Row::GpuAddress
+                } else {
+                    Row::ExceptionLine
+                });
                 match passed {
                     Passed::In(rust) => inputs.push((names::value_name(&param.name), rust)),
                     Passed::Out(rust) => outputs.push(rust),
@@ -947,6 +998,10 @@ impl<'a> Generator<'a> {
 
     /// A parameter an exception line of src/api.rs maps, if any.
     fn exception_parameter(&self, method: &str, param: &Param, at: At<'_>) -> Option<Passed> {
+        if let Some((_, unused_when)) = self.address_of(method, &param.name) {
+            // A GPU address (the (resource, offset) line): a resource the call holds and an offset into it.
+            return Some(Passed::In(self.address_type(at.api_type, unused_when)));
+        }
         if let Some((_, list, _)) = self.descriptor_of(method, &param.name) {
             // A descriptor (the (heap, index) line): a heap the call holds and an index into it; a list of them; an
             // optional one (by pointer: a structure by value is never null) as an `Option`. The line's methods are its
@@ -1262,6 +1317,16 @@ impl<'a> Generator<'a> {
             let _ = writeln!(out, "///\n/// A glue refuses a heap it did not record, of another device or type, or an index past its count; a GPU descriptor,\n/// a heap not shader visible.");
             let _ = writeln!(out, "pub struct Descriptor<'a, A: {top}> {{\n    pub heap: &'a {heap_type},\n    pub index: u32,\n}}\n");
         }
+        // The (resource, offset) GPU address line's address, in the crate of its resource's interface.
+        if let Some(Exception::Addresses { resource, .. }) = self.addresses_line()
+            && self.address_api() == Some(api)
+            && let Some(&kind) = self.interface_api.keys().find(|k| k.1 == *resource).and_then(|k| self.kind_of.get(k))
+        {
+            let resource_type = self.kind_type(kind, At { api, api_type: "A" });
+            let _ = writeln!(out, "/// The header's `D3D12_GPU_VIRTUAL_ADDRESS`: the byte `offset` into `resource`, a buffer the call holds.");
+            let _ = writeln!(out, "///\n/// A glue refuses a resource it did not record, not a buffer, of another device, or an offset from which the system\n/// would read past its width.");
+            let _ = writeln!(out, "pub struct GpuAddress<'a, A: {top}> {{\n    pub resource: &'a {resource_type},\n    pub offset: u64,\n}}\n");
+        }
         for (interface_key, suffix) in self
             .needs_ref
             .borrow()
@@ -1360,6 +1425,7 @@ impl<'a> Generator<'a> {
         }
         let generic = self.record_is_generic(&record_key);
         let lent = self.lent_record(&record.name);
+        let addressed = self.address_record(&record.name).is_some();
         let mut fields: Vec<(String, String)> = Vec::new();
         let mut used: HashSet<String> = HashSet::new();
         for field in &record.fields {
@@ -1371,6 +1437,10 @@ impl<'a> Generator<'a> {
                 _ if self.initial_bytes_field(&record.name, &field.name) => {
                     self.count(Row::ExceptionLine);
                     "Vec<u8>".to_string()
+                }
+                _ if self.address_of(&record.name, &field.name).is_some() => {
+                    self.count(Row::GpuAddress);
+                    "Address".to_string()
                 }
                 _ => self.field(field, record, name, at, &place),
             };
@@ -1384,6 +1454,12 @@ impl<'a> Generator<'a> {
         if lent.is_some() {
             let _ = writeln!(out, "#[derive(Clone, Debug, PartialEq)]");
             let _ = writeln!(out, "pub struct {name}<Bytes> {{");
+        } else if addressed {
+            // Its GPU addresses (the line of src/api.rs): `u64` as C lays them out, the trait's `GpuAddress` as a call holds
+            // them.
+            let _ = writeln!(out, "///\n/// Generic over its GPU addresses: the trait's `GpuAddress` in a call.");
+            let _ = writeln!(out, "#[derive(Clone, Copy, Debug, PartialEq)]");
+            let _ = writeln!(out, "pub struct {name}<Address> {{");
         } else if generic {
             let _ = writeln!(out, "pub struct {name}<A: {top}> {{");
         } else {

@@ -311,6 +311,39 @@ pub enum Exception {
     /// shader-visible heap of any type (the system only reads it; the implementation, which holds the heap, judges its type
     /// against the root signature), and `heap_type` is the type the conformance suite and the hostile driver pass.
     DescriptorOf { method: &'static str, param: &'static str, heap_type: i32, list: Option<(&'static str, &'static str, &'static str)>, gpu: bool },
+    /// Direct3D 12's (resource, offset) GPU address line: a GPU virtual address (a UINT64 the header names
+    /// `D3D12_GPU_VIRTUAL_ADDRESS`) crosses only as the trait's `GpuAddress { resource, offset }`: a resource of the kind
+    /// `resource` that the call holds, and an offset into it. A resource has addresses only when `made_by`'s description
+    /// `desc` made it a buffer (templates buffers.rs `is_buffer`: D3D12_RESOURCE_DIMENSION_BUFFER, of some bytes), and then
+    /// as many as its width; the device a resource belongs to is the one whose method made it (the descriptor line's rule).
+    ///
+    /// - The calling glue records, in each resource `made_by` makes, the system's answer to `address` and the width of a
+    ///   buffer; an address becomes that answer + offset only for a resource so recorded, of the call's device, with the
+    ///   offset and what the line's `AddressOf` says is read from it within the width.
+    /// - The serving glue gives each buffer `made_by` serves a range of addresses of its own (never given twice, 64 KiB
+    ///   aligned, as d3d12.h aligns a buffer) and answers `address` itself, never asking the implementation (it is left out
+    ///   of the trait): an address is decoded back to (resource, offset) and refused for an address in no live resource's
+    ///   range, a resource of another device, or what is read past its width. A device not recorded or no longer alive, the
+    ///   resource's or the call's, is no device, and refused. A resource `made_by` makes is served only with its device
+    ///   recorded.
+    Addresses { resource: &'static str, address: &'static str, made_by: &'static str, desc: &'static str },
+    /// `owner`'s `field` is a GPU address of the line above: `owner` is a method (its parameter `field`) or a structure (its
+    /// field `field`), as the method's or the structure's documentation states. `need` is what the system reads from it, and
+    /// with `unused_when`, the field of the same structure whose zero says the address is unused (any value): the trait's
+    /// field is then an `Option`, none for an unused one.
+    AddressOf { owner: &'static str, field: &'static str, need: Need, unused_when: Option<&'static str> },
+}
+
+/// What the system reads from a GPU address (the line's `AddressOf`): the glues refuse an address from which it would read
+/// past the resource's width.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Need {
+    /// One byte at least: the address is within the resource (a root view, whose size the root signature and shader give).
+    Within,
+    /// As many bytes as the structure's field of this name says (a view's size in bytes).
+    Field(&'static str),
+    /// This many bytes (a stream output's filled-size counter).
+    Bytes(u64),
 }
 
 pub const COMPONENT_OBJECT_MODEL: Api = Api {
@@ -858,6 +891,28 @@ const DIRECT3D_12_EXCEPTIONS: &[Exception] = &[
     // to set", in a shader-visible heap (CBV_SRV_UAV or SAMPLER, by the root signature's table); the suite passes one of a
     // CBV_SRV_UAV heap.
     Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable", param: "BaseDescriptor", heap_type: 0, list: None, gpu: true },
+    // https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12resource-getgpuvirtualaddress: "only useful for
+    // buffer resources, it will return zero for all texture resources" (D3D12_RESOURCE_DIMENSION_BUFFER, 1; the buffer's
+    // size is the description's Width).
+    Exception::Addresses {
+        resource: "ID3D12Resource",
+        address: "ID3D12Resource::GetGPUVirtualAddress",
+        made_by: "ID3D12Device::CreateCommittedResource",
+        desc: "pDesc",
+    },
+    // ...-setgraphicsrootconstantbufferview, ...-setcomputerootconstantbufferview,
+    // ...-setcomputerootunorderedaccessview: "The GPU virtual address of the constant buffer" (of the buffer); how much is
+    // read is the root signature's and the shader's, so the address is only held within the resource.
+    Exception::AddressOf { owner: "ID3D12GraphicsCommandList::SetGraphicsRootConstantBufferView", field: "BufferLocation", need: Need::Within, unused_when: None },
+    Exception::AddressOf { owner: "ID3D12GraphicsCommandList::SetComputeRootConstantBufferView", field: "BufferLocation", need: Need::Within, unused_when: None },
+    Exception::AddressOf { owner: "ID3D12GraphicsCommandList::SetComputeRootUnorderedAccessView", field: "BufferLocation", need: Need::Within, unused_when: None },
+    // ns-d3d12-d3d12_vertex_buffer_view, ns-d3d12-d3d12_index_buffer_view: the buffer's address and its size in bytes.
+    Exception::AddressOf { owner: "D3D12_VERTEX_BUFFER_VIEW", field: "BufferLocation", need: Need::Field("SizeInBytes"), unused_when: None },
+    Exception::AddressOf { owner: "D3D12_INDEX_BUFFER_VIEW", field: "BufferLocation", need: Need::Field("SizeInBytes"), unused_when: None },
+    // ns-d3d12-d3d12_stream_output_buffer_view: "If SizeInBytes is 0, this member isn't used and can be any value", for both
+    // addresses; the filled size is "a 32-bit quantity" (direct3d12/stream-output-counters), 4 bytes.
+    Exception::AddressOf { owner: "D3D12_STREAM_OUTPUT_BUFFER_VIEW", field: "BufferLocation", need: Need::Field("SizeInBytes"), unused_when: Some("SizeInBytes") },
+    Exception::AddressOf { owner: "D3D12_STREAM_OUTPUT_BUFFER_VIEW", field: "BufferFilledSizeLocation", need: Need::Bytes(4), unused_when: Some("SizeInBytes") },
 ];
 
 /// The judgments of the enumerations Direct3D 12's subset meets, and of its numbers named as masks that the metadata
@@ -931,7 +986,8 @@ const DIRECT3D_12_SUBSET: &[&str] = &[
     "ID3D12Device::CreateShaderResourceView",
     "ID3D12Device::GetCopyableFootprints",
     "ID3D12Resource::GetDesc",
-    "ID3D12Resource::GetGPUVirtualAddress",
+    // (GetGPUVirtualAddress is the GPU address line's: the serving glue answers it itself, and the calling glue asks it only
+    // to record a resource it made; it is no trait method.)
     "ID3D12Resource::Map",
     "ID3D12Resource::Unmap",
     // What makes the device, its queue, lists, heaps, resources, root signatures and fences, and runs the lists.
@@ -1145,6 +1201,16 @@ pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
 /// take (`{}` is the type, as its enumeration's constant): two descriptors, so that the suite's index 1 is the second, not the first; not shader visible;
 /// node mask 1, a value other than zero, so that a glue zeroing it is seen.
 pub const SUITE_HEAP: &str = "&direct3d_12::structures::DescriptorHeapDesc { type_: {}, num_descriptors: 2_u32, flags: direct3d_12::enumerations::DescriptorHeapFlags(0), node_mask: 1_u32 }";
+
+/// The arguments after the device of the GPU address line's making method (CreateCommittedResource) with which the
+/// conformance suite and the hostile driver make the buffer whose addresses they pass: an upload heap (D3D12_HEAP_TYPE_UPLOAD,
+/// 2) of node 1, no heap flags, a buffer (D3D12_RESOURCE_DIMENSION_BUFFER) of `SUITE_BUFFER_WIDTH` bytes laid out by rows
+/// (D3D12_TEXTURE_LAYOUT_ROW_MAJOR, as d3d12.h requires of a buffer), one sample, readable (D3D12_RESOURCE_STATE_GENERIC_READ,
+/// an upload heap's state), and no clear value (a buffer has none).
+pub const SUITE_BUFFER: &str = "&direct3d_12::structures::HeapProperties { type_: direct3d_12::enumerations::D3D12_HEAP_TYPE_UPLOAD, cpu_page_property: direct3d_12::enumerations::CpuPageProperty(0), memory_pool_preference: direct3d_12::enumerations::MemoryPool(0), creation_node_mask: 1_u32, visible_node_mask: 1_u32 }, direct3d_12::enumerations::HeapFlags(0), &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: 0_u64, width: 256_u64, height: 1_u32, depth_or_array_size: 1_u16, mip_levels: 1_u16, format: directx_graphics_infrastructure::enumerations::Format(0), sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 1_u32, quality: 0_u32 }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::ResourceFlags(0) }, direct3d_12::enumerations::D3D12_RESOURCE_STATE_GENERIC_READ, None";
+
+/// The width of the buffer `SUITE_BUFFER` makes.
+pub const SUITE_BUFFER_WIDTH: u64 = 256;
 
 /// The same, shader visible, for the GPU descriptors the line's methods take (`DescriptorOf`'s `gpu`).
 pub const SUITE_VISIBLE_HEAP: &str = "&direct3d_12::structures::DescriptorHeapDesc { type_: {}, num_descriptors: 2_u32, flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: 1_u32 }";

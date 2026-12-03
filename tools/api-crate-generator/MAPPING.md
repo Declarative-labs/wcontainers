@@ -38,5 +38,6 @@ Written by tools/api-crate-generator from src/mapping.rs; do not edit.
 | UnionField | C union -> a struct of every member, each read from the same bytes |
 | LargeInteger | LARGE_INTEGER -> i64 |
 | Descriptor | CPU or GPU descriptor handle (D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_GPU_DESCRIPTOR_HANDLE) -> Descriptor { heap, index }: a heap the call holds and an index into it (a GPU one: shader visible); a list of them -> &[Descriptor], its count and range flag dropped (the descriptor line of src/api.rs) |
+| GpuAddress | GPU virtual address (D3D12_GPU_VIRTUAL_ADDRESS, a UINT64 the metadata does not name) -> GpuAddress { resource, offset }: a buffer the call holds and an offset into it; a structure holding them is generic over its addresses, Option where a size of zero leaves them unused (the GPU address line of src/api.rs) |
 | ExceptionLine | a form the metadata alone does not describe -> as its exception line in src/api.rs says |
 | Unmapped | no row: written as &mut impl VolatileBytesMut (caller bytes) or Vec<u8>, and listed |

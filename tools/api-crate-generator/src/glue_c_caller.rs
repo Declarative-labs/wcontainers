@@ -29,8 +29,8 @@ const MOST: u64 = 1 << 16;
 const NULL_TRIES: u32 = 1024;
 
 /// What one run counts, in the order the C writes them.
-const COUNTED: [&str; 28] = [
-    "calls", "swept", "skipped", "succeeded", "failed", "adopted", "released", "stale_this", "wrong_this", "null_this", "garbage_this", "big_counts", "past_limit", "null_pointers", "exports_called", "query_interfaces", "query_left_pointer", "refused", "refused_wrong", "null_outs", "null_out_accepted", "checked_calls", "checked_accepted", "answered", "answered_wrong", "descriptors_passed", "outs_compared", "outs_dropped",
+const COUNTED: [&str; 29] = [
+    "calls", "swept", "skipped", "succeeded", "failed", "adopted", "released", "stale_this", "wrong_this", "null_this", "garbage_this", "big_counts", "past_limit", "null_pointers", "exports_called", "query_interfaces", "query_left_pointer", "refused", "refused_wrong", "null_outs", "null_out_accepted", "checked_calls", "checked_accepted", "answered", "answered_wrong", "descriptors_passed", "outs_compared", "outs_dropped", "addresses_passed",
 ];
 
 /// The bit of a case's word in `answered` (caller.c) that says the case was called with its checked description zeroed;
@@ -192,6 +192,10 @@ impl Writer<'_, '_> {
                 }
                 Part::StructIn { coded, .. } => {
                     let _ = writeln!(text, "        uint8_t *{a} = maybe_bytes(s, {});", coded.size);
+                    // Its GPU addresses (the GPU address line): each of C's choosing, mostly a buffer's.
+                    for (_, _, _, offset, _) in &coded.addresses {
+                        let _ = writeln!(text, "        if ({a}) {{ uint64_t value = pick_address(s); memcpy({a} + {offset}, &value, 8); }}");
+                    }
                     frees.push(a.clone());
                 }
                 Part::ValuesIn { count, size, element, .. } => {
@@ -201,6 +205,10 @@ impl Writer<'_, '_> {
                     if let Part::StructIn { coded, .. } = element.as_ref() {
                         for (_, _, offset) in &coded.texts {
                             let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ({n} > MOST ? 1 : {n}); i++) put_text(s, {a} + i * {size} + {offset});");
+                        }
+                        // Its GPU addresses (the GPU address line): each of C's choosing, mostly a buffer's.
+                        for (_, _, _, offset, _) in &coded.addresses {
+                            let _ = writeln!(text, "        if ({a}) for (uint64_t i = 0; i < ({n} > MOST ? 1 : {n}); i++) {{ uint64_t value = pick_address(s); memcpy({a} + i * {size} + {offset}, &value, 8); }}");
                         }
                     }
                     frees.push(a.clone());
@@ -243,6 +251,9 @@ impl Writer<'_, '_> {
                 }
                 Part::Descriptor { by_pointer: false, .. } => {
                     let _ = writeln!(text, "        {c} {a} = ({c})pick_descriptor(s);");
+                }
+                Part::Address { .. } => {
+                    let _ = writeln!(text, "        {c} {a} = ({c})pick_address(s);");
                 }
                 Part::Descriptor { by_pointer: true, .. } => {
                     // One descriptor handle by pointer, or null now and then (none).
@@ -803,8 +814,17 @@ impl Writer<'_, '_> {
     /// A case of an entry the serving glue answers itself (the descriptor line's start or increment): the call, its answer
     /// kept (a start, for descriptors to come) and checked against what the line promises.
     fn answered_call(&self, place: &str, refusal: &super::Refusal, function: &str) -> Result<String, String> {
-        let Some(crate::api::Exception::Descriptors { start, gpu_start, .. }) = self.g.descriptors_line() else { return Err("an answered entry with no descriptor line".to_string()) };
         let mut text = String::new();
+        if self.answers_address(place) {
+            // A buffer's GPU address: zero (no buffer of ours), or a start of the serving glue's ranges, above every 32-bit
+            // number and aligned to 64 KiB (the GPU address line).
+            let returned = c_type(&refusal.returned);
+            let _ = writeln!(text, "        typedef {returned} (*F)(void *);\n        F f = (F)({function});\n        if (!f) {{ fprintf(stderr, \"C CALLER: a null entry\\n\"); abort(); }}");
+            let _ = writeln!(text, "        {returned} address = f(this);\n        s->counted[ANSWERED]++;");
+            let _ = writeln!(text, "        if (address && (address < (1ull << 32) || address % (1ull << 16))) s->counted[ANSWERED_WRONG]++;\n        remember_address(s, address);");
+            return Ok(text);
+        }
+        let Some(crate::api::Exception::Descriptors { start, gpu_start, .. }) = self.g.descriptors_line() else { return Err("an answered entry with no descriptor line".to_string()) };
         if place == *start || place == *gpu_start {
             // RetVal: the handle written through the caller's pointer, which is answered; zero, or the start of a heap's
             // span (2^44 and a whole number of 2^32 spans past it), 16 more for a GPU start.
@@ -1074,7 +1094,7 @@ const C_PRELUDE: &str = r#"#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, OUTS_COMPARED, OUTS_DROPPED, COUNTED };
+enum { CALLS, SWEPT, SKIPPED, SUCCEEDED, FAILED, ADOPTED, RELEASED, STALE_THIS, WRONG_THIS, NULL_THIS, GARBAGE_THIS, BIG_COUNTS, PAST_LIMIT, NULL_POINTERS, EXPORTS_CALLED, QUERY_INTERFACES, QUERY_LEFT_POINTER, REFUSED, REFUSED_WRONG, NULL_OUTS, NULL_OUT_ACCEPTED, CHECKED_CALLS, CHECKED_ACCEPTED, ANSWERED, ANSWERED_WRONG, DESCRIPTORS_PASSED, OUTS_COMPARED, OUTS_DROPPED, ADDRESSES_PASSED, COUNTED };
 
 typedef struct GuidAbi { uint32_t data1; uint16_t data2, data3; uint8_t data4[8]; } GuidAbi;
 
@@ -1128,6 +1148,10 @@ struct State {
     /* The heaps' starts the serving glue answered (the descriptor line), the newest last, of which a descriptor is made. */
     uint64_t starts[16];
     uint32_t starts_count, starts_at;
+    /* The buffers' GPU addresses the serving glue answered (the GPU address line), the newest last, of which an address is
+       made. */
+    uint64_t addresses[16];
+    uint32_t addresses_count, addresses_at;
     /* The comparing sweep (`compare_outs`): `keep_mode` 1 while a call with every out given keeps the fixed outs it wrote,
        2 while a call with one out null is compared with them; how many outs the call compared and found different; and,
        per case then per export, bit n set when a call with out-pointer n null wrote every other fixed out as given. */
@@ -1214,6 +1238,28 @@ static uint64_t pick_descriptor(State *s) {
     case 2: return start + (1ull << 32);
     case 3: return start - 32;
     case 4: return start + 32 * pick_value(s);
+    default: return next(s);
+    }
+}
+
+static void remember_address(State *s, uint64_t address) {
+    if (!address) return;
+    s->addresses[s->addresses_at] = address;
+    s->addresses_at = (s->addresses_at + 1) % 16;
+    if (s->addresses_count < 16) s->addresses_count++;
+}
+
+/* A GPU address of C's choosing: mostly one of a buffer the serving glue answered an address for (a live one, or one
+   released since: stale), at a small offset; else null, just below a buffer, far past its start, or random. */
+static uint64_t pick_address(State *s) {
+    s->counted[ADDRESSES_PASSED]++;
+    uint64_t start = s->addresses_count ? s->addresses[below(s, s->addresses_count)] : (1ull << 32);
+    if (s->polite || below(s, 2)) return start + 16 * below(s, 4);
+    switch (below(s, 5)) {
+    case 0: return 0;
+    case 1: return start - 1;
+    case 2: return start + (1ull << 16);
+    case 3: return start + pick_value(s);
     default: return next(s);
     }
 }

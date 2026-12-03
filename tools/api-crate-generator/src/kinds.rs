@@ -367,6 +367,11 @@ impl Classifier<'_, '_> {
             // Bytes the caller lends for the call, of the length the upload's rule gives (an exception line).
             return Kind::Lends { what: Box::new(Kind::Number), out: false };
         }
+        if self.g.address_of(place, &param.name).is_some() {
+            // A GPU address, which the calling glue makes from (resource, offset) by its exception line and refuses past the
+            // resource it recorded.
+            return Kind::Number;
+        }
         if self.g.descriptor_of(place, &param.name).is_some() {
             // A descriptor's address, which the calling glue makes from (heap, index) by its exception line and refuses
             // past the heap it recorded: the system is told no address of the caller's (a pointer to one, or to a list of

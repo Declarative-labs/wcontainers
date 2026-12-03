@@ -38,6 +38,75 @@ impl Writer<'_, '_> {
         if of_device { "Some(self.object.raw())".to_string() } else { "self.device.as_ref().map(|device| device.raw())".to_string() }
     }
 
+    /// The kinds of the GPU address line in this API, when its crate holds the line (src/api.rs `Exception::Addresses`): the
+    /// descriptor line's device kind, whose rule of owners it shares, and the resource kind.
+    pub(super) fn address_kinds(&self, api: usize) -> Option<(usize, usize)> {
+        let Some(Exception::Addresses { resource, .. }) = self.g.addresses_line() else { return None };
+        if self.g.address_api() != Some(api) {
+            return None;
+        }
+        let (device_kind, _) = self.descriptor_kinds(api)?;
+        let resource_kind = self.g.interface_api.keys().find(|k| k.1 == *resource).and_then(|k| self.g.kind_of.get(k)).copied()?;
+        Some((device_kind, resource_kind))
+    }
+
+    /// The kinds with a method taking a GPU address of the line (src/api.rs `AddressOf`), by value or in a structure.
+    fn address_user_kinds(&self, api: usize) -> BTreeSet<usize> {
+        if self.address_kinds(api).is_none() {
+            return BTreeSet::new();
+        }
+        self.g
+            .read
+            .interfaces
+            .iter()
+            .filter(|(key, interface)| {
+                self.g.interface_api.get(*key) == Some(&api)
+                    && interface.methods.iter().any(|method| {
+                        let place = format!("{}::{}", key.1, method.name);
+                        let mut seen = BTreeSet::new();
+                        let mut found = Vec::new();
+                        for param in &method.params {
+                            super::uint64s(&self.g.read.records, &place, &param.name, &param.ty, &mut seen, &mut found);
+                        }
+                        found.iter().any(|(owner, field)| self.g.address_of(owner, field).is_some())
+                    })
+            })
+            .filter_map(|(key, _)| self.g.kind_of.get(key).copied())
+            .collect()
+    }
+
+    /// An expression converting the structure `value` (as the trait holds it) to its C form (`<u64>`), each GPU address the
+    /// system's of a buffer the calling glue recorded, of the call's device `device`, the bytes read within its width; an
+    /// address a field leaves unused passed as zero. None when any is refused.
+    fn addresses_converted(&self, coded: &super::Coded, value: &str, device: &str) -> String {
+        let system = |address: &str, need: &str| format!("crate::buffers::system_buffer_address({address}.resource.buffer.as_deref(), {address}.resource.device.as_ref().map(|device| device.raw()), {device}, {address}.offset, {need})");
+        let each: Vec<String> = coded
+            .addresses
+            .iter()
+            .map(|(field, need, unused_when, _, wide)| {
+                let need = Self::need_of(*need, value, *wide);
+                match unused_when {
+                    Some(unused) => format!("if {value}.{unused} == 0 {{ Some(0) }} else {{ {value}.{field}.as_ref().and_then(|address| {}) }}", system("address", &need)),
+                    None => system(&format!("{value}.{field}"), &need),
+                }
+            })
+            .collect();
+        let fields: Vec<String> = coded
+            .fields
+            .iter()
+            .map(|field| match coded.addresses.iter().position(|(name, ..)| name == field) {
+                Some(at) => format!("{field}: a{at}"),
+                None => format!("{field}: {value}.{field}"),
+            })
+            .collect();
+        let built = format!("{} {{ {} }}", coded.path.replace('<', "::<"), fields.join(", "));
+        if let [one] = each.as_slice() {
+            return format!("({one}).map(|a0| {built})");
+        }
+        let bound: Vec<String> = (0..each.len()).map(|at| format!("Some(a{at})")).collect();
+        format!("match ({},) {{ ({},) => Some({built}), _ => None }}", each.join(", "), bound.join(", "))
+    }
+
     /// The table of the descriptor line's device kind (its newest interface's).
     fn device_table(&self, device_kind: usize) -> String {
         let k = &self.g.kinds[device_kind];
@@ -53,7 +122,9 @@ impl Writer<'_, '_> {
             Exception::DescriptorOf { method, .. } => method.split("::").next().and_then(|interface| self.g.interface_api.keys().find(|k| k.1 == interface)).and_then(|k| self.g.kind_of.get(k)).copied(),
             _ => None,
         });
-        std::iter::once(heap_kind).chain(users).filter(|&kind| kind != device_kind).collect()
+        // The GPU address line's resource, and the kinds whose methods take its addresses.
+        let resource = self.address_kinds(api).map(|(_, resource)| resource);
+        std::iter::once(heap_kind).chain(users).chain(resource).chain(self.address_user_kinds(api)).filter(|&kind| kind != device_kind).collect()
     }
 
     /// The calling glue's own fields of a kind's object type beyond its object, each with its type: the descriptor line's
@@ -66,6 +137,9 @@ impl Writer<'_, '_> {
         }
         if kind == heap_kind {
             fields.push(("descriptors", "Option<std::sync::Arc<crate::heaps::HeapRecord>>".to_string()));
+        }
+        if self.address_kinds(self.g.kinds[kind].api).is_some_and(|(_, resource)| resource == kind) {
+            fields.push(("buffer", "Option<std::sync::Arc<crate::buffers::BufferRecord>>".to_string()));
         }
         fields
     }
@@ -399,6 +473,18 @@ impl Writer<'_, '_> {
                         return text;
                     }
                     let size = format!("{{ size_of::<{}>() }}", coded.mirror);
+                    if !coded.addresses.is_empty() {
+                        // Its GPU addresses (the GPU address line): each the system's address of a buffer this glue
+                        // recorded, of the call's device, the bytes read within its width; else refused.
+                        let converted = self.addresses_converted(coded, "value", &self.call_device(place));
+                        if *optional {
+                            let _ = writeln!(body, "        let {name}: Option<{}> = match {name} {{ None => None, Some(value) => {{ let Some(converted) = {converted} else {{ {fail} }}; Some(converted) }} }};", coded.path);
+                            let _ = writeln!(body, "        let {name} = {name}.as_ref();");
+                        } else {
+                            let _ = writeln!(body, "        let Some({name}) = {{ let value = {name}; {converted} }} else {{ {fail} }};");
+                            let _ = writeln!(body, "        let {name} = &{name};");
+                        }
+                    }
                     if *optional {
                         let _ = writeln!(body, "        let {name}_bytes = {name}.map(|value| {{ let mut bytes = Aligned::<{size}>::default(); encode_{}(value, &mut bytes.0); bytes }});", coded.ident);
                         args.push(format!("{name}_bytes.as_ref().map_or(null(), |bytes| bytes.0.as_ptr())"));
@@ -426,7 +512,16 @@ impl Writer<'_, '_> {
                 Part::ValuesIn { element, count, optional, size, .. } if matches!(element.as_ref(), Part::StructIn { .. }) => {
                     // Structures copied as C lays them out, into words so that the system reads them aligned.
                     let kept = glued.ranges.iter().any(|(c, _, _, keep, _)| c == count && keep.is_some());
-                    let source = if kept { format!("{name}.unwrap_or_default()") } else { name.clone() };
+                    let mut source = if kept { format!("{name}.unwrap_or_default()") } else { name.clone() };
+                    if let Part::StructIn { coded, .. } = element.as_ref()
+                        && !coded.addresses.is_empty()
+                    {
+                        // Its elements' GPU addresses (the GPU address line): each converted as one structure's are; any
+                        // refused refuses the call.
+                        let converted = self.addresses_converted(coded, "value", &self.call_device(place));
+                        let _ = writeln!(body, "        let Some({name}_converted) = {source}.iter().map(|value| {converted}).collect::<Option<Vec<_>>>() else {{ {fail} }};");
+                        source = format!("{name}_converted");
+                    }
                     let write = Self::element_write(element, "value", "bytes");
                     let _ = writeln!(body, "        let Some({name}_length) = {source}.len().checked_mul({size}) else {{ {fail} }};");
                     let _ = writeln!(body, "        let mut {name}_bytes = vec![u8::MIN; {name}_length.next_multiple_of(8)];");
@@ -592,6 +687,14 @@ impl Writer<'_, '_> {
                         args.push(format!("{name}_address"));
                     }
                 }
+                Part::Address { need } => {
+                    // The GPU address line (src/api.rs): the system's address of (buffer, offset), only of a buffer this glue
+                    // made and recorded, of the call's device, the bytes the system reads within its width.
+                    let device = self.call_device(place);
+                    let need = Self::need_of(*need, "", false);
+                    let _ = writeln!(body, "        let Some({name}_address) = crate::buffers::system_buffer_address({name}.resource.buffer.as_deref(), {name}.resource.device.as_ref().map(|device| device.raw()), {device}, {name}.offset, {need}) else {{ {fail} }};");
+                    args.push(format!("{name}_address"));
+                }
                 Part::Descriptors { heap_type, most, .. } => {
                     // A list of descriptors (the descriptor line): at most `most`, each judged as one, passed as an array.
                     let device = self.call_device(place);
@@ -686,6 +789,12 @@ impl Writer<'_, '_> {
                                 && *made_by == place
                             {
                                 let _ = writeln!(after, "        let {name} = record_heap({name}, &self.object, {});", crate::names::value_name(desc));
+                            }
+                            if self.address_kinds(owner).is_some()
+                                && let Some(Exception::Addresses { made_by, desc, .. }) = self.g.addresses_line()
+                                && *made_by == place
+                            {
+                                let _ = writeln!(after, "        let {name} = record_buffer({name}, {});", crate::names::value_name(desc));
                             }
                         }
                     }
@@ -1058,6 +1167,31 @@ impl Writer<'_, '_> {
     {enum_path}::{heap_name}(heap)
 }}
 ");
+            // The GPU address line (src/api.rs `Exception::Addresses`): a buffer's record.
+            if let Some((_, resource_kind)) = self.address_kinds(api)
+                && let Some(Exception::Addresses { address, made_by, desc, .. }) = g.addresses_line()
+            {
+                let resource_name = &g.kinds[resource_kind].name;
+                let (maker_interface, maker_method) = made_by.split_once("::").unwrap_or_default();
+                let desc_path = g
+                    .read
+                    .interfaces
+                    .iter()
+                    .find(|(k, _)| k.1 == maker_interface)
+                    .and_then(|(_, interface)| interface.methods.iter().find(|m| m.name == maker_method))
+                    .and_then(|m| m.params.iter().find(|p| p.name == *desc))
+                    .and_then(|p| crate::emit::pointee(&p.ty))
+                    .and_then(|(inner, _, _)| crate::emit::named(inner))
+                    .map(|k| self.record_path(&k))
+                    .unwrap_or_default();
+                let _ = writeln!(text, "/// Records in a resource made with `desc` the system's GPU address of a buffer and its width (the GPU address line,\n/// src/api.rs); a resource that is no buffer, or whose address the system answers as zero, gets no record, and no\n/// address of it passes.");
+                let _ = writeln!(text, "fn record_buffer<A: System>(made: {enum_path}<A>, desc: &{desc_path}) -> {enum_path}<A> {{");
+                let _ = writeln!(text, "    let {enum_path}::{resource_name}(mut resource) = made else {{ return made; }};");
+                let _ = writeln!(text, "    if !crate::buffers::is_buffer(desc) {{\n        return {enum_path}::{resource_name}(resource);\n    }}");
+                let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{address}, called out\")]\n    // SAFETY: a live object whose table holds `{address}` where the metadata orders it; it takes nothing and returns a UINT64.");
+                let _ = writeln!(text, "    let start = unsafe {{ (resource.object.entry_points().{})(resource.object.raw()) }};", slot_of(address));
+                let _ = writeln!(text, "    resource.buffer = crate::buffers::BufferRecord::new(desc, start).map(std::sync::Arc::new);\n    {enum_path}::{resource_name}(resource)\n}}\n");
+            }
         }
         // The trait every API value of the calling glue meets: its kinds are this crate's object types.
         let mut bindings: Vec<String> = own_kinds.iter().map(|&k| format!("{} = System{}<Self>", g.kinds[k].name, g.kinds[k].name)).collect();

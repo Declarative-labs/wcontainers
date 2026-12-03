@@ -761,6 +761,79 @@ impl Writer<'_, '_> {
         text
     }
 
+    /// The fields of an `Objects` holding the buffer whose GPU addresses the suite and the driver pass (the GPU address
+    /// line), of the type `resource_type` names for the resource kind, and their empty values.
+    fn address_buffer_fields(&self, api: usize, resource_type: &dyn Fn(usize) -> String) -> (String, String) {
+        let Some((_, resource_kind)) = self.address_kinds(api) else { return (String::new(), String::new()) };
+        (format!("    /// A buffer (src/api.rs `SUITE_BUFFER`), whose GPU addresses the methods taking them are passed.\n    pub b0: Option<{}>,\n", resource_type(resource_kind)), "            b0: None,\n".to_string())
+    }
+
+    /// The lines of a `make_all` that make the buffer whose GPU addresses the suite and the driver pass: by the line's
+    /// making method on the device held, with src/api.rs `SUITE_BUFFER`.
+    fn address_buffers_made(&self, api: usize) -> String {
+        let Some((device_kind, resource_kind)) = self.address_kinds(api) else { return String::new() };
+        let Some(Exception::Addresses { made_by, .. }) = self.g.addresses_line() else { return String::new() };
+        let Some(Exception::Descriptors { device, .. }) = self.g.descriptors_line() else { return String::new() };
+        let Some(device_key) = self.g.interface_api.keys().find(|k| k.1 == *device).cloned() else { return String::new() };
+        let method = crate::names::escaped(snake(made_by.split("::").nth(1).unwrap_or_default()));
+        let iid = self.g.kinds[resource_kind].newest.first().map(|newest| self.iid(newest)).unwrap_or_default();
+        let made = format!("{}::UnknownObject::{}(buffer)", alias(self.g.apis[api]), self.g.kinds[resource_kind].name);
+        format!(
+            "    // The GPU address line's buffer (src/api.rs `SUITE_BUFFER`).\n    if o.b0.is_none()\n        && let Some(device) = o.k{device_kind}.as_ref()\n    {{\n        let made = made(|| {}::{method}(device, {}, &{iid}).ok());\n        o.b0 = match made {{ Some({made}) => Some(buffer), _ => None }};\n    }}\n",
+            self.trait_path(&device_key),
+            crate::api::SUITE_BUFFER
+        )
+    }
+
+    /// The structure holding GPU addresses whose trait form is the type `path` (without its generic), as the glue codes it.
+    fn address_coded(&self, path: &str) -> Option<super::Coded> {
+        self.coded.borrow().values().flatten().find(|coded| !coded.addresses.is_empty() && coded.path.trim_end_matches("<u64>") == path).cloned()
+    }
+
+    /// An argument holding GPU addresses (the GPU address line) of type `ty`: one, a structure holding them (an optional one,
+    /// or a list of one), each address of `buffer` at the offset `offset` gives; the size a field states for an address
+    /// `size`, and every other field what `other` gives for its type and name. None for a type holding no address, or a
+    /// field `other` cannot make.
+    fn address_value(&self, ty: &str, buffer: &str, offset: &mut dyn FnMut(usize) -> String, size: &mut dyn FnMut() -> String, other: &mut dyn FnMut(&str, &str) -> Option<String>) -> Option<String> {
+        let api = self.g.address_api()?;
+        let address = format!("{}::GpuAddress", alias(self.g.apis[api]));
+        let t = ty.trim();
+        if !t.contains(&format!("{address}<")) {
+            return None;
+        }
+        if t.starts_with(&format!("{address}<")) {
+            return Some(format!("{address} {{ resource: {buffer}, offset: {} }}", offset(0)));
+        }
+        let (inner, wrap): (&str, &dyn Fn(String) -> String) = if let Some(inner) = t.strip_prefix("Option<").and_then(|rest| rest.strip_suffix('>')) {
+            (inner, &|value| format!("Some(&{value})"))
+        } else if let Some(element) = t.strip_prefix("&[").or_else(|| t.strip_prefix("&'_ [")).and_then(|rest| rest.strip_suffix(']')) {
+            (element, &|value| format!("&[{value}]"))
+        } else if t.starts_with('&') {
+            (t, &|value| format!("&{value}"))
+        } else {
+            (t, &|value| value)
+        };
+        let path = inner.trim().trim_start_matches('&').split_once('<')?.0.to_string();
+        let coded = self.address_coded(&path)?;
+        let sized: Vec<String> = coded.addresses.iter().filter_map(|(_, need, ..)| match need {
+            crate::api::Need::Field(field) => Some(crate::names::value_name(field)),
+            _ => None,
+        }).collect();
+        let mut fields = Vec::new();
+        for field in &coded.fields {
+            let value = match coded.addresses.iter().position(|(named, ..)| named == field) {
+                Some(at) => {
+                    let one = format!("{address} {{ resource: {buffer}, offset: {} }}", offset(at));
+                    if coded.addresses[at].2.is_some() { format!("Some({one})") } else { one }
+                }
+                None if sized.contains(field) => size(),
+                None => other(&path, field)?,
+            };
+            fields.push(format!("{field}: {value}"));
+        }
+        Some(wrap(format!("{path} {{ {} }}", fields.join(", "))))
+    }
+
     /// A descriptor argument the suite or the driver passes: index 1 of the heap of the type the method takes, bound in
     /// `prelude` (leaving the call with `skip` when none is held); one, an optional one or a list of one, by `ty`.
     #[allow(clippy::too_many_arguments, reason = "the argument's own parts")]
@@ -900,6 +973,21 @@ impl Writer<'_, '_> {
         if let Some(descriptor) = self.descriptor_argument(place, name, t, prelude, counter, skip) {
             return Some(descriptor);
         }
+        // GPU addresses (the GPU address line): of the buffer held, each address of a structure 64 bytes past the one before
+        // (from 16), each size a structure states 32 bytes, all within the buffer's 256 (src/api.rs `SUITE_BUFFER`); every
+        // other field of bytes 7, never its default.
+        if self.g.address_api().is_some_and(|api| t.contains(&format!("{}::GpuAddress<", alias(self.g.apis[api])))) {
+            *counter += 1;
+            let var = format!("v{counter}");
+            let mut other = |path: &str, field: &str| codecs.shapes.field_type(path, field).and_then(|ty| codecs.shapes.known(&ty, super::record::salt_of(field), true));
+            let value = self.address_value(t, &var, &mut |at| format!("{}_u64", 16 + 64 * at), &mut || "32".to_string(), &mut other)?;
+            if skip == "None" {
+                let _ = writeln!(prelude, "        let {var} = o.b0.as_ref()?;");
+            } else {
+                let _ = writeln!(prelude, "        let Some({var}) = o.b0.as_ref() else {{ return {skip}; }};");
+            }
+            return Some(value);
+        }
         if riid.is_some() && t.ends_with("Guid") {
             return riid.map(|iid| format!("&{iid}"));
         }
@@ -1023,6 +1111,26 @@ impl Writer<'_, '_> {
         let t = ty.trim();
         if let Some(descriptor) = self.descriptor_random(t, scope, prelude, counter) {
             return Some(descriptor);
+        }
+        // GPU addresses (the GPU address line): of the buffer held or the resource the makers made, at random offsets up to
+        // past the buffer's end, each size a structure states random up to past it, every other field random.
+        if let Some(api) = self.g.address_api()
+            && t.contains(&format!("{}::GpuAddress<", alias(self.g.apis[api])))
+            && let Some((_, resource_kind)) = self.address_kinds(api)
+        {
+            *counter += 1;
+            let var = format!("v{counter}");
+            let mut pushes = " if let Some(x) = o.b0.as_ref() { choices.push(x); }".to_string();
+            if scope.contains(&resource_kind) {
+                pushes.push_str(&format!(" if let Some(x) = o.k{resource_kind}.as_ref() {{ choices.push(x); }}"));
+            }
+            let _ = writeln!(prelude, "        let {var} = {{ let mut choices = Vec::new();{pushes} if choices.is_empty() {{ return false; }} let at = r.below(choices.len()); choices.swap_remove(at) }};");
+            let beyond = crate::api::SUITE_BUFFER_WIDTH + 64;
+            let mut fields_prelude = String::new();
+            let mut other = |path: &str, field: &str| codecs.shapes.field_type(path, field).and_then(|ty| self.argument_random(&ty, scope, codecs, &mut fields_prelude, counter));
+            let value = self.address_value(t, &var, &mut |_| format!("u64::try_from(r.below({beyond})).unwrap_or_default()"), &mut || format!("r.below({beyond}).try_into().unwrap_or_default()"), &mut other);
+            prelude.push_str(&fields_prelude);
+            return value;
         }
         if t.contains("VolatileBytes") {
             *counter += 1;
@@ -1294,11 +1402,14 @@ impl Writer<'_, '_> {
         }
         let (heap_fields, heap_empty) = self.descriptor_heap_fields(api, &system);
         text.push_str(&heap_fields);
+        let (buffer_fields, buffer_empty) = self.address_buffer_fields(api, &system);
+        text.push_str(&buffer_fields);
         let _ = writeln!(text, "}}\n\nimpl Objects {{\n    /// No object yet, and the API served by the serving glue over the hostile implementation.\n    pub fn new() -> Objects {{\n        Objects {{\n            api: {}::served(HostileLibrary),", direct_alias(spec.folder));
         for &k in &scope {
             let _ = writeln!(text, "            k{k}: None,");
         }
         text.push_str(&heap_empty);
+        text.push_str(&buffer_empty);
         let held: Vec<String> = scope.iter().map(|k| format!("self.k{k}.is_some()")).collect();
         let _ = writeln!(text, "        }}\n    }}\n\n    /// How many kinds have an object.\n    pub fn kinds_held(&self) -> usize {{\n        [{}].iter().filter(|held| **held).count()\n    }}\n}}\n", held.join(", "));
         let _ = writeln!(text, "impl Default for Objects {{\n    fn default() -> Objects {{\n        Objects::new()\n    }}\n}}\n");
@@ -1365,7 +1476,7 @@ impl Writer<'_, '_> {
                 let _ = writeln!(text, "            }}\n        }}");
             }
         }
-        let _ = writeln!(text, "        if o.kinds_held() == before {{\n            break;\n        }}\n    }}\n{}{}    o.kinds_held()\n}}\n", self.descriptor_users_made(api, &makers), self.descriptor_heaps_made(api));
+        let _ = writeln!(text, "        if o.kinds_held() == before {{\n            break;\n        }}\n    }}\n{}{}    o.kinds_held()\n}}\n", self.descriptor_users_made(api, &makers), self.descriptor_heaps_made(api) + &self.address_buffers_made(api));
         let _ = writeln!(text, "/// Calls every method the calling glue carries on every object held, and the library's exports, each with arguments of\n/// defaults and `bytes()` for every caller's bytes; returns what was called.\npub fn drive(o: &Objects, bytes: &dyn Fn() -> LyingBytes) -> Driven {{\n    drive_where(o, bytes, &|_| true)\n}}\n");
         let _ = writeln!(text, "/// `drive`, of the methods of the interfaces (or the exports) `wanted` names only.\npub fn drive_where(o: &Objects, bytes: &dyn Fn() -> LyingBytes, wanted: &dyn Fn(&str) -> bool) -> Driven {{\n    let mut driven = Driven::default();");
         let mut interface_names: BTreeSet<String> = BTreeSet::new();
@@ -1496,6 +1607,11 @@ impl Shapes {
     /// (its first declared nonzero value no special line refuses), as the suite's arguments must; otherwise any. A C
     /// union is all zero bytes (its members read the same bytes, so no other value is the same in every member). None
     /// for a type of no known value (an object, a structure generic over the API).
+    /// The type of the field `field` of the structure `path`, as its crate names it.
+    pub(super) fn field_type(&self, path: &str, field: &str) -> Option<String> {
+        self.structs.get(path)?.0.iter().find(|(name, _)| name == field).map(|(_, ty)| ty.clone())
+    }
+
     pub(super) fn known(&self, ty: &str, salt: usize, valid: bool) -> Option<String> {
         let ty = ty.trim();
         let number = 1 + salt % KNOWN_SPAN;
@@ -2059,11 +2175,14 @@ impl Writer<'_, '_> {
         }
         let (heap_fields, heap_empty) = self.descriptor_heap_fields(api, &generic);
         text.push_str(&heap_fields.replace("    pub d", "    d"));
+        let (buffer_fields, buffer_empty) = self.address_buffer_fields(api, &generic);
+        text.push_str(&buffer_fields.replace("    pub b", "    b"));
         let _ = writeln!(text, "}}\n\nimpl<A: {top}> Objects<A> {{\n    fn new(api: A) -> Objects<A> {{\n        Objects {{\n            api,");
         for &k in &scope {
             let _ = writeln!(text, "            k{k}: None,\n            s{k}: None,");
         }
         text.push_str(&heap_empty);
+        text.push_str(&buffer_empty);
         let held: Vec<String> = scope.iter().map(|k| format!("self.k{k}.is_some()")).collect();
         let _ = writeln!(text, "        }}\n    }}\n\n    fn kinds_held(&self) -> usize {{\n        [{}].iter().filter(|held| **held).count()\n    }}\n}}\n", if held.is_empty() { "false".to_string() } else { held.join(", ") });
         let mut calls: Vec<(String, String, String)> = Vec::new();
@@ -2187,6 +2306,7 @@ impl Writer<'_, '_> {
         }
         text.push_str(&self.descriptor_users_made(api, &makers));
         text.push_str(&self.descriptor_heaps_made(api));
+        text.push_str(&self.address_buffers_made(api));
         let _ = writeln!(text, "    o.kinds_held()\n}}\n");
         let _ = writeln!(text, "/// Calls every method on every object held, and the exports, each answer checked, and notes in `answers` what each\n/// method both glues carry to the implementation answered.\nfn drive<A: {top}>(o: &Objects<A>, answers: &Answers) -> Driven {{\n    let mut driven = Driven::default();");
         for (place, prelude, call) in &calls {
@@ -2380,7 +2500,8 @@ fn shapes_of(g: &crate::emit::Generator<'_>, crates: &Path, newtypes: &BTreeSet<
                     union = true;
                 } else if let Some(rest) = line.strip_prefix("pub struct ") {
                     let name: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
-                    if rest[name.len()..].starts_with(" {") {
+                    // (A structure holding GPU addresses is generic over them: `<Address>`.)
+                    if rest[name.len()..].starts_with(" {") || rest[name.len()..].starts_with("<Address> {") {
                         current = Some((format!("{own}::structures::{name}"), Vec::new(), union));
                     }
                     union = false;
