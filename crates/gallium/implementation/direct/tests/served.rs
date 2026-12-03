@@ -1789,14 +1789,19 @@ const VIEW_MEMBERS: usize = 3;
 /// The member of caller.c's `filled_view` whose flag says `tex2d_from_buf` while its target is a buffer.
 const MIXED_VIEW: usize = 3;
 
+/// The least values a field of 16 or 32 bits holds that no narrower type does (caller.c's WC_PAST_8_BITS and
+/// WC_PAST_16_BITS): each value the tests give such a field is past them, so that a copy through a narrower type loses it.
+const PAST_8_BITS: u32 = 1 << u8::BITS;
+const PAST_16_BITS: u32 = 1 << u16::BITS;
+
 /// The `tex` member of caller.c's `filled_view`.
 const VIEW_TEX: wcontainers_gallium::SamplerViewUTex = wcontainers_gallium::SamplerViewUTex { first_layer: 1002, last_layer: 1003, first_level: 14, last_level: 15, min_lod_clamp: 1.25 };
 
 /// The `buf` member of caller.c's `filled_view`.
-const VIEW_BUF: wcontainers_gallium::SamplerViewUBuf = wcontainers_gallium::SamplerViewUBuf { offset: 1004, size: 1005 };
+const VIEW_BUF: wcontainers_gallium::SamplerViewUBuf = wcontainers_gallium::SamplerViewUBuf { offset: PAST_16_BITS + 1004, size: PAST_16_BITS + 1005 };
 
 /// The `tex2d_from_buf` member of caller.c's `filled_view`.
-const VIEW_TEX2D: wcontainers_gallium::Tex2dFromBuf = wcontainers_gallium::Tex2dFromBuf { offset: 1006, row_stride: 1007, width: 1008, height: 1009 };
+const VIEW_TEX2D: wcontainers_gallium::Tex2dFromBuf = wcontainers_gallium::Tex2dFromBuf { offset: PAST_16_BITS + 1006, row_stride: 1007, width: 1008, height: 1009 };
 
 /// The call a view made from caller.c's `filled_view(member)` must reach the implementation as.
 ///
@@ -1814,7 +1819,7 @@ fn view_filled(member: usize) -> String {
         _ => SamplerViewU { tex2d_from_buf: VIEW_TEX2D, ..zero },
     };
     let templat = SamplerViewTemplate {
-        format: Format::PIPE_FORMAT_R8G8B8A8_UNORM,
+        format: Format::PIPE_FORMAT_ASTC_6X5X5_SRGB,
         astc_decode_format: 2,
         is_tex2d_from_buf: member == 2 || member == MIXED_VIEW,
         target: if member == 1 || member == MIXED_VIEW { TextureTarget::PIPE_BUFFER } else { TextureTarget::PIPE_TEXTURE_2D_ARRAY },
@@ -2045,7 +2050,7 @@ fn framebuffer_set(pls_enabled: bool, downscale_cbufs: bool) -> String {
     use wcontainers_gallium::values::Format;
     use wcontainers_gallium::{FramebufferState, Reference, Surface};
     let (a, b) = (Arc::new(wcontainers_gallium_recording::Object::new("Resource", 0)), Arc::new(wcontainers_gallium_recording::Object::new("Resource", 1)));
-    let surface = |at: u32, texture| Surface { reference: Reference { count: i32::try_from(10 + at).unwrap_or(i32::MAX) }, format: Format(20 + at), nr_samples: 30 + at, first_layer: 40 + at, last_layer: 50 + at, level: 60 + at, texture };
+    let surface = |at: u32, texture| Surface { reference: Reference { count: i32::try_from(PAST_16_BITS + 10 + at).unwrap_or(i32::MAX) }, format: Format(PAST_8_BITS + 20 + at), nr_samples: PAST_8_BITS + 30 + at, first_layer: PAST_8_BITS + 40 + at, last_layer: PAST_8_BITS + 50 + at, level: PAST_16_BITS + 60 + at, texture };
     let cbufs = std::array::from_fn(|at| {
         let texture = match at {
             0 => Some(&a),
@@ -2054,8 +2059,8 @@ fn framebuffer_set(pls_enabled: bool, downscale_cbufs: bool) -> String {
         };
         surface(u32::try_from(at).unwrap_or(u32::MAX), texture)
     });
-    let zsbuf = Surface { reference: Reference { count: 70 }, format: Format(71), nr_samples: 72, first_layer: 73, last_layer: 74, level: 75, texture: Some(&b) };
-    let state = FramebufferState { width: 1001, height: 1002, layers: 1003, samples: 4, nr_cbufs: 2, pls_enabled, downscale_cbufs, _pad: 5, viewmask: 7, cbufs, zsbuf, resolve: Some(&a) };
+    let zsbuf = Surface { reference: Reference { count: i32::try_from(PAST_16_BITS + 70).unwrap_or(i32::MAX) }, format: Format(PAST_8_BITS + 71), nr_samples: PAST_8_BITS + 72, first_layer: PAST_8_BITS + 73, last_layer: PAST_8_BITS + 74, level: PAST_16_BITS + 75, texture: Some(&b) };
+    let state = FramebufferState { width: PAST_16_BITS + 1001, height: PAST_16_BITS + 1002, layers: 1003, samples: 4, nr_cbufs: 2, pls_enabled, downscale_cbufs, _pad: 5, viewmask: 7, cbufs, zsbuf, resolve: Some(&a) };
     format!("set_framebuffer_state arg1 {state:?}")
 }
 
