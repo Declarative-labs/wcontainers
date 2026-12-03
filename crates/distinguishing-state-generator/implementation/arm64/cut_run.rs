@@ -1657,6 +1657,13 @@ struct Known {
     partial_predicate: bool,
 }
 
+/// The operands chosen so far, those of them that take each of their values once, and the classes found.
+struct Walk {
+    chosen: Vec<usize>,
+    beside: Vec<(usize, Vec<usize>)>,
+    classes: Classes,
+}
+
 /// What each class of states holds: how many states, and the values each operand that takes each of its values once
 /// takes in them.
 type Classes = BTreeMap<Vec<Option<usize>>, (usize, BTreeMap<usize, Vec<usize>>)>;
@@ -2420,30 +2427,31 @@ impl Reference {
                 .take_while(|index| self.stages[**index] == Stage::Register)
                 .count();
             let known = self.learn(known, Stage::Register, &chosen, assignment);
-            self.descend(
-                start,
-                Stage::Register,
-                &mut chosen,
-                known,
-                assignment,
-                &mut Vec::new(),
-                &mut classes,
-            );
+            let mut walk = Walk {
+                chosen,
+                beside: Vec::new(),
+                classes,
+            };
+            self.descend(start, Stage::Register, known, assignment, &mut walk);
+            classes = walk.classes;
         }
         classes
     }
 
-    #[allow(clippy::too_many_arguments)]
+    /// Chooses the operands from `depth` on, the operands before it chosen in `walk`, and adds each class at the end.
     fn descend(
         &self,
         depth: usize,
         last: Stage,
-        chosen: &mut Vec<usize>,
         mut known: Known,
         assignment: usize,
-        beside: &mut Vec<(usize, Vec<usize>)>,
-        classes: &mut Classes,
+        walk: &mut Walk,
     ) {
+        let Walk {
+            chosen,
+            beside,
+            classes,
+        } = walk;
         let Some(&index) = self.order.get(depth) else {
             let rows = beside
                 .iter()
@@ -2483,15 +2491,15 @@ impl Reference {
         match self.takes(index, chosen, &known) {
             Takes::Every(values) => {
                 for value in values {
-                    chosen[index] = value;
-                    self.descend(depth + 1, stage, chosen, known, assignment, beside, classes);
+                    walk.chosen[index] = value;
+                    self.descend(depth + 1, stage, known, assignment, walk);
                 }
             }
             Takes::EachOnce(values) => {
-                chosen[index] = values[0];
-                beside.push((index, values));
-                self.descend(depth + 1, stage, chosen, known, assignment, beside, classes);
-                beside.pop();
+                walk.chosen[index] = values[0];
+                walk.beside.push((index, values));
+                self.descend(depth + 1, stage, known, assignment, walk);
+                walk.beside.pop();
             }
         }
     }
