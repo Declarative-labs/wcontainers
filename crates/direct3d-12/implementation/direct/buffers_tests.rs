@@ -78,7 +78,12 @@ fn an_address_past_the_buffer_of_another_device_or_of_no_record_is_refused() {
     assert_eq!(
         system_buffer_address(Some(&record), Some(device), Some(device), 256, 1),
         None,
-        "an offset at the width"
+        "a byte at the width"
+    );
+    assert_eq!(
+        system_buffer_address(Some(&record), Some(device), Some(device), 256, 0),
+        Some(0x7_0100),
+        "nothing read at the width"
     );
     assert_eq!(
         system_buffer_address(Some(&record), Some(device), Some(device), 16, 241),

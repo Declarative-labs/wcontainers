@@ -1619,8 +1619,8 @@ fn record_heap<A: System>(
 }
 
 /// Records in a resource made with `desc` the system's GPU address of a buffer and its width (the GPU address line,
-/// src/api.rs); a resource that is no buffer, or whose address the system answers as zero, gets no record, and no
-/// address of it passes.
+/// src/api.rs); a resource that is no buffer (whose address d3d12.h answers as zero), or whose address the system
+/// answers as zero, gets no record, and no address of it passes.
 fn record_buffer<A: System>(
     made: direct3d_12::UnknownObject<A>,
     desc: &direct3d_12::structures::ResourceDesc,
@@ -1628,9 +1628,6 @@ fn record_buffer<A: System>(
     let direct3d_12::UnknownObject::Resource(mut resource) = made else {
         return made;
     };
-    if !crate::buffers::is_buffer(desc) {
-        return direct3d_12::UnknownObject::Resource(resource);
-    }
     #[expect(
         unsafe_code,
         reason = "ID3D12Resource::GetGPUVirtualAddress, called out"
