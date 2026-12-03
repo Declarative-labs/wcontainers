@@ -1577,6 +1577,87 @@ fn an_access_that_only_moves_keeps_every_value_of_its_offset() {
     assert!(kept > 0);
 }
 
+/// An SVE access that only moves keeps every value of its offset too, but its predicate takes its values beside the
+/// offset's, so a group of states that differ only in the offset holds one value of it: under the first register
+/// choice, in each group of moved states that differ only in what the state holds and the immediates, each offset (an
+/// immediate's fields, Rm's value, or the offsets or addresses a vector gives each element) takes every value the
+/// domain gives.
+#[test]
+fn a_moved_sve_access_keeps_every_value_of_its_offset() {
+    let (mut scalable, mut element) = (0, 0);
+    for instruction in Arm64::<User>::list_instructions() {
+        let is_scalable = to_scalable_access(instruction).is_some();
+        if !is_scalable && to_element_access(instruction).is_none() {
+            continue;
+        }
+        let fields = Reference::new(instruction).offset;
+        let (types, operands) = to_cases(instruction);
+        let offsets: Vec<usize> = (0..types.len())
+            .filter(|index| match types[*index] {
+                OperandType::UnsignedImmediate(field)
+                | OperandType::SignedImmediate(field)
+                | OperandType::RegisterValue { field, .. } => fields.contains(&field),
+                OperandType::SplitImmediate(split) => {
+                    split.iter().all(|field| fields.contains(field))
+                }
+                OperandType::ElementOffsets { .. } | OperandType::ElementAddresses { .. } => true,
+                _ => false,
+            })
+            .collect();
+        let find = |wanted: fn(OperandType) -> bool| types.iter().position(|t| wanted(*t));
+        let Some(placement) = find(|t| {
+            matches!(
+                t,
+                OperandType::AccessPlacement
+                    | OperandType::ScalableStructurePlacement
+                    | OperandType::ElementPlacement
+            )
+        }) else {
+            continue;
+        };
+        let tag = find(|t| t == OperandType::AddressTag);
+        let lower = find(|t| t == OperandType::DataPagePermission(DataPage::Lower));
+        let key = |index: usize| {
+            to_register_kind(types[index]).is_some()
+                || matches!(
+                    types[index],
+                    OperandType::AccessPlacement
+                        | OperandType::ScalableStructurePlacement
+                        | OperandType::ElementPlacement
+                        | OperandType::AddressTag
+                        | OperandType::DataPagePermission(_)
+                        | OperandType::CodePlacement
+                )
+        };
+        for states in group(&operands, key).values() {
+            let state = states[0];
+            let plain = state[placement]
+                == OperandValue::AccessPlacement(AccessPlacement::LowerPageStart)
+                && tag.is_none_or(|index| state[index] == OperandValue::Bits(0))
+                && lower.is_some_and(|index| state[index] == READ_WRITE);
+            if plain || !is_first_register_choice(&types, state) {
+                continue;
+            }
+            for index in &offsets {
+                if is_scalable {
+                    scalable += 1;
+                } else {
+                    element += 1;
+                }
+                assert_eq!(
+                    count_values(states, *index),
+                    Arm64InputDomain
+                        .generate_critical_values(types[*index])
+                        .count(),
+                    "{instruction:?}: {:?}",
+                    types[*index]
+                );
+            }
+        }
+    }
+    assert!(scalable > 0 && element > 0, "{scalable} {element}");
+}
+
 /// The kinds of operand in the order the documented rules read them: each kind's values decide what the later kinds
 /// take.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
