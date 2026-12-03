@@ -1,11 +1,14 @@
 //! The checked loading's read-back: once a state is prepared in the resident pages the guest holds exactly its bytes
-//! and permissions, and each way the guest can hold anything else, a byte, a permission, a page without a frame or a
-//! page the machine does not know it maps, makes the check fail.
+//! and permissions, a value inside a page and a page under tables of every level included, and each way the guest can
+//! hold anything else, a byte, a permission, a page without a frame or a page the machine does not know it maps, makes
+//! the check fail.
+
+use std::borrow::Cow;
 
 use wcontainers_abi::PAGE_SIZE;
 use wcontainers_processor_architecture::{ExecutionState, MemoryDelta};
 use wcontainers_processor_architecture_arm64::{
-    Arm64, ConditionFlags, DataAccess, InstructionFetch, User,
+    Arm64, ConditionFlags, DataAccess, InstructionFetch, PagePermission, User,
 };
 
 use crate::guest_layout::LEAF_LEVEL;
@@ -18,6 +21,14 @@ use crate::{
 /// A page past [`DATA`] that the state neither maps nor gives a value.
 const UNTOUCHED: u64 = DATA + 4 * PAGE_SIZE;
 
+/// Where the state gives bytes inside the writable page, away from its start, and the bytes.
+const VALUE_START: u64 = DATA + 16;
+const VALUE: [u8; 4] = [5, 6, 7, 8];
+
+/// A read-only page whose index is not zero at any level of a 4 KiB granule with four levels: 1 at level 0 (bits
+/// 47:39), 2 at level 1 (38:30), 3 at level 2 (29:21) and 4 at level 3 (20:12).
+const FAR: u64 = 1 << 39 | 2 << 30 | 3 << 21 | 4 << 12;
+
 /// Ways the guest can hold other memory than the prepared state's.
 #[derive(Clone, Copy, Debug)]
 enum Corruption {
@@ -27,6 +38,10 @@ enum Corruption {
     CodeByte,
     /// A byte of the writable page, which the state leaves zero, is one.
     DataByte,
+    /// The first byte the state gives inside the writable page differs.
+    ValueByte,
+    /// A byte of the far page, which the state leaves zero, is one.
+    FarByte,
     /// A page the state does not touch has a frame holding a byte that is not zero.
     UntouchedFrame,
     /// The writable page's entry is read-only.
@@ -37,10 +52,12 @@ enum Corruption {
     UnknownMapping,
 }
 
-const CORRUPTIONS: [(Corruption, bool); 7] = [
+const CORRUPTIONS: [(Corruption, bool); 9] = [
     (Corruption::Nothing, true),
     (Corruption::CodeByte, false),
     (Corruption::DataByte, false),
+    (Corruption::ValueByte, false),
+    (Corruption::FarByte, false),
     (Corruption::UntouchedFrame, false),
     (Corruption::Permission, false),
     (Corruption::Frameless, false),
@@ -57,6 +74,14 @@ fn corrupt(chip: &mut KvmSingleStepMachine, corruption: Corruption) {
         }
         Corruption::DataByte => {
             let at = frame(chip, DATA) + 8;
+            chip.write_bytes(at, &[1]);
+        }
+        Corruption::ValueByte => {
+            let at = frame(chip, DATA) + (VALUE_START - DATA);
+            chip.write_bytes(at, &[!VALUE[0]]);
+        }
+        Corruption::FarByte => {
+            let at = frame(chip, FAR);
             chip.write_bytes(at, &[1]);
         }
         Corruption::UntouchedFrame => {
@@ -103,14 +128,20 @@ fn to_prepared(state: &ExecutionState<'static, Arm64<User>>) -> (KvmSingleStepMa
 #[test]
 #[ignore = "needs KVM"]
 fn the_guest_check_fails_on_each_way_the_guest_holds_other_memory() {
-    let state = to_state(BREAKPOINT, DATA, ConditionFlags::empty());
-    assert!(
-        state.memory_mutations.iter().all(|delta| match delta {
-            MemoryDelta::ValueAssignment { start, .. } => *start == CODE,
-            MemoryDelta::PermissionAssignment { .. } => true,
-        }),
-        "the state gives a value only to the code page"
-    );
+    let mut state = to_state(BREAKPOINT, DATA, ConditionFlags::empty());
+    state.memory_mutations.extend([
+        MemoryDelta::ValueAssignment {
+            start: VALUE_START,
+            bytes: Cow::Owned(VALUE.to_vec()),
+        },
+        MemoryDelta::PermissionAssignment {
+            addresses: FAR..FAR + PAGE_SIZE,
+            permission: PagePermission::Mapped {
+                data_access: DataAccess::ReadOnly,
+                instruction_fetch: InstructionFetch::Forbidden,
+            },
+        },
+    ]);
     for (corruption, holds) in CORRUPTIONS {
         let (mut chip, resolved) = to_prepared(&state);
         corrupt(&mut chip, corruption);
