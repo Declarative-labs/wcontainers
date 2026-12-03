@@ -41,6 +41,31 @@ pub(crate) fn served_start(number: u32) -> Option<usize> {
     usize::try_from(start).ok()
 }
 
+/// Where a served heap's GPU descriptors are from its CPU ones: half an increment on, between two CPU descriptors, so that
+/// neither kind of handle decodes as the other.
+const SERVED_GPU_OFFSET: usize = SERVED_INCREMENT as usize / 2;
+
+/// The GPU start the serving glue answers for the heap it numbered `number`: its CPU start plus `SERVED_GPU_OFFSET`.
+pub(crate) fn served_gpu_start(number: u32) -> Option<u64> {
+    // A served start is at most 2^64 - 2^32: the offset never passes the largest address.
+    u64::try_from(served_start(number)? + SERVED_GPU_OFFSET).ok()
+}
+
+/// Decodes a GPU descriptor handle's address the C side passes, as `served_descriptor` a CPU one, `SERVED_GPU_OFFSET` on.
+pub(crate) fn served_gpu_descriptor(address: usize) -> Option<(u32, u32)> {
+    // Below the offset, the address becomes zero: below the first heap, no descriptor.
+    served_descriptor(address.saturating_sub(SERVED_GPU_OFFSET))
+}
+
+/// The system's GPU address of descriptor `index` of a heap whose GPU descriptors start at `start`, `increment` bytes apart,
+/// `count` of them; none as `system_address`.
+pub(crate) fn system_gpu_address(start: u64, increment: u32, count: u32, index: u32) -> Option<u64> {
+    if index >= count || increment == 0 {
+        return None;
+    }
+    start.checked_add(u64::from(index) * u64::from(increment))
+}
+
 /// Whether a heap of `count` descriptors fits the span the serving glue gives each heap.
 pub(crate) fn served_fits(count: u32) -> bool {
     count <= SERVED_MOST

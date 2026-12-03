@@ -803,15 +803,16 @@ impl Writer<'_, '_> {
     /// A case of an entry the serving glue answers itself (the descriptor line's start or increment): the call, its answer
     /// kept (a start, for descriptors to come) and checked against what the line promises.
     fn answered_call(&self, place: &str, refusal: &super::Refusal, function: &str) -> Result<String, String> {
-        let Some(crate::api::Exception::Descriptors { start, .. }) = self.g.descriptors_line() else { return Err("an answered entry with no descriptor line".to_string()) };
+        let Some(crate::api::Exception::Descriptors { start, gpu_start, .. }) = self.g.descriptors_line() else { return Err("an answered entry with no descriptor line".to_string()) };
         let mut text = String::new();
-        if place == *start {
+        if place == *start || place == *gpu_start {
             // RetVal: the handle written through the caller's pointer, which is answered; zero, or the start of a heap's
-            // span (2^44 and a whole number of 2^32 spans past it).
+            // span (2^44 and a whole number of 2^32 spans past it), 16 more for a GPU start.
+            let offset = if place == *gpu_start { 16 } else { 0 };
             let _ = writeln!(text, "        typedef uint8_t *(*F)(void *, uint8_t *);\n        F f = (F)({function});\n        if (!f) {{ fprintf(stderr, \"C CALLER: a null entry\\n\"); abort(); }}");
             let _ = writeln!(text, "        uint8_t *w0 = out_bytes_fixed(s, 8);\n        uint8_t *returned = f(this, w0);\n        s->counted[ANSWERED]++;");
             let _ = writeln!(text, "        if (returned != w0) s->counted[ANSWERED_WRONG]++;");
-            let _ = writeln!(text, "        if (w0) {{\n            uint64_t value;\n            memcpy(&value, w0, 8);\n            if (value && (value < (1ull << 44) || (value - (1ull << 44)) % (1ull << 32))) s->counted[ANSWERED_WRONG]++;\n            remember_start(s, value);\n            free(w0);\n        }}");
+            let _ = writeln!(text, "        if (w0) {{\n            uint64_t value;\n            memcpy(&value, w0, 8);\n            if (value && (value < (1ull << 44) + {offset}u || (value - (1ull << 44) - {offset}u) % (1ull << 32))) s->counted[ANSWERED_WRONG]++;\n            remember_start(s, value);\n            free(w0);\n        }}");
         } else {
             // The increment: 32 for each heap type (0 to 3) of a device of ours, zero for any other type; zero or 32 for
             // any `this`.

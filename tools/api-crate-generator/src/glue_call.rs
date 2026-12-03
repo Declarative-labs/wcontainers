@@ -569,13 +569,18 @@ impl Writer<'_, '_> {
                     let _ = writeln!(body, "            {name}_words.extend(bytes.as_chunks::<8>().0.iter().map(|word| u64::from_ne_bytes(*word)));\n        }}");
                     args.push(format!("if {name}_list.is_empty() {{ null() }} else {{ {name}_words.as_ptr().cast::<u8>() }}"));
                 }
-                Part::Descriptor { heap_type, by_pointer, optional } => {
+                Part::Descriptor { heap_type, by_pointer, optional, gpu } => {
                     // The descriptor line (src/api.rs): the system's address of (heap, index), only of a heap this glue made
-                    // and recorded, of the call's device and the type the method takes, and an index below its count.
+                    // and recorded, of the call's device and the type the method takes (a GPU descriptor: of a shader-visible
+                    // heap, at the system's GPU address), and an index below its count.
                     let device = self.call_device(place);
                     let heap_type = self.heap_type_value(*heap_type);
                     let address = |value: &str| format!("crate::heaps::system_descriptor({value}.heap.descriptors.as_deref(), {value}.heap.device.as_ref().map(|device| device.raw()), {device}, {heap_type}, {value}.index)");
-                    if *by_pointer {
+                    if *gpu {
+                        // A GPU descriptor handle is a UINT64 by value (src/glue.rs refuses one by pointer).
+                        let _ = writeln!(body, "        let Some({name}_address) = crate::heaps::system_gpu_descriptor({name}.heap.descriptors.as_deref(), {name}.heap.device.as_ref().map(|device| device.raw()), {device}, {name}.index) else {{ {fail} }};");
+                        args.push(format!("{name}_address"));
+                    } else if *by_pointer {
                         let given = if *optional { name.clone() } else { format!("Some({name})") };
                         let _ = writeln!(body, "        let {name}_address: Option<usize> = match &{given} {{ None => None, Some(descriptor) => {{ let Some(address) = {} else {{ {fail} }}; Some(address) }} }};", address("descriptor"));
                         let _ = writeln!(body, "        let {name}_bytes = {name}_address.map(|address| {{ let mut bytes = Aligned::<{{ size_of::<usize>() }}>::default(); put_usize(&mut bytes.0, usize::MIN, address); bytes }});");
@@ -1007,7 +1012,7 @@ impl Writer<'_, '_> {
         // The descriptor line (src/api.rs `Exception::Descriptors`): the device that made each object, and a heap's record.
         if let Some((device_kind, heap_kind)) = self.descriptor_kinds(api)
             && g.needs_unknown.borrow().contains(&api)
-            && let Some(Exception::Descriptors { start, increment, made_by, desc, .. }) = g.descriptors_line()
+            && let Some(Exception::Descriptors { start, gpu_start, increment, made_by, desc, .. }) = g.descriptors_line()
         {
             let enum_path = format!("{}::UnknownObject", alias(spec));
             let device_table = self.device_table(device_kind);
@@ -1037,7 +1042,7 @@ impl Writer<'_, '_> {
                 .and_then(|(inner, _, _)| crate::emit::named(inner))
                 .map(|k| self.record_path(&k))
                 .unwrap_or_default();
-            let _ = writeln!(text, "/// Records in a heap made with `desc` where the system's descriptors start and the device's increment for its type (the\n/// descriptor line, src/api.rs); a heap whose start the system answers as zero gets no record, and no descriptor of it passes.");
+            let _ = writeln!(text, "/// Records in a heap made with `desc` where the system's descriptors start (and, shader visible, its GPU descriptors) and\n/// the device's increment for its type (the descriptor line, src/api.rs); a heap whose start the system answers as zero\n/// gets no record, and no descriptor of it passes.");
             let _ = writeln!(text, "fn record_heap<A: System>(made: {enum_path}<A>, device: &ForeignObject<{device_table}>, desc: &{desc_path}) -> {enum_path}<A> {{");
             let _ = writeln!(text, "    let {enum_path}::{heap_name}(mut heap) = made else {{ return made; }};");
             let _ = writeln!(text, "    let mut start = Aligned::<{{ size_of::<usize>() }}>::default();");
@@ -1045,7 +1050,10 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "    let _ = unsafe {{ (heap.object.entry_points().{})(heap.object.raw(), start.0.as_mut_ptr()) }};", slot_of(start));
             let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{increment}, called out\")]\n    // SAFETY: a live object whose table holds `{increment}` where the metadata orders it; a heap type by value.");
             let _ = writeln!(text, "    let increment = unsafe {{ (device.entry_points().{})(device.raw(), desc.type_.0) }};", slot_of(increment));
-            let _ = writeln!(text, "    heap.descriptors = crate::heaps::HeapRecord::new(desc, get_usize(&start.0, usize::MIN), increment).map(std::sync::Arc::new);
+            let _ = writeln!(text, "    let mut gpu_start = Aligned::<{{ size_of::<u64>() }}>::default();\n    if crate::heaps::shader_visible(desc) {{");
+            let _ = writeln!(text, "        #[expect(unsafe_code, reason = \"{gpu_start}, called out\")]\n        // SAFETY: a live object whose table holds `{gpu_start}` where the metadata orders it; the structure it returns by value (one UINT64) is written to our buffer, which it is passed.");
+            let _ = writeln!(text, "        let _ = unsafe {{ (heap.object.entry_points().{})(heap.object.raw(), gpu_start.0.as_mut_ptr()) }};\n    }}", slot_of(gpu_start));
+            let _ = writeln!(text, "    heap.descriptors = crate::heaps::HeapRecord::new(desc, get_usize(&start.0, usize::MIN), get_u64(&gpu_start.0, usize::MIN), increment).map(std::sync::Arc::new);
     {enum_path}::{heap_name}(heap)
 }}
 ");

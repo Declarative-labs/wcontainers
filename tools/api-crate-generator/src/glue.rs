@@ -127,8 +127,9 @@ enum Part {
     /// the two pitches their length follows from; the trait's `&[u8]`.
     Upload { resource: usize, subresource: usize, region: usize, row_pitch: usize, depth_pitch: usize },
     /// A descriptor (the descriptor line of src/api.rs): C's handle by value (the address, a `u64`), or by pointer to one
-    /// (`optional`: null for none); of a heap of type `heap_type`. The trait's `Descriptor { heap, index }`.
-    Descriptor { heap_type: i32, by_pointer: bool, optional: bool },
+    /// (`optional`: null for none); of a heap of type `heap_type`, or with `gpu` a GPU descriptor handle, of a shader-visible
+    /// heap of any type. The trait's `Descriptor { heap, index }`.
+    Descriptor { heap_type: i32, by_pointer: bool, optional: bool, gpu: bool },
     /// A list of descriptors (the descriptor line): the indices of its count and of its range flag, at most `most` (the
     /// path of the API's constant), of a heap
     /// of type `heap_type`. The trait's `&[Descriptor]`.
@@ -896,10 +897,13 @@ impl<'g, 'a> Writer<'g, 'a> {
         // The descriptor line: a descriptor, a list of them, and a list's count and range flag.
         // (A line naming a parameter of another type, which src/api.rs never does, would write glue the crate does not
         // compile: the handle's type is the trait's `Descriptor`.)
-        if let Some((heap_type, list)) = self.g.descriptor_of(place, &param.name) {
+        if let Some((heap_type, list, gpu)) = self.g.descriptor_of(place, &param.name) {
             return Ok(Some(match list {
                 Some((count, range, most)) => Part::Descriptors { count: position(count)?, range: position(range)?, heap_type, most: self.g.descriptor_constant(most).ok_or("the descriptor line's API")? },
-                None => Part::Descriptor { heap_type, by_pointer: pointee(&param.ty).is_some(), optional: param.is_optional },
+                // A GPU descriptor handle is a UINT64 by value in every method of d3d12.h: no glue is written for one by
+                // pointer.
+                None if gpu && pointee(&param.ty).is_some() => return Err(format!("{}: a GPU descriptor by pointer, which the descriptor line does not carry", param.name)),
+                None => Part::Descriptor { heap_type, by_pointer: pointee(&param.ty).is_some(), optional: param.is_optional, gpu },
             }));
         }
         if self.g.descriptor_list_member(place, &param.name) {

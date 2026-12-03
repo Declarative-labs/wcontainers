@@ -1,6 +1,6 @@
 //! The descriptor rules on chosen values, each stating the right answer.
 
-use super::{SERVED_INCREMENT, SERVED_MOST, served_address, served_descriptor, served_fits, served_increment, served_start, system_address};
+use super::{SERVED_INCREMENT, SERVED_MOST, served_address, served_descriptor, served_fits, served_gpu_descriptor, served_gpu_start, served_increment, served_start, system_address, system_gpu_address};
 
 /// A heap of the system's: four descriptors of 32 bytes from 0x1000.
 const START: usize = 0x1000;
@@ -81,4 +81,33 @@ fn a_served_address_is_its_heaps_start_plus_the_index_times_thirty_two() {
     for (number, index) in [(0_u32, 0_u32), (9, 1), (200, (1 << 27) - 1)] {
         assert_eq!(served_address(number, u64::from(index)).and_then(served_descriptor), Some((number, index)), "decoded again");
     }
+}
+
+#[test]
+fn a_system_gpu_address_is_the_gpu_start_plus_the_index_times_the_increment_below_the_count() {
+    const GPU: u64 = 0x7_0000_0000;
+    assert_eq!(system_gpu_address(GPU, INCREMENT, COUNT, 0), Some(GPU));
+    assert_eq!(system_gpu_address(GPU, INCREMENT, COUNT, 3), Some(GPU + 0x60), "the last descriptor");
+    assert_eq!(system_gpu_address(GPU, INCREMENT, COUNT, 4), None, "one past the last");
+    assert_eq!(system_gpu_address(GPU, INCREMENT, 0, 0), None, "an empty heap has no descriptor");
+    assert_eq!(system_gpu_address(GPU, 0, COUNT, 1), None, "an increment of zero");
+    assert_eq!(system_gpu_address(u64::MAX - 0x40, INCREMENT, COUNT, 3), None, "past the largest address");
+    assert_eq!(system_gpu_address(u64::MAX - 0x60, INCREMENT, COUNT, 3), Some(u64::MAX), "the largest address");
+    assert_eq!(system_gpu_address(0, u32::MAX, u32::MAX, u32::MAX - 1), Some(0xffff_fffd_0000_0002), "the widest product");
+}
+
+#[test]
+fn a_served_gpu_start_is_its_cpu_start_plus_sixteen_and_decodes_back_only_as_gpu() {
+    assert_eq!(served_gpu_start(0), Some((1 << 44) + 16));
+    assert_eq!(served_gpu_start(3), Some((1 << 44) + 3 * (1 << 32) + 16));
+    assert_eq!(served_gpu_start(u32::MAX - 4096), Some(u64::MAX - 0xffff_ffff + 16), "the last span");
+    assert_eq!(served_gpu_start(u32::MAX - 4095), None, "a span past the largest address");
+    assert_eq!(served_gpu_descriptor((1 << 44) + 16), Some((0, 0)));
+    assert_eq!(served_gpu_descriptor((1 << 44) + 3 * (1 << 32) + 16 + 5 * 32), Some((3, 5)));
+    assert_eq!(served_gpu_descriptor(1 << 44), None, "a CPU descriptor is no GPU one");
+    assert_eq!(served_descriptor((1 << 44) + 16), None, "nor a GPU descriptor a CPU one");
+    assert_eq!(served_gpu_descriptor((1 << 44) + 32), None, "between two GPU descriptors");
+    assert_eq!(served_gpu_descriptor(0), None);
+    assert_eq!(served_gpu_descriptor(15), None, "below the offset");
+    assert_eq!(served_gpu_descriptor(usize::MAX), None);
 }

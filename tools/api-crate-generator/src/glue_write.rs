@@ -491,11 +491,13 @@ impl Writer<'_, '_> {
                         args.push(format!("&{name}"));
                     }
                 }
-                Part::Descriptor { heap_type, by_pointer, optional } => {
+                Part::Descriptor { heap_type, by_pointer, optional, gpu } => {
                     // The descriptor line (src/api.rs): the C side's address decoded to (heap, index) of one of our heaps,
-                    // alive, of the call's device and the type the method takes, the index below its count; else refused.
+                    // alive, of the call's device and the type the method takes (a GPU descriptor: of a shader-visible heap),
+                    // the index below its count; else refused.
                     let (heap, descriptor) = self.descriptor_types(api_type, &mut inner, place, &mut call_device);
-                    let heap_type = self.heap_type_value(*heap_type);
+                    let judged = if *gpu { String::new() } else { format!("{}, ", self.heap_type_value(*heap_type)) };
+                    let served = if *gpu { "served_gpu_heap" } else { "served_heap" };
                     if *by_pointer {
                         let _ = writeln!(inner, "            let {name}_found = if {name}.is_null() {{ None }} else {{");
                         let _ = writeln!(inner, "                let mut {name}_bytes = [u8::MIN; size_of::<usize>()];");
@@ -503,7 +505,7 @@ impl Writer<'_, '_> {
                         let _ = writeln!(inner, "                // SAFETY: the metadata's `{metadata}` is `In` and `Const`: one descriptor handle (a SIZE_T), readable for the call, or null.");
                         // Not null, it is read; were it not, its zero bytes would be no descriptor (address 0), refused.
                         let _ = writeln!(inner, "                let _ = unsafe {{ read_bytes({name}, &mut {name}_bytes) }};");
-                        let _ = writeln!(inner, "                Some({})\n            }};", fail(&format!("crate::heaps::served_heap::<{heap}>(get_usize(&{name}_bytes, usize::MIN), {heap_type}, call_device.as_ref())"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "                Some({})\n            }};", fail(&format!("crate::heaps::{served}::<{heap}>(get_usize(&{name}_bytes, usize::MIN), {judged}call_device.as_ref())"), "E_INVALIDARG"));
                         if *optional {
                             args.push(format!("{name}_found.as_ref().map(|(heap, index)| {descriptor} {{ heap: heap.value(), index: *index }})"));
                         } else {
@@ -511,7 +513,7 @@ impl Writer<'_, '_> {
                             args.push(format!("{descriptor} {{ heap: {name}_found.0.value(), index: {name}_found.1 }}"));
                         }
                     } else {
-                        let _ = writeln!(inner, "            let {name}_found = {};", fail(&format!("usize::try_from({name}).ok().and_then(|address| crate::heaps::served_heap::<{heap}>(address, {heap_type}, call_device.as_ref()))"), "E_INVALIDARG"));
+                        let _ = writeln!(inner, "            let {name}_found = {};", fail(&format!("usize::try_from({name}).ok().and_then(|address| crate::heaps::{served}::<{heap}>(address, {judged}call_device.as_ref()))"), "E_INVALIDARG"));
                         args.push(format!("{descriptor} {{ heap: {name}_found.0.value(), index: {name}_found.1 }}"));
                     }
                 }
@@ -1065,7 +1067,7 @@ impl Writer<'_, '_> {
 
     /// Whether the serving glue answers `place` itself: the descriptor line's start or increment, in its API.
     pub(super) fn answers(&self, place: &str) -> bool {
-        self.descriptor_kinds(self.current.get()).is_some() && matches!(self.g.descriptors_line(), Some(Exception::Descriptors { start, increment, .. }) if *start == place || *increment == place)
+        self.descriptor_kinds(self.current.get()).is_some() && matches!(self.g.descriptors_line(), Some(Exception::Descriptors { start, gpu_start, increment, .. }) if *start == place || *gpu_start == place || *increment == place)
     }
 
     /// The entry of the descriptor line's start (`ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart`, its handle
@@ -1075,7 +1077,7 @@ impl Writer<'_, '_> {
         if !self.answers(place) {
             return None;
         }
-        let Some(Exception::Descriptors { start, .. }) = self.g.descriptors_line() else { return None };
+        let Some(Exception::Descriptors { start, gpu_start, .. }) = self.g.descriptors_line() else { return None };
         let mut text = String::new();
         let mut list = vec!["this: Raw".to_string()];
         list.extend(refusal.params.iter().enumerate().map(|(at, (_, c, _))| format!("p{at}: {c}")));
@@ -1091,6 +1093,18 @@ impl Writer<'_, '_> {
             let _ = writeln!(text, "pub(crate) unsafe extern \"system\" fn {slot}_answered<V: Send + Sync + 'static>({}) -> {returned} {{", list.join(", "));
             let _ = writeln!(text, "    let start = guarded(0, || object::<V>(KEY, this.addr()).map_or(0, |found| crate::heaps::served_start_of(&found)));");
             let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{place}: RetVal, as the header declares it for the C side\")]\n    // SAFETY: the metadata's `RetVal` is `Out`: one descriptor handle (a SIZE_T) to write, or null, for the call.");
+            let _ = writeln!(text, "    let _ = unsafe {{ write_bytes(p0, &start.to_le_bytes()) }};\n    p0\n}}\n");
+        } else if place == *gpu_start {
+            let _ = writeln!(text, "/// `{place}` as the C side calls it, answered by the serving glue (the descriptor line, src/api.rs): the start of the
+/// heap's own GPU descriptors, its CPU start plus `SERVED_GPU_OFFSET`, for a heap it numbered whose description is shader
+/// visible; zero for any other object. The implementation is never asked.
+///
+/// # Safety
+/// The pointer it writes through is what the metadata describes for this entry: writable for the call, or null.");
+            let _ = writeln!(text, "#[expect(unsafe_code, reason = \"{place}, which the C side calls\")]");
+            let _ = writeln!(text, "pub(crate) unsafe extern \"system\" fn {slot}_answered<V: Send + Sync + 'static>({}) -> {returned} {{", list.join(", "));
+            let _ = writeln!(text, "    let start = guarded(0, || object::<V>(KEY, this.addr()).map_or(0, |found| crate::heaps::served_gpu_start_of(&found)));");
+            let _ = writeln!(text, "    #[expect(unsafe_code, reason = \"{place}: RetVal, as the header declares it for the C side\")]\n    // SAFETY: the metadata's `RetVal` is `Out`: one GPU descriptor handle (a UINT64) to write, or null, for the call.");
             let _ = writeln!(text, "    let _ = unsafe {{ write_bytes(p0, &start.to_le_bytes()) }};\n    p0\n}}\n");
         } else {
             let _ = writeln!(text, "/// `{place}` as the C side calls it, answered by the serving glue (the descriptor line, src/api.rs): its own

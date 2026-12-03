@@ -673,24 +673,31 @@ enum Shape {
     Other,
 }
 
+/// The field of the suite's and the driver's objects holding a heap of type `heap_type`: `d{type}`, or `g{type}` shader
+/// visible.
+fn heap_field(heap_type: i32, visible: bool) -> String {
+    format!("{}{heap_type}", if visible { "g" } else { "d" })
+}
+
 impl Writer<'_, '_> {
-    /// The heap types the descriptor line's methods of API `api` take (src/api.rs `DescriptorOf`), each once, in order:
-    /// the suite and the driver hold a heap of each (`d{type}`).
-    fn descriptor_heap_types(&self, api: usize) -> Vec<i32> {
+    /// The heaps the descriptor line's methods of API `api` take (src/api.rs `DescriptorOf`), each once, in order, as (type,
+    /// shader visible): the suite and the driver hold a heap of each (`heap_field`).
+    fn descriptor_heap_types(&self, api: usize) -> Vec<(i32, bool)> {
         if self.descriptor_kinds(api).is_none() {
             return Vec::new();
         }
-        let types: BTreeSet<i32> = self.g.exceptions().filter_map(|e| match e {
-            Exception::DescriptorOf { heap_type, .. } => Some(*heap_type),
+        let types: BTreeSet<(i32, bool)> = self.g.exceptions().filter_map(|e| match e {
+            Exception::DescriptorOf { heap_type, gpu, .. } => Some((*heap_type, *gpu)),
             _ => None,
         }).collect();
         types.into_iter().collect()
     }
 
-    /// The heap type argument `name` of `place` takes, if it is a descriptor (the descriptor line).
-    fn descriptor_argument_type(&self, place: &str, name: &str) -> Option<i32> {
+    /// The heap (type, shader visible) argument `name` of `place` takes, if it is a descriptor (the descriptor line): a GPU
+    /// descriptor's is shader visible.
+    fn descriptor_argument_type(&self, place: &str, name: &str) -> Option<(i32, bool)> {
         self.g.exceptions().find_map(|e| match e {
-            Exception::DescriptorOf { method, param, heap_type, .. } if *method == place && crate::names::value_name(param) == name => Some(*heap_type),
+            Exception::DescriptorOf { method, param, heap_type, gpu, .. } if *method == place && crate::names::value_name(param) == name => Some((*heap_type, *gpu)),
             _ => None,
         })
     }
@@ -701,9 +708,10 @@ impl Writer<'_, '_> {
         let Some((_, heap_kind)) = self.descriptor_kinds(api) else { return (String::new(), String::new()) };
         let mut fields = String::new();
         let mut empty = String::new();
-        for t in self.descriptor_heap_types(api) {
-            let _ = writeln!(fields, "    /// A descriptor heap of type {t}, for the descriptors of that type the methods take.\n    pub d{t}: Option<{}>,", heap_type(heap_kind));
-            let _ = writeln!(empty, "            d{t}: None,");
+        for (t, visible) in self.descriptor_heap_types(api) {
+            let (field, what) = (heap_field(t, visible), if visible { " (shader visible: a GPU descriptor's)" } else { "" });
+            let _ = writeln!(fields, "    /// A descriptor heap of type {t}{what}, for the descriptors of that type the methods take.\n    pub {field}: Option<{}>,", heap_type(heap_kind));
+            let _ = writeln!(empty, "            {field}: None,");
         }
         (fields, empty)
     }
@@ -718,9 +726,11 @@ impl Writer<'_, '_> {
         let heap_iid = self.g.kinds[heap_kind].newest.first().map(|newest| self.iid(newest)).unwrap_or_default();
         let made = format!("{}::UnknownObject::{}(heap)", alias(self.g.apis[api]), self.g.kinds[heap_kind].name);
         let mut text = String::from("    // The descriptor line's heaps (src/api.rs): one of each type its methods take.\n");
-        for t in self.descriptor_heap_types(api) {
-            let desc = crate::api::SUITE_HEAP.replace("{}", &self.g.heap_type_constant(t).unwrap_or_else(|| format!("direct3d_12::enumerations::DescriptorHeapType({t})")));
-            let _ = writeln!(text, "    if o.d{t}.is_none()\n        && let Some(device) = o.k{device_kind}.as_ref()\n    {{\n        let made = made(|| {}::{method}(device, {desc}, &{heap_iid}).ok());\n        o.d{t} = match made {{ Some({made}) => Some(heap), _ => None }};\n    }}", self.trait_path(&device_key));
+        for (t, visible) in self.descriptor_heap_types(api) {
+            let field = heap_field(t, visible);
+            let form = if visible { crate::api::SUITE_VISIBLE_HEAP } else { crate::api::SUITE_HEAP };
+            let desc = form.replace("{}", &self.g.heap_type_constant(t).unwrap_or_else(|| format!("direct3d_12::enumerations::DescriptorHeapType({t})")));
+            let _ = writeln!(text, "    if o.{field}.is_none()\n        && let Some(device) = o.k{device_kind}.as_ref()\n    {{\n        let made = made(|| {}::{method}(device, {desc}, &{heap_iid}).ok());\n        o.{field} = match made {{ Some({made}) => Some(heap), _ => None }};\n    }}", self.trait_path(&device_key));
         }
         text
     }
@@ -755,14 +765,15 @@ impl Writer<'_, '_> {
     /// `prelude` (leaving the call with `skip` when none is held); one, an optional one or a list of one, by `ty`.
     #[allow(clippy::too_many_arguments, reason = "the argument's own parts")]
     fn descriptor_argument(&self, place: &str, name: &str, ty: &str, prelude: &mut String, counter: &mut usize, skip: &str) -> Option<String> {
-        let heap_type = self.descriptor_argument_type(place, name)?;
+        let (heap_type, visible) = self.descriptor_argument_type(place, name)?;
+        let field = heap_field(heap_type, visible);
         let path = format!("{}::Descriptor", alias(self.g.apis[self.g.descriptor_api()?]));
         *counter += 1;
         let var = format!("v{counter}");
         if skip == "None" {
-            let _ = writeln!(prelude, "        let {var} = o.d{heap_type}.as_ref()?;");
+            let _ = writeln!(prelude, "        let {var} = o.{field}.as_ref()?;");
         } else {
-            let _ = writeln!(prelude, "        let Some({var}) = o.d{heap_type}.as_ref() else {{ return {skip}; }};");
+            let _ = writeln!(prelude, "        let Some({var}) = o.{field}.as_ref() else {{ return {skip}; }};");
         }
         let one = format!("{path} {{ heap: {var}, index: 1 }}");
         Some(if ty.starts_with("&[") || ty.starts_with("&'_ [") { format!("&[{one}]") } else if ty.starts_with("Option<") { format!("Some({one})") } else { one })
@@ -780,7 +791,7 @@ impl Writer<'_, '_> {
         let heap_kind = self.descriptor_kinds(api).map(|(_, heap)| heap)?;
         *counter += 1;
         let var = format!("v{counter}");
-        let mut pushes: String = types.iter().map(|t| format!(" if let Some(x) = o.d{t}.as_ref() {{ choices.push(x); }}")).collect();
+        let mut pushes: String = types.iter().map(|&(t, visible)| format!(" if let Some(x) = o.{}.as_ref() {{ choices.push(x); }}", heap_field(t, visible))).collect();
         if scope.contains(&heap_kind) {
             pushes.push_str(&format!(" if let Some(x) = o.k{heap_kind}.as_ref() {{ choices.push(x); }}"));
         }
@@ -1397,8 +1408,8 @@ impl Writer<'_, '_> {
         for &k in scope.iter().filter(|k| !kept.contains(k)) {
             let _ = writeln!(text, "    if r.below(one_in) == 0 {{\n        o.k{k} = None;\n    }}");
         }
-        for t in self.descriptor_heap_types(api) {
-            let _ = writeln!(text, "    if r.below(one_in) == 0 {{\n        o.d{t} = None;\n    }}");
+        for (t, visible) in self.descriptor_heap_types(api) {
+            let _ = writeln!(text, "    if r.below(one_in) == 0 {{\n        o.{} = None;\n    }}", heap_field(t, visible));
         }
         let _ = writeln!(text, "}}\n");
         let listed: Vec<String> = (0..fuzzed.len()).map(|index| format!("fuzz_{index}")).collect();

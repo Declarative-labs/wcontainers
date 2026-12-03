@@ -529,11 +529,12 @@ impl<'a> Generator<'a> {
         self.exceptions().find(|e| matches!(e, Exception::Descriptors { .. }))
     }
 
-    /// The heap type a method's descriptor parameter is of, and its list (count, range flag, most), if the parameter is one
-    /// (src/api.rs `Exception::DescriptorOf`).
-    fn descriptor_of(&self, method: &str, param: &str) -> Option<(i32, Option<(&'static str, &'static str, &'static str)>)> {
+    /// The heap type a method's descriptor parameter is of, its list (count, range flag, most), and whether it is a GPU
+    /// descriptor, if the parameter is one (src/api.rs `Exception::DescriptorOf`).
+    #[allow(clippy::type_complexity, reason = "the line's own fields")]
+    fn descriptor_of(&self, method: &str, param: &str) -> Option<(i32, Option<(&'static str, &'static str, &'static str)>, bool)> {
         self.exceptions().find_map(|e| match e {
-            Exception::DescriptorOf { method: m, param: p, heap_type, list } if *m == method && *p == param => Some((*heap_type, *list)),
+            Exception::DescriptorOf { method: m, param: p, heap_type, list, gpu } if *m == method && *p == param => Some((*heap_type, *list, *gpu)),
             _ => None,
         })
     }
@@ -946,7 +947,7 @@ impl<'a> Generator<'a> {
 
     /// A parameter an exception line of src/api.rs maps, if any.
     fn exception_parameter(&self, method: &str, param: &Param, at: At<'_>) -> Option<Passed> {
-        if let Some((_, list)) = self.descriptor_of(method, &param.name) {
+        if let Some((_, list, _)) = self.descriptor_of(method, &param.name) {
             // A descriptor (the (heap, index) line): a heap the call holds and an index into it; a list of them; an
             // optional one (by pointer: a structure by value is never null) as an `Option`. The line's methods are its
             // own API's, so the path is the crate's own.
@@ -1252,13 +1253,13 @@ impl<'a> Generator<'a> {
         let top = self.top_path(api, api);
         let top = top.trim_start_matches("crate::");
         // The (heap, index) descriptor line's descriptor, in the crate of its heap's interface.
-        if let Some(Exception::Descriptors { handle, heap, .. }) = self.descriptors_line()
+        if let Some(Exception::Descriptors { handle, gpu_handle, heap, .. }) = self.descriptors_line()
             && self.descriptor_api() == Some(api)
             && let Some(&kind) = self.interface_api.keys().find(|k| k.1 == *heap).and_then(|k| self.kind_of.get(k))
         {
             let heap_type = self.kind_type(kind, At { api, api_type: "A" });
-            let _ = writeln!(out, "/// The header's `{handle}`: the descriptor `heap` holds at `index`, a heap the call holds.");
-            let _ = writeln!(out, "///\n/// A glue refuses a heap it did not record, of another device or type, or an index past its count.");
+            let _ = writeln!(out, "/// The header's `{handle}` or `{gpu_handle}`: the descriptor `heap` holds at `index`, a heap the call holds.");
+            let _ = writeln!(out, "///\n/// A glue refuses a heap it did not record, of another device or type, or an index past its count; a GPU descriptor,\n/// a heap not shader visible.");
             let _ = writeln!(out, "pub struct Descriptor<'a, A: {top}> {{\n    pub heap: &'a {heap_type},\n    pub index: u32,\n}}\n");
         }
         for (interface_key, suffix) in self

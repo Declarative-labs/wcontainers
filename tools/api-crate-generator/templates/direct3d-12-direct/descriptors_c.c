@@ -11,8 +11,9 @@
 
    Slots (d3d12.h, after IUnknown's three): ID3D12Device CreateCommandAllocator 9, CreateCommandList 12, CreateDescriptorHeap
    14, GetDescriptorHandleIncrementSize 15, CreateShaderResourceView 18, CreateRenderTargetView 20; ID3D12DescriptorHeap
-   GetCPUDescriptorHandleForHeapStart 9 (its handle returned through the pointer passed after `this`, which it returns);
-   ID3D12GraphicsCommandList OMSetRenderTargets 46, ClearRenderTargetView 48. Interface ids come from the test. */
+   GetCPUDescriptorHandleForHeapStart 9 and GetGPUDescriptorHandleForHeapStart 10 (each handle returned through the pointer
+   passed after `this`, which it returns); ID3D12GraphicsCommandList SetGraphicsRootDescriptorTable 32 (a GPU handle by
+   value), OMSetRenderTargets 46, ClearRenderTargetView 48. Interface ids come from the test. */
 
 #include <stdatomic.h>
 #include <stdint.h>
@@ -43,10 +44,15 @@ HRESULT desc_create_device(uintptr_t create, const uint8_t *riid, void **out) {
     return ((HRESULT(*)(void *, int32_t, const uint8_t *, void **))create)(NULL, 0xb000, riid, out);
 }
 
-/* A heap of `count` descriptors of `type`, not shader visible, node mask 1. */
-HRESULT desc_create_heap(void *device, int32_t type, uint32_t count, const uint8_t *riid, void **out) {
-    HEAP_DESC desc = {type, count, 0, 1};
+/* A heap of `count` descriptors of `type`, with `flags` (D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE 1), node mask 1. */
+HRESULT desc_create_heap_flagged(void *device, int32_t type, uint32_t count, int32_t flags, const uint8_t *riid, void **out) {
+    HEAP_DESC desc = {type, count, flags, 1};
     return SLOT(device, 14, HRESULT(*)(void *, const HEAP_DESC *, const uint8_t *, void **))(device, &desc, riid, out);
+}
+
+/* The same, not shader visible. */
+HRESULT desc_create_heap(void *device, int32_t type, uint32_t count, const uint8_t *riid, void **out) {
+    return desc_create_heap_flagged(device, type, count, 0, riid, out);
 }
 
 /* The heap's start as the serving glue answers it; 1 (no start: every start is a whole span past 2^44) when the entry
@@ -55,6 +61,25 @@ uint64_t desc_start(void *heap) {
     uint64_t handle = 0x5a5a5a5a5a5a5a5aull;
     void *returned = SLOT(heap, 9, void *(*)(void *, uint64_t *))(heap, &handle);
     return returned == (void *)&handle ? handle : 1;
+}
+
+/* The heap's GPU start as the serving glue answers it; 1 when the entry answers another pointer than the one passed. */
+uint64_t desc_gpu_start(void *heap) {
+    uint64_t handle = 0x5a5a5a5a5a5a5a5aull;
+    void *returned = SLOT(heap, 10, void *(*)(void *, uint64_t *))(heap, &handle);
+    return returned == (void *)&handle ? handle : 1;
+}
+
+/* The GPU start entry of `heap`'s table, called with `this` another object. */
+uint64_t desc_gpu_start_as(void *heap, void *this) {
+    uint64_t handle = 0x5a5a5a5a5a5a5a5aull;
+    (void)SLOT(heap, 10, void *(*)(void *, uint64_t *))(this, &handle);
+    return handle;
+}
+
+/* SetGraphicsRootDescriptorTable: root parameter `index`, the GPU handle by value. */
+void desc_set_table(void *list, uint32_t index, uint64_t handle) {
+    SLOT(list, 32, void (*)(void *, uint32_t, uint64_t))(list, index, handle);
 }
 
 uint32_t desc_increment(void *device, int32_t type) {
@@ -132,17 +157,23 @@ typedef struct StandIn {
     Entry *table;
     atomic_long references;
     int kind;
-    /* A heap's type, count and memory (`count` times its type's increment), and the start it answers. */
+    /* A heap's type, count, flags and memory (`count` times its type's increment), and the start it answers. */
     int32_t type;
     uint32_t count;
+    int32_t flags;
     uint8_t *memory;
     uint64_t start;
 } StandIn;
+
+/* Where a shader-visible heap's GPU descriptors are: its memory's address plus this (never an address of the process's),
+   which the stand-in takes off again to read a descriptor it is passed. */
+#define GPU_BIAS 0x1000000000000000ull
 
 /* What the stand-in was passed: each descriptor, in order, and OMSetRenderTargets' count, range flag and depth stencil
    view's handle (zero for none). */
 static uint64_t RECEIVED[64];
 static uint32_t RECEIVED_COUNT;
+static uint32_t TABLE_INDEX;
 static uint32_t OM_COUNT;
 static int32_t OM_RANGE;
 static uint64_t OM_DEPTH;
@@ -217,6 +248,7 @@ static HRESULT create_heap(void *self, const HEAP_DESC *desc, const uint8_t *rii
     StandIn *heap = made(HEAP);
     heap->type = desc->type;
     heap->count = desc->count;
+    heap->flags = desc->flags;
     size_t length = (size_t)desc->count * increment_of(desc->type);
     heap->memory = malloc(length ? length : 1);
     heap->start = ZERO_START ? 0 : (uint64_t)(uintptr_t)heap->memory;
@@ -267,6 +299,22 @@ static uint64_t *heap_start(void *self, uint64_t *out) {
     return out;
 }
 
+/* A shader-visible heap's GPU start (its memory plus GPU_BIAS); zero for a heap not shader visible, which has none. */
+static uint64_t *heap_gpu_start(void *self, uint64_t *out) {
+    StandIn *heap = self;
+    *out = (heap->flags & 1) && heap->start ? heap->start + GPU_BIAS : 0;
+    return out;
+}
+
+/* A table's base descriptor, read as the GPU reads the table's first: the sampler's 24 bytes, the fewest of the two
+   shader-visible types', at its memory. */
+static void set_table(void *self, uint32_t index, uint64_t handle) {
+    (void)self;
+    TABLE_INDEX = index;
+    received(handle);
+    (void)read_descriptor(handle - GPU_BIAS, 1);
+}
+
 static void clear(void *self, uint64_t handle, const float *color, uint32_t count, const void *rects) {
     (void)self, (void)color, (void)count, (void)rects;
     received(handle);
@@ -306,6 +354,8 @@ static void tables(void) {
     DEVICE_TABLE[18] = (Entry)create_srv;
     DEVICE_TABLE[20] = (Entry)create_rtv;
     HEAP_TABLE[9] = (Entry)heap_start;
+    HEAP_TABLE[10] = (Entry)heap_gpu_start;
+    LIST_TABLE[32] = (Entry)set_table;
     LIST_TABLE[46] = (Entry)om_set;
     LIST_TABLE[48] = (Entry)clear;
 }
@@ -326,6 +376,12 @@ void standin_zero_start_next(void) { ZERO_START = 1; }
 
 /* The start of a heap of the stand-in's, its memory's address. */
 uint64_t standin_heap_start(void *heap) { return ((StandIn *)heap)->start; }
+
+/* The GPU start a shader-visible heap of the stand-in's answers. */
+uint64_t standin_heap_gpu_start(void *heap) { return ((StandIn *)heap)->start + GPU_BIAS; }
+
+/* The root parameter index SetGraphicsRootDescriptorTable was last passed. */
+uint32_t standin_table_index(void) { return TABLE_INDEX; }
 
 /* Forgets what the stand-in was passed. */
 void standin_forget(void) {

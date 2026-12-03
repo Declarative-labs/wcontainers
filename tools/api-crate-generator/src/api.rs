@@ -297,13 +297,20 @@ pub enum Exception {
     ///   an address that is no descriptor, a heap no longer alive, of another device or type, or an index past its count.
     ///   A device not recorded or no longer alive, the heap's or the call's, is no device, and refused. A list or a heap
     ///   `made_by` makes is served only with its device recorded: where the call has none (an export), it is refused.
-    Descriptors { handle: &'static str, heap: &'static str, device: &'static str, made_by: &'static str, desc: &'static str, start: &'static str, increment: &'static str },
+    /// - A GPU descriptor handle (`gpu_handle`, whose one field the system reads descriptors at on the GPU) crosses the same
+    ///   way, of a shader-visible heap only (D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE in its description): the calling
+    ///   glue records the system's GPU start (`gpu_start`) of such a heap and passes its start + index x increment; the
+    ///   serving glue answers `gpu_start` itself, its CPU start plus `SERVED_GPU_OFFSET` (between two of its CPU
+    ///   descriptors, so that neither kind of handle passes as the other), and zero for a heap not shader-visible.
+    Descriptors { handle: &'static str, gpu_handle: &'static str, heap: &'static str, device: &'static str, made_by: &'static str, desc: &'static str, start: &'static str, gpu_start: &'static str, increment: &'static str },
     /// `method`'s `param` is a descriptor (or, with `list`, the first of a list of them) of a heap of type `heap_type`
     /// (D3D12_DESCRIPTOR_HEAP_TYPE), as the method's documentation states. With `list` = (count, range, most): the list's
     /// length is the parameter `count`, at most the API's constant named `most`; the BOOL `range` says the list is that
     /// many descriptors from the one given (else an array of that many). The trait takes `&[Descriptor]`; the calling glue
-    /// always passes an array.
-    DescriptorOf { method: &'static str, param: &'static str, heap_type: i32, list: Option<(&'static str, &'static str, &'static str)> },
+    /// always passes an array. With `gpu`, the parameter is a GPU descriptor handle: the glues take a descriptor of a
+    /// shader-visible heap of any type (the system only reads it; the implementation, which holds the heap, judges its type
+    /// against the root signature), and `heap_type` is the type the conformance suite and the hostile driver pass.
+    DescriptorOf { method: &'static str, param: &'static str, heap_type: i32, list: Option<(&'static str, &'static str, &'static str)>, gpu: bool },
 }
 
 pub const COMPONENT_OBJECT_MODEL: Api = Api {
@@ -825,26 +832,32 @@ pub const DIRECT3D_12: Api = Api {
 const DIRECT3D_12_EXCEPTIONS: &[Exception] = &[
     Exception::Descriptors {
         handle: "D3D12_CPU_DESCRIPTOR_HANDLE",
+        gpu_handle: "D3D12_GPU_DESCRIPTOR_HANDLE",
         heap: "ID3D12DescriptorHeap",
         device: "ID3D12Device",
         made_by: "ID3D12Device::CreateDescriptorHeap",
         desc: "pDescriptorHeapDesc",
         start: "ID3D12DescriptorHeap::GetCPUDescriptorHandleForHeapStart",
+        gpu_start: "ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart",
         increment: "ID3D12Device::GetDescriptorHandleIncrementSize",
     },
     // https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createshaderresourceview: a descriptor of a
     // CBV_SRV_UAV heap (D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 0).
-    Exception::DescriptorOf { method: "ID3D12Device::CreateShaderResourceView", param: "DestDescriptor", heap_type: 0, list: None },
+    Exception::DescriptorOf { method: "ID3D12Device::CreateShaderResourceView", param: "DestDescriptor", heap_type: 0, list: None, gpu: false },
     // ...-createrendertargetview: a descriptor of an RTV heap (D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 2).
-    Exception::DescriptorOf { method: "ID3D12Device::CreateRenderTargetView", param: "DestDescriptor", heap_type: 2, list: None },
+    Exception::DescriptorOf { method: "ID3D12Device::CreateRenderTargetView", param: "DestDescriptor", heap_type: 2, list: None, gpu: false },
     // ...-id3d12graphicscommandlist-clearrendertargetview: the render target view's descriptor, of an RTV heap.
-    Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::ClearRenderTargetView", param: "RenderTargetView", heap_type: 2, list: None },
+    Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::ClearRenderTargetView", param: "RenderTargetView", heap_type: 2, list: None, gpu: false },
     // ...-id3d12graphicscommandlist-omsetrendertargets: NumRenderTargetDescriptors (at most
     // D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT, 8) descriptors of an RTV heap, an array or (RTsSingleHandleToDescriptorRange)
     // that many from the one given; the depth stencil view's descriptor of a DSV heap (D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 3),
     // or none.
-    Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::OMSetRenderTargets", param: "pRenderTargetDescriptors", heap_type: 2, list: Some(("NumRenderTargetDescriptors", "RTsSingleHandleToDescriptorRange", "D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT")) },
-    Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::OMSetRenderTargets", param: "pDepthStencilDescriptor", heap_type: 3, list: None },
+    Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::OMSetRenderTargets", param: "pRenderTargetDescriptors", heap_type: 2, list: Some(("NumRenderTargetDescriptors", "RTsSingleHandleToDescriptorRange", "D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT")), gpu: false },
+    Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::OMSetRenderTargets", param: "pDepthStencilDescriptor", heap_type: 3, list: None, gpu: false },
+    // ...-id3d12graphicscommandlist-setgraphicsrootdescriptortable: "A GPU_descriptor_handle object for the base descriptor
+    // to set", in a shader-visible heap (CBV_SRV_UAV or SAMPLER, by the root signature's table); the suite passes one of a
+    // CBV_SRV_UAV heap.
+    Exception::DescriptorOf { method: "ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable", param: "BaseDescriptor", heap_type: 0, list: None, gpu: true },
 ];
 
 /// The judgments of the enumerations Direct3D 12's subset meets, and of its numbers named as masks that the metadata
@@ -927,13 +940,13 @@ const DIRECT3D_12_SUBSET: &[&str] = &[
     "ID3D12Device::CreateCommandAllocator",
     "ID3D12Device::CreateCommandList",
     "ID3D12Device::CreateDescriptorHeap",
-    // (GetDescriptorHandleIncrementSize and GetCPUDescriptorHandleForHeapStart are the descriptor line's: the serving glue
-    // answers them itself, and the calling glue asks them only to record a heap it made; neither is a trait method.)
+    // (GetDescriptorHandleIncrementSize, GetCPUDescriptorHandleForHeapStart and GetGPUDescriptorHandleForHeapStart are the
+    // descriptor line's: the serving glue answers them itself, and the calling glue asks them only to record a heap it made;
+    // none is a trait method.)
     "ID3D12Device::CreateRootSignature",
     "ID3D12Device::CreateCommittedResource",
     "ID3D12Device::CreateFence",
     "ID3D12DescriptorHeap::GetDesc",
-    "ID3D12DescriptorHeap::GetGPUDescriptorHandleForHeapStart",
     "ID3D12CommandAllocator::Reset",
     "ID3D12GraphicsCommandList::Close",
     "ID3D12GraphicsCommandList::Reset",
@@ -998,8 +1011,9 @@ pub enum Uint64 {
     /// A `D3D12_GPU_VIRTUAL_ADDRESS`: an address in the GPU's memory, carried only as (resource, offset) checked against
     /// the resource's recorded size; until that line is written, the method is refused.
     GpuAddress,
-    /// A descriptor handle's address (`D3D12_CPU_DESCRIPTOR_HANDLE.ptr`, a SIZE_T): where the system writes descriptors,
-    /// carried only as (heap, index) checked against the heap's recorded description; until then, refused.
+    /// A descriptor handle's address (`D3D12_CPU_DESCRIPTOR_HANDLE.ptr`, a SIZE_T, or `D3D12_GPU_DESCRIPTOR_HANDLE.ptr`, a
+    /// UINT64): where the system writes or reads descriptors, carried only as (heap, index) checked against the heap's
+    /// recorded description; until then, refused.
     DescriptorAddress,
 }
 
@@ -1026,7 +1040,7 @@ pub const UINT64_JUDGED: &[(&str, &str, Uint64)] = &[
     ("D3D12_STREAM_OUTPUT_BUFFER_VIEW", "SizeInBytes", Uint64::Number),
     ("ID3D12GraphicsCommandList::ResolveQueryData", "AlignedDestinationBufferOffset", Uint64::Number),
     ("D3D12_CONSTANT_BUFFER_VIEW_DESC", "BufferLocation", Uint64::GpuAddress),
-    ("D3D12_GPU_DESCRIPTOR_HANDLE", "ptr", Uint64::GpuAddress),
+    ("D3D12_GPU_DESCRIPTOR_HANDLE", "ptr", Uint64::DescriptorAddress),
     ("D3D12_RESOURCE_DESC", "Width", Uint64::Number),
     ("D3D12_RESOURCE_DESC", "Alignment", Uint64::Number),
     ("D3D12_HEAP_DESC", "SizeInBytes", Uint64::Number),
@@ -1131,6 +1145,9 @@ pub const SUITE_ARGUMENTS: &[(&str, &str, &str)] = &[
 /// take (`{}` is the type, as its enumeration's constant): two descriptors, so that the suite's index 1 is the second, not the first; not shader visible;
 /// node mask 1, a value other than zero, so that a glue zeroing it is seen.
 pub const SUITE_HEAP: &str = "&direct3d_12::structures::DescriptorHeapDesc { type_: {}, num_descriptors: 2_u32, flags: direct3d_12::enumerations::DescriptorHeapFlags(0), node_mask: 1_u32 }";
+
+/// The same, shader visible, for the GPU descriptors the line's methods take (`DescriptorOf`'s `gpu`).
+pub const SUITE_VISIBLE_HEAP: &str = "&direct3d_12::structures::DescriptorHeapDesc { type_: {}, num_descriptors: 2_u32, flags: direct3d_12::enumerations::D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE, node_mask: 1_u32 }";
 
 /// Calls the calling glue makes of its own during a method, which the implementation receives through both glues and not
 /// directly (method, the line the recorder logs, the reason): taken out before the conformance suite compares what the
