@@ -450,10 +450,10 @@ impl Structures<'_> {
         let value = match (length, width.or_else(|| number_bits(numeric))) {
             (Some(length), _) => u64::try_from(length).unwrap_or(u64::MAX),
             (None, Some(bits)) => {
-                // (A whole signed number's most is one bit narrower; a declared value may be signed. A bit-field's
-                // values are all within its width.)
-                let signed = width.is_none() && (numeric.starts_with('i') || numeric.starts_with("values::"));
-                let (least, most) = (past_narrower(bits), u64::MAX >> (64 - bits.clamp(1, 64) + u32::from(signed)));
+                // (A bit-field's values are all within its width; a whole number's stay below its sign bit, whether its
+                // type is signed or not, as a declared value's may be.)
+                let top = if width.is_some() { bits } else { bits - 1 };
+                let (least, most) = (past_narrower(bits), u64::MAX >> (64 - top.clamp(1, 64)));
                 least + *counter % (most - least + 1)
             }
             (None, None) => 1000 + *counter,
@@ -484,11 +484,10 @@ pub(crate) const HELD_IN_FILLED: &[&str] = &["pipe_mesh_caps"];
 /// Mesa's defaults of pipe_caps (u_init_pipe_screen_caps), one field a line.
 const CAPS_DEFAULTS: &str = include_str!("../inputs/gallium/caps-defaults.txt");
 
-/// The bits of a whole number of a Rust type the filling gives a value: a declared value's are its number's (every one
-/// of values.rs is 32 bits); None for any other type.
+/// The bits of a whole number of a Rust type the filling gives a value past a byte: a declared value's are its number's
+/// (every one of values.rs is 32 bits); None for any other type (a byte, which takes small values of its own).
 fn number_bits(ty: &str) -> Option<u32> {
     match ty {
-        "u8" | "i8" => Some(u8::BITS),
         "u16" | "i16" => Some(u16::BITS),
         "u32" | "i32" => Some(u32::BITS),
         "u64" | "i64" => Some(u64::BITS),
@@ -972,8 +971,8 @@ mod tests {
         assert!(structures.text.contains("            graphics: true,\n"), "{}", structures.text);
     }
 
-    /// The caller's filling: each number a value within its width (a bit-field's, else its type's; a signed one's below
-    /// its sign) that no narrower C type holds (2^8 and more past 8 bits, 2^16 past 16, 2^32 past 32), so that a copy
+    /// The caller's filling: each number a value within its width (a bit-field's, else its type's, below its sign bit)
+    /// that no narrower C type holds (2^8 and more past 8 bits, 2^16 past 16, 2^32 past 32), so that a copy
     /// through a narrower type loses it; one of 8 bits or fewer a value within it that is not zero; flags change every
     /// second field, so that both values cross.
     #[test]
@@ -984,5 +983,15 @@ mod tests {
         assert_eq!(assignments, "    x->a = 65537;\n    x->b = 3;\n    x->c = 1;\n    x->d = 0;\n    x->e = 0;\n    x->f = 1;\n    x->g = 263;\n    x->h = 264;\n    x->i = 4294967305;\n    x->j = 65546;\n");
         assert_eq!(debug, "S { a: 65537, b: 3, c: true, d: false, e: false, f: true, g: 263, h: 264, i: 4294967305, j: 65546 }");
         assert_eq!(rust, debug);
+    }
+
+    /// Far into the counter, a bit-field of 32 bits takes a value past the sign bit, a whole number of 32 or 64 bits one
+    /// below its own sign bit and still past every narrower type.
+    #[test]
+    fn filled_values_far_into_the_counter() {
+        let header = read(&["struct t { unsigned a:32; int j; uint64_t i; };".to_string()]);
+        let mut counter = (1 << 31) - (1 << 16) + 4;
+        let (assignments, _, _) = filled(&header, "t", "x->", &mut counter).expect("filled");
+        assert_eq!(assignments, "    x->a = 2147483653;\n    x->j = 65542;\n    x->i = 6442385415;\n");
     }
 }
