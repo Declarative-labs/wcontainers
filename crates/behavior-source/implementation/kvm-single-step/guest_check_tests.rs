@@ -86,9 +86,7 @@ fn corrupt(chip: &mut KvmSingleStepMachine, corruption: Corruption) {
 }
 
 /// Prepares the state in a checked machine's resident pages, as a run does before it checks them.
-fn to_prepared(
-    state: &ExecutionState<'static, Arm64<User>>,
-) -> (KvmSingleStepMachine, Resolved) {
+fn to_prepared(state: &ExecutionState<'static, Arm64<User>>) -> (KvmSingleStepMachine, Resolved) {
     let mut chip = to_machine(MemoryLoading::Checked);
     let mut resolved = Resolved::default();
     if let Err(refusal) = resolve_memory(&state.memory_mutations, &mut resolved) {
