@@ -1645,7 +1645,7 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[1].1,
             ))
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= 1 << 24)
             .ok_or(E_INVALIDARG)?;
             let desc_1_bytes = if desc_1_count == 0 {
                 Some(Vec::new())
@@ -1665,7 +1665,7 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[2].1,
             ))
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= 1 << 24)
             .ok_or(E_INVALIDARG)?;
             let desc_2_bytes = if desc_2_count == 0 {
                 Some(Vec::new())
@@ -1685,7 +1685,7 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[3].1,
             ))
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= 1 << 24)
             .ok_or(E_INVALIDARG)?;
             let desc_3_bytes = if desc_3_count == 0 {
                 Some(Vec::new())
@@ -1705,7 +1705,7 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[4].1,
             ))
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= 1 << 24)
             .ok_or(E_INVALIDARG)?;
             let desc_4_bytes = if desc_4_count == 0 {
                 Some(Vec::new())
@@ -1725,7 +1725,7 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[5].1,
             ))
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= 1 << 24)
             .ok_or(E_INVALIDARG)?;
             let desc_5_bytes = if desc_5_count == 0 {
                 Some(Vec::new())
@@ -1773,7 +1773,11 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 )]
                 // SAFETY: each element's `semantic_name` is a `PSTR` and `In`: bytes ending at the first zero byte, readable for the call, or null.
                 let text = unsafe { read_text(address, size_of::<u8>(), MOST_TEXT_UNITS) };
-                texts.push(std::ffi::CString::new(text.ok_or(E_INVALIDARG)?).unwrap_or_default());
+                texts.push(if address.is_null() {
+                    None
+                } else {
+                    Some(std::ffi::CString::new(text.ok_or(E_INVALIDARG)?).unwrap_or_default())
+                });
                 desc.stream_output.so_declaration.push(
                     decode_windows_win32_graphics_direct_3d12_d_3d12_so_declaration_entry_with(
                         element, texts,
@@ -1838,7 +1842,9 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 )]
                 // SAFETY: each element's `semantic_name` is a `PSTR` and `In`: bytes ending at the first zero byte, readable for the call, or null.
                 let text = unsafe { read_text(address, size_of::<u8>(), MOST_TEXT_UNITS) };
-                texts.push(std::ffi::CString::new(text.ok_or(E_INVALIDARG)?).unwrap_or_default());
+                texts.push(Some(
+                    std::ffi::CString::new(text.ok_or(E_INVALIDARG)?).unwrap_or_default(),
+                ));
                 desc.input_layout.input_element_descs.push(
                     decode_windows_win32_graphics_direct_3d12_d_3d12_input_element_desc_with(
                         element, texts,
@@ -1849,7 +1855,7 @@ pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[9].1,
             ))
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= 1 << 24)
             .ok_or(E_INVALIDARG)?;
             let desc_9_bytes = if desc_9_count == 0 {
                 Some(Vec::new())
@@ -2129,7 +2135,7 @@ pub(crate) unsafe extern "system" fn device_create_compute_pipeline_state<
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[1].1,
             ))
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= 1 << 24)
             .ok_or(E_INVALIDARG)?;
             let desc_1_bytes = if desc_1_count == 0 {
                 Some(Vec::new())
@@ -2149,7 +2155,7 @@ pub(crate) unsafe extern "system" fn device_create_compute_pipeline_state<
                 &desc_bytes,
                 POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[2].1,
             ))
-            .filter(|count| *count <= 1 << 16)
+            .filter(|count| *count <= 1 << 24)
             .ok_or(E_INVALIDARG)?;
             let desc_2_bytes = if desc_2_count == 0 {
                 Some(Vec::new())

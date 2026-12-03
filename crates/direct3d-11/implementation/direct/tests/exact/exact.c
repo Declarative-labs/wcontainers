@@ -296,6 +296,41 @@ typedef void (*DiscardView1Function)(void *, void *, const int32_t *, uint32_t);
 typedef int32_t (*SetProtectedFunction)(void *, int32_t);
 typedef HRESULT (*ContextStateFunction)(void *, uint32_t, const int32_t *, uint32_t, uint32_t, const void *, int32_t *,
                                         void **);
+/* D3D11_INPUT_ELEMENT_DESC and D3D11_SO_DECLARATION_ENTRY, field by field as d3d11.h declares them. */
+typedef struct {
+    const char *name;
+    uint32_t index;
+    int32_t format;
+    uint32_t slot, offset;
+    int32_t classification;
+    uint32_t rate;
+} INPUT_ELEMENT;
+typedef struct {
+    uint32_t stream;
+    const char *name;
+    uint32_t index;
+    uint8_t start, count, slot;
+} SO_ENTRY;
+
+/* ID3D11Device::CreateInputLayout (slot 11): two elements (exact.rs `named_elements` states the same), the second's
+   semantic name `name`, over one byte of shader. */
+HRESULT exact_input_layout(void *device, const char *name, void **out) {
+    static const uint8_t CODE[1] = {0x44};
+    INPUT_ELEMENT elements[2] = {{"POSITION", 0, 6, 0, 0, 0, 0}, {name, 1, 28, 1, 12, 1, 2}};
+    return SLOT(device, 11, HRESULT(*)(void *, const INPUT_ELEMENT *, uint32_t, const void *, size_t, void **))(device, elements, 2, CODE, sizeof CODE, out);
+}
+
+/* ID3D11Device::CreateGeometryShaderWithStreamOutput (slot 14): one byte of shader, two entries (exact.rs `named_entries`
+   states the same), the second's semantic name `name` (null: a gap), one stride of 48, stream 0 rasterized, no class
+   linkage. */
+HRESULT exact_stream_output(void *device, const char *name, void **out) {
+    static const uint8_t CODE[1] = {0x55};
+    SO_ENTRY entries[2] = {{0, "SV_Position", 0, 0, 4, 0}, {0, name, 1, 0, 8, 0}};
+    uint32_t strides[1] = {48};
+    return SLOT(device, 14, HRESULT(*)(void *, const void *, size_t, const SO_ENTRY *, uint32_t, const uint32_t *, uint32_t, uint32_t, void *, void **))(
+        device, CODE, sizeof CODE, entries, 2, strides, 1, 0, NULL, out);
+}
+
 void exact_copy_resource(void *context, void *destination, void *source) {
     SLOT(context, 47, CopyResourceFunction)(context, destination, source);
 }

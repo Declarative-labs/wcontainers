@@ -5402,11 +5402,11 @@ pub(crate) const TEXTS_WINDOWS_WIN32_GRAPHICS_DIRECT_3D11_D_3D11_INPUT_ELEMENT_D
 /// Reads `D3D11_INPUT_ELEMENT_DESC` from the 32 bytes C lays it out in, its texts the ones given, in the order of its fields.
 pub(crate) fn decode_windows_win32_graphics_direct_3d11_d_3d11_input_element_desc_with(
     bytes: &[u8],
-    texts: Vec<std::ffi::CString>,
+    texts: Vec<Option<std::ffi::CString>>,
 ) -> direct3d_11::structures::InputElementDesc {
     let mut texts = texts.into_iter();
     direct3d_11::structures::InputElementDesc {
-        semantic_name: texts.next().unwrap_or_default(),
+        semantic_name: texts.next().flatten().unwrap_or_default(),
         semantic_index: get_u32(
             bytes,
             offset_of!(
@@ -5534,10 +5534,10 @@ pub(crate) const TEXTS_WINDOWS_WIN32_GRAPHICS_DIRECT_3D11_D_3D11_SO_DECLARATION_
         semantic_name
     )];
 
-/// Reads `D3D11_SO_DECLARATION_ENTRY` from the 24 bytes C lays it out in, its texts the ones given, in the order of its fields.
+/// Reads `D3D11_SO_DECLARATION_ENTRY` from the 24 bytes C lays it out in, its texts the ones given, in the order of its fields (none for a null one that may be).
 pub(crate) fn decode_windows_win32_graphics_direct_3d11_d_3d11_so_declaration_entry_with(
     bytes: &[u8],
-    texts: Vec<std::ffi::CString>,
+    texts: Vec<Option<std::ffi::CString>>,
 ) -> direct3d_11::structures::SoDeclarationEntry {
     let mut texts = texts.into_iter();
     direct3d_11::structures::SoDeclarationEntry {
@@ -5548,7 +5548,7 @@ pub(crate) fn decode_windows_win32_graphics_direct_3d11_d_3d11_so_declaration_en
                 stream
             ),
         ),
-        semantic_name: texts.next().unwrap_or_default(),
+        semantic_name: texts.next().flatten(),
         semantic_index: get_u32(
             bytes,
             offset_of!(
@@ -5599,7 +5599,10 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d11_d_3d11_so_declaration_en
             WindowsWin32GraphicsDirect3d11D3d11SoDeclarationEntryLayout,
             semantic_name
         ),
-        value.semantic_name.as_ptr().expose_provenance(),
+        value
+            .semantic_name
+            .as_ref()
+            .map_or(0, |text| text.as_ptr().expose_provenance()),
     );
     put_u32(
         bytes,

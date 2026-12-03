@@ -1860,6 +1860,11 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             desc_0,
         );
         // `VS.pShaderBytecode`.
+        let Some(desc_1_count) =
+            Some(desc.vs.shader_bytecode.len()).filter(|count| *count <= 1 << 24)
+        else {
+            return Err(E_INVALIDARG);
+        };
         let desc_1 = desc.vs.shader_bytecode.clone();
         put_usize(
             &mut desc_bytes.0,
@@ -1873,9 +1878,14 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         put_usize(
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[1].1,
-            desc.vs.shader_bytecode.len(),
+            desc_1_count,
         );
         // `PS.pShaderBytecode`.
+        let Some(desc_2_count) =
+            Some(desc.ps.shader_bytecode.len()).filter(|count| *count <= 1 << 24)
+        else {
+            return Err(E_INVALIDARG);
+        };
         let desc_2 = desc.ps.shader_bytecode.clone();
         put_usize(
             &mut desc_bytes.0,
@@ -1889,9 +1899,14 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         put_usize(
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[2].1,
-            desc.ps.shader_bytecode.len(),
+            desc_2_count,
         );
         // `DS.pShaderBytecode`.
+        let Some(desc_3_count) =
+            Some(desc.ds.shader_bytecode.len()).filter(|count| *count <= 1 << 24)
+        else {
+            return Err(E_INVALIDARG);
+        };
         let desc_3 = desc.ds.shader_bytecode.clone();
         put_usize(
             &mut desc_bytes.0,
@@ -1905,9 +1920,14 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         put_usize(
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[3].1,
-            desc.ds.shader_bytecode.len(),
+            desc_3_count,
         );
         // `HS.pShaderBytecode`.
+        let Some(desc_4_count) =
+            Some(desc.hs.shader_bytecode.len()).filter(|count| *count <= 1 << 24)
+        else {
+            return Err(E_INVALIDARG);
+        };
         let desc_4 = desc.hs.shader_bytecode.clone();
         put_usize(
             &mut desc_bytes.0,
@@ -1921,9 +1941,14 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         put_usize(
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[4].1,
-            desc.hs.shader_bytecode.len(),
+            desc_4_count,
         );
         // `GS.pShaderBytecode`.
+        let Some(desc_5_count) =
+            Some(desc.gs.shader_bytecode.len()).filter(|count| *count <= 1 << 24)
+        else {
+            return Err(E_INVALIDARG);
+        };
         let desc_5 = desc.gs.shader_bytecode.clone();
         put_usize(
             &mut desc_bytes.0,
@@ -1937,13 +1962,17 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         put_usize(
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[5].1,
-            desc.gs.shader_bytecode.len(),
+            desc_5_count,
         );
         // `StreamOutput.pSODeclaration`.
-        let Some(desc_6_length) = desc.stream_output.so_declaration.len().checked_mul(24) else {
+        let Some(desc_6_count) = u32::try_from(desc.stream_output.so_declaration.len())
+            .ok()
+            .filter(|count| *count <= 1 << 16)
+        else {
             return Err(E_INVALIDARG);
         };
-        let mut desc_6_bytes = vec![u8::MIN; desc_6_length.next_multiple_of(8)];
+        let mut desc_6_bytes =
+            vec![u8::MIN; (desc.stream_output.so_declaration.len() * 24).next_multiple_of(8)];
         for (value, bytes) in desc
             .stream_output
             .so_declaration
@@ -1967,15 +1996,18 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
                 desc_6.as_ptr().expose_provenance()
             },
         );
-        let Ok(desc_6_count) = u32::try_from(desc.stream_output.so_declaration.len()) else {
-            return Err(E_INVALIDARG);
-        };
         put_u32(
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[6].1,
             desc_6_count,
         );
         // `StreamOutput.pBufferStrides`.
+        let Some(desc_7_count) = u32::try_from(desc.stream_output.buffer_strides.len())
+            .ok()
+            .filter(|count| *count <= 1 << 16)
+        else {
+            return Err(E_INVALIDARG);
+        };
         let desc_7 = desc.stream_output.buffer_strides.clone();
         put_usize(
             &mut desc_bytes.0,
@@ -1986,20 +2018,20 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
                 desc_7.as_ptr().expose_provenance()
             },
         );
-        let Ok(desc_7_count) = u32::try_from(desc.stream_output.buffer_strides.len()) else {
-            return Err(E_INVALIDARG);
-        };
         put_u32(
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[7].1,
             desc_7_count,
         );
         // `InputLayout.pInputElementDescs`.
-        let Some(desc_8_length) = desc.input_layout.input_element_descs.len().checked_mul(32)
+        let Some(desc_8_count) = u32::try_from(desc.input_layout.input_element_descs.len())
+            .ok()
+            .filter(|count| *count <= 1 << 16)
         else {
             return Err(E_INVALIDARG);
         };
-        let mut desc_8_bytes = vec![u8::MIN; desc_8_length.next_multiple_of(8)];
+        let mut desc_8_bytes =
+            vec![u8::MIN; (desc.input_layout.input_element_descs.len() * 32).next_multiple_of(8)];
         for (value, bytes) in desc
             .input_layout
             .input_element_descs
@@ -2023,15 +2055,17 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
                 desc_8.as_ptr().expose_provenance()
             },
         );
-        let Ok(desc_8_count) = u32::try_from(desc.input_layout.input_element_descs.len()) else {
-            return Err(E_INVALIDARG);
-        };
         put_u32(
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[8].1,
             desc_8_count,
         );
         // `CachedPSO.pCachedBlob`.
+        let Some(desc_9_count) =
+            Some(desc.cached_pso.cached_blob.len()).filter(|count| *count <= 1 << 24)
+        else {
+            return Err(E_INVALIDARG);
+        };
         let desc_9 = desc.cached_pso.cached_blob.clone();
         put_usize(
             &mut desc_bytes.0,
@@ -2045,7 +2079,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         put_usize(
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[9].1,
-            desc.cached_pso.cached_blob.len(),
+            desc_9_count,
         );
         let mut riid_bytes = Aligned::<{ size_of::<GuidLayout>() }>::default();
         encode_guid(riid, &mut riid_bytes.0);
@@ -2110,6 +2144,11 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             desc_0,
         );
         // `CS.pShaderBytecode`.
+        let Some(desc_1_count) =
+            Some(desc.cs.shader_bytecode.len()).filter(|count| *count <= 1 << 24)
+        else {
+            return Err(E_INVALIDARG);
+        };
         let desc_1 = desc.cs.shader_bytecode.clone();
         put_usize(
             &mut desc_bytes.0,
@@ -2123,9 +2162,14 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         put_usize(
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[1].1,
-            desc.cs.shader_bytecode.len(),
+            desc_1_count,
         );
         // `CachedPSO.pCachedBlob`.
+        let Some(desc_2_count) =
+            Some(desc.cached_pso.cached_blob.len()).filter(|count| *count <= 1 << 24)
+        else {
+            return Err(E_INVALIDARG);
+        };
         let desc_2 = desc.cached_pso.cached_blob.clone();
         put_usize(
             &mut desc_bytes.0,
@@ -2139,7 +2183,7 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
         put_usize(
             &mut desc_bytes.0,
             POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[2].1,
-            desc.cached_pso.cached_blob.len(),
+            desc_2_count,
         );
         let mut riid_bytes = Aligned::<{ size_of::<GuidLayout>() }>::default();
         encode_guid(riid, &mut riid_bytes.0);

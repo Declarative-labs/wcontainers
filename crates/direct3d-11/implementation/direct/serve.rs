@@ -7630,7 +7630,9 @@ pub unsafe extern "system" fn device_create_input_layout<V: direct3d_11::Device>
                 )]
                 // SAFETY: each element's `semantic_name` is a `PSTR` and `In`: bytes ending at the first zero byte, readable for the call, or null.
                 let text = unsafe { read_text(address, size_of::<u8>(), MOST_TEXT_UNITS) };
-                texts.push(std::ffi::CString::new(text.ok_or(E_INVALIDARG)?).unwrap_or_default());
+                texts.push(Some(
+                    std::ffi::CString::new(text.ok_or(E_INVALIDARG)?).unwrap_or_default(),
+                ));
                 input_element_descs.push(
                     decode_windows_win32_graphics_direct_3d11_d_3d11_input_element_desc_with(
                         element, texts,
@@ -7962,7 +7964,11 @@ pub unsafe extern "system" fn device_create_geometry_shader_with_stream_output<
                 )]
                 // SAFETY: each element's `semantic_name` is a `PSTR` and `In`: bytes ending at the first zero byte, readable for the call, or null.
                 let text = unsafe { read_text(address, size_of::<u8>(), MOST_TEXT_UNITS) };
-                texts.push(std::ffi::CString::new(text.ok_or(E_INVALIDARG)?).unwrap_or_default());
+                texts.push(if address.is_null() {
+                    None
+                } else {
+                    Some(std::ffi::CString::new(text.ok_or(E_INVALIDARG)?).unwrap_or_default())
+                });
                 so_declaration.push(
                     decode_windows_win32_graphics_direct_3d11_d_3d11_so_declaration_entry_with(
                         element, texts,

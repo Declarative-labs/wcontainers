@@ -27,6 +27,7 @@ static void *FOREIGN_TABLE[3] = {(void *)foreign_query, (void *)foreign_add_ref,
 static Foreign FOREIGN = {FOREIGN_TABLE, 1};
 #define INTERFACES 140
 #define MOST 65536u
+#define MOST_BYTES 16777216u
 #define CHECKED_BIT 32
 #define NULL_TRIES 1024
 
@@ -791,12 +792,12 @@ static double pick_float(State *s) {
     return value;
 }
 
-/* A count of C's choosing: mostly small, sometimes at the glue's limit, past it, or all ones. */
-static uint64_t pick_count(State *s) {
+/* A count of C's choosing: mostly small, sometimes at the glue's limit `most`, past it, or all ones. */
+static uint64_t pick_count_most(State *s, uint64_t most) {
     if (s->polite) return below(s, 2);
     uint64_t roll = below(s, 1024);
-    if (roll == 0) { s->counted[BIG_COUNTS]++; return MOST; }
-    if (roll <= 8) { s->counted[PAST_LIMIT]++; return MOST + 1 + below(s, 1000); }
+    if (roll == 0) { s->counted[BIG_COUNTS]++; return most; }
+    if (roll <= 8) { s->counted[PAST_LIMIT]++; return most + 1 + below(s, 1000); }
     if (roll <= 16) { s->counted[PAST_LIMIT]++; return 0xffffffffu; }
     if (roll < 64) return 0;
     if (roll < 256) return below(s, 300);
@@ -829,21 +830,27 @@ static void fill(State *s, uint8_t *bytes, uint64_t length) {
     }
 }
 
-/* `count` elements of `size` bytes at exactly that size, or one element's memory past the glue's limit (which the glue
-   must refuse before reading), or null now and then. */
-static uint8_t *elements(State *s, uint64_t count, uint64_t size) {
+/* A count of C's choosing against the glue's limit on elements. */
+static uint64_t pick_count(State *s) { return pick_count_most(s, MOST); }
+
+/* `count` elements of `size` bytes at exactly that size, or one element's memory past the glue's limit `most` (which the
+   glue must refuse before reading), or null now and then. */
+static uint8_t *elements_most(State *s, uint64_t count, uint64_t size, uint64_t most) {
     if (s->polite) {
-        uint64_t length = (count > MOST ? 1 : count) * size;
+        uint64_t length = (count > most ? 1 : count) * size;
         uint8_t *bytes = malloc(length ? length : 1);
         if (bytes) small_words(s, bytes, length);
         return bytes;
     }
     if (below(s, 32) == 0) { s->counted[NULL_POINTERS]++; return NULL; }
-    uint64_t length = (count > MOST ? 1 : count) * size;
+    uint64_t length = (count > most ? 1 : count) * size;
     uint8_t *bytes = malloc(length ? length : 1);
     if (bytes) fill(s, bytes, length);
     return bytes;
 }
+
+/* The same against the glue's limit on elements. */
+static uint8_t *elements(State *s, uint64_t count, uint64_t size) { return elements_most(s, count, size, MOST); }
 
 /* Bytes the callee writes: exactly `count` of them, or null now and then and past a mebibyte. */
 static uint8_t *out_bytes(State *s, uint64_t count) {
@@ -8804,34 +8811,34 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint8_t *a0 = maybe_bytes(s, 656);
         if (a0) { void *object = pick_object(s, 1); memcpy(a0 + 0, &object, sizeof object); }
-        uint64_t a0_1_n = pick_count(s);
-        uint8_t *a0_1 = elements(s, a0_1_n, 1);
+        uint64_t a0_1_n = pick_count_most(s, MOST_BYTES);
+        uint8_t *a0_1 = elements_most(s, a0_1_n, 1, MOST_BYTES);
         if (a0) { uint64_t count = a0_1_n; memcpy(a0 + 16, &count, sizeof count); memcpy(a0 + 8, &a0_1, sizeof a0_1); }
-        uint64_t a0_2_n = pick_count(s);
-        uint8_t *a0_2 = elements(s, a0_2_n, 1);
+        uint64_t a0_2_n = pick_count_most(s, MOST_BYTES);
+        uint8_t *a0_2 = elements_most(s, a0_2_n, 1, MOST_BYTES);
         if (a0) { uint64_t count = a0_2_n; memcpy(a0 + 32, &count, sizeof count); memcpy(a0 + 24, &a0_2, sizeof a0_2); }
-        uint64_t a0_3_n = pick_count(s);
-        uint8_t *a0_3 = elements(s, a0_3_n, 1);
+        uint64_t a0_3_n = pick_count_most(s, MOST_BYTES);
+        uint8_t *a0_3 = elements_most(s, a0_3_n, 1, MOST_BYTES);
         if (a0) { uint64_t count = a0_3_n; memcpy(a0 + 48, &count, sizeof count); memcpy(a0 + 40, &a0_3, sizeof a0_3); }
-        uint64_t a0_4_n = pick_count(s);
-        uint8_t *a0_4 = elements(s, a0_4_n, 1);
+        uint64_t a0_4_n = pick_count_most(s, MOST_BYTES);
+        uint8_t *a0_4 = elements_most(s, a0_4_n, 1, MOST_BYTES);
         if (a0) { uint64_t count = a0_4_n; memcpy(a0 + 64, &count, sizeof count); memcpy(a0 + 56, &a0_4, sizeof a0_4); }
-        uint64_t a0_5_n = pick_count(s);
-        uint8_t *a0_5 = elements(s, a0_5_n, 1);
+        uint64_t a0_5_n = pick_count_most(s, MOST_BYTES);
+        uint8_t *a0_5 = elements_most(s, a0_5_n, 1, MOST_BYTES);
         if (a0) { uint64_t count = a0_5_n; memcpy(a0 + 80, &count, sizeof count); memcpy(a0 + 72, &a0_5, sizeof a0_5); }
-        uint64_t a0_6_n = pick_count(s);
-        uint8_t *a0_6 = elements(s, a0_6_n, 24);
+        uint64_t a0_6_n = pick_count_most(s, MOST);
+        uint8_t *a0_6 = elements_most(s, a0_6_n, 24, MOST);
         if (a0_6) for (uint64_t i = 0; i < (a0_6_n > MOST ? 1 : a0_6_n); i++) put_text(s, a0_6 + i * 24 + 8);
         if (a0) { uint32_t count = (uint32_t)a0_6_n; memcpy(a0 + 96, &count, sizeof count); memcpy(a0 + 88, &a0_6, sizeof a0_6); }
-        uint64_t a0_7_n = pick_count(s);
-        uint8_t *a0_7 = elements(s, a0_7_n, 4);
+        uint64_t a0_7_n = pick_count_most(s, MOST);
+        uint8_t *a0_7 = elements_most(s, a0_7_n, 4, MOST);
         if (a0) { uint32_t count = (uint32_t)a0_7_n; memcpy(a0 + 112, &count, sizeof count); memcpy(a0 + 104, &a0_7, sizeof a0_7); }
-        uint64_t a0_8_n = pick_count(s);
-        uint8_t *a0_8 = elements(s, a0_8_n, 32);
+        uint64_t a0_8_n = pick_count_most(s, MOST);
+        uint8_t *a0_8 = elements_most(s, a0_8_n, 32, MOST);
         if (a0_8) for (uint64_t i = 0; i < (a0_8_n > MOST ? 1 : a0_8_n); i++) put_text(s, a0_8 + i * 32 + 0);
         if (a0) { uint32_t count = (uint32_t)a0_8_n; memcpy(a0 + 560, &count, sizeof count); memcpy(a0 + 552, &a0_8, sizeof a0_8); }
-        uint64_t a0_9_n = pick_count(s);
-        uint8_t *a0_9 = elements(s, a0_9_n, 1);
+        uint64_t a0_9_n = pick_count_most(s, MOST_BYTES);
+        uint8_t *a0_9 = elements_most(s, a0_9_n, 1, MOST_BYTES);
         if (a0) { uint64_t count = a0_9_n; memcpy(a0 + 640, &count, sizeof count); memcpy(a0 + 632, &a0_9, sizeof a0_9); }
         int a1_interface = -1;
         uint8_t *a1 = pick_riid(s, &a1_interface);
@@ -8865,11 +8872,11 @@ static void call_slot(State *s, uint64_t which, void *right) {
         if (!f) { fprintf(stderr, "C CALLER: a null entry\n"); abort(); }
         uint8_t *a0 = maybe_bytes(s, 56);
         if (a0) { void *object = pick_object(s, 1); memcpy(a0 + 0, &object, sizeof object); }
-        uint64_t a0_1_n = pick_count(s);
-        uint8_t *a0_1 = elements(s, a0_1_n, 1);
+        uint64_t a0_1_n = pick_count_most(s, MOST_BYTES);
+        uint8_t *a0_1 = elements_most(s, a0_1_n, 1, MOST_BYTES);
         if (a0) { uint64_t count = a0_1_n; memcpy(a0 + 16, &count, sizeof count); memcpy(a0 + 8, &a0_1, sizeof a0_1); }
-        uint64_t a0_2_n = pick_count(s);
-        uint8_t *a0_2 = elements(s, a0_2_n, 1);
+        uint64_t a0_2_n = pick_count_most(s, MOST_BYTES);
+        uint8_t *a0_2 = elements_most(s, a0_2_n, 1, MOST_BYTES);
         if (a0) { uint64_t count = a0_2_n; memcpy(a0 + 40, &count, sizeof count); memcpy(a0 + 32, &a0_2, sizeof a0_2); }
         int a1_interface = -1;
         uint8_t *a1 = pick_riid(s, &a1_interface);

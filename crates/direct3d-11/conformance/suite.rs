@@ -1190,7 +1190,7 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                             &[122_u8],
                             &[direct3d_11::structures::SoDeclarationEntry {
                                 stream: 121_u32,
-                                semantic_name: std::ffi::CString::from(c"known"),
+                                semantic_name: Some(std::ffi::CString::from(c"known")),
                                 semantic_index: 9_u32,
                                 start_component: 16_u8,
                                 component_count: 23_u8,
@@ -15713,7 +15713,7 @@ fn make_all<A: direct3d_11::Direct3D11>(o: &mut Objects<A>) -> usize {
                     &[122_u8],
                     &[direct3d_11::structures::SoDeclarationEntry {
                         stream: 121_u32,
-                        semantic_name: std::ffi::CString::from(c"known"),
+                        semantic_name: Some(std::ffi::CString::from(c"known")),
                         semantic_index: 9_u32,
                         start_component: 16_u8,
                         component_count: 23_u8,
@@ -22511,7 +22511,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
                 &[122_u8],
                 &[direct3d_11::structures::SoDeclarationEntry {
                     stream: 121_u32,
-                    semantic_name: std::ffi::CString::from(c"known"),
+                    semantic_name: Some(std::ffi::CString::from(c"known")),
                     semantic_index: 9_u32,
                     start_component: 16_u8,
                     component_count: 23_u8,

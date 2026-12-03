@@ -22763,7 +22763,7 @@ pub fn make_all(o: &mut Objects) -> usize {
                         &[122_u8],
                         &[direct3d_11::structures::SoDeclarationEntry {
                             stream: 121_u32,
-                            semantic_name: std::ffi::CString::from(c"known"),
+                            semantic_name: Some(std::ffi::CString::from(c"known")),
                             semantic_index: 9_u32,
                             start_component: 16_u8,
                             component_count: 23_u8,
@@ -35047,7 +35047,7 @@ pub fn drive_where(
                 &[122_u8],
                 &[direct3d_11::structures::SoDeclarationEntry {
                     stream: 121_u32,
-                    semantic_name: std::ffi::CString::from(c"known"),
+                    semantic_name: Some(std::ffi::CString::from(c"known")),
                     semantic_index: 9_u32,
                     start_component: 16_u8,
                     component_count: 23_u8,
@@ -51147,10 +51147,10 @@ fn fuzz_120(o: &Objects, r: &mut Rng) -> bool {
     let s2: Vec<_> = (0..count)
         .map(|_| direct3d_11::structures::SoDeclarationEntry {
             stream: r.value::<u32>(),
-            semantic_name: if r.coin() {
-                std::ffi::CString::from(c"POSITION")
-            } else {
-                std::ffi::CString::default()
+            semantic_name: match r.below(3) {
+                0 => None,
+                1 => Some(std::ffi::CString::from(c"POSITION")),
+                _ => Some(std::ffi::CString::default()),
             },
             semantic_index: r.value::<u32>(),
             start_component: r.value::<u8>(),

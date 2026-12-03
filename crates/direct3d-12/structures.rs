@@ -2151,7 +2151,7 @@ pub struct SignatureParameterDesc {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SoDeclarationEntry {
     pub stream: u32,
-    pub semantic_name: std::ffi::CString,
+    pub semantic_name: Option<std::ffi::CString>,
     pub semantic_index: u32,
     pub start_component: u8,
     pub component_count: u8,
