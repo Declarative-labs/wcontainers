@@ -206,6 +206,122 @@ fn carried_queries_count_each_stretch_that_drew() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// Spare slots a query gave back are taken again, so a set keeps its pages frame after frame.
+///
+/// A set of 2 queries has one page of 4 slots: its 2 queries' own slots and as many spare slots
+/// again (`create_query_set`). In each of 6 frames query 0 is carried across 2 splits, which takes
+/// both spare slots, and query 1 draws once in its own slot. Query 0 begun again in the next frame
+/// gives its 2 spare slots back, so every frame finds them free: the set keeps 1 page and every
+/// frame counts 3 triangles for query 0 and 1 for query 1. Kept, the slots would run out in frame 2
+/// and a further page of 4096 slots be made.
+#[test]
+fn spare_slots_given_back_are_taken_again() {
+    let mut b = device();
+    let p = draw::prepare(&mut b, scene::Scene::Triangle, draw::Twist::None).unwrap();
+    let t = draw::targets(&mut b, None).unwrap();
+    let scratch = buffer(&mut b, 16, BufferUsage::empty(), MapIntent::Rarely);
+    let sink = buffer(&mut b, 16, BufferUsage::empty(), MapIntent::Rarely);
+    let set = b.create_query_set(QueryKind::OcclusionAny, 2).unwrap();
+    // The reference: one triangle in query 1's own slot, in a pass with no split.
+    b.begin_pass(&pass_of(&t, &set));
+    run(&mut b, &p, &scratch, 1, (1, 1));
+    b.end_pass();
+    let (reference, _) = results(&mut b, &set, 1, 1);
+    let one = reference[0];
+    assert!(one > 0, "the triangle passes samples");
+    for frame in 0..6 {
+        b.copy_buffer(&scratch, 0, &sink, 0, 16);
+        b.begin_pass(&pass_of(&t, &set));
+        run(&mut b, &p, &scratch, 0, (3, 0b111));
+        run(&mut b, &p, &scratch, 1, (1, 1));
+        b.end_pass();
+        b.submit();
+        assert_eq!(pages(&b, &set), 1, "frame {frame}'s pages");
+        let (resolved, read) = results(&mut b, &set, 0, 2);
+        assert_eq!(resolved, [3 * one, one], "frame {frame} resolved");
+        assert_eq!(read, [3 * one, one], "frame {frame} read");
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A slot given back in an open pass part is taken again only after that part, also on a
+/// further page.
+///
+/// A set of 1 query has one page of 2 slots: the query's own and 1 spare. Query 0 carried
+/// across 2 splits takes the spare slot, then finds the page full and moves the pass onto a
+/// further page of 4096 slots, taking its slot 0. Begun again there it takes a spare slot of that
+/// page (slot 1), and begun once more it gives slot 1 back and takes slot 2: slot 1 was written
+/// in this part, and WebGPU refuses a slot written twice in one pass. In a second frame the same
+/// run finds every slot it gave back free again: still 2 pages. The counts: the query's last run
+/// draws twice.
+#[test]
+fn slots_given_back_wait_for_the_part_to_end() {
+    let mut b = device();
+    let p = draw::prepare(&mut b, scene::Scene::Triangle, draw::Twist::None).unwrap();
+    let t = draw::targets(&mut b, None).unwrap();
+    let scratch = buffer(&mut b, 16, BufferUsage::empty(), MapIntent::Rarely);
+    let sink = buffer(&mut b, 16, BufferUsage::empty(), MapIntent::Rarely);
+    let set = b.create_query_set(QueryKind::OcclusionAny, 1).unwrap();
+    b.begin_pass(&pass_of(&t, &set));
+    run(&mut b, &p, &scratch, 0, (1, 1));
+    b.end_pass();
+    let (reference, _) = results(&mut b, &set, 0, 1);
+    let one = reference[0];
+    assert!(one > 0, "the triangle passes samples");
+    for frame in 0..2 {
+        b.copy_buffer(&scratch, 0, &sink, 0, 16);
+        b.begin_pass(&pass_of(&t, &set));
+        run(&mut b, &p, &scratch, 0, (3, 0b111));
+        assert_eq!(pages(&b, &set), 2, "frame {frame}: the further page");
+        run(&mut b, &p, &scratch, 0, (1, 1));
+        run(&mut b, &p, &scratch, 0, (1, 0));
+        b.begin_query(0);
+        draw::draw(&mut b, &p);
+        draw::draw(&mut b, &p);
+        b.end_query();
+        b.end_pass();
+        b.submit();
+        assert_eq!(b.status(), DeviceStatus::Ok, "frame {frame}");
+        assert_eq!(pages(&b, &set), 2, "frame {frame}'s pages");
+        let (resolved, read) = results(&mut b, &set, 0, 1);
+        assert_eq!(
+            (resolved, read),
+            (vec![2 * one], vec![2 * one]),
+            "frame {frame}"
+        );
+    }
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
+/// A resolve of queries `0..1` leaves query 1, carried across splits just past the range, out.
+///
+/// Query 0 draws once and query 1 three times over 3 stretches; the range `0..1` resolves and
+/// reads one triangle, and `0..2` both.
+#[test]
+fn a_resolve_ends_before_a_carried_query() {
+    let mut b = device();
+    let p = draw::prepare(&mut b, scene::Scene::Triangle, draw::Twist::None).unwrap();
+    let t = draw::targets(&mut b, None).unwrap();
+    let scratch = buffer(&mut b, 16, BufferUsage::empty(), MapIntent::Rarely);
+    let sink = buffer(&mut b, 16, BufferUsage::empty(), MapIntent::Rarely);
+    let set = b.create_query_set(QueryKind::OcclusionAny, 4).unwrap();
+    b.copy_buffer(&scratch, 0, &sink, 0, 16);
+    b.begin_pass(&pass_of(&t, &set));
+    run(&mut b, &p, &scratch, 0, (1, 1));
+    run(&mut b, &p, &scratch, 1, (3, 0b111));
+    b.end_pass();
+    let (first, first_read) = results(&mut b, &set, 0, 1);
+    let one = first[0];
+    assert!(one > 0, "the triangle passes samples");
+    assert_eq!(first_read, [one], "query 0 alone, read");
+    let (whole, whole_read) = results(&mut b, &set, 0, 2);
+    assert_eq!(
+        (whole, whole_read),
+        (vec![one, 3 * one], vec![one, 3 * one])
+    );
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// Spare counts add into results as 64-bit sums, or replace them.
 ///
 /// The low word carries into the high one, pieces are taken in order (none to three a result),
