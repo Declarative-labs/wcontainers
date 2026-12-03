@@ -1396,3 +1396,49 @@ fn each_compute_pipeline_is_made_once() {
     b.submit();
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
+
+/// Binding sets destroyed leave the table at the first submit that finds it holding more than
+/// twice what the last pruning kept (and more than 128); live ones stay.
+///
+/// 129 made and destroyed: all go. 64 kept and 65 destroyed: the 64 stay. 65 more destroyed: 129,
+/// above 128, so the 64 stay. 64 more destroyed: 128, not above, so all 128 wait.
+#[test]
+fn destroyed_binding_sets_leave_the_table_when_it_has_doubled() {
+    use wcontainers_gpu::Object;
+    let mut b = device();
+    let make = |b: &mut WebGpu, n: usize| -> Vec<_> {
+        (0..n)
+            .map(|_| {
+                let ub = constants(b, 16, MapIntent::Rarely);
+                let s = set(b, &ub, 0);
+                (ub, s)
+            })
+            .collect()
+    };
+    let destroy = |b: &mut WebGpu, made: Vec<_>| {
+        for (ub, s) in made {
+            b.destroy(Object::BindingSet(s));
+            b.destroy(Object::Buffer(ub));
+        }
+    };
+    assert_eq!(b.caches.sets(), 0);
+    let all = make(&mut b, 129);
+    destroy(&mut b, all);
+    b.submit();
+    assert_eq!(b.caches.sets(), 0, "129 destroyed");
+    let kept = make(&mut b, 64);
+    let gone = make(&mut b, 65);
+    destroy(&mut b, gone);
+    b.submit();
+    assert_eq!(b.caches.sets(), 64, "64 kept, 65 destroyed");
+    let gone = make(&mut b, 65);
+    destroy(&mut b, gone);
+    b.submit();
+    assert_eq!(b.caches.sets(), 64, "65 more destroyed");
+    let gone = make(&mut b, 64);
+    destroy(&mut b, gone);
+    b.submit();
+    assert_eq!(b.caches.sets(), 128, "64 more destroyed");
+    destroy(&mut b, kept);
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}

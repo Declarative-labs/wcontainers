@@ -56,6 +56,7 @@ mod bc_blocks;
 mod bindings;
 mod bounds;
 mod carried_queries;
+mod convert_tables;
 mod copies;
 mod copy_routes;
 mod depth_probe;
