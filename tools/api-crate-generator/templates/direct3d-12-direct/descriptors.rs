@@ -56,12 +56,13 @@ pub(crate) fn served_increment(heap_type: i32) -> u32 {
 }
 
 /// The address the serving glue answers for descriptor `index` of the heap it numbered `number`; none for an index past the
-/// span's room or an address past the largest.
-pub(crate) fn served_address(number: u32, index: u32) -> Option<usize> {
-    if index >= SERVED_MOST {
+/// span's room or an address past the largest. The index is wide, so that a range's index plus its step never overflows.
+pub(crate) fn served_address(number: u32, index: u64) -> Option<usize> {
+    if index >= u64::from(SERVED_MOST) {
         return None;
     }
-    served_start(number)?.checked_add(usize::try_from(u64::from(index) * u64::from(SERVED_INCREMENT)).ok()?)
+    // Below SERVED_MOST (2^27), the index times 32 is below 2^32.
+    served_start(number)?.checked_add(usize::try_from(index * u64::from(SERVED_INCREMENT)).ok()?)
 }
 
 /// Decodes an address the C side passes to the serving glue: the heap number and the index of the descriptor at it, or

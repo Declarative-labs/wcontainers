@@ -156,7 +156,7 @@ pub(crate) fn served_list<H: Send + Sync + 'static>(addresses: &[usize], range: 
             .flat_map(|&first| {
                 (0..count).map(move |at| {
                     let (number, index) = served_descriptor(first)?;
-                    served_address(number, index.checked_add(at)?)
+                    served_address(number, u64::from(index) + u64::from(at))
                 })
             })
             .collect()
