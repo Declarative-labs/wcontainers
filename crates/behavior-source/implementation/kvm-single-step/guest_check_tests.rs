@@ -25,6 +25,10 @@ const UNTOUCHED: u64 = DATA + 4 * PAGE_SIZE;
 const VALUE_START: u64 = DATA + 16;
 const VALUE: [u8; 4] = [5, 6, 7, 8];
 
+/// A page the state leaves unmapped yet gives bytes on, away from its start, which the guest holds all the same.
+const UNMAPPED_VALUE_PAGE: u64 = DATA + 6 * PAGE_SIZE;
+const UNMAPPED_VALUE_START: u64 = UNMAPPED_VALUE_PAGE + 8;
+
 /// A read-only page whose index is not zero at any level of a 4 KiB granule with four levels: 1 at level 0 (bits
 /// 47:39), 2 at level 1 (38:30), 3 at level 2 (29:21) and 4 at level 3 (20:12).
 const FAR: u64 = 1 << 39 | 2 << 30 | 3 << 21 | 4 << 12;
@@ -42,6 +46,8 @@ enum Corruption {
     ValueByte,
     /// A byte of the far page, which the state leaves zero, is one.
     FarByte,
+    /// The unmapped page the state gives bytes on has lost its frame, so the guest holds zeros there.
+    LostValueFrame,
     /// A page the state does not touch has a frame holding a byte that is not zero.
     UntouchedFrame,
     /// The writable page's entry is read-only.
@@ -52,12 +58,13 @@ enum Corruption {
     UnknownMapping,
 }
 
-const CORRUPTIONS: [(Corruption, bool); 9] = [
+const CORRUPTIONS: [(Corruption, bool); 10] = [
     (Corruption::Nothing, true),
     (Corruption::CodeByte, false),
     (Corruption::DataByte, false),
     (Corruption::ValueByte, false),
     (Corruption::FarByte, false),
+    (Corruption::LostValueFrame, false),
     (Corruption::UntouchedFrame, false),
     (Corruption::Permission, false),
     (Corruption::Frameless, false),
@@ -83,6 +90,9 @@ fn corrupt(chip: &mut KvmSingleStepMachine, corruption: Corruption) {
         Corruption::FarByte => {
             let at = frame(chip, FAR);
             chip.write_bytes(at, &[1]);
+        }
+        Corruption::LostValueFrame => {
+            chip.resident.frames.remove(&UNMAPPED_VALUE_PAGE);
         }
         Corruption::UntouchedFrame => {
             let at = chip.find_frame(UNTOUCHED) + PAGE_SIZE - 1;
@@ -132,6 +142,10 @@ fn the_guest_check_fails_on_each_way_the_guest_holds_other_memory() {
     state.memory_mutations.extend([
         MemoryDelta::ValueAssignment {
             start: VALUE_START,
+            bytes: Cow::Owned(VALUE.to_vec()),
+        },
+        MemoryDelta::ValueAssignment {
+            start: UNMAPPED_VALUE_START,
             bytes: Cow::Owned(VALUE.to_vec()),
         },
         MemoryDelta::PermissionAssignment {
