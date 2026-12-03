@@ -760,9 +760,8 @@ fn at_el0(word: u32, processor: &mut Processor<()>, memory: &mut Memory) -> Opti
         processor.program_counter += 4;
         return None;
     }
-    if word & 0xfff8_f01f == 0xd500_401f || word & 0xfff8_0000 == 0xd528_0000 {
-        return undefined;
-    }
+    // SYS is op0 01 and L 0 (bits 21 to 19 001); MSR (immediate) has op0 00 and SYSL L 1.
+    let sys = word >> 19 & 7 == 1;
     let (op1, crn, crm, op2) = (
         word >> 16 & 7,
         word >> 12 & 15,
@@ -775,9 +774,9 @@ fn at_el0(word: u32, processor: &mut Processor<()>, memory: &mut Memory) -> Opti
         .get(rt)
         .copied()
         .unwrap_or(0);
-    let write = match (op1, crn, crm, op2) {
-        (3, 7, 10 | 11 | 14 | 5, 1) => false,
-        (3, 7, 4, 1) => true,
+    let write = match (sys, op1, crn, crm, op2) {
+        (true, 3, 7, 10 | 11 | 14 | 5, 1) => false,
+        (true, 3, 7, 4, 1) => true,
         _ => return undefined,
     };
     let start = if write { address & !63 } else { address };
@@ -919,6 +918,19 @@ fn guest_run(chip: &Chip, p: &Program) -> Vec<State> {
 /// How the guest's own run ended: it raised this exception (`None`: one the program says the CPU we present raises,
 /// [`Program::raises`]), or it did not raise one.
 type Ending = Option<Option<Exception>>;
+
+/// What the span of a trap must tell the inside for a guest's run that ended so: an illegal instruction for an
+/// undefined one or a system register access Linux does not emulate (both SIGILL), the breakpoint of its comment for a
+/// `brk` (SIGTRAP); nothing for any other ending, where a trap is a difference.
+fn trap_kind(ending: &Ending) -> Option<Stopping> {
+    match ending {
+        Some(Some(Exception::UndefinedInstruction | Exception::SystemAccessTrapped(_))) => {
+            Some(Stopping::Illegal)
+        }
+        Some(Some(Exception::Breakpoint { comment })) => Some(Stopping::Breakpoint(*comment)),
+        _ => None,
+    }
+}
 
 /// [`guest_run`], with how it ended.
 fn guest_ending(chip: &Chip, p: &Program) -> (Vec<State>, Ending) {
@@ -1307,19 +1319,9 @@ fn run_against(p: &Program, way: &Way, translated: &Translation, guest_chip: &Ch
         // A trap is the exception the guest's run raised there, as the span tells the inside: an illegal instruction
         // (an undefined one, or a system register access Linux does not emulate) or the breakpoint of its comment.
         if call == TRAP {
-            let raised = match ending {
-                Some(Some(Exception::UndefinedInstruction | Exception::SystemAccessTrapped(_))) => {
-                    Some(Stopping::Illegal)
-                }
-                Some(Some(Exception::Breakpoint { comment })) => {
-                    Some(Stopping::Breakpoint(comment))
-                }
-                Some(None) => None,
-                other => panic!("{what}: a trap where the guest's run ends {other:?}"),
-            };
-            if let Some(raised) = raised {
-                assert_eq!(span.stopping, raised, "{what}");
-            }
+            let raised = trap_kind(&ending)
+                .unwrap_or_else(|| panic!("{what}: a trap where the guest's run ends {ending:?}"));
+            assert_eq!(span.stopping, raised, "{what}");
         }
     };
     let mut stops = Vec::new();
@@ -2725,6 +2727,8 @@ fn a_system_instruction_does_at_el0_what_the_cpu_we_present_does() {
     for (name, word) in [
         ("msr daifset", 0xd503_42df),
         ("sysl", 0xd528_0000),
+        ("sysl x1, #3, c7, c5, #1", 0xd52b_7521),
+        ("msr uao, #1", 0xd500_417f),
         ("ic iallu", 0xd508_751f),
     ] {
         let p = program(name, &[word]);
@@ -2902,6 +2906,81 @@ fn an_offered_instruction_is_judged_as_chips_with_its_feature_run_it() {
             })
             .collect();
         assert_eq!(kinds, vec![kind; listed_count - 1], "{word:#010x}");
+    }
+}
+
+/// A TRAP IS THE GUEST'S OWN EXCEPTION: [`trap_kind`] as documented; and a run whose trap tells the inside another
+/// kind than the guest's raised is a difference: `brk #7` translated with its span saying an illegal instruction, and
+/// `udf #1` with its span saying a breakpoint, while each as translated agrees. `mrs x0, daif`, which EL1 traps (SCTLR_EL1.UMA
+/// clear) and Linux answers with SIGILL, agrees as an illegal instruction.
+#[test]
+fn a_trap_of_another_kind_than_the_guest_s_is_a_difference() {
+    use wcontainers_processor_architecture_arm64::{AccessDirection, SystemAccess};
+    let trapped = Exception::SystemAccessTrapped(SystemAccess {
+        op0: 3,
+        op1: 3,
+        crn: 4,
+        crm: 2,
+        op2: 1,
+        rt: 0,
+        direction: AccessDirection::Read,
+    });
+    assert_eq!(
+        trap_kind(&Some(Some(Exception::UndefinedInstruction))),
+        Some(Stopping::Illegal)
+    );
+    assert_eq!(trap_kind(&Some(Some(trapped))), Some(Stopping::Illegal));
+    assert_eq!(
+        trap_kind(&Some(Some(Exception::Breakpoint { comment: 7 }))),
+        Some(Stopping::Breakpoint(7))
+    );
+    assert_eq!(trap_kind(&Some(None)), None);
+    assert_eq!(trap_kind(&None), None);
+    // The run that must fail prints its panic.
+    for (name, word, kind, told) in [
+        (
+            "brk #7",
+            0xd420_00e0u32,
+            Stopping::Breakpoint(7),
+            Stopping::Illegal,
+        ),
+        (
+            "udf #1",
+            0x0000_0001,
+            Stopping::Illegal,
+            Stopping::Breakpoint(0),
+        ),
+    ] {
+        let p = program(name, &[word]);
+        for way in ALL_WAYS {
+            let translated = translation(&p, &way);
+            let ran = run_against(&p, &way, &translated, &chips().0);
+            assert_eq!(ran.left, Left::Call(TRAP), "{name} {way:?}");
+            let mut told_otherwise = translated.clone();
+            for span in &mut told_otherwise.spans {
+                if span.stopping == kind {
+                    span.stopping = told;
+                }
+            }
+            let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run_against(&p, &way, &told_otherwise, &chips().0)
+            }));
+            let message = ran.err().map(message_of);
+            assert!(
+                message
+                    .as_ref()
+                    .is_some_and(|m| m.contains("assertion `left == right` failed")),
+                "{name} {way:?}: {message:?}"
+            );
+        }
+    }
+    let daif = program("mrs x0, daif", &[0xd53b_4220]);
+    for way in ALL_WAYS {
+        let found = agreement(&daif, &way);
+        assert!(
+            matches!(found, Agreement::Agrees(0, "other")),
+            "{way:?}: {found:?}"
+        );
     }
 }
 
