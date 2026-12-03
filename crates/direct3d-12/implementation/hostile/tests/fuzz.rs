@@ -9,11 +9,12 @@
 use wcontainers_direct3d_12_hostile::{Objects, Rng, fuzz, live, make_all, reached};
 
 /// The methods that take descriptors (src/api.rs `DescriptorOf`), which the fuzz must reach with a descriptor both glues pass.
-const TAKING_DESCRIPTORS: [&str; 4] = [
+const TAKING_DESCRIPTORS: [&str; 5] = [
     "ID3D12Device::CreateShaderResourceView",
     "ID3D12Device::CreateRenderTargetView",
     "ID3D12GraphicsCommandList::ClearRenderTargetView",
     "ID3D12GraphicsCommandList::OMSetRenderTargets",
+    "ID3D12GraphicsCommandList::SetGraphicsRootDescriptorTable",
 ];
 
 fn number(name: &str, default: u64) -> u64 {
