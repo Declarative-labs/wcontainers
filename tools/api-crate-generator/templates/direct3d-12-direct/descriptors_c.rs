@@ -1788,6 +1788,7 @@ fn a_texture_copys_resources_pass_only_with_the_lists_device_on_both_sides_alive
     assert_eq!(release(gone), 0, "the device's last reference");
     assert_eq!(copy_region(list, orphan, source), none, "a destination whose device is gone");
     assert_eq!(copy_region(orphan_list, own, own), none, "a list whose device is gone: no owner on the call's side");
+    assert_eq!(copy_region(orphan_list, destination, source), none, "a list whose device is gone, resources of a live device");
 }
 
 // The calling glue, over the stand-in.
@@ -1912,4 +1913,25 @@ fn the_calling_glue_passes_a_texture_copys_resources_only_of_the_lists_device() 
     let Ok(UnknownObject::GraphicsCommandList(no_device)) = api.create_device(None, FeatureLevel(0xb000), &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST) else { panic!("a list by the export") };
     no_device.copy_texture_region(&location(Some(&destination), true), 1, 2, 0, &location(Some(&source), false), None);
     assert_eq!(stand_in_pipeline().0, calls, "another device's resource, one no device made, or a list no device made: the system never called");
+}
+
+#[test]
+fn the_system_is_passed_every_element_of_a_long_list() {
+    use wcontainers_direct3d_12::structures::{InputElementDesc, SoDeclarationEntry};
+    // Nine stream output entries and nine input elements (d3d12.h allows 512 and 32): each copied as C lays it out, none
+    // short.
+    let api = system();
+    let device = system_device(&api);
+    let mut desc = graphics_desc::<SystemDirect3D12>(None);
+    let names = [c"A", c"B", c"C", c"D", c"E", c"F", c"G", c"H", c"I"];
+    desc.stream_output.so_declaration = (0_u8..9).zip(names).map(|(at, name)| SoDeclarationEntry { stream: u32::from(at % 4), semantic_name: name.into(), semantic_index: u32::from(at), start_component: at % 3, component_count: 1, output_slot: at % 4 }).collect();
+    let first = desc.input_layout.input_element_descs[0].clone();
+    desc.input_layout.input_element_descs = (0_u32..9).zip(names).map(|(at, name)| InputElementDesc { semantic_name: name.into(), semantic_index: at, aligned_byte_offset: 4 * at, ..first.clone() }).collect();
+    assert!(device.create_graphics_pipeline_state(&desc, &ids::IID_ID3D12_PIPELINE_STATE).is_ok(), "long lists");
+    let entries: String = (0_u32..9).zip(["A", "B", "C", "D", "E", "F", "G", "H", "I"]).map(|(at, name)| format!("({} {name} {at} {} 1 {})", at % 4, at % 3, at % 4)).collect();
+    let elements: String = (0_u32..9).zip(["A", "B", "C", "D", "E", "F", "G", "H", "I"]).map(|(at, name)| format!("({name} {at} 6 0 {} 0 0)", 4 * at)).collect();
+    let wanted = graphics_text(0)
+        .replace("so=(1 SV_Position 2 0 4 0)(0 TEXCOORD 1 1 2 1)", &format!("so={entries}"))
+        .replace("layout=(POSITION 0 6 0 0 0 0)(COLOR 1 28 1 12 1 2)", &format!("layout={elements}"));
+    assert_eq!(stand_in_pipeline().1, wanted, "every element");
 }
