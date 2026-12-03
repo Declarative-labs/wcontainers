@@ -408,11 +408,11 @@ fn a_list_whose_device_is_gone_has_no_owner_and_refuses_every_descriptor() {
     let gone = served.device();
     let device = served.device();
     let orphan = list(gone);
-    let own = heap(gone, RTV, 2, 7081);
-    let rtv = heap(device, RTV, 2, 7082);
-    let dsv = heap(device, DSV, 2, 7083);
+    let own = heap(gone, RTV, 2, 7201);
+    let rtv = heap(device, RTV, 2, 7202);
+    let dsv = heap(device, DSV, 2, 7203);
     let (o, r, d) = (start(own), start(rtv), start(dsv));
-    assert_eq!(clear(orphan, o + SERVED_INCREMENT), clear_line(7081, 1), "same device, alive");
+    assert_eq!(clear(orphan, o + SERVED_INCREMENT), clear_line(7201, 1), "same device, alive");
     assert_eq!(clear(orphan, r + SERVED_INCREMENT), Vec::<String>::new(), "another device");
     assert_eq!(release(gone), 0, "the device's last reference: its list and heap hold none");
     let none: Vec<String> = Vec::new();
@@ -423,8 +423,8 @@ fn a_list_whose_device_is_gone_has_no_owner_and_refuses_every_descriptor() {
     assert_eq!(clear(orphan, o + SERVED_INCREMENT), none, "its own heap: no device on either side");
     assert_eq!(om_set(orphan, 1, &[o], false, None), none, "the same as a render target");
     let alive = list(device);
-    assert_eq!(clear(alive, r + SERVED_INCREMENT), clear_line(7082, 1), "the same descriptors pass on a list of their device");
-    assert_eq!(om_set(alive, 2, &[r], true, Some(d + SERVED_INCREMENT)), om_line(&[(7082, 0), (7082, 1)], Some((7083, 1))));
+    assert_eq!(clear(alive, r + SERVED_INCREMENT), clear_line(7202, 1), "the same descriptors pass on a list of their device");
+    assert_eq!(om_set(alive, 2, &[r], true, Some(d + SERVED_INCREMENT)), om_line(&[(7202, 0), (7202, 1)], Some((7203, 1))));
 }
 
 #[test]
@@ -433,12 +433,12 @@ fn a_heap_whose_device_is_gone_has_no_owner_and_is_refused_to_every_device() {
     let gone = served.device();
     let device = served.device();
     let alive = list(device);
-    let theirs = heap(gone, RTV, 2, 7091);
-    let their_dsv = heap(gone, DSV, 2, 7092);
-    let their_srv = heap(gone, CBV_SRV_UAV, 2, 7093);
-    let rtv = heap(device, RTV, 1, 7094);
+    let theirs = heap(gone, RTV, 2, 7211);
+    let their_dsv = heap(gone, DSV, 2, 7212);
+    let their_srv = heap(gone, CBV_SRV_UAV, 2, 7213);
+    let rtv = heap(device, RTV, 1, 7214);
     let (t, td, ts, r) = (start(theirs), start(their_dsv), start(their_srv), start(rtv));
-    assert_eq!(create_rtv(gone, t + SERVED_INCREMENT), rtv_line(7091, 1), "same device, alive");
+    assert_eq!(create_rtv(gone, t + SERVED_INCREMENT), rtv_line(7211, 1), "same device, alive");
     assert_eq!(create_rtv(device, t + SERVED_INCREMENT), Vec::<String>::new(), "another device");
     assert_eq!(release(gone), 0, "the device's last reference: its heaps hold none");
     let none: Vec<String> = Vec::new();
@@ -447,7 +447,7 @@ fn a_heap_whose_device_is_gone_has_no_owner_and_is_refused_to_every_device() {
     assert_eq!(clear(alive, t + SERVED_INCREMENT), none, "cleared by a list of a live device");
     assert_eq!(om_set(alive, 1, &[t], false, None), none, "as a render target");
     assert_eq!(om_set(alive, 1, &[r], false, Some(td + SERVED_INCREMENT)), none, "as the depth stencil view's");
-    assert_eq!(om_set(alive, 1, &[r], false, None), om_line(&[(7094, 0)], None), "its own device's heap still passes");
+    assert_eq!(om_set(alive, 1, &[r], false, None), om_line(&[(7214, 0)], None), "its own device's heap still passes");
 }
 
 // ---- The calling glue, over the stand-in.
