@@ -154,14 +154,6 @@ impl CriticalValueCut {
             all: Vec::new(),
             bound,
         };
-        let beyond = |walk: Walk| BeyondBound {
-            made: walk.all.len(),
-        };
-        if cut.register_assignments.is_empty()
-            && cut.descend(0, Facts::UNKNOWN, &mut walk).is_break()
-        {
-            return Err(beyond(walk));
-        }
         for (number, assignment) in cut.register_assignments.iter().enumerate() {
             for &(operand, value) in assignment {
                 walk.chosen[operand] = value;
@@ -174,7 +166,9 @@ impl CriticalValueCut {
                 .descend(cut.register_operands, facts, &mut walk)
                 .is_break()
             {
-                return Err(beyond(walk));
+                return Err(BeyondBound {
+                    made: walk.all.len(),
+                });
             }
         }
         let mut all = walk.all;
@@ -421,7 +415,7 @@ struct Cut {
     /// The register operands, which come first in `order`.
     register_operands: usize,
     /// Each choice of register numbers: the value of each register operand; the first names a register of its own
-    /// for every operand.
+    /// for every operand. There is always one, which names nothing where there is no register operand.
     register_assignments: Vec<Vec<(usize, usize)>>,
     /// The operands that set what the data pages and the code page hold and allow, the order's key.
     layout: Vec<usize>,
@@ -772,9 +766,12 @@ impl Cut {
                         _ => None,
                     };
                     facts.path_representative = match (condition, facts.condition_holds) {
-                        (Some((index, _)), Some(holds)) if self.selection != Selection::Always => {
+                        (Some((index, OperandValue::Bits(condition))), Some(holds))
+                            if self.selection != Selection::Always =>
+                        {
                             chosen[index] == 0
-                                && Some(chosen[self.flags_index()]) == self.find_first_flags(holds)
+                                && Some(chosen[self.flags_index()])
+                                    == self.find_first_flags(condition, holds)
                         }
                         _ => true,
                     };
@@ -1071,15 +1068,10 @@ impl Cut {
             .unwrap_or(0)
     }
 
-    /// The first value of the flags where the first condition holds, or where it fails.
-    fn find_first_flags(&self, holds: bool) -> Option<usize> {
-        let condition =
-            (0..self.types.len()).find(|index| self.groups[*index] == Group::Condition)?;
-        let OperandValue::Bits(first) = self.values[condition][0] else {
-            return None;
-        };
+    /// The first value of the flags where the condition holds, or where it fails.
+    fn find_first_flags(&self, condition: u64, holds: bool) -> Option<usize> {
         self.values[self.flags_index()].iter().position(|flags| {
-            matches!(flags, OperandValue::ConditionFlags(flags) if CONDITIONS[first as usize].holds(*flags) == holds)
+            matches!(flags, OperandValue::ConditionFlags(flags) if CONDITIONS[condition as usize].holds(*flags) == holds)
         })
     }
 
@@ -1115,7 +1107,8 @@ impl Cut {
 /// Each choice of register numbers, as the value of each register operand: first every operand names a register of
 /// its own, then each names each special register of its kind while the others keep theirs, then each two of a kind
 /// name one register, an ordinary one and each special one. Operands that encode one field name one register. The
-/// kinds are the general-purpose, the vector and the predicate registers.
+/// kinds are the general-purpose, the vector and the predicate registers. An instruction with no register operand has
+/// one choice, which names none.
 ///
 /// # Panics
 ///
@@ -1135,17 +1128,21 @@ fn to_register_assignments(
         }
         _ => None,
     };
-    // The first operand of each field, with its kind.
+    // The first operand of each field, with its kind, and each register operand with the place of its field there.
     let mut named: Vec<(usize, Field, RegisterKind)> = Vec::new();
+    let mut places: Vec<(usize, usize)> = Vec::new();
     for (index, operand_type) in types.iter().enumerate() {
-        if let Some((field, kind)) = field(*operand_type)
-            && !named.iter().any(|(_, other, _)| *other == field)
-        {
-            named.push((index, field, kind));
-        }
-    }
-    if named.is_empty() {
-        return Vec::new();
+        let Some((field, kind)) = field(*operand_type) else {
+            continue;
+        };
+        let place = match named.iter().position(|(_, other, _)| *other == field) {
+            Some(place) => place,
+            None => {
+                named.push((index, field, kind));
+                named.len() - 1
+            }
+        };
+        places.push((index, place));
     }
     let distinct = |index: usize| -> Vec<OperandValue> {
         domain
@@ -1202,14 +1199,9 @@ fn to_register_assignments(
     unique
         .into_iter()
         .map(|assignment| {
-            types
+            places
                 .iter()
-                .enumerate()
-                .filter_map(|(index, operand_type)| {
-                    let (operand_field, _) = field(*operand_type)?;
-                    let place = named
-                        .iter()
-                        .position(|(_, field, _)| *field == operand_field)?;
+                .filter_map(|&(index, place)| {
                     let value = values[index]
                         .iter()
                         .position(|value| *value == assignment[place])?;
