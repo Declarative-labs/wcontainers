@@ -1445,7 +1445,7 @@ fn to_addressable(addresses: &Range<u64>) -> Range<u64> {
 }
 
 fn unmapped_table(level: u32) -> u64 {
-    UNMAPPED_TABLES + u64::from(level - TOP_LEVEL - 1) * PAGE_SIZE
+    UNMAPPED_TABLES + u64::from(level - (TOP_LEVEL + 1)) * PAGE_SIZE
 }
 
 /// Returns what every entry of a table at the level holds where it maps nothing: the way to an invalid last-level

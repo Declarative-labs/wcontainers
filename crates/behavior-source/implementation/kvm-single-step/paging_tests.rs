@@ -99,8 +99,10 @@ fn mapped(ranges: &[(u64, u64)]) -> Vec<MappedRange> {
 #[test]
 fn mapped_ranges_take_a_frame_a_page_and_each_table_they_lie_under() {
     // (ranges, tables of levels 1, 2 and 3, guest pages)
-    let cases: [(&[(u64, u64)], [u64; 3], u64); 7] = [
+    let cases: [(&[(u64, u64)], [u64; 3], u64); 8] = [
         (&[(KIB_4, 2 * KIB_4)], [1, 1, 1], 4),
+        // A range that ends where a table ends lies under that table alone.
+        (&[(MIB_2 - KIB_4, MIB_2)], [1, 1, 1], 4),
         (&[(MIB_2 - KIB_4, MIB_2 + KIB_4)], [1, 1, 2], 6),
         (&[(KIB_4, 2 * KIB_4), (3 * KIB_4, 5 * KIB_4)], [1, 1, 1], 6),
         (&[(0, KIB_4), (GIB_1, GIB_1 + KIB_4)], [1, 2, 2], 7),
