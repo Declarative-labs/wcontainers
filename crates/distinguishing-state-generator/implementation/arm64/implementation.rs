@@ -70,6 +70,7 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::convert::Infallible;
+use core::ops::ControlFlow;
 
 use wcontainers_distinguishing_state_generator::DistinguishingStateGenerator;
 use wcontainers_instruction_input_domain::InstructionInputDomain;
@@ -128,58 +129,74 @@ impl CriticalValueCut {
     ) -> impl Iterator<Item = (Vec<OperandValue>, ExecutionState<'static, Arm64<User>>)> + use<>
     {
         let domain = self.domain;
-        self.generate_operand_values(instruction)
+        self.generate_operands_within(instruction, usize::MAX)
             .into_iter()
+            .flatten()
             .map(move |operands| {
                 let state = domain.build_state(instruction, &operands);
                 (operands, state)
             })
     }
 
-    /// The operands of every state, each in the domain's order, grouped by what the data pages hold and allow.
-    fn generate_operand_values(
+    /// The operands of every state, each in the domain's order, grouped by what the data pages hold and allow, as
+    /// [`Self::generate_states_with_operands`] gives them; none where the instruction has more than `bound` states,
+    /// found without making the rest.
+    pub fn generate_operands_within(
         &self,
         instruction: Instruction<Infallible>,
-    ) -> Vec<Vec<OperandValue>> {
+        bound: usize,
+    ) -> Option<Vec<Vec<OperandValue>>> {
         let cut = Cut::new(self.domain, instruction);
-        let mut chosen = vec![0; cut.types.len()];
-        let mut all = Vec::new();
-        let mut pending = Vec::new();
-        if cut.register_assignments.is_empty() {
-            cut.descend(0, &mut chosen, Facts::UNKNOWN, &mut pending, &mut all);
+        let mut walk = Walk {
+            chosen: vec![0; cut.types.len()],
+            pending: Vec::new(),
+            all: Vec::new(),
+            bound,
+        };
+        if cut.register_assignments.is_empty() && cut.descend(0, Facts::UNKNOWN, &mut walk).is_break()
+        {
+            return None;
         }
         for (number, assignment) in cut.register_assignments.iter().enumerate() {
             for &(operand, value) in assignment {
-                chosen[operand] = value;
+                walk.chosen[operand] = value;
             }
             let facts = Facts {
                 register_representative: number == 0,
                 ..Facts::UNKNOWN
             };
-            cut.descend(
-                cut.register_operands,
-                &mut chosen,
-                facts,
-                &mut pending,
-                &mut all,
-            );
+            if cut.descend(cut.register_operands, facts, &mut walk).is_break() {
+                return None;
+            }
         }
+        let mut all = walk.all;
         all.sort_by_key(|chosen| {
             cut.layout
                 .iter()
                 .map(|operand| chosen[*operand])
                 .collect::<Vec<_>>()
         });
-        all.into_iter()
-            .map(|chosen| {
-                chosen
-                    .iter()
-                    .zip(&cut.values)
-                    .map(|(value, values)| values[*value])
-                    .collect()
-            })
-            .collect()
+        Some(
+            all.into_iter()
+                .map(|chosen| {
+                    chosen
+                        .iter()
+                        .zip(&cut.values)
+                        .map(|(value, values)| values[*value])
+                        .collect()
+                })
+                .collect(),
+        )
     }
+}
+
+/// Where a walk of the operands is: the value chosen of each operand, the operands taking each of their values once
+/// that wait for the end of the walk, the states made so far, and how many it may make before it stops.
+struct Walk {
+    chosen: Vec<usize>,
+    pending: Vec<(usize, Vec<usize>)>,
+    all: Vec<Vec<usize>>,
+    bound: usize,
 }
 
 impl DistinguishingStateGenerator<Arm64<User>> for CriticalValueCut {
@@ -575,52 +592,51 @@ impl Cut {
     }
 
     /// Chooses the operands from `depth` in the order on; at the end, makes one state for each row of the operands
-    /// that take each value once, each operand's values in turn from its own place in the rows.
-    fn descend(
-        &self,
-        depth: usize,
-        chosen: &mut Vec<usize>,
-        facts: Facts,
-        pending: &mut Vec<(usize, Vec<usize>)>,
-        all: &mut Vec<Vec<usize>>,
-    ) {
+    /// that take each value once, each operand's values in turn from its own place in the rows. Stops once the walk
+    /// has made more states than its bound.
+    fn descend(&self, depth: usize, facts: Facts, walk: &mut Walk) -> ControlFlow<()> {
         let Some(&index) = self.order.get(depth) else {
-            let rows = pending
+            let rows = walk
+                .pending
                 .iter()
                 .map(|(_, values)| values.len())
                 .max()
                 .unwrap_or(1);
             for row in 0..rows {
-                for (place, (operand, values)) in pending.iter().enumerate() {
-                    chosen[*operand] = values[(row + place) % values.len()];
+                for (place, (operand, values)) in walk.pending.iter().enumerate() {
+                    walk.chosen[*operand] = values[(row + place) % values.len()];
                 }
-                all.push(chosen.clone());
+                walk.all.push(walk.chosen.clone());
             }
-            for (operand, values) in pending.iter() {
-                chosen[*operand] = values[0];
+            for (operand, values) in walk.pending.iter() {
+                walk.chosen[*operand] = values[0];
             }
-            return;
+            if walk.all.len() > walk.bound {
+                return ControlFlow::Break(());
+            }
+            return ControlFlow::Continue(());
         };
         let group = self.groups[index];
         // What the groups chosen since the last operand's own decide; nothing where it is of this group.
         let facts = match depth.checked_sub(1) {
-            Some(last) => self.learn(facts, self.groups[self.order[last]], group, chosen),
+            Some(last) => self.learn(facts, self.groups[self.order[last]], group, &walk.chosen),
             None => facts,
         };
-        match self.allow(index, chosen, facts) {
+        match self.allow(index, &walk.chosen, facts) {
             Allowed::Every(values) => {
                 for value in values {
-                    chosen[index] = value;
-                    self.descend(depth + 1, chosen, facts, pending, all);
+                    walk.chosen[index] = value;
+                    self.descend(depth + 1, facts, walk)?;
                 }
             }
             Allowed::EachOnce(values) => {
-                chosen[index] = values[0];
-                pending.push((index, values));
-                self.descend(depth + 1, chosen, facts, pending, all);
-                pending.pop();
+                walk.chosen[index] = values[0];
+                walk.pending.push((index, values));
+                self.descend(depth + 1, facts, walk)?;
+                walk.pending.pop();
             }
         }
+        ControlFlow::Continue(())
     }
 
     /// What the groups from `from` up to but not including `to` decide, once each of their operands is chosen.
@@ -704,11 +720,11 @@ impl Cut {
                 Group::Selector => {
                     if let Some(OperandValue::Bits(field)) = self.find(chosen, |operand_type| {
                         matches!(operand_type, OperandType::SystemRegister(_))
-                    }) && matches!(self.instruction, Instruction::Sys | Instruction::Sysl)
+                    }) && self.instruction == Instruction::Sys
                     {
                         // A SYS encoding that reaches no memory decides the outcome alone. A SYSL has no operand after
-                        // its encoding, so what its encoding decides changes no state (MEASURED: every SYSL state is
-                        // the same either way).
+                        // its encoding, so no SYSL state reaches this group (MEASURED: an assertion here holds for every
+                        // state of every instruction).
                         facts.undefined |= to_system_instruction_bytes(field as u32).is_none();
                     } else if let Some(OperandValue::Bits(field)) = self
                         .find(chosen, |operand_type| {
@@ -760,10 +776,12 @@ impl Cut {
                         let OperandValue::Bits(bits) = self.values[index][chosen[index]] else {
                             continue;
                         };
-                        let (exponent, fraction) = to_exponent_and_fraction(bits, precision);
+                        let exponent = to_biased_exponent(bits, precision);
                         let exponent_ones = (1 << precision.to_exponent_bits()) - 1;
+                        let sign = 1 << (precision.to_bits() - 1);
                         facts.nonfinite_source |= exponent == exponent_ones;
-                        facts.subnormal_source |= exponent == 0 && fraction != 0;
+                        // Subnormal: the exponent zero, and not a zero of either sign.
+                        facts.subnormal_source |= exponent == 0 && bits & !sign != 0;
                     }
                     // An Advanced SIMD source whose every lane is a NaN or an infinity, at the lanes the word gives.
                     for (index, operand_type) in self.types.iter().enumerate() {
@@ -1235,12 +1253,7 @@ fn to_representative(operand_type: OperandType, count: usize) -> usize {
     wanted.min(count - 1)
 }
 
-/// The biased exponent and the fraction of a value of the precision.
-const fn to_exponent_and_fraction(bits: u64, precision: Precision) -> (u64, u64) {
-    let fraction_bits = precision.to_fraction_bits();
-    let exponent_ones = (1 << precision.to_exponent_bits()) - 1;
-    (
-        (bits >> fraction_bits) & exponent_ones,
-        bits & ((1 << fraction_bits) - 1),
-    )
+/// The biased exponent of a value of the precision.
+const fn to_biased_exponent(bits: u64, precision: Precision) -> u64 {
+    (bits >> precision.to_fraction_bits()) & ((1 << precision.to_exponent_bits()) - 1)
 }
