@@ -1,6 +1,6 @@
 // Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.
 //! The serving glue's first slice: the screen's and the context's life, the five states, the setters of plain values and of numbers, the
-//! screen's names, the readers of plain answers, the resources and sampler views made, bound and let go, and the framebuffer. Each entry of
+//! screen's names, the readers of plain answers, the resources and sampler views made, bound and let go, the framebuffer, and the programs of each stage. Each entry of
 //! `Table` is called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,
 //! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.
 //! Every entry runs under `registry::guarded` (a destroy, which answers that it took its key out, guards the
@@ -16,9 +16,12 @@ use crate::held::{Held, Keys, ObjectKind, flag};
 use crate::registry::{self, Map, Shield};
 
 /// An implementation the glue can serve: its objects may be used from Mesa's threads.
-pub trait Servable: Gallium<Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync> + Send + Sync + 'static {}
+///
+/// Its programs are the Mesa compiler bridge's: Mesa gives a driver its own `nir_shader`, which only the bridge's received
+/// program holds.
+pub trait Servable: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync> + Send + Sync + 'static {}
 
-impl<G: Gallium<Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync> + Send + Sync + 'static> Servable for G {}
+impl<G: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync> + Send + Sync + 'static> Servable for G {}
 
 /// A bounded list of keys (states at slots), as serve.c's `struct wc_keys`: `count` of them, at most 32.
 #[repr(C)]
@@ -188,6 +191,42 @@ pub struct Table {
     set_sampler_views: extern "C" fn(usize, usize, i32, u32, u32, SamplerViewKeys),
     /// `pipe_context.set_framebuffer_state`.
     set_framebuffer_state: extern "C" fn(usize, usize, FlatFramebufferState),
+    /// `pipe_context.create_vs_state`.
+    create_vs_state: extern "C" fn(usize, usize, *mut core::ffi::c_void, FlatShaderState) -> usize,
+    /// `pipe_context.bind_vs_state`.
+    bind_vs_state: extern "C" fn(usize, usize, usize),
+    /// `pipe_context.delete_vs_state`.
+    delete_vs_state: extern "C" fn(usize, usize, usize),
+    /// `pipe_context.create_fs_state`.
+    create_fs_state: extern "C" fn(usize, usize, *mut core::ffi::c_void, FlatShaderState) -> usize,
+    /// `pipe_context.bind_fs_state`.
+    bind_fs_state: extern "C" fn(usize, usize, usize),
+    /// `pipe_context.delete_fs_state`.
+    delete_fs_state: extern "C" fn(usize, usize, usize),
+    /// `pipe_context.create_gs_state`.
+    create_gs_state: extern "C" fn(usize, usize, *mut core::ffi::c_void, FlatShaderState) -> usize,
+    /// `pipe_context.bind_gs_state`.
+    bind_gs_state: extern "C" fn(usize, usize, usize),
+    /// `pipe_context.delete_gs_state`.
+    delete_gs_state: extern "C" fn(usize, usize, usize),
+    /// `pipe_context.create_tcs_state`.
+    create_tcs_state: extern "C" fn(usize, usize, *mut core::ffi::c_void, FlatShaderState) -> usize,
+    /// `pipe_context.bind_tcs_state`.
+    bind_tcs_state: extern "C" fn(usize, usize, usize),
+    /// `pipe_context.delete_tcs_state`.
+    delete_tcs_state: extern "C" fn(usize, usize, usize),
+    /// `pipe_context.create_tes_state`.
+    create_tes_state: extern "C" fn(usize, usize, *mut core::ffi::c_void, FlatShaderState) -> usize,
+    /// `pipe_context.bind_tes_state`.
+    bind_tes_state: extern "C" fn(usize, usize, usize),
+    /// `pipe_context.delete_tes_state`.
+    delete_tes_state: extern "C" fn(usize, usize, usize),
+    /// `pipe_context.create_compute_state`.
+    create_compute_state: extern "C" fn(usize, usize, *mut core::ffi::c_void, FlatComputeState) -> usize,
+    /// `pipe_context.bind_compute_state`.
+    bind_compute_state: extern "C" fn(usize, usize, usize),
+    /// `pipe_context.delete_compute_state`.
+    delete_compute_state: extern "C" fn(usize, usize, usize),
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -212,6 +251,18 @@ pub struct Served<G: Servable> {
     pub sampler: Map<G::Sampler>,
     /// Each VertexElements Mesa holds, by key.
     pub vertex_elements: Map<G::VertexElements>,
+    /// Each VertexShader Mesa holds, by key.
+    pub vertex_shaders: Map<G::VertexShader>,
+    /// Each FragmentShader Mesa holds, by key.
+    pub fragment_shaders: Map<G::FragmentShader>,
+    /// Each GeometryShader Mesa holds, by key.
+    pub geometry_shaders: Map<G::GeometryShader>,
+    /// Each TessControlShader Mesa holds, by key.
+    pub tess_control_shaders: Map<G::TessControlShader>,
+    /// Each TessEvaluationShader Mesa holds, by key.
+    pub tess_evaluation_shaders: Map<G::TessEvaluationShader>,
+    /// Each ComputeShader Mesa holds, by key.
+    pub compute_shaders: Map<G::ComputeShader>,
     /// The glue's handle of each SamplerView Mesa holds (one for all of Mesa's references), by key.
     pub sampler_views: Map<Arc<G::SamplerView>>,
     /// Each context Mesa holds, by key.
@@ -233,6 +284,12 @@ impl<G: Servable> Served<G> {
             rasterizer: Map::default(),
             sampler: Map::default(),
             vertex_elements: Map::default(),
+            vertex_shaders: Map::default(),
+            fragment_shaders: Map::default(),
+            geometry_shaders: Map::default(),
+            tess_control_shaders: Map::default(),
+            tess_evaluation_shaders: Map::default(),
+            compute_shaders: Map::default(),
             sampler_views: Map::default(),
             contexts: Map::default(),
             resources: Map::default(),
@@ -279,6 +336,24 @@ impl<G: Servable> Served<G> {
             sampler_view_destroy: sampler_view_destroy::<G>,
             set_sampler_views: set_sampler_views::<G>,
             set_framebuffer_state: set_framebuffer_state::<G>,
+            create_vs_state: create_vs_state::<G>,
+            bind_vs_state: bind_vs_state::<G>,
+            delete_vs_state: delete_vs_state::<G>,
+            create_fs_state: create_fs_state::<G>,
+            bind_fs_state: bind_fs_state::<G>,
+            delete_fs_state: delete_fs_state::<G>,
+            create_gs_state: create_gs_state::<G>,
+            bind_gs_state: bind_gs_state::<G>,
+            delete_gs_state: delete_gs_state::<G>,
+            create_tcs_state: create_tcs_state::<G>,
+            bind_tcs_state: bind_tcs_state::<G>,
+            delete_tcs_state: delete_tcs_state::<G>,
+            create_tes_state: create_tes_state::<G>,
+            bind_tes_state: bind_tes_state::<G>,
+            delete_tes_state: delete_tes_state::<G>,
+            create_compute_state: create_compute_state::<G>,
+            bind_compute_state: bind_compute_state::<G>,
+            delete_compute_state: delete_compute_state::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
@@ -767,6 +842,228 @@ extern "C" fn set_framebuffer_state<G: Servable>(screen: usize, context: usize, 
     })
 }
 
+/// Mesa's `pipe_context.create_vs_state`, from its trampoline in serve.c.
+extern "C" fn create_vs_state<G: Servable>(screen: usize, context: usize, program: *mut core::ffi::c_void, state: FlatShaderState) -> usize {
+    registry::guarded(0, || {
+        #[expect(unsafe_code, reason = "serve.c passes the nir_shader of the structure Mesa gave, of the stage MESA_SHADER_VERTEX (checked there), which the driver owns from then on (p_state.h:300): ours to give back, used by nothing else")]
+        // SAFETY: serve.c's trampoline gives up the program it passes; no other code frees or uses it after.
+        let Some(program) = (unsafe { wcontainers_mesa_compiler_direct::ReceivedVertex::taking(program) }) else { return 0 };
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let held = Held::<G>::new();
+        let Some(owned) = state.owned(&held) else { return 0 };
+        context.create_vs_state(program, &owned).map_or(0, |made| served.vertex_shaders.insert(made))
+    })
+}
+
+/// Mesa's `pipe_context.bind_vs_state`, from its trampoline in serve.c.
+extern "C" fn bind_vs_state<G: Servable>(screen: usize, context: usize, state: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let object = if state == 0 { None } else {
+            let Some(object) = served.vertex_shaders.get(state) else { return };
+            Some(object)
+        };
+        context.bind_vs_state(object.as_deref().map(Shield::get));
+    })
+}
+
+/// Mesa's `pipe_context.delete_vs_state`, from its trampoline in serve.c.
+extern "C" fn delete_vs_state<G: Servable>(screen: usize, context: usize, state: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(object) = served.vertex_shaders.take(state) else { return };
+        context.delete_vs_state(object.into_inner());
+    })
+}
+
+/// Mesa's `pipe_context.create_fs_state`, from its trampoline in serve.c.
+extern "C" fn create_fs_state<G: Servable>(screen: usize, context: usize, program: *mut core::ffi::c_void, state: FlatShaderState) -> usize {
+    registry::guarded(0, || {
+        #[expect(unsafe_code, reason = "serve.c passes the nir_shader of the structure Mesa gave, of the stage MESA_SHADER_FRAGMENT (checked there), which the driver owns from then on (p_state.h:300): ours to give back, used by nothing else")]
+        // SAFETY: serve.c's trampoline gives up the program it passes; no other code frees or uses it after.
+        let Some(program) = (unsafe { wcontainers_mesa_compiler_direct::ReceivedFragment::taking(program) }) else { return 0 };
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let held = Held::<G>::new();
+        let Some(owned) = state.owned(&held) else { return 0 };
+        context.create_fs_state(program, &owned).map_or(0, |made| served.fragment_shaders.insert(made))
+    })
+}
+
+/// Mesa's `pipe_context.bind_fs_state`, from its trampoline in serve.c.
+extern "C" fn bind_fs_state<G: Servable>(screen: usize, context: usize, state: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let object = if state == 0 { None } else {
+            let Some(object) = served.fragment_shaders.get(state) else { return };
+            Some(object)
+        };
+        context.bind_fs_state(object.as_deref().map(Shield::get));
+    })
+}
+
+/// Mesa's `pipe_context.delete_fs_state`, from its trampoline in serve.c.
+extern "C" fn delete_fs_state<G: Servable>(screen: usize, context: usize, state: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(object) = served.fragment_shaders.take(state) else { return };
+        context.delete_fs_state(object.into_inner());
+    })
+}
+
+/// Mesa's `pipe_context.create_gs_state`, from its trampoline in serve.c.
+extern "C" fn create_gs_state<G: Servable>(screen: usize, context: usize, program: *mut core::ffi::c_void, state: FlatShaderState) -> usize {
+    registry::guarded(0, || {
+        #[expect(unsafe_code, reason = "serve.c passes the nir_shader of the structure Mesa gave, of the stage MESA_SHADER_GEOMETRY (checked there), which the driver owns from then on (p_state.h:300): ours to give back, used by nothing else")]
+        // SAFETY: serve.c's trampoline gives up the program it passes; no other code frees or uses it after.
+        let Some(program) = (unsafe { wcontainers_mesa_compiler_direct::ReceivedGeometry::taking(program) }) else { return 0 };
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let held = Held::<G>::new();
+        let Some(owned) = state.owned(&held) else { return 0 };
+        context.create_gs_state(program, &owned).map_or(0, |made| served.geometry_shaders.insert(made))
+    })
+}
+
+/// Mesa's `pipe_context.bind_gs_state`, from its trampoline in serve.c.
+extern "C" fn bind_gs_state<G: Servable>(screen: usize, context: usize, state: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let object = if state == 0 { None } else {
+            let Some(object) = served.geometry_shaders.get(state) else { return };
+            Some(object)
+        };
+        context.bind_gs_state(object.as_deref().map(Shield::get));
+    })
+}
+
+/// Mesa's `pipe_context.delete_gs_state`, from its trampoline in serve.c.
+extern "C" fn delete_gs_state<G: Servable>(screen: usize, context: usize, state: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(object) = served.geometry_shaders.take(state) else { return };
+        context.delete_gs_state(object.into_inner());
+    })
+}
+
+/// Mesa's `pipe_context.create_tcs_state`, from its trampoline in serve.c.
+extern "C" fn create_tcs_state<G: Servable>(screen: usize, context: usize, program: *mut core::ffi::c_void, state: FlatShaderState) -> usize {
+    registry::guarded(0, || {
+        #[expect(unsafe_code, reason = "serve.c passes the nir_shader of the structure Mesa gave, of the stage MESA_SHADER_TESS_CTRL (checked there), which the driver owns from then on (p_state.h:300): ours to give back, used by nothing else")]
+        // SAFETY: serve.c's trampoline gives up the program it passes; no other code frees or uses it after.
+        let Some(program) = (unsafe { wcontainers_mesa_compiler_direct::ReceivedTessControl::taking(program) }) else { return 0 };
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let held = Held::<G>::new();
+        let Some(owned) = state.owned(&held) else { return 0 };
+        context.create_tcs_state(program, &owned).map_or(0, |made| served.tess_control_shaders.insert(made))
+    })
+}
+
+/// Mesa's `pipe_context.bind_tcs_state`, from its trampoline in serve.c.
+extern "C" fn bind_tcs_state<G: Servable>(screen: usize, context: usize, state: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let object = if state == 0 { None } else {
+            let Some(object) = served.tess_control_shaders.get(state) else { return };
+            Some(object)
+        };
+        context.bind_tcs_state(object.as_deref().map(Shield::get));
+    })
+}
+
+/// Mesa's `pipe_context.delete_tcs_state`, from its trampoline in serve.c.
+extern "C" fn delete_tcs_state<G: Servable>(screen: usize, context: usize, state: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(object) = served.tess_control_shaders.take(state) else { return };
+        context.delete_tcs_state(object.into_inner());
+    })
+}
+
+/// Mesa's `pipe_context.create_tes_state`, from its trampoline in serve.c.
+extern "C" fn create_tes_state<G: Servable>(screen: usize, context: usize, program: *mut core::ffi::c_void, state: FlatShaderState) -> usize {
+    registry::guarded(0, || {
+        #[expect(unsafe_code, reason = "serve.c passes the nir_shader of the structure Mesa gave, of the stage MESA_SHADER_TESS_EVAL (checked there), which the driver owns from then on (p_state.h:300): ours to give back, used by nothing else")]
+        // SAFETY: serve.c's trampoline gives up the program it passes; no other code frees or uses it after.
+        let Some(program) = (unsafe { wcontainers_mesa_compiler_direct::ReceivedTessEvaluation::taking(program) }) else { return 0 };
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let held = Held::<G>::new();
+        let Some(owned) = state.owned(&held) else { return 0 };
+        context.create_tes_state(program, &owned).map_or(0, |made| served.tess_evaluation_shaders.insert(made))
+    })
+}
+
+/// Mesa's `pipe_context.bind_tes_state`, from its trampoline in serve.c.
+extern "C" fn bind_tes_state<G: Servable>(screen: usize, context: usize, state: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let object = if state == 0 { None } else {
+            let Some(object) = served.tess_evaluation_shaders.get(state) else { return };
+            Some(object)
+        };
+        context.bind_tes_state(object.as_deref().map(Shield::get));
+    })
+}
+
+/// Mesa's `pipe_context.delete_tes_state`, from its trampoline in serve.c.
+extern "C" fn delete_tes_state<G: Servable>(screen: usize, context: usize, state: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(object) = served.tess_evaluation_shaders.take(state) else { return };
+        context.delete_tes_state(object.into_inner());
+    })
+}
+
+/// Mesa's `pipe_context.create_compute_state`, from its trampoline in serve.c.
+extern "C" fn create_compute_state<G: Servable>(screen: usize, context: usize, program: *mut core::ffi::c_void, state: FlatComputeState) -> usize {
+    registry::guarded(0, || {
+        #[expect(unsafe_code, reason = "serve.c passes the nir_shader of the structure Mesa gave, of the stage MESA_SHADER_COMPUTE (checked there), which the driver owns from then on (p_state.h:300): ours to give back, used by nothing else")]
+        // SAFETY: serve.c's trampoline gives up the program it passes; no other code frees or uses it after.
+        let Some(program) = (unsafe { wcontainers_mesa_compiler_direct::ReceivedCompute::taking(program) }) else { return 0 };
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let held = Held::<G>::new();
+        let owned = state.owned(&held);
+        context.create_compute_state(program, &owned).map_or(0, |made| served.compute_shaders.insert(made))
+    })
+}
+
+/// Mesa's `pipe_context.bind_compute_state`, from its trampoline in serve.c.
+extern "C" fn bind_compute_state<G: Servable>(screen: usize, context: usize, state: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let object = if state == 0 { None } else {
+            let Some(object) = served.compute_shaders.get(state) else { return };
+            Some(object)
+        };
+        context.bind_compute_state(object.as_deref().map(Shield::get));
+    })
+}
+
+/// Mesa's `pipe_context.delete_compute_state`, from its trampoline in serve.c.
+extern "C" fn delete_compute_state<G: Servable>(screen: usize, context: usize, state: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(object) = served.compute_shaders.take(state) else { return };
+        context.delete_compute_state(object.into_inner());
+    })
+}
+
 /// Mesa's `pipe_screen.shader_caps[stage]`, asked once by serve.c while it makes the screen: zero (Mesa sets no default)
 /// as the implementation changes it; zero where the implementation panics.
 extern "C" fn shader_caps<G: Servable>(screen: usize, _context: usize, stage: i32) -> FlatShaderCaps {
@@ -1095,5 +1392,68 @@ mod tests {
         drop(served);
         assert_eq!(log.deaths(), ["Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "VertexElements", "SamplerView", "context", "Resource", "screen"]);
         assert_eq!(log.alive(), 0, "everything of the screen died");
+    }
+
+    /// A program's plain data with a value past its width, or a flag other than 0 or 1, is refused, as C cannot pass it.
+    ///
+    /// Each of a streamed output's six bit-fields (p_state.h: register_index 6 bits, start_component 2, num_components 3,
+    /// output_buffer 3, dst_offset 16, stream 2) one past its most, and the flag 2; each at its most is taken as given.
+    #[test]
+    fn program_data_refused_past_each_width() {
+        use crate::flat::{FlatShaderState, FlatStreamOutput, FlatStreamOutputInfo};
+        const NONE: FlatStreamOutput = FlatStreamOutput { register_index: 0, start_component: 0, num_components: 0, output_buffer: 0, dst_offset: 0, stream: 0 };
+        let state = FlatShaderState { stream_output: FlatStreamOutputInfo { num_outputs: 1, stride: [0; 4], output: [NONE; 128] }, report_compile_error: 0 };
+        let with = |output: FlatStreamOutput| FlatShaderState { stream_output: FlatStreamOutputInfo { output: [output; 128], ..state.stream_output }, ..state };
+        let held = crate::held::Held::<Recording>::new();
+        let output = |which: usize, value: u32| match which {
+            0 => FlatStreamOutput { register_index: value, ..NONE },
+            1 => FlatStreamOutput { start_component: value, ..NONE },
+            2 => FlatStreamOutput { num_components: value, ..NONE },
+            3 => FlatStreamOutput { output_buffer: value, ..NONE },
+            4 => FlatStreamOutput { dst_offset: value, ..NONE },
+            _ => FlatStreamOutput { stream: value, ..NONE },
+        };
+        for (which, width) in [6_u32, 2, 3, 3, 16, 2].into_iter().enumerate() {
+            assert!(with(output(which, 1 << width)).owned(&held).is_none(), "field {which}: one past its {width} bits");
+            let most = output(which, (1 << width) - 1);
+            let taken = with(most).owned(&held).map(|owned| owned.stream_output.output[0]);
+            let expected = wcontainers_gallium::StreamOutput { register_index: most.register_index, start_component: most.start_component, num_components: most.num_components, output_buffer: most.output_buffer, dst_offset: most.dst_offset, stream: most.stream };
+            assert_eq!(taken, Some(expected), "field {which}: at its most");
+        }
+        assert!(FlatShaderState { report_compile_error: 2, ..state }.owned(&held).is_none(), "a flag of 2");
+        assert_eq!(FlatShaderState { report_compile_error: 1, ..state }.owned(&held).map(|owned| owned.report_compile_error), Some(true), "a flag of 1");
+    }
+
+    /// A program given on a screen not served or a context not held is refused and given back.
+    ///
+    /// `taking` comes first, so the program's drop gives it back: nothing reaches the implementation and nothing is left
+    /// (LeakSanitizer's check, in a build with it).
+    #[cfg(all(mesa, feature = "hostile"))]
+    #[test]
+    fn programs_on_keys_not_held_are_given_back() {
+        #[expect(unsafe_code, reason = "caller.c defines wc_caller_program and wc_caller_leaks_now as declared here")]
+        unsafe extern "C" {
+            fn wc_caller_program(stage: i32) -> *mut core::ffi::c_void;
+            fn wc_caller_leaks_now() -> i32;
+        }
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        let none = crate::flat::FlatStreamOutput { register_index: 0, start_component: 0, num_components: 0, output_buffer: 0, dst_offset: 0, stream: 0 };
+        let state = crate::flat::FlatShaderState { stream_output: crate::flat::FlatStreamOutputInfo { num_outputs: 0, stride: [0; 4], output: [none; 128] }, report_compile_error: 0 };
+        for (screen, given) in [(NEVER_HANDED_OUT, context), (key, NEVER_HANDED_OUT)] {
+            #[expect(unsafe_code, reason = "caller.c: wc_caller_program makes a nir_shader of the stage given and returns it")]
+            // SAFETY: a plain call of our own C function.
+            let program = unsafe { wc_caller_program(wcontainers_gallium::values::MesaShaderStage::MESA_SHADER_FRAGMENT.0) };
+            assert_eq!(super::create_fs_state::<Recording>(screen, given, program, state), 0, "a program on a screen or a context not held");
+        }
+        assert_eq!(log.calls().len(), 1, "nothing reached the implementation after the context: {:?}", log.calls());
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_leaks_now reads nothing of ours and returns a number")]
+        // SAFETY: a plain call of our own C function.
+        let leaks = unsafe { wc_caller_leaks_now() };
+        assert_eq!(leaks, 0, "the programs refused were given back");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context's destroy");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
     }
 }

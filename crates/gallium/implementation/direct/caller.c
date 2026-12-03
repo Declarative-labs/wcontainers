@@ -11,7 +11,9 @@
 #include "pipe/p_defines.h"
 #include "pipe/p_screen.h"
 #include "pipe/p_state.h"
+#include "compiler/nir/nir.h"
 #include "util/blend.h"
+#include "util/ralloc.h"
 #include "util/u_screen.h"
 
 int wc_caller_cases(void);
@@ -42,6 +44,11 @@ int wc_caller_mixed_view(uintptr_t address);
 uintptr_t wc_caller_context(uintptr_t address);
 void wc_caller_context_destroy(uintptr_t context);
 int wc_caller_slots(uintptr_t context, int call, uint32_t start, uint32_t count, uint32_t unbind);
+uintptr_t wc_caller_program(int32_t stage);
+void wc_caller_program_free(uintptr_t program);
+uintptr_t wc_caller_program_create(uintptr_t context, int which, int given, uint32_t form, uintptr_t program, int filled, uint32_t num_outputs);
+void wc_caller_program_bind(uintptr_t context, int which, uintptr_t state);
+void wc_caller_program_delete(uintptr_t context, int which, uintptr_t state);
 /* serve.c's: how many objects of C's (contexts, resources, sampler views) the screen at `address` holds. */
 size_t wc_gallium_held(uintptr_t address);
 /* serve.c's: asks for its allocation `count` from now on this thread to be refused (negative: none). */
@@ -1365,6 +1372,17 @@ int wc_caller_framebuffer(uintptr_t first, uintptr_t second)
 /* States of every kind, a resource and a view of it made and never given back, then the context destroyed, a second
  * context never destroyed, and the screen destroyed: the implementation's values, and what serve.c holds for them, end
  * with the screen. 0 when each was made; the screen is destroyed. */
+/* One program of each stage made through `ctx` and never given back: 1 when each is made. */
+static int left_programs(struct pipe_context *ctx)
+{
+    static const mesa_shader_stage stages[] = {MESA_SHADER_VERTEX, MESA_SHADER_FRAGMENT, MESA_SHADER_GEOMETRY, MESA_SHADER_TESS_CTRL, MESA_SHADER_TESS_EVAL, MESA_SHADER_COMPUTE};
+    for (int which = 0; which < 6; which++) {
+        if (!wc_caller_program_create((uintptr_t)ctx, which, 1, PIPE_SHADER_IR_NIR, wc_caller_program(stages[which]), 1, 0))
+            return 0;
+    }
+    return 1;
+}
+
 int wc_caller_left_behind(uintptr_t address)
 {
     struct pipe_screen *screen = (struct pipe_screen *)address;
@@ -1385,7 +1403,8 @@ int wc_caller_left_behind(uintptr_t address)
     struct pipe_resource *resource = NULL;
     if (!made_blend(ctx) || !made_rasterizer(ctx) || !made_sampler(ctx, 0.0f, 1.0f) || !made_sampler(ctx, 1.0f, 2.0f) ||
         !ctx->create_depth_stencil_alpha_state(ctx, &depth) || !ctx->create_vertex_elements_state(ctx, 1, &element) ||
-        !(resource = screen->resource_create(screen, &templat)) || !ctx->create_sampler_view(ctx, resource, &view_templat))
+        !(resource = screen->resource_create(screen, &templat)) || !ctx->create_sampler_view(ctx, resource, &view_templat) ||
+        !left_programs(ctx))
         status = 2;
     ctx->destroy(ctx);
     if (!screen->context_create(screen, NULL, 0))
@@ -4032,4 +4051,910 @@ int wc_caller_two_screens(uintptr_t first, uintptr_t second)
     ctx->destroy(ctx);
     one->destroy(one);
     return 0;
+}
+
+/* The plain data beside a program with every field the trait carries set to a value of its own (written by the
+ * generator, which states in tests/served.rs the structure the implementation must receive); the program is the
+ * caller's to set. */
+static void filled_shader_state(struct pipe_shader_state *state)
+{
+    memset(state, 0, sizeof *state);
+    state->stream_output.num_outputs = 128;
+    state->stream_output.stride[0] = 8002;
+    state->stream_output.stride[1] = 8003;
+    state->stream_output.stride[2] = 8004;
+    state->stream_output.stride[3] = 8005;
+    state->stream_output.output[0].register_index = 14;
+    state->stream_output.output[0].start_component = 3;
+    state->stream_output.output[0].num_components = 2;
+    state->stream_output.output[0].output_buffer = 3;
+    state->stream_output.output[0].dst_offset = 7011;
+    state->stream_output.output[0].stream = 1;
+    state->stream_output.output[1].register_index = 20;
+    state->stream_output.output[1].start_component = 3;
+    state->stream_output.output[1].num_components = 1;
+    state->stream_output.output[1].output_buffer = 2;
+    state->stream_output.output[1].dst_offset = 7017;
+    state->stream_output.output[1].stream = 1;
+    state->stream_output.output[2].register_index = 26;
+    state->stream_output.output[2].start_component = 3;
+    state->stream_output.output[2].num_components = 7;
+    state->stream_output.output[2].output_buffer = 1;
+    state->stream_output.output[2].dst_offset = 7023;
+    state->stream_output.output[2].stream = 1;
+    state->stream_output.output[3].register_index = 32;
+    state->stream_output.output[3].start_component = 3;
+    state->stream_output.output[3].num_components = 6;
+    state->stream_output.output[3].output_buffer = 7;
+    state->stream_output.output[3].dst_offset = 7029;
+    state->stream_output.output[3].stream = 1;
+    state->stream_output.output[4].register_index = 38;
+    state->stream_output.output[4].start_component = 3;
+    state->stream_output.output[4].num_components = 5;
+    state->stream_output.output[4].output_buffer = 6;
+    state->stream_output.output[4].dst_offset = 7035;
+    state->stream_output.output[4].stream = 1;
+    state->stream_output.output[5].register_index = 44;
+    state->stream_output.output[5].start_component = 3;
+    state->stream_output.output[5].num_components = 4;
+    state->stream_output.output[5].output_buffer = 5;
+    state->stream_output.output[5].dst_offset = 7041;
+    state->stream_output.output[5].stream = 1;
+    state->stream_output.output[6].register_index = 50;
+    state->stream_output.output[6].start_component = 3;
+    state->stream_output.output[6].num_components = 3;
+    state->stream_output.output[6].output_buffer = 4;
+    state->stream_output.output[6].dst_offset = 7047;
+    state->stream_output.output[6].stream = 1;
+    state->stream_output.output[7].register_index = 56;
+    state->stream_output.output[7].start_component = 3;
+    state->stream_output.output[7].num_components = 2;
+    state->stream_output.output[7].output_buffer = 3;
+    state->stream_output.output[7].dst_offset = 7053;
+    state->stream_output.output[7].stream = 1;
+    state->stream_output.output[8].register_index = 62;
+    state->stream_output.output[8].start_component = 3;
+    state->stream_output.output[8].num_components = 1;
+    state->stream_output.output[8].output_buffer = 2;
+    state->stream_output.output[8].dst_offset = 7059;
+    state->stream_output.output[8].stream = 1;
+    state->stream_output.output[9].register_index = 5;
+    state->stream_output.output[9].start_component = 3;
+    state->stream_output.output[9].num_components = 7;
+    state->stream_output.output[9].output_buffer = 1;
+    state->stream_output.output[9].dst_offset = 7065;
+    state->stream_output.output[9].stream = 1;
+    state->stream_output.output[10].register_index = 11;
+    state->stream_output.output[10].start_component = 3;
+    state->stream_output.output[10].num_components = 6;
+    state->stream_output.output[10].output_buffer = 7;
+    state->stream_output.output[10].dst_offset = 7071;
+    state->stream_output.output[10].stream = 1;
+    state->stream_output.output[11].register_index = 17;
+    state->stream_output.output[11].start_component = 3;
+    state->stream_output.output[11].num_components = 5;
+    state->stream_output.output[11].output_buffer = 6;
+    state->stream_output.output[11].dst_offset = 7077;
+    state->stream_output.output[11].stream = 1;
+    state->stream_output.output[12].register_index = 23;
+    state->stream_output.output[12].start_component = 3;
+    state->stream_output.output[12].num_components = 4;
+    state->stream_output.output[12].output_buffer = 5;
+    state->stream_output.output[12].dst_offset = 7083;
+    state->stream_output.output[12].stream = 1;
+    state->stream_output.output[13].register_index = 29;
+    state->stream_output.output[13].start_component = 3;
+    state->stream_output.output[13].num_components = 3;
+    state->stream_output.output[13].output_buffer = 4;
+    state->stream_output.output[13].dst_offset = 7089;
+    state->stream_output.output[13].stream = 1;
+    state->stream_output.output[14].register_index = 35;
+    state->stream_output.output[14].start_component = 3;
+    state->stream_output.output[14].num_components = 2;
+    state->stream_output.output[14].output_buffer = 3;
+    state->stream_output.output[14].dst_offset = 7095;
+    state->stream_output.output[14].stream = 1;
+    state->stream_output.output[15].register_index = 41;
+    state->stream_output.output[15].start_component = 3;
+    state->stream_output.output[15].num_components = 1;
+    state->stream_output.output[15].output_buffer = 2;
+    state->stream_output.output[15].dst_offset = 7101;
+    state->stream_output.output[15].stream = 1;
+    state->stream_output.output[16].register_index = 47;
+    state->stream_output.output[16].start_component = 3;
+    state->stream_output.output[16].num_components = 7;
+    state->stream_output.output[16].output_buffer = 1;
+    state->stream_output.output[16].dst_offset = 7107;
+    state->stream_output.output[16].stream = 1;
+    state->stream_output.output[17].register_index = 53;
+    state->stream_output.output[17].start_component = 3;
+    state->stream_output.output[17].num_components = 6;
+    state->stream_output.output[17].output_buffer = 7;
+    state->stream_output.output[17].dst_offset = 7113;
+    state->stream_output.output[17].stream = 1;
+    state->stream_output.output[18].register_index = 59;
+    state->stream_output.output[18].start_component = 3;
+    state->stream_output.output[18].num_components = 5;
+    state->stream_output.output[18].output_buffer = 6;
+    state->stream_output.output[18].dst_offset = 7119;
+    state->stream_output.output[18].stream = 1;
+    state->stream_output.output[19].register_index = 2;
+    state->stream_output.output[19].start_component = 3;
+    state->stream_output.output[19].num_components = 4;
+    state->stream_output.output[19].output_buffer = 5;
+    state->stream_output.output[19].dst_offset = 7125;
+    state->stream_output.output[19].stream = 1;
+    state->stream_output.output[20].register_index = 8;
+    state->stream_output.output[20].start_component = 3;
+    state->stream_output.output[20].num_components = 3;
+    state->stream_output.output[20].output_buffer = 4;
+    state->stream_output.output[20].dst_offset = 7131;
+    state->stream_output.output[20].stream = 1;
+    state->stream_output.output[21].register_index = 14;
+    state->stream_output.output[21].start_component = 3;
+    state->stream_output.output[21].num_components = 2;
+    state->stream_output.output[21].output_buffer = 3;
+    state->stream_output.output[21].dst_offset = 7137;
+    state->stream_output.output[21].stream = 1;
+    state->stream_output.output[22].register_index = 20;
+    state->stream_output.output[22].start_component = 3;
+    state->stream_output.output[22].num_components = 1;
+    state->stream_output.output[22].output_buffer = 2;
+    state->stream_output.output[22].dst_offset = 7143;
+    state->stream_output.output[22].stream = 1;
+    state->stream_output.output[23].register_index = 26;
+    state->stream_output.output[23].start_component = 3;
+    state->stream_output.output[23].num_components = 7;
+    state->stream_output.output[23].output_buffer = 1;
+    state->stream_output.output[23].dst_offset = 7149;
+    state->stream_output.output[23].stream = 1;
+    state->stream_output.output[24].register_index = 32;
+    state->stream_output.output[24].start_component = 3;
+    state->stream_output.output[24].num_components = 6;
+    state->stream_output.output[24].output_buffer = 7;
+    state->stream_output.output[24].dst_offset = 7155;
+    state->stream_output.output[24].stream = 1;
+    state->stream_output.output[25].register_index = 38;
+    state->stream_output.output[25].start_component = 3;
+    state->stream_output.output[25].num_components = 5;
+    state->stream_output.output[25].output_buffer = 6;
+    state->stream_output.output[25].dst_offset = 7161;
+    state->stream_output.output[25].stream = 1;
+    state->stream_output.output[26].register_index = 44;
+    state->stream_output.output[26].start_component = 3;
+    state->stream_output.output[26].num_components = 4;
+    state->stream_output.output[26].output_buffer = 5;
+    state->stream_output.output[26].dst_offset = 7167;
+    state->stream_output.output[26].stream = 1;
+    state->stream_output.output[27].register_index = 50;
+    state->stream_output.output[27].start_component = 3;
+    state->stream_output.output[27].num_components = 3;
+    state->stream_output.output[27].output_buffer = 4;
+    state->stream_output.output[27].dst_offset = 7173;
+    state->stream_output.output[27].stream = 1;
+    state->stream_output.output[28].register_index = 56;
+    state->stream_output.output[28].start_component = 3;
+    state->stream_output.output[28].num_components = 2;
+    state->stream_output.output[28].output_buffer = 3;
+    state->stream_output.output[28].dst_offset = 7179;
+    state->stream_output.output[28].stream = 1;
+    state->stream_output.output[29].register_index = 62;
+    state->stream_output.output[29].start_component = 3;
+    state->stream_output.output[29].num_components = 1;
+    state->stream_output.output[29].output_buffer = 2;
+    state->stream_output.output[29].dst_offset = 7185;
+    state->stream_output.output[29].stream = 1;
+    state->stream_output.output[30].register_index = 5;
+    state->stream_output.output[30].start_component = 3;
+    state->stream_output.output[30].num_components = 7;
+    state->stream_output.output[30].output_buffer = 1;
+    state->stream_output.output[30].dst_offset = 7191;
+    state->stream_output.output[30].stream = 1;
+    state->stream_output.output[31].register_index = 11;
+    state->stream_output.output[31].start_component = 3;
+    state->stream_output.output[31].num_components = 6;
+    state->stream_output.output[31].output_buffer = 7;
+    state->stream_output.output[31].dst_offset = 7197;
+    state->stream_output.output[31].stream = 1;
+    state->stream_output.output[32].register_index = 17;
+    state->stream_output.output[32].start_component = 3;
+    state->stream_output.output[32].num_components = 5;
+    state->stream_output.output[32].output_buffer = 6;
+    state->stream_output.output[32].dst_offset = 7203;
+    state->stream_output.output[32].stream = 1;
+    state->stream_output.output[33].register_index = 23;
+    state->stream_output.output[33].start_component = 3;
+    state->stream_output.output[33].num_components = 4;
+    state->stream_output.output[33].output_buffer = 5;
+    state->stream_output.output[33].dst_offset = 7209;
+    state->stream_output.output[33].stream = 1;
+    state->stream_output.output[34].register_index = 29;
+    state->stream_output.output[34].start_component = 3;
+    state->stream_output.output[34].num_components = 3;
+    state->stream_output.output[34].output_buffer = 4;
+    state->stream_output.output[34].dst_offset = 7215;
+    state->stream_output.output[34].stream = 1;
+    state->stream_output.output[35].register_index = 35;
+    state->stream_output.output[35].start_component = 3;
+    state->stream_output.output[35].num_components = 2;
+    state->stream_output.output[35].output_buffer = 3;
+    state->stream_output.output[35].dst_offset = 7221;
+    state->stream_output.output[35].stream = 1;
+    state->stream_output.output[36].register_index = 41;
+    state->stream_output.output[36].start_component = 3;
+    state->stream_output.output[36].num_components = 1;
+    state->stream_output.output[36].output_buffer = 2;
+    state->stream_output.output[36].dst_offset = 7227;
+    state->stream_output.output[36].stream = 1;
+    state->stream_output.output[37].register_index = 47;
+    state->stream_output.output[37].start_component = 3;
+    state->stream_output.output[37].num_components = 7;
+    state->stream_output.output[37].output_buffer = 1;
+    state->stream_output.output[37].dst_offset = 7233;
+    state->stream_output.output[37].stream = 1;
+    state->stream_output.output[38].register_index = 53;
+    state->stream_output.output[38].start_component = 3;
+    state->stream_output.output[38].num_components = 6;
+    state->stream_output.output[38].output_buffer = 7;
+    state->stream_output.output[38].dst_offset = 7239;
+    state->stream_output.output[38].stream = 1;
+    state->stream_output.output[39].register_index = 59;
+    state->stream_output.output[39].start_component = 3;
+    state->stream_output.output[39].num_components = 5;
+    state->stream_output.output[39].output_buffer = 6;
+    state->stream_output.output[39].dst_offset = 7245;
+    state->stream_output.output[39].stream = 1;
+    state->stream_output.output[40].register_index = 2;
+    state->stream_output.output[40].start_component = 3;
+    state->stream_output.output[40].num_components = 4;
+    state->stream_output.output[40].output_buffer = 5;
+    state->stream_output.output[40].dst_offset = 7251;
+    state->stream_output.output[40].stream = 1;
+    state->stream_output.output[41].register_index = 8;
+    state->stream_output.output[41].start_component = 3;
+    state->stream_output.output[41].num_components = 3;
+    state->stream_output.output[41].output_buffer = 4;
+    state->stream_output.output[41].dst_offset = 7257;
+    state->stream_output.output[41].stream = 1;
+    state->stream_output.output[42].register_index = 14;
+    state->stream_output.output[42].start_component = 3;
+    state->stream_output.output[42].num_components = 2;
+    state->stream_output.output[42].output_buffer = 3;
+    state->stream_output.output[42].dst_offset = 7263;
+    state->stream_output.output[42].stream = 1;
+    state->stream_output.output[43].register_index = 20;
+    state->stream_output.output[43].start_component = 3;
+    state->stream_output.output[43].num_components = 1;
+    state->stream_output.output[43].output_buffer = 2;
+    state->stream_output.output[43].dst_offset = 7269;
+    state->stream_output.output[43].stream = 1;
+    state->stream_output.output[44].register_index = 26;
+    state->stream_output.output[44].start_component = 3;
+    state->stream_output.output[44].num_components = 7;
+    state->stream_output.output[44].output_buffer = 1;
+    state->stream_output.output[44].dst_offset = 7275;
+    state->stream_output.output[44].stream = 1;
+    state->stream_output.output[45].register_index = 32;
+    state->stream_output.output[45].start_component = 3;
+    state->stream_output.output[45].num_components = 6;
+    state->stream_output.output[45].output_buffer = 7;
+    state->stream_output.output[45].dst_offset = 7281;
+    state->stream_output.output[45].stream = 1;
+    state->stream_output.output[46].register_index = 38;
+    state->stream_output.output[46].start_component = 3;
+    state->stream_output.output[46].num_components = 5;
+    state->stream_output.output[46].output_buffer = 6;
+    state->stream_output.output[46].dst_offset = 7287;
+    state->stream_output.output[46].stream = 1;
+    state->stream_output.output[47].register_index = 44;
+    state->stream_output.output[47].start_component = 3;
+    state->stream_output.output[47].num_components = 4;
+    state->stream_output.output[47].output_buffer = 5;
+    state->stream_output.output[47].dst_offset = 7293;
+    state->stream_output.output[47].stream = 1;
+    state->stream_output.output[48].register_index = 50;
+    state->stream_output.output[48].start_component = 3;
+    state->stream_output.output[48].num_components = 3;
+    state->stream_output.output[48].output_buffer = 4;
+    state->stream_output.output[48].dst_offset = 7299;
+    state->stream_output.output[48].stream = 1;
+    state->stream_output.output[49].register_index = 56;
+    state->stream_output.output[49].start_component = 3;
+    state->stream_output.output[49].num_components = 2;
+    state->stream_output.output[49].output_buffer = 3;
+    state->stream_output.output[49].dst_offset = 7305;
+    state->stream_output.output[49].stream = 1;
+    state->stream_output.output[50].register_index = 62;
+    state->stream_output.output[50].start_component = 3;
+    state->stream_output.output[50].num_components = 1;
+    state->stream_output.output[50].output_buffer = 2;
+    state->stream_output.output[50].dst_offset = 7311;
+    state->stream_output.output[50].stream = 1;
+    state->stream_output.output[51].register_index = 5;
+    state->stream_output.output[51].start_component = 3;
+    state->stream_output.output[51].num_components = 7;
+    state->stream_output.output[51].output_buffer = 1;
+    state->stream_output.output[51].dst_offset = 7317;
+    state->stream_output.output[51].stream = 1;
+    state->stream_output.output[52].register_index = 11;
+    state->stream_output.output[52].start_component = 3;
+    state->stream_output.output[52].num_components = 6;
+    state->stream_output.output[52].output_buffer = 7;
+    state->stream_output.output[52].dst_offset = 7323;
+    state->stream_output.output[52].stream = 1;
+    state->stream_output.output[53].register_index = 17;
+    state->stream_output.output[53].start_component = 3;
+    state->stream_output.output[53].num_components = 5;
+    state->stream_output.output[53].output_buffer = 6;
+    state->stream_output.output[53].dst_offset = 7329;
+    state->stream_output.output[53].stream = 1;
+    state->stream_output.output[54].register_index = 23;
+    state->stream_output.output[54].start_component = 3;
+    state->stream_output.output[54].num_components = 4;
+    state->stream_output.output[54].output_buffer = 5;
+    state->stream_output.output[54].dst_offset = 7335;
+    state->stream_output.output[54].stream = 1;
+    state->stream_output.output[55].register_index = 29;
+    state->stream_output.output[55].start_component = 3;
+    state->stream_output.output[55].num_components = 3;
+    state->stream_output.output[55].output_buffer = 4;
+    state->stream_output.output[55].dst_offset = 7341;
+    state->stream_output.output[55].stream = 1;
+    state->stream_output.output[56].register_index = 35;
+    state->stream_output.output[56].start_component = 3;
+    state->stream_output.output[56].num_components = 2;
+    state->stream_output.output[56].output_buffer = 3;
+    state->stream_output.output[56].dst_offset = 7347;
+    state->stream_output.output[56].stream = 1;
+    state->stream_output.output[57].register_index = 41;
+    state->stream_output.output[57].start_component = 3;
+    state->stream_output.output[57].num_components = 1;
+    state->stream_output.output[57].output_buffer = 2;
+    state->stream_output.output[57].dst_offset = 7353;
+    state->stream_output.output[57].stream = 1;
+    state->stream_output.output[58].register_index = 47;
+    state->stream_output.output[58].start_component = 3;
+    state->stream_output.output[58].num_components = 7;
+    state->stream_output.output[58].output_buffer = 1;
+    state->stream_output.output[58].dst_offset = 7359;
+    state->stream_output.output[58].stream = 1;
+    state->stream_output.output[59].register_index = 53;
+    state->stream_output.output[59].start_component = 3;
+    state->stream_output.output[59].num_components = 6;
+    state->stream_output.output[59].output_buffer = 7;
+    state->stream_output.output[59].dst_offset = 7365;
+    state->stream_output.output[59].stream = 1;
+    state->stream_output.output[60].register_index = 59;
+    state->stream_output.output[60].start_component = 3;
+    state->stream_output.output[60].num_components = 5;
+    state->stream_output.output[60].output_buffer = 6;
+    state->stream_output.output[60].dst_offset = 7371;
+    state->stream_output.output[60].stream = 1;
+    state->stream_output.output[61].register_index = 2;
+    state->stream_output.output[61].start_component = 3;
+    state->stream_output.output[61].num_components = 4;
+    state->stream_output.output[61].output_buffer = 5;
+    state->stream_output.output[61].dst_offset = 7377;
+    state->stream_output.output[61].stream = 1;
+    state->stream_output.output[62].register_index = 8;
+    state->stream_output.output[62].start_component = 3;
+    state->stream_output.output[62].num_components = 3;
+    state->stream_output.output[62].output_buffer = 4;
+    state->stream_output.output[62].dst_offset = 7383;
+    state->stream_output.output[62].stream = 1;
+    state->stream_output.output[63].register_index = 14;
+    state->stream_output.output[63].start_component = 3;
+    state->stream_output.output[63].num_components = 2;
+    state->stream_output.output[63].output_buffer = 3;
+    state->stream_output.output[63].dst_offset = 7389;
+    state->stream_output.output[63].stream = 1;
+    state->stream_output.output[64].register_index = 20;
+    state->stream_output.output[64].start_component = 3;
+    state->stream_output.output[64].num_components = 1;
+    state->stream_output.output[64].output_buffer = 2;
+    state->stream_output.output[64].dst_offset = 7395;
+    state->stream_output.output[64].stream = 1;
+    state->stream_output.output[65].register_index = 26;
+    state->stream_output.output[65].start_component = 3;
+    state->stream_output.output[65].num_components = 7;
+    state->stream_output.output[65].output_buffer = 1;
+    state->stream_output.output[65].dst_offset = 7401;
+    state->stream_output.output[65].stream = 1;
+    state->stream_output.output[66].register_index = 32;
+    state->stream_output.output[66].start_component = 3;
+    state->stream_output.output[66].num_components = 6;
+    state->stream_output.output[66].output_buffer = 7;
+    state->stream_output.output[66].dst_offset = 7407;
+    state->stream_output.output[66].stream = 1;
+    state->stream_output.output[67].register_index = 38;
+    state->stream_output.output[67].start_component = 3;
+    state->stream_output.output[67].num_components = 5;
+    state->stream_output.output[67].output_buffer = 6;
+    state->stream_output.output[67].dst_offset = 7413;
+    state->stream_output.output[67].stream = 1;
+    state->stream_output.output[68].register_index = 44;
+    state->stream_output.output[68].start_component = 3;
+    state->stream_output.output[68].num_components = 4;
+    state->stream_output.output[68].output_buffer = 5;
+    state->stream_output.output[68].dst_offset = 7419;
+    state->stream_output.output[68].stream = 1;
+    state->stream_output.output[69].register_index = 50;
+    state->stream_output.output[69].start_component = 3;
+    state->stream_output.output[69].num_components = 3;
+    state->stream_output.output[69].output_buffer = 4;
+    state->stream_output.output[69].dst_offset = 7425;
+    state->stream_output.output[69].stream = 1;
+    state->stream_output.output[70].register_index = 56;
+    state->stream_output.output[70].start_component = 3;
+    state->stream_output.output[70].num_components = 2;
+    state->stream_output.output[70].output_buffer = 3;
+    state->stream_output.output[70].dst_offset = 7431;
+    state->stream_output.output[70].stream = 1;
+    state->stream_output.output[71].register_index = 62;
+    state->stream_output.output[71].start_component = 3;
+    state->stream_output.output[71].num_components = 1;
+    state->stream_output.output[71].output_buffer = 2;
+    state->stream_output.output[71].dst_offset = 7437;
+    state->stream_output.output[71].stream = 1;
+    state->stream_output.output[72].register_index = 5;
+    state->stream_output.output[72].start_component = 3;
+    state->stream_output.output[72].num_components = 7;
+    state->stream_output.output[72].output_buffer = 1;
+    state->stream_output.output[72].dst_offset = 7443;
+    state->stream_output.output[72].stream = 1;
+    state->stream_output.output[73].register_index = 11;
+    state->stream_output.output[73].start_component = 3;
+    state->stream_output.output[73].num_components = 6;
+    state->stream_output.output[73].output_buffer = 7;
+    state->stream_output.output[73].dst_offset = 7449;
+    state->stream_output.output[73].stream = 1;
+    state->stream_output.output[74].register_index = 17;
+    state->stream_output.output[74].start_component = 3;
+    state->stream_output.output[74].num_components = 5;
+    state->stream_output.output[74].output_buffer = 6;
+    state->stream_output.output[74].dst_offset = 7455;
+    state->stream_output.output[74].stream = 1;
+    state->stream_output.output[75].register_index = 23;
+    state->stream_output.output[75].start_component = 3;
+    state->stream_output.output[75].num_components = 4;
+    state->stream_output.output[75].output_buffer = 5;
+    state->stream_output.output[75].dst_offset = 7461;
+    state->stream_output.output[75].stream = 1;
+    state->stream_output.output[76].register_index = 29;
+    state->stream_output.output[76].start_component = 3;
+    state->stream_output.output[76].num_components = 3;
+    state->stream_output.output[76].output_buffer = 4;
+    state->stream_output.output[76].dst_offset = 7467;
+    state->stream_output.output[76].stream = 1;
+    state->stream_output.output[77].register_index = 35;
+    state->stream_output.output[77].start_component = 3;
+    state->stream_output.output[77].num_components = 2;
+    state->stream_output.output[77].output_buffer = 3;
+    state->stream_output.output[77].dst_offset = 7473;
+    state->stream_output.output[77].stream = 1;
+    state->stream_output.output[78].register_index = 41;
+    state->stream_output.output[78].start_component = 3;
+    state->stream_output.output[78].num_components = 1;
+    state->stream_output.output[78].output_buffer = 2;
+    state->stream_output.output[78].dst_offset = 7479;
+    state->stream_output.output[78].stream = 1;
+    state->stream_output.output[79].register_index = 47;
+    state->stream_output.output[79].start_component = 3;
+    state->stream_output.output[79].num_components = 7;
+    state->stream_output.output[79].output_buffer = 1;
+    state->stream_output.output[79].dst_offset = 7485;
+    state->stream_output.output[79].stream = 1;
+    state->stream_output.output[80].register_index = 53;
+    state->stream_output.output[80].start_component = 3;
+    state->stream_output.output[80].num_components = 6;
+    state->stream_output.output[80].output_buffer = 7;
+    state->stream_output.output[80].dst_offset = 7491;
+    state->stream_output.output[80].stream = 1;
+    state->stream_output.output[81].register_index = 59;
+    state->stream_output.output[81].start_component = 3;
+    state->stream_output.output[81].num_components = 5;
+    state->stream_output.output[81].output_buffer = 6;
+    state->stream_output.output[81].dst_offset = 7497;
+    state->stream_output.output[81].stream = 1;
+    state->stream_output.output[82].register_index = 2;
+    state->stream_output.output[82].start_component = 3;
+    state->stream_output.output[82].num_components = 4;
+    state->stream_output.output[82].output_buffer = 5;
+    state->stream_output.output[82].dst_offset = 7503;
+    state->stream_output.output[82].stream = 1;
+    state->stream_output.output[83].register_index = 8;
+    state->stream_output.output[83].start_component = 3;
+    state->stream_output.output[83].num_components = 3;
+    state->stream_output.output[83].output_buffer = 4;
+    state->stream_output.output[83].dst_offset = 7509;
+    state->stream_output.output[83].stream = 1;
+    state->stream_output.output[84].register_index = 14;
+    state->stream_output.output[84].start_component = 3;
+    state->stream_output.output[84].num_components = 2;
+    state->stream_output.output[84].output_buffer = 3;
+    state->stream_output.output[84].dst_offset = 7515;
+    state->stream_output.output[84].stream = 1;
+    state->stream_output.output[85].register_index = 20;
+    state->stream_output.output[85].start_component = 3;
+    state->stream_output.output[85].num_components = 1;
+    state->stream_output.output[85].output_buffer = 2;
+    state->stream_output.output[85].dst_offset = 7521;
+    state->stream_output.output[85].stream = 1;
+    state->stream_output.output[86].register_index = 26;
+    state->stream_output.output[86].start_component = 3;
+    state->stream_output.output[86].num_components = 7;
+    state->stream_output.output[86].output_buffer = 1;
+    state->stream_output.output[86].dst_offset = 7527;
+    state->stream_output.output[86].stream = 1;
+    state->stream_output.output[87].register_index = 32;
+    state->stream_output.output[87].start_component = 3;
+    state->stream_output.output[87].num_components = 6;
+    state->stream_output.output[87].output_buffer = 7;
+    state->stream_output.output[87].dst_offset = 7533;
+    state->stream_output.output[87].stream = 1;
+    state->stream_output.output[88].register_index = 38;
+    state->stream_output.output[88].start_component = 3;
+    state->stream_output.output[88].num_components = 5;
+    state->stream_output.output[88].output_buffer = 6;
+    state->stream_output.output[88].dst_offset = 7539;
+    state->stream_output.output[88].stream = 1;
+    state->stream_output.output[89].register_index = 44;
+    state->stream_output.output[89].start_component = 3;
+    state->stream_output.output[89].num_components = 4;
+    state->stream_output.output[89].output_buffer = 5;
+    state->stream_output.output[89].dst_offset = 7545;
+    state->stream_output.output[89].stream = 1;
+    state->stream_output.output[90].register_index = 50;
+    state->stream_output.output[90].start_component = 3;
+    state->stream_output.output[90].num_components = 3;
+    state->stream_output.output[90].output_buffer = 4;
+    state->stream_output.output[90].dst_offset = 7551;
+    state->stream_output.output[90].stream = 1;
+    state->stream_output.output[91].register_index = 56;
+    state->stream_output.output[91].start_component = 3;
+    state->stream_output.output[91].num_components = 2;
+    state->stream_output.output[91].output_buffer = 3;
+    state->stream_output.output[91].dst_offset = 7557;
+    state->stream_output.output[91].stream = 1;
+    state->stream_output.output[92].register_index = 62;
+    state->stream_output.output[92].start_component = 3;
+    state->stream_output.output[92].num_components = 1;
+    state->stream_output.output[92].output_buffer = 2;
+    state->stream_output.output[92].dst_offset = 7563;
+    state->stream_output.output[92].stream = 1;
+    state->stream_output.output[93].register_index = 5;
+    state->stream_output.output[93].start_component = 3;
+    state->stream_output.output[93].num_components = 7;
+    state->stream_output.output[93].output_buffer = 1;
+    state->stream_output.output[93].dst_offset = 7569;
+    state->stream_output.output[93].stream = 1;
+    state->stream_output.output[94].register_index = 11;
+    state->stream_output.output[94].start_component = 3;
+    state->stream_output.output[94].num_components = 6;
+    state->stream_output.output[94].output_buffer = 7;
+    state->stream_output.output[94].dst_offset = 7575;
+    state->stream_output.output[94].stream = 1;
+    state->stream_output.output[95].register_index = 17;
+    state->stream_output.output[95].start_component = 3;
+    state->stream_output.output[95].num_components = 5;
+    state->stream_output.output[95].output_buffer = 6;
+    state->stream_output.output[95].dst_offset = 7581;
+    state->stream_output.output[95].stream = 1;
+    state->stream_output.output[96].register_index = 23;
+    state->stream_output.output[96].start_component = 3;
+    state->stream_output.output[96].num_components = 4;
+    state->stream_output.output[96].output_buffer = 5;
+    state->stream_output.output[96].dst_offset = 7587;
+    state->stream_output.output[96].stream = 1;
+    state->stream_output.output[97].register_index = 29;
+    state->stream_output.output[97].start_component = 3;
+    state->stream_output.output[97].num_components = 3;
+    state->stream_output.output[97].output_buffer = 4;
+    state->stream_output.output[97].dst_offset = 7593;
+    state->stream_output.output[97].stream = 1;
+    state->stream_output.output[98].register_index = 35;
+    state->stream_output.output[98].start_component = 3;
+    state->stream_output.output[98].num_components = 2;
+    state->stream_output.output[98].output_buffer = 3;
+    state->stream_output.output[98].dst_offset = 7599;
+    state->stream_output.output[98].stream = 1;
+    state->stream_output.output[99].register_index = 41;
+    state->stream_output.output[99].start_component = 3;
+    state->stream_output.output[99].num_components = 1;
+    state->stream_output.output[99].output_buffer = 2;
+    state->stream_output.output[99].dst_offset = 7605;
+    state->stream_output.output[99].stream = 1;
+    state->stream_output.output[100].register_index = 47;
+    state->stream_output.output[100].start_component = 3;
+    state->stream_output.output[100].num_components = 7;
+    state->stream_output.output[100].output_buffer = 1;
+    state->stream_output.output[100].dst_offset = 7611;
+    state->stream_output.output[100].stream = 1;
+    state->stream_output.output[101].register_index = 53;
+    state->stream_output.output[101].start_component = 3;
+    state->stream_output.output[101].num_components = 6;
+    state->stream_output.output[101].output_buffer = 7;
+    state->stream_output.output[101].dst_offset = 7617;
+    state->stream_output.output[101].stream = 1;
+    state->stream_output.output[102].register_index = 59;
+    state->stream_output.output[102].start_component = 3;
+    state->stream_output.output[102].num_components = 5;
+    state->stream_output.output[102].output_buffer = 6;
+    state->stream_output.output[102].dst_offset = 7623;
+    state->stream_output.output[102].stream = 1;
+    state->stream_output.output[103].register_index = 2;
+    state->stream_output.output[103].start_component = 3;
+    state->stream_output.output[103].num_components = 4;
+    state->stream_output.output[103].output_buffer = 5;
+    state->stream_output.output[103].dst_offset = 7629;
+    state->stream_output.output[103].stream = 1;
+    state->stream_output.output[104].register_index = 8;
+    state->stream_output.output[104].start_component = 3;
+    state->stream_output.output[104].num_components = 3;
+    state->stream_output.output[104].output_buffer = 4;
+    state->stream_output.output[104].dst_offset = 7635;
+    state->stream_output.output[104].stream = 1;
+    state->stream_output.output[105].register_index = 14;
+    state->stream_output.output[105].start_component = 3;
+    state->stream_output.output[105].num_components = 2;
+    state->stream_output.output[105].output_buffer = 3;
+    state->stream_output.output[105].dst_offset = 7641;
+    state->stream_output.output[105].stream = 1;
+    state->stream_output.output[106].register_index = 20;
+    state->stream_output.output[106].start_component = 3;
+    state->stream_output.output[106].num_components = 1;
+    state->stream_output.output[106].output_buffer = 2;
+    state->stream_output.output[106].dst_offset = 7647;
+    state->stream_output.output[106].stream = 1;
+    state->stream_output.output[107].register_index = 26;
+    state->stream_output.output[107].start_component = 3;
+    state->stream_output.output[107].num_components = 7;
+    state->stream_output.output[107].output_buffer = 1;
+    state->stream_output.output[107].dst_offset = 7653;
+    state->stream_output.output[107].stream = 1;
+    state->stream_output.output[108].register_index = 32;
+    state->stream_output.output[108].start_component = 3;
+    state->stream_output.output[108].num_components = 6;
+    state->stream_output.output[108].output_buffer = 7;
+    state->stream_output.output[108].dst_offset = 7659;
+    state->stream_output.output[108].stream = 1;
+    state->stream_output.output[109].register_index = 38;
+    state->stream_output.output[109].start_component = 3;
+    state->stream_output.output[109].num_components = 5;
+    state->stream_output.output[109].output_buffer = 6;
+    state->stream_output.output[109].dst_offset = 7665;
+    state->stream_output.output[109].stream = 1;
+    state->stream_output.output[110].register_index = 44;
+    state->stream_output.output[110].start_component = 3;
+    state->stream_output.output[110].num_components = 4;
+    state->stream_output.output[110].output_buffer = 5;
+    state->stream_output.output[110].dst_offset = 7671;
+    state->stream_output.output[110].stream = 1;
+    state->stream_output.output[111].register_index = 50;
+    state->stream_output.output[111].start_component = 3;
+    state->stream_output.output[111].num_components = 3;
+    state->stream_output.output[111].output_buffer = 4;
+    state->stream_output.output[111].dst_offset = 7677;
+    state->stream_output.output[111].stream = 1;
+    state->stream_output.output[112].register_index = 56;
+    state->stream_output.output[112].start_component = 3;
+    state->stream_output.output[112].num_components = 2;
+    state->stream_output.output[112].output_buffer = 3;
+    state->stream_output.output[112].dst_offset = 7683;
+    state->stream_output.output[112].stream = 1;
+    state->stream_output.output[113].register_index = 62;
+    state->stream_output.output[113].start_component = 3;
+    state->stream_output.output[113].num_components = 1;
+    state->stream_output.output[113].output_buffer = 2;
+    state->stream_output.output[113].dst_offset = 7689;
+    state->stream_output.output[113].stream = 1;
+    state->stream_output.output[114].register_index = 5;
+    state->stream_output.output[114].start_component = 3;
+    state->stream_output.output[114].num_components = 7;
+    state->stream_output.output[114].output_buffer = 1;
+    state->stream_output.output[114].dst_offset = 7695;
+    state->stream_output.output[114].stream = 1;
+    state->stream_output.output[115].register_index = 11;
+    state->stream_output.output[115].start_component = 3;
+    state->stream_output.output[115].num_components = 6;
+    state->stream_output.output[115].output_buffer = 7;
+    state->stream_output.output[115].dst_offset = 7701;
+    state->stream_output.output[115].stream = 1;
+    state->stream_output.output[116].register_index = 17;
+    state->stream_output.output[116].start_component = 3;
+    state->stream_output.output[116].num_components = 5;
+    state->stream_output.output[116].output_buffer = 6;
+    state->stream_output.output[116].dst_offset = 7707;
+    state->stream_output.output[116].stream = 1;
+    state->stream_output.output[117].register_index = 23;
+    state->stream_output.output[117].start_component = 3;
+    state->stream_output.output[117].num_components = 4;
+    state->stream_output.output[117].output_buffer = 5;
+    state->stream_output.output[117].dst_offset = 7713;
+    state->stream_output.output[117].stream = 1;
+    state->stream_output.output[118].register_index = 29;
+    state->stream_output.output[118].start_component = 3;
+    state->stream_output.output[118].num_components = 3;
+    state->stream_output.output[118].output_buffer = 4;
+    state->stream_output.output[118].dst_offset = 7719;
+    state->stream_output.output[118].stream = 1;
+    state->stream_output.output[119].register_index = 35;
+    state->stream_output.output[119].start_component = 3;
+    state->stream_output.output[119].num_components = 2;
+    state->stream_output.output[119].output_buffer = 3;
+    state->stream_output.output[119].dst_offset = 7725;
+    state->stream_output.output[119].stream = 1;
+    state->stream_output.output[120].register_index = 41;
+    state->stream_output.output[120].start_component = 3;
+    state->stream_output.output[120].num_components = 1;
+    state->stream_output.output[120].output_buffer = 2;
+    state->stream_output.output[120].dst_offset = 7731;
+    state->stream_output.output[120].stream = 1;
+    state->stream_output.output[121].register_index = 47;
+    state->stream_output.output[121].start_component = 3;
+    state->stream_output.output[121].num_components = 7;
+    state->stream_output.output[121].output_buffer = 1;
+    state->stream_output.output[121].dst_offset = 7737;
+    state->stream_output.output[121].stream = 1;
+    state->stream_output.output[122].register_index = 53;
+    state->stream_output.output[122].start_component = 3;
+    state->stream_output.output[122].num_components = 6;
+    state->stream_output.output[122].output_buffer = 7;
+    state->stream_output.output[122].dst_offset = 7743;
+    state->stream_output.output[122].stream = 1;
+    state->stream_output.output[123].register_index = 59;
+    state->stream_output.output[123].start_component = 3;
+    state->stream_output.output[123].num_components = 5;
+    state->stream_output.output[123].output_buffer = 6;
+    state->stream_output.output[123].dst_offset = 7749;
+    state->stream_output.output[123].stream = 1;
+    state->stream_output.output[124].register_index = 2;
+    state->stream_output.output[124].start_component = 3;
+    state->stream_output.output[124].num_components = 4;
+    state->stream_output.output[124].output_buffer = 5;
+    state->stream_output.output[124].dst_offset = 7755;
+    state->stream_output.output[124].stream = 1;
+    state->stream_output.output[125].register_index = 8;
+    state->stream_output.output[125].start_component = 3;
+    state->stream_output.output[125].num_components = 3;
+    state->stream_output.output[125].output_buffer = 4;
+    state->stream_output.output[125].dst_offset = 7761;
+    state->stream_output.output[125].stream = 1;
+    state->stream_output.output[126].register_index = 14;
+    state->stream_output.output[126].start_component = 3;
+    state->stream_output.output[126].num_components = 2;
+    state->stream_output.output[126].output_buffer = 3;
+    state->stream_output.output[126].dst_offset = 7767;
+    state->stream_output.output[126].stream = 1;
+    state->stream_output.output[127].register_index = 20;
+    state->stream_output.output[127].start_component = 3;
+    state->stream_output.output[127].num_components = 1;
+    state->stream_output.output[127].output_buffer = 2;
+    state->stream_output.output[127].dst_offset = 7773;
+    state->stream_output.output[127].stream = 1;
+    state->report_compile_error = 1;
+}
+
+static void filled_compute_state(struct pipe_compute_state *state)
+{
+    memset(state, 0, sizeof *state);
+    state->static_shared_mem = 8775;
+}
+
+
+/* A program of the stage `stage` (a mesa_shader_stage) as st/mesa gives a driver one: a nir_shader of its own, with no
+ * parent, as an address. */
+uintptr_t wc_caller_program(int32_t stage)
+{
+    static const nir_shader_compiler_options options;
+    return (uintptr_t)nir_shader_create(NULL, (mesa_shader_stage)stage, &options);
+}
+
+/* A program no driver took given back by its maker. */
+void wc_caller_program_free(uintptr_t program)
+{
+    ralloc_free((void *)program);
+}
+
+/* A program made through the context at `context` by its maker `which` (0 to 5: create_vs_state, create_fs_state,
+ * create_gs_state, create_tcs_state, create_tes_state, create_compute_state): no structure where `given` is 0; else one
+ * of the form `form` (an enum pipe_shader_ir, or a value of none) carrying `program`, its plain data caller.c's own
+ * (`filled`) or zero with `num_outputs` streamed outputs counted. The state made as an address, or 0. */
+uintptr_t wc_caller_program_create(uintptr_t context, int which, int given, uint32_t form, uintptr_t program, int filled, uint32_t num_outputs)
+{
+    struct pipe_context *ctx = (struct pipe_context *)context;
+    if (which == 5) {
+        struct pipe_compute_state compute;
+        if (filled)
+            filled_compute_state(&compute);
+        else
+            memset(&compute, 0, sizeof compute);
+        compute.ir_type = (enum pipe_shader_ir)form;
+        compute.prog = (const void *)program;
+        return (uintptr_t)ctx->create_compute_state(ctx, given ? &compute : NULL);
+    }
+    struct pipe_shader_state state;
+    if (filled) {
+        filled_shader_state(&state);
+    } else {
+        memset(&state, 0, sizeof state);
+        state.stream_output.num_outputs = num_outputs;
+    }
+    state.type = (enum pipe_shader_ir)form;
+    state.ir.nir = (struct nir_shader *)program;
+    const struct pipe_shader_state *passed = given ? &state : NULL;
+    switch (which) {
+    case 0:
+        return (uintptr_t)ctx->create_vs_state(ctx, passed);
+    case 1:
+        return (uintptr_t)ctx->create_fs_state(ctx, passed);
+    case 2:
+        return (uintptr_t)ctx->create_gs_state(ctx, passed);
+    case 3:
+        return (uintptr_t)ctx->create_tcs_state(ctx, passed);
+    case 4:
+        return (uintptr_t)ctx->create_tes_state(ctx, passed);
+    default:
+        return 0;
+    }
+}
+
+/* The program `state` (an address, 0 for none) bound through the context at `context` by the binder `which` (as
+ * wc_caller_program_create's makers, bind_*_state). */
+void wc_caller_program_bind(uintptr_t context, int which, uintptr_t state)
+{
+    struct pipe_context *ctx = (struct pipe_context *)context;
+    void *bound = (void *)state;
+    switch (which) {
+    case 0:
+        ctx->bind_vs_state(ctx, bound);
+        break;
+    case 1:
+        ctx->bind_fs_state(ctx, bound);
+        break;
+    case 2:
+        ctx->bind_gs_state(ctx, bound);
+        break;
+    case 3:
+        ctx->bind_tcs_state(ctx, bound);
+        break;
+    case 4:
+        ctx->bind_tes_state(ctx, bound);
+        break;
+    case 5:
+        ctx->bind_compute_state(ctx, bound);
+        break;
+    default:
+        break;
+    }
+}
+
+/* The program `state` (an address) given back through the context at `context` by the pointer `which` (as
+ * wc_caller_program_create's makers, delete_*_state). */
+void wc_caller_program_delete(uintptr_t context, int which, uintptr_t state)
+{
+    struct pipe_context *ctx = (struct pipe_context *)context;
+    void *given = (void *)state;
+    switch (which) {
+    case 0:
+        ctx->delete_vs_state(ctx, given);
+        break;
+    case 1:
+        ctx->delete_fs_state(ctx, given);
+        break;
+    case 2:
+        ctx->delete_gs_state(ctx, given);
+        break;
+    case 3:
+        ctx->delete_tcs_state(ctx, given);
+        break;
+    case 4:
+        ctx->delete_tes_state(ctx, given);
+        break;
+    case 5:
+        ctx->delete_compute_state(ctx, given);
+        break;
+    default:
+        break;
+    }
 }

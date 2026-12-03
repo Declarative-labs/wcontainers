@@ -15,6 +15,7 @@
 void wc_flat_pipe_blend_color_from(const struct pipe_blend_color *in, struct wc_flat_pipe_blend_color *out);
 void wc_flat_pipe_blend_state_from(const struct pipe_blend_state *in, struct wc_flat_pipe_blend_state *out);
 void wc_flat_pipe_clip_state_from(const struct pipe_clip_state *in, struct wc_flat_pipe_clip_state *out);
+void wc_flat_pipe_compute_state_from(const struct pipe_compute_state *in, struct wc_flat_pipe_compute_state *out);
 void wc_flat_pipe_depth_stencil_alpha_state_from(const struct pipe_depth_stencil_alpha_state *in, struct wc_flat_pipe_depth_stencil_alpha_state *out);
 void wc_flat_pipe_framebuffer_state_from(const struct pipe_framebuffer_state *in, struct wc_flat_pipe_framebuffer_state *out);
 void wc_flat_pipe_poly_stipple_from(const struct pipe_poly_stipple *in, struct wc_flat_pipe_poly_stipple *out);
@@ -23,6 +24,7 @@ void wc_flat_pipe_resource_from(const struct pipe_resource *in, struct wc_flat_p
 void wc_flat_pipe_sampler_state_from(const struct pipe_sampler_state *in, struct wc_flat_pipe_sampler_state *out);
 void wc_flat_pipe_sampler_view_from(const struct pipe_sampler_view *in, struct wc_flat_pipe_sampler_view *out);
 void wc_flat_pipe_scissor_state_from(const struct pipe_scissor_state *in, struct wc_flat_pipe_scissor_state *out);
+void wc_flat_pipe_shader_state_from(const struct pipe_shader_state *in, struct wc_flat_pipe_shader_state *out);
 void wc_flat_pipe_stencil_ref_from(const struct pipe_stencil_ref *in, struct wc_flat_pipe_stencil_ref *out);
 void wc_flat_pipe_vertex_element_from(const struct pipe_vertex_element *in, struct wc_flat_pipe_vertex_element *out);
 void wc_flat_pipe_viewport_state_from(const struct pipe_viewport_state *in, struct wc_flat_pipe_viewport_state *out);
@@ -454,6 +456,12 @@ void wc_flat_pipe_compute_caps_to(const struct wc_flat_pipe_compute_caps *in, st
     out->max_global_size = in->max_global_size;
 }
 
+void wc_flat_pipe_compute_state_from(const struct pipe_compute_state *in, struct wc_flat_pipe_compute_state *out)
+{
+    memset(out, 0, sizeof *out);
+    out->static_shared_mem = in->static_shared_mem;
+}
+
 void wc_flat_pipe_depth_stencil_alpha_state_from(const struct pipe_depth_stencil_alpha_state *in, struct wc_flat_pipe_depth_stencil_alpha_state *out)
 {
     memset(out, 0, sizeof *out);
@@ -689,6 +697,24 @@ void wc_flat_pipe_shader_caps_to(const struct wc_flat_pipe_shader_caps *in, stru
     out->glsl_16bit_load_dst = in->glsl_16bit_load_dst;
     out->tgsi_sqrt_supported = in->tgsi_sqrt_supported;
     out->tgsi_any_inout_decl_range = in->tgsi_any_inout_decl_range;
+}
+
+void wc_flat_pipe_shader_state_from(const struct pipe_shader_state *in, struct wc_flat_pipe_shader_state *out)
+{
+    memset(out, 0, sizeof *out);
+    out->stream_output.num_outputs = in->stream_output.num_outputs;
+    for (unsigned i0 = 0; i0 < 4; i0++) {
+        out->stream_output.stride[i0] = in->stream_output.stride[i0];
+    }
+    for (unsigned i0 = 0; i0 < 128; i0++) {
+        out->stream_output.output[i0].register_index = in->stream_output.output[i0].register_index;
+        out->stream_output.output[i0].start_component = in->stream_output.output[i0].start_component;
+        out->stream_output.output[i0].num_components = in->stream_output.output[i0].num_components;
+        out->stream_output.output[i0].output_buffer = in->stream_output.output[i0].output_buffer;
+        out->stream_output.output[i0].dst_offset = in->stream_output.output[i0].dst_offset;
+        out->stream_output.output[i0].stream = in->stream_output.output[i0].stream;
+    }
+    out->report_compile_error = in->report_compile_error;
 }
 
 void wc_flat_pipe_stencil_ref_from(const struct pipe_stencil_ref *in, struct wc_flat_pipe_stencil_ref *out)

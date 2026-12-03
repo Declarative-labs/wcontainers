@@ -742,6 +742,19 @@ impl<S> Received<S> {
         let kept = core::mem::ManuallyDrop::new(self);
         kept.nir.as_ptr()
     }
+
+    /// Takes a shader Mesa's frontend gave a driver, which the driver owns from then on; None for null.
+    ///
+    /// p_state.h:300: "the driver takes ownership of the nir_shader"; a `struct wc_received` is that `nir_shader` (bridge.h).
+    ///
+    /// # Safety
+    ///
+    /// `nir` is null or a `nir_shader` of the stage `S` names, which the caller owns and gives up here: nothing else frees
+    /// or uses it after.
+    #[expect(unsafe_code, reason = "p_state.h:300: a driver owns the nir_shader Mesa gives it; only the caller knows the shader is its own and of the stage S names")]
+    pub unsafe fn taking(nir: *mut c_void) -> Option<Self> {
+        Self::owning(nir)
+    }
 }
 
 impl<S> Drop for Received<S> {

@@ -896,6 +896,7 @@ void wc_flat_pipe_clip_state_from(const struct pipe_clip_state *in, struct wc_fl
 struct pipe_compute_caps;
 void wc_flat_pipe_compute_caps_to(const struct wc_flat_pipe_compute_caps *in, struct pipe_compute_caps *out);
 struct pipe_compute_state;
+void wc_flat_pipe_compute_state_from(const struct pipe_compute_state *in, struct wc_flat_pipe_compute_state *out);
 struct pipe_constant_buffer;
 struct pipe_depth_stencil_alpha_state;
 void wc_flat_pipe_depth_stencil_alpha_state_from(const struct pipe_depth_stencil_alpha_state *in, struct wc_flat_pipe_depth_stencil_alpha_state *out);
@@ -925,6 +926,7 @@ struct pipe_shader_buffer;
 struct pipe_shader_caps;
 void wc_flat_pipe_shader_caps_to(const struct wc_flat_pipe_shader_caps *in, struct pipe_shader_caps *out);
 struct pipe_shader_state;
+void wc_flat_pipe_shader_state_from(const struct pipe_shader_state *in, struct wc_flat_pipe_shader_state *out);
 struct pipe_stencil_ref;
 void wc_flat_pipe_stencil_ref_from(const struct pipe_stencil_ref *in, struct wc_flat_pipe_stencil_ref *out);
 struct pipe_stencil_state;

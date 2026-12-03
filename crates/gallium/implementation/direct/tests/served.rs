@@ -47,6 +47,11 @@ unsafe extern "C" {
     fn wc_caller_context(address: usize) -> usize;
     fn wc_caller_context_destroy(context: usize);
     fn wc_caller_slots(context: usize, call: i32, start: u32, count: u32, unbind: u32) -> i32;
+    fn wc_caller_program(stage: i32) -> usize;
+    fn wc_caller_program_free(program: usize);
+    fn wc_caller_program_create(context: usize, which: i32, given: i32, form: u32, program: usize, filled: i32, num_outputs: u32) -> usize;
+    fn wc_caller_program_bind(context: usize, which: i32, state: usize);
+    fn wc_caller_program_delete(context: usize, which: i32, state: usize);
 }
 
 /// Whether memory nothing reaches is left now (LeakSanitizer's check, in a build with it; never in one without).
@@ -2105,25 +2110,27 @@ const VERTEX_ELEMENTS: i32 = 4;
 
 /// The (start, count, unbind) lists tried against a bound (no start where there are no `slots`).
 ///
-/// Each term in turn, the others all 1 then all 0, at: 0, the bound reached, one past it, 2^32 less the others (a
-/// 32-bit sum wraps to 0) and u32::MAX. Each other term is 1 in a list one past the bound, so a sum leaving it out
-/// accepts that list.
+/// Each term in turn, the others at every pattern of 1 and 0, at: 0, the bound reached, one past it, 2^32 less the
+/// others (a 32-bit sum wraps to 0) and u32::MAX; each list once. Each pair of terms is past the bound with the rest 0,
+/// so a sum leaving one term out accepts a list.
 fn slot_cases(bound: u32, unbinds: bool, slots: bool) -> Vec<[u32; 3]> {
     let terms = if unbinds { 3 } else { 2 };
+    let first = if slots { 0 } else { 1 };
     let mut cases = Vec::new();
-    for moved in (if slots { 0 } else { 1 })..terms {
-        for others in [1_u32, 0] {
+    for moved in first..terms {
+        let others: Vec<usize> = (first..terms).filter(|&at| at != moved).collect();
+        for pattern in 0..1_u32 << others.len() {
             let mut case = [0_u32; 3];
-            for (at, term) in case.iter_mut().enumerate().take(terms) {
-                if at != moved && (slots || at != 0) {
-                    *term = others;
-                }
+            for (bit, &at) in others.iter().enumerate() {
+                case[at] = pattern >> bit & 1;
             }
             let rest: u32 = case.iter().sum();
             for value in [0, bound - rest, bound - rest + 1, 0_u32.wrapping_sub(rest), u32::MAX] {
                 let mut tried = case;
                 tried[moved] = value;
-                cases.push(tried);
+                if !cases.contains(&tried) {
+                    cases.push(tried);
+                }
             }
         }
     }
@@ -2224,7 +2231,7 @@ fn slot_run(run: &str) -> Option<Result<(), String>> {
             #[expect(unsafe_code, reason = "caller.c: wc_caller_screen_destroy takes the address serve returned and destroys that screen")]
             // SAFETY: the screen is live and destroyed once, here.
             unsafe { wc_caller_screen_destroy(address) };
-            same(tried, 100, "lists tried (5 calls of 2, 2, 2, 3 and 1 terms; 2 values of the others; 5 of the term moved)")?;
+            same(tried, 95, "lists tried (15 each for samplers, scissors and viewports, 46 for sampler views, 4 for vertex elements; counted apart from slot_cases)")?;
             same(wrong, Vec::<String>::new(), "lists whose outcome is not the bound's")?;
             same(log.alive(), 0, "values of the implementation alive")?;
             same(leaks_now(), false, "memory serve.c allocated is left")
@@ -2232,6 +2239,204 @@ fn slot_run(run: &str) -> Option<Result<(), String>> {
         _ => return None,
     };
     Some(result)
+}
+
+/// The `pipe_shader_state` caller.c's `filled_shader_state` fills, as the implementation must receive it.
+const SHADER_FILLED: &str = "ShaderState { stream_output: StreamOutputInfo { num_outputs: 128, stride: [8002, 8003, 8004, 8005], output: [StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7011, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7017, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7023, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7029, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7035, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7041, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7047, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7053, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7059, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7065, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7071, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7077, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7083, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7089, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7095, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7101, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7107, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7113, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7119, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7125, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7131, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7137, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7143, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7149, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7155, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7161, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7167, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7173, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7179, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7185, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7191, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7197, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7203, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7209, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7215, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7221, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7227, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7233, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7239, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7245, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7251, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7257, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7263, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7269, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7275, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7281, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7287, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7293, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7299, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7305, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7311, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7317, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7323, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7329, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7335, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7341, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7347, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7353, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7359, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7365, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7371, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7377, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7383, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7389, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7395, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7401, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7407, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7413, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7419, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7425, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7431, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7437, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7443, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7449, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7455, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7461, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7467, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7473, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7479, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7485, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7491, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7497, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7503, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7509, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7515, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7521, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7527, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7533, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7539, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7545, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7551, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7557, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7563, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7569, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7575, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7581, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7587, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7593, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7599, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7605, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7611, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7617, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7623, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7629, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7635, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7641, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7647, stream: 1 }, StreamOutput { register_index: 26, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7653, stream: 1 }, StreamOutput { register_index: 32, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7659, stream: 1 }, StreamOutput { register_index: 38, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7665, stream: 1 }, StreamOutput { register_index: 44, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7671, stream: 1 }, StreamOutput { register_index: 50, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7677, stream: 1 }, StreamOutput { register_index: 56, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7683, stream: 1 }, StreamOutput { register_index: 62, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7689, stream: 1 }, StreamOutput { register_index: 5, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7695, stream: 1 }, StreamOutput { register_index: 11, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7701, stream: 1 }, StreamOutput { register_index: 17, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7707, stream: 1 }, StreamOutput { register_index: 23, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7713, stream: 1 }, StreamOutput { register_index: 29, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7719, stream: 1 }, StreamOutput { register_index: 35, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7725, stream: 1 }, StreamOutput { register_index: 41, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7731, stream: 1 }, StreamOutput { register_index: 47, start_component: 3, num_components: 7, output_buffer: 1, dst_offset: 7737, stream: 1 }, StreamOutput { register_index: 53, start_component: 3, num_components: 6, output_buffer: 7, dst_offset: 7743, stream: 1 }, StreamOutput { register_index: 59, start_component: 3, num_components: 5, output_buffer: 6, dst_offset: 7749, stream: 1 }, StreamOutput { register_index: 2, start_component: 3, num_components: 4, output_buffer: 5, dst_offset: 7755, stream: 1 }, StreamOutput { register_index: 8, start_component: 3, num_components: 3, output_buffer: 4, dst_offset: 7761, stream: 1 }, StreamOutput { register_index: 14, start_component: 3, num_components: 2, output_buffer: 3, dst_offset: 7767, stream: 1 }, StreamOutput { register_index: 20, start_component: 3, num_components: 1, output_buffer: 2, dst_offset: 7773, stream: 1 }] }, report_compile_error: true }";
+
+/// The `pipe_compute_state` caller.c's `filled_compute_state` fills, as the implementation must receive it.
+const COMPUTE_FILLED: &str = "ComputeState { static_shared_mem: 8775 }";
+
+/// Each program's maker in caller.c's order (`which`): its Mesa stage, the pointers' middle name and the stage's type
+/// name in the Mesa compiler bridge.
+const PROGRAM_CALLS: [(i32, &str, &str, &str); 6] = [
+    (wcontainers_gallium::values::MesaShaderStage::MESA_SHADER_VERTEX.0, "VertexShader", "vs", "Vertex"),
+    (wcontainers_gallium::values::MesaShaderStage::MESA_SHADER_FRAGMENT.0, "FragmentShader", "fs", "Fragment"),
+    (wcontainers_gallium::values::MesaShaderStage::MESA_SHADER_GEOMETRY.0, "GeometryShader", "gs", "Geometry"),
+    (wcontainers_gallium::values::MesaShaderStage::MESA_SHADER_TESS_CTRL.0, "TessControlShader", "tcs", "TessControl"),
+    (wcontainers_gallium::values::MesaShaderStage::MESA_SHADER_TESS_EVAL.0, "TessEvaluationShader", "tes", "TessEvaluation"),
+    (wcontainers_gallium::values::MesaShaderStage::MESA_SHADER_COMPUTE.0, "ComputeShader", "compute", "Compute"),
+];
+
+/// caller.c's maker of a compute program, the one whose plain data carries no streamed outputs.
+const COMPUTE: i32 = 5;
+
+/// The forms of a program (p_defines.h:802, enum pipe_shader_ir): TGSI, NIR, and one past them that Mesa declares not.
+const TGSI: u32 = 0;
+const NIR: u32 = 1;
+const NO_FORM: u32 = 2;
+
+/// The most streamed outputs a program's plain data counts (p_state.h:76, PIPE_MAX_SO_OUTPUTS).
+const STREAMED_OUTPUTS: u32 = 128;
+
+/// The program at `address` as the implementation receives it: the Mesa compiler bridge's received program of `stage`,
+/// holding that very shader (as Rust's derived Debug shows the bridge's type).
+fn received(address: usize, stage: &str) -> String {
+    format!("Received {{ nir: {address:#x}, _stage: PhantomData<fn() -> wcontainers_mesa_compiler_direct::stage::{stage}>, _thread: PhantomData<*const ()> }}")
+}
+
+/// A program of `stage` made by caller.c, as an address.
+fn program_of(stage: i32) -> usize {
+    #[expect(unsafe_code, reason = "caller.c: wc_caller_program makes a nir_shader of the stage given and returns its address")]
+    // SAFETY: a plain call of our own C function.
+    unsafe { wc_caller_program(stage) }
+}
+
+/// Makes a program through the context's maker `which` (wc_caller_program_create's arguments); the state made or 0.
+fn program_made(context: usize, which: i32, given: bool, form: u32, program: usize, filled: bool, num_outputs: u32) -> usize {
+    #[expect(unsafe_code, reason = "caller.c: wc_caller_program_create takes a live context of wc_caller_context's, and a program it owns or none, which it gives to the maker")]
+    // SAFETY: the context is live; the program is caller.c's own, given up by this call when the form is NIR.
+    unsafe { wc_caller_program_create(context, which, i32::from(given), form, program, i32::from(filled), num_outputs) }
+}
+
+/// Every program of each stage made from Mesa's shader, bound, unbound and given back.
+///
+/// The implementation receives the very shader Mesa gave, as the bridge's received program of its stage, with the
+/// plain data caller.c filled; a binding or a give back of a program already given back reaches nothing; no value of
+/// the implementation and no memory is left. A process of its own.
+#[test]
+fn programs_made_bound_and_given_back() {
+    panicking_runs(&["programs".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Every program Mesa gives in a way a driver must refuse is refused, and given back where the driver owns it.
+///
+/// No structure; a structure of another form (TGSI, or none Mesa declares: no program the driver owns, which its maker
+/// then gives back itself); no program; a program of each other stage; more streamed outputs counted than its 128. None
+/// reaches the implementation, and nothing is left. A structure counting all 128 is taken. A process of its own.
+#[test]
+fn programs_refused_and_given_back() {
+    panicking_runs(&["refused programs".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Programs the implementation refuses, or whose calls panic: Mesa is given none, the implementation received each, and
+/// nothing is left (each run a process of its own).
+#[test]
+fn programs_the_implementation_refuses_are_none() {
+    panicking_runs(&["refused program".to_string(), "panicking program".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// The plain data of an unfilled program counting `num_outputs` streamed outputs, as the implementation receives it.
+fn zero_shader_state(num_outputs: u32) -> String {
+    let none = wcontainers_gallium::StreamOutput { register_index: 0, start_component: 0, num_components: 0, output_buffer: 0, dst_offset: 0, stream: 0 };
+    format!("{:?}", wcontainers_gallium::ShaderState { stream_output: wcontainers_gallium::StreamOutputInfo { num_outputs, stride: [0; 4], output: [none; 128] }, report_compile_error: false })
+}
+
+/// Runs a run of programs in the process `one_panicking_run` makes for it; None for a run of another name.
+fn program_run(run: &str) -> Option<Result<(), String>> {
+    let recording = match run {
+        "programs" | "refused programs" => Recording::new(),
+        "refused program" => Recording::answering(Answers { objects: false, ..Answers::default() }),
+        // (The six makers' calls, after the screen's and the context's.)
+        "panicking program" => Recording::panicking(SCREEN_MADE.len() + 1, SCREEN_MADE.len() + 1 + PROGRAM_CALLS.len(), Drops::Quiet),
+        _ => return None,
+    };
+    Some((|| -> Result<(), String> {
+        let log = Arc::clone(&recording.log);
+        let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_context takes the address serve returned (serve.c's live struct pipe_screen) and makes a context of it")]
+        // SAFETY: the address is the screen serve made just now, not yet destroyed.
+        let context = unsafe { wc_caller_context(address) };
+        same(context != 0, true, "the context made")?;
+        let mut expected = Vec::new();
+        let mut wrong = Vec::new();
+        let mut made = 0_usize;
+        for (which, (stage, kind, short, name)) in (0_i32..).zip(PROGRAM_CALLS) {
+            let filled = if which == COMPUTE { COMPUTE_FILLED } else { SHADER_FILLED };
+            match run {
+                "programs" => {
+                    let program = program_of(stage);
+                    let state = program_made(context, which, true, NIR, program, true, 0);
+                    same(state != 0, true, &format!("{short}: the program made"))?;
+                    let made_object = object(kind, made);
+                    made += 1;
+                    for bound in [state, 0] {
+                        #[expect(unsafe_code, reason = "caller.c: wc_caller_program_bind takes a live context and a state's address or 0, and binds it")]
+                        // SAFETY: the context is live.
+                        unsafe { wc_caller_program_bind(context, which, bound) };
+                    }
+                    for _ in 0..2 {
+                        #[expect(unsafe_code, reason = "caller.c: wc_caller_program_delete takes a live context and a state's address, and gives it back")]
+                        // SAFETY: the context is live; the state given back twice is refused by the glue the second time.
+                        unsafe { wc_caller_program_delete(context, which, state) };
+                        #[expect(unsafe_code, reason = "caller.c: wc_caller_program_bind takes a live context and a state's address or 0, and binds it")]
+                        // SAFETY: the context is live; a state given back is refused by the glue.
+                        unsafe { wc_caller_program_bind(context, which, state) };
+                    }
+                    expected.extend([
+                        format!("create_{short}_state program {} arg1 {filled}", received(program, name)),
+                        format!("bind_{short}_state arg1 Some({made_object})"),
+                        format!("bind_{short}_state arg1 None"),
+                        format!("delete_{short}_state arg1 {made_object}"),
+                    ]);
+                }
+                "refused programs" => {
+                    let mut refused = vec![("no structure", false, NIR, program_of(stage), true, 0), ("no program", true, NIR, 0, true, 0)];
+                    for (others, (other, ..)) in (0_i32..).zip(PROGRAM_CALLS) {
+                        if others != which {
+                            refused.push(("a program of another stage", true, NIR, program_of(other), true, 0));
+                        }
+                    }
+                    if which != COMPUTE {
+                        refused.extend([("one output past", true, NIR, program_of(stage), false, STREAMED_OUTPUTS + 1), ("u32::MAX outputs", true, NIR, program_of(stage), false, u32::MAX)]);
+                    }
+                    for (what, given, form, program, filled, outputs) in refused {
+                        let before = log.calls().len();
+                        let state = program_made(context, which, given, form, program, filled, outputs);
+                        if state != 0 || log.calls().len() != before {
+                            wrong.push(format!("{short}, {what}: made {state:#x}, {} calls reached", log.calls().len() - before));
+                        }
+                        if !given {
+                            // (No structure: the maker kept its program.)
+                            #[expect(unsafe_code, reason = "caller.c: wc_caller_program_free gives back a program of its own no driver took")]
+                            // SAFETY: no structure was given, so no driver took the program.
+                            unsafe { wc_caller_program_free(program) };
+                        }
+                    }
+                    for form in [TGSI, NO_FORM] {
+                        let program = program_of(stage);
+                        let state = program_made(context, which, true, form, program, true, 0);
+                        if state != 0 {
+                            wrong.push(format!("{short}, form {form}: made {state:#x}"));
+                        }
+                        #[expect(unsafe_code, reason = "caller.c: wc_caller_program_free gives back a program of its own no driver took")]
+                        // SAFETY: a structure of a form other than NIR gives the driver no program to own.
+                        unsafe { wc_caller_program_free(program) };
+                    }
+                    if which != COMPUTE {
+                        let program = program_of(stage);
+                        let state = program_made(context, which, true, NIR, program, false, STREAMED_OUTPUTS);
+                        same(state != 0, true, &format!("{short}: a program counting all {STREAMED_OUTPUTS} outputs made"))?;
+                        #[expect(unsafe_code, reason = "caller.c: wc_caller_program_delete takes a live context and a state's address, and gives it back")]
+                        // SAFETY: the context is live; the state was made just now.
+                        unsafe { wc_caller_program_delete(context, which, state) };
+                        let made_object = object(kind, made);
+                        made += 1;
+                        expected.extend([format!("create_{short}_state program {} arg1 {}", received(program, name), zero_shader_state(STREAMED_OUTPUTS)), format!("delete_{short}_state arg1 {made_object}")]);
+                    }
+                }
+                _ => {
+                    // (Refused or panicking: the implementation received the program, and Mesa none.)
+                    let program = program_of(stage);
+                    let state = program_made(context, which, true, NIR, program, true, 0);
+                    same(state, 0, &format!("{short}: the state Mesa is given"))?;
+                    expected.push(format!("create_{short}_state program {} arg1 {filled}", received(program, name)));
+                }
+            }
+        }
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_context_destroy takes the context wc_caller_context made and destroys it")]
+        // SAFETY: the context is live and destroyed once, here.
+        unsafe { wc_caller_context_destroy(context) };
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_screen_destroy takes the address serve returned and destroys that screen")]
+        // SAFETY: the screen is live and destroyed once, here.
+        unsafe { wc_caller_screen_destroy(address) };
+        same(wrong, Vec::<String>::new(), "programs not refused, or reaching the implementation")?;
+        expected.insert(0, PLAIN_CONTEXT.to_string());
+        expected.extend(["destroy".to_string(), "destroy".to_string()]);
+        same(log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec), Some(expected), "after the screen was made")?;
+        same(log.alive(), 0, "values of the implementation alive")?;
+        same(leaks_now(), false, "a program or memory serve.c allocated is left")
+    })())
 }
 
 /// A resource the implementation refuses, or whose call panics.
@@ -2385,7 +2590,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| slot_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)) {
         return result;
     }
     let refused = match run {
@@ -2478,19 +2683,20 @@ fn panicking_run(run: &str) -> Result<(), String> {
         }
         ("left", _) => {
             let names: Vec<&str> = calls.iter().map(|call| call.split(' ').next().unwrap_or_default()).collect();
-            let expected: Vec<&str> = SCREEN_MADE.iter().copied().chain(["context_create", "create_blend_state", "create_rasterizer_state", "create_sampler_state", "create_sampler_state", "create_depth_stencil_alpha_state", "create_vertex_elements_state", "resource_create", "create_sampler_view", "destroy", "context_create", "destroy"]).collect();
+            let expected: Vec<&str> = SCREEN_MADE.iter().copied().chain(["context_create", "create_blend_state", "create_rasterizer_state", "create_sampler_state", "create_sampler_state", "create_depth_stencil_alpha_state", "create_vertex_elements_state", "resource_create", "create_sampler_view", "create_vs_state", "create_fs_state", "create_gs_state", "create_tcs_state", "create_tes_state", "create_compute_state", "destroy", "context_create", "destroy"]).collect();
             if (status, &names) != (0, &expected) {
                 return Err(format!("left: status {status} (0 expected), calls {names:?}, expected {expected:?}"));
             }
-            // The screen's, the two contexts', the six states', the resource's and the view's drops, each of which panicked.
-            if log.panicked_drops() != 11 {
-                return Err(format!("left: {} drops panicked (11 expected: the screen, two contexts, six states, the resource, the view)", log.panicked_drops()));
+            // The screen's, the two contexts', the six states', the six programs', the resource's and the view's drops, each of
+            // which panicked.
+            if log.panicked_drops() != 17 {
+                return Err(format!("left: {} drops panicked (17 expected: the screen, two contexts, six states, six programs, the resource, the view)", log.panicked_drops()));
             }
-            // The first context at its destroy; then, with the screen's, the states Mesa left behind (in the order Served
-            // declares their maps; the two samplers in either order), the view, the context left behind, the resource,
-            // and the screen last.
+            // The first context at its destroy; then, with the screen's, the states and programs Mesa left behind (in the
+            // order Served declares their maps; the two samplers in either order), the view, the context left behind, the
+            // resource, and the screen last.
             let deaths = log.deaths();
-            let expected = ["context", "Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "Sampler", "VertexElements", "SamplerView", "context", "Resource", "screen"];
+            let expected = ["context", "Blend", "DepthStencilAlpha", "Rasterizer", "Sampler", "Sampler", "VertexElements", "VertexShader", "FragmentShader", "GeometryShader", "TessControlShader", "TessEvaluationShader", "ComputeShader", "SamplerView", "context", "Resource", "screen"];
             if deaths != expected {
                 return Err(format!("left: deaths {deaths:?}, expected {expected:?}"));
             }
@@ -2551,7 +2757,7 @@ fn every_call_and_drop_panicking_stays_in_rust() {
     panicking_runs(&["every".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
-/// States of every kind, a resource, a view of it and a context never given back, whose drops all panic.
+/// States and programs of every kind, a resource, a view of it and a context never given back, whose drops all panic.
 ///
 /// They die with the screen, each alone (a drop of one while another's panic unwinds would abort the process), before the screen, and the
 /// process lives.

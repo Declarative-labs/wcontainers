@@ -1023,6 +1023,12 @@ impl FlatComputeState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
+    /// The trait's owned structure (no value of it is refused).
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> wcontainers_gallium::ComputeState {
+        wcontainers_gallium::ComputeState {
+            static_shared_mem: self.static_shared_mem,
+        }
+    }
 }
 
 /// Mesa's `pipe_constant_buffer` as the glue's C copies it (`struct wc_flat_pipe_constant_buffer` of flat.h).
@@ -1915,6 +1921,19 @@ impl FlatStreamOutput {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
+    pub fn owned<G: Gallium>(&self, _held: &Held<G>) -> Option<wcontainers_gallium::StreamOutput> {
+        Some(wcontainers_gallium::StreamOutput {
+            register_index: within(self.register_index, 6)?,
+            start_component: within(self.start_component, 2)?,
+            num_components: within(self.num_components, 3)?,
+            output_buffer: within(self.output_buffer, 3)?,
+            dst_offset: within(self.dst_offset, 16)?,
+            stream: within(self.stream, 2)?,
+        })
+    }
 }
 
 /// Mesa's `pipe_stream_output_info` as the glue's C copies it (`struct wc_flat_pipe_stream_output_info` of flat.h).
@@ -1931,6 +1950,16 @@ impl FlatStreamOutputInfo {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
+    pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::StreamOutputInfo> {
+        Some(wcontainers_gallium::StreamOutputInfo {
+            num_outputs: counting(self.num_outputs, self.output.len())?,
+            stride: self.stride,
+            output: each(&self.output, |element0| element0.owned(held))?,
+        })
+    }
 }
 
 /// Mesa's `pipe_shader_state` as the glue's C copies it (`struct wc_flat_pipe_shader_state` of flat.h).
@@ -1946,6 +1975,15 @@ impl FlatShaderState {
     pub fn keys(&self, _keys: &mut Keys) {
     }
 
+    /// The trait's owned structure, each object a handle `held` holds.
+    ///
+    /// None where a value is out of its range or names an object not held.
+    pub fn owned<G: Gallium>(&self, held: &Held<G>) -> Option<wcontainers_gallium::ShaderState> {
+        Some(wcontainers_gallium::ShaderState {
+            stream_output: self.stream_output.owned(held)?,
+            report_compile_error: flag(self.report_compile_error)?,
+        })
+    }
 }
 
 /// Mesa's `pipe_stencil_ref` as the glue's C copies it (`struct wc_flat_pipe_stencil_ref` of flat.h).

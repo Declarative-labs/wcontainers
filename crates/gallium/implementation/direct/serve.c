@@ -10,6 +10,8 @@
 #include "pipe/p_defines.h"
 #include "pipe/p_screen.h"
 #include "pipe/p_state.h"
+#include "compiler/nir/nir.h"
+#include "util/ralloc.h"
 
 #include "flat.h"
 
@@ -137,6 +139,24 @@ struct wc_table {
     uint8_t (*sampler_view_destroy)(uintptr_t screen, uintptr_t context, uintptr_t object);
     void (*set_sampler_views)(uintptr_t screen, uintptr_t context, int32_t shader, uint32_t start_slot, uint32_t unbind, struct wc_sampler_view_keys slots);
     void (*set_framebuffer_state)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_framebuffer_state state);
+    uintptr_t (*create_vs_state)(uintptr_t screen, uintptr_t context, struct nir_shader *program, struct wc_flat_pipe_shader_state state);
+    void (*bind_vs_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
+    void (*delete_vs_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
+    uintptr_t (*create_fs_state)(uintptr_t screen, uintptr_t context, struct nir_shader *program, struct wc_flat_pipe_shader_state state);
+    void (*bind_fs_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
+    void (*delete_fs_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
+    uintptr_t (*create_gs_state)(uintptr_t screen, uintptr_t context, struct nir_shader *program, struct wc_flat_pipe_shader_state state);
+    void (*bind_gs_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
+    void (*delete_gs_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
+    uintptr_t (*create_tcs_state)(uintptr_t screen, uintptr_t context, struct nir_shader *program, struct wc_flat_pipe_shader_state state);
+    void (*bind_tcs_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
+    void (*delete_tcs_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
+    uintptr_t (*create_tes_state)(uintptr_t screen, uintptr_t context, struct nir_shader *program, struct wc_flat_pipe_shader_state state);
+    void (*bind_tes_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
+    void (*delete_tes_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
+    uintptr_t (*create_compute_state)(uintptr_t screen, uintptr_t context, struct nir_shader *program, struct wc_flat_pipe_compute_state state);
+    void (*bind_compute_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
+    void (*delete_compute_state)(uintptr_t screen, uintptr_t context, uintptr_t state);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
     struct wc_flat_pipe_compute_caps (*compute_caps)(uintptr_t screen, uintptr_t context);
@@ -267,6 +287,24 @@ static void wc_sampler_view_destroy(struct pipe_context *pipe, struct pipe_sampl
 static void wc_sampler_view_release(struct pipe_context *pipe, struct pipe_sampler_view *object);
 static void wc_set_sampler_views(struct pipe_context *pipe, mesa_shader_stage shader, unsigned start_slot, unsigned count, unsigned unbind, struct pipe_sampler_view **objects);
 static void wc_set_framebuffer_state(struct pipe_context *pipe, const struct pipe_framebuffer_state *state);
+static void *wc_create_vs_state(struct pipe_context *pipe, const struct pipe_shader_state *state);
+static void wc_bind_vs_state(struct pipe_context *pipe, void *state);
+static void wc_delete_vs_state(struct pipe_context *pipe, void *state);
+static void *wc_create_fs_state(struct pipe_context *pipe, const struct pipe_shader_state *state);
+static void wc_bind_fs_state(struct pipe_context *pipe, void *state);
+static void wc_delete_fs_state(struct pipe_context *pipe, void *state);
+static void *wc_create_gs_state(struct pipe_context *pipe, const struct pipe_shader_state *state);
+static void wc_bind_gs_state(struct pipe_context *pipe, void *state);
+static void wc_delete_gs_state(struct pipe_context *pipe, void *state);
+static void *wc_create_tcs_state(struct pipe_context *pipe, const struct pipe_shader_state *state);
+static void wc_bind_tcs_state(struct pipe_context *pipe, void *state);
+static void wc_delete_tcs_state(struct pipe_context *pipe, void *state);
+static void *wc_create_tes_state(struct pipe_context *pipe, const struct pipe_shader_state *state);
+static void wc_bind_tes_state(struct pipe_context *pipe, void *state);
+static void wc_delete_tes_state(struct pipe_context *pipe, void *state);
+static void *wc_create_compute_state(struct pipe_context *pipe, const struct pipe_compute_state *state);
+static void wc_bind_compute_state(struct pipe_context *pipe, void *state);
+static void wc_delete_compute_state(struct pipe_context *pipe, void *state);
 
 /* Mesa's count of a Resource one more: a reference an object of C's holds. */
 static void wc_resource_reference(struct pipe_resource *object)
@@ -678,6 +716,180 @@ static void wc_set_framebuffer_state(struct pipe_context *pipe, const struct pip
     c->screen->table->set_framebuffer_state(c->screen->key, c->key, flat);
 }
 
+static void *wc_create_vs_state(struct pipe_context *pipe, const struct pipe_shader_state *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!state || state->type != PIPE_SHADER_IR_NIR)
+        return NULL;
+    struct nir_shader *program = state->ir.nir;
+    if (!program)
+        return NULL;
+    if (program->info.stage != MESA_SHADER_VERTEX) {
+        ralloc_free(program);
+        return NULL;
+    }
+    struct wc_flat_pipe_shader_state flat;
+    wc_flat_pipe_shader_state_from(state, &flat);
+    return (void *)c->screen->table->create_vs_state(c->screen->key, c->key, program, flat);
+}
+
+static void wc_bind_vs_state(struct pipe_context *pipe, void *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->bind_vs_state(c->screen->key, c->key, (uintptr_t)state);
+}
+
+static void wc_delete_vs_state(struct pipe_context *pipe, void *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->delete_vs_state(c->screen->key, c->key, (uintptr_t)state);
+}
+
+static void *wc_create_fs_state(struct pipe_context *pipe, const struct pipe_shader_state *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!state || state->type != PIPE_SHADER_IR_NIR)
+        return NULL;
+    struct nir_shader *program = state->ir.nir;
+    if (!program)
+        return NULL;
+    if (program->info.stage != MESA_SHADER_FRAGMENT) {
+        ralloc_free(program);
+        return NULL;
+    }
+    struct wc_flat_pipe_shader_state flat;
+    wc_flat_pipe_shader_state_from(state, &flat);
+    return (void *)c->screen->table->create_fs_state(c->screen->key, c->key, program, flat);
+}
+
+static void wc_bind_fs_state(struct pipe_context *pipe, void *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->bind_fs_state(c->screen->key, c->key, (uintptr_t)state);
+}
+
+static void wc_delete_fs_state(struct pipe_context *pipe, void *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->delete_fs_state(c->screen->key, c->key, (uintptr_t)state);
+}
+
+static void *wc_create_gs_state(struct pipe_context *pipe, const struct pipe_shader_state *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!state || state->type != PIPE_SHADER_IR_NIR)
+        return NULL;
+    struct nir_shader *program = state->ir.nir;
+    if (!program)
+        return NULL;
+    if (program->info.stage != MESA_SHADER_GEOMETRY) {
+        ralloc_free(program);
+        return NULL;
+    }
+    struct wc_flat_pipe_shader_state flat;
+    wc_flat_pipe_shader_state_from(state, &flat);
+    return (void *)c->screen->table->create_gs_state(c->screen->key, c->key, program, flat);
+}
+
+static void wc_bind_gs_state(struct pipe_context *pipe, void *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->bind_gs_state(c->screen->key, c->key, (uintptr_t)state);
+}
+
+static void wc_delete_gs_state(struct pipe_context *pipe, void *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->delete_gs_state(c->screen->key, c->key, (uintptr_t)state);
+}
+
+static void *wc_create_tcs_state(struct pipe_context *pipe, const struct pipe_shader_state *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!state || state->type != PIPE_SHADER_IR_NIR)
+        return NULL;
+    struct nir_shader *program = state->ir.nir;
+    if (!program)
+        return NULL;
+    if (program->info.stage != MESA_SHADER_TESS_CTRL) {
+        ralloc_free(program);
+        return NULL;
+    }
+    struct wc_flat_pipe_shader_state flat;
+    wc_flat_pipe_shader_state_from(state, &flat);
+    return (void *)c->screen->table->create_tcs_state(c->screen->key, c->key, program, flat);
+}
+
+static void wc_bind_tcs_state(struct pipe_context *pipe, void *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->bind_tcs_state(c->screen->key, c->key, (uintptr_t)state);
+}
+
+static void wc_delete_tcs_state(struct pipe_context *pipe, void *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->delete_tcs_state(c->screen->key, c->key, (uintptr_t)state);
+}
+
+static void *wc_create_tes_state(struct pipe_context *pipe, const struct pipe_shader_state *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!state || state->type != PIPE_SHADER_IR_NIR)
+        return NULL;
+    struct nir_shader *program = state->ir.nir;
+    if (!program)
+        return NULL;
+    if (program->info.stage != MESA_SHADER_TESS_EVAL) {
+        ralloc_free(program);
+        return NULL;
+    }
+    struct wc_flat_pipe_shader_state flat;
+    wc_flat_pipe_shader_state_from(state, &flat);
+    return (void *)c->screen->table->create_tes_state(c->screen->key, c->key, program, flat);
+}
+
+static void wc_bind_tes_state(struct pipe_context *pipe, void *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->bind_tes_state(c->screen->key, c->key, (uintptr_t)state);
+}
+
+static void wc_delete_tes_state(struct pipe_context *pipe, void *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->delete_tes_state(c->screen->key, c->key, (uintptr_t)state);
+}
+
+static void *wc_create_compute_state(struct pipe_context *pipe, const struct pipe_compute_state *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!state || state->ir_type != PIPE_SHADER_IR_NIR)
+        return NULL;
+    struct nir_shader *program = (struct nir_shader *)state->prog;
+    if (!program)
+        return NULL;
+    if (program->info.stage != MESA_SHADER_COMPUTE) {
+        ralloc_free(program);
+        return NULL;
+    }
+    struct wc_flat_pipe_compute_state flat;
+    wc_flat_pipe_compute_state_from(state, &flat);
+    return (void *)c->screen->table->create_compute_state(c->screen->key, c->key, program, flat);
+}
+
+static void wc_bind_compute_state(struct pipe_context *pipe, void *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->bind_compute_state(c->screen->key, c->key, (uintptr_t)state);
+}
+
+static void wc_delete_compute_state(struct pipe_context *pipe, void *state)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->delete_compute_state(c->screen->key, c->key, (uintptr_t)state);
+}
+
 static void wc_context_pointers(struct pipe_context *pipe)
 {
     pipe->destroy = wc_context_destroy;
@@ -714,6 +926,24 @@ static void wc_context_pointers(struct pipe_context *pipe)
     pipe->sampler_view_release = wc_sampler_view_release;
     pipe->set_sampler_views = wc_set_sampler_views;
     pipe->set_framebuffer_state = wc_set_framebuffer_state;
+    pipe->create_vs_state = wc_create_vs_state;
+    pipe->bind_vs_state = wc_bind_vs_state;
+    pipe->delete_vs_state = wc_delete_vs_state;
+    pipe->create_fs_state = wc_create_fs_state;
+    pipe->bind_fs_state = wc_bind_fs_state;
+    pipe->delete_fs_state = wc_delete_fs_state;
+    pipe->create_gs_state = wc_create_gs_state;
+    pipe->bind_gs_state = wc_bind_gs_state;
+    pipe->delete_gs_state = wc_delete_gs_state;
+    pipe->create_tcs_state = wc_create_tcs_state;
+    pipe->bind_tcs_state = wc_bind_tcs_state;
+    pipe->delete_tcs_state = wc_delete_tcs_state;
+    pipe->create_tes_state = wc_create_tes_state;
+    pipe->bind_tes_state = wc_bind_tes_state;
+    pipe->delete_tes_state = wc_delete_tes_state;
+    pipe->create_compute_state = wc_create_compute_state;
+    pipe->bind_compute_state = wc_bind_compute_state;
+    pipe->delete_compute_state = wc_delete_compute_state;
 }
 
 uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)

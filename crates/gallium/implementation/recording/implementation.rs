@@ -469,8 +469,7 @@ impl GalliumContext for RecordingContext {
     }
 
     fn create_compute_state(&self, program: <<Self::Screen as Gallium>::Compiler as wcontainers_mesa_compiler::MesaCompiler>::ReceivedCompute, arg1: &ComputeState) -> Option<<Self::Screen as Gallium>::ComputeShader> {
-        let _ = &program;
-        self.log.record(format!("create_compute_state program <program> arg1 {arg1:?}"));
+        self.log.record(format!("create_compute_state program {program:?} arg1 {arg1:?}"));
         self.log.object("ComputeShader")
     }
 
@@ -480,14 +479,12 @@ impl GalliumContext for RecordingContext {
     }
 
     fn create_fs_state(&self, program: <<Self::Screen as Gallium>::Compiler as wcontainers_mesa_compiler::MesaCompiler>::ReceivedFragment, arg1: &ShaderState) -> Option<<Self::Screen as Gallium>::FragmentShader> {
-        let _ = &program;
-        self.log.record(format!("create_fs_state program <program> arg1 {arg1:?}"));
+        self.log.record(format!("create_fs_state program {program:?} arg1 {arg1:?}"));
         self.log.object("FragmentShader")
     }
 
     fn create_gs_state(&self, program: <<Self::Screen as Gallium>::Compiler as wcontainers_mesa_compiler::MesaCompiler>::ReceivedGeometry, arg1: &ShaderState) -> Option<<Self::Screen as Gallium>::GeometryShader> {
-        let _ = &program;
-        self.log.record(format!("create_gs_state program <program> arg1 {arg1:?}"));
+        self.log.record(format!("create_gs_state program {program:?} arg1 {arg1:?}"));
         self.log.object("GeometryShader")
     }
 
@@ -524,14 +521,12 @@ impl GalliumContext for RecordingContext {
     }
 
     fn create_tcs_state(&self, program: <<Self::Screen as Gallium>::Compiler as wcontainers_mesa_compiler::MesaCompiler>::ReceivedTessControl, arg1: &ShaderState) -> Option<<Self::Screen as Gallium>::TessControlShader> {
-        let _ = &program;
-        self.log.record(format!("create_tcs_state program <program> arg1 {arg1:?}"));
+        self.log.record(format!("create_tcs_state program {program:?} arg1 {arg1:?}"));
         self.log.object("TessControlShader")
     }
 
     fn create_tes_state(&self, program: <<Self::Screen as Gallium>::Compiler as wcontainers_mesa_compiler::MesaCompiler>::ReceivedTessEvaluation, arg1: &ShaderState) -> Option<<Self::Screen as Gallium>::TessEvaluationShader> {
-        let _ = &program;
-        self.log.record(format!("create_tes_state program <program> arg1 {arg1:?}"));
+        self.log.record(format!("create_tes_state program {program:?} arg1 {arg1:?}"));
         self.log.object("TessEvaluationShader")
     }
 
@@ -541,8 +536,7 @@ impl GalliumContext for RecordingContext {
     }
 
     fn create_vs_state(&self, program: <<Self::Screen as Gallium>::Compiler as wcontainers_mesa_compiler::MesaCompiler>::ReceivedVertex, arg1: &ShaderState) -> Option<<Self::Screen as Gallium>::VertexShader> {
-        let _ = &program;
-        self.log.record(format!("create_vs_state program <program> arg1 {arg1:?}"));
+        self.log.record(format!("create_vs_state program {program:?} arg1 {arg1:?}"));
         self.log.object("VertexShader")
     }
 
