@@ -1372,6 +1372,51 @@ fn bind_groups_not_bound_since_the_last_pruning_go_at_the_next() {
     assert_eq!(b.status(), DeviceStatus::Ok);
 }
 
+/// The bind group table is pruned only once it holds more than twice what the last pruning kept,
+/// and a pruning keeps the groups a live set holds.
+///
+/// One set made in round one stays alive and is never bound again; every other set and its
+/// buffer is destroyed after its round. Round one's 129 groups are more than 128: a pruning, and
+/// all were bound since none, so 129 stay. Round two's 129 make 258, not more than twice 129: no
+/// pruning, 258. Round three's 1 makes 259: a pruning keeps rounds two and three (bound since the
+/// last) and the live set's group, 131. Round four's 132 make 263, more than 262: 132 and the
+/// live set's, 133.
+#[test]
+fn bind_groups_are_pruned_past_twice_the_last_kept_and_live_ones_stay() {
+    use wcontainers_gpu::Object;
+    let mut b = device();
+    let k = kit(&mut b, Format::Rgba8Unorm, 1, &draw::opaque());
+    let mut live = None;
+    for (round, (n, want)) in [(129usize, 129usize), (129, 258), (1, 131), (132, 133)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut made: Vec<_> = (0..n)
+            .map(|_| {
+                let ub = own_constants(&mut b);
+                let s = set(&mut b, &ub, 0);
+                (ub, s)
+            })
+            .collect();
+        begin(&mut b, &k, [0.0; 4]);
+        for (_, s) in &made {
+            draw_at(&mut b, &k, s, None);
+        }
+        b.end_pass();
+        if round == 0 {
+            live = made.pop();
+        }
+        for (ub, s) in made {
+            b.destroy(Object::BindingSet(s));
+            b.destroy(Object::Buffer(ub));
+        }
+        b.submit();
+        assert_eq!(b.caches.groups(), want, "after round {round}");
+    }
+    assert!(live.is_some(), "the live set");
+    assert_eq!(b.status(), DeviceStatus::Ok);
+}
+
 /// A compute pipeline is made once a program and goes with it.
 ///
 /// Each compute program's pipeline is made once: one, two and three programs dispatched twice

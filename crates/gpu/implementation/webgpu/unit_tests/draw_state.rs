@@ -399,8 +399,8 @@ fn one_set_read_by_two_layouts_binds_a_group_of_each() {
         b.write_texture(&region, one, &rgba, 4, 1, WriteMode::Ordered);
         (t, v)
     };
-    let (red, red_view) = texel(&mut b, [255, 0, 0, 255]);
-    let (green, green_view) = texel(&mut b, [0, 255, 0, 255]);
+    let (_, red_view) = texel(&mut b, [255, 0, 0, 255]);
+    let (_, green_view) = texel(&mut b, [0, 255, 0, 255]);
     let set = b
         .create_binding_set(&[
             BindingEntry {
@@ -430,5 +430,4 @@ fn one_set_read_by_two_layouts_binds_a_group_of_each() {
     let got = texels(&mut b, &r);
     assert_eq!(got, vec![[0, 255, 0, 255]; (SIDE * SIDE) as usize]);
     assert_eq!(b.status(), DeviceStatus::Ok);
-    drop((red, green));
 }
