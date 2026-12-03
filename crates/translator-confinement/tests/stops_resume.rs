@@ -517,22 +517,14 @@ fn presented_behaviors(
     }
 }
 
-/// The name of a behavior's kind in the model, to count agreements by.
+/// The name of a behavior's kind in the model, to count agreements by: a documented instruction, a load or store, a
+/// chip's without the feature, or another.
 fn kind_of_behavior(behavior: &Behavior) -> &'static str {
     match behavior {
         PreciseInstruction::Documented(_) => "Documented",
         PreciseInstruction::LoadStore { .. } => "LoadStore",
-        PreciseInstruction::Brk => "Brk",
-        PreciseInstruction::Rdvl(_) => "Rdvl",
-        PreciseInstruction::WaitForInterrupt(_) => "WaitForInterrupt",
-        PreciseInstruction::SystemRegisterMove { .. } => "SystemRegisterMove",
-        PreciseInstruction::MrsCtrEl0 { .. } => "MrsCtrEl0",
-        PreciseInstruction::Scalable { .. } => "Scalable",
-        PreciseInstruction::ScalableAccess { .. } => "ScalableAccess",
-        PreciseInstruction::TagAccess { .. } => "TagAccess",
-        PreciseInstruction::Structure { .. } => "Structure",
         PreciseInstruction::Unimplemented(_) => "Unimplemented",
-        PreciseInstruction::LevelSpecific(_) => "LevelSpecific",
+        _ => "other",
     }
 }
 
@@ -2733,7 +2725,24 @@ fn a_system_instruction_does_at_el0_what_the_cpu_we_present_does() {
             );
         }
     }
-    runs_to_its_end(&program("dc cvau", &[0xd50b_7b21]), "at EL0", &[(1, DATA)]);
+    // `dc cvau`, `dc cvac`, `dc civac` on the data, and `dc cvau` on the read-only code page (x30), run.
+    for (name, word) in [
+        ("dc cvau", 0xd50b_7b21),
+        ("dc cvac", 0xd50b_7a21),
+        ("dc civac", 0xd50b_7e21),
+        ("dc cvau x30", 0xd50b_7b3e),
+    ] {
+        runs_to_its_end(&program(name, &[word]), "at EL0", &[(1, DATA)]);
+    }
+    // On the zero register's address, 0, `dc cvau` faults; `dc zva` on the read-only code page (x30) faults.
+    each(&[
+        (program("dc cvau xzr", &[0xd50b_7b3f]), &ALL_WAYS, |_| {
+            Ends::Fault
+        }),
+        (program("dc zva x30", &[0xd50b_743e]), &ALL_WAYS, |_| {
+            Ends::Fault
+        }),
+    ]);
     // `ic ivau` is the inside's: the machine way's goes on after it, the others leave the piece at its call.
     each(&[(program("ic ivau", &[0xd50b_7521]), &ALL_WAYS, |_| {
         Ends::MachineGoesOn(ANSWER)
@@ -2883,6 +2892,57 @@ fn the_presented_features_are_the_cpu_we_present_s() {
     ] {
         assert_eq!(arm_presented(word), has, "{word:#010x}");
     }
+    // Each register a feature we do not present brings, read and written: DIT, SSBS, TCO, RNDR, RNDRRS, CNTPCTSS_EL0,
+    // CNTVCTSS_EL0, SVCR, TPIDR2_EL0.
+    for word in [
+        0xd53b_42a0u32,
+        0xd51b_42a0,
+        0xd53b_42c0,
+        0xd51b_42c0,
+        0xd53b_42e0,
+        0xd51b_42e0,
+        0xd53b_2400,
+        0xd51b_2400,
+        0xd53b_2420,
+        0xd51b_2420,
+        0xd53b_e0a0,
+        0xd51b_e0a0,
+        0xd53b_e0c0,
+        0xd51b_e0c0,
+        0xd53b_4240,
+        0xd51b_4240,
+        0xd53b_d0a0,
+        0xd51b_d0a0,
+    ] {
+        assert!(!arm_presented(word), "{word:#010x}");
+    }
+    // Each fixed-point conversion, vector and scalar: of halves (immh 0010) not presented, of words (immh 0100) presented.
+    for form in [
+        0x0f00_e400u32,
+        0x2f00_e400,
+        0x0f00_fc00,
+        0x2f00_fc00,
+        0x5f00_e400,
+        0x7f00_e400,
+        0x5f00_fc00,
+        0x7f00_fc00,
+    ] {
+        assert!(!arm_presented(form | 0b0010 << 19), "{form:#010x}");
+        assert!(!arm_presented(form | 0b0011 << 19), "{form:#010x}");
+        assert!(arm_presented(form | 0b0100 << 19), "{form:#010x}");
+    }
+    // The kinds behaviors are counted by: `aese`'s two (a chip with AES, one without), `ldadd`'s (each chip's with LSE,
+    // then one's without), `brk`'s.
+    let kinds = |word: u32| -> Vec<&str> {
+        Arm64::<User>::list_known_behaviors(listed(word).expect("listed"))
+            .map(|b| kind_of_behavior(&b))
+            .collect()
+    };
+    assert_eq!(kinds(0x4e28_4ba1), ["Documented", "Unimplemented"]);
+    let ldadd = kinds(0xf822_0025);
+    assert_eq!(ldadd.last(), Some(&"Unimplemented"));
+    assert!(ldadd[..ldadd.len() - 1].iter().all(|k| *k == "LoadStore"));
+    assert_eq!(kinds(0xd420_0000), ["other"]);
     for (word, has) in [
         (0x1ac2_4020, true),
         (0x0e2b_e0e3, true),
