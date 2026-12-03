@@ -3070,7 +3070,8 @@ const FAMILIES: [(&str, &str, Instruction<Infallible>); 78] = [
 /// of each (fact, kind) pair, the classes of states the module documentation gives (worked out here from the domain's
 /// values and the documented rules, without the generator), how many states each holds and the values each operand
 /// that takes each of its values once takes in it, equal those the generator makes; and the pair is set somewhere in
-/// them.
+/// them. The generator is asked for at most the documented number of states, so one that makes more fails here
+/// without making the rest; for the first instruction it is asked for one fewer, and gives none.
 #[test]
 fn every_fact_from_every_operand_kind_gives_the_documented_states() {
     let mut failures = Vec::new();
@@ -3080,9 +3081,25 @@ fn every_fact_from_every_operand_kind_gives_the_documented_states() {
         if !done.contains_key(&name) {
             let reference = Reference::new(instruction);
             let expected = reference.to_classes();
-            let (_, operands) = to_cases(instruction);
-            let actual = reference.classify(&operands);
             let states: usize = expected.values().map(|(rows, _)| rows).sum();
+            if done.is_empty()
+                && let Some(fewer) =
+                    CriticalValueCut::default().generate_operands_within(instruction, states - 1)
+            {
+                failures.push(format!(
+                    "{name}: asked for at most {} states, gave {}",
+                    states - 1,
+                    fewer.len()
+                ));
+            }
+            let Some(operands) =
+                CriticalValueCut::default().generate_operands_within(instruction, states)
+            else {
+                failures.push(format!("{name}: more than the documented {states} states"));
+                done.insert(name.clone(), (states, reference.witnessed.take()));
+                continue;
+            };
+            let actual = reference.classify(&operands);
             if expected != actual {
                 let missing: Vec<_> = expected
                     .iter()
