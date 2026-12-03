@@ -342,7 +342,8 @@ struct GuestDifferences {
 
 /// Whether the machine knows what the guest's resident frames and tables hold.
 enum Held {
-    /// The changes of the state loaded last, then those its instruction made, set only once its read-back is done.
+    /// The changes of the state the resident pages were loaded with last, then those its instruction made, set only
+    /// once its read-back is done.
     Known(Vec<MemoryDelta<'static, Arm64<User>>>),
     /// From the first write of a load until its read-back is done, before the first load, and after a state with more
     /// changes than are paired: the next load resets every resident frame and table before it writes.
@@ -1037,9 +1038,7 @@ impl KvmSingleStepMachine {
                         room: ARENA_PAGES,
                     });
                 };
-                if self.loading != MemoryLoading::Full {
-                    self.resident.memory = Held::Unknown;
-                }
+                // The arena lies apart from the resident pages, so what they hold stays as it was.
                 self.run(slot)?;
                 self.read_back(slot, memory, &resolved.values, processor, mutation_hook)
             }
