@@ -2947,8 +2947,7 @@ fn counted_from(
     })
 }
 
-/// The largest value a 64-bit counter may reach in a proof, and the negative of the smallest a signed one may, as the
-/// translator documents them.
+/// The largest 64-bit count a proof allows, and the negative of the smallest signed one, as the translator documents.
 const LARGEST_64_BIT_COUNT: u64 = 1 << 62;
 
 /// Each end of a counter's domain holds at exactly its value.
@@ -3664,7 +3663,9 @@ fn no_proof_reads_beside_the_table() {
     );
 }
 
-/// `code` run for size from x4 at `address`, with the last page of memory allowing reading and every byte after the
+/// `code` run beside the end of a table whose following bytes allow everything.
+///
+/// Run for size from x4 at `address`, with the last page of memory allowing reading and every byte after the
 /// permission table's zero byte allowing everything: how the run stopped, and the times the proof that a loop's
 /// accesses are allowed failed at its entry.
 fn proven_after_allowed_bytes(code: &[u8], address: u64) -> (Stopped, u64) {
@@ -3721,7 +3722,7 @@ fn a_proof_ends_at_the_end_of_the_table() {
     );
 }
 
-/// A base moved by a 32-bit add gets no region.
+/// No region is made for a base that a 32-bit add moves.
 ///
 /// Four loads at x4, each followed by `add w4, w4, #8`, which clears x4's top half: such a change is not a fixed step
 /// of all 64 bits, so the loop has nothing to prove. From 32 bytes below [`STACK`] the loads finish, and from 31 the
@@ -4528,7 +4529,7 @@ fn switch_guarded_above(guard: fn(&mut Ops, DynamicLabel)) -> Vec<u8> {
     })
 }
 
-/// The smallest guards bound an index exactly: below 1 to 0 alone, and below 0 to nothing.
+/// Guards below 1 and below 0 bound an index exactly: to 0 alone, and to nothing.
 ///
 /// With the access 64 bytes above x4, a guard below 1 bounds the index to 0, so the proof covers the access's 8 bytes at
 /// x4 + 64: from 72 bytes below [`STACK`] it holds and the run finishes, and a byte higher it fails and the access
