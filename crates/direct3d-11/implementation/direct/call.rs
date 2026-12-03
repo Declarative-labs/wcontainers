@@ -25854,7 +25854,7 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
     fn decoder_extension(
         &self,
         decoder: &<Self::Api as direct3d_11::Direct3D11>::VideoDecoder,
-        extension_data: &direct3d_11::structures::VideoDecoderExtension<Self::Api>,
+        extension_data: &direct3d_11::structures::VideoDecoderExtension<'_, Self::Api>,
     ) -> i32 {
         let _ = decoder;
         let _ = extension_data;
@@ -27188,7 +27188,7 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         video_processor: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessor,
         view: &<Self::Api as direct3d_11::Direct3D11>::VideoProcessorOutputView,
         output_frame: u32,
-        streams: &[direct3d_11::structures::VideoProcessorStream<Self::Api>],
+        streams: &[direct3d_11::structures::VideoProcessorStream<'_, Self::Api>],
     ) -> Result<(), component_object_model::structures::HResult> {
         let _ = video_processor;
         let _ = view;

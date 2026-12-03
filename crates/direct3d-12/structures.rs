@@ -5,46 +5,46 @@ use wcontainers_direct3d_common as direct3d_common;
 use wcontainers_directx_graphics_infrastructure as directx_graphics_infrastructure;
 
 /// The header's `D3D12_AUTO_BREADCRUMB_NODE`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_auto_breadcrumb_node).
-pub struct AutoBreadcrumbNode<A: crate::Direct3D12> {
+pub struct AutoBreadcrumbNode<'a, A: crate::Direct3D12> {
     pub command_list_debug_name_a: Vec<u8>,
     pub command_list_debug_name_w: Vec<u16>,
     pub command_queue_debug_name_a: Vec<u8>,
     pub command_queue_debug_name_w: Vec<u16>,
-    pub command_list: Option<<A as crate::Direct3D12>::GraphicsCommandList>,
-    pub command_queue: Option<<A as crate::Direct3D12>::CommandQueue>,
+    pub command_list: Option<&'a <A as crate::Direct3D12>::GraphicsCommandList>,
+    pub command_queue: Option<&'a <A as crate::Direct3D12>::CommandQueue>,
     pub breadcrumb_count: u32,
     pub last_breadcrumb_value: Vec<u32>,
     pub command_history: Vec<crate::enumerations::AutoBreadcrumbOp>,
-    pub next: Vec<crate::structures::AutoBreadcrumbNode<A>>,
+    pub next: Vec<crate::structures::AutoBreadcrumbNode<'a, A>>,
 }
 
-pub struct AutoBreadcrumbNode1<A: crate::Direct3D12> {
+pub struct AutoBreadcrumbNode1<'a, A: crate::Direct3D12> {
     pub command_list_debug_name_a: Vec<u8>,
     pub command_list_debug_name_w: Vec<u16>,
     pub command_queue_debug_name_a: Vec<u8>,
     pub command_queue_debug_name_w: Vec<u16>,
-    pub command_list: Option<<A as crate::Direct3D12>::GraphicsCommandList>,
-    pub command_queue: Option<<A as crate::Direct3D12>::CommandQueue>,
+    pub command_list: Option<&'a <A as crate::Direct3D12>::GraphicsCommandList>,
+    pub command_queue: Option<&'a <A as crate::Direct3D12>::CommandQueue>,
     pub breadcrumb_count: u32,
     pub last_breadcrumb_value: Vec<u32>,
     pub command_history: Vec<crate::enumerations::AutoBreadcrumbOp>,
-    pub next: Vec<crate::structures::AutoBreadcrumbNode1<A>>,
+    pub next: Vec<crate::structures::AutoBreadcrumbNode1<'a, A>>,
     pub breadcrumb_contexts_count: u32,
     pub breadcrumb_contexts: Vec<crate::structures::DredBreadcrumbContext>,
 }
 
 /// The header's `D3D12_BARRIER_GROUP`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_barrier_group).
-pub struct BarrierGroup<A: crate::Direct3D12> {
+pub struct BarrierGroup<'a, A: crate::Direct3D12> {
     pub type_: crate::enumerations::BarrierType,
     pub num_barriers: u32,
-    pub anonymous: crate::structures::BarrierGroupAnonymous<A>,
+    pub anonymous: crate::structures::BarrierGroupAnonymous<'a, A>,
 }
 
 /// A C union of `D3D12_BARRIER_GROUP`: every member, each read from the same bytes.
-pub struct BarrierGroupAnonymous<A: crate::Direct3D12> {
+pub struct BarrierGroupAnonymous<'a, A: crate::Direct3D12> {
     pub global_barriers: Vec<crate::structures::GlobalBarrier>,
-    pub texture_barriers: Vec<crate::structures::TextureBarrier<A>>,
-    pub buffer_barriers: Vec<crate::structures::BufferBarrier<A>>,
+    pub texture_barriers: Vec<crate::structures::TextureBarrier<'a, A>>,
+    pub buffer_barriers: Vec<crate::structures::BufferBarrier<'a, A>>,
 }
 
 /// The header's `D3D12_BARRIER_SUBRESOURCE_RANGE`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_barrier_subresource_range).
@@ -91,12 +91,12 @@ pub struct BroadcastingLaunchOverrides {
 }
 
 /// The header's `D3D12_BUFFER_BARRIER`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_buffer_barrier).
-pub struct BufferBarrier<A: crate::Direct3D12> {
+pub struct BufferBarrier<'a, A: crate::Direct3D12> {
     pub sync_before: crate::enumerations::BarrierSync,
     pub sync_after: crate::enumerations::BarrierSync,
     pub access_before: crate::enumerations::BarrierAccess,
     pub access_after: crate::enumerations::BarrierAccess,
-    pub resource: Option<<A as crate::Direct3D12>::Resource>,
+    pub resource: Option<&'a <A as crate::Direct3D12>::Resource>,
     pub offset: u64,
     pub size: u64,
 }
@@ -165,7 +165,6 @@ pub struct BuildRaytracingAccelerationStructureToolsVisualizationHeader {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CachedPipelineState {
     pub cached_blob: Vec<u8>,
-    pub cached_blob_size_in_bytes: usize,
 }
 
 /// The header's `D3D12_CLEAR_VALUE`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_clear_value).
@@ -205,7 +204,6 @@ pub struct CommandQueueDesc {
 #[derive(Clone, Debug, PartialEq)]
 pub struct CommandSignatureDesc {
     pub byte_stride: u32,
-    pub num_argument_descs: u32,
     pub argument_descs: Vec<crate::structures::IndirectArgumentDesc>,
     pub node_mask: u32,
 }
@@ -221,8 +219,8 @@ pub struct CommonComputeNodeOverrides {
 }
 
 /// The header's `D3D12_COMPUTE_PIPELINE_STATE_DESC`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_compute_pipeline_state_desc).
-pub struct ComputePipelineStateDesc<A: crate::Direct3D12> {
-    pub root_signature: Option<<A as crate::Direct3D12>::RootSignature>,
+pub struct ComputePipelineStateDesc<'a, A: crate::Direct3D12> {
+    pub root_signature: Option<&'a <A as crate::Direct3D12>::RootSignature>,
     pub cs: crate::structures::ShaderBytecode,
     pub node_mask: u32,
     pub cached_pso: crate::structures::CachedPipelineState,
@@ -391,28 +389,28 @@ pub struct DeviceConfigurationDesc {
 }
 
 /// The header's `D3D12_DEVICE_REMOVED_EXTENDED_DATA`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_device_removed_extended_data).
-pub struct DeviceRemovedExtendedData<A: crate::Direct3D12> {
+pub struct DeviceRemovedExtendedData<'a, A: crate::Direct3D12> {
     pub flags: crate::enumerations::DredFlags,
-    pub head_auto_breadcrumb_node: Vec<crate::structures::AutoBreadcrumbNode<A>>,
+    pub head_auto_breadcrumb_node: Vec<crate::structures::AutoBreadcrumbNode<'a, A>>,
 }
 
 /// The header's `D3D12_DEVICE_REMOVED_EXTENDED_DATA1`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_device_removed_extended_data1).
-pub struct DeviceRemovedExtendedData1<A: crate::Direct3D12> {
+pub struct DeviceRemovedExtendedData1<'a, A: crate::Direct3D12> {
     pub device_removed_reason: component_object_model::structures::HResult,
-    pub auto_breadcrumbs_output: crate::structures::DredAutoBreadcrumbsOutput<A>,
+    pub auto_breadcrumbs_output: crate::structures::DredAutoBreadcrumbsOutput<'a, A>,
     pub page_fault_output: crate::structures::DredPageFaultOutput,
 }
 
-pub struct DeviceRemovedExtendedData2<A: crate::Direct3D12> {
+pub struct DeviceRemovedExtendedData2<'a, A: crate::Direct3D12> {
     pub device_removed_reason: component_object_model::structures::HResult,
-    pub auto_breadcrumbs_output: crate::structures::DredAutoBreadcrumbsOutput1<A>,
-    pub page_fault_output: crate::structures::DredPageFaultOutput1<A>,
+    pub auto_breadcrumbs_output: crate::structures::DredAutoBreadcrumbsOutput1<'a, A>,
+    pub page_fault_output: crate::structures::DredPageFaultOutput1<'a, A>,
 }
 
-pub struct DeviceRemovedExtendedData3<A: crate::Direct3D12> {
+pub struct DeviceRemovedExtendedData3<'a, A: crate::Direct3D12> {
     pub device_removed_reason: component_object_model::structures::HResult,
-    pub auto_breadcrumbs_output: crate::structures::DredAutoBreadcrumbsOutput1<A>,
-    pub page_fault_output: crate::structures::DredPageFaultOutput2<A>,
+    pub auto_breadcrumbs_output: crate::structures::DredAutoBreadcrumbsOutput1<'a, A>,
+    pub page_fault_output: crate::structures::DredPageFaultOutput2<'a, A>,
     pub device_state: crate::enumerations::DredDeviceState,
 }
 
@@ -495,21 +493,21 @@ pub struct DredAllocationNode {
     pub next: Vec<crate::structures::DredAllocationNode>,
 }
 
-pub struct DredAllocationNode1<A: crate::Direct3D12> {
+pub struct DredAllocationNode1<'a, A: crate::Direct3D12> {
     pub object_name_a: Vec<u8>,
     pub object_name_w: Vec<u16>,
     pub allocation_type: crate::enumerations::DredAllocationType,
-    pub next: Vec<crate::structures::DredAllocationNode1<A>>,
-    pub object: Option<crate::UnknownObject<A>>,
+    pub next: Vec<crate::structures::DredAllocationNode1<'a, A>>,
+    pub object: Option<crate::UnknownRef<'a, A>>,
 }
 
 /// The header's `D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_dred_auto_breadcrumbs_output).
-pub struct DredAutoBreadcrumbsOutput<A: crate::Direct3D12> {
-    pub head_auto_breadcrumb_node: Vec<crate::structures::AutoBreadcrumbNode<A>>,
+pub struct DredAutoBreadcrumbsOutput<'a, A: crate::Direct3D12> {
+    pub head_auto_breadcrumb_node: Vec<crate::structures::AutoBreadcrumbNode<'a, A>>,
 }
 
-pub struct DredAutoBreadcrumbsOutput1<A: crate::Direct3D12> {
-    pub head_auto_breadcrumb_node: Vec<crate::structures::AutoBreadcrumbNode1<A>>,
+pub struct DredAutoBreadcrumbsOutput1<'a, A: crate::Direct3D12> {
+    pub head_auto_breadcrumb_node: Vec<crate::structures::AutoBreadcrumbNode1<'a, A>>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -526,16 +524,16 @@ pub struct DredPageFaultOutput {
     pub head_recent_freed_allocation_node: Vec<crate::structures::DredAllocationNode>,
 }
 
-pub struct DredPageFaultOutput1<A: crate::Direct3D12> {
+pub struct DredPageFaultOutput1<'a, A: crate::Direct3D12> {
     pub page_fault_va: u64,
-    pub head_existing_allocation_node: Vec<crate::structures::DredAllocationNode1<A>>,
-    pub head_recent_freed_allocation_node: Vec<crate::structures::DredAllocationNode1<A>>,
+    pub head_existing_allocation_node: Vec<crate::structures::DredAllocationNode1<'a, A>>,
+    pub head_recent_freed_allocation_node: Vec<crate::structures::DredAllocationNode1<'a, A>>,
 }
 
-pub struct DredPageFaultOutput2<A: crate::Direct3D12> {
+pub struct DredPageFaultOutput2<'a, A: crate::Direct3D12> {
     pub page_fault_va: u64,
-    pub head_existing_allocation_node: Vec<crate::structures::DredAllocationNode1<A>>,
-    pub head_recent_freed_allocation_node: Vec<crate::structures::DredAllocationNode1<A>>,
+    pub head_existing_allocation_node: Vec<crate::structures::DredAllocationNode1<'a, A>>,
+    pub head_recent_freed_allocation_node: Vec<crate::structures::DredAllocationNode1<'a, A>>,
     pub page_fault_flags: crate::enumerations::DredPageFaultFlags,
 }
 
@@ -979,8 +977,8 @@ pub struct GlobalBarrier {
 }
 
 /// The header's `D3D12_GLOBAL_ROOT_SIGNATURE`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_global_root_signature).
-pub struct GlobalRootSignature<A: crate::Direct3D12> {
-    pub global_root_signature: Option<<A as crate::Direct3D12>::RootSignature>,
+pub struct GlobalRootSignature<'a, A: crate::Direct3D12> {
+    pub global_root_signature: Option<&'a <A as crate::Direct3D12>::RootSignature>,
 }
 
 /// The header's `D3D12_GPU_DESCRIPTOR_HANDLE`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_gpu_descriptor_handle).
@@ -1012,8 +1010,8 @@ pub struct GpuVirtualAddressRangeAndStride {
 }
 
 /// The header's `D3D12_GRAPHICS_PIPELINE_STATE_DESC`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_graphics_pipeline_state_desc).
-pub struct GraphicsPipelineStateDesc<A: crate::Direct3D12> {
-    pub root_signature: Option<<A as crate::Direct3D12>::RootSignature>,
+pub struct GraphicsPipelineStateDesc<'a, A: crate::Direct3D12> {
+    pub root_signature: Option<&'a <A as crate::Direct3D12>::RootSignature>,
     pub vs: crate::structures::ShaderBytecode,
     pub ps: crate::structures::ShaderBytecode,
     pub ds: crate::structures::ShaderBytecode,
@@ -1172,7 +1170,6 @@ pub struct InputElementDesc {
 #[derive(Clone, Debug, PartialEq)]
 pub struct InputLayoutDesc {
     pub input_element_descs: Vec<crate::structures::InputElementDesc>,
-    pub num_elements: u32,
 }
 
 /// The header's `D3D12_LIBRARY_DESC`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12shader/ns-d3d12shader-d3d12_library_desc).
@@ -1184,8 +1181,8 @@ pub struct LibraryDesc {
 }
 
 /// The header's `D3D12_LOCAL_ROOT_SIGNATURE`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_local_root_signature).
-pub struct LocalRootSignature<A: crate::Direct3D12> {
-    pub local_root_signature: Option<<A as crate::Direct3D12>::RootSignature>,
+pub struct LocalRootSignature<'a, A: crate::Direct3D12> {
+    pub local_root_signature: Option<&'a <A as crate::Direct3D12>::RootSignature>,
 }
 
 /// The header's `D3D12_MEMCPY_DEST`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_memcpy_dest).
@@ -1614,23 +1611,23 @@ pub struct RenderPassBeginningAccessPreserveLocalParameters {
 }
 
 /// The header's `D3D12_RENDER_PASS_DEPTH_STENCIL_DESC`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_render_pass_depth_stencil_desc).
-pub struct RenderPassDepthStencilDesc<A: crate::Direct3D12> {
+pub struct RenderPassDepthStencilDesc<'a, A: crate::Direct3D12> {
     pub cpu_descriptor: crate::structures::CpuDescriptorHandle,
     pub depth_beginning_access: crate::structures::RenderPassBeginningAccess,
     pub stencil_beginning_access: crate::structures::RenderPassBeginningAccess,
-    pub depth_ending_access: crate::structures::RenderPassEndingAccess<A>,
-    pub stencil_ending_access: crate::structures::RenderPassEndingAccess<A>,
+    pub depth_ending_access: crate::structures::RenderPassEndingAccess<'a, A>,
+    pub stencil_ending_access: crate::structures::RenderPassEndingAccess<'a, A>,
 }
 
 /// The header's `D3D12_RENDER_PASS_ENDING_ACCESS`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_render_pass_ending_access).
-pub struct RenderPassEndingAccess<A: crate::Direct3D12> {
+pub struct RenderPassEndingAccess<'a, A: crate::Direct3D12> {
     pub type_: crate::enumerations::RenderPassEndingAccessType,
-    pub anonymous: crate::structures::RenderPassEndingAccessAnonymous<A>,
+    pub anonymous: crate::structures::RenderPassEndingAccessAnonymous<'a, A>,
 }
 
 /// A C union of `D3D12_RENDER_PASS_ENDING_ACCESS`: every member, each read from the same bytes.
-pub struct RenderPassEndingAccessAnonymous<A: crate::Direct3D12> {
-    pub resolve: crate::structures::RenderPassEndingAccessResolveParameters<A>,
+pub struct RenderPassEndingAccessAnonymous<'a, A: crate::Direct3D12> {
+    pub resolve: crate::structures::RenderPassEndingAccessResolveParameters<'a, A>,
     pub preserve_local: crate::structures::RenderPassEndingAccessPreserveLocalParameters,
 }
 
@@ -1641,10 +1638,9 @@ pub struct RenderPassEndingAccessPreserveLocalParameters {
 }
 
 /// The header's `D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_PARAMETERS`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_render_pass_ending_access_resolve_parameters).
-pub struct RenderPassEndingAccessResolveParameters<A: crate::Direct3D12> {
-    pub src_resource: Option<<A as crate::Direct3D12>::Resource>,
-    pub dst_resource: Option<<A as crate::Direct3D12>::Resource>,
-    pub subresource_count: u32,
+pub struct RenderPassEndingAccessResolveParameters<'a, A: crate::Direct3D12> {
+    pub src_resource: Option<&'a <A as crate::Direct3D12>::Resource>,
+    pub dst_resource: Option<&'a <A as crate::Direct3D12>::Resource>,
     pub subresource_parameters:
         Vec<crate::structures::RenderPassEndingAccessResolveSubresourceParameters>,
     pub format: directx_graphics_infrastructure::enumerations::Format,
@@ -1663,10 +1659,10 @@ pub struct RenderPassEndingAccessResolveSubresourceParameters {
 }
 
 /// The header's `D3D12_RENDER_PASS_RENDER_TARGET_DESC`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_render_pass_render_target_desc).
-pub struct RenderPassRenderTargetDesc<A: crate::Direct3D12> {
+pub struct RenderPassRenderTargetDesc<'a, A: crate::Direct3D12> {
     pub cpu_descriptor: crate::structures::CpuDescriptorHandle,
     pub beginning_access: crate::structures::RenderPassBeginningAccess,
-    pub ending_access: crate::structures::RenderPassEndingAccess<A>,
+    pub ending_access: crate::structures::RenderPassEndingAccess<'a, A>,
 }
 
 /// The header's `D3D12_RENDER_TARGET_BLEND_DESC`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_render_target_blend_desc).
@@ -1706,9 +1702,9 @@ pub struct RenderTargetViewDescAnonymous {
 }
 
 /// The header's `D3D12_RESOURCE_ALIASING_BARRIER`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_resource_aliasing_barrier).
-pub struct ResourceAliasingBarrier<A: crate::Direct3D12> {
-    pub resource_before: Option<<A as crate::Direct3D12>::Resource>,
-    pub resource_after: Option<<A as crate::Direct3D12>::Resource>,
+pub struct ResourceAliasingBarrier<'a, A: crate::Direct3D12> {
+    pub resource_before: Option<&'a <A as crate::Direct3D12>::Resource>,
+    pub resource_after: Option<&'a <A as crate::Direct3D12>::Resource>,
 }
 
 /// The header's `D3D12_RESOURCE_ALLOCATION_INFO`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_resource_allocation_info).
@@ -1727,17 +1723,17 @@ pub struct ResourceAllocationInfo1 {
 }
 
 /// The header's `D3D12_RESOURCE_BARRIER`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_resource_barrier).
-pub struct ResourceBarrier<A: crate::Direct3D12> {
+pub struct ResourceBarrier<'a, A: crate::Direct3D12> {
     pub type_: crate::enumerations::ResourceBarrierType,
     pub flags: crate::enumerations::ResourceBarrierFlags,
-    pub anonymous: crate::structures::ResourceBarrierAnonymous<A>,
+    pub anonymous: crate::structures::ResourceBarrierAnonymous<'a, A>,
 }
 
 /// A C union of `D3D12_RESOURCE_BARRIER`: every member, each read from the same bytes.
-pub struct ResourceBarrierAnonymous<A: crate::Direct3D12> {
-    pub transition: crate::structures::ResourceTransitionBarrier<A>,
-    pub aliasing: crate::structures::ResourceAliasingBarrier<A>,
-    pub uav: crate::structures::ResourceUavBarrier<A>,
+pub struct ResourceBarrierAnonymous<'a, A: crate::Direct3D12> {
+    pub transition: crate::structures::ResourceTransitionBarrier<'a, A>,
+    pub aliasing: crate::structures::ResourceAliasingBarrier<'a, A>,
+    pub uav: crate::structures::ResourceUavBarrier<'a, A>,
 }
 
 /// The header's `D3D12_RESOURCE_DESC`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_resource_desc).
@@ -1772,16 +1768,16 @@ pub struct ResourceDesc1 {
 }
 
 /// The header's `D3D12_RESOURCE_TRANSITION_BARRIER`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_resource_transition_barrier).
-pub struct ResourceTransitionBarrier<A: crate::Direct3D12> {
-    pub resource: Option<<A as crate::Direct3D12>::Resource>,
+pub struct ResourceTransitionBarrier<'a, A: crate::Direct3D12> {
+    pub resource: Option<&'a <A as crate::Direct3D12>::Resource>,
     pub subresource: u32,
     pub state_before: crate::enumerations::ResourceStates,
     pub state_after: crate::enumerations::ResourceStates,
 }
 
 /// The header's `D3D12_RESOURCE_UAV_BARRIER`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_resource_uav_barrier).
-pub struct ResourceUavBarrier<A: crate::Direct3D12> {
-    pub resource: Option<<A as crate::Direct3D12>::Resource>,
+pub struct ResourceUavBarrier<'a, A: crate::Direct3D12> {
+    pub resource: Option<&'a <A as crate::Direct3D12>::Resource>,
 }
 
 /// The header's `D3D12_ROOT_CONSTANTS`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_root_constants).
@@ -1810,14 +1806,12 @@ pub struct RootDescriptor1 {
 /// The header's `D3D12_ROOT_DESCRIPTOR_TABLE`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_root_descriptor_table).
 #[derive(Clone, Debug, PartialEq)]
 pub struct RootDescriptorTable {
-    pub num_descriptor_ranges: u32,
     pub descriptor_ranges: Vec<crate::structures::DescriptorRange>,
 }
 
 /// The header's `D3D12_ROOT_DESCRIPTOR_TABLE1`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_root_descriptor_table1).
 #[derive(Clone, Debug, PartialEq)]
 pub struct RootDescriptorTable1 {
-    pub num_descriptor_ranges: u32,
     pub descriptor_ranges: Vec<crate::structures::DescriptorRange1>,
 }
 
@@ -1856,9 +1850,7 @@ pub struct RootParameter1Anonymous {
 /// The header's `D3D12_ROOT_SIGNATURE_DESC`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_root_signature_desc).
 #[derive(Clone, Debug, PartialEq)]
 pub struct RootSignatureDesc {
-    pub num_parameters: u32,
     pub parameters: Vec<crate::structures::RootParameter>,
-    pub num_static_samplers: u32,
     pub static_samplers: Vec<crate::structures::StaticSamplerDesc>,
     pub flags: crate::enumerations::RootSignatureFlags,
 }
@@ -1866,9 +1858,7 @@ pub struct RootSignatureDesc {
 /// The header's `D3D12_ROOT_SIGNATURE_DESC1`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_root_signature_desc1).
 #[derive(Clone, Debug, PartialEq)]
 pub struct RootSignatureDesc1 {
-    pub num_parameters: u32,
     pub parameters: Vec<crate::structures::RootParameter1>,
-    pub num_static_samplers: u32,
     pub static_samplers: Vec<crate::structures::StaticSamplerDesc>,
     pub flags: crate::enumerations::RootSignatureFlags,
 }
@@ -2003,7 +1993,6 @@ pub struct ShaderBufferDesc {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShaderBytecode {
     pub shader_bytecode: Vec<u8>,
-    pub bytecode_length: usize,
 }
 
 /// The header's `D3D12_SHADER_CACHE_SESSION_DESC`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_shader_cache_session_desc).
@@ -2240,9 +2229,7 @@ pub struct StreamOutputBufferView<Address> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct StreamOutputDesc {
     pub so_declaration: Vec<crate::structures::SoDeclarationEntry>,
-    pub num_entries: u32,
     pub buffer_strides: Vec<u32>,
-    pub num_strides: u32,
     pub rasterized_stream: u32,
 }
 
@@ -2515,21 +2502,21 @@ pub struct TexcubeSrv {
 }
 
 /// The header's `D3D12_TEXTURE_BARRIER`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_texture_barrier).
-pub struct TextureBarrier<A: crate::Direct3D12> {
+pub struct TextureBarrier<'a, A: crate::Direct3D12> {
     pub sync_before: crate::enumerations::BarrierSync,
     pub sync_after: crate::enumerations::BarrierSync,
     pub access_before: crate::enumerations::BarrierAccess,
     pub access_after: crate::enumerations::BarrierAccess,
     pub layout_before: crate::enumerations::BarrierLayout,
     pub layout_after: crate::enumerations::BarrierLayout,
-    pub resource: Option<<A as crate::Direct3D12>::Resource>,
+    pub resource: Option<&'a <A as crate::Direct3D12>::Resource>,
     pub subresources: crate::structures::BarrierSubresourceRange,
     pub flags: crate::enumerations::TextureBarrierFlags,
 }
 
 /// The header's `D3D12_TEXTURE_COPY_LOCATION`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_texture_copy_location).
-pub struct TextureCopyLocation<A: crate::Direct3D12> {
-    pub resource: Option<<A as crate::Direct3D12>::Resource>,
+pub struct TextureCopyLocation<'a, A: crate::Direct3D12> {
+    pub resource: Option<&'a <A as crate::Direct3D12>::Resource>,
     pub type_: crate::enumerations::TextureCopyType,
     pub anonymous: crate::structures::TextureCopyLocationAnonymous,
 }
@@ -2600,17 +2587,17 @@ pub struct UnorderedAccessViewDescAnonymous {
 }
 
 /// The header's `D3D12_VERSIONED_DEVICE_REMOVED_EXTENDED_DATA`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_versioned_device_removed_extended_data).
-pub struct VersionedDeviceRemovedExtendedData<A: crate::Direct3D12> {
+pub struct VersionedDeviceRemovedExtendedData<'a, A: crate::Direct3D12> {
     pub version: crate::enumerations::DredVersion,
-    pub anonymous: crate::structures::VersionedDeviceRemovedExtendedDataAnonymous<A>,
+    pub anonymous: crate::structures::VersionedDeviceRemovedExtendedDataAnonymous<'a, A>,
 }
 
 /// A C union of `D3D12_VERSIONED_DEVICE_REMOVED_EXTENDED_DATA`: every member, each read from the same bytes.
-pub struct VersionedDeviceRemovedExtendedDataAnonymous<A: crate::Direct3D12> {
-    pub dred_1_0: crate::structures::DeviceRemovedExtendedData<A>,
-    pub dred_1_1: crate::structures::DeviceRemovedExtendedData1<A>,
-    pub dred_1_2: crate::structures::DeviceRemovedExtendedData2<A>,
-    pub dred_1_3: crate::structures::DeviceRemovedExtendedData3<A>,
+pub struct VersionedDeviceRemovedExtendedDataAnonymous<'a, A: crate::Direct3D12> {
+    pub dred_1_0: crate::structures::DeviceRemovedExtendedData<'a, A>,
+    pub dred_1_1: crate::structures::DeviceRemovedExtendedData1<'a, A>,
+    pub dred_1_2: crate::structures::DeviceRemovedExtendedData2<'a, A>,
+    pub dred_1_3: crate::structures::DeviceRemovedExtendedData3<'a, A>,
 }
 
 /// The header's `D3D12_VERSIONED_ROOT_SIGNATURE_DESC`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_versioned_root_signature_desc).
@@ -2659,7 +2646,6 @@ pub struct ViewInstanceLocation {
 /// The header's `D3D12_VIEW_INSTANCING_DESC`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/ns-d3d12-d3d12_view_instancing_desc).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ViewInstancingDesc {
-    pub view_instance_count: u32,
     pub view_instance_locations: Vec<crate::structures::ViewInstanceLocation>,
     pub flags: crate::enumerations::ViewInstancingFlags,
 }

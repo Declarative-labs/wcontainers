@@ -256,6 +256,1869 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_command_queue_des
     );
 }
 
+/// `D3D12_SHADER_BYTECODE` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout {
+    shader_bytecode: usize,
+    bytecode_length: usize,
+}
+
+/// Reads `D3D12_SHADER_BYTECODE` from the 16 bytes C lays it out in; each field pointing at memory of its own, or an object, read as empty (the serving glue follows it).
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
+    bytes: &[u8],
+) -> direct3d_12::structures::ShaderBytecode {
+    let _ = bytes;
+    direct3d_12::structures::ShaderBytecode {
+        shader_bytecode: Vec::new(),
+    }
+}
+
+/// Writes `D3D12_SHADER_BYTECODE` as the 16 bytes C lays it out in; each field pointing at memory of its own, or an object, and its count left zero (the calling glue writes them).
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
+    value: &direct3d_12::structures::ShaderBytecode,
+    bytes: &mut [u8],
+) {
+    let _ = (value, bytes);
+}
+
+/// `D3D12_SO_DECLARATION_ENTRY` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout {
+    stream: u32,
+    semantic_name: usize,
+    semantic_index: u32,
+    start_component: u8,
+    component_count: u8,
+    output_slot: u8,
+}
+
+/// The offsets of `D3D12_SO_DECLARATION_ENTRY`'s texts, in the order of its fields.
+pub(crate) const TEXTS_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_SO_DECLARATION_ENTRY: [usize; 1] =
+    [offset_of!(
+        WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout,
+        semantic_name
+    )];
+
+/// Reads `D3D12_SO_DECLARATION_ENTRY` from the 24 bytes C lays it out in, its texts the ones given, in the order of its fields.
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_so_declaration_entry_with(
+    bytes: &[u8],
+    texts: Vec<std::ffi::CString>,
+) -> direct3d_12::structures::SoDeclarationEntry {
+    let mut texts = texts.into_iter();
+    direct3d_12::structures::SoDeclarationEntry {
+        stream: get_u32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout,
+                stream
+            ),
+        ),
+        semantic_name: texts.next().unwrap_or_default(),
+        semantic_index: get_u32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout,
+                semantic_index
+            ),
+        ),
+        start_component: get_u8(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout,
+                start_component
+            ),
+        ),
+        component_count: get_u8(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout,
+                component_count
+            ),
+        ),
+        output_slot: get_u8(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout,
+                output_slot
+            ),
+        ),
+    }
+}
+
+/// Writes `D3D12_SO_DECLARATION_ENTRY` as the 24 bytes C lays it out in.
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_so_declaration_entry(
+    value: &direct3d_12::structures::SoDeclarationEntry,
+    bytes: &mut [u8],
+) {
+    put_u32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout,
+            stream
+        ),
+        value.stream,
+    );
+    put_usize(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout,
+            semantic_name
+        ),
+        value.semantic_name.as_ptr().expose_provenance(),
+    );
+    put_u32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout,
+            semantic_index
+        ),
+        value.semantic_index,
+    );
+    put_u8(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout,
+            start_component
+        ),
+        value.start_component,
+    );
+    put_u8(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout,
+            component_count
+        ),
+        value.component_count,
+    );
+    put_u8(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12SoDeclarationEntryLayout,
+            output_slot
+        ),
+        value.output_slot,
+    );
+}
+
+/// `D3D12_STREAM_OUTPUT_DESC` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12StreamOutputDescLayout {
+    so_declaration: usize,
+    num_entries: u32,
+    buffer_strides: usize,
+    num_strides: u32,
+    rasterized_stream: u32,
+}
+
+/// Reads `D3D12_STREAM_OUTPUT_DESC` from the 32 bytes C lays it out in; each field pointing at memory of its own, or an object, read as empty (the serving glue follows it).
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_desc(
+    bytes: &[u8],
+) -> direct3d_12::structures::StreamOutputDesc {
+    direct3d_12::structures::StreamOutputDesc {
+        so_declaration: Vec::new(),
+        buffer_strides: Vec::new(),
+        rasterized_stream: get_u32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12StreamOutputDescLayout,
+                rasterized_stream
+            ),
+        ),
+    }
+}
+
+/// Writes `D3D12_STREAM_OUTPUT_DESC` as the 32 bytes C lays it out in; each field pointing at memory of its own, or an object, and its count left zero (the calling glue writes them).
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_desc(
+    value: &direct3d_12::structures::StreamOutputDesc,
+    bytes: &mut [u8],
+) {
+    put_u32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12StreamOutputDescLayout,
+            rasterized_stream
+        ),
+        value.rasterized_stream,
+    );
+}
+
+/// `D3D12_RENDER_TARGET_BLEND_DESC` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout {
+    blend_enable: i32,
+    logic_op_enable: i32,
+    src_blend: i32,
+    dest_blend: i32,
+    blend_op: i32,
+    src_blend_alpha: i32,
+    dest_blend_alpha: i32,
+    blend_op_alpha: i32,
+    logic_op: i32,
+    render_target_write_mask: u8,
+}
+
+/// Reads `D3D12_RENDER_TARGET_BLEND_DESC` from the 40 bytes C lays it out in.
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_render_target_blend_desc(
+    bytes: &[u8],
+) -> direct3d_12::structures::RenderTargetBlendDesc {
+    direct3d_12::structures::RenderTargetBlendDesc {
+        blend_enable: get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+                blend_enable
+            ),
+        ) != 0,
+        logic_op_enable: get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+                logic_op_enable
+            ),
+        ) != 0,
+        src_blend: direct3d_12::enumerations::Blend(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+                src_blend
+            ),
+        )),
+        dest_blend: direct3d_12::enumerations::Blend(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+                dest_blend
+            ),
+        )),
+        blend_op: direct3d_12::enumerations::BlendOp(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+                blend_op
+            ),
+        )),
+        src_blend_alpha: direct3d_12::enumerations::Blend(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+                src_blend_alpha
+            ),
+        )),
+        dest_blend_alpha: direct3d_12::enumerations::Blend(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+                dest_blend_alpha
+            ),
+        )),
+        blend_op_alpha: direct3d_12::enumerations::BlendOp(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+                blend_op_alpha
+            ),
+        )),
+        logic_op: direct3d_12::enumerations::LogicOp(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+                logic_op
+            ),
+        )),
+        render_target_write_mask: get_u8(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+                render_target_write_mask
+            ),
+        ),
+    }
+}
+
+/// Writes `D3D12_RENDER_TARGET_BLEND_DESC` as the 40 bytes C lays it out in.
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_render_target_blend_desc(
+    value: &direct3d_12::structures::RenderTargetBlendDesc,
+    bytes: &mut [u8],
+) {
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+            blend_enable
+        ),
+        i32::from(value.blend_enable),
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+            logic_op_enable
+        ),
+        i32::from(value.logic_op_enable),
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+            src_blend
+        ),
+        value.src_blend.0,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+            dest_blend
+        ),
+        value.dest_blend.0,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+            blend_op
+        ),
+        value.blend_op.0,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+            src_blend_alpha
+        ),
+        value.src_blend_alpha.0,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+            dest_blend_alpha
+        ),
+        value.dest_blend_alpha.0,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+            blend_op_alpha
+        ),
+        value.blend_op_alpha.0,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+            logic_op
+        ),
+        value.logic_op.0,
+    );
+    put_u8(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout,
+            render_target_write_mask
+        ),
+        value.render_target_write_mask,
+    );
+}
+
+/// `D3D12_BLEND_DESC` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12BlendDescLayout {
+    alpha_to_coverage_enable: i32,
+    independent_blend_enable: i32,
+    render_target: [WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout; 8],
+}
+
+/// Reads `D3D12_BLEND_DESC` from the 328 bytes C lays it out in.
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_blend_desc(
+    bytes: &[u8],
+) -> direct3d_12::structures::BlendDesc {
+    direct3d_12::structures::BlendDesc {
+        alpha_to_coverage_enable: get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12BlendDescLayout,
+                alpha_to_coverage_enable
+            ),
+        ) != 0,
+        independent_blend_enable: get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12BlendDescLayout,
+                independent_blend_enable
+            ),
+        ) != 0,
+        render_target: core::array::from_fn(|index| {
+            decode_windows_win32_graphics_direct_3d12_d_3d12_render_target_blend_desc(
+                &bytes[offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12BlendDescLayout,
+                    render_target
+                ) + index
+                    * size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout>()
+                    ..offset_of!(
+                        WindowsWin32GraphicsDirect3d12D3d12BlendDescLayout,
+                        render_target
+                    ) + index
+                        * size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout>(
+                        )
+                        + size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout>(
+                        )],
+            )
+        }),
+    }
+}
+
+/// Writes `D3D12_BLEND_DESC` as the 328 bytes C lays it out in.
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_blend_desc(
+    value: &direct3d_12::structures::BlendDesc,
+    bytes: &mut [u8],
+) {
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12BlendDescLayout,
+            alpha_to_coverage_enable
+        ),
+        i32::from(value.alpha_to_coverage_enable),
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12BlendDescLayout,
+            independent_blend_enable
+        ),
+        i32::from(value.independent_blend_enable),
+    );
+    for (index, item) in value.render_target.iter().enumerate() {
+        encode_windows_win32_graphics_direct_3d12_d_3d12_render_target_blend_desc(
+            item,
+            &mut bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12BlendDescLayout,
+                render_target
+            ) + index
+                * size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout>()
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12BlendDescLayout,
+                    render_target
+                ) + index
+                    * size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout>()
+                    + size_of::<WindowsWin32GraphicsDirect3d12D3d12RenderTargetBlendDescLayout>()],
+        );
+    }
+}
+
+/// `D3D12_RASTERIZER_DESC` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout {
+    fill_mode: i32,
+    cull_mode: i32,
+    front_counter_clockwise: i32,
+    depth_bias: i32,
+    depth_bias_clamp: f32,
+    slope_scaled_depth_bias: f32,
+    depth_clip_enable: i32,
+    multisample_enable: i32,
+    antialiased_line_enable: i32,
+    forced_sample_count: u32,
+    conservative_raster: i32,
+}
+
+/// Reads `D3D12_RASTERIZER_DESC` from the 44 bytes C lays it out in.
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_rasterizer_desc(
+    bytes: &[u8],
+) -> direct3d_12::structures::RasterizerDesc {
+    direct3d_12::structures::RasterizerDesc {
+        fill_mode: direct3d_12::enumerations::FillMode(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+                fill_mode
+            ),
+        )),
+        cull_mode: direct3d_12::enumerations::CullMode(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+                cull_mode
+            ),
+        )),
+        front_counter_clockwise: get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+                front_counter_clockwise
+            ),
+        ) != 0,
+        depth_bias: get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+                depth_bias
+            ),
+        ),
+        depth_bias_clamp: get_f32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+                depth_bias_clamp
+            ),
+        ),
+        slope_scaled_depth_bias: get_f32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+                slope_scaled_depth_bias
+            ),
+        ),
+        depth_clip_enable: get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+                depth_clip_enable
+            ),
+        ) != 0,
+        multisample_enable: get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+                multisample_enable
+            ),
+        ) != 0,
+        antialiased_line_enable: get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+                antialiased_line_enable
+            ),
+        ) != 0,
+        forced_sample_count: get_u32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+                forced_sample_count
+            ),
+        ),
+        conservative_raster: direct3d_12::enumerations::ConservativeRasterizationMode(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+                conservative_raster
+            ),
+        )),
+    }
+}
+
+/// Writes `D3D12_RASTERIZER_DESC` as the 44 bytes C lays it out in.
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_rasterizer_desc(
+    value: &direct3d_12::structures::RasterizerDesc,
+    bytes: &mut [u8],
+) {
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+            fill_mode
+        ),
+        value.fill_mode.0,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+            cull_mode
+        ),
+        value.cull_mode.0,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+            front_counter_clockwise
+        ),
+        i32::from(value.front_counter_clockwise),
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+            depth_bias
+        ),
+        value.depth_bias,
+    );
+    put_f32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+            depth_bias_clamp
+        ),
+        value.depth_bias_clamp,
+    );
+    put_f32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+            slope_scaled_depth_bias
+        ),
+        value.slope_scaled_depth_bias,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+            depth_clip_enable
+        ),
+        i32::from(value.depth_clip_enable),
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+            multisample_enable
+        ),
+        i32::from(value.multisample_enable),
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+            antialiased_line_enable
+        ),
+        i32::from(value.antialiased_line_enable),
+    );
+    put_u32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+            forced_sample_count
+        ),
+        value.forced_sample_count,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+            conservative_raster
+        ),
+        value.conservative_raster.0,
+    );
+}
+
+/// `D3D12_DEPTH_STENCILOP_DESC` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout {
+    stencil_fail_op: i32,
+    stencil_depth_fail_op: i32,
+    stencil_pass_op: i32,
+    stencil_func: i32,
+}
+
+/// Reads `D3D12_DEPTH_STENCILOP_DESC` from the 16 bytes C lays it out in.
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencilop_desc(
+    bytes: &[u8],
+) -> direct3d_12::structures::DepthStencilopDesc {
+    direct3d_12::structures::DepthStencilopDesc {
+        stencil_fail_op: direct3d_12::enumerations::StencilOp(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout,
+                stencil_fail_op
+            ),
+        )),
+        stencil_depth_fail_op: direct3d_12::enumerations::StencilOp(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout,
+                stencil_depth_fail_op
+            ),
+        )),
+        stencil_pass_op: direct3d_12::enumerations::StencilOp(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout,
+                stencil_pass_op
+            ),
+        )),
+        stencil_func: direct3d_12::enumerations::ComparisonFunc(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout,
+                stencil_func
+            ),
+        )),
+    }
+}
+
+/// Writes `D3D12_DEPTH_STENCILOP_DESC` as the 16 bytes C lays it out in.
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencilop_desc(
+    value: &direct3d_12::structures::DepthStencilopDesc,
+    bytes: &mut [u8],
+) {
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout,
+            stencil_fail_op
+        ),
+        value.stencil_fail_op.0,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout,
+            stencil_depth_fail_op
+        ),
+        value.stencil_depth_fail_op.0,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout,
+            stencil_pass_op
+        ),
+        value.stencil_pass_op.0,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout,
+            stencil_func
+        ),
+        value.stencil_func.0,
+    );
+}
+
+/// `D3D12_DEPTH_STENCIL_DESC` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout {
+    depth_enable: i32,
+    depth_write_mask: i32,
+    depth_func: i32,
+    stencil_enable: i32,
+    stencil_read_mask: u8,
+    stencil_write_mask: u8,
+    front_face: WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout,
+    back_face: WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout,
+}
+
+/// Reads `D3D12_DEPTH_STENCIL_DESC` from the 52 bytes C lays it out in.
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_desc(
+    bytes: &[u8],
+) -> direct3d_12::structures::DepthStencilDesc {
+    direct3d_12::structures::DepthStencilDesc {
+        depth_enable: get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+                depth_enable
+            ),
+        ) != 0,
+        depth_write_mask: direct3d_12::enumerations::DepthWriteMask(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+                depth_write_mask
+            ),
+        )),
+        depth_func: direct3d_12::enumerations::ComparisonFunc(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+                depth_func
+            ),
+        )),
+        stencil_enable: get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+                stencil_enable
+            ),
+        ) != 0,
+        stencil_read_mask: get_u8(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+                stencil_read_mask
+            ),
+        ),
+        stencil_write_mask: get_u8(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+                stencil_write_mask
+            ),
+        ),
+        front_face: decode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencilop_desc(
+            &bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+                front_face
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+                    front_face
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout>()],
+        ),
+        back_face: decode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencilop_desc(
+            &bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+                back_face
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+                    back_face
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout>()],
+        ),
+    }
+}
+
+/// Writes `D3D12_DEPTH_STENCIL_DESC` as the 52 bytes C lays it out in.
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_desc(
+    value: &direct3d_12::structures::DepthStencilDesc,
+    bytes: &mut [u8],
+) {
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+            depth_enable
+        ),
+        i32::from(value.depth_enable),
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+            depth_write_mask
+        ),
+        value.depth_write_mask.0,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+            depth_func
+        ),
+        value.depth_func.0,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+            stencil_enable
+        ),
+        i32::from(value.stencil_enable),
+    );
+    put_u8(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+            stencil_read_mask
+        ),
+        value.stencil_read_mask,
+    );
+    put_u8(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+            stencil_write_mask
+        ),
+        value.stencil_write_mask,
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencilop_desc(
+        &value.front_face,
+        &mut bytes[offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+            front_face
+        )
+            ..offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+                front_face
+            ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout>()],
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencilop_desc(
+        &value.back_face,
+        &mut bytes[offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+            back_face
+        )
+            ..offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+                back_face
+            ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilopDescLayout>()],
+    );
+}
+
+/// `D3D12_INPUT_ELEMENT_DESC` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout {
+    semantic_name: usize,
+    semantic_index: u32,
+    format: i32,
+    input_slot: u32,
+    aligned_byte_offset: u32,
+    input_slot_class: i32,
+    instance_data_step_rate: u32,
+}
+
+/// The offsets of `D3D12_INPUT_ELEMENT_DESC`'s texts, in the order of its fields.
+pub(crate) const TEXTS_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_INPUT_ELEMENT_DESC: [usize; 1] =
+    [offset_of!(
+        WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout,
+        semantic_name
+    )];
+
+/// Reads `D3D12_INPUT_ELEMENT_DESC` from the 32 bytes C lays it out in, its texts the ones given, in the order of its fields.
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_input_element_desc_with(
+    bytes: &[u8],
+    texts: Vec<std::ffi::CString>,
+) -> direct3d_12::structures::InputElementDesc {
+    let mut texts = texts.into_iter();
+    direct3d_12::structures::InputElementDesc {
+        semantic_name: texts.next().unwrap_or_default(),
+        semantic_index: get_u32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout,
+                semantic_index
+            ),
+        ),
+        format: directx_graphics_infrastructure::enumerations::Format(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout,
+                format
+            ),
+        )),
+        input_slot: get_u32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout,
+                input_slot
+            ),
+        ),
+        aligned_byte_offset: get_u32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout,
+                aligned_byte_offset
+            ),
+        ),
+        input_slot_class: direct3d_12::enumerations::InputClassification(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout,
+                input_slot_class
+            ),
+        )),
+        instance_data_step_rate: get_u32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout,
+                instance_data_step_rate
+            ),
+        ),
+    }
+}
+
+/// Writes `D3D12_INPUT_ELEMENT_DESC` as the 32 bytes C lays it out in.
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_input_element_desc(
+    value: &direct3d_12::structures::InputElementDesc,
+    bytes: &mut [u8],
+) {
+    put_usize(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout,
+            semantic_name
+        ),
+        value.semantic_name.as_ptr().expose_provenance(),
+    );
+    put_u32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout,
+            semantic_index
+        ),
+        value.semantic_index,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout,
+            format
+        ),
+        value.format.0,
+    );
+    put_u32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout,
+            input_slot
+        ),
+        value.input_slot,
+    );
+    put_u32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout,
+            aligned_byte_offset
+        ),
+        value.aligned_byte_offset,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout,
+            input_slot_class
+        ),
+        value.input_slot_class.0,
+    );
+    put_u32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12InputElementDescLayout,
+            instance_data_step_rate
+        ),
+        value.instance_data_step_rate,
+    );
+}
+
+/// `D3D12_INPUT_LAYOUT_DESC` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12InputLayoutDescLayout {
+    input_element_descs: usize,
+    num_elements: u32,
+}
+
+/// Reads `D3D12_INPUT_LAYOUT_DESC` from the 16 bytes C lays it out in; each field pointing at memory of its own, or an object, read as empty (the serving glue follows it).
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_input_layout_desc(
+    bytes: &[u8],
+) -> direct3d_12::structures::InputLayoutDesc {
+    let _ = bytes;
+    direct3d_12::structures::InputLayoutDesc {
+        input_element_descs: Vec::new(),
+    }
+}
+
+/// Writes `D3D12_INPUT_LAYOUT_DESC` as the 16 bytes C lays it out in; each field pointing at memory of its own, or an object, and its count left zero (the calling glue writes them).
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_input_layout_desc(
+    value: &direct3d_12::structures::InputLayoutDesc,
+    bytes: &mut [u8],
+) {
+    let _ = (value, bytes);
+}
+
+/// `DXGI_SAMPLE_DESC` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout {
+    count: u32,
+    quality: u32,
+}
+
+/// Reads `DXGI_SAMPLE_DESC` from the 8 bytes C lays it out in.
+pub(crate) fn decode_windows_win32_graphics_dxgi_common_dxgi_sample_desc(
+    bytes: &[u8],
+) -> directx_graphics_infrastructure::structures::SampleDesc {
+    directx_graphics_infrastructure::structures::SampleDesc {
+        count: get_u32(
+            bytes,
+            offset_of!(WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout, count),
+        ),
+        quality: get_u32(
+            bytes,
+            offset_of!(WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout, quality),
+        ),
+    }
+}
+
+/// Writes `DXGI_SAMPLE_DESC` as the 8 bytes C lays it out in.
+pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_sample_desc(
+    value: &directx_graphics_infrastructure::structures::SampleDesc,
+    bytes: &mut [u8],
+) {
+    put_u32(
+        bytes,
+        offset_of!(WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout, count),
+        value.count,
+    );
+    put_u32(
+        bytes,
+        offset_of!(WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout, quality),
+        value.quality,
+    );
+}
+
+/// `D3D12_CACHED_PIPELINE_STATE` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12CachedPipelineStateLayout {
+    cached_blob: usize,
+    cached_blob_size_in_bytes: usize,
+}
+
+/// Reads `D3D12_CACHED_PIPELINE_STATE` from the 16 bytes C lays it out in; each field pointing at memory of its own, or an object, read as empty (the serving glue follows it).
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_cached_pipeline_state(
+    bytes: &[u8],
+) -> direct3d_12::structures::CachedPipelineState {
+    let _ = bytes;
+    direct3d_12::structures::CachedPipelineState {
+        cached_blob: Vec::new(),
+    }
+}
+
+/// Writes `D3D12_CACHED_PIPELINE_STATE` as the 16 bytes C lays it out in; each field pointing at memory of its own, or an object, and its count left zero (the calling glue writes them).
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_cached_pipeline_state(
+    value: &direct3d_12::structures::CachedPipelineState,
+    bytes: &mut [u8],
+) {
+    let _ = (value, bytes);
+}
+
+/// `D3D12_GRAPHICS_PIPELINE_STATE_DESC` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout {
+    root_signature: usize,
+    vs: WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+    ps: WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+    ds: WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+    hs: WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+    gs: WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+    stream_output: WindowsWin32GraphicsDirect3d12D3d12StreamOutputDescLayout,
+    blend_state: WindowsWin32GraphicsDirect3d12D3d12BlendDescLayout,
+    sample_mask: u32,
+    rasterizer_state: WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout,
+    depth_stencil_state: WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout,
+    input_layout: WindowsWin32GraphicsDirect3d12D3d12InputLayoutDescLayout,
+    ib_strip_cut_value: i32,
+    primitive_topology_type: i32,
+    num_render_targets: u32,
+    rtv_formats: [i32; 8],
+    dsv_format: i32,
+    sample_desc: WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout,
+    node_mask: u32,
+    cached_pso: WindowsWin32GraphicsDirect3d12D3d12CachedPipelineStateLayout,
+    flags: i32,
+}
+
+/// Reads `D3D12_GRAPHICS_PIPELINE_STATE_DESC` from the 656 bytes C lays it out in; each field pointing at memory of its own, or an object, read as empty (the serving glue follows it).
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_graphics_pipeline_state_desc<
+    'a,
+    A: direct3d_12::Direct3D12,
+>(
+    bytes: &[u8],
+) -> direct3d_12::structures::GraphicsPipelineStateDesc<'a, A> {
+    direct3d_12::structures::GraphicsPipelineStateDesc {
+        root_signature: None,
+        vs: decode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
+            &bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                vs
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                    vs
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout>()],
+        ),
+        ps: decode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
+            &bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                ps
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                    ps
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout>()],
+        ),
+        ds: decode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
+            &bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                ds
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                    ds
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout>()],
+        ),
+        hs: decode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
+            &bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                hs
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                    hs
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout>()],
+        ),
+        gs: decode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
+            &bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                gs
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                    gs
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout>()],
+        ),
+        stream_output: decode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_desc(
+            &bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                stream_output
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                    stream_output
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12StreamOutputDescLayout>()],
+        ),
+        blend_state: decode_windows_win32_graphics_direct_3d12_d_3d12_blend_desc(
+            &bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                blend_state
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                    blend_state
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12BlendDescLayout>()],
+        ),
+        sample_mask: get_u32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                sample_mask
+            ),
+        ),
+        rasterizer_state: decode_windows_win32_graphics_direct_3d12_d_3d12_rasterizer_desc(
+            &bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                rasterizer_state
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                    rasterizer_state
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout>()],
+        ),
+        depth_stencil_state: decode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_desc(
+            &bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                depth_stencil_state
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                    depth_stencil_state
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout>()],
+        ),
+        input_layout: decode_windows_win32_graphics_direct_3d12_d_3d12_input_layout_desc(
+            &bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                input_layout
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                    input_layout
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12InputLayoutDescLayout>()],
+        ),
+        ib_strip_cut_value: direct3d_12::enumerations::IndexBufferStripCutValue(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                ib_strip_cut_value
+            ),
+        )),
+        primitive_topology_type: direct3d_12::enumerations::PrimitiveTopologyType(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                primitive_topology_type
+            ),
+        )),
+        num_render_targets: get_u32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                num_render_targets
+            ),
+        ),
+        rtv_formats: core::array::from_fn(|index| {
+            directx_graphics_infrastructure::enumerations::Format(get_i32(
+                bytes,
+                offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                    rtv_formats
+                ) + index * size_of::<i32>(),
+            ))
+        }),
+        dsv_format: directx_graphics_infrastructure::enumerations::Format(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                dsv_format
+            ),
+        )),
+        sample_desc: decode_windows_win32_graphics_dxgi_common_dxgi_sample_desc(
+            &bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                sample_desc
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                    sample_desc
+                ) + size_of::<WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout>()],
+        ),
+        node_mask: get_u32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                node_mask
+            ),
+        ),
+        cached_pso: decode_windows_win32_graphics_direct_3d12_d_3d12_cached_pipeline_state(
+            &bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                cached_pso
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                    cached_pso
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12CachedPipelineStateLayout>()],
+        ),
+        flags: direct3d_12::enumerations::PipelineStateFlags(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                flags
+            ),
+        )),
+    }
+}
+
+/// Writes `D3D12_GRAPHICS_PIPELINE_STATE_DESC` as the 656 bytes C lays it out in; each field pointing at memory of its own, or an object, and its count left zero (the calling glue writes them).
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_graphics_pipeline_state_desc<
+    A: direct3d_12::Direct3D12,
+>(
+    value: &direct3d_12::structures::GraphicsPipelineStateDesc<'_, A>,
+    bytes: &mut [u8],
+) {
+    encode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
+        &value.vs,
+        &mut bytes[offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            vs
+        )
+            ..offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                vs
+            ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout>()],
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
+        &value.ps,
+        &mut bytes[offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            ps
+        )
+            ..offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                ps
+            ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout>()],
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
+        &value.ds,
+        &mut bytes[offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            ds
+        )
+            ..offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                ds
+            ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout>()],
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
+        &value.hs,
+        &mut bytes[offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            hs
+        )
+            ..offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                hs
+            ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout>()],
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
+        &value.gs,
+        &mut bytes[offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            gs
+        )
+            ..offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                gs
+            ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout>()],
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_desc(
+        &value.stream_output,
+        &mut bytes[offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            stream_output
+        )
+            ..offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                stream_output
+            ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12StreamOutputDescLayout>()],
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_blend_desc(
+        &value.blend_state,
+        &mut bytes[offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            blend_state
+        )
+            ..offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                blend_state
+            ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12BlendDescLayout>()],
+    );
+    put_u32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            sample_mask
+        ),
+        value.sample_mask,
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_rasterizer_desc(
+        &value.rasterizer_state,
+        &mut bytes[offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            rasterizer_state
+        )
+            ..offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                rasterizer_state
+            ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12RasterizerDescLayout>()],
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_depth_stencil_desc(
+        &value.depth_stencil_state,
+        &mut bytes[offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            depth_stencil_state
+        )
+            ..offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                depth_stencil_state
+            ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12DepthStencilDescLayout>()],
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_input_layout_desc(
+        &value.input_layout,
+        &mut bytes[offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            input_layout
+        )
+            ..offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                input_layout
+            ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12InputLayoutDescLayout>()],
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            ib_strip_cut_value
+        ),
+        value.ib_strip_cut_value.0,
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            primitive_topology_type
+        ),
+        value.primitive_topology_type.0,
+    );
+    put_u32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            num_render_targets
+        ),
+        value.num_render_targets,
+    );
+    for (index, item) in value.rtv_formats.iter().enumerate() {
+        put_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                rtv_formats
+            ) + index * size_of::<i32>(),
+            item.0,
+        );
+    }
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            dsv_format
+        ),
+        value.dsv_format.0,
+    );
+    encode_windows_win32_graphics_dxgi_common_dxgi_sample_desc(
+        &value.sample_desc,
+        &mut bytes[offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            sample_desc
+        )
+            ..offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                sample_desc
+            ) + size_of::<WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout>()],
+    );
+    put_u32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            node_mask
+        ),
+        value.node_mask,
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_cached_pipeline_state(
+        &value.cached_pso,
+        &mut bytes[offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            cached_pso
+        )
+            ..offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+                cached_pso
+            ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12CachedPipelineStateLayout>()],
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            flags
+        ),
+        value.flags.0,
+    );
+}
+
+/// The offsets in `WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout` of pRootSignature, VS.pShaderBytecode, PS.pShaderBytecode, DS.pShaderBytecode, HS.pShaderBytecode, GS.pShaderBytecode, StreamOutput.pSODeclaration, StreamOutput.pBufferStrides, InputLayout.pInputElementDescs, CachedPSO.pCachedBlob, each with its count's or length's (zero for an object).
+pub(crate) const POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC: [(
+    usize,
+    usize,
+);
+    10] = [
+    (
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            root_signature
+        ),
+        0,
+    ),
+    (
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            vs
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+            shader_bytecode
+        ),
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            vs
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+            bytecode_length
+        ),
+    ),
+    (
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            ps
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+            shader_bytecode
+        ),
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            ps
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+            bytecode_length
+        ),
+    ),
+    (
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            ds
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+            shader_bytecode
+        ),
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            ds
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+            bytecode_length
+        ),
+    ),
+    (
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            hs
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+            shader_bytecode
+        ),
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            hs
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+            bytecode_length
+        ),
+    ),
+    (
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            gs
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+            shader_bytecode
+        ),
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            gs
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+            bytecode_length
+        ),
+    ),
+    (
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            stream_output
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12StreamOutputDescLayout,
+            so_declaration
+        ),
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            stream_output
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12StreamOutputDescLayout,
+            num_entries
+        ),
+    ),
+    (
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            stream_output
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12StreamOutputDescLayout,
+            buffer_strides
+        ),
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            stream_output
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12StreamOutputDescLayout,
+            num_strides
+        ),
+    ),
+    (
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            input_layout
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12InputLayoutDescLayout,
+            input_element_descs
+        ),
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            input_layout
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12InputLayoutDescLayout,
+            num_elements
+        ),
+    ),
+    (
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            cached_pso
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12CachedPipelineStateLayout,
+            cached_blob
+        ),
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout,
+            cached_pso
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12CachedPipelineStateLayout,
+            cached_blob_size_in_bytes
+        ),
+    ),
+];
+
+/// `D3D12_COMPUTE_PIPELINE_STATE_DESC` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout {
+    root_signature: usize,
+    cs: WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+    node_mask: u32,
+    cached_pso: WindowsWin32GraphicsDirect3d12D3d12CachedPipelineStateLayout,
+    flags: i32,
+}
+
+/// Reads `D3D12_COMPUTE_PIPELINE_STATE_DESC` from the 56 bytes C lays it out in; each field pointing at memory of its own, or an object, read as empty (the serving glue follows it).
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_compute_pipeline_state_desc<
+    'a,
+    A: direct3d_12::Direct3D12,
+>(
+    bytes: &[u8],
+) -> direct3d_12::structures::ComputePipelineStateDesc<'a, A> {
+    direct3d_12::structures::ComputePipelineStateDesc {
+        root_signature: None,
+        cs: decode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
+            &bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout,
+                cs
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout,
+                    cs
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout>()],
+        ),
+        node_mask: get_u32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout,
+                node_mask
+            ),
+        ),
+        cached_pso: decode_windows_win32_graphics_direct_3d12_d_3d12_cached_pipeline_state(
+            &bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout,
+                cached_pso
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout,
+                    cached_pso
+                ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12CachedPipelineStateLayout>()],
+        ),
+        flags: direct3d_12::enumerations::PipelineStateFlags(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout,
+                flags
+            ),
+        )),
+    }
+}
+
+/// Writes `D3D12_COMPUTE_PIPELINE_STATE_DESC` as the 56 bytes C lays it out in; each field pointing at memory of its own, or an object, and its count left zero (the calling glue writes them).
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_compute_pipeline_state_desc<
+    A: direct3d_12::Direct3D12,
+>(
+    value: &direct3d_12::structures::ComputePipelineStateDesc<'_, A>,
+    bytes: &mut [u8],
+) {
+    encode_windows_win32_graphics_direct_3d12_d_3d12_shader_bytecode(
+        &value.cs,
+        &mut bytes[offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout,
+            cs
+        )
+            ..offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout,
+                cs
+            ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout>()],
+    );
+    put_u32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout,
+            node_mask
+        ),
+        value.node_mask,
+    );
+    encode_windows_win32_graphics_direct_3d12_d_3d12_cached_pipeline_state(
+        &value.cached_pso,
+        &mut bytes[offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout,
+            cached_pso
+        )
+            ..offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout,
+                cached_pso
+            ) + size_of::<WindowsWin32GraphicsDirect3d12D3d12CachedPipelineStateLayout>()],
+    );
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout,
+            flags
+        ),
+        value.flags.0,
+    );
+}
+
+/// The offsets in `WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout` of pRootSignature, CS.pShaderBytecode, CachedPSO.pCachedBlob, each with its count's or length's (zero for an object).
+pub(crate) const POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC: [(
+    usize,
+    usize,
+);
+    3] = [
+    (
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout,
+            root_signature
+        ),
+        0,
+    ),
+    (
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout,
+            cs
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+            shader_bytecode
+        ),
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout,
+            cs
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ShaderBytecodeLayout,
+            bytecode_length
+        ),
+    ),
+    (
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout,
+            cached_pso
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12CachedPipelineStateLayout,
+            cached_blob
+        ),
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout,
+            cached_pso
+        ) + offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12CachedPipelineStateLayout,
+            cached_blob_size_in_bytes
+        ),
+    ),
+];
+
 /// `D3D12_BUFFER_SRV` as C lays it out: its offsets and size are this type's.
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -2578,47 +4441,6 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_heap_properties(
     );
 }
 
-/// `DXGI_SAMPLE_DESC` as C lays it out: its offsets and size are this type's.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub(crate) struct WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout {
-    count: u32,
-    quality: u32,
-}
-
-/// Reads `DXGI_SAMPLE_DESC` from the 8 bytes C lays it out in.
-pub(crate) fn decode_windows_win32_graphics_dxgi_common_dxgi_sample_desc(
-    bytes: &[u8],
-) -> directx_graphics_infrastructure::structures::SampleDesc {
-    directx_graphics_infrastructure::structures::SampleDesc {
-        count: get_u32(
-            bytes,
-            offset_of!(WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout, count),
-        ),
-        quality: get_u32(
-            bytes,
-            offset_of!(WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout, quality),
-        ),
-    }
-}
-
-/// Writes `DXGI_SAMPLE_DESC` as the 8 bytes C lays it out in.
-pub(crate) fn encode_windows_win32_graphics_dxgi_common_dxgi_sample_desc(
-    value: &directx_graphics_infrastructure::structures::SampleDesc,
-    bytes: &mut [u8],
-) {
-    put_u32(
-        bytes,
-        offset_of!(WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout, count),
-        value.count,
-    );
-    put_u32(
-        bytes,
-        offset_of!(WindowsWin32GraphicsDxgiCommonDxgiSampleDescLayout, quality),
-        value.quality,
-    );
-}
-
 /// `D3D12_RESOURCE_DESC` as C lays it out: its offsets and size are this type's.
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -3227,6 +5049,266 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_query_heap_desc(
     );
 }
 
+/// `_Anonymous_e__Union` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) union WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout {
+    placed_footprint: WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout,
+    subresource_index: u32,
+}
+
+/// Reads `_Anonymous_e__Union` from the 32 bytes C lays it out in.
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(
+    bytes: &[u8],
+) -> direct3d_12::structures::TextureCopyLocationAnonymous {
+    direct3d_12::structures::TextureCopyLocationAnonymous {
+        placed_footprint:
+            decode_windows_win32_graphics_direct_3d12_d_3d12_placed_subresource_footprint(
+                &bytes[offset_of!(
+                    WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout,
+                    placed_footprint
+                )
+                    ..offset_of!(
+                        WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout,
+                        placed_footprint
+                    ) + size_of::<
+                        WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout,
+                    >()],
+            ),
+        subresource_index: get_u32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout,
+                subresource_index
+            ),
+        ),
+    }
+}
+
+/// Writes `_Anonymous_e__Union` as the 32 bytes C lays it out in.
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(
+    value: &direct3d_12::structures::TextureCopyLocationAnonymous,
+    bytes: &mut [u8],
+) {
+    let mut chosen = (
+        usize::MIN,
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()],
+    );
+    {
+        let mut scratch = [u8::MIN;
+            size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()];
+        {
+            let bytes = &mut scratch[..];
+            encode_windows_win32_graphics_direct_3d12_d_3d12_placed_subresource_footprint(
+                &value.placed_footprint,
+                &mut bytes[offset_of!(
+                    WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout,
+                    placed_footprint
+                )
+                    ..offset_of!(
+                        WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout,
+                        placed_footprint
+                    ) + size_of::<
+                        WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout,
+                    >()],
+            );
+        }
+        if scratch
+            != [u8::MIN;
+                size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()]
+            && size_of::<WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout>()
+                > chosen.0
+        {
+            chosen = (
+                size_of::<WindowsWin32GraphicsDirect3d12D3d12PlacedSubresourceFootprintLayout>(),
+                scratch,
+            );
+        }
+    }
+    {
+        let mut scratch = [u8::MIN;
+            size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()];
+        {
+            let bytes = &mut scratch[..];
+            put_u32(
+                bytes,
+                offset_of!(
+                    WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout,
+                    subresource_index
+                ),
+                value.subresource_index,
+            );
+        }
+        if scratch
+            != [u8::MIN;
+                size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()]
+            && size_of::<u32>() > chosen.0
+        {
+            chosen = (size_of::<u32>(), scratch);
+        }
+    }
+    bytes[..size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()]
+        .copy_from_slice(&chosen.1);
+}
+
+/// `D3D12_TEXTURE_COPY_LOCATION` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout {
+    resource: usize,
+    type_: i32,
+    anonymous: WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout,
+}
+
+/// Reads `D3D12_TEXTURE_COPY_LOCATION` from the 48 bytes C lays it out in; each field pointing at memory of its own, or an object, read as empty (the serving glue follows it).
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_texture_copy_location<
+    'a,
+    A: direct3d_12::Direct3D12,
+>(
+    bytes: &[u8],
+) -> direct3d_12::structures::TextureCopyLocation<'a, A> {
+    direct3d_12::structures::TextureCopyLocation {
+        resource: None,
+        type_: direct3d_12::enumerations::TextureCopyType(get_i32(
+            bytes,
+            offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout,
+                type_
+            ),
+        )),
+        anonymous: decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(
+            &bytes[offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout,
+                anonymous
+            )
+                ..offset_of!(
+                    WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout,
+                    anonymous
+                ) + size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>(
+                )],
+        ),
+    }
+}
+
+/// Writes `D3D12_TEXTURE_COPY_LOCATION` as the 48 bytes C lays it out in; each field pointing at memory of its own, or an object, and its count left zero (the calling glue writes them).
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_texture_copy_location<
+    A: direct3d_12::Direct3D12,
+>(
+    value: &direct3d_12::structures::TextureCopyLocation<'_, A>,
+    bytes: &mut [u8],
+) {
+    put_i32(
+        bytes,
+        offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout,
+            type_
+        ),
+        value.type_.0,
+    );
+    encode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(
+        &value.anonymous,
+        &mut bytes[offset_of!(
+            WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout,
+            anonymous
+        )
+            ..offset_of!(
+                WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout,
+                anonymous
+            ) + size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()],
+    );
+}
+
+/// `D3D12_BOX` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12BoxLayout {
+    left: u32,
+    top: u32,
+    front: u32,
+    right: u32,
+    bottom: u32,
+    back: u32,
+}
+
+/// Reads `D3D12_BOX` from the 24 bytes C lays it out in.
+pub(crate) fn decode_windows_win32_graphics_direct_3d12_d_3d12_box(
+    bytes: &[u8],
+) -> direct3d_12::structures::Box {
+    direct3d_12::structures::Box {
+        left: get_u32(
+            bytes,
+            offset_of!(WindowsWin32GraphicsDirect3d12D3d12BoxLayout, left),
+        ),
+        top: get_u32(
+            bytes,
+            offset_of!(WindowsWin32GraphicsDirect3d12D3d12BoxLayout, top),
+        ),
+        front: get_u32(
+            bytes,
+            offset_of!(WindowsWin32GraphicsDirect3d12D3d12BoxLayout, front),
+        ),
+        right: get_u32(
+            bytes,
+            offset_of!(WindowsWin32GraphicsDirect3d12D3d12BoxLayout, right),
+        ),
+        bottom: get_u32(
+            bytes,
+            offset_of!(WindowsWin32GraphicsDirect3d12D3d12BoxLayout, bottom),
+        ),
+        back: get_u32(
+            bytes,
+            offset_of!(WindowsWin32GraphicsDirect3d12D3d12BoxLayout, back),
+        ),
+    }
+}
+
+/// Writes `D3D12_BOX` as the 24 bytes C lays it out in.
+pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_box(
+    value: &direct3d_12::structures::Box,
+    bytes: &mut [u8],
+) {
+    put_u32(
+        bytes,
+        offset_of!(WindowsWin32GraphicsDirect3d12D3d12BoxLayout, left),
+        value.left,
+    );
+    put_u32(
+        bytes,
+        offset_of!(WindowsWin32GraphicsDirect3d12D3d12BoxLayout, top),
+        value.top,
+    );
+    put_u32(
+        bytes,
+        offset_of!(WindowsWin32GraphicsDirect3d12D3d12BoxLayout, front),
+        value.front,
+    );
+    put_u32(
+        bytes,
+        offset_of!(WindowsWin32GraphicsDirect3d12D3d12BoxLayout, right),
+        value.right,
+    );
+    put_u32(
+        bytes,
+        offset_of!(WindowsWin32GraphicsDirect3d12D3d12BoxLayout, bottom),
+        value.bottom,
+    );
+    put_u32(
+        bytes,
+        offset_of!(WindowsWin32GraphicsDirect3d12D3d12BoxLayout, back),
+        value.back,
+    );
+}
+
+/// `D3D12_RESOURCE_TRANSITION_BARRIER` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12ResourceTransitionBarrierLayout {
+    resource: usize,
+    subresource: u32,
+    state_before: i32,
+    state_after: i32,
+}
+
 /// `D3D12_INDEX_BUFFER_VIEW` as C lays it out: its offsets and size are this type's.
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -3434,6 +5516,13 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_stream_output_buf
     );
 }
 
+/// `D3D12_CPU_DESCRIPTOR_HANDLE` as C lays it out: its offsets and size are this type's.
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub(crate) struct WindowsWin32GraphicsDirect3d12D3d12CpuDescriptorHandleLayout {
+    ptr: usize,
+}
+
 /// `RECT` as C lays it out: its offsets and size are this type's.
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -3523,6 +5612,18 @@ pub(crate) fn encode_windows_win32_graphics_direct_3d12_d_3d12_range(
         value.end,
     );
 }
+
+/// The offsets in `WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout` of pResource, each with its count's or length's (zero for an object).
+pub(crate) const POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_TEXTURE_COPY_LOCATION: [(
+    usize,
+    usize,
+); 1] = [(
+    offset_of!(
+        WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout,
+        resource
+    ),
+    0,
+)];
 
 /// `_Anonymous_e__Union`: each member alone, the others zero, is the member written.
 #[cfg(test)]
@@ -3853,5 +5954,44 @@ fn windows_win32_graphics_direct_3d12_clear_value_anonymous_writes_each_member_a
         decode_windows_win32_graphics_direct_3d12_clear_value_anonymous(&bytes).depth_stencil,
         full.depth_stencil,
         "_Anonymous_e__Union member depth_stencil alone"
+    );
+}
+
+/// `_Anonymous_e__Union`: each member alone, the others zero, is the member written.
+#[cfg(test)]
+#[test]
+fn windows_win32_graphics_direct_3d12_texture_copy_location_anonymous_writes_each_member_alone() {
+    let pattern: [u8;
+        size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()] =
+        core::array::from_fn(|at| u8::try_from(at % 126 + 1).unwrap_or(1));
+    let full = decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&pattern);
+    let zero = decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(
+        &[u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()],
+    );
+    let alone = direct3d_12::structures::TextureCopyLocationAnonymous {
+        placed_footprint: full.placed_footprint,
+        ..zero
+    };
+    let mut bytes =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&alone, &mut bytes);
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&bytes)
+            .placed_footprint,
+        full.placed_footprint,
+        "_Anonymous_e__Union member placed_footprint alone"
+    );
+    let alone = direct3d_12::structures::TextureCopyLocationAnonymous {
+        subresource_index: full.subresource_index,
+        ..zero
+    };
+    let mut bytes =
+        [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12TextureCopyLocationAnonymousLayout>()];
+    encode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&alone, &mut bytes);
+    assert_eq!(
+        decode_windows_win32_graphics_direct_3d12_texture_copy_location_anonymous(&bytes)
+            .subresource_index,
+        full.subresource_index,
+        "_Anonymous_e__Union member subresource_index alone"
     );
 }

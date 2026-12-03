@@ -136,8 +136,8 @@ impl<V: direct3d_12::Device> Tables<V> {
         device_get_node_count: device_get_node_count_refused,
         device_create_command_queue: device_create_command_queue::<V>,
         device_create_command_allocator: device_create_command_allocator::<V>,
-        device_create_graphics_pipeline_state: device_create_graphics_pipeline_state_refused,
-        device_create_compute_pipeline_state: device_create_compute_pipeline_state_refused,
+        device_create_graphics_pipeline_state: device_create_graphics_pipeline_state::<V>,
+        device_create_compute_pipeline_state: device_create_compute_pipeline_state::<V>,
         device_create_command_list: device_create_command_list::<V>,
         device_check_feature_support: device_check_feature_support_refused,
         device_create_descriptor_heap: device_create_descriptor_heap::<V>,
@@ -232,8 +232,7 @@ impl<V: direct3d_12::GraphicsCommandList> Tables<V> {
                 graphics_command_list_draw_indexed_instanced::<V>,
             graphics_command_list_dispatch: graphics_command_list_dispatch::<V>,
             graphics_command_list_copy_buffer_region: graphics_command_list_copy_buffer_region::<V>,
-            graphics_command_list_copy_texture_region:
-                graphics_command_list_copy_texture_region_refused,
+            graphics_command_list_copy_texture_region: graphics_command_list_copy_texture_region::<V>,
             graphics_command_list_copy_resource: graphics_command_list_copy_resource_refused,
             graphics_command_list_copy_tiles: graphics_command_list_copy_tiles_refused,
             graphics_command_list_resolve_subresource:
@@ -1327,7 +1326,7 @@ pub(crate) unsafe extern "system" fn device_create_command_queue<V: direct3d_12:
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
                         root_signature_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::RootSignature,
                         >,
@@ -1548,7 +1547,7 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
                         root_signature_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::RootSignature,
                         >,
@@ -1577,6 +1576,793 @@ pub(crate) unsafe extern "system" fn device_create_command_allocator<V: direct3d
         )]
         // SAFETY: the metadata's `ppCommandAllocator` is `Out` and `ComOutPtr`: one interface pointer to write, or null, for the call.
         let _ = unsafe { write_bytes(command_allocator.cast::<u8>(), &command_allocator_written) };
+        wcontainers_component_object_model_direct::status(&answer)
+    };
+    guarded(E_FAIL.0, body)
+}
+
+/// `ID3D12Device::CreateGraphicsPipelineState` as the C side calls it.
+///
+/// # Safety
+/// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.
+#[expect(
+    unsafe_code,
+    reason = "ID3D12Device::CreateGraphicsPipelineState, which the C side calls"
+)]
+pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state<
+    V: direct3d_12::Device,
+>(
+    this: Raw,
+    desc: *const u8,
+    riid: *const u8,
+    pipeline_state: *mut Raw,
+) -> i32 {
+    #[deny(unsafe_code)]
+    let body = move || {
+        let answer = guarded(Err(E_FAIL), move || {
+            if pipeline_state.is_null() {
+                return Err(E_POINTER);
+            }
+            let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
+            let mut desc_bytes = [u8::MIN;
+                size_of::<WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout>()];
+            let desc_null = desc.is_null();
+            #[expect(
+                unsafe_code,
+                reason = "ID3D12Device::CreateGraphicsPipelineState: pDesc, as the header declares it for the C side"
+            )]
+            // SAFETY: the metadata's `pDesc` is `In` and `Const`: one `GraphicsPipelineStateDesc` of 656 bytes, readable for the call.
+            let desc_read = unsafe { read_bytes(desc, &mut desc_bytes) };
+            let desc = desc_read.then(|| {
+                decode_windows_win32_graphics_direct_3d12_d_3d12_graphics_pipeline_state_desc(
+                    &desc_bytes,
+                )
+            });
+            let mut desc = desc.ok_or(E_INVALIDARG)?;
+            // `pRootSignature`: null, or an object of the serving glue's.
+            let desc_0_address = get_usize(
+                &desc_bytes,
+                POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[0].0,
+            );
+            let desc_0_found = if desc_0_address == 0 {
+                None
+            } else {
+                Some(
+                    object::<<V::Api as direct3d_12::Direct3D12>::RootSignature>(
+                        KEY,
+                        desc_0_address,
+                    )
+                    .ok_or(E_INVALIDARG)?,
+                )
+            };
+            let call_device = crate::heaps::identity_of(&found);
+            if desc_0_found
+                .as_ref()
+                .is_some_and(|found| !crate::heaps::owned_by(found, call_device.as_ref()))
+            {
+                return Err(E_INVALIDARG);
+            }
+            desc.root_signature = desc_0_found.as_ref().map(|found| found.value());
+            let desc_1_count = Some(get_usize(
+                &desc_bytes,
+                POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[1].1,
+            ))
+            .filter(|count| *count <= 1 << 16)
+            .ok_or(E_INVALIDARG)?;
+            let desc_1_bytes = if desc_1_count == 0 {
+                Some(Vec::new())
+            } else {
+                #[expect(
+                    unsafe_code,
+                    reason = "ID3D12Device::CreateGraphicsPipelineState: pDesc's VS.pShaderBytecode, as the header declares it for the C side"
+                )]
+                // SAFETY: the exception line of src/api.rs names `VS.BytecodeLength` as the length of `VS.pShaderBytecode`, bytes the system only reads: that many elements of 1 bytes, readable for the call.
+                unsafe {
+                    read_only_at(core::ptr::with_exposed_provenance::<u8>(get_usize(&desc_bytes, POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[1].0)), desc_1_count)
+                }
+            };
+            let desc_1_bytes = desc_1_bytes.ok_or(E_INVALIDARG)?;
+            desc.vs.shader_bytecode = desc_1_bytes;
+            let desc_2_count = Some(get_usize(
+                &desc_bytes,
+                POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[2].1,
+            ))
+            .filter(|count| *count <= 1 << 16)
+            .ok_or(E_INVALIDARG)?;
+            let desc_2_bytes = if desc_2_count == 0 {
+                Some(Vec::new())
+            } else {
+                #[expect(
+                    unsafe_code,
+                    reason = "ID3D12Device::CreateGraphicsPipelineState: pDesc's PS.pShaderBytecode, as the header declares it for the C side"
+                )]
+                // SAFETY: the exception line of src/api.rs names `PS.BytecodeLength` as the length of `PS.pShaderBytecode`, bytes the system only reads: that many elements of 1 bytes, readable for the call.
+                unsafe {
+                    read_only_at(core::ptr::with_exposed_provenance::<u8>(get_usize(&desc_bytes, POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[2].0)), desc_2_count)
+                }
+            };
+            let desc_2_bytes = desc_2_bytes.ok_or(E_INVALIDARG)?;
+            desc.ps.shader_bytecode = desc_2_bytes;
+            let desc_3_count = Some(get_usize(
+                &desc_bytes,
+                POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[3].1,
+            ))
+            .filter(|count| *count <= 1 << 16)
+            .ok_or(E_INVALIDARG)?;
+            let desc_3_bytes = if desc_3_count == 0 {
+                Some(Vec::new())
+            } else {
+                #[expect(
+                    unsafe_code,
+                    reason = "ID3D12Device::CreateGraphicsPipelineState: pDesc's DS.pShaderBytecode, as the header declares it for the C side"
+                )]
+                // SAFETY: the exception line of src/api.rs names `DS.BytecodeLength` as the length of `DS.pShaderBytecode`, bytes the system only reads: that many elements of 1 bytes, readable for the call.
+                unsafe {
+                    read_only_at(core::ptr::with_exposed_provenance::<u8>(get_usize(&desc_bytes, POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[3].0)), desc_3_count)
+                }
+            };
+            let desc_3_bytes = desc_3_bytes.ok_or(E_INVALIDARG)?;
+            desc.ds.shader_bytecode = desc_3_bytes;
+            let desc_4_count = Some(get_usize(
+                &desc_bytes,
+                POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[4].1,
+            ))
+            .filter(|count| *count <= 1 << 16)
+            .ok_or(E_INVALIDARG)?;
+            let desc_4_bytes = if desc_4_count == 0 {
+                Some(Vec::new())
+            } else {
+                #[expect(
+                    unsafe_code,
+                    reason = "ID3D12Device::CreateGraphicsPipelineState: pDesc's HS.pShaderBytecode, as the header declares it for the C side"
+                )]
+                // SAFETY: the exception line of src/api.rs names `HS.BytecodeLength` as the length of `HS.pShaderBytecode`, bytes the system only reads: that many elements of 1 bytes, readable for the call.
+                unsafe {
+                    read_only_at(core::ptr::with_exposed_provenance::<u8>(get_usize(&desc_bytes, POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[4].0)), desc_4_count)
+                }
+            };
+            let desc_4_bytes = desc_4_bytes.ok_or(E_INVALIDARG)?;
+            desc.hs.shader_bytecode = desc_4_bytes;
+            let desc_5_count = Some(get_usize(
+                &desc_bytes,
+                POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[5].1,
+            ))
+            .filter(|count| *count <= 1 << 16)
+            .ok_or(E_INVALIDARG)?;
+            let desc_5_bytes = if desc_5_count == 0 {
+                Some(Vec::new())
+            } else {
+                #[expect(
+                    unsafe_code,
+                    reason = "ID3D12Device::CreateGraphicsPipelineState: pDesc's GS.pShaderBytecode, as the header declares it for the C side"
+                )]
+                // SAFETY: the exception line of src/api.rs names `GS.BytecodeLength` as the length of `GS.pShaderBytecode`, bytes the system only reads: that many elements of 1 bytes, readable for the call.
+                unsafe {
+                    read_only_at(core::ptr::with_exposed_provenance::<u8>(get_usize(&desc_bytes, POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[5].0)), desc_5_count)
+                }
+            };
+            let desc_5_bytes = desc_5_bytes.ok_or(E_INVALIDARG)?;
+            desc.gs.shader_bytecode = desc_5_bytes;
+            let desc_6_count = usize::try_from(get_u32(
+                &desc_bytes,
+                POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[6].1,
+            ))
+            .ok()
+            .filter(|count| *count <= 1 << 16)
+            .ok_or(E_INVALIDARG)?;
+            let desc_6_bytes = if desc_6_count == 0 {
+                Some(Vec::new())
+            } else {
+                #[expect(
+                    unsafe_code,
+                    reason = "ID3D12Device::CreateGraphicsPipelineState: pDesc's StreamOutput.pSODeclaration, as the header declares it for the C side"
+                )]
+                // SAFETY: the metadata's `NativeArrayInfo` names `StreamOutput.NumEntries` as the count of `StreamOutput.pSODeclaration`: that many elements of 24 bytes, readable for the call.
+                unsafe {
+                    read_only_at(core::ptr::with_exposed_provenance::<u8>(get_usize(&desc_bytes, POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[6].0)), desc_6_count * 24)
+                }
+            };
+            let desc_6_bytes = desc_6_bytes.ok_or(E_INVALIDARG)?;
+            for element in desc_6_bytes.as_chunks::<24>().0 {
+                let mut texts = Vec::new();
+                let address = core::ptr::with_exposed_provenance::<u8>(get_usize(
+                    element,
+                    TEXTS_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_SO_DECLARATION_ENTRY[0],
+                ));
+                #[expect(
+                    unsafe_code,
+                    reason = "ID3D12Device::CreateGraphicsPipelineState: pDesc's StreamOutput.pSODeclaration's semantic_name, as the header declares it for the C side"
+                )]
+                // SAFETY: each element's `semantic_name` is a `PSTR` and `In`: bytes ending at the first zero byte, readable for the call, or null.
+                let text = unsafe { read_text(address, size_of::<u8>(), MOST_TEXT_UNITS) };
+                texts.push(std::ffi::CString::new(text.ok_or(E_INVALIDARG)?).unwrap_or_default());
+                desc.stream_output.so_declaration.push(
+                    decode_windows_win32_graphics_direct_3d12_d_3d12_so_declaration_entry_with(
+                        element, texts,
+                    ),
+                );
+            }
+            let desc_7_count = usize::try_from(get_u32(
+                &desc_bytes,
+                POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[7].1,
+            ))
+            .ok()
+            .filter(|count| *count <= 1 << 16)
+            .ok_or(E_INVALIDARG)?;
+            let desc_7_bytes = if desc_7_count == 0 {
+                Some(Vec::new())
+            } else {
+                #[expect(
+                    unsafe_code,
+                    reason = "ID3D12Device::CreateGraphicsPipelineState: pDesc's StreamOutput.pBufferStrides, as the header declares it for the C side"
+                )]
+                // SAFETY: the metadata's `NativeArrayInfo` names `StreamOutput.NumStrides` as the count of `StreamOutput.pBufferStrides`: that many elements of 4 bytes, readable for the call.
+                unsafe {
+                    read_only_at(core::ptr::with_exposed_provenance::<u8>(get_usize(&desc_bytes, POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[7].0)), desc_7_count * 4)
+                }
+            };
+            let desc_7_bytes = desc_7_bytes.ok_or(E_INVALIDARG)?;
+            desc.stream_output.buffer_strides = desc_7_bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|element| get_u32(element, usize::MIN))
+                .collect();
+            let desc_8_count = usize::try_from(get_u32(
+                &desc_bytes,
+                POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[8].1,
+            ))
+            .ok()
+            .filter(|count| *count <= 1 << 16)
+            .ok_or(E_INVALIDARG)?;
+            let desc_8_bytes = if desc_8_count == 0 {
+                Some(Vec::new())
+            } else {
+                #[expect(
+                    unsafe_code,
+                    reason = "ID3D12Device::CreateGraphicsPipelineState: pDesc's InputLayout.pInputElementDescs, as the header declares it for the C side"
+                )]
+                // SAFETY: the metadata's `NativeArrayInfo` names `InputLayout.NumElements` as the count of `InputLayout.pInputElementDescs`: that many elements of 32 bytes, readable for the call.
+                unsafe {
+                    read_only_at(core::ptr::with_exposed_provenance::<u8>(get_usize(&desc_bytes, POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[8].0)), desc_8_count * 32)
+                }
+            };
+            let desc_8_bytes = desc_8_bytes.ok_or(E_INVALIDARG)?;
+            for element in desc_8_bytes.as_chunks::<32>().0 {
+                let mut texts = Vec::new();
+                let address = core::ptr::with_exposed_provenance::<u8>(get_usize(
+                    element,
+                    TEXTS_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_INPUT_ELEMENT_DESC[0],
+                ));
+                #[expect(
+                    unsafe_code,
+                    reason = "ID3D12Device::CreateGraphicsPipelineState: pDesc's InputLayout.pInputElementDescs's semantic_name, as the header declares it for the C side"
+                )]
+                // SAFETY: each element's `semantic_name` is a `PSTR` and `In`: bytes ending at the first zero byte, readable for the call, or null.
+                let text = unsafe { read_text(address, size_of::<u8>(), MOST_TEXT_UNITS) };
+                texts.push(std::ffi::CString::new(text.ok_or(E_INVALIDARG)?).unwrap_or_default());
+                desc.input_layout.input_element_descs.push(
+                    decode_windows_win32_graphics_direct_3d12_d_3d12_input_element_desc_with(
+                        element, texts,
+                    ),
+                );
+            }
+            let desc_9_count = Some(get_usize(
+                &desc_bytes,
+                POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[9].1,
+            ))
+            .filter(|count| *count <= 1 << 16)
+            .ok_or(E_INVALIDARG)?;
+            let desc_9_bytes = if desc_9_count == 0 {
+                Some(Vec::new())
+            } else {
+                #[expect(
+                    unsafe_code,
+                    reason = "ID3D12Device::CreateGraphicsPipelineState: pDesc's CachedPSO.pCachedBlob, as the header declares it for the C side"
+                )]
+                // SAFETY: the exception line of src/api.rs names `CachedPSO.CachedBlobSizeInBytes` as the length of `CachedPSO.pCachedBlob`, bytes the system only reads: that many elements of 1 bytes, readable for the call.
+                unsafe {
+                    read_only_at(core::ptr::with_exposed_provenance::<u8>(get_usize(&desc_bytes, POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[9].0)), desc_9_count)
+                }
+            };
+            let desc_9_bytes = desc_9_bytes.ok_or(E_INVALIDARG)?;
+            desc.cached_pso.cached_blob = desc_9_bytes;
+            let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
+            let riid_null = riid.is_null();
+            #[expect(
+                unsafe_code,
+                reason = "ID3D12Device::CreateGraphicsPipelineState: riid, as the header declares it for the C side"
+            )]
+            // SAFETY: the metadata's `riid` is `In` and `Const`: one `Guid` of 16 bytes, readable for the call.
+            let riid_read = unsafe { read_bytes(riid, &mut riid_bytes) };
+            let riid = riid_read.then(|| decode_guid(&riid_bytes));
+            let riid = riid.ok_or(E_INVALIDARG)?;
+            let pipeline_state_value =
+                found.value().create_graphics_pipeline_state(&desc, &riid)?;
+            let pipeline_state_value = Shield::new(pipeline_state_value);
+            let this_weak = found.weak();
+            drop(found);
+            let pipeline_state_answer = match pipeline_state_value.take() {
+                direct3d_12::UnknownObject::CommandAllocator(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        record(),
+                        command_allocator_interfaces::<
+                            <V::Api as direct3d_12::Direct3D12>::CommandAllocator,
+                        >,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::CommandAllocator>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::CommandQueue(object) => {
+                    let served =
+                        serve(
+                            KEY,
+                            object,
+                            record(),
+                            command_queue_interfaces::<
+                                <V::Api as direct3d_12::Direct3D12>::CommandQueue,
+                            >,
+                        )
+                        .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::CommandQueue>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::DescriptorHeap(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        record(),
+                        descriptor_heap_interfaces::<
+                            <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
+                        >,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::DescriptorHeap>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::Device(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        record(),
+                        device_interfaces::<<V::Api as direct3d_12::Direct3D12>::Device>,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::Device>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::Fence(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        record(),
+                        fence_interfaces::<<V::Api as direct3d_12::Direct3D12>::Fence>,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::Fence>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::GraphicsCommandList(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
+                        graphics_command_list_interfaces::<
+                            <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
+                        >,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::GraphicsCommandList>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::PipelineState(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        record(),
+                        pipeline_state_interfaces::<
+                            <V::Api as direct3d_12::Direct3D12>::PipelineState,
+                        >,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::PipelineState>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::QueryHeap(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        record(),
+                        query_heap_interfaces::<<V::Api as direct3d_12::Direct3D12>::QueryHeap>,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::QueryHeap>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::Resource(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        record(),
+                        resource_interfaces::<<V::Api as direct3d_12::Direct3D12>::Resource>,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::Resource>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::RootSignature(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
+                        root_signature_interfaces::<
+                            <V::Api as direct3d_12::Direct3D12>::RootSignature,
+                        >,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::RootSignature>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::Unknown(_) => {
+                    return Err(E_NOINTERFACE);
+                }
+            };
+            Ok((pipeline_state_answer.into_address().get().to_ne_bytes(),))
+        });
+        let pipeline_state_written = answer
+            .as_ref()
+            .ok()
+            .map_or([u8::MIN; size_of::<usize>()], |written| written.0);
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12Device::CreateGraphicsPipelineState: ppPipelineState, as the header declares it for the C side"
+        )]
+        // SAFETY: the metadata's `ppPipelineState` is `Out` and `ComOutPtr`: one interface pointer to write, or null, for the call.
+        let _ = unsafe { write_bytes(pipeline_state.cast::<u8>(), &pipeline_state_written) };
+        wcontainers_component_object_model_direct::status(&answer)
+    };
+    guarded(E_FAIL.0, body)
+}
+
+/// `ID3D12Device::CreateComputePipelineState` as the C side calls it.
+///
+/// # Safety
+/// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.
+#[expect(
+    unsafe_code,
+    reason = "ID3D12Device::CreateComputePipelineState, which the C side calls"
+)]
+pub(crate) unsafe extern "system" fn device_create_compute_pipeline_state<
+    V: direct3d_12::Device,
+>(
+    this: Raw,
+    desc: *const u8,
+    riid: *const u8,
+    pipeline_state: *mut Raw,
+) -> i32 {
+    #[deny(unsafe_code)]
+    let body = move || {
+        let answer = guarded(Err(E_FAIL), move || {
+            if pipeline_state.is_null() {
+                return Err(E_POINTER);
+            }
+            let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
+            let mut desc_bytes = [u8::MIN;
+                size_of::<WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout>()];
+            let desc_null = desc.is_null();
+            #[expect(
+                unsafe_code,
+                reason = "ID3D12Device::CreateComputePipelineState: pDesc, as the header declares it for the C side"
+            )]
+            // SAFETY: the metadata's `pDesc` is `In` and `Const`: one `ComputePipelineStateDesc` of 56 bytes, readable for the call.
+            let desc_read = unsafe { read_bytes(desc, &mut desc_bytes) };
+            let desc = desc_read.then(|| {
+                decode_windows_win32_graphics_direct_3d12_d_3d12_compute_pipeline_state_desc(
+                    &desc_bytes,
+                )
+            });
+            let mut desc = desc.ok_or(E_INVALIDARG)?;
+            // `pRootSignature`: null, or an object of the serving glue's.
+            let desc_0_address = get_usize(
+                &desc_bytes,
+                POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[0].0,
+            );
+            let desc_0_found = if desc_0_address == 0 {
+                None
+            } else {
+                Some(
+                    object::<<V::Api as direct3d_12::Direct3D12>::RootSignature>(
+                        KEY,
+                        desc_0_address,
+                    )
+                    .ok_or(E_INVALIDARG)?,
+                )
+            };
+            let call_device = crate::heaps::identity_of(&found);
+            if desc_0_found
+                .as_ref()
+                .is_some_and(|found| !crate::heaps::owned_by(found, call_device.as_ref()))
+            {
+                return Err(E_INVALIDARG);
+            }
+            desc.root_signature = desc_0_found.as_ref().map(|found| found.value());
+            let desc_1_count = Some(get_usize(
+                &desc_bytes,
+                POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[1].1,
+            ))
+            .filter(|count| *count <= 1 << 16)
+            .ok_or(E_INVALIDARG)?;
+            let desc_1_bytes = if desc_1_count == 0 {
+                Some(Vec::new())
+            } else {
+                #[expect(
+                    unsafe_code,
+                    reason = "ID3D12Device::CreateComputePipelineState: pDesc's CS.pShaderBytecode, as the header declares it for the C side"
+                )]
+                // SAFETY: the exception line of src/api.rs names `CS.BytecodeLength` as the length of `CS.pShaderBytecode`, bytes the system only reads: that many elements of 1 bytes, readable for the call.
+                unsafe {
+                    read_only_at(core::ptr::with_exposed_provenance::<u8>(get_usize(&desc_bytes, POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[1].0)), desc_1_count)
+                }
+            };
+            let desc_1_bytes = desc_1_bytes.ok_or(E_INVALIDARG)?;
+            desc.cs.shader_bytecode = desc_1_bytes;
+            let desc_2_count = Some(get_usize(
+                &desc_bytes,
+                POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[2].1,
+            ))
+            .filter(|count| *count <= 1 << 16)
+            .ok_or(E_INVALIDARG)?;
+            let desc_2_bytes = if desc_2_count == 0 {
+                Some(Vec::new())
+            } else {
+                #[expect(
+                    unsafe_code,
+                    reason = "ID3D12Device::CreateComputePipelineState: pDesc's CachedPSO.pCachedBlob, as the header declares it for the C side"
+                )]
+                // SAFETY: the exception line of src/api.rs names `CachedPSO.CachedBlobSizeInBytes` as the length of `CachedPSO.pCachedBlob`, bytes the system only reads: that many elements of 1 bytes, readable for the call.
+                unsafe {
+                    read_only_at(core::ptr::with_exposed_provenance::<u8>(get_usize(&desc_bytes, POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[2].0)), desc_2_count)
+                }
+            };
+            let desc_2_bytes = desc_2_bytes.ok_or(E_INVALIDARG)?;
+            desc.cached_pso.cached_blob = desc_2_bytes;
+            let mut riid_bytes = [u8::MIN; size_of::<GuidLayout>()];
+            let riid_null = riid.is_null();
+            #[expect(
+                unsafe_code,
+                reason = "ID3D12Device::CreateComputePipelineState: riid, as the header declares it for the C side"
+            )]
+            // SAFETY: the metadata's `riid` is `In` and `Const`: one `Guid` of 16 bytes, readable for the call.
+            let riid_read = unsafe { read_bytes(riid, &mut riid_bytes) };
+            let riid = riid_read.then(|| decode_guid(&riid_bytes));
+            let riid = riid.ok_or(E_INVALIDARG)?;
+            let pipeline_state_value = found.value().create_compute_pipeline_state(&desc, &riid)?;
+            let pipeline_state_value = Shield::new(pipeline_state_value);
+            let this_weak = found.weak();
+            drop(found);
+            let pipeline_state_answer = match pipeline_state_value.take() {
+                direct3d_12::UnknownObject::CommandAllocator(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        record(),
+                        command_allocator_interfaces::<
+                            <V::Api as direct3d_12::Direct3D12>::CommandAllocator,
+                        >,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::CommandAllocator>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::CommandQueue(object) => {
+                    let served =
+                        serve(
+                            KEY,
+                            object,
+                            record(),
+                            command_queue_interfaces::<
+                                <V::Api as direct3d_12::Direct3D12>::CommandQueue,
+                            >,
+                        )
+                        .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::CommandQueue>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::DescriptorHeap(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        record(),
+                        descriptor_heap_interfaces::<
+                            <V::Api as direct3d_12::Direct3D12>::DescriptorHeap,
+                        >,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::DescriptorHeap>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::Device(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        record(),
+                        device_interfaces::<<V::Api as direct3d_12::Direct3D12>::Device>,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::Device>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::Fence(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        record(),
+                        fence_interfaces::<<V::Api as direct3d_12::Direct3D12>::Fence>,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::Fence>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::GraphicsCommandList(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
+                        graphics_command_list_interfaces::<
+                            <V::Api as direct3d_12::Direct3D12>::GraphicsCommandList,
+                        >,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::GraphicsCommandList>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::PipelineState(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        record(),
+                        pipeline_state_interfaces::<
+                            <V::Api as direct3d_12::Direct3D12>::PipelineState,
+                        >,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::PipelineState>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::QueryHeap(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        record(),
+                        query_heap_interfaces::<<V::Api as direct3d_12::Direct3D12>::QueryHeap>,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::QueryHeap>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::Resource(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        record(),
+                        resource_interfaces::<<V::Api as direct3d_12::Direct3D12>::Resource>,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::Resource>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::RootSignature(object) => {
+                    let served = serve(
+                        KEY,
+                        object,
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
+                        root_signature_interfaces::<
+                            <V::Api as direct3d_12::Direct3D12>::RootSignature,
+                        >,
+                    )
+                    .ok_or(E_OUTOFMEMORY)?;
+                    query::<<V::Api as direct3d_12::Direct3D12>::RootSignature>(
+                        KEY,
+                        served.address(),
+                        &riid,
+                    )
+                    .ok_or(E_NOINTERFACE)?
+                }
+                direct3d_12::UnknownObject::Unknown(_) => {
+                    return Err(E_NOINTERFACE);
+                }
+            };
+            Ok((pipeline_state_answer.into_address().get().to_ne_bytes(),))
+        });
+        let pipeline_state_written = answer
+            .as_ref()
+            .ok()
+            .map_or([u8::MIN; size_of::<usize>()], |written| written.0);
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12Device::CreateComputePipelineState: ppPipelineState, as the header declares it for the C side"
+        )]
+        // SAFETY: the metadata's `ppPipelineState` is `Out` and `ComOutPtr`: one interface pointer to write, or null, for the call.
+        let _ = unsafe { write_bytes(pipeline_state.cast::<u8>(), &pipeline_state_written) };
         wcontainers_component_object_model_direct::status(&answer)
     };
     guarded(E_FAIL.0, body)
@@ -1794,7 +2580,7 @@ pub(crate) unsafe extern "system" fn device_create_command_list<V: direct3d_12::
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
                         root_signature_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::RootSignature,
                         >,
@@ -2045,7 +2831,7 @@ pub(crate) unsafe extern "system" fn device_create_descriptor_heap<V: direct3d_1
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
                         root_signature_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::RootSignature,
                         >,
@@ -2293,7 +3079,7 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
                         root_signature_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::RootSignature,
                         >,
@@ -2703,7 +3489,7 @@ pub(crate) unsafe extern "system" fn device_create_committed_resource<V: direct3
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
                         root_signature_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::RootSignature,
                         >,
@@ -2931,7 +3717,7 @@ pub(crate) unsafe extern "system" fn device_create_fence<V: direct3d_12::Device>
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
                         root_signature_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::RootSignature,
                         >,
@@ -3304,7 +4090,7 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        crate::heaps::device_record(this_weak).ok_or(E_NOINTERFACE)?,
                         root_signature_interfaces::<
                             <V::Api as direct3d_12::Direct3D12>::RootSignature,
                         >,
@@ -3348,56 +4134,6 @@ pub(crate) unsafe extern "system" fn device_create_query_heap<V: direct3d_12::De
 pub(crate) extern "system" fn device_get_node_count_refused(_this: Raw) -> u32 {
     REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
     Default::default()
-}
-
-/// `ID3D12Device::CreateGraphicsPipelineState` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
-///
-/// # Safety
-/// Every pointer it writes through is what the metadata describes for this entry: writable for the call, or null.
-#[expect(
-    unsafe_code,
-    reason = "ID3D12Device::CreateGraphicsPipelineState, which the C side calls"
-)]
-pub(crate) unsafe extern "system" fn device_create_graphics_pipeline_state_refused(
-    _this: Raw,
-    _p0: *mut u8,
-    _p1: *mut u8,
-    p2: *mut u8,
-) -> i32 {
-    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-    #[expect(
-        unsafe_code,
-        reason = "ID3D12Device::CreateGraphicsPipelineState: ppPipelineState, as the header declares it for the C side"
-    )]
-    // SAFETY: the metadata's `ppPipelineState` is `Out`: one pointer to write (COM's null on failure), or null, for the call.
-    let _ = unsafe { write_bytes(p2, &[u8::MIN; size_of::<usize>()]) };
-    wcontainers_component_object_model::constants::E_NOTIMPL.0
-}
-
-/// `ID3D12Device::CreateComputePipelineState` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers E_NOTIMPL. The call is counted (`refusals_reached`).
-///
-/// # Safety
-/// Every pointer it writes through is what the metadata describes for this entry: writable for the call, or null.
-#[expect(
-    unsafe_code,
-    reason = "ID3D12Device::CreateComputePipelineState, which the C side calls"
-)]
-pub(crate) unsafe extern "system" fn device_create_compute_pipeline_state_refused(
-    _this: Raw,
-    _p0: *mut u8,
-    _p1: *mut u8,
-    p2: *mut u8,
-) -> i32 {
-    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-    #[expect(
-        unsafe_code,
-        reason = "ID3D12Device::CreateComputePipelineState: ppPipelineState, as the header declares it for the C side"
-    )]
-    // SAFETY: the metadata's `ppPipelineState` is `Out`: one pointer to write (COM's null on failure), or null, for the call.
-    let _ = unsafe { write_bytes(p2, &[u8::MIN; size_of::<usize>()]) };
-    wcontainers_component_object_model::constants::E_NOTIMPL.0
 }
 
 /// `ID3D12Device::CheckFeatureSupport` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
@@ -4140,6 +4876,129 @@ pub(crate) unsafe extern "system" fn graphics_command_list_copy_buffer_region<
                 src_buffer_found.value(),
                 src_offset,
                 num_bytes,
+            );
+            drop(found);
+            Some(())
+        });
+        let _ = answer;
+    };
+    guarded((), body)
+}
+
+/// `ID3D12GraphicsCommandList::CopyTextureRegion` as the C side calls it.
+///
+/// # Safety
+/// Every pointer is what the metadata describes for this entry: a pointer of ours or of the C side's, or null.
+#[expect(
+    unsafe_code,
+    reason = "ID3D12GraphicsCommandList::CopyTextureRegion, which the C side calls"
+)]
+pub(crate) unsafe extern "system" fn graphics_command_list_copy_texture_region<
+    V: direct3d_12::GraphicsCommandList,
+>(
+    this: Raw,
+    dst: *const u8,
+    dst_x: u32,
+    dst_y: u32,
+    dst_z: u32,
+    src: *const u8,
+    src_box: *const u8,
+) {
+    #[deny(unsafe_code)]
+    let body = move || {
+        let answer = guarded(None, move || {
+            let found = object::<V>(KEY, this.addr())?;
+            let mut dst_bytes = [u8::MIN;
+                size_of::<WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout>()];
+            let dst_null = dst.is_null();
+            #[expect(
+                unsafe_code,
+                reason = "ID3D12GraphicsCommandList::CopyTextureRegion: pDst, as the header declares it for the C side"
+            )]
+            // SAFETY: the metadata's `pDst` is `In` and `Const`: one `TextureCopyLocation` of 48 bytes, readable for the call.
+            let dst_read = unsafe { read_bytes(dst, &mut dst_bytes) };
+            let dst = dst_read.then(|| {
+                decode_windows_win32_graphics_direct_3d12_d_3d12_texture_copy_location(&dst_bytes)
+            });
+            let mut dst = dst?;
+            // `pResource`: null, or an object of the serving glue's.
+            let dst_0_address = get_usize(
+                &dst_bytes,
+                POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_TEXTURE_COPY_LOCATION[0].0,
+            );
+            let dst_0_found = if dst_0_address == 0 {
+                None
+            } else {
+                Some(object::<<V::Api as direct3d_12::Direct3D12>::Resource>(
+                    KEY,
+                    dst_0_address,
+                )?)
+            };
+            let call_device = related_of(&found, crate::heaps::DEVICE_ROLE, 0);
+            if dst_0_found
+                .as_ref()
+                .is_some_and(|found| !crate::heaps::owned_by(found, call_device.as_ref()))
+            {
+                return None;
+            }
+            dst.resource = dst_0_found.as_ref().map(|found| found.value());
+            let dst_x = dst_x;
+            let dst_y = dst_y;
+            let dst_z = dst_z;
+            let mut src_bytes = [u8::MIN;
+                size_of::<WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout>()];
+            let src_null = src.is_null();
+            #[expect(
+                unsafe_code,
+                reason = "ID3D12GraphicsCommandList::CopyTextureRegion: pSrc, as the header declares it for the C side"
+            )]
+            // SAFETY: the metadata's `pSrc` is `In` and `Const`: one `TextureCopyLocation` of 48 bytes, readable for the call.
+            let src_read = unsafe { read_bytes(src, &mut src_bytes) };
+            let src = src_read.then(|| {
+                decode_windows_win32_graphics_direct_3d12_d_3d12_texture_copy_location(&src_bytes)
+            });
+            let mut src = src?;
+            // `pResource`: null, or an object of the serving glue's.
+            let src_0_address = get_usize(
+                &src_bytes,
+                POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_TEXTURE_COPY_LOCATION[0].0,
+            );
+            let src_0_found = if src_0_address == 0 {
+                None
+            } else {
+                Some(object::<<V::Api as direct3d_12::Direct3D12>::Resource>(
+                    KEY,
+                    src_0_address,
+                )?)
+            };
+            if src_0_found
+                .as_ref()
+                .is_some_and(|found| !crate::heaps::owned_by(found, call_device.as_ref()))
+            {
+                return None;
+            }
+            src.resource = src_0_found.as_ref().map(|found| found.value());
+            let mut src_box_bytes =
+                [u8::MIN; size_of::<WindowsWin32GraphicsDirect3d12D3d12BoxLayout>()];
+            let src_box_null = src_box.is_null();
+            #[expect(
+                unsafe_code,
+                reason = "ID3D12GraphicsCommandList::CopyTextureRegion: pSrcBox, as the header declares it for the C side"
+            )]
+            // SAFETY: the metadata's `pSrcBox` is `In` and `Const`: one `Box` of 24 bytes, readable for the call.
+            let src_box_read = unsafe { read_bytes(src_box, &mut src_box_bytes) };
+            let src_box = src_box_read
+                .then(|| decode_windows_win32_graphics_direct_3d12_d_3d12_box(&src_box_bytes));
+            if !src_box_read && !src_box_null {
+                return None;
+            }
+            let () = found.value().copy_texture_region(
+                &dst,
+                dst_x,
+                dst_y,
+                dst_z,
+                &src,
+                src_box.as_ref(),
             );
             drop(found);
             Some(())
@@ -5090,20 +5949,6 @@ pub(crate) extern "system" fn graphics_command_list_clear_state_refused(_this: R
     REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
 }
 
-/// `ID3D12GraphicsCommandList::CopyTextureRegion` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
-/// answers no result (nothing done). The call is counted (`refusals_reached`).
-pub(crate) extern "system" fn graphics_command_list_copy_texture_region_refused(
-    _this: Raw,
-    _p0: *mut u8,
-    _p1: u32,
-    _p2: u32,
-    _p3: u32,
-    _p4: *mut u8,
-    _p5: *mut u8,
-) {
-    REFUSALS_REACHED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-}
-
 /// `ID3D12GraphicsCommandList::CopyResource` as the C side calls it, refused by its form: nothing is read, the method is not called, and it
 /// answers no result (nothing done). The call is counted (`refusals_reached`).
 pub(crate) extern "system" fn graphics_command_list_copy_resource_refused(
@@ -5803,7 +6648,7 @@ pub(crate) unsafe extern "system" fn export_d_3d12_create_device<M: direct3d_12:
                     let served = serve(
                         KEY,
                         object,
-                        record(),
+                        crate::heaps::device_record(None).ok_or(E_NOINTERFACE)?,
                         root_signature_interfaces::<<M as direct3d_12::Direct3D12>::RootSignature>,
                     )
                     .ok_or(E_OUTOFMEMORY)?;

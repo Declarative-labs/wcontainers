@@ -34927,6 +34927,28 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             }],
         ))
     });
+    // ID3D11VideoContext::DecoderExtension on VideoContext
+    driven.attempt(|| {
+        let Some(this) = o.k41.as_ref() else {
+            return false;
+        };
+        let Some(v1) = o.k42.as_ref() else {
+            return false;
+        };
+        answered(direct3d_11::VideoContext::decoder_extension(
+            this,
+            v1,
+            &direct3d_11::structures::VideoDecoderExtension {
+                function: 11_u32,
+                private_input_data: vec![18_u8],
+                private_input_data_size: 25_u32,
+                private_output_data: vec![32_u8],
+                private_output_data_size: 39_u32,
+                resource_count: 46_u32,
+                resource_list: vec![None],
+            },
+        ))
+    });
     // ID3D11VideoContext::VideoProcessorSetOutputTargetRect on VideoContext
     let noted = answers.len();
     answers.start();
@@ -36026,7 +36048,19 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
             v1,
             v2,
             98_u32,
-            &[],
+            &[direct3d_11::structures::VideoProcessorStream {
+                enable: true,
+                output_index: 33_u32,
+                input_frame_or_field: 40_u32,
+                past_frames: 47_u32,
+                future_frames: 54_u32,
+                past_surfaces: vec![None],
+                input_surface: None,
+                future_surfaces: vec![None],
+                past_surfaces_right: vec![None],
+                input_surface_right: None,
+                future_surfaces_right: vec![None],
+            }],
         ))
     });
     // ID3D11VideoContext::NegotiateCryptoSessionKeyExchange on VideoContext
@@ -44167,7 +44201,7 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
 }
 
 /// The number of methods and exports the suite calls where it holds the objects and can make the arguments.
-const CALLS: usize = 1010;
+const CALLS: usize = 1011;
 
 /// The number of answers the suite notes and compares: each answer of a method both glues carry to the
 /// implementation, and the caller's bytes after each such method that writes them.

@@ -155,9 +155,9 @@ pub(crate) struct DeviceTable {
     pub(crate) device_create_command_allocator:
         unsafe extern "system" fn(Raw, i32, *const u8, *mut Raw) -> i32,
     pub(crate) device_create_graphics_pipeline_state:
-        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+        unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
     pub(crate) device_create_compute_pipeline_state:
-        unsafe extern "system" fn(Raw, *mut u8, *mut u8, *mut u8) -> i32,
+        unsafe extern "system" fn(Raw, *const u8, *const u8, *mut Raw) -> i32,
     pub(crate) device_create_command_list:
         unsafe extern "system" fn(Raw, u32, i32, Raw, Raw, *const u8, *mut Raw) -> i32,
     pub(crate) device_check_feature_support:
@@ -319,7 +319,7 @@ pub(crate) struct GraphicsCommandListTable {
     pub(crate) graphics_command_list_copy_buffer_region:
         unsafe extern "system" fn(Raw, Raw, u64, Raw, u64, u64),
     pub(crate) graphics_command_list_copy_texture_region:
-        unsafe extern "system" fn(Raw, *mut u8, u32, u32, u32, *mut u8, *mut u8),
+        unsafe extern "system" fn(Raw, *const u8, u32, u32, u32, *const u8, *const u8),
     pub(crate) graphics_command_list_copy_resource: unsafe extern "system" fn(Raw, Raw, Raw),
     pub(crate) graphics_command_list_copy_tiles:
         unsafe extern "system" fn(Raw, Raw, *mut u8, *mut u8, Raw, u64, i32),

@@ -1045,7 +1045,7 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
     }
     fn create_graphics_pipeline_state(
         &self,
-        desc: &direct3d_12::structures::GraphicsPipelineStateDesc<Self::Api>,
+        desc: &direct3d_12::structures::GraphicsPipelineStateDesc<'_, Self::Api>,
         riid: &component_object_model::structures::Guid,
     ) -> Result<direct3d_12::UnknownObject<Self::Api>, component_object_model::structures::HResult>
     {
@@ -1053,14 +1053,132 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
         let _ = &riid;
         record("ID3D12Device::CreateGraphicsPipelineState()".to_string());
         record_arguments(format!(
-            "ID3D12Device::CreateGraphicsPipelineState(desc=an object or the caller's bytes, riid={:?})",
+            "ID3D12Device::CreateGraphicsPipelineState(desc={:?}, riid={:?})",
+            format!(
+                "GraphicsPipelineStateDesc {{ root_signature: {}, vs: {}, ps: {}, ds: {}, hs: {}, gs: {}, stream_output: {}, blend_state: {}, sample_mask: {}, rasterizer_state: {}, depth_stencil_state: {}, input_layout: {}, ib_strip_cut_value: {}, primitive_topology_type: {}, num_render_targets: {}, rtv_formats: {}, dsv_format: {}, sample_desc: {}, node_mask: {}, cached_pso: {}, flags: {} }}",
+                desc.root_signature.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| named("direct3d_12::RootSignature", object.identity())
+                ),
+                format!("{:?}", desc.vs),
+                format!("{:?}", desc.ps),
+                format!("{:?}", desc.ds),
+                format!("{:?}", desc.hs),
+                format!("{:?}", desc.gs),
+                format!("{:?}", desc.stream_output),
+                format!("{:?}", desc.blend_state),
+                format!("{:?}", desc.sample_mask),
+                format!("{:?}", desc.rasterizer_state),
+                format!("{:?}", desc.depth_stencil_state),
+                format!("{:?}", desc.input_layout),
+                format!("{:?}", desc.ib_strip_cut_value),
+                format!("{:?}", desc.primitive_topology_type),
+                format!("{:?}", desc.num_render_targets),
+                format!("{:?}", desc.rtv_formats),
+                format!("{:?}", desc.dsv_format),
+                format!("{:?}", desc.sample_desc),
+                format!("{:?}", desc.node_mask),
+                format!("{:?}", desc.cached_pso),
+                format!("{:?}", desc.flags)
+            ),
             riid
         ));
-        Err(E_NOTIMPL)
+        Ok(
+            if [
+                direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+                direct3d_12::constants::IID_ID3D12_PAGEABLE,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::CommandAllocator(RecordedCommandAllocator::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_COMMAND_QUEUE,
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+                direct3d_12::constants::IID_ID3D12_PAGEABLE,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::CommandQueue(RecordedCommandQueue::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_DESCRIPTOR_HEAP,
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+                direct3d_12::constants::IID_ID3D12_PAGEABLE,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::DescriptorHeap(RecordedDescriptorHeap::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_DEVICE,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::Device(RecordedDevice::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_FENCE,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+                direct3d_12::constants::IID_ID3D12_PAGEABLE,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::Fence(RecordedFence::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_COMMAND_LIST,
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_GRAPHICS_COMMAND_LIST,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::GraphicsCommandList(RecordedGraphicsCommandList::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+                direct3d_12::constants::IID_ID3D12_PAGEABLE,
+                direct3d_12::constants::IID_ID3D12_PIPELINE_STATE,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::PipelineState(RecordedPipelineState::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+                direct3d_12::constants::IID_ID3D12_PAGEABLE,
+                direct3d_12::constants::IID_ID3D12_QUERY_HEAP,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::QueryHeap(RecordedQueryHeap::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+                direct3d_12::constants::IID_ID3D12_PAGEABLE,
+                direct3d_12::constants::IID_ID3D12_RESOURCE,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::Resource(RecordedResource::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+                direct3d_12::constants::IID_ID3D12_ROOT_SIGNATURE,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::RootSignature(RecordedRootSignature::new())
+            } else {
+                return Err(E_NOINTERFACE);
+            },
+        )
     }
     fn create_compute_pipeline_state(
         &self,
-        desc: &direct3d_12::structures::ComputePipelineStateDesc<Self::Api>,
+        desc: &direct3d_12::structures::ComputePipelineStateDesc<'_, Self::Api>,
         riid: &component_object_model::structures::Guid,
     ) -> Result<direct3d_12::UnknownObject<Self::Api>, component_object_model::structures::HResult>
     {
@@ -1068,10 +1186,112 @@ impl<A: Recorded> direct3d_12::Device for RecordedDevice<A> {
         let _ = &riid;
         record("ID3D12Device::CreateComputePipelineState()".to_string());
         record_arguments(format!(
-            "ID3D12Device::CreateComputePipelineState(desc=an object or the caller's bytes, riid={:?})",
+            "ID3D12Device::CreateComputePipelineState(desc={:?}, riid={:?})",
+            format!(
+                "ComputePipelineStateDesc {{ root_signature: {}, cs: {}, node_mask: {}, cached_pso: {}, flags: {} }}",
+                desc.root_signature.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| named("direct3d_12::RootSignature", object.identity())
+                ),
+                format!("{:?}", desc.cs),
+                format!("{:?}", desc.node_mask),
+                format!("{:?}", desc.cached_pso),
+                format!("{:?}", desc.flags)
+            ),
             riid
         ));
-        Err(E_NOTIMPL)
+        Ok(
+            if [
+                direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+                direct3d_12::constants::IID_ID3D12_PAGEABLE,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::CommandAllocator(RecordedCommandAllocator::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_COMMAND_QUEUE,
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+                direct3d_12::constants::IID_ID3D12_PAGEABLE,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::CommandQueue(RecordedCommandQueue::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_DESCRIPTOR_HEAP,
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+                direct3d_12::constants::IID_ID3D12_PAGEABLE,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::DescriptorHeap(RecordedDescriptorHeap::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_DEVICE,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::Device(RecordedDevice::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_FENCE,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+                direct3d_12::constants::IID_ID3D12_PAGEABLE,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::Fence(RecordedFence::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_COMMAND_LIST,
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_GRAPHICS_COMMAND_LIST,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::GraphicsCommandList(RecordedGraphicsCommandList::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+                direct3d_12::constants::IID_ID3D12_PAGEABLE,
+                direct3d_12::constants::IID_ID3D12_PIPELINE_STATE,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::PipelineState(RecordedPipelineState::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+                direct3d_12::constants::IID_ID3D12_PAGEABLE,
+                direct3d_12::constants::IID_ID3D12_QUERY_HEAP,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::QueryHeap(RecordedQueryHeap::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+                direct3d_12::constants::IID_ID3D12_PAGEABLE,
+                direct3d_12::constants::IID_ID3D12_RESOURCE,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::Resource(RecordedResource::new())
+            } else if [
+                direct3d_12::constants::IID_ID3D12_DEVICE_CHILD,
+                direct3d_12::constants::IID_ID3D12_OBJECT,
+                direct3d_12::constants::IID_ID3D12_ROOT_SIGNATURE,
+            ]
+            .contains(riid)
+            {
+                direct3d_12::UnknownObject::RootSignature(RecordedRootSignature::new())
+            } else {
+                return Err(E_NOINTERFACE);
+            },
+        )
     }
     fn create_command_list(
         &self,
@@ -2015,11 +2235,11 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
     }
     fn copy_texture_region(
         &self,
-        dst: &direct3d_12::structures::TextureCopyLocation<Self::Api>,
+        dst: &direct3d_12::structures::TextureCopyLocation<'_, Self::Api>,
         dst_x: u32,
         dst_y: u32,
         dst_z: u32,
-        src: &direct3d_12::structures::TextureCopyLocation<Self::Api>,
+        src: &direct3d_12::structures::TextureCopyLocation<'_, Self::Api>,
         src_box: Option<&direct3d_12::structures::Box>,
     ) {
         let _ = &dst;
@@ -2028,10 +2248,34 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
         let _ = &dst_z;
         let _ = &src;
         let _ = &src_box;
-        record("ID3D12GraphicsCommandList::CopyTextureRegion()".to_string());
+        record(format!(
+            "ID3D12GraphicsCommandList::CopyTextureRegion(dst_x={:?}, dst_y={:?}, dst_z={:?})",
+            dst_x, dst_y, dst_z
+        ));
         record_arguments(format!(
-            "ID3D12GraphicsCommandList::CopyTextureRegion(dst=an object or the caller's bytes, dst_x={:?}, dst_y={:?}, dst_z={:?}, src=an object or the caller's bytes, src_box={:?})",
-            dst_x, dst_y, dst_z, src_box
+            "ID3D12GraphicsCommandList::CopyTextureRegion(dst={:?}, dst_x={:?}, dst_y={:?}, dst_z={:?}, src={:?}, src_box={:?})",
+            format!(
+                "TextureCopyLocation {{ resource: {}, type_: {}, anonymous: {} }}",
+                dst.resource.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| named("direct3d_12::Resource", object.identity())
+                ),
+                format!("{:?}", dst.type_),
+                format!("{:?}", dst.anonymous)
+            ),
+            dst_x,
+            dst_y,
+            dst_z,
+            format!(
+                "TextureCopyLocation {{ resource: {}, type_: {}, anonymous: {} }}",
+                src.resource.as_ref().map_or_else(
+                    || "none".to_string(),
+                    |object| named("direct3d_12::Resource", object.identity())
+                ),
+                format!("{:?}", src.type_),
+                format!("{:?}", src.anonymous)
+            ),
+            src_box
         ));
     }
     fn ia_set_primitive_topology(
@@ -2059,7 +2303,10 @@ impl<A: Recorded> direct3d_12::GraphicsCommandList for RecordedGraphicsCommandLi
             named("direct3d_12::PipelineState", pipeline_state.identity())
         ));
     }
-    fn resource_barrier(&self, barriers: &[direct3d_12::structures::ResourceBarrier<Self::Api>]) {
+    fn resource_barrier(
+        &self,
+        barriers: &[direct3d_12::structures::ResourceBarrier<'_, Self::Api>],
+    ) {
         let _ = &barriers;
         record("ID3D12GraphicsCommandList::ResourceBarrier()".to_string());
         record_arguments(format!(

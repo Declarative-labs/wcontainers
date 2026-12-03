@@ -1701,8 +1701,8 @@ pub struct VideoContentProtectionCaps {
 }
 
 /// The header's `D3D11_VIDEO_DECODER_BEGIN_FRAME_CRYPTO_SESSION`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11_1/ns-d3d11_1-d3d11_video_decoder_begin_frame_crypto_session).
-pub struct VideoDecoderBeginFrameCryptoSession<A: crate::Direct3D11> {
-    pub crypto_session: Option<<A as crate::Direct3D11>::CryptoSession>,
+pub struct VideoDecoderBeginFrameCryptoSession<'a, A: crate::Direct3D11> {
+    pub crypto_session: Option<&'a <A as crate::Direct3D11>::CryptoSession>,
     pub blob_size: u32,
     pub blob: Vec<u8>,
     pub key_info_id: Vec<component_object_model::structures::Guid>,
@@ -1786,14 +1786,14 @@ pub struct VideoDecoderDesc {
 }
 
 /// The header's `D3D11_VIDEO_DECODER_EXTENSION`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/ns-d3d11-d3d11_video_decoder_extension).
-pub struct VideoDecoderExtension<A: crate::Direct3D11> {
+pub struct VideoDecoderExtension<'a, A: crate::Direct3D11> {
     pub function: u32,
     pub private_input_data: Vec<u8>,
     pub private_input_data_size: u32,
     pub private_output_data: Vec<u8>,
     pub private_output_data_size: u32,
     pub resource_count: u32,
-    pub resource_list: Vec<Option<crate::ResourceObject<A>>>,
+    pub resource_list: Vec<Option<crate::ResourceRef<'a, A>>>,
 }
 
 /// The header's `D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/ns-d3d11-d3d11_video_decoder_output_view_desc).
@@ -1907,18 +1907,18 @@ pub struct VideoProcessorRateConversionCaps {
 }
 
 /// The header's `D3D11_VIDEO_PROCESSOR_STREAM`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/ns-d3d11-d3d11_video_processor_stream).
-pub struct VideoProcessorStream<A: crate::Direct3D11> {
+pub struct VideoProcessorStream<'a, A: crate::Direct3D11> {
     pub enable: bool,
     pub output_index: u32,
     pub input_frame_or_field: u32,
     pub past_frames: u32,
     pub future_frames: u32,
-    pub past_surfaces: Vec<Option<<A as crate::Direct3D11>::VideoProcessorInputView>>,
-    pub input_surface: Option<<A as crate::Direct3D11>::VideoProcessorInputView>,
-    pub future_surfaces: Vec<Option<<A as crate::Direct3D11>::VideoProcessorInputView>>,
-    pub past_surfaces_right: Vec<Option<<A as crate::Direct3D11>::VideoProcessorInputView>>,
-    pub input_surface_right: Option<<A as crate::Direct3D11>::VideoProcessorInputView>,
-    pub future_surfaces_right: Vec<Option<<A as crate::Direct3D11>::VideoProcessorInputView>>,
+    pub past_surfaces: Vec<Option<&'a <A as crate::Direct3D11>::VideoProcessorInputView>>,
+    pub input_surface: Option<&'a <A as crate::Direct3D11>::VideoProcessorInputView>,
+    pub future_surfaces: Vec<Option<&'a <A as crate::Direct3D11>::VideoProcessorInputView>>,
+    pub past_surfaces_right: Vec<Option<&'a <A as crate::Direct3D11>::VideoProcessorInputView>>,
+    pub input_surface_right: Option<&'a <A as crate::Direct3D11>::VideoProcessorInputView>,
+    pub future_surfaces_right: Vec<Option<&'a <A as crate::Direct3D11>::VideoProcessorInputView>>,
 }
 
 /// The header's `D3D11_VIDEO_PROCESSOR_STREAM_BEHAVIOR_HINT`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11_1/ns-d3d11_1-d3d11_video_processor_stream_behavior_hint).

@@ -1137,6 +1137,7 @@ impl<A> Hash for SystemResource<A> {
 pub struct SystemRootSignature<A> {
     object: ForeignObject<RootSignatureTable>,
     api: PhantomData<fn() -> A>,
+    device: Option<std::sync::Arc<ForeignObject<DeviceTable>>>,
 }
 
 impl<A> SystemRootSignature<A> {
@@ -1166,6 +1167,7 @@ impl<A> SystemRootSignature<A> {
             Some(SystemRootSignature {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -1201,6 +1203,7 @@ impl<A> SystemRootSignature<A> {
             Some(SystemRootSignature {
                 object,
                 api: PhantomData,
+                device: None,
             })
         };
         body()
@@ -1235,6 +1238,7 @@ impl<A> Clone for SystemRootSignature<A> {
         SystemRootSignature {
             object: self.object.clone(),
             api: PhantomData,
+            device: self.device.clone(),
         }
     }
 }
@@ -1512,6 +1516,7 @@ pub(crate) unsafe fn unknown_object_of<A: System>(
                 let object = SystemRootSignature {
                     object,
                     api: PhantomData,
+                    device: None,
                 };
                 return Some(direct3d_12::UnknownObject::RootSignature(object));
             }
@@ -1550,6 +1555,10 @@ fn made_by_device<A: System>(
         direct3d_12::UnknownObject::Resource(mut object) => {
             object.device = Some(std::sync::Arc::new(device.clone()));
             direct3d_12::UnknownObject::Resource(object)
+        }
+        direct3d_12::UnknownObject::RootSignature(mut object) => {
+            object.device = Some(std::sync::Arc::new(device.clone()));
+            direct3d_12::UnknownObject::RootSignature(object)
         }
         other => other,
     }
@@ -1821,25 +1830,347 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
     }
     fn create_graphics_pipeline_state(
         &self,
-        desc: &direct3d_12::structures::GraphicsPipelineStateDesc<Self::Api>,
+        desc: &direct3d_12::structures::GraphicsPipelineStateDesc<'_, Self::Api>,
         riid: &component_object_model::structures::Guid,
     ) -> Result<direct3d_12::UnknownObject<Self::Api>, component_object_model::structures::HResult>
     {
-        let _ = desc;
-        let _ = riid;
-        // Refused by its kinds (src/kinds.rs), the system never called: pDesc: D3D12_GRAPHICS_PIPELINE_STATE_DESC.VS: D3D12_SHADER_BYTECODE.pShaderBytecode: a raw pointer with no size, which the system reads or writes as it likes; pDesc: D3D12_GRAPHICS_PIPELINE_STATE_DESC.CachedPSO: D3D12_CACHED_PIPELINE_STATE.pCachedBlob: a raw pointer with no size, which the system reads or writes as it likes.
-        Err(E_NOTIMPL)
+        let mut desc_bytes = Aligned::<
+            { size_of::<WindowsWin32GraphicsDirect3d12D3d12GraphicsPipelineStateDescLayout>() },
+        >::default();
+        encode_windows_win32_graphics_direct_3d12_d_3d12_graphics_pipeline_state_desc(
+            desc,
+            &mut desc_bytes.0,
+        );
+        // `pRootSignature`.
+        let desc_0: usize = match desc.root_signature.as_ref() {
+            None => 0,
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    Some(self.object.raw()),
+                ) {
+                    return Err(E_INVALIDARG);
+                }
+                held.raw().addr()
+            }
+        };
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[0].0,
+            desc_0,
+        );
+        // `VS.pShaderBytecode`.
+        let desc_1 = desc.vs.shader_bytecode.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[1].0,
+            if desc.vs.shader_bytecode.is_empty() {
+                0
+            } else {
+                desc_1.as_ptr().expose_provenance()
+            },
+        );
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[1].1,
+            desc.vs.shader_bytecode.len(),
+        );
+        // `PS.pShaderBytecode`.
+        let desc_2 = desc.ps.shader_bytecode.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[2].0,
+            if desc.ps.shader_bytecode.is_empty() {
+                0
+            } else {
+                desc_2.as_ptr().expose_provenance()
+            },
+        );
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[2].1,
+            desc.ps.shader_bytecode.len(),
+        );
+        // `DS.pShaderBytecode`.
+        let desc_3 = desc.ds.shader_bytecode.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[3].0,
+            if desc.ds.shader_bytecode.is_empty() {
+                0
+            } else {
+                desc_3.as_ptr().expose_provenance()
+            },
+        );
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[3].1,
+            desc.ds.shader_bytecode.len(),
+        );
+        // `HS.pShaderBytecode`.
+        let desc_4 = desc.hs.shader_bytecode.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[4].0,
+            if desc.hs.shader_bytecode.is_empty() {
+                0
+            } else {
+                desc_4.as_ptr().expose_provenance()
+            },
+        );
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[4].1,
+            desc.hs.shader_bytecode.len(),
+        );
+        // `GS.pShaderBytecode`.
+        let desc_5 = desc.gs.shader_bytecode.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[5].0,
+            if desc.gs.shader_bytecode.is_empty() {
+                0
+            } else {
+                desc_5.as_ptr().expose_provenance()
+            },
+        );
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[5].1,
+            desc.gs.shader_bytecode.len(),
+        );
+        // `StreamOutput.pSODeclaration`.
+        let Some(desc_6_length) = desc.stream_output.so_declaration.len().checked_mul(24) else {
+            return Err(E_INVALIDARG);
+        };
+        let mut desc_6_bytes = vec![u8::MIN; desc_6_length.next_multiple_of(8)];
+        for (value, bytes) in desc
+            .stream_output
+            .so_declaration
+            .iter()
+            .zip(desc_6_bytes.as_chunks_mut::<24>().0.iter_mut())
+        {
+            encode_windows_win32_graphics_direct_3d12_d_3d12_so_declaration_entry(value, bytes);
+        }
+        let desc_6: Vec<u64> = desc_6_bytes
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|word| u64::from_ne_bytes(*word))
+            .collect();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[6].0,
+            if desc.stream_output.so_declaration.is_empty() {
+                0
+            } else {
+                desc_6.as_ptr().expose_provenance()
+            },
+        );
+        let Ok(desc_6_count) = u32::try_from(desc.stream_output.so_declaration.len()) else {
+            return Err(E_INVALIDARG);
+        };
+        put_u32(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[6].1,
+            desc_6_count,
+        );
+        // `StreamOutput.pBufferStrides`.
+        let desc_7 = desc.stream_output.buffer_strides.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[7].0,
+            if desc.stream_output.buffer_strides.is_empty() {
+                0
+            } else {
+                desc_7.as_ptr().expose_provenance()
+            },
+        );
+        let Ok(desc_7_count) = u32::try_from(desc.stream_output.buffer_strides.len()) else {
+            return Err(E_INVALIDARG);
+        };
+        put_u32(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[7].1,
+            desc_7_count,
+        );
+        // `InputLayout.pInputElementDescs`.
+        let Some(desc_8_length) = desc.input_layout.input_element_descs.len().checked_mul(32)
+        else {
+            return Err(E_INVALIDARG);
+        };
+        let mut desc_8_bytes = vec![u8::MIN; desc_8_length.next_multiple_of(8)];
+        for (value, bytes) in desc
+            .input_layout
+            .input_element_descs
+            .iter()
+            .zip(desc_8_bytes.as_chunks_mut::<32>().0.iter_mut())
+        {
+            encode_windows_win32_graphics_direct_3d12_d_3d12_input_element_desc(value, bytes);
+        }
+        let desc_8: Vec<u64> = desc_8_bytes
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|word| u64::from_ne_bytes(*word))
+            .collect();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[8].0,
+            if desc.input_layout.input_element_descs.is_empty() {
+                0
+            } else {
+                desc_8.as_ptr().expose_provenance()
+            },
+        );
+        let Ok(desc_8_count) = u32::try_from(desc.input_layout.input_element_descs.len()) else {
+            return Err(E_INVALIDARG);
+        };
+        put_u32(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[8].1,
+            desc_8_count,
+        );
+        // `CachedPSO.pCachedBlob`.
+        let desc_9 = desc.cached_pso.cached_blob.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[9].0,
+            if desc.cached_pso.cached_blob.is_empty() {
+                0
+            } else {
+                desc_9.as_ptr().expose_provenance()
+            },
+        );
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_GRAPHICS_PIPELINE_STATE_DESC[9].1,
+            desc.cached_pso.cached_blob.len(),
+        );
+        let mut riid_bytes = Aligned::<{ size_of::<GuidLayout>() }>::default();
+        encode_guid(riid, &mut riid_bytes.0);
+        let mut pipeline_state: Raw = null_mut();
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12Device::CreateGraphicsPipelineState, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12Device::CreateGraphicsPipelineState` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .device_create_graphics_pipeline_state)(
+                self.object.raw(),
+                desc_bytes.0.as_ptr(),
+                riid_bytes.0.as_ptr(),
+                &raw mut pipeline_state,
+            )
+        };
+        succeeded(returned)?;
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12Device::CreateGraphicsPipelineState: ppPipelineState, Out and ComOutPtr"
+        )]
+        // SAFETY: the metadata's `ppPipelineState` is `Out` and `ComOutPtr`: after a success, null or one reference to an object of the interface `riid` names.
+        let Some(pipeline_state) = (unsafe { unknown_object_of::<A>(riid, pipeline_state) }) else {
+            return Err(E_FAIL);
+        };
+        let pipeline_state = made_by_device(pipeline_state, &self.object);
+        Ok(pipeline_state)
     }
     fn create_compute_pipeline_state(
         &self,
-        desc: &direct3d_12::structures::ComputePipelineStateDesc<Self::Api>,
+        desc: &direct3d_12::structures::ComputePipelineStateDesc<'_, Self::Api>,
         riid: &component_object_model::structures::Guid,
     ) -> Result<direct3d_12::UnknownObject<Self::Api>, component_object_model::structures::HResult>
     {
-        let _ = desc;
-        let _ = riid;
-        // Refused by its kinds (src/kinds.rs), the system never called: pDesc: D3D12_COMPUTE_PIPELINE_STATE_DESC.CS: D3D12_SHADER_BYTECODE.pShaderBytecode: a raw pointer with no size, which the system reads or writes as it likes; pDesc: D3D12_COMPUTE_PIPELINE_STATE_DESC.CachedPSO: D3D12_CACHED_PIPELINE_STATE.pCachedBlob: a raw pointer with no size, which the system reads or writes as it likes.
-        Err(E_NOTIMPL)
+        let mut desc_bytes = Aligned::<
+            { size_of::<WindowsWin32GraphicsDirect3d12D3d12ComputePipelineStateDescLayout>() },
+        >::default();
+        encode_windows_win32_graphics_direct_3d12_d_3d12_compute_pipeline_state_desc(
+            desc,
+            &mut desc_bytes.0,
+        );
+        // `pRootSignature`.
+        let desc_0: usize = match desc.root_signature.as_ref() {
+            None => 0,
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    Some(self.object.raw()),
+                ) {
+                    return Err(E_INVALIDARG);
+                }
+                held.raw().addr()
+            }
+        };
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[0].0,
+            desc_0,
+        );
+        // `CS.pShaderBytecode`.
+        let desc_1 = desc.cs.shader_bytecode.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[1].0,
+            if desc.cs.shader_bytecode.is_empty() {
+                0
+            } else {
+                desc_1.as_ptr().expose_provenance()
+            },
+        );
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[1].1,
+            desc.cs.shader_bytecode.len(),
+        );
+        // `CachedPSO.pCachedBlob`.
+        let desc_2 = desc.cached_pso.cached_blob.clone();
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[2].0,
+            if desc.cached_pso.cached_blob.is_empty() {
+                0
+            } else {
+                desc_2.as_ptr().expose_provenance()
+            },
+        );
+        put_usize(
+            &mut desc_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_COMPUTE_PIPELINE_STATE_DESC[2].1,
+            desc.cached_pso.cached_blob.len(),
+        );
+        let mut riid_bytes = Aligned::<{ size_of::<GuidLayout>() }>::default();
+        encode_guid(riid, &mut riid_bytes.0);
+        let mut pipeline_state: Raw = null_mut();
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12Device::CreateComputePipelineState, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12Device::CreateComputePipelineState` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .device_create_compute_pipeline_state)(
+                self.object.raw(),
+                desc_bytes.0.as_ptr(),
+                riid_bytes.0.as_ptr(),
+                &raw mut pipeline_state,
+            )
+        };
+        succeeded(returned)?;
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12Device::CreateComputePipelineState: ppPipelineState, Out and ComOutPtr"
+        )]
+        // SAFETY: the metadata's `ppPipelineState` is `Out` and `ComOutPtr`: after a success, null or one reference to an object of the interface `riid` names.
+        let Some(pipeline_state) = (unsafe { unknown_object_of::<A>(riid, pipeline_state) }) else {
+            return Err(E_FAIL);
+        };
+        let pipeline_state = made_by_device(pipeline_state, &self.object);
+        Ok(pipeline_state)
     }
     fn create_command_list(
         &self,
@@ -2474,20 +2805,91 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
     }
     fn copy_texture_region(
         &self,
-        dst: &direct3d_12::structures::TextureCopyLocation<Self::Api>,
+        dst: &direct3d_12::structures::TextureCopyLocation<'_, Self::Api>,
         dst_x: u32,
         dst_y: u32,
         dst_z: u32,
-        src: &direct3d_12::structures::TextureCopyLocation<Self::Api>,
+        src: &direct3d_12::structures::TextureCopyLocation<'_, Self::Api>,
         src_box: Option<&direct3d_12::structures::Box>,
     ) {
-        let _ = dst;
-        let _ = dst_x;
-        let _ = dst_y;
-        let _ = dst_z;
-        let _ = src;
-        let _ = src_box;
-        // Refused by its form (the report's NOT GLUED): the system is not called.
+        let mut dst_bytes = Aligned::<
+            { size_of::<WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout>() },
+        >::default();
+        encode_windows_win32_graphics_direct_3d12_d_3d12_texture_copy_location(
+            dst,
+            &mut dst_bytes.0,
+        );
+        // `pResource`.
+        let dst_0: usize = match dst.resource.as_ref() {
+            None => 0,
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw().addr()
+            }
+        };
+        put_usize(
+            &mut dst_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_TEXTURE_COPY_LOCATION[0].0,
+            dst_0,
+        );
+        let mut src_bytes = Aligned::<
+            { size_of::<WindowsWin32GraphicsDirect3d12D3d12TextureCopyLocationLayout>() },
+        >::default();
+        encode_windows_win32_graphics_direct_3d12_d_3d12_texture_copy_location(
+            src,
+            &mut src_bytes.0,
+        );
+        // `pResource`.
+        let src_0: usize = match src.resource.as_ref() {
+            None => 0,
+            Some(held) => {
+                if !crate::heaps::same_owner(
+                    held.device.as_ref().map(|device| device.raw()),
+                    self.device.as_ref().map(|device| device.raw()),
+                ) {
+                    return;
+                }
+                held.raw().addr()
+            }
+        };
+        put_usize(
+            &mut src_bytes.0,
+            POINTED_WINDOWS_WIN32_GRAPHICS_DIRECT_3D12_D_3D12_TEXTURE_COPY_LOCATION[0].0,
+            src_0,
+        );
+        let src_box_bytes = src_box.map(|value| {
+            let mut bytes =
+                Aligned::<{ size_of::<WindowsWin32GraphicsDirect3d12D3d12BoxLayout>() }>::default();
+            encode_windows_win32_graphics_direct_3d12_d_3d12_box(value, &mut bytes.0);
+            bytes
+        });
+        #[expect(
+            unsafe_code,
+            reason = "ID3D12GraphicsCommandList::CopyTextureRegion, called out"
+        )]
+        // SAFETY: a live object whose table holds `ID3D12GraphicsCommandList::CopyTextureRegion` where the metadata orders it; every pointer passed is ours for the call.
+        let returned = unsafe {
+            (self
+                .object
+                .entry_points()
+                .graphics_command_list_copy_texture_region)(
+                self.object.raw(),
+                dst_bytes.0.as_ptr(),
+                dst_x,
+                dst_y,
+                dst_z,
+                src_bytes.0.as_ptr(),
+                src_box_bytes
+                    .as_ref()
+                    .map_or(null(), |bytes| bytes.0.as_ptr()),
+            )
+        };
+        let () = returned;
     }
     fn ia_set_primitive_topology(
         &self,
@@ -2529,7 +2931,10 @@ impl<A: System> direct3d_12::GraphicsCommandList for SystemGraphicsCommandList<A
         };
         let () = returned;
     }
-    fn resource_barrier(&self, barriers: &[direct3d_12::structures::ResourceBarrier<Self::Api>]) {
+    fn resource_barrier(
+        &self,
+        barriers: &[direct3d_12::structures::ResourceBarrier<'_, Self::Api>],
+    ) {
         let _ = barriers;
         // Refused by its form (the report's NOT GLUED): the system is not called.
     }

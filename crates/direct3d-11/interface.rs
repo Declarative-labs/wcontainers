@@ -2044,7 +2044,7 @@ pub trait VideoContext: DeviceChild {
     fn decoder_extension(
         &self,
         decoder: &<Self::Api as Direct3D11>::VideoDecoder,
-        extension_data: &structures::VideoDecoderExtension<Self::Api>,
+        extension_data: &structures::VideoDecoderExtension<'_, Self::Api>,
     ) -> i32;
     /// The header's `VideoProcessorSetOutputTargetRect`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11videocontext-videoprocessorsetoutputtargetrect).
     fn video_processor_set_output_target_rect(
@@ -2347,7 +2347,7 @@ pub trait VideoContext: DeviceChild {
         video_processor: &<Self::Api as Direct3D11>::VideoProcessor,
         view: &<Self::Api as Direct3D11>::VideoProcessorOutputView,
         output_frame: u32,
-        streams: &[structures::VideoProcessorStream<Self::Api>],
+        streams: &[structures::VideoProcessorStream<'_, Self::Api>],
     ) -> Result<(), HResult>;
     /// The header's `NegotiateCryptoSessionKeyExchange`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d11/nf-d3d11-id3d11videocontext-negotiatecryptosessionkeyexchange).
     fn negotiate_crypto_session_key_exchange(

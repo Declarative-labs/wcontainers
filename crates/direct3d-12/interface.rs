@@ -77,13 +77,13 @@ pub trait Device: Object {
     /// The header's `CreateGraphicsPipelineState`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-creategraphicspipelinestate).
     fn create_graphics_pipeline_state(
         &self,
-        desc: &structures::GraphicsPipelineStateDesc<Self::Api>,
+        desc: &structures::GraphicsPipelineStateDesc<'_, Self::Api>,
         riid: &component_object_model::structures::Guid,
     ) -> Result<UnknownObject<Self::Api>, HResult>;
     /// The header's `CreateComputePipelineState`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createcomputepipelinestate).
     fn create_compute_pipeline_state(
         &self,
-        desc: &structures::ComputePipelineStateDesc<Self::Api>,
+        desc: &structures::ComputePipelineStateDesc<'_, Self::Api>,
         riid: &component_object_model::structures::Guid,
     ) -> Result<UnknownObject<Self::Api>, HResult>;
     /// The header's `CreateCommandList`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12device-createcommandlist).
@@ -225,11 +225,11 @@ pub trait GraphicsCommandList: CommandList {
     /// The header's `CopyTextureRegion`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-copytextureregion).
     fn copy_texture_region(
         &self,
-        dst: &structures::TextureCopyLocation<Self::Api>,
+        dst: &structures::TextureCopyLocation<'_, Self::Api>,
         dst_x: u32,
         dst_y: u32,
         dst_z: u32,
-        src: &structures::TextureCopyLocation<Self::Api>,
+        src: &structures::TextureCopyLocation<'_, Self::Api>,
         src_box: Option<&structures::Box>,
     );
     /// The header's `IASetPrimitiveTopology`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-iasetprimitivetopology).
@@ -240,7 +240,7 @@ pub trait GraphicsCommandList: CommandList {
     /// The header's `SetPipelineState`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-setpipelinestate).
     fn set_pipeline_state(&self, pipeline_state: &<Self::Api as Direct3D12>::PipelineState);
     /// The header's `ResourceBarrier`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-resourcebarrier).
-    fn resource_barrier(&self, barriers: &[structures::ResourceBarrier<Self::Api>]);
+    fn resource_barrier(&self, barriers: &[structures::ResourceBarrier<'_, Self::Api>]);
     /// The header's `SetDescriptorHeaps`, [as Microsoft documents it](https://learn.microsoft.com/windows/win32/api/d3d12/nf-d3d12-id3d12graphicscommandlist-setdescriptorheaps).
     fn set_descriptor_heaps(
         &self,
