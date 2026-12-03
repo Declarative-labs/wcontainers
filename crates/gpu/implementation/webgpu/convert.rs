@@ -23,7 +23,8 @@ pub(crate) fn view_usage(
     format: T,
     allowed: wgpu::TextureUsages,
 ) -> Option<wgpu::TextureUsages> {
-    let checked = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::STORAGE_BINDING;
+    let checked =
+        wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::STORAGE_BINDING);
     (format != texture.format()).then(|| texture.usage() - (checked - allowed))
 }
 

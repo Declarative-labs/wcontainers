@@ -402,7 +402,7 @@ fn convert_stream(
     let shadow = gpu.device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: (count * u64::from(p.size)).max(wgpu::COPY_BUFFER_ALIGNMENT),
-        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::STORAGE,
+        usage: wgpu::BufferUsages::VERTEX.union(wgpu::BufferUsages::STORAGE),
         mapped_at_creation: false,
     });
     if count == 0 {

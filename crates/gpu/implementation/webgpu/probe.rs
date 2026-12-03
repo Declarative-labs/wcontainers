@@ -90,11 +90,11 @@ pub(crate) fn run(device: &wgpu::Device, queue: &wgpu::Queue) -> Depth24 {
     };
     let depth = texture(
         wgpu::TextureFormat::Depth24Plus,
-        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TEXTURE_BINDING),
     );
     let color = texture(
         wgpu::TextureFormat::R32Float,
-        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::COPY_SRC),
     );
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: None,
@@ -173,7 +173,7 @@ pub(crate) fn run(device: &wgpu::Device, queue: &wgpu::Queue) -> Depth24 {
     let read = device.create_buffer(&wgpu::BufferDescriptor {
         label: None,
         size: size_of::<f32>() as u64,
-        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        usage: wgpu::BufferUsages::MAP_READ.union(wgpu::BufferUsages::COPY_DST),
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&Default::default());

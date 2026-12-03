@@ -695,7 +695,7 @@ impl StandaloneGpu for WebGpu {
     fn new(config: WebGpuConfig) -> Result<Self, String> {
         let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
         desc.backends = config.backends;
-        desc.flags |= Self::INSTANCE_FLAGS;
+        desc.flags.insert(Self::INSTANCE_FLAGS);
         let instance = wgpu::Instance::new(desc);
         let adapter = ready(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
@@ -726,7 +726,7 @@ impl StandaloneGpu for WebGpu {
             return Err(format!("{} lacks {lacking:?}", info.name));
         }
         let mut desc = Self::device_descriptor(&adapter);
-        desc.required_features |= config.required;
+        desc.required_features.insert(config.required);
         desc.required_features.remove(config.without);
         let (device, queue) = ready(adapter.request_device(&desc))?.map_err(|e| e.to_string())?;
         Ok(WebGpu::new(&adapter, device, queue))
@@ -756,25 +756,25 @@ impl WebGpu {
     /// limits: what to make its device with.
     pub fn device_descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
         let wanted = wgpu::Features::DEPTH_CLIP_CONTROL
-            | wgpu::Features::TEXTURE_COMPRESSION_BC
-            | wgpu::Features::TEXTURE_COMPRESSION_BC_SLICED_3D
-            | wgpu::Features::INDIRECT_FIRST_INSTANCE
-            | wgpu::Features::SHADER_F16
-            | wgpu::Features::FLOAT32_FILTERABLE
-            | wgpu::Features::FLOAT32_BLENDABLE
-            | wgpu::Features::DUAL_SOURCE_BLENDING
-            | wgpu::Features::CLIP_DISTANCES
-            | wgpu::Features::DEPTH32FLOAT_STENCIL8
-            | wgpu::Features::RG11B10UFLOAT_RENDERABLE
-            | wgpu::Features::BGRA8UNORM_STORAGE
-            | wgpu::Features::TEXTURE_FORMAT_16BIT_NORM
-            | wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
-            | wgpu::Features::TIMESTAMP_QUERY
-            | wgpu::Features::POLYGON_MODE_LINE
-            | wgpu::Features::POLYGON_MODE_POINT
-            | wgpu::Features::SUBGROUP
-            | wgpu::Features::PRIMITIVE_INDEX
-            | wgpu::Features::IMMEDIATES;
+            .union(wgpu::Features::TEXTURE_COMPRESSION_BC)
+            .union(wgpu::Features::TEXTURE_COMPRESSION_BC_SLICED_3D)
+            .union(wgpu::Features::INDIRECT_FIRST_INSTANCE)
+            .union(wgpu::Features::SHADER_F16)
+            .union(wgpu::Features::FLOAT32_FILTERABLE)
+            .union(wgpu::Features::FLOAT32_BLENDABLE)
+            .union(wgpu::Features::DUAL_SOURCE_BLENDING)
+            .union(wgpu::Features::CLIP_DISTANCES)
+            .union(wgpu::Features::DEPTH32FLOAT_STENCIL8)
+            .union(wgpu::Features::RG11B10UFLOAT_RENDERABLE)
+            .union(wgpu::Features::BGRA8UNORM_STORAGE)
+            .union(wgpu::Features::TEXTURE_FORMAT_16BIT_NORM)
+            .union(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
+            .union(wgpu::Features::TIMESTAMP_QUERY)
+            .union(wgpu::Features::POLYGON_MODE_LINE)
+            .union(wgpu::Features::POLYGON_MODE_POINT)
+            .union(wgpu::Features::SUBGROUP)
+            .union(wgpu::Features::PRIMITIVE_INDEX)
+            .union(wgpu::Features::IMMEDIATES);
         wgpu::DeviceDescriptor {
             label: None,
             required_features: adapter.features() & wanted,
@@ -815,14 +815,14 @@ impl WebGpu {
         ) = caps(adapter, &device);
         let depth24 = probe::run(&device, &queue);
         if let Depth24::Unorm(_) = depth24 {
-            caps.features |= Features::DEPTH24_UNORM;
+            caps.features.insert(Features::DEPTH24_UNORM);
         }
         // Timestamps resolve in nanoseconds only where the clock ticks in them or wgpu converts
         // them (an instance made with `AUTOMATIC_TIMESTAMP_NORMALIZATION`; always in browsers).
         if device.features().contains(wgpu::Features::TIMESTAMP_QUERY)
             && queue.get_timestamp_period() == 1.0
         {
-            caps.features |= Features::TIMESTAMPS;
+            caps.features.insert(Features::TIMESTAMPS);
         }
         // wgpu's Direct3D 12 clears colour targets through 32-bit floats.
         let float_clears = adapter.get_info().backend == wgpu::Backend::Dx12;
@@ -994,21 +994,21 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
     let f = device.features();
     let l = device.limits();
     let mut features = Features::COMPUTE
-        | Features::VERTEX_STORAGE_READ
-        | Features::FRAGMENT_STORAGE_WRITE
-        | Features::PROVOKING_VERTEX_FIRST
-        | Features::INDEPENDENT_BLEND
-        | Features::SAMPLE_SHADING
-        | Features::SAMPLE_MASK
-        | Features::MULTISAMPLE_READ
-        | Features::INDIRECT
-        | Features::BASE_VERTEX_INSTANCE
-        | Features::TEXTURE_VIEWS
-        | Features::SEPARATE_SAMPLERS
-        | Features::CLIP_DEPTH_ZERO_ONE
-        | Features::DEPTH_BIAS_CLAMP
-        | Features::TEXTURE_LEVEL_QUERY
-        | Features::FINE_DERIVATIVES;
+        .union(Features::VERTEX_STORAGE_READ)
+        .union(Features::FRAGMENT_STORAGE_WRITE)
+        .union(Features::PROVOKING_VERTEX_FIRST)
+        .union(Features::INDEPENDENT_BLEND)
+        .union(Features::SAMPLE_SHADING)
+        .union(Features::SAMPLE_MASK)
+        .union(Features::MULTISAMPLE_READ)
+        .union(Features::INDIRECT)
+        .union(Features::BASE_VERTEX_INSTANCE)
+        .union(Features::TEXTURE_VIEWS)
+        .union(Features::SEPARATE_SAMPLERS)
+        .union(Features::CLIP_DEPTH_ZERO_ONE)
+        .union(Features::DEPTH_BIAS_CLAMP)
+        .union(Features::TEXTURE_LEVEL_QUERY)
+        .union(Features::FINE_DERIVATIVES);
     for (wgpu_feature, ours) in [
         (wgpu::Features::DEPTH_CLIP_CONTROL, Features::DEPTH_CLAMP),
         (wgpu::Features::CLIP_DISTANCES, Features::CLIP_DISTANCE),
@@ -1034,16 +1034,16 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
         ),
     ] {
         if f.contains(wgpu_feature) {
-            features |= ours;
+            features.insert(ours);
         }
     }
     // In the browser `prepare`'s pipeline compiles in the GPU process while the page goes on;
     // natively wgpu compiles it at once on the calling thread.
     if cfg!(target_arch = "wasm32") {
-        features |= Features::BACKGROUND_PREPARE;
+        features.insert(Features::BACKGROUND_PREPARE);
     }
     // Proven against Direct3D's picture natively by tests/raster.rs and in Chrome by web/check.
-    features |= Features::FRACTIONAL_VIEWPORT;
+    features.insert(Features::FRACTIONAL_VIEWPORT);
     let adapter_specific = f.contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES);
     let mut formats = FormatCaps {
         uses: [FormatUse::empty(); FORMAT_COUNT],
@@ -1071,8 +1071,8 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
             guaranteed
         };
         // Copies follow WebGPU's rules whatever the adapter has: `depth24plus` is never copied.
-        let copies = wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
-        let mut u = (ff.allowed_usages - copies) | (guaranteed.allowed_usages & copies);
+        let copies = wgpu::TextureUsages::COPY_SRC.union(wgpu::TextureUsages::COPY_DST);
+        let mut u = (ff.allowed_usages - copies).union(guaranteed.allowed_usages & copies);
         let mut flags = ff.flags;
         // `bgra8unorm` is stored into only on a device with its feature, which gives programs
         // storage writes without a format, whatever the adapter's own flags say.
@@ -1080,9 +1080,9 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
         {
             u -= wgpu::TextureUsages::STORAGE_BINDING;
             flags -= wgpu::TextureFormatFeatureFlags::STORAGE_READ_ONLY
-                | wgpu::TextureFormatFeatureFlags::STORAGE_WRITE_ONLY
-                | wgpu::TextureFormatFeatureFlags::STORAGE_READ_WRITE
-                | wgpu::TextureFormatFeatureFlags::STORAGE_ATOMIC;
+                .union(wgpu::TextureFormatFeatureFlags::STORAGE_WRITE_ONLY)
+                .union(wgpu::TextureFormatFeatureFlags::STORAGE_READ_WRITE)
+                .union(wgpu::TextureFormatFeatureFlags::STORAGE_ATOMIC);
         }
         *allowed = u;
         let mut uses = FormatUse::empty();
@@ -1102,7 +1102,7 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
             && !native_resolve
             && !depth
             && u.contains(
-                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TEXTURE_BINDING),
             )
             && flags
                 .supported_sample_counts()
@@ -1156,12 +1156,14 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
         ];
         for (has, bit) in pairs {
             if has {
-                uses |= bit;
+                uses.insert(bit);
             }
         }
         if decoded.is_some() {
-            uses &= FormatUse::SAMPLE | FormatUse::FILTER | FormatUse::COPY_OUT;
-            *allowed = wgpu::TextureUsages::TEXTURE_BINDING | copies;
+            uses &= FormatUse::SAMPLE
+                .union(FormatUse::FILTER)
+                .union(FormatUse::COPY_OUT);
+            *allowed = wgpu::TextureUsages::TEXTURE_BINDING.union(copies);
             formats.uses[i] = uses;
             formats.samples[i] = 1;
             continue;
@@ -1170,15 +1172,21 @@ fn caps(adapter: &wgpu::Adapter, device: &wgpu::Device) -> (Caps, FormatTables) 
         // written, the rest only sampled (packed.rs).
         if converted.is_some() {
             let drawn = packed::drawn(format).is_some();
-            let mut kept = FormatUse::SAMPLE | FormatUse::FILTER | FormatUse::COPY_OUT;
-            *allowed &= wgpu::TextureUsages::TEXTURE_BINDING | copies;
+            let mut kept = FormatUse::SAMPLE
+                .union(FormatUse::FILTER)
+                .union(FormatUse::COPY_OUT);
+            *allowed &= wgpu::TextureUsages::TEXTURE_BINDING.union(copies);
             if drawn {
-                kept |= FormatUse::RENDER | FormatUse::BLEND | FormatUse::RESOLVE;
-                *allowed |= u & wgpu::TextureUsages::RENDER_ATTACHMENT;
+                kept.insert(
+                    FormatUse::RENDER
+                        .union(FormatUse::BLEND)
+                        .union(FormatUse::RESOLVE),
+                );
+                allowed.insert(u & wgpu::TextureUsages::RENDER_ATTACHMENT);
             }
             if packed::stored(format) {
-                kept |= FormatUse::STORAGE_READ | FormatUse::STORAGE_WRITE;
-                *allowed |= u & wgpu::TextureUsages::STORAGE_BINDING;
+                kept.insert(FormatUse::STORAGE_READ.union(FormatUse::STORAGE_WRITE));
+                allowed.insert(u & wgpu::TextureUsages::STORAGE_BINDING);
             }
             uses &= kept;
             if !drawn {
@@ -1358,8 +1366,9 @@ fn format_at(i: usize) -> Format {
 
 /// Every buffer can be copied either way, and written by the edge program of unaligned ranges.
 fn buffer_usage(u: BufferUsage) -> wgpu::BufferUsages {
-    let mut w =
-        wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::STORAGE;
+    let mut w = wgpu::BufferUsages::COPY_DST
+        .union(wgpu::BufferUsages::COPY_SRC)
+        .union(wgpu::BufferUsages::STORAGE);
     for (ours, theirs) in [
         (BufferUsage::VERTEX, wgpu::BufferUsages::VERTEX),
         (BufferUsage::INDEX, wgpu::BufferUsages::INDEX),
@@ -1368,7 +1377,7 @@ fn buffer_usage(u: BufferUsage) -> wgpu::BufferUsages {
         (BufferUsage::INDIRECT, wgpu::BufferUsages::INDIRECT),
     ] {
         if u.contains(ours) {
-            w |= theirs;
+            w.insert(theirs);
         }
     }
     w
@@ -1477,12 +1486,12 @@ impl Gpu for WebGpu {
             (TextureUsage::COPY_DST, wgpu::TextureUsages::COPY_DST),
         ] {
             if desc.usage.contains(ours) {
-                usage |= theirs;
+                usage.insert(theirs);
             }
         }
         // Read backs and the staging route of ordered writes copy in and out of every texture whose
         // format allows it.
-        let copies = wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
+        let copies = wgpu::TextureUsages::COPY_SRC.union(wgpu::TextureUsages::COPY_DST);
         let allowed = self.usages[desc.format as usize];
         if packed::held(desc.format).is_some() {
             if !allowed.contains(usage) {
@@ -1492,10 +1501,12 @@ impl Gpu for WebGpu {
             }
             self.record_slow_path(wcontainers_gpu::slow::SlowPath::FormatConverted);
         }
-        usage |= copies & allowed;
+        usage.insert(copies & allowed);
         // Copies between a buffer and a converted format are draws, into the texture or from it.
         if packed::held(desc.format).is_some() && desc.samples == 1 {
-            usage |= wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+            usage.insert(
+                wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::TEXTURE_BINDING),
+            );
         }
         // Depth and stencil copies and read backs WebGPU has no copy for are draws: from a bound
         // source into an attachment.
@@ -1503,12 +1514,12 @@ impl Gpu for WebGpu {
             && (fill::DepthSource::readable(desc.format)
                 || FORMAT_FACTS[desc.format as usize].depth_stencil)
         {
-            usage |= allowed & wgpu::TextureUsages::TEXTURE_BINDING;
+            usage.insert(allowed & wgpu::TextureUsages::TEXTURE_BINDING);
         }
         if desc.usage.contains(TextureUsage::COPY_DST)
             && FORMAT_FACTS[desc.format as usize].depth_stencil
         {
-            usage |= allowed & wgpu::TextureUsages::RENDER_ATTACHMENT;
+            usage.insert(allowed & wgpu::TextureUsages::RENDER_ATTACHMENT);
         }
         let srgb_twin = convert::srgb_twin(format);
         // In the browser a resolve in the other twin is drawn from the samples, and so is every
@@ -1517,7 +1528,7 @@ impl Gpu for WebGpu {
             && (cfg!(target_arch = "wasm32") && srgb_twin.is_some()
                 || self.resolved_by_draw[desc.format as usize])
         {
-            usage |= allowed & wgpu::TextureUsages::TEXTURE_BINDING;
+            usage.insert(allowed & wgpu::TextureUsages::TEXTURE_BINDING);
         }
         let raw = self.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
@@ -2290,7 +2301,7 @@ impl Gpu for WebGpu {
             };
             other
         };
-        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST;
+        let usage = wgpu::TextureUsages::RENDER_ATTACHMENT.union(wgpu::TextureUsages::COPY_DST);
         *surface.stand_in.borrow_mut() = (shown != raw).then(|| {
             self.device.create_texture(&wgpu::TextureDescriptor {
                 label: None,
