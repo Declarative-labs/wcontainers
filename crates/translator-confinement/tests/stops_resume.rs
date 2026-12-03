@@ -1814,15 +1814,14 @@ fn an_access_into_an_unmapped_page_faults_with_nothing_written() {
     each(&cases);
 }
 
-/// What one run of the sweep found: the piece ran as the guest's own words did at every stop, the translator made no
-/// piece, or the harness found a difference (its message).
+/// What one run of the sweep found: the piece ran as the guest's own words did at every stop, or did so with the guest's
+/// word run as another behavior the model lists, or the harness found a difference (its message).
 #[derive(Debug)]
 enum Agreement {
     Agrees,
     /// It agrees with the guest's word run as another behavior the model lists for it (a case Arm leaves open, the
     /// CPU we present choosing another of its outcomes): that behavior's index.
     Choice(usize),
-    Untranslated,
     Differs(String),
 }
 
@@ -1851,16 +1850,6 @@ fn chip_choosing(word: u32, k: usize) -> Option<Chip> {
 
 /// [`run`] of `p` in `way`, its panic caught as a difference.
 fn agreement(p: &Program, way: &Way) -> Agreement {
-    let request = NativeRequest {
-        look_ahead: p.look_ahead,
-        exact_replay: true,
-        stop: false,
-        step: false,
-    };
-    let bytes: Vec<u8> = p.code.iter().flat_map(|w| w.to_le_bytes()).collect();
-    if translate_instructions::<Translating>(&bytes, p.at, &request, way, &()).is_none() {
-        return Agreement::Untranslated;
-    }
     let message = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(p, way))) {
         Ok(_) => return Agreement::Agrees,
         Err(payload) => message_of(payload),
@@ -1880,68 +1869,36 @@ fn agreement(p: &Program, way: &Way) -> Agreement {
             }
         }
     }
-    // In the window, a stack pointer the guest moves out of it faults where it is written (carry.rs
+    // In the window, a stack pointer the guest moves out of its 32 bits faults where it is written (carry.rs
     // `stack_pointer_in_process`, `stack_check`), where the guest's own run need not.
     let leaves =
         std::panic::catch_unwind(|| guest_run(&chips().0, p).iter().any(|s| s.sp >= 1 << 32));
-    if matches!(
-        way,
-        Way::InProcess {
-            displaced: false,
-            ..
-        }
-    ) && leaves.unwrap_or(false)
-    {
+    if leaves.unwrap_or(false) {
         return Agreement::Differs(format!("the stack pointer leaves the window: {message}"));
     }
     Agreement::Differs(message)
 }
 
-/// The kind of a difference: the harness's words that name it, without the piece's own numbers.
+/// The kinds of a difference [`explained`] judges, each from the harness's message: the model knows no behavior of the
+/// guest's word ([`simulate`]'s panic at a guest address, not at a host word's in `CODE`); a stack pointer moved out of
+/// the window ([`agreement`]); a loop the harness stopped following ([`run_translated`]'s limit); a fault at a rule c
+/// probe, the `ldr wzr, [sp]` after a `sub` or the `ldur wzr, [sp, #-4]` after an `add` (carry.rs
+/// `stack_pointer_in_process`), at an unmapped page or on a misaligned stack pointer. Any other is "unexplained".
 fn kind_of(message: &str) -> &'static str {
-    if message.contains("0xb94003ff") || message.contains("0xb85fc3ff") {
-        return if message.contains("StackPointerAlignmentFault") {
-            "a rule c probe raises a stack pointer alignment fault"
-        } else if message.contains("faulted at") {
-            "a rule c probe faults where the guest's step does not"
-        } else {
-            "a rule c probe differs otherwise"
-        };
-    }
+    let probe = message.contains("0xb94003ff:") || message.contains("0xb85fc3ff:");
     if message.starts_with("the stack pointer leaves the window") {
-        return "the stack pointer leaves the window";
+        "the stack pointer leaves the window"
+    } else if message.contains("the piece leaves within") {
+        "a loop followed to the limit, every stop agreeing"
+    } else if message.contains("the model knows a behavior of") && !message.contains(" at 0x7000") {
+        "the model knows no behavior of the guest's word"
+    } else if probe && message.contains("raised StackPointerAlignmentFault") {
+        "a rule c probe raises a stack pointer alignment fault"
+    } else if probe && message.contains("faulted at") {
+        "a rule c probe faults where the guest's step does not"
+    } else {
+        "unexplained"
     }
-    if message.contains("the piece leaves within") {
-        return "a loop followed to the limit, every stop agreeing";
-    }
-    if message.contains("the call 4 at word") && message.contains("stopping: Illegal") {
-        return "a trap where the guest's word runs";
-    }
-    if message.contains("the model knows a behavior of") {
-        return if message.contains(" at 0x7") {
-            "the model knows no behavior of a host word"
-        } else {
-            "the model knows no behavior of the guest's word"
-        };
-    }
-    [
-        "which is no state of the guest's run",
-        "is no state of the guest's",
-        "the model knows a behavior of",
-        "is not where the guest's run ends",
-        "is not at the system call",
-        "x28 between pieces",
-        "x24 between pieces",
-        "left at",
-        "faulted at",
-        "raised",
-        "the piece leaves within",
-        "the guest's words leave within",
-        "does what it does not on its first",
-    ]
-    .into_iter()
-    .find(|k| message.contains(k))
-    .unwrap_or("other")
 }
 
 /// The sweep's counts, in each way: runs, pieces agreeing, no piece made, and each kind of difference with its count
@@ -1950,7 +1907,6 @@ fn kind_of(message: &str) -> &'static str {
 struct Sweep {
     runs: u64,
     agrees: u64,
-    untranslated: u64,
     differs: std::collections::BTreeMap<String, (u64, String)>,
 }
 
@@ -1980,7 +1936,6 @@ fn sweep(what: &str, programs: &[Program], threads: usize) -> Vec<Sweep> {
                                         entry.1 = format!("{:08x?}", p.code);
                                     }
                                 }
-                                Agreement::Untranslated => s.untranslated += 1,
                                 Agreement::Differs(message) => {
                                     let key = format!("{}: {}", p.name, kind_of(&message));
                                     let entry = s.differs.entry(key).or_insert((0, String::new()));
@@ -2012,7 +1967,6 @@ fn sweep(what: &str, programs: &[Program], threads: usize) -> Vec<Sweep> {
         for (s, p) in all.iter_mut().zip(part) {
             s.runs += p.runs;
             s.agrees += p.agrees;
-            s.untranslated += p.untranslated;
             for (k, (n, example)) in p.differs {
                 let entry = s.differs.entry(k).or_insert((0, example));
                 entry.0 += n;
@@ -2022,8 +1976,8 @@ fn sweep(what: &str, programs: &[Program], threads: usize) -> Vec<Sweep> {
     for (way, s) in ALL_WAYS.iter().zip(&all) {
         let differing: u64 = s.differs.values().map(|(n, _)| n).sum();
         println!(
-            "{what} {way:?}: runs {} agree {} untranslated {} differ {differing}",
-            s.runs, s.agrees, s.untranslated
+            "{what} {way:?}: runs {} agree {} differ {differing}",
+            s.runs, s.agrees
         );
         let mut kinds: std::collections::BTreeMap<&str, u64> = std::collections::BTreeMap::new();
         for (k, (n, _)) in &s.differs {
@@ -2094,6 +2048,111 @@ fn explained(kind: &str, way: &Way) -> bool {
         || kind == "a loop followed to the limit, every stop agreeing"
         || window && kind == "the stack pointer leaves the window"
         || window && kind == "a rule c probe faults where the guest's step does not"
+}
+
+/// [`is_system_call`], [`is_hint`], [`kind_of`] and [`explained`] as their documentation states them.
+#[test]
+fn the_sweep_s_rules_are_the_documented_ones() {
+    // `svc #0`, `svc #0x608`; not `hvc #0`, `brk #1` or `udf #1`.
+    for (word, call) in [
+        (0xd400_0001, true),
+        (0xd400_c101, true),
+        (0xd400_0002, false),
+        (0xd420_0020, false),
+        (0x0000_0001, false),
+    ] {
+        assert_eq!(is_system_call(word), call, "{word:#010x}");
+    }
+    // `nop`, `wfi`, `wfe`, `hint #0x7f`; not `clrex`, `dmb ish` or `isb`.
+    for (word, hint) in [
+        (0xd503_201f, true),
+        (0xd503_207f, true),
+        (0xd503_205f, true),
+        (0xd503_2fff, true),
+        (0xd503_305f, false),
+        (0xd503_3bbf, false),
+        (0xd503_3fdf, false),
+    ] {
+        assert_eq!(is_hint(word), hint, "{word:#010x}");
+    }
+    let loops = "a loop followed to the limit, every stop agreeing";
+    let lacks = "the model knows no behavior of the guest's word";
+    let out = "the stack pointer leaves the window";
+    let probe = "a rule c probe faults where the guest's step does not";
+    let misaligned = "a rule c probe raises a stack pointer alignment fault";
+    for (message, kind) in [
+        (
+            "the stack pointer leaves the window: p word 9 0x397ffdff: faulted at 0x700000fff",
+            out,
+        ),
+        ("p Process: the piece leaves within 100000 words", loops),
+        (
+            "the model knows a behavior of 0x19000000 at 0x401000",
+            lacks,
+        ),
+        (
+            "the model knows a behavior of 0x19000000 at 0x70000004",
+            "unexplained",
+        ),
+        (
+            "p W word 2 0xb94003ff: [d10023ff, b94003ff]: raised StackPointerAlignmentFault",
+            misaligned,
+        ),
+        (
+            "p W word 1 0xb94003ff: [d14007ff, b94003ff]: faulted at 0x600007140, Span",
+            probe,
+        ),
+        (
+            "p W word 1 0xb85fc3ff: [910043ff, b85fc3ff]: faulted at 0x600009ffc, Span",
+            probe,
+        ),
+        (
+            "p W word 0 0xf94003e0: [f94003e0, b94003ff]: faulted at 0x600007140, Span",
+            "unexplained",
+        ),
+        (
+            "p W word 1 0xb94003ff: [d14007ff, b94003ff]: a stop there means",
+            "unexplained",
+        ),
+        (
+            "p Machine: raised ProgramCounterAlignmentFault",
+            "unexplained",
+        ),
+    ] {
+        assert_eq!(kind_of(message), kind, "{message}");
+    }
+    for way in ALL_WAYS {
+        let window = way == WINDOW_WAY;
+        assert!(explained("agrees as the model's behavior 4", &way));
+        assert!(explained(lacks, &way));
+        assert!(explained(loops, &way));
+        assert_eq!(explained(out, &way), window, "{way:?}");
+        assert_eq!(explained(probe, &way), window, "{way:?}");
+        assert!(!explained(misaligned, &way));
+        assert!(!explained("unexplained", &way));
+    }
+}
+
+/// The window's stack rule at its edge: `orr sp, xzr, #0x100000000` moves the stack pointer one past the window's 32
+/// bits, which in the window faults where it is written and in every other way runs as the guest's word does; `orr
+/// sp, xzr, #0xfffffff0`, inside them, runs as the guest's word does in every way.
+#[test]
+fn a_stack_pointer_moved_past_the_window_differs_in_the_window_alone() {
+    let past = program("sp at 2^32", &[0xb260_03ff]);
+    let inside = program("sp at 2^32 - 16", &[0xb27c_6fff]);
+    for way in ALL_WAYS {
+        let found = agreement(&past, &way);
+        if way == WINDOW_WAY {
+            assert!(
+                matches!(&found, Agreement::Differs(m) if kind_of(m) == "the stack pointer leaves the window"),
+                "{found:?}"
+            );
+        } else {
+            assert!(matches!(found, Agreement::Agrees), "{way:?}: {found:?}");
+        }
+        let found = agreement(&inside, &way);
+        assert!(matches!(found, Agreement::Agrees), "{way:?}: {found:?}");
+    }
 }
 
 /// The differences no kind of [`explained`] accounts for, as `way: program: kind`.
