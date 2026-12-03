@@ -82,12 +82,6 @@ fn is_system_call(word: u32) -> bool {
     word & 0xffe0_001f == SVC
 }
 
-/// Whether `word` is in the hint space (Arm ARM HINT: 0xd503201f with CRm and op2 in bits 5 to 11): the CPU we present
-/// offers no feature there (arm64 decode.rs), so each hint, `wfi` and `wfe` among them (which may complete at once),
-/// does nothing.
-fn is_hint(word: u32) -> bool {
-    word & 0xffff_f01f == 0xd503_201f
-}
 const SYSTEM_CALL_RESULT: u64 = 0x05ca_11ed;
 /// The bits of FPCR the CPU we present has (thread_state.rs `FPCR_BITS`): a write of every bit keeps these.
 const FPCR_BITS: u64 = 0x07c0_0000;
@@ -559,10 +553,6 @@ fn guest_run(chip: &Chip, p: &Program) -> Vec<State> {
         // A system call, answered as the inside answers it here: x0 gets the result.
         if is_system_call(word) {
             processor.general_purpose_registers[0] = SYSTEM_CALL_RESULT;
-            processor.program_counter += 4;
-            continue;
-        }
-        if is_hint(word) {
             processor.program_counter += 4;
             continue;
         }
@@ -1818,51 +1808,66 @@ fn an_access_into_an_unmapped_page_faults_with_nothing_written() {
 /// word run as another behavior the model lists, or the harness found a difference (its message).
 #[derive(Debug)]
 enum Agreement {
-    Agrees,
-    /// It agrees with the guest's word run as another behavior the model lists for it (a case Arm leaves open, the
-    /// CPU we present choosing another of its outcomes): that behavior's index.
-    Choice(usize),
+    /// Every stop resolved to a state of the guest's own run, made with the model's behavior of this index for the
+    /// guest's word in a program of one word (0 its first; another where Arm leaves a case open, or where the CPU we
+    /// present lacks the instruction, which the model lists as undefined), with the first of each in a longer one.
+    Agrees(usize),
     Differs(String),
 }
 
 /// The message of a caught panic (the harness's are all formatted; any other is empty, so unexplained).
 fn message_of(payload: Box<dyn std::any::Any + Send>) -> String {
-    payload.downcast_ref::<String>().cloned().unwrap_or_default()
+    payload
+        .downcast_ref::<String>()
+        .cloned()
+        .unwrap_or_default()
 }
 
-/// The model's chip with the instruction of `word` running its behavior `k` instead of its first, if it lists one.
-fn chip_choosing(word: u32, k: usize) -> Option<Chip> {
-    let mut chip = chips().0.clone();
-    let entry = chip
-        .iter_mut()
-        .find(|(mask, value, _)| word & *mask == *value)?;
-    let instruction = Arm64::<User>::list_instructions().find(|i| {
-        let fixed = i.to_fixed_bits();
-        (fixed.mask, fixed.value) == (entry.0, entry.1)
-    })?;
-    entry.2 = Some(Arm64::<User>::list_known_behaviors(instruction).nth(k)?);
-    Some(chip)
-}
-
-/// [`run`] of `p` in `way`, its panic caught as a difference.
-fn agreement(p: &Program, way: &Way) -> Agreement {
-    let message = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(p, way))) {
-        Ok(_) => return Agreement::Agrees,
-        Err(payload) => message_of(payload),
+/// The model's chip with the instruction of `word` running each behavior the model lists for it, in its order; none
+/// where the model lists no behavior of the word.
+fn chips_for(word: u32) -> Vec<Chip> {
+    let first = &chips().0;
+    let Some(at) = first
+        .iter()
+        .position(|(mask, value, _)| word & *mask == *value)
+    else {
+        return Vec::new();
     };
-    // A program of one word: the guest's word run as each other behavior the model lists for it.
-    if let [word] = p.code[..] {
-        let translated = translation(p, way);
-        for k in 1.. {
-            let Some(chip) = chip_choosing(word, k) else {
-                break;
-            };
-            let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                run_against(p, way, &translated, &chip)
-            }));
-            if ran.is_ok() {
-                return Agreement::Choice(k);
-            }
+    let (mask, value, _) = first[at];
+    let Some(instruction) = Arm64::<User>::list_instructions().find(|i| {
+        let fixed = i.to_fixed_bits();
+        (fixed.mask, fixed.value) == (mask, value)
+    }) else {
+        return Vec::new();
+    };
+    Arm64::<User>::list_known_behaviors(instruction)
+        .map(|behavior| {
+            let mut chip = first.clone();
+            chip[at].2 = Some(behavior);
+            chip
+        })
+        .collect()
+}
+
+/// [`run`] of `p` in `way`, its panic caught as a difference: a program of one word against each behavior the model
+/// lists for its word ([`chips_for`]), a longer one against the model's first behaviors.
+fn agreement(p: &Program, way: &Way) -> Agreement {
+    let guests = match p.code[..] {
+        [word] => chips_for(word),
+        _ => vec![chips().0.clone()],
+    };
+    let translated = translation(p, way);
+    // As [`simulate`] says it where the model lists no behavior of a word.
+    let mut message = format!(
+        "the model knows a behavior of {:#010x} at {:#x}",
+        p.code[0], p.at
+    );
+    for (k, guest) in guests.iter().enumerate() {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_against(p, way, &translated, guest)
+        })) {
+            Ok(_) => return Agreement::Agrees(k),
+            Err(payload) => message = message_of(payload),
         }
     }
     // In the window, a stack pointer the guest moves out of its 32 bits faults where it is written (carry.rs
@@ -1903,6 +1908,8 @@ fn kind_of(message: &str) -> &'static str {
 struct Sweep {
     runs: u64,
     agrees: u64,
+    /// Agreements by the index of the model's behavior the guest's word ran as.
+    by_behavior: std::collections::BTreeMap<usize, u64>,
     differs: std::collections::BTreeMap<String, (u64, String)>,
 }
 
@@ -1922,15 +1929,9 @@ fn sweep(what: &str, programs: &[Program], threads: usize) -> Vec<Sweep> {
                         for (way, s) in ALL_WAYS.iter().zip(sweeps.iter_mut()) {
                             s.runs += 1;
                             match agreement(p, way) {
-                                Agreement::Agrees => s.agrees += 1,
-                                Agreement::Choice(k) => {
-                                    let key =
-                                        format!("{}: agrees as the model's behavior {k}", p.name);
-                                    let entry = s.differs.entry(key).or_insert((0, String::new()));
-                                    entry.0 += 1;
-                                    if entry.1.is_empty() {
-                                        entry.1 = format!("{:08x?}", p.code);
-                                    }
+                                Agreement::Agrees(k) => {
+                                    s.agrees += 1;
+                                    *s.by_behavior.entry(k).or_default() += 1;
                                 }
                                 Agreement::Differs(message) => {
                                     let key = format!("{}: {}", p.name, kind_of(&message));
@@ -1963,6 +1964,9 @@ fn sweep(what: &str, programs: &[Program], threads: usize) -> Vec<Sweep> {
         for (s, p) in all.iter_mut().zip(part) {
             s.runs += p.runs;
             s.agrees += p.agrees;
+            for (k, n) in p.by_behavior {
+                *s.by_behavior.entry(k).or_default() += n;
+            }
             for (k, (n, example)) in p.differs {
                 let entry = s.differs.entry(k).or_insert((0, example));
                 entry.0 += n;
@@ -1975,6 +1979,7 @@ fn sweep(what: &str, programs: &[Program], threads: usize) -> Vec<Sweep> {
             "{what} {way:?}: runs {} agree {} differ {differing}",
             s.runs, s.agrees
         );
+        println!("    agreeing by the model's behavior: {:?}", s.by_behavior);
         let mut kinds: std::collections::BTreeMap<&str, u64> = std::collections::BTreeMap::new();
         for (k, (n, _)) in &s.differs {
             *kinds.entry(k.rsplit(": ").next().unwrap_or(k)).or_default() += n;
@@ -2025,9 +2030,8 @@ fn every_form_of_the_instruction_list_runs_as_the_guest_s_word_in_every_way() {
     assert_eq!(unexplained(&sweeps), Vec::<String>::new());
 }
 
-/// The kinds a run may end in besides agreeing, each with why: another behavior the model lists for the word (a case
-/// Arm leaves open, among them an instruction the CPU we present lacks, which the model lists as undefined); a word
-/// the model knows no behavior of, so that no reference exists (counted, a gap of the reference); a loop followed as
+/// The kinds a run may end in besides agreeing ([`Agreement::Agrees`], with any behavior the model lists), each with
+/// why: a word the model knows no behavior of, so that no reference exists (counted, a gap of the reference); a loop followed as
 /// far as the harness follows a piece, every stop agreeing; and in the window, not displaced, the stack rules of
 /// carry.rs `stack_pointer_in_process`: a stack pointer moved out of the window faults where it is written, and a rule
 /// c probe faults where the step reaches an unmapped page (the state after the step; status doc `Probed`).
@@ -2039,14 +2043,13 @@ fn explained(kind: &str, way: &Way) -> bool {
             ..
         }
     );
-    kind.starts_with("agrees as the model's behavior")
-        || kind == "the model knows no behavior of the guest's word"
+    kind == "the model knows no behavior of the guest's word"
         || kind == "a loop followed to the limit, every stop agreeing"
         || window && kind == "the stack pointer leaves the window"
         || window && kind == "a rule c probe faults where the guest's step does not"
 }
 
-/// [`is_system_call`], [`is_hint`], [`kind_of`] and [`explained`] as their documentation states them.
+/// [`is_system_call`], [`kind_of`] and [`explained`] as their documentation states them.
 #[test]
 fn the_sweep_s_rules_are_the_documented_ones() {
     // `svc #0`, `svc #0x608`; not `hvc #0`, `brk #1` or `udf #1`.
@@ -2058,18 +2061,6 @@ fn the_sweep_s_rules_are_the_documented_ones() {
         (0x0000_0001, false),
     ] {
         assert_eq!(is_system_call(word), call, "{word:#010x}");
-    }
-    // `nop`, `wfi`, `wfe`, `hint #0x7f`; not `clrex`, `dmb ish` or `isb`.
-    for (word, hint) in [
-        (0xd503_201f, true),
-        (0xd503_207f, true),
-        (0xd503_205f, true),
-        (0xd503_2fff, true),
-        (0xd503_305f, false),
-        (0xd503_3bbf, false),
-        (0xd503_3fdf, false),
-    ] {
-        assert_eq!(is_hint(word), hint, "{word:#010x}");
     }
     let loops = "a loop followed to the limit, every stop agreeing";
     let lacks = "the model knows no behavior of the guest's word";
@@ -2123,7 +2114,6 @@ fn the_sweep_s_rules_are_the_documented_ones() {
     }
     for way in ALL_WAYS {
         let window = way == WINDOW_WAY;
-        assert!(explained("agrees as the model's behavior 4", &way));
         assert!(explained(lacks, &way));
         assert!(explained(loops, &way));
         assert_eq!(explained(out, &way), window, "{way:?}");
@@ -2148,10 +2138,36 @@ fn a_stack_pointer_moved_past_the_window_differs_in_the_window_alone() {
                 "{found:?}"
             );
         } else {
-            assert!(matches!(found, Agreement::Agrees), "{way:?}: {found:?}");
+            assert!(matches!(found, Agreement::Agrees(0)), "{way:?}: {found:?}");
         }
         let found = agreement(&inside, &way);
-        assert!(matches!(found, Agreement::Agrees), "{way:?}: {found:?}");
+        assert!(matches!(found, Agreement::Agrees(0)), "{way:?}: {found:?}");
+    }
+}
+
+/// An instruction the CPU we present lacks: `aese v1.16b, v29.16b` (the AES feature) is refused as an illegal
+/// instruction, which the model lists as one of its behaviors, the one under which the guest's word raises at once. A
+/// program of one word agrees with that behavior in every way; with a `nop` after it, the guest's words run as the
+/// model's first behaviors (the word runs) and the piece's trap is a difference.
+#[test]
+fn an_instruction_the_cpu_lacks_agrees_as_the_model_s_undefined_behavior() {
+    let alone = program("aese", &[0x4e28_4ba1]);
+    let undefined = chips_for(0x4e28_4ba1)
+        .iter()
+        .position(|chip| guest_run(chip, &alone).len() == 1)
+        .expect("the model lists the word undefined");
+    let followed = program("aese, nop", &[0x4e28_4ba1, 0xd503_201f]);
+    for way in ALL_WAYS {
+        let found = agreement(&alone, &way);
+        assert!(
+            matches!(found, Agreement::Agrees(k) if k == undefined),
+            "{way:?}: {found:?}, the undefined behavior is {undefined}"
+        );
+        let found = agreement(&followed, &way);
+        assert!(
+            matches!(&found, Agreement::Differs(m) if kind_of(m) == "unexplained"),
+            "{way:?}: {found:?}"
+        );
     }
 }
 
