@@ -1835,9 +1835,14 @@ fn proven_run(body: fn(&mut Ops), x4: i64, writable: &[Range<u64>]) -> (Stopped,
 /// `code` run for size from x4 `x4` bytes from [`STACK`], with the pages of `writable` reading and writing: how it
 /// stopped, and the times the proof that a loop's accesses are allowed failed at its entry.
 fn proven(code: &[u8], x4: i64, writable: &[Range<u64>]) -> (Stopped, u64) {
+    proven_for(Optimise::Size, code, x4, writable)
+}
+
+/// [`proven`] with `code` translated for `optimise`.
+fn proven_for(optimise: Optimise, code: &[u8], x4: i64, writable: &[Range<u64>]) -> (Stopped, u64) {
     let setup = Setup {
         look_ahead: LookAhead::Full,
-        optimise: Optimise::Size,
+        optimise,
         writable,
         count: false,
     };
@@ -2193,11 +2198,17 @@ fn at_both_bounds(last: i64, first: i64, failed: u64) -> Vec<(i64, i64, (Stopped
 /// Runs every loop of `loops` as its runs state, all of them before one comparison, so that a failure lists every run
 /// that differs: each as its place, its x4, and its stop with the times the proof failed.
 fn runs_as_stated(loops: Vec<StatedRuns>) {
+    runs_as_stated_for(Optimise::Size, loops);
+}
+
+/// [`runs_as_stated`] with the loops translated for `optimise`.
+fn runs_as_stated_for(optimise: Optimise, loops: Vec<StatedRuns>) {
     let mut got = Vec::new();
     let mut stated = Vec::new();
     for laid_out in loops {
         for (x4, at, end) in laid_out.runs {
-            got.push((laid_out.place, x4, proven(&laid_out.code, x4, &[page(at)])));
+            let ran = proven_for(optimise, &laid_out.code, x4, &[page(at)]);
+            got.push((laid_out.place, x4, ran));
             stated.push((laid_out.place, x4, end));
         }
     }
@@ -2635,9 +2646,10 @@ fn left_by_a_comparison_at_its_top(
 }
 
 /// The counting exit's turns, for each relation a comparison of the counter can go on under (below or above the bound,
-/// that bound itself in or out, unsigned and signed), with the count before the comparison in the turn (it reads the
-/// counter one step ahead) and after it (no step ahead), cover exactly the bytes the turns touch: four turns from a
-/// count before the comparison, five loads from one after it, as the ARM64 conditions decide.
+/// that bound itself in or out, unsigned and signed, the signed ones with the counter crossing 0), with the count before
+/// the comparison in the turn (it reads the counter one step ahead) and after it (no step ahead), cover exactly the
+/// bytes the turns touch: four turns from a count before the comparison, five loads from one after it, as the ARM64
+/// conditions decide.
 #[test]
 fn every_counting_exit_relation_and_step_ahead_tests_exactly_its_turns() {
     let loops = [
@@ -2696,6 +2708,42 @@ fn every_counting_exit_relation_and_step_ahead_tests_exactly_its_turns() {
             -32,
         ),
         (
+            "up by one from -3 while at most 0, signed (b.le), the count first",
+            counted_by_a_comparison(
+                -3,
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #1),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #0 ; b.le =>top),
+            ),
+            -32,
+        ),
+        (
+            "down by one from 3 while at least 0, signed (b.ge), the count first",
+            counted_by_a_comparison(
+                3,
+                |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #1),
+                |ops, top| dynasm!(ops ; .arch aarch64 ; cmp x5, #0 ; b.ge =>top),
+            ),
+            -32,
+        ),
+        (
+            "up by one from -3, leaving at its top above 0, signed (b.gt out), the count after",
+            left_by_a_comparison_at_its_top(
+                -3,
+                |ops, out| dynasm!(ops ; .arch aarch64 ; cmp x5, #0 ; b.gt =>out),
+                |ops| dynasm!(ops ; .arch aarch64 ; add x5, x5, #1),
+            ),
+            -40,
+        ),
+        (
+            "down by one from 3, leaving at its top below 0, signed (b.lt out), the count after",
+            left_by_a_comparison_at_its_top(
+                3,
+                |ops, out| dynasm!(ops ; .arch aarch64 ; cmp x5, #0 ; b.lt =>out),
+                |ops| dynasm!(ops ; .arch aarch64 ; sub x5, x5, #1),
+            ),
+            -40,
+        ),
+        (
             "up by one, leaving at its top at 4 or more, unsigned (b.hs out), the count after",
             left_by_a_comparison_at_its_top(
                 0,
@@ -2723,6 +2771,63 @@ fn every_counting_exit_relation_and_step_ahead_tests_exactly_its_turns() {
                 runs: at_both_bounds(last, 0, 1),
             })
             .collect(),
+    );
+}
+
+/// `movz x5, #4`, then a top that loads at x4 and moves it up by 8, counts x5 down and sets x7 to 2, then an inner loop
+/// that counts x7 down to 0, then a jump back to the top; the comparison of x5 with 0 that leaves the loop is at the
+/// top's end when `inside` is false and at the inner loop's top when it is true, so it runs twice a turn: either way the
+/// top runs four times.
+fn counted_around_an_inner_loop(inside: bool) -> Vec<u8> {
+    assembled(|ops| {
+        let (top, inner, out) = (
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+            ops.new_dynamic_label(),
+        );
+        dynasm!(ops ; .arch aarch64
+            ; movz x5, #4
+            ; =>top
+            ; ldr x2, [x4], #8
+            ; sub x5, x5, #1
+        );
+        if !inside {
+            dynasm!(ops ; .arch aarch64 ; cmp x5, #0 ; b.eq =>out);
+        }
+        dynasm!(ops ; .arch aarch64 ; movz x7, #2 ; =>inner);
+        if inside {
+            dynasm!(ops ; .arch aarch64 ; cmp x5, #0 ; b.eq =>out);
+        }
+        dynasm!(ops ; .arch aarch64
+            ; subs x7, x7, #1
+            ; b.ne =>inner
+            ; b =>top
+            ; =>out
+        );
+    })
+}
+
+/// Only a block the loop runs at most once a turn, outside every loop within it, is looked at for the counting exit:
+/// translated for speed (for size a loop with a loop inside it has no copy without checks), with the comparison of the
+/// counter in the outer loop's own block the proof covers exactly the bytes the four turns touch, and with it inside
+/// the inner loop there is no counting exit and so no proof, and a run a byte past either bound loads there, checked,
+/// and faults.
+#[test]
+fn only_a_counting_exit_outside_every_inner_loop_bounds_the_turns() {
+    runs_as_stated_for(
+        Optimise::Speed,
+        vec![
+            StatedRuns {
+                place: "the counting exit in the outer loop's own block",
+                code: counted_around_an_inner_loop(false),
+                runs: at_both_bounds(-32, 0, 1),
+            },
+            StatedRuns {
+                place: "the counting exit inside the inner loop",
+                code: counted_around_an_inner_loop(true),
+                runs: at_both_bounds(-32, 0, 0),
+            },
+        ],
     );
 }
 
