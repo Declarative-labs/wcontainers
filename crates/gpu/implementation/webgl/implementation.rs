@@ -5340,8 +5340,8 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
     /// Draws `TRIANGLE_FAN` and `LINE_LOOP` as they are. GL's tables give the vertex the raster block's
     /// convention names, which is the one `provoking` names when the front's block follows its API, as
     /// the converted list of the default assumes too. Guest indices go into the index ring once; GL
-    /// restarts at the largest value always, so where the call does not restart and one is there they
-    /// go widened to 32 bits ([`SlowPath::RestartRewrite`]).
+    /// restarts at the largest value always, so where the call does not restart and one is there,
+    /// `draw` widens them to 32 bits as it does any index buffer's ([`SlowPath::RestartRewrite`]).
     fn draw_fan_or_loop(
         &mut self,
         call: &DrawCall<'_, Self>,
@@ -5377,35 +5377,7 @@ impl<O: OpenGlEs> Gpu for Gl<O> {
                 if count == 0 {
                     return Ok(());
                 }
-                let widened;
-                let mut bytes = &indices[..count * width];
-                let (mut format, mut base_vertex) = (format, base_vertex);
-                if !call.restart {
-                    match restart::rewrite(bytes, format) {
-                        restart::Rewrite::Unneeded => {}
-                        restart::Rewrite::Widened(w, shift) => {
-                            self.record_slow_path(SlowPath::RestartRewrite);
-                            widened = w;
-                            bytes = &widened;
-                            format = IndexFormat::U32;
-                            base_vertex = i32::try_from(i64::from(base_vertex) + i64::from(shift))
-                                .map_err(|_| {
-                                    unbuilt(
-                                        self,
-                                        "a fan or loop without restart whose lowered 32-bit \
-                                         indices need a base vertex past 2^31 - 1",
-                                    )
-                                })?;
-                        }
-                        restart::Rewrite::Unreachable => {
-                            return Err(unbuilt(
-                                self,
-                                "a fan or loop whose 32-bit indices hold both 0 and 2^32 - 1 \
-                                 without restart",
-                            ));
-                        }
-                    }
-                }
+                let bytes = &indices[..count * width];
                 let mut offset = [0];
                 let ring = self.write_buffer_ring(
                     RingKind::Indices,
