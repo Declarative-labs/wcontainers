@@ -84,6 +84,7 @@ mod texture_copy_routes;
 mod texture_writes;
 mod unorm16_read;
 mod unorm24_read;
+mod vertex_reach;
 mod writes;
 
 use crate::WebGpu;

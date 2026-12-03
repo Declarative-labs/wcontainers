@@ -418,8 +418,8 @@ fn convert_stream(
     let at = src.base.get() + offset;
     let limits = gpu.device.limits();
     let start = at & !(u64::from(limits.min_storage_buffer_offset_alignment) - 1);
-    let window = (raw.size() - start)
-        .min(limits.max_storage_buffer_binding_size & !(wcontainers_gpu::STORAGE_WORD - 1));
+    // WebGPU's limit is a whole number of words, as a binding's size must be.
+    let window = (raw.size() - start).min(limits.max_storage_buffer_binding_size);
     let reach = at - start + (count - 1) * stride + span;
     if reach > window {
         return Err("a converted vertex stream past the largest storage binding is not built yet");
