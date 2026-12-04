@@ -2152,8 +2152,8 @@ table interfaces); no owner interface file differs from it. MEASURED on ARM64, M
   and `Servable` (the crate's shape: the owner's question 4), 6 number constants without a link, 5 constants defined
   twice (template and copy).
 
-Next in AC8 step 2 (after run 32 served the draws): blits, transfers, queries, fences and stream output targets. Waits
-on nothing.
+Next in AC8 step 2 (after run 33 served the stream output targets): blits, transfers, queries and fences. Waits on
+nothing.
 
 ## Run 31: the check of bb8fed90b did not hold; every taking method and every wide copy tested (2026-12-03, logs wcontainers-scratch/orchestrator/cloud/logs/gac-z*/, evidence graphics-api-crates/r31/)
 
@@ -2211,6 +2211,45 @@ His main is still 850e27cfe; no owner interface file differs from it. MEASURED o
   caught of 74 viable.
 - **Linter** (against 3bb83e8c3): gallium direct 2,423 -> 2,432, the others unchanged; every summary finding the new
   comments added is fixed.
+
+## Run 33: the check of 5dc35ac62 did not hold; draw lengths asked in full, stream output targets served (2026-12-04, logs wcontainers-scratch/orchestrator/cloud/logs/gac-z*/, evidence graphics-api-crates/r33/)
+
+His main is still 850e27cfe; no owner interface file differs from it. MEASURED on ARM64, Mesa 26.3.1, at a3cc5157f.
+- **The check's blocking item: the user-index length where 32 bits wrap.** serve.c keeps the count and the size of the
+  allocation a test refused (`wc_gallium_refused_count`, `wc_gallium_refused_size`), so a test states a length past 32
+  bits asked in full without the memory it names. Served test `draw_lengths_asked_in_full_where_32_bits_would_wrap`:
+  the draw list at the last count of 12-byte draws that fits 32 bits, the first past it and u32::MAX; the user indices
+  of 4 and 2 bytes one end below, at and one past the end where the length reaches 2^32, and u32::MAX for 4, 2 and 1
+  bytes, each end a sum of a start and a count. Each allocation is refused, nothing reaches the implementation, and
+  the bytes asked are the case's. A size_t product cannot wrap (each term is of 32 bits; static assertions for both
+  lengths), and the largest of each is given. The check's plant D01 is caught by it.
+- **Every product and sum of client counts in serve.c, one plant each** (22, all caught): the user-index length and the
+  list length each made in 32 bits (truncated, or of 32-bit terms) or without a term; the end summed wrapping, in 64
+  bits one past its bound, or without a term; each slot guard's sum written as a plain sum that wraps; the hook's
+  record and reset.
+- **Stream output targets (AC8 step 2, 64 of 100 planned pointers served).** create_stream_output_target: C makes
+  Mesa's target (one reference, a reference of the resource, the context, the range) once the implementation made its
+  own, which Rust holds by the glue's handle; a resource not held is refused. stream_output_target_destroy: Mesa's last
+  reference let go, as a sampler view's. set_stream_output_targets: refused past PIPE_MAX_SO_BUFFERS, or with a count and
+  no list or no offsets; C copies the keys and the offsets, the count of each, into arrays of its own, which Rust lends
+  (two marked `from_raw_parts`), so no slot past the count crosses. A target of another screen in any slot refuses the
+  list. draw_vbo's `count_from_stream_output` is now lent like the other objects; the generator's list of kinds not
+  held is empty and removed.
+- **Tests.** Served: targets made, as a driver makes them, bound (10 lists: 4 reach the implementation as given, 6
+  refused), let go of, and through another screen's context left alive; the implementation refusing, panicking, and the
+  allocation refused. Draws: an indirect draw counted by a held target reaches the implementation with it (13
+  accepted, 19 refused). Unit: each key not held, the lists lent to their count.
+- **The check's non-blocking items.** The indices are still copied from index 0: the trait promises them from index 0
+  (st/mesa's indices are numbered from the buffer's start), and lending them without a copy is the owner's question 2;
+  a later cost. The memory key's length is a label the copy carries; the copy is lent whole. The relative diff is used
+  for cargo-mutants. The four differing interface files are this track's own generated ones.
+- Plants at a3cc5157f, each alone after an unplanted pass, all caught by a named test: the targets' glue 62, the
+  products and sums 22, draw_vbo's glue 127, its frees 2, sign bits 191, run 31's taking 22 and widths 206, run 30's
+  192, run 29's 47, cleanup 13, the draws' and programs' flags 56, the capabilities 799; the slot bounds' list against
+  its test alone 30 of 33 (the same 3 null-list guards, caught by run 29's list). cargo-mutants: the generator lines
+  changed since 5dc35ac62, 36 caught of 36 viable; registry.rs 15 of 15.
+- **Linter** (against 5dc35ac62): gallium direct 2,432 -> 2,441; every summary and comment finding the new code added is
+  fixed. Left: test-value literals, constants defined in both a template and its copy, the public lists (question 4).
 
 
 This track owns every outside graphics API crate, including the OpenGL ES and EGL calls of the WebGL native route
