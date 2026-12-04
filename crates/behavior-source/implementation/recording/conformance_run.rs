@@ -90,27 +90,27 @@ wcontainers_behavior_source_conformance::tests!(
 
 /// The deciding states the step relation states the step of, by their instruction's class: those of the integer,
 /// branch and pointer authentication instructions, the hints, barriers and SVC, the instructions undefined at EL0, the
-/// words of any instruction the list marks unallocated, and the one state each of EOR3, BCAX, RAX1, XAR, SHA1H and
-/// SHA1SU0, the cryptography instructions it states.
+/// words of any instruction the list marks unallocated, and the one state of each of the 22 cryptography instructions,
+/// all of which it states.
 const STEPPED: [(InstructionClass, usize); 6] = [
     (InstructionClass::DataProcessingImmediate, 32),
     (InstructionClass::DataProcessingRegister, 100),
     (InstructionClass::LoadsAndStores, 1),
     (InstructionClass::BranchesExceptionsAndSystem, 49),
-    (InstructionClass::Cryptography, 6),
+    (InstructionClass::Cryptography, 22),
     (InstructionClass::PointerAuthentication, 43),
 ];
 
-/// Of those, the states whose first listed instruction in the list's order is the recorded one, or another whose step
-/// the relation states (the 6 cryptography states among them); and the listed instructions other than its own that a
-/// recorded word decodes as and whose step the relation states.
-const STEPPED_BY_LIST: usize = 226;
+/// The states the whole list steps: since a word decodes only as a listed instruction no other one takes precedence
+/// over, the first in the list's order is the one Arm's decode gives, so these are the states of `STEPPED_BY_DECODE`.
+/// And the listed instructions other than its own that a recorded word decodes as and whose step the relation states.
+const STEPPED_BY_LIST: usize = STEPPED_BY_DECODE;
 const OTHER_DECODINGS: usize = 3;
 /// The states whose one instruction Arm's decode gives the word, the inner one of those it decodes as, is stated: the
-/// recorded one's 231 less those of HINT whose hint number names an instruction of its own, plus those of that
+/// recorded one's 247 less those of HINT whose hint number names an instruction of its own, plus those of that
 /// instruction (XPACLRI); and among them the words MSR (immediate), RETAASPPCR, RETABSPPCR and PRFM (register) hold but
-/// CFINV, XAFLAG, AXFLAG, RETAA, RETAB and RPRFM take, which the whole list in its order misses.
-const STEPPED_BY_DECODE: usize = 234;
+/// CFINV, XAFLAG, AXFLAG, RETAA, RETAB and RPRFM take.
+const STEPPED_BY_DECODE: usize = 250;
 
 #[test]
 fn every_deciding_state_steps_through_the_step_relation_as_the_chip_did() {

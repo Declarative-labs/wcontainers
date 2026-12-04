@@ -196,8 +196,9 @@ fn every_known_behavior_of_the_instruction_gives_what_the_chip_gave() {
     assert!(checked >= LISTED_PATTERNS);
 }
 
-/// The listed instructions other than its own that a reserved word decodes as and whose step the relation states.
-const OTHER_DECODINGS: usize = 6;
+/// The listed instructions other than its own that a reserved word decodes as and whose step the relation states:
+/// none, since a word decodes only as a listed instruction no other one it holds takes precedence over.
+const OTHER_DECODINGS: usize = 0;
 
 #[test]
 fn every_reserved_word_steps_through_the_step_relation_as_the_chip_did() {

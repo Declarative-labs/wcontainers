@@ -1,7 +1,8 @@
 //! The step relation's own executable reference, `step_reference`, run on what a chip did. Wherever it states a step,
 //! the state it gives must be the state the chip gave: through the recorded instruction alone, through every other
-//! listed instruction the word decodes as (the relation admits any of them), through the whole list, and through the
-//! one listed instruction Arm's decode gives the word.
+//! listed instruction whose fixed bits the word holds (the relation admits each it decodes as: one no other listed
+//! instruction holding the word takes precedence over), through the whole list, and through the one listed instruction
+//! Arm's decode gives the word.
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
