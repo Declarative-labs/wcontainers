@@ -10039,7 +10039,9 @@ pub fn each_draw_samples_its_own_aspect<B: Gpu>(mut b: B) {
 /// A copy takes none of the state of the draw before it: a 4 by 4 `rgba8unorm` target cleared to 0.6
 /// is drawn over with 0.2 adding one and one, red written alone, culling the face the quad does not
 /// show (0.8, 0.6, 0.6, 0.6), then a pattern of `rgba8sint` texels is copied over it, which keeps every
-/// bit; once culling fronts and once backs.
+/// bit; once culling fronts and once backs. Where polygons may be drawn as their edges, the target is
+/// cleared to 0.6 again, a quad's edges are drawn into another target, and the pattern copied over the
+/// target keeps every bit.
 pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
     const N: u32 = 4;
     let has = |b: &B, f: Format, u: FormatUse| b.caps().formats.uses[f as usize].contains(u);
@@ -10117,6 +10119,46 @@ pub fn a_copy_takes_none_of_the_state_of_the_draw_before<B: Gpu>(mut b: B) {
         );
         let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
         assert_eq!(got, pattern, "the copy after a draw culling {cull:?}");
+    }
+    if b.caps().features.contains(Features::POLYGON_MODE) {
+        let (_, other) = rgba8_target(&mut b, N);
+        let rs = b
+            .create_raster(&RasterDesc {
+                fill: FillMode::Line,
+                ..raster_desc(any_provoking(&b))
+            })
+            .expect("create_raster");
+        let vb = vertex_buffer(&mut b, &column_quads(N, &[(0, N, 0.2, false)]));
+        let streams = [Some(VertexBinding {
+            buffer: &vb,
+            offset: 0,
+        })];
+        let grey = LoadOp::Clear(f32_bits([0.6; 4]));
+        pass_of(&mut b, &color_pass::<B>(&v, grey), &[]);
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
+        assert_close(&got, &picture(N, |_, _| [unorm8(0.6); 4]), 1, 4, N as usize);
+        pass_of(
+            &mut b,
+            &color_pass::<B>(&other, LoadOp::Clear([0; 4])),
+            &[call(
+                &p,
+                &bl,
+                &ds,
+                &rs,
+                &vl,
+                &streams,
+                &vp,
+                Topology::TriangleStrip,
+                vertices(0, 4),
+            )],
+        );
+        b.copy_texture(
+            &region(&src, 0, 0, 0, 0),
+            &region(&t, 0, 0, 0, 0),
+            extent(N, N, 1),
+        );
+        let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
+        assert_eq!(got, pattern, "the copy after a draw of edges");
     }
     ok(&mut b);
 }
