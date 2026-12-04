@@ -2152,8 +2152,9 @@ table interfaces); no owner interface file differs from it. MEASURED on ARM64, M
   and `Servable` (the crate's shape: the owner's question 4), 6 number constants without a link, 5 constants defined
   twice (template and copy).
 
-Next in AC8 step 2 (after run 33 served the stream output targets): blits, transfers, queries and fences. Waits on
-nothing.
+Next in AC8 step 2 (after run 34 served the blits, the queries, the fences and buffer_subdata): the other transfers
+(the mappings, texture_subdata), the clears, the buffers and images bound, launch_grid, generate_mipmap and
+flush_frontbuffer. Waits on nothing.
 
 ## Run 31: the check of bb8fed90b did not hold; every taking method and every wide copy tested (2026-12-03, logs wcontainers-scratch/orchestrator/cloud/logs/gac-z*/, evidence graphics-api-crates/r31/)
 
@@ -2250,6 +2251,44 @@ His main is still 850e27cfe; no owner interface file differs from it. MEASURED o
   changed since 5dc35ac62, 36 caught of 36 viable; registry.rs 15 of 15.
 - **Linter** (against 5dc35ac62): gallium direct 2,432 -> 2,441; every summary and comment finding the new code added is
   fixed. Left: test-value literals, constants defined in both a template and its copy, the public lists (question 4).
+
+
+## Run 34: the check of dbb5dd1ce held; lists lent at their count, blits, queries, fences and buffer data served (2026-12-04, logs wcontainers-scratch/orchestrator/cloud/logs/gac-y*/, evidence graphics-api-crates/r34/)
+
+His main is still 6f964f331; no owner interface file differs from it. Built with his staged volatile-bytes
+implementations applied to the working copy only (never committed). MEASURED on ARM64, Mesa 26.3.1, at d83bd5803.
+- **The check's non-blocking item: every bounded list lent at its count.** bind_sampler_states,
+  create_vertex_elements_state, set_scissor_states, set_viewport_states and set_sampler_views now cross as C's own
+  array written for exactly the count, which Rust lends at the count (one marked `from_raw_parts` each), as the stream
+  output targets do. No fixed by-value list and no memset is left in serve.c; no slot past the count crosses. A count
+  of sampler views past 32 bits is refused before anything is lent. bind_sampler_states given no list, and a slot of
+  none between two samplers, are now tried.
+- **Blits (AC8 step 2).** blit: Mesa's structure copied, its resources held for the call as a framebuffer's; its
+  window rectangles counted (COUNTS: past 8 refused, also at 2^16 + 8 and 2^31 + 8). resource_copy_region and
+  flush_resource: a new general form, `Served::Reads`, a call of objects, numbers, declared values, structures and
+  client bytes in Mesa's order (C refuses an object or a structure not given; Rust lends each object by the glue's
+  handle).
+- **Queries.** One key for a query's life, held as the kind it is now (`HeldQuery`: made or ended, active, only
+  ended); a begin or an end takes it out, hands it on by value and puts what comes back at the same key (`Map::put`).
+  A timestamp and a finished query are made only-ended. A result is copied whole into serve.c's own union (one marked
+  copy) and reaches Mesa's only where ready. A call on another kind answers false and changes nothing.
+- **Fences.** C's `struct wc_fence` is Mesa's pipe_fence_handle: Mesa's count kept by C, the glue's handle let go at
+  zero, then C's fence freed. A flush asks a fence only where Mesa does; its old fence is let go first.
+- **buffer_subdata (the first transfer).** The client's bytes copied once by C (a length with no bytes refused) and
+  lent; a test changes the client's bytes while the implementation is called (the recording's new `during`), and the
+  change never reaches it.
+- **Served: 77 of 100 planned pointers.** Tests: served 40, unit 37, each new pointer through the hostile caller
+  (and the implementation panicking at each call) and called directly.
+- Plants at d83bd5803, each alone after an unplanted pass, all caught: the lists 76, the blit 84, the reads 46, the
+  queries 67, the fences 43, buffer_subdata 22, the blit's and the box's widths 33, signs 33 and flags 16, run 29's
+  47, the cleanup list 14; the slot bounds' list against its test alone 30 of 33 (the same 3 null-list guards, caught
+  by run 29's list). One lists plant is caught by AddressSanitizer's report, not a test's name. cargo-mutants: the
+  generator lines changed since dbb5dd1ce 60 caught of 60 viable; registry.rs 16 of 16.
+- **Linter** (against dbb5dd1ce): gallium direct 2,441 -> 2,460, the recording 712 -> 720, the others unchanged; every
+  summary and comment finding the run's text added is fixed. Left: test-value literals, `caller.c` in reasons,
+  constants defined in a template and its copy, test numbers without a link, the public items (question 4).
+- **Two branches no flow reached were removed** (found by plants): fence_reference's guard of a fence set to itself
+  (the fence given is now counted first), and C asking Rust whether a fence it lets go was held (always so).
 
 
 This track owns every outside graphics API crate, including the OpenGL ES and EGL calls of the WebGL native route
