@@ -3079,6 +3079,66 @@ were fixed at 996ed318d and 907a16442. 996ed318d and 907a16442 change comments a
 - His main 6f964f331 (the volatile-bytes `copy_from`) is not merged: with it wcontainers-volatile-bytes does not
   compile (E0046, its ref_cell implementation lacks `copy_from`), and every gpu crate depends on it (MEASURED).
 
+## The thirty-fourth run (2026-12-04): every term of every guard planted, the aspect rebind stated
+
+- CORRECTION of the thirty-third run: it said the guard class was closed "field by field". It was not. The texture
+  rebind guard in webgl's apply_bindings has three terms and only two had a plant; dropping `|| other_aspect` hid a
+  wrong draw (a depth view, the stencil view of the same texture, the depth view again: the third draw wrote
+  nothing). The new shared test `each_draw_samples_its_own_aspect_on_a_later_unit` states the three texels by
+  WebGPU's rules (1, 7, 1 compared; 25, 7, 25 loaded) and passes on recording, webgl (Mesa), webgpu (lavapipe) and
+  in Chrome 155. The check's plant k06 is CAUGHT in Chrome by it (MEASURED at 2f0ebd477 and e962fc18f). On Mesa
+  the term is never reached: Mesa has no GL_ANGLE_stencil_texturing, so webgl copies the stencil instead (READ
+  platform.rs and implementation.rs), and k06 survives there.
+- Rule from now on: the guard plant list is GENERATED from the code. A syn tool (scratch guard-terms) lists every
+  term of every `&&` or `||` chain of two or more terms in every Rust file the track owns, and each term gets one
+  plant that drops it (`true` in an `&&` chain, `false` in an `||` chain); `let` terms are listed, not planted.
+  Found at 2f0ebd477: 3,235 terms in 322 files (108 `let` terms); 543 macro calls were not parsed as expressions.
+  Plants run, each against its own package's whole suite (webgl on Mesa, webgpu on lavapipe, gpu's survivors also
+  through webgl, webgpu and the Direct3D 11 and DXGI fronts, webgl's survivors again in Chrome 155):
+
+  | group | kind | terms | let terms (not planted) | run | CAUGHT | SURVIVED | DID NOT BUILD | not run |
+  |---|---|---|---|---|---|---|---|---|
+  | conformance | test | 83 | 1 | 82 | 39 | 43 | 0 | 0 |
+  | gpu | code | 70 | 2 | 68 | 30 | 37 | 1 | 0 |
+  | gpu | test | 8 | 0 | 8 | 6 | 2 | 0 | 0 |
+  | nir | code | 133 | 2 | 0 | 0 | 0 | 0 | 131 |
+  | nir | test | 121 | 5 | 0 | 0 | 0 | 0 | 116 |
+  | opengl | code | 552 | 8 | 0 | 0 | 0 | 0 | 544 |
+  | opengl | test | 7 | 0 | 0 | 0 | 0 | 0 | 7 |
+  | recording | code | 271 | 9 | 262 | 211 | 51 | 0 | 0 |
+  | recording | test | 64 | 0 | 64 | 33 | 31 | 0 | 0 |
+  | shader-converters | code | 8 | 0 | 8 | 0 | 2 | 6 | 0 |
+  | shaders | code | 767 | 45 | 0 | 0 | 0 | 0 | 722 |
+  | shaders | test | 317 | 0 | 0 | 0 | 0 | 0 | 317 |
+  | trace | code | 2 | 2 | 0 | 0 | 0 | 0 | 0 |
+  | webgl | code | 351 | 17 | 334 | 158 | 167 | 9 | 0 |
+  | webgl | test | 47 | 0 | 47 | 11 | 36 | 0 | 0 |
+  | webgpu | code | 283 | 13 | 270 | 205 | 65 | 0 | 0 |
+  | webgpu | test | 151 | 4 | 145 | 35 | 110 | 0 | 2 |
+  | all | all | 3235 | 108 | 1288 | 728 | 544 | 16 | 1839 |
+  "test" counts files only test builds hold (#[cfg(test)] modules, tests, examples, the conformance suite). webgl's
+  CAUGHT holds 24 that only Chrome catches. 16 plants did not build (webgl 9, a build script of shader-converters
+  6, gpu 1). Two hung (a wait loop with its end dropped, webgl and webgpu); the hung test binary was stopped by
+  process id after 80 minutes and counted CAUGHT. shaders, nir and opengl were not run in this run.
+- Closed by this run: the boolean evaluator of the recording back end (6 plants, by the new shared test
+  `programs_combine_and_convert_booleans_known_at_run_time`); 9 feature refusals of the recording back end, by
+  running the whole shared suite again on a recorder declaring only the last provoking vertex and clip depth from
+  0 to 1 (`conformance_without_features`, 119 tests); webgpu's partial stencil copies (3 plants, by the new shared
+  test `stencil_copies_take_each_field_of_their_own_region`); webgl's program compare in apply_bindings, which a
+  new program already makes redundant (the draw binds its program first and that forgets the applied sets), is
+  removed (73e95ed8d).
+- The removal of 1a0d2b1ed (the sampler out of the rebind guard) is now measured: a plant asserting, where no rebind
+  is made, that GL's unit already holds the texture never fires in the whole webgl suite on Mesa or in Chrome.
+- m006, the depth offset clamp: its old step was equivalent (a positive constant with a negative clamp lands
+  nowhere). The steps now share one constant, and new steps state a clamp of -0.01 lands and a clamp of 0.001
+  lands, as a positive clamp bounds only a positive offset. Llvmpipe, lavapipe and Chrome follow that rule
+  (MEASURED); the constant's sign taken away is CAUGHT on webgl, webgpu and in Chrome.
+- His main 6f964f331 is merged (f9b7251e0). Until his main carries his `copy_from` implementations, every build here
+  applied his staged patch 2-copy-from-implementations-and-conformance.patch in the build copy only; nothing of it
+  is committed. The suite's `Drifting` bytes implement `copy_from`, stated by a unit test of the conformance crate.
+- Still open, each listed with its plants in scratch evidence/r34: the survivors in the table; shaders, nir and
+  opengl (1,397 code terms) not yet run; own_depth_draw_into's depth range (k20) waits on ANGLE on Direct3D 11.
+
 ## SECURITY
 
 CORRECTED in the seventh run: every count below is by the track's one counting method, used from now on: lines of
@@ -3238,3 +3298,9 @@ that the runs before used leaves attribute lines out, so it missed webgl's `#[un
   test-window 12, the rest 0); the run's .rs diff adds no line naming `unsafe`; no marked exception written; no new
   dependency (the lock fdd7799aac949c0c before and after). Tools on the machine only, deleted at the end. No
   hostile-guest suite exists, none was run.
+- Thirty-fourth run (f9b7251e0 to the record): the same 424 lines (MEASURED on `git archive` exports of e8ddad694
+  and e962fc18f, comments and strings stripped: webgpu 19, shaders 71, shader-converters 5, nir 56, opengl 261,
+  test-window 12, the rest 0); the run's .rs diff adds no line naming `unsafe`; no marked exception written; no new
+  dependency (the lock fdd7799aac949c0c before and after; recording gained a test target only). Tools on the
+  machine only (cargo-mutants 27.1.0, wasm-bindgen-cli, playwright-core, the linter build, the guard-terms tool),
+  deleted at the end. No hostile-guest suite exists, none was run.
