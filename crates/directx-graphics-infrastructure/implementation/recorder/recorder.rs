@@ -64,6 +64,24 @@ fn record(call: String) {
         .push(call);
 }
 
+/// How many elements a list the C side asks how many of first (a count by pointer) holds: two, or what a test set.
+static LIST_LENGTH: AtomicU64 = AtomicU64::new(2);
+
+/// Sets how many elements each list asked how many of first holds from now on (none: two, as before any test set it), so
+/// that a test drives the glues' limit on such a list.
+pub fn answer_lists_of(length: Option<u32>) {
+    LIST_LENGTH.store(length.map_or(2, u64::from), Ordering::SeqCst);
+}
+
+/// How many elements a list asked how many of first holds now (`answer_lists_of`).
+#[allow(
+    dead_code,
+    reason = "a recorder with no list asked how many of first reads none"
+)]
+fn answered_list_length() -> u32 {
+    u32::try_from(LIST_LENGTH.load(Ordering::SeqCst)).unwrap_or(u32::MAX)
+}
+
 /// Logs one call's arguments.
 fn record_arguments(call: String) {
     ARGUMENTS
@@ -4834,7 +4852,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Output1 for RecordedOutput<A>
             "IDXGIOutput1::GetDisplayModeList1(enum_format={:?}, flags={:?})",
             enum_format, flags
         ));
-        Ok((0..2_u32)
+        Ok((0..answered_list_length())
             .map(|_| directx_graphics_infrastructure::structures::ModeDesc1 {
                 width: 116_u32,
                 height: 123_u32,
@@ -5042,7 +5060,7 @@ impl<A: Recorded> directx_graphics_infrastructure::Output for RecordedOutput<A> 
             "IDXGIOutput::GetDisplayModeList(enum_format={:?}, flags={:?})",
             enum_format, flags
         ));
-        Ok((0..2_u32)
+        Ok((0..answered_list_length())
             .map(|_| directx_graphics_infrastructure::structures::ModeDesc {
                 width: 112_u32,
                 height: 119_u32,

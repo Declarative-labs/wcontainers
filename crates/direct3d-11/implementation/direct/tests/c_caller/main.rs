@@ -12,9 +12,9 @@ use wcontainers_direct3d_11::enumerations::CreateDeviceFlag;
 mod caller;
 
 use caller::{
-    CALLED, CASES, CHECKED, CHECKED_BIT, COMPARED, COUNTED, EXPORT_NAMES, GLUED, NULL_ANSWERED,
-    OPTIONAL_OUTS, OUT_KINDS, UNREACHABLE, compare, hostile_exports, recorder_exports, run,
-    self_test,
+    CALLED, CASES, CHECKED, CHECKED_BIT, COMPARED, COUNTED, EXPORT_NAMES, GLUED, LIMIT_TRIES,
+    LIMITS, LIMITS_NOT_SWEPT, NULL_ANSWERED, OPTIONAL_OUTS, OUT_KINDS, UNREACHABLE, compare,
+    hostile_exports, limits, recorder_exports, run, self_test,
 };
 use wcontainers_direct3d_11_hostile::{self as hostile, Lie, Objects, Site, Way, When};
 use wcontainers_direct3d_common::enumerations::{DriverType, FeatureLevel};
@@ -500,4 +500,39 @@ fn fuzz_every_table() {
     if let Err(missed) = reach {
         panic!("the fuzzing run did not reach every entry: {missed}");
     }
+}
+
+/// Every limit the serving glue keeps on a count or a text the C side passes (an argument's, or a field's of a description,
+/// in every table and export: `LIMITS`), each judged exactly at its value over the recorders: the call with that many
+/// elements, bytes or units reaches the implementation, and the same call, every other argument the same, with one more
+/// is refused before the implementation is asked. A limit whose call never reaches the implementation fails too, but those
+/// `LIMITS_NOT_SWEPT` names with why (each still refused one past it; the suite's limit drive reaches each at it).
+#[test]
+fn every_limit_of_the_serving_glue_holds_exactly_at_its_value() {
+    quiet();
+    let exports = recorder_exports();
+    let results = limits(3, 20_000, &exports).expect("the C caller took its arguments");
+    let wrong: Vec<String> = LIMITS
+        .iter()
+        .zip(&results)
+        .filter(|((_, name, ..), [tries, at, past])| {
+            let swept = !LIMITS_NOT_SWEPT.iter().any(|(not_swept, _)| not_swept == name);
+            (swept && (*tries >= LIMIT_TRIES || *at == 0)) || *past != 0
+        })
+        .map(|((_, name, pick, most, what), [tries, at, past])| format!("{name} pick {pick} ({what}) of at most {most}: tries {tries}, calls at the limit {at}, one past it {past}"))
+        .collect();
+    let tries: u64 = results.iter().map(|[tries, _, _]| tries).sum();
+    println!(
+        "C CALLER LIMITS: {} limits of the serving glue, each at its value and one past ({tries} extra tries); wrong {}",
+        LIMITS.len(),
+        wrong.len()
+    );
+    for line in &wrong {
+        println!("LIMIT WRONG {line}");
+    }
+    assert_eq!(
+        wrong,
+        Vec::<String>::new(),
+        "a limit of the serving glue does not hold exactly at its value"
+    );
 }

@@ -25,5 +25,6 @@ wcontainers_direct3d_11_conformance::tests!(
             "D3D11CreateDeviceAndSwapChain",
             "ID3D11Multithread::SetMultithreadProtected(b_mt_protect=true)"
         )
-    ]
+    ],
+    wcontainers_direct3d_11_recorder::answer_lists_of
 );

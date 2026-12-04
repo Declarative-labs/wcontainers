@@ -2546,29 +2546,17 @@ impl<A: System> direct3d_12::Device for SystemDevice<A> {
             resource_desc,
             &mut resource_desc_bytes.0,
         );
-        let Some(layouts_length) = usize::try_from(num_subresources)
+        let Some(num_subresources_most) = usize::try_from(num_subresources)
             .ok()
             .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 32)
         else {
             return (Vec::new(), Vec::new(), Vec::new(), Default::default());
         };
+        let layouts_length = num_subresources_most * 32;
         let mut layouts_words = vec![0_u64; layouts_length.div_ceil(8)];
-        let Some(num_rows_length) = usize::try_from(num_subresources)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new(), Default::default());
-        };
+        let num_rows_length = num_subresources_most * 4;
         let mut num_rows_words = vec![0_u64; num_rows_length.div_ceil(8)];
-        let Some(row_size_in_bytes_length) = usize::try_from(num_subresources)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 8)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new(), Default::default());
-        };
+        let row_size_in_bytes_length = num_subresources_most * 8;
         let mut row_size_in_bytes_words = vec![0_u64; row_size_in_bytes_length.div_ceil(8)];
         let mut total_bytes = Aligned::<8>::default();
         #[expect(

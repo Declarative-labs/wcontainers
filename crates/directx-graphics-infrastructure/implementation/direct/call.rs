@@ -3212,12 +3212,13 @@ impl<A: System> directx_graphics_infrastructure::Device for SystemDevice<A> {
             encode_windows_win32_graphics_dxgi_dxgi_shared_resource(value, &mut bytes.0);
             bytes
         });
-        let Some(surface_count) = usize::try_from(num_surfaces)
+        let Some(num_surfaces_most) = usize::try_from(num_surfaces)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Err(E_INVALIDARG);
         };
+        let surface_count = num_surfaces_most;
         let mut surface: Vec<Raw> = vec![null_mut(); surface_count];
         #[expect(unsafe_code, reason = "IDXGIDevice::CreateSurface, called out")]
         // SAFETY: a live object whose table holds `IDXGIDevice::CreateSurface` where the metadata orders it; every pointer passed is ours for the call.
@@ -5554,12 +5555,13 @@ impl<A: System> directx_graphics_infrastructure::Output1 for SystemOutput<A> {
             )
         };
         succeeded(first)?;
-        let Some(desc_room) = usize::try_from(num_modes_cell)
+        let Some(num_modes_most) = usize::try_from(num_modes_cell)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Err(E_INVALIDARG);
         };
+        let desc_room = num_modes_most;
         let mut desc_words = vec![0_u64; (desc_room * 32).div_ceil(8).max(1)];
         let Ok(room) = u32::try_from(desc_room) else {
             return Err(E_INVALIDARG);
@@ -5776,12 +5778,13 @@ impl<A: System> directx_graphics_infrastructure::Output for SystemOutput<A> {
             )
         };
         succeeded(first)?;
-        let Some(desc_room) = usize::try_from(num_modes_cell)
+        let Some(num_modes_most) = usize::try_from(num_modes_cell)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Err(E_INVALIDARG);
         };
+        let desc_room = num_modes_most;
         let mut desc_words = vec![0_u64; (desc_room * 28).div_ceil(8).max(1)];
         let Ok(room) = u32::try_from(desc_room) else {
             return Err(E_INVALIDARG);

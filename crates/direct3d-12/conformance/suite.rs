@@ -7001,6 +7001,387 @@ fn drive<A: direct3d_12::Direct3D12>(o: &Objects<A>, answers: &Answers) -> Drive
     driven
 }
 
+/// The limit drive: every method both glues carry whose arrays a glue limits by a count (src/glue.rs `count_limit`), on
+/// the objects held, each such count's arrays (or the count itself, of arrays out) at the limit, or one past it (`past`);
+/// notes in `answers` what each call answered and what the implementation received.
+fn drive_limits<A: direct3d_12::Direct3D12>(
+    o: &Objects<A>,
+    answers: &Answers,
+    past: bool,
+    lists: fn(Option<u32>),
+) -> Driven {
+    let mut driven = Driven::default();
+    // ID3D12Device::CreateRootSignature count blobLengthInBytes
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k54.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_12::Device::create_root_signature(
+                    this,
+                    27_u32,
+                    &(0..at).map(|_| 119_u8).collect::<Vec<_>>()[..],
+                    &direct3d_12::constants::IID_ID3D12_COMMAND_ALLOCATOR,
+                );
+                answers.push(format!(
+                    "ID3D12Device::CreateRootSignature -> {}",
+                    match &answer {
+                        Ok(v0) => format!("Ok({})", "an object".to_string()),
+                        Err(v0) => format!("Err({:#x})", v0.0),
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D12Device::CreateRootSignature count blobLengthInBytes",
+        );
+    }
+    // ID3D12Device::GetCopyableFootprints count NumSubresources
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k54.as_ref() else { return false; };
+        let _ = { let answer = direct3d_12::Device::get_copyable_footprints(this, &direct3d_12::structures::ResourceDesc { dimension: direct3d_12::enumerations::D3D12_RESOURCE_DIMENSION_BUFFER, alignment: 31_u64, width: 38_u64, height: 45_u32, depth_or_array_size: 52_u16, mip_levels: 59_u16, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 80_u32, quality: 87_u32 }, layout: direct3d_12::enumerations::D3D12_TEXTURE_LAYOUT_ROW_MAJOR, flags: direct3d_12::enumerations::D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET }, 125_u32, at_u32, 72_u64); answers.push(format!("ID3D12Device::GetCopyableFootprints -> {}", format!("{:?}", &answer))); answer };
+        true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D12Device::GetCopyableFootprints count NumSubresources",
+        );
+    }
+    // ID3D12GraphicsCommandList::SetDescriptorHeaps count NumDescriptorHeaps
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k56.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_12::GraphicsCommandList::set_descriptor_heaps(
+                    this,
+                    &(0..at).map(|_| o.k53.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers
+                    .push("ID3D12GraphicsCommandList::SetDescriptorHeaps -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D12GraphicsCommandList::SetDescriptorHeaps count NumDescriptorHeaps",
+        );
+    }
+    // ID3D12GraphicsCommandList::IASetVertexBuffers count NumViews
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k56.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.b0.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_12::GraphicsCommandList::ia_set_vertex_buffers(
+                    this,
+                    41_u32,
+                    &(0..at)
+                        .map(|_| direct3d_12::structures::VertexBufferView {
+                            buffer_location: direct3d_12::GpuAddress {
+                                resource: v1,
+                                offset: 16_u64,
+                            },
+                            size_in_bytes: 32,
+                            stride_in_bytes: 95_u32,
+                        })
+                        .collect::<Vec<_>>()[..],
+                );
+                answers
+                    .push("ID3D12GraphicsCommandList::IASetVertexBuffers -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D12GraphicsCommandList::IASetVertexBuffers count NumViews",
+        );
+    }
+    // ID3D12GraphicsCommandList::SOSetTargets count NumViews
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k56.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.b0.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_12::GraphicsCommandList::so_set_targets(
+                    this,
+                    41_u32,
+                    &(0..at)
+                        .map(|_| direct3d_12::structures::StreamOutputBufferView {
+                            buffer_location: Some(direct3d_12::GpuAddress {
+                                resource: v1,
+                                offset: 16_u64,
+                            }),
+                            size_in_bytes: 32,
+                            buffer_filled_size_location: Some(direct3d_12::GpuAddress {
+                                resource: v1,
+                                offset: 80_u64,
+                            }),
+                        })
+                        .collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D12GraphicsCommandList::SOSetTargets -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D12GraphicsCommandList::SOSetTargets count NumViews",
+        );
+    }
+    // ID3D12GraphicsCommandList::ClearRenderTargetView count NumRects
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k56.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.d2.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_12::GraphicsCommandList::clear_render_target_view(
+                    this,
+                    direct3d_12::Descriptor { heap: v1, index: 1 },
+                    &core::array::from_fn(|_| 75.5_f32),
+                    &(0..at)
+                        .map(|_| component_object_model::structures::Rect {
+                            left: 8_i32,
+                            top: 15_i32,
+                            right: 22_i32,
+                            bottom: 29_i32,
+                        })
+                        .collect::<Vec<_>>()[..],
+                );
+                answers.push(
+                    "ID3D12GraphicsCommandList::ClearRenderTargetView -> nothing".to_string(),
+                );
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D12GraphicsCommandList::ClearRenderTargetView count NumRects",
+        );
+    }
+    driven
+}
+
+/// The limit drive's calls, in its order: the label each notes what the implementation received under, the method, and
+/// the answer the call gives when a glue refuses it (none where the suite notes no answer), and whether the implementation
+/// is asked how many first (a count by pointer: one past the limit it is asked that, and no more).
+const LIMITS: [(&str, &str, Option<&str>, bool); 6] = [
+    (
+        "ID3D12Device::CreateRootSignature count blobLengthInBytes",
+        "ID3D12Device::CreateRootSignature",
+        Some("Err(0x80070057)"),
+        false,
+    ),
+    (
+        "ID3D12Device::GetCopyableFootprints count NumSubresources",
+        "ID3D12Device::GetCopyableFootprints",
+        Some("([], [], [], 0)"),
+        false,
+    ),
+    (
+        "ID3D12GraphicsCommandList::SetDescriptorHeaps count NumDescriptorHeaps",
+        "ID3D12GraphicsCommandList::SetDescriptorHeaps",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D12GraphicsCommandList::IASetVertexBuffers count NumViews",
+        "ID3D12GraphicsCommandList::IASetVertexBuffers",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D12GraphicsCommandList::SOSetTargets count NumViews",
+        "ID3D12GraphicsCommandList::SOSetTargets",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D12GraphicsCommandList::ClearRenderTargetView count NumRects",
+        "ID3D12GraphicsCommandList::ClearRenderTargetView",
+        Some("nothing"),
+        false,
+    ),
+];
+
+/// The counts a glue limits that the limit drive does not reach, each with why (the C caller's limit sweep reaches the
+/// serving glue's).
+pub const LIMITS_NOT_DRIVEN: [&str; 0] = [];
+
+/// The calling glue's limit drive (`drive_limits`) on `api`, each count at its limit or one past it (`past`): what each call
+/// answered and what the implementation received, in the order called.
+pub fn limits_received_of<A: direct3d_12::Direct3D12>(
+    api: A,
+    past: bool,
+    logged: fn() -> usize,
+    since: fn(usize) -> Vec<String>,
+    lists: fn(Option<u32>),
+) -> Vec<String> {
+    let mut o = Objects::new(api);
+    make_all(&mut o);
+    let answers = Answers::with_received((logged, since));
+    let driven = drive_limits(&o, &answers, past, lists);
+    assert_eq!(driven.panicked, 0, "a call of the limit drive panicked");
+    answers.lines()
+}
+
+/// Every array a glue limits by a count, through both glues (`api` gives `reference` served and called through both glues):
+/// at the limit each call reaches the implementation, and every answer and every element the implementation received is
+/// what the same call made directly gives (but what a method of `refused` receives, src/api.rs `SUITE_DIFFERENT`); one
+/// past the limit the implementation receives nothing and the call answers as a glue's refusal does.
+pub fn every_limit_holds_through_both_glues<
+    A: direct3d_12::Direct3D12,
+    R: direct3d_12::Direct3D12,
+>(
+    api: impl Fn() -> A,
+    reference: R,
+    logged: fn() -> usize,
+    since: fn(usize) -> Vec<String>,
+    refused: &[&str],
+    lists: fn(Option<u32>),
+) {
+    let wanted = limits_received_of(reference, false, logged, since, lists);
+    let got = limits_received_of(api(), false, logged, since, lists);
+    let past = limits_received_of(api(), true, logged, since, lists);
+    let mut differing = Vec::new();
+    for (at, (got_line, wanted_line)) in got.iter().zip(&wanted).enumerate() {
+        let label = got_line
+            .split(": the implementation received ")
+            .next()
+            .unwrap_or_default();
+        let differs_by_design = LIMITS
+            .iter()
+            .any(|(limit, place, _, _)| *limit == label && refused.contains(place));
+        if got_line != wanted_line && !differs_by_design {
+            differing.push(format!(
+                "{at}: through both glues {}, directly {}",
+                got_line.chars().take(300).collect::<String>(),
+                wanted_line.chars().take(300).collect::<String>()
+            ));
+        }
+    }
+    // A call the suite cannot make for want of an object (as the drive skips it) is not driven; every other reaches the
+    // implementation at the limit.
+    let not_made: Vec<&str> = LIMITS
+        .iter()
+        .filter(|(label, _, _, _)| wanted.contains(&format!("{label}: not called, or panicked")))
+        .map(|(label, _, _, _)| *label)
+        .collect();
+    let unreached: Vec<&str> = LIMITS
+        .iter()
+        .filter(|(label, place, _, _)| {
+            !not_made.contains(label)
+                && !got.iter().any(|line| {
+                    line.starts_with(&format!("{label}: the implementation received [\"{place}("))
+                })
+        })
+        .map(|(label, _, _, _)| *label)
+        .collect();
+    let mut wrong_past = Vec::new();
+    for (label, place, answer, asked_first) in LIMITS
+        .iter()
+        .filter(|(label, _, _, _)| !not_made.contains(label))
+    {
+        let received = format!("{label}: the implementation received []");
+        if !asked_first && !past.contains(&received) {
+            wrong_past.push(format!("{label}: the implementation received something"));
+        }
+        if let Some(answer) = answer
+            && !past.contains(&format!("{place} -> {answer}"))
+        {
+            wrong_past.push(format!("{label}: answered other than {answer}"));
+        }
+    }
+    println!(
+        "LIMITS direct3d-12: {} counts a glue limits driven through both glues ({} lines), {} not driven, {} of objects the suite cannot make; differing at the limit {}, never reaching the implementation at it {}, wrong one past it {}",
+        LIMITS.len(),
+        got.len(),
+        LIMITS_NOT_DRIVEN.len(),
+        not_made.len(),
+        differing.len(),
+        unreached.len(),
+        wrong_past.len()
+    );
+    for line in differing.iter().chain(&wrong_past) {
+        println!("LIMIT DIFFERS {line}");
+    }
+    for label in &unreached {
+        println!("LIMIT UNREACHED {label}");
+    }
+    for label in &not_made {
+        println!("LIMIT NOT MADE {label}");
+    }
+    assert_eq!(
+        got.len(),
+        wanted.len(),
+        "through both glues, a different number of lines"
+    );
+    assert_eq!(
+        differing,
+        Vec::<String>::new(),
+        "at the limit, an answer or an argument differs through both glues"
+    );
+    assert_eq!(
+        unreached,
+        Vec::<&str>::new(),
+        "at the limit, a call never reached the implementation"
+    );
+    assert_eq!(
+        wrong_past,
+        Vec::<String>::new(),
+        "one past the limit, a call reached the implementation or answered otherwise"
+    );
+}
+
+/// The number of counts a glue limits, of methods the suite calls, that its limit drive drives.
+pub const LIMITS_DRIVEN: usize = 6;
+
 /// The number of methods and exports the suite calls where it holds the objects and can make the arguments.
 const CALLS: usize = 52;
 
@@ -7201,13 +7582,21 @@ macro_rules! tests {
             $crate::every_answer_equals_the_reference($value, $reference);
         }
     };
-    ($value:expr, $reference:expr, $logged:expr, $since:expr, $refused:expr, $extra:expr) => {
+    ($value:expr, $reference:expr, $logged:expr, $since:expr, $refused:expr, $extra:expr, $lists:expr) => {
         // One test, so that no other drive adds to the implementation's log of arguments while it is read.
         #[test]
         fn every_method_answers_and_every_answer_and_argument_equals_the_reference() {
             $crate::every_method_answers($value);
             $crate::every_answer_and_argument_equals_the_reference(
                 $value, $reference, $logged, $since, $refused, $extra,
+            );
+            $crate::every_limit_holds_through_both_glues(
+                || $value,
+                $reference,
+                $logged,
+                $since,
+                $refused,
+                $lists,
             );
         }
     };

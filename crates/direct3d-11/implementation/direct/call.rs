@@ -12890,12 +12890,13 @@ impl<A: System> directx_graphics_infrastructure::Device for SystemDevice<A> {
             encode_windows_win32_graphics_dxgi_dxgi_shared_resource(value, &mut bytes.0);
             bytes
         });
-        let Some(surface_count) = usize::try_from(num_surfaces)
+        let Some(num_surfaces_most) = usize::try_from(num_surfaces)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Err(E_INVALIDARG);
         };
+        let surface_count = num_surfaces_most;
         let mut surface: Vec<Raw> = vec![null_mut(); surface_count];
         #[expect(unsafe_code, reason = "IDXGIDevice::CreateSurface, called out")]
         // SAFETY: a live object whose table holds `IDXGIDevice::CreateSurface` where the metadata orders it; every pointer passed is ours for the call.
@@ -14260,28 +14261,17 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         Vec<u32>,
         Vec<u32>,
     ) {
-        let Some(constant_buffers_count) = usize::try_from(num_buffers)
+        let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return (Vec::new(), Vec::new(), Vec::new());
         };
+        let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
-        let Some(first_constant_length) = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new());
-        };
+        let first_constant_length = num_buffers_most * 4;
         let mut first_constant_words = vec![0_u64; first_constant_length.div_ceil(8)];
-        let Some(num_constants_length) = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new());
-        };
+        let num_constants_length = num_buffers_most * 4;
         let mut num_constants_words = vec![0_u64; num_constants_length.div_ceil(8)];
         #[expect(
             unsafe_code,
@@ -14347,28 +14337,17 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         Vec<u32>,
         Vec<u32>,
     ) {
-        let Some(constant_buffers_count) = usize::try_from(num_buffers)
+        let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return (Vec::new(), Vec::new(), Vec::new());
         };
+        let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
-        let Some(first_constant_length) = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new());
-        };
+        let first_constant_length = num_buffers_most * 4;
         let mut first_constant_words = vec![0_u64; first_constant_length.div_ceil(8)];
-        let Some(num_constants_length) = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new());
-        };
+        let num_constants_length = num_buffers_most * 4;
         let mut num_constants_words = vec![0_u64; num_constants_length.div_ceil(8)];
         #[expect(
             unsafe_code,
@@ -14434,28 +14413,17 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         Vec<u32>,
         Vec<u32>,
     ) {
-        let Some(constant_buffers_count) = usize::try_from(num_buffers)
+        let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return (Vec::new(), Vec::new(), Vec::new());
         };
+        let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
-        let Some(first_constant_length) = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new());
-        };
+        let first_constant_length = num_buffers_most * 4;
         let mut first_constant_words = vec![0_u64; first_constant_length.div_ceil(8)];
-        let Some(num_constants_length) = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new());
-        };
+        let num_constants_length = num_buffers_most * 4;
         let mut num_constants_words = vec![0_u64; num_constants_length.div_ceil(8)];
         #[expect(
             unsafe_code,
@@ -14521,28 +14489,17 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         Vec<u32>,
         Vec<u32>,
     ) {
-        let Some(constant_buffers_count) = usize::try_from(num_buffers)
+        let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return (Vec::new(), Vec::new(), Vec::new());
         };
+        let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
-        let Some(first_constant_length) = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new());
-        };
+        let first_constant_length = num_buffers_most * 4;
         let mut first_constant_words = vec![0_u64; first_constant_length.div_ceil(8)];
-        let Some(num_constants_length) = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new());
-        };
+        let num_constants_length = num_buffers_most * 4;
         let mut num_constants_words = vec![0_u64; num_constants_length.div_ceil(8)];
         #[expect(
             unsafe_code,
@@ -14608,28 +14565,17 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         Vec<u32>,
         Vec<u32>,
     ) {
-        let Some(constant_buffers_count) = usize::try_from(num_buffers)
+        let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return (Vec::new(), Vec::new(), Vec::new());
         };
+        let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
-        let Some(first_constant_length) = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new());
-        };
+        let first_constant_length = num_buffers_most * 4;
         let mut first_constant_words = vec![0_u64; first_constant_length.div_ceil(8)];
-        let Some(num_constants_length) = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new());
-        };
+        let num_constants_length = num_buffers_most * 4;
         let mut num_constants_words = vec![0_u64; num_constants_length.div_ceil(8)];
         #[expect(
             unsafe_code,
@@ -14695,28 +14641,17 @@ impl<A: System> direct3d_11::DeviceContext1 for SystemDeviceContext<A> {
         Vec<u32>,
         Vec<u32>,
     ) {
-        let Some(constant_buffers_count) = usize::try_from(num_buffers)
+        let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return (Vec::new(), Vec::new(), Vec::new());
         };
+        let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
-        let Some(first_constant_length) = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new());
-        };
+        let first_constant_length = num_buffers_most * 4;
         let mut first_constant_words = vec![0_u64; first_constant_length.div_ceil(8)];
-        let Some(num_constants_length) = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new());
-        };
+        let num_constants_length = num_buffers_most * 4;
         let mut num_constants_words = vec![0_u64; num_constants_length.div_ceil(8)];
         #[expect(
             unsafe_code,
@@ -16845,12 +16780,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_buffers: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
-        let Some(constant_buffers_count) = usize::try_from(num_buffers)
+        let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
         #[expect(
             unsafe_code,
@@ -16886,12 +16822,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_views: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
-        let Some(shader_resource_views_count) = usize::try_from(num_views)
+        let Some(num_views_most) = usize::try_from(num_views)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let shader_resource_views_count = num_views_most;
         let mut shader_resource_views: Vec<Raw> = vec![null_mut(); shader_resource_views_count];
         #[expect(
             unsafe_code,
@@ -16937,12 +16874,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_samplers: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
-        let Some(samplers_count) = usize::try_from(num_samplers)
+        let Some(num_samplers_most) = usize::try_from(num_samplers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let samplers_count = num_samplers_most;
         let mut samplers: Vec<Raw> = vec![null_mut(); samplers_count];
         #[expect(unsafe_code, reason = "ID3D11DeviceContext::PSGetSamplers, called out")]
         // SAFETY: a live object whose table holds `ID3D11DeviceContext::PSGetSamplers` where the metadata orders it; every pointer passed is ours for the call.
@@ -16981,12 +16919,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_buffers: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
-        let Some(constant_buffers_count) = usize::try_from(num_buffers)
+        let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
         #[expect(
             unsafe_code,
@@ -17050,28 +16989,17 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         Vec<u32>,
         Vec<u32>,
     ) {
-        let Some(vertex_buffers_count) = usize::try_from(num_buffers)
+        let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return (Vec::new(), Vec::new(), Vec::new());
         };
+        let vertex_buffers_count = num_buffers_most;
         let mut vertex_buffers: Vec<Raw> = vec![null_mut(); vertex_buffers_count];
-        let Some(strides_length) = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new());
-        };
+        let strides_length = num_buffers_most * 4;
         let mut strides_words = vec![0_u64; strides_length.div_ceil(8)];
-        let Some(offsets_length) = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4)
-        else {
-            return (Vec::new(), Vec::new(), Vec::new());
-        };
+        let offsets_length = num_buffers_most * 4;
         let mut offsets_words = vec![0_u64; offsets_length.div_ceil(8)];
         #[expect(
             unsafe_code,
@@ -17171,12 +17099,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_buffers: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
-        let Some(constant_buffers_count) = usize::try_from(num_buffers)
+        let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
         #[expect(
             unsafe_code,
@@ -17242,12 +17171,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_views: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
-        let Some(shader_resource_views_count) = usize::try_from(num_views)
+        let Some(num_views_most) = usize::try_from(num_views)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let shader_resource_views_count = num_views_most;
         let mut shader_resource_views: Vec<Raw> = vec![null_mut(); shader_resource_views_count];
         #[expect(
             unsafe_code,
@@ -17284,12 +17214,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_samplers: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
-        let Some(samplers_count) = usize::try_from(num_samplers)
+        let Some(num_samplers_most) = usize::try_from(num_samplers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let samplers_count = num_samplers_most;
         let mut samplers: Vec<Raw> = vec![null_mut(); samplers_count];
         #[expect(unsafe_code, reason = "ID3D11DeviceContext::VSGetSamplers, called out")]
         // SAFETY: a live object whose table holds `ID3D11DeviceContext::VSGetSamplers` where the metadata orders it; every pointer passed is ours for the call.
@@ -17349,12 +17280,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_views: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
-        let Some(shader_resource_views_count) = usize::try_from(num_views)
+        let Some(num_views_most) = usize::try_from(num_views)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let shader_resource_views_count = num_views_most;
         let mut shader_resource_views: Vec<Raw> = vec![null_mut(); shader_resource_views_count];
         #[expect(
             unsafe_code,
@@ -17391,12 +17323,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_samplers: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
-        let Some(samplers_count) = usize::try_from(num_samplers)
+        let Some(num_samplers_most) = usize::try_from(num_samplers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let samplers_count = num_samplers_most;
         let mut samplers: Vec<Raw> = vec![null_mut(); samplers_count];
         #[expect(unsafe_code, reason = "ID3D11DeviceContext::GSGetSamplers, called out")]
         // SAFETY: a live object whose table holds `ID3D11DeviceContext::GSGetSamplers` where the metadata orders it; every pointer passed is ours for the call.
@@ -17428,12 +17361,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         Vec<Option<<Self::Api as direct3d_11::Direct3D11>::RenderTargetView>>,
         Option<<Self::Api as direct3d_11::Direct3D11>::DepthStencilView>,
     ) {
-        let Some(render_target_views_count) = usize::try_from(num_views)
+        let Some(num_views_most) = usize::try_from(num_views)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return (Vec::new(), None);
         };
+        let render_target_views_count = num_views_most;
         let mut render_target_views: Vec<Raw> = vec![null_mut(); render_target_views_count];
         let mut depth_stencil_view: Raw = null_mut();
         #[expect(
@@ -17483,20 +17417,22 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         Option<<Self::Api as direct3d_11::Direct3D11>::DepthStencilView>,
         Vec<Option<<Self::Api as direct3d_11::Direct3D11>::UnorderedAccessView>>,
     ) {
-        let Some(render_target_views_count) = usize::try_from(num_rt_vs)
+        let Some(num_rt_vs_most) = usize::try_from(num_rt_vs)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return (Vec::new(), None, Vec::new());
         };
+        let render_target_views_count = num_rt_vs_most;
         let mut render_target_views: Vec<Raw> = vec![null_mut(); render_target_views_count];
         let mut depth_stencil_view: Raw = null_mut();
-        let Some(unordered_access_views_count) = usize::try_from(num_ua_vs)
+        let Some(num_ua_vs_most) = usize::try_from(num_ua_vs)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return (Vec::new(), None, Vec::new());
         };
+        let unordered_access_views_count = num_ua_vs_most;
         let mut unordered_access_views: Vec<Raw> = vec![null_mut(); unordered_access_views_count];
         #[expect(
             unsafe_code,
@@ -17626,12 +17562,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         &self,
         num_buffers: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
-        let Some(so_targets_count) = usize::try_from(num_buffers)
+        let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let so_targets_count = num_buffers_most;
         let mut so_targets: Vec<Raw> = vec![null_mut(); so_targets_count];
         #[expect(unsafe_code, reason = "ID3D11DeviceContext::SOGetTargets, called out")]
         // SAFETY: a live object whose table holds `ID3D11DeviceContext::SOGetTargets` where the metadata orders it; every pointer passed is ours for the call.
@@ -17690,12 +17627,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
             )
         };
         let () = first;
-        let Some(viewports_room) = usize::try_from(num_viewports_cell)
+        let Some(num_viewports_most) = usize::try_from(num_viewports_cell)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let viewports_room = num_viewports_most;
         let mut viewports_words = vec![0_u64; (viewports_room * 24).div_ceil(8).max(1)];
         let Ok(room) = u32::try_from(viewports_room) else {
             return Vec::new();
@@ -17749,12 +17687,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
             )
         };
         let () = first;
-        let Some(rects_room) = usize::try_from(num_rects_cell)
+        let Some(num_rects_most) = usize::try_from(num_rects_cell)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let rects_room = num_rects_most;
         let mut rects_words = vec![0_u64; (rects_room * 16).div_ceil(8).max(1)];
         let Ok(room) = u32::try_from(rects_room) else {
             return Vec::new();
@@ -17798,12 +17737,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_views: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
-        let Some(shader_resource_views_count) = usize::try_from(num_views)
+        let Some(num_views_most) = usize::try_from(num_views)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let shader_resource_views_count = num_views_most;
         let mut shader_resource_views: Vec<Raw> = vec![null_mut(); shader_resource_views_count];
         #[expect(
             unsafe_code,
@@ -17849,12 +17789,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_samplers: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
-        let Some(samplers_count) = usize::try_from(num_samplers)
+        let Some(num_samplers_most) = usize::try_from(num_samplers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let samplers_count = num_samplers_most;
         let mut samplers: Vec<Raw> = vec![null_mut(); samplers_count];
         #[expect(unsafe_code, reason = "ID3D11DeviceContext::HSGetSamplers, called out")]
         // SAFETY: a live object whose table holds `ID3D11DeviceContext::HSGetSamplers` where the metadata orders it; every pointer passed is ours for the call.
@@ -17884,12 +17825,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_buffers: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
-        let Some(constant_buffers_count) = usize::try_from(num_buffers)
+        let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
         #[expect(
             unsafe_code,
@@ -17925,12 +17867,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_views: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
-        let Some(shader_resource_views_count) = usize::try_from(num_views)
+        let Some(num_views_most) = usize::try_from(num_views)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let shader_resource_views_count = num_views_most;
         let mut shader_resource_views: Vec<Raw> = vec![null_mut(); shader_resource_views_count];
         #[expect(
             unsafe_code,
@@ -17976,12 +17919,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_samplers: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
-        let Some(samplers_count) = usize::try_from(num_samplers)
+        let Some(num_samplers_most) = usize::try_from(num_samplers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let samplers_count = num_samplers_most;
         let mut samplers: Vec<Raw> = vec![null_mut(); samplers_count];
         #[expect(unsafe_code, reason = "ID3D11DeviceContext::DSGetSamplers, called out")]
         // SAFETY: a live object whose table holds `ID3D11DeviceContext::DSGetSamplers` where the metadata orders it; every pointer passed is ours for the call.
@@ -18011,12 +17955,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_buffers: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
-        let Some(constant_buffers_count) = usize::try_from(num_buffers)
+        let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
         #[expect(
             unsafe_code,
@@ -18052,12 +17997,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_views: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::ShaderResourceView>> {
-        let Some(shader_resource_views_count) = usize::try_from(num_views)
+        let Some(num_views_most) = usize::try_from(num_views)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let shader_resource_views_count = num_views_most;
         let mut shader_resource_views: Vec<Raw> = vec![null_mut(); shader_resource_views_count];
         #[expect(
             unsafe_code,
@@ -18094,12 +18040,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_ua_vs: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::UnorderedAccessView>> {
-        let Some(unordered_access_views_count) = usize::try_from(num_ua_vs)
+        let Some(num_ua_vs_most) = usize::try_from(num_ua_vs)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let unordered_access_views_count = num_ua_vs_most;
         let mut unordered_access_views: Vec<Raw> = vec![null_mut(); unordered_access_views_count];
         #[expect(
             unsafe_code,
@@ -18145,12 +18092,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_samplers: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::SamplerState>> {
-        let Some(samplers_count) = usize::try_from(num_samplers)
+        let Some(num_samplers_most) = usize::try_from(num_samplers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let samplers_count = num_samplers_most;
         let mut samplers: Vec<Raw> = vec![null_mut(); samplers_count];
         #[expect(unsafe_code, reason = "ID3D11DeviceContext::CSGetSamplers, called out")]
         // SAFETY: a live object whose table holds `ID3D11DeviceContext::CSGetSamplers` where the metadata orders it; every pointer passed is ours for the call.
@@ -18180,12 +18128,13 @@ impl<A: System> direct3d_11::DeviceContext for SystemDeviceContext<A> {
         start_slot: u32,
         num_buffers: u32,
     ) -> Vec<Option<<Self::Api as direct3d_11::Direct3D11>::Buffer>> {
-        let Some(constant_buffers_count) = usize::try_from(num_buffers)
+        let Some(num_buffers_most) = usize::try_from(num_buffers)
             .ok()
             .filter(|count| *count <= 1 << 16)
         else {
             return Vec::new();
         };
+        let constant_buffers_count = num_buffers_most;
         let mut constant_buffers: Vec<Raw> = vec![null_mut(); constant_buffers_count];
         #[expect(
             unsafe_code,
@@ -26893,13 +26842,13 @@ impl<A: System> direct3d_11::VideoContext for SystemVideoContext<A> {
         stream_index: u32,
         count: u32,
     ) -> Vec<u32> {
-        let Some(entries_length) = usize::try_from(count)
+        let Some(count_most) = usize::try_from(count)
             .ok()
             .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4)
         else {
             return Vec::new();
         };
+        let entries_length = count_most * 4;
         let mut entries_words = vec![0_u64; entries_length.div_ceil(8)];
         #[expect(
             unsafe_code,

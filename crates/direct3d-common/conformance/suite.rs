@@ -381,6 +381,156 @@ fn drive<A: direct3d_common::Direct3DCommon>(o: &Objects<A>, answers: &Answers) 
     driven
 }
 
+/// The limit drive: every method both glues carry whose arrays a glue limits by a count (src/glue.rs `count_limit`), on
+/// the objects held, each such count's arrays (or the count itself, of arrays out) at the limit, or one past it (`past`);
+/// notes in `answers` what each call answered and what the implementation received.
+fn drive_limits<A: direct3d_common::Direct3DCommon>(
+    o: &Objects<A>,
+    answers: &Answers,
+    past: bool,
+    lists: fn(Option<u32>),
+) -> Driven {
+    let mut driven = Driven::default();
+    driven
+}
+
+/// The limit drive's calls, in its order: the label each notes what the implementation received under, the method, and
+/// the answer the call gives when a glue refuses it (none where the suite notes no answer), and whether the implementation
+/// is asked how many first (a count by pointer: one past the limit it is asked that, and no more).
+const LIMITS: [(&str, &str, Option<&str>, bool); 0] = [];
+
+/// The counts a glue limits that the limit drive does not reach, each with why (the C caller's limit sweep reaches the
+/// serving glue's).
+pub const LIMITS_NOT_DRIVEN: [&str; 0] = [];
+
+/// The calling glue's limit drive (`drive_limits`) on `api`, each count at its limit or one past it (`past`): what each call
+/// answered and what the implementation received, in the order called.
+pub fn limits_received_of<A: direct3d_common::Direct3DCommon>(
+    api: A,
+    past: bool,
+    logged: fn() -> usize,
+    since: fn(usize) -> Vec<String>,
+    lists: fn(Option<u32>),
+) -> Vec<String> {
+    let mut o = Objects::new(api);
+    make_all(&mut o);
+    let answers = Answers::with_received((logged, since));
+    let driven = drive_limits(&o, &answers, past, lists);
+    assert_eq!(driven.panicked, 0, "a call of the limit drive panicked");
+    answers.lines()
+}
+
+/// Every array a glue limits by a count, through both glues (`api` gives `reference` served and called through both glues):
+/// at the limit each call reaches the implementation, and every answer and every element the implementation received is
+/// what the same call made directly gives (but what a method of `refused` receives, src/api.rs `SUITE_DIFFERENT`); one
+/// past the limit the implementation receives nothing and the call answers as a glue's refusal does.
+pub fn every_limit_holds_through_both_glues<
+    A: direct3d_common::Direct3DCommon,
+    R: direct3d_common::Direct3DCommon,
+>(
+    api: impl Fn() -> A,
+    reference: R,
+    logged: fn() -> usize,
+    since: fn(usize) -> Vec<String>,
+    refused: &[&str],
+    lists: fn(Option<u32>),
+) {
+    let wanted = limits_received_of(reference, false, logged, since, lists);
+    let got = limits_received_of(api(), false, logged, since, lists);
+    let past = limits_received_of(api(), true, logged, since, lists);
+    let mut differing = Vec::new();
+    for (at, (got_line, wanted_line)) in got.iter().zip(&wanted).enumerate() {
+        let label = got_line
+            .split(": the implementation received ")
+            .next()
+            .unwrap_or_default();
+        let differs_by_design = LIMITS
+            .iter()
+            .any(|(limit, place, _, _)| *limit == label && refused.contains(place));
+        if got_line != wanted_line && !differs_by_design {
+            differing.push(format!(
+                "{at}: through both glues {}, directly {}",
+                got_line.chars().take(300).collect::<String>(),
+                wanted_line.chars().take(300).collect::<String>()
+            ));
+        }
+    }
+    // A call the suite cannot make for want of an object (as the drive skips it) is not driven; every other reaches the
+    // implementation at the limit.
+    let not_made: Vec<&str> = LIMITS
+        .iter()
+        .filter(|(label, _, _, _)| wanted.contains(&format!("{label}: not called, or panicked")))
+        .map(|(label, _, _, _)| *label)
+        .collect();
+    let unreached: Vec<&str> = LIMITS
+        .iter()
+        .filter(|(label, place, _, _)| {
+            !not_made.contains(label)
+                && !got.iter().any(|line| {
+                    line.starts_with(&format!("{label}: the implementation received [\"{place}("))
+                })
+        })
+        .map(|(label, _, _, _)| *label)
+        .collect();
+    let mut wrong_past = Vec::new();
+    for (label, place, answer, asked_first) in LIMITS
+        .iter()
+        .filter(|(label, _, _, _)| !not_made.contains(label))
+    {
+        let received = format!("{label}: the implementation received []");
+        if !asked_first && !past.contains(&received) {
+            wrong_past.push(format!("{label}: the implementation received something"));
+        }
+        if let Some(answer) = answer
+            && !past.contains(&format!("{place} -> {answer}"))
+        {
+            wrong_past.push(format!("{label}: answered other than {answer}"));
+        }
+    }
+    println!(
+        "LIMITS direct3d-common: {} counts a glue limits driven through both glues ({} lines), {} not driven, {} of objects the suite cannot make; differing at the limit {}, never reaching the implementation at it {}, wrong one past it {}",
+        LIMITS.len(),
+        got.len(),
+        LIMITS_NOT_DRIVEN.len(),
+        not_made.len(),
+        differing.len(),
+        unreached.len(),
+        wrong_past.len()
+    );
+    for line in differing.iter().chain(&wrong_past) {
+        println!("LIMIT DIFFERS {line}");
+    }
+    for label in &unreached {
+        println!("LIMIT UNREACHED {label}");
+    }
+    for label in &not_made {
+        println!("LIMIT NOT MADE {label}");
+    }
+    assert_eq!(
+        got.len(),
+        wanted.len(),
+        "through both glues, a different number of lines"
+    );
+    assert_eq!(
+        differing,
+        Vec::<String>::new(),
+        "at the limit, an answer or an argument differs through both glues"
+    );
+    assert_eq!(
+        unreached,
+        Vec::<&str>::new(),
+        "at the limit, a call never reached the implementation"
+    );
+    assert_eq!(
+        wrong_past,
+        Vec::<String>::new(),
+        "one past the limit, a call reached the implementation or answered otherwise"
+    );
+}
+
+/// The number of counts a glue limits, of methods the suite calls, that its limit drive drives.
+pub const LIMITS_DRIVEN: usize = 0;
+
 /// The number of methods and exports the suite calls where it holds the objects and can make the arguments.
 const CALLS: usize = 4;
 
@@ -584,13 +734,21 @@ macro_rules! tests {
             $crate::every_answer_equals_the_reference($value, $reference);
         }
     };
-    ($value:expr, $reference:expr, $logged:expr, $since:expr, $refused:expr, $extra:expr) => {
+    ($value:expr, $reference:expr, $logged:expr, $since:expr, $refused:expr, $extra:expr, $lists:expr) => {
         // One test, so that no other drive adds to the implementation's log of arguments while it is read.
         #[test]
         fn every_method_answers_and_every_answer_and_argument_equals_the_reference() {
             $crate::every_method_answers($value);
             $crate::every_answer_and_argument_equals_the_reference(
                 $value, $reference, $logged, $since, $refused, $extra,
+            );
+            $crate::every_limit_holds_through_both_glues(
+                || $value,
+                $reference,
+                $logged,
+                $since,
+                $refused,
+                $lists,
             );
         }
     };

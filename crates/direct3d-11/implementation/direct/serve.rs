@@ -6838,6 +6838,9 @@ pub unsafe extern "system" fn device_create_buffer<V: direct3d_11::Device>(
             let desc = desc_read
                 .then(|| decode_windows_win32_graphics_direct_3d11_d_3d11_buffer_desc(&desc_bytes));
             let desc = desc.ok_or(E_INVALIDARG)?;
+            if !crate::lengths::checked_buffer(&desc) {
+                return Err(E_INVALIDARG);
+            }
             let initial_data_records: Vec<direct3d_11::structures::SubresourceData> =
                 if initial_data.is_null() {
                     Vec::new()
@@ -6878,9 +6881,6 @@ pub unsafe extern "system" fn device_create_buffer<V: direct3d_11::Device>(
                     }
                     read
                 };
-            if !crate::lengths::checked_buffer(&desc) {
-                return Err(E_INVALIDARG);
-            }
             let buffer_value = found
                 .value()
                 .create_buffer(&desc, initial_data_records.first())?;
@@ -6952,13 +6952,15 @@ pub unsafe extern "system" fn device_create_texture_1d<V: direct3d_11::Device>(
                 decode_windows_win32_graphics_direct_3d11_d_3d11_texture_1d_desc(&desc_bytes)
             });
             let desc = desc.ok_or(E_INVALIDARG)?;
+            if !crate::lengths::checked_texture_1d(&desc) {
+                return Err(E_INVALIDARG);
+            }
             let initial_data_records: Vec<direct3d_11::structures::SubresourceData> =
                 if initial_data.is_null() {
                     Vec::new()
                 } else {
-                    let count = crate::lengths::subresources_texture_1d(&desc)
-                        .filter(|count| *count <= 1 << 16)
-                        .ok_or(E_INVALIDARG)?;
+                    let count =
+                        crate::lengths::subresources_texture_1d(&desc).ok_or(E_INVALIDARG)?;
                     #[expect(
                         unsafe_code,
                         reason = "ID3D11Device::CreateTexture1D: pInitialData, as the header declares it for the C side"
@@ -6994,9 +6996,6 @@ pub unsafe extern "system" fn device_create_texture_1d<V: direct3d_11::Device>(
                     }
                     read
                 };
-            if !crate::lengths::checked_texture_1d(&desc) {
-                return Err(E_INVALIDARG);
-            }
             let texture_1d_value = found
                 .value()
                 .create_texture_1d(&desc, &initial_data_records)?;
@@ -7068,13 +7067,15 @@ pub unsafe extern "system" fn device_create_texture_2d<V: direct3d_11::Device>(
                 decode_windows_win32_graphics_direct_3d11_d_3d11_texture_2d_desc(&desc_bytes)
             });
             let desc = desc.ok_or(E_INVALIDARG)?;
+            if !crate::lengths::checked_texture_2d(&desc) {
+                return Err(E_INVALIDARG);
+            }
             let initial_data_records: Vec<direct3d_11::structures::SubresourceData> =
                 if initial_data.is_null() {
                     Vec::new()
                 } else {
-                    let count = crate::lengths::subresources_texture_2d(&desc)
-                        .filter(|count| *count <= 1 << 16)
-                        .ok_or(E_INVALIDARG)?;
+                    let count =
+                        crate::lengths::subresources_texture_2d(&desc).ok_or(E_INVALIDARG)?;
                     #[expect(
                         unsafe_code,
                         reason = "ID3D11Device::CreateTexture2D: pInitialData, as the header declares it for the C side"
@@ -7110,9 +7111,6 @@ pub unsafe extern "system" fn device_create_texture_2d<V: direct3d_11::Device>(
                     }
                     read
                 };
-            if !crate::lengths::checked_texture_2d(&desc) {
-                return Err(E_INVALIDARG);
-            }
             let texture_2d_value = found
                 .value()
                 .create_texture_2d(&desc, &initial_data_records)?;
@@ -7187,13 +7185,15 @@ pub unsafe extern "system" fn device_create_texture_3d<V: direct3d_11::Device>(
                 decode_windows_win32_graphics_direct_3d11_d_3d11_texture_3d_desc(&desc_bytes)
             });
             let desc = desc.ok_or(E_INVALIDARG)?;
+            if !crate::lengths::checked_texture_3d(&desc) {
+                return Err(E_INVALIDARG);
+            }
             let initial_data_records: Vec<direct3d_11::structures::SubresourceData> =
                 if initial_data.is_null() {
                     Vec::new()
                 } else {
-                    let count = crate::lengths::subresources_texture_3d(&desc)
-                        .filter(|count| *count <= 1 << 16)
-                        .ok_or(E_INVALIDARG)?;
+                    let count =
+                        crate::lengths::subresources_texture_3d(&desc).ok_or(E_INVALIDARG)?;
                     #[expect(
                         unsafe_code,
                         reason = "ID3D11Device::CreateTexture3D: pInitialData, as the header declares it for the C side"
@@ -7229,9 +7229,6 @@ pub unsafe extern "system" fn device_create_texture_3d<V: direct3d_11::Device>(
                     }
                     read
                 };
-            if !crate::lengths::checked_texture_3d(&desc) {
-                return Err(E_INVALIDARG);
-            }
             let texture_3d_value = found
                 .value()
                 .create_texture_3d(&desc, &initial_data_records)?;
@@ -7597,10 +7594,11 @@ pub unsafe extern "system" fn device_create_input_layout<V: direct3d_11::Device>
     let body = move || {
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let input_element_descs_count = usize::try_from(num_elements)
+            let num_elements_most = usize::try_from(num_elements)
                 .ok()
                 .filter(|count| *count <= 1 << 16)
                 .ok_or(E_INVALIDARG)?;
+            let input_element_descs_count = num_elements_most;
             let input_element_descs_bytes = if input_element_descs_count == 0 {
                 Some(Vec::new())
             } else {
@@ -7639,9 +7637,10 @@ pub unsafe extern "system" fn device_create_input_layout<V: direct3d_11::Device>
                     ),
                 );
             }
-            let shader_bytecode_with_input_signature_count = Some(bytecode_length)
-                .filter(|count| *count <= 1 << 16)
+            let bytecode_length_most = Some(bytecode_length)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let shader_bytecode_with_input_signature_count = bytecode_length_most;
             let shader_bytecode_with_input_signature_bytes =
                 if shader_bytecode_with_input_signature_count == 0 {
                     Some(Vec::new())
@@ -7722,9 +7721,10 @@ pub unsafe extern "system" fn device_create_vertex_shader<V: direct3d_11::Device
     let body = move || {
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let shader_bytecode_count = Some(bytecode_length)
-                .filter(|count| *count <= 1 << 16)
+            let bytecode_length_most = Some(bytecode_length)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let shader_bytecode_count = bytecode_length_most;
             let shader_bytecode_bytes = if shader_bytecode_count == 0 {
                 Some(Vec::new())
             } else {
@@ -7812,9 +7812,10 @@ pub unsafe extern "system" fn device_create_geometry_shader<V: direct3d_11::Devi
     let body = move || {
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let shader_bytecode_count = Some(bytecode_length)
-                .filter(|count| *count <= 1 << 16)
+            let bytecode_length_most = Some(bytecode_length)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let shader_bytecode_count = bytecode_length_most;
             let shader_bytecode_bytes = if shader_bytecode_count == 0 {
                 Some(Vec::new())
             } else {
@@ -7909,9 +7910,10 @@ pub unsafe extern "system" fn device_create_geometry_shader_with_stream_output<
     let body = move || {
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let shader_bytecode_count = Some(bytecode_length)
-                .filter(|count| *count <= 1 << 16)
+            let bytecode_length_most = Some(bytecode_length)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let shader_bytecode_count = bytecode_length_most;
             let shader_bytecode_bytes = if shader_bytecode_count == 0 {
                 Some(Vec::new())
             } else {
@@ -7931,10 +7933,11 @@ pub unsafe extern "system" fn device_create_geometry_shader_with_stream_output<
                 .iter()
                 .map(|element| get_u8(element, usize::MIN))
                 .collect();
-            let so_declaration_count = usize::try_from(num_entries)
+            let num_entries_most = usize::try_from(num_entries)
                 .ok()
                 .filter(|count| *count <= 1 << 16)
                 .ok_or(E_INVALIDARG)?;
+            let so_declaration_count = num_entries_most;
             let so_declaration_bytes = if so_declaration_count == 0 || so_declaration.is_null() {
                 Some(Vec::new())
             } else {
@@ -7975,10 +7978,11 @@ pub unsafe extern "system" fn device_create_geometry_shader_with_stream_output<
                     ),
                 );
             }
-            let buffer_strides_count = usize::try_from(num_strides)
+            let num_strides_most = usize::try_from(num_strides)
                 .ok()
                 .filter(|count| *count <= 1 << 16)
                 .ok_or(E_INVALIDARG)?;
+            let buffer_strides_count = num_strides_most;
             let buffer_strides_bytes = if buffer_strides_count == 0 || buffer_strides.is_null() {
                 Some(Vec::new())
             } else {
@@ -8070,9 +8074,10 @@ pub unsafe extern "system" fn device_create_pixel_shader<V: direct3d_11::Device>
     let body = move || {
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let shader_bytecode_count = Some(bytecode_length)
-                .filter(|count| *count <= 1 << 16)
+            let bytecode_length_most = Some(bytecode_length)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let shader_bytecode_count = bytecode_length_most;
             let shader_bytecode_bytes = if shader_bytecode_count == 0 {
                 Some(Vec::new())
             } else {
@@ -8160,9 +8165,10 @@ pub unsafe extern "system" fn device_create_hull_shader<V: direct3d_11::Device>(
     let body = move || {
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let shader_bytecode_count = Some(bytecode_length)
-                .filter(|count| *count <= 1 << 16)
+            let bytecode_length_most = Some(bytecode_length)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let shader_bytecode_count = bytecode_length_most;
             let shader_bytecode_bytes = if shader_bytecode_count == 0 {
                 Some(Vec::new())
             } else {
@@ -8250,9 +8256,10 @@ pub unsafe extern "system" fn device_create_domain_shader<V: direct3d_11::Device
     let body = move || {
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let shader_bytecode_count = Some(bytecode_length)
-                .filter(|count| *count <= 1 << 16)
+            let bytecode_length_most = Some(bytecode_length)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let shader_bytecode_count = bytecode_length_most;
             let shader_bytecode_bytes = if shader_bytecode_count == 0 {
                 Some(Vec::new())
             } else {
@@ -8340,9 +8347,10 @@ pub unsafe extern "system" fn device_create_compute_shader<V: direct3d_11::Devic
     let body = move || {
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let shader_bytecode_count = Some(bytecode_length)
-                .filter(|count| *count <= 1 << 16)
+            let bytecode_length_most = Some(bytecode_length)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let shader_bytecode_count = bytecode_length_most;
             let shader_bytecode_bytes = if shader_bytecode_count == 0 {
                 Some(Vec::new())
             } else {
@@ -10078,10 +10086,11 @@ pub unsafe extern "system" fn device_set_private_data<V: direct3d_11::Device>(
             let guid = guid_read.then(|| decode_guid(&guid_bytes));
             let guid = guid.ok_or(E_INVALIDARG)?;
             let data_absent = data.is_null();
-            let data_count = usize::try_from(data_size)
+            let data_size_most = usize::try_from(data_size)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let data_count = data_size_most;
             let data_bytes = if data_count == 0 || data.is_null() {
                 Some(Vec::new())
             } else {
@@ -10652,10 +10661,11 @@ pub unsafe extern "system" fn device1_create_device_context_state<V: direct3d_11
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let flags = flags;
-            let feature_levels_count = usize::try_from(feature_levels_)
+            let feature_levels__most = usize::try_from(feature_levels_)
                 .ok()
                 .filter(|count| *count <= 1 << 16)
                 .ok_or(E_INVALIDARG)?;
+            let feature_levels_count = feature_levels__most;
             let feature_levels_bytes = if feature_levels_count == 0 {
                 Some(Vec::new())
             } else {
@@ -15145,10 +15155,11 @@ pub unsafe extern "system" fn device_child_set_private_data<V: direct3d_11::Devi
             let guid = guid_read.then(|| decode_guid(&guid_bytes));
             let guid = guid.ok_or(E_INVALIDARG)?;
             let data_absent = data.is_null();
-            let data_count = usize::try_from(data_size)
+            let data_size_most = usize::try_from(data_size)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let data_count = data_size_most;
             let data_bytes = if data_count == 0 || data.is_null() {
                 Some(Vec::new())
             } else {
@@ -15258,9 +15269,10 @@ pub unsafe extern "system" fn device_context_vs_set_constant_buffers<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let constant_buffers_count = usize::try_from(num_buffers)
+            let num_buffers_most = usize::try_from(num_buffers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let constant_buffers_count = num_buffers_most;
             let constant_buffers_bytes = if constant_buffers_count == 0 {
                 Some(Vec::new())
             } else if constant_buffers.is_null() {
@@ -15329,9 +15341,10 @@ pub unsafe extern "system" fn device_context_ps_set_shader_resources<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let shader_resource_views_count = usize::try_from(num_views)
+            let num_views_most = usize::try_from(num_views)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let shader_resource_views_count = num_views_most;
             let shader_resource_views_bytes = if shader_resource_views_count == 0 {
                 Some(Vec::new())
             } else if shader_resource_views.is_null() {
@@ -15409,9 +15422,10 @@ pub unsafe extern "system" fn device_context_ps_set_shader<V: direct3d_11::Devic
                     pixel_shader.addr(),
                 )?)
             };
-            let class_instances_count = usize::try_from(num_class_instances)
+            let num_class_instances_most = usize::try_from(num_class_instances)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let class_instances_count = num_class_instances_most;
             let class_instances_bytes = if class_instances_count == 0 {
                 Some(Vec::new())
             } else if class_instances.is_null() {
@@ -15479,9 +15493,10 @@ pub unsafe extern "system" fn device_context_ps_set_samplers<V: direct3d_11::Dev
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let samplers_count = usize::try_from(num_samplers)
+            let num_samplers_most = usize::try_from(num_samplers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let samplers_count = num_samplers_most;
             let samplers_bytes = if samplers_count == 0 {
                 Some(Vec::new())
             } else if samplers.is_null() {
@@ -15547,9 +15562,10 @@ pub unsafe extern "system" fn device_context_vs_set_shader<V: direct3d_11::Devic
                     vertex_shader.addr(),
                 )?)
             };
-            let class_instances_count = usize::try_from(num_class_instances)
+            let num_class_instances_most = usize::try_from(num_class_instances)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let class_instances_count = num_class_instances_most;
             let class_instances_bytes = if class_instances_count == 0 {
                 Some(Vec::new())
             } else if class_instances.is_null() {
@@ -15819,9 +15835,10 @@ pub unsafe extern "system" fn device_context_ps_set_constant_buffers<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let constant_buffers_count = usize::try_from(num_buffers)
+            let num_buffers_most = usize::try_from(num_buffers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let constant_buffers_count = num_buffers_most;
             let constant_buffers_bytes = if constant_buffers_count == 0 {
                 Some(Vec::new())
             } else if constant_buffers.is_null() {
@@ -15935,9 +15952,7 @@ pub unsafe extern "system" fn device_context_ia_set_vertex_buffers<
                 return None;
             }
             let start_slot = start_slot;
-            let vertex_buffers_count = usize::try_from(num_buffers)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let vertex_buffers_count = usize::try_from(num_buffers).ok()?;
             let vertex_buffers_bytes = if vertex_buffers_count == 0 {
                 Some(Vec::new())
             } else if vertex_buffers.is_null() {
@@ -15974,9 +15989,7 @@ pub unsafe extern "system" fn device_context_ia_set_vertex_buffers<
                     .iter()
                     .map(|held| held.as_ref().map(|held| held.value()))
                     .collect();
-            let strides_count = usize::try_from(num_buffers)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let strides_count = usize::try_from(num_buffers).ok()?;
             let strides_bytes = if strides_count == 0 || strides.is_null() {
                 Some(Vec::new())
             } else {
@@ -15995,9 +16008,7 @@ pub unsafe extern "system" fn device_context_ia_set_vertex_buffers<
                 .iter()
                 .map(|element| get_u32(element, usize::MIN))
                 .collect();
-            let offsets_count = usize::try_from(num_buffers)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let offsets_count = usize::try_from(num_buffers).ok()?;
             let offsets_bytes = if offsets_count == 0 || offsets.is_null() {
                 Some(Vec::new())
             } else {
@@ -16171,9 +16182,10 @@ pub unsafe extern "system" fn device_context_gs_set_constant_buffers<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let constant_buffers_count = usize::try_from(num_buffers)
+            let num_buffers_most = usize::try_from(num_buffers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let constant_buffers_count = num_buffers_most;
             let constant_buffers_bytes = if constant_buffers_count == 0 {
                 Some(Vec::new())
             } else if constant_buffers.is_null() {
@@ -16249,9 +16261,10 @@ pub unsafe extern "system" fn device_context_gs_set_shader<V: direct3d_11::Devic
                     )?,
                 )
             };
-            let class_instances_count = usize::try_from(num_class_instances)
+            let num_class_instances_most = usize::try_from(num_class_instances)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let class_instances_count = num_class_instances_most;
             let class_instances_bytes = if class_instances_count == 0 {
                 Some(Vec::new())
             } else if class_instances.is_null() {
@@ -16349,9 +16362,10 @@ pub unsafe extern "system" fn device_context_vs_set_shader_resources<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let shader_resource_views_count = usize::try_from(num_views)
+            let num_views_most = usize::try_from(num_views)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let shader_resource_views_count = num_views_most;
             let shader_resource_views_bytes = if shader_resource_views_count == 0 {
                 Some(Vec::new())
             } else if shader_resource_views.is_null() {
@@ -16422,9 +16436,10 @@ pub unsafe extern "system" fn device_context_vs_set_samplers<V: direct3d_11::Dev
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let samplers_count = usize::try_from(num_samplers)
+            let num_samplers_most = usize::try_from(num_samplers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let samplers_count = num_samplers_most;
             let samplers_bytes = if samplers_count == 0 {
                 Some(Vec::new())
             } else if samplers.is_null() {
@@ -16616,9 +16631,10 @@ pub unsafe extern "system" fn device_context_gs_set_shader_resources<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let shader_resource_views_count = usize::try_from(num_views)
+            let num_views_most = usize::try_from(num_views)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let shader_resource_views_count = num_views_most;
             let shader_resource_views_bytes = if shader_resource_views_count == 0 {
                 Some(Vec::new())
             } else if shader_resource_views.is_null() {
@@ -16689,9 +16705,10 @@ pub unsafe extern "system" fn device_context_gs_set_samplers<V: direct3d_11::Dev
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let samplers_count = usize::try_from(num_samplers)
+            let num_samplers_most = usize::try_from(num_samplers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let samplers_count = num_samplers_most;
             let samplers_bytes = if samplers_count == 0 {
                 Some(Vec::new())
             } else if samplers.is_null() {
@@ -16751,9 +16768,10 @@ pub unsafe extern "system" fn device_context_om_set_render_targets<
     let body = move || {
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
-            let render_target_views_count = usize::try_from(num_views)
+            let num_views_most = usize::try_from(num_views)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let render_target_views_count = num_views_most;
             let render_target_views_bytes = if render_target_views_count == 0 {
                 Some(Vec::new())
             } else if render_target_views.is_null() {
@@ -16849,9 +16867,7 @@ pub unsafe extern "system" fn device_context_om_set_render_targets_and_unordered
             {
                 return None;
             }
-            let render_target_views_count = usize::try_from(num_rt_vs)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let render_target_views_count = usize::try_from(num_rt_vs).ok()?;
             let render_target_views_bytes = if render_target_views_count == 0 || num_rt_vs_keep {
                 Some(Vec::new())
             } else if render_target_views.is_null() {
@@ -16900,9 +16916,7 @@ pub unsafe extern "system" fn device_context_om_set_render_targets_and_unordered
                 >(KEY, depth_stencil_view.addr())?)
             };
             let uav_start_slot = uav_start_slot;
-            let unordered_access_views_count = usize::try_from(num_ua_vs)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let unordered_access_views_count = usize::try_from(num_ua_vs).ok()?;
             let unordered_access_views_bytes = if unordered_access_views_count == 0
                 || num_ua_vs_keep
             {
@@ -16949,9 +16963,7 @@ pub unsafe extern "system" fn device_context_om_set_render_targets_and_unordered
                 None
             } else {
                 Some({
-                    let uav_initial_counts_count = usize::try_from(num_ua_vs)
-                        .ok()
-                        .filter(|count| *count <= 1 << 16)?;
+                    let uav_initial_counts_count = usize::try_from(num_ua_vs).ok()?;
                     let uav_initial_counts_bytes = if uav_initial_counts_count == 0
                         || uav_initial_counts.is_null()
                     {
@@ -17102,9 +17114,10 @@ pub unsafe extern "system" fn device_context_so_set_targets<V: direct3d_11::Devi
     let body = move || {
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
-            let so_targets_count = usize::try_from(num_buffers)
+            let num_buffers_most = usize::try_from(num_buffers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let so_targets_count = num_buffers_most;
             let so_targets_bytes = if so_targets_count == 0 {
                 Some(Vec::new())
             } else if so_targets.is_null() {
@@ -17138,9 +17151,7 @@ pub unsafe extern "system" fn device_context_so_set_targets<V: direct3d_11::Devi
                     .iter()
                     .map(|held| held.as_ref().map(|held| held.value()))
                     .collect();
-            let offsets_count = usize::try_from(num_buffers)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let offsets_count = num_buffers_most;
             let offsets_bytes = if offsets_count == 0 || offsets.is_null() {
                 Some(Vec::new())
             } else {
@@ -17374,9 +17385,10 @@ pub unsafe extern "system" fn device_context_rs_set_viewports<V: direct3d_11::De
     let body = move || {
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
-            let viewports_count = usize::try_from(num_viewports)
+            let num_viewports_most = usize::try_from(num_viewports)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let viewports_count = num_viewports_most;
             let viewports_bytes = if viewports_count == 0 || viewports.is_null() {
                 Some(Vec::new())
             } else {
@@ -17421,9 +17433,10 @@ pub unsafe extern "system" fn device_context_rs_set_scissor_rects<V: direct3d_11
     let body = move || {
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
-            let rects_count = usize::try_from(num_rects)
+            let num_rects_most = usize::try_from(num_rects)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let rects_count = num_rects_most;
             let rects_bytes = if rects_count == 0 || rects.is_null() {
                 Some(Vec::new())
             } else {
@@ -18005,9 +18018,10 @@ pub unsafe extern "system" fn device_context_hs_set_shader_resources<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let shader_resource_views_count = usize::try_from(num_views)
+            let num_views_most = usize::try_from(num_views)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let shader_resource_views_count = num_views_most;
             let shader_resource_views_bytes = if shader_resource_views_count == 0 {
                 Some(Vec::new())
             } else if shader_resource_views.is_null() {
@@ -18085,9 +18099,10 @@ pub unsafe extern "system" fn device_context_hs_set_shader<V: direct3d_11::Devic
                     hull_shader.addr(),
                 )?)
             };
-            let class_instances_count = usize::try_from(num_class_instances)
+            let num_class_instances_most = usize::try_from(num_class_instances)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let class_instances_count = num_class_instances_most;
             let class_instances_bytes = if class_instances_count == 0 {
                 Some(Vec::new())
             } else if class_instances.is_null() {
@@ -18155,9 +18170,10 @@ pub unsafe extern "system" fn device_context_hs_set_samplers<V: direct3d_11::Dev
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let samplers_count = usize::try_from(num_samplers)
+            let num_samplers_most = usize::try_from(num_samplers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let samplers_count = num_samplers_most;
             let samplers_bytes = if samplers_count == 0 {
                 Some(Vec::new())
             } else if samplers.is_null() {
@@ -18218,9 +18234,10 @@ pub unsafe extern "system" fn device_context_hs_set_constant_buffers<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let constant_buffers_count = usize::try_from(num_buffers)
+            let num_buffers_most = usize::try_from(num_buffers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let constant_buffers_count = num_buffers_most;
             let constant_buffers_bytes = if constant_buffers_count == 0 {
                 Some(Vec::new())
             } else if constant_buffers.is_null() {
@@ -18289,9 +18306,10 @@ pub unsafe extern "system" fn device_context_ds_set_shader_resources<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let shader_resource_views_count = usize::try_from(num_views)
+            let num_views_most = usize::try_from(num_views)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let shader_resource_views_count = num_views_most;
             let shader_resource_views_bytes = if shader_resource_views_count == 0 {
                 Some(Vec::new())
             } else if shader_resource_views.is_null() {
@@ -18369,9 +18387,10 @@ pub unsafe extern "system" fn device_context_ds_set_shader<V: direct3d_11::Devic
                     domain_shader.addr(),
                 )?)
             };
-            let class_instances_count = usize::try_from(num_class_instances)
+            let num_class_instances_most = usize::try_from(num_class_instances)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let class_instances_count = num_class_instances_most;
             let class_instances_bytes = if class_instances_count == 0 {
                 Some(Vec::new())
             } else if class_instances.is_null() {
@@ -18439,9 +18458,10 @@ pub unsafe extern "system" fn device_context_ds_set_samplers<V: direct3d_11::Dev
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let samplers_count = usize::try_from(num_samplers)
+            let num_samplers_most = usize::try_from(num_samplers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let samplers_count = num_samplers_most;
             let samplers_bytes = if samplers_count == 0 {
                 Some(Vec::new())
             } else if samplers.is_null() {
@@ -18502,9 +18522,10 @@ pub unsafe extern "system" fn device_context_ds_set_constant_buffers<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let constant_buffers_count = usize::try_from(num_buffers)
+            let num_buffers_most = usize::try_from(num_buffers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let constant_buffers_count = num_buffers_most;
             let constant_buffers_bytes = if constant_buffers_count == 0 {
                 Some(Vec::new())
             } else if constant_buffers.is_null() {
@@ -18573,9 +18594,10 @@ pub unsafe extern "system" fn device_context_cs_set_shader_resources<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let shader_resource_views_count = usize::try_from(num_views)
+            let num_views_most = usize::try_from(num_views)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let shader_resource_views_count = num_views_most;
             let shader_resource_views_bytes = if shader_resource_views_count == 0 {
                 Some(Vec::new())
             } else if shader_resource_views.is_null() {
@@ -18649,9 +18671,10 @@ pub unsafe extern "system" fn device_context_cs_set_unordered_access_views<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let unordered_access_views_count = usize::try_from(num_ua_vs)
+            let num_ua_vs_most = usize::try_from(num_ua_vs)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let unordered_access_views_count = num_ua_vs_most;
             let unordered_access_views_bytes = if unordered_access_views_count == 0 {
                 Some(Vec::new())
             } else if unordered_access_views.is_null() {
@@ -18692,9 +18715,7 @@ pub unsafe extern "system" fn device_context_cs_set_unordered_access_views<
                 .iter()
                 .map(|held| held.as_ref().map(|held| held.value()))
                 .collect();
-            let uav_initial_counts_count = usize::try_from(num_ua_vs)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let uav_initial_counts_count = num_ua_vs_most;
             let uav_initial_counts_bytes = if uav_initial_counts_count == 0
                 || uav_initial_counts.is_null()
             {
@@ -18756,9 +18777,10 @@ pub unsafe extern "system" fn device_context_cs_set_shader<V: direct3d_11::Devic
                     )?,
                 )
             };
-            let class_instances_count = usize::try_from(num_class_instances)
+            let num_class_instances_most = usize::try_from(num_class_instances)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let class_instances_count = num_class_instances_most;
             let class_instances_bytes = if class_instances_count == 0 {
                 Some(Vec::new())
             } else if class_instances.is_null() {
@@ -18826,9 +18848,10 @@ pub unsafe extern "system" fn device_context_cs_set_samplers<V: direct3d_11::Dev
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let samplers_count = usize::try_from(num_samplers)
+            let num_samplers_most = usize::try_from(num_samplers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let samplers_count = num_samplers_most;
             let samplers_bytes = if samplers_count == 0 {
                 Some(Vec::new())
             } else if samplers.is_null() {
@@ -18889,9 +18912,10 @@ pub unsafe extern "system" fn device_context_cs_set_constant_buffers<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let constant_buffers_count = usize::try_from(num_buffers)
+            let num_buffers_most = usize::try_from(num_buffers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let constant_buffers_count = num_buffers_most;
             let constant_buffers_bytes = if constant_buffers_count == 0 {
                 Some(Vec::new())
             } else if constant_buffers.is_null() {
@@ -18957,10 +18981,11 @@ pub unsafe extern "system" fn device_context_vs_get_constant_buffers<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let constant_buffers_length: Option<usize> = usize::try_from(num_buffers)
+        let num_buffers_most: Option<usize> = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let constant_buffers_length: Option<usize> =
+            num_buffers_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let constant_buffers_length = constant_buffers_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -19044,10 +19069,11 @@ pub unsafe extern "system" fn device_context_ps_get_shader_resources<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let shader_resource_views_length: Option<usize> = usize::try_from(num_views)
+        let num_views_most: Option<usize> = usize::try_from(num_views)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let shader_resource_views_length: Option<usize> =
+            num_views_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let shader_resource_views_length = shader_resource_views_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -19134,10 +19160,11 @@ pub unsafe extern "system" fn device_context_ps_get_samplers<V: direct3d_11::Dev
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let samplers_length: Option<usize> = usize::try_from(num_samplers)
+        let num_samplers_most: Option<usize> = usize::try_from(num_samplers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let samplers_length: Option<usize> =
+            num_samplers_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let samplers_length = samplers_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -19217,10 +19244,11 @@ pub unsafe extern "system" fn device_context_ps_get_constant_buffers<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let constant_buffers_length: Option<usize> = usize::try_from(num_buffers)
+        let num_buffers_most: Option<usize> = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let constant_buffers_length: Option<usize> =
+            num_buffers_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let constant_buffers_length = constant_buffers_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -19356,18 +19384,13 @@ pub unsafe extern "system" fn device_context_ia_get_vertex_buffers<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let vertex_buffers_length: Option<usize> = usize::try_from(num_buffers)
+        let num_buffers_most: Option<usize> = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
-        let strides_length: Option<usize> = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
-        let offsets_length: Option<usize> = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
+            .filter(|count| *count <= 1 << 16);
+        let vertex_buffers_length: Option<usize> =
+            num_buffers_most.map(|count| count * size_of::<usize>());
+        let strides_length: Option<usize> = num_buffers_most.map(|count| count * 4);
+        let offsets_length: Option<usize> = num_buffers_most.map(|count| count * 4);
         let answer = guarded(None, move || {
             let vertex_buffers_length = vertex_buffers_length?;
             let strides_length = strides_length?;
@@ -19566,10 +19589,11 @@ pub unsafe extern "system" fn device_context_gs_get_constant_buffers<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let constant_buffers_length: Option<usize> = usize::try_from(num_buffers)
+        let num_buffers_most: Option<usize> = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let constant_buffers_length: Option<usize> =
+            num_buffers_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let constant_buffers_length = constant_buffers_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -19692,10 +19716,11 @@ pub unsafe extern "system" fn device_context_vs_get_shader_resources<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let shader_resource_views_length: Option<usize> = usize::try_from(num_views)
+        let num_views_most: Option<usize> = usize::try_from(num_views)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let shader_resource_views_length: Option<usize> =
+            num_views_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let shader_resource_views_length = shader_resource_views_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -19782,10 +19807,11 @@ pub unsafe extern "system" fn device_context_vs_get_samplers<V: direct3d_11::Dev
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let samplers_length: Option<usize> = usize::try_from(num_samplers)
+        let num_samplers_most: Option<usize> = usize::try_from(num_samplers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let samplers_length: Option<usize> =
+            num_samplers_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let samplers_length = samplers_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -19935,10 +19961,11 @@ pub unsafe extern "system" fn device_context_gs_get_shader_resources<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let shader_resource_views_length: Option<usize> = usize::try_from(num_views)
+        let num_views_most: Option<usize> = usize::try_from(num_views)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let shader_resource_views_length: Option<usize> =
+            num_views_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let shader_resource_views_length = shader_resource_views_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -20025,10 +20052,11 @@ pub unsafe extern "system" fn device_context_gs_get_samplers<V: direct3d_11::Dev
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let samplers_length: Option<usize> = usize::try_from(num_samplers)
+        let num_samplers_most: Option<usize> = usize::try_from(num_samplers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let samplers_length: Option<usize> =
+            num_samplers_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let samplers_length = samplers_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -20108,10 +20136,11 @@ pub unsafe extern "system" fn device_context_om_get_render_targets<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let render_target_views_length: Option<usize> = usize::try_from(num_views)
+        let num_views_most: Option<usize> = usize::try_from(num_views)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let render_target_views_length: Option<usize> =
+            num_views_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let render_target_views_length = render_target_views_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -20233,14 +20262,16 @@ pub unsafe extern "system" fn device_context_om_get_render_targets_and_unordered
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let render_target_views_length: Option<usize> = usize::try_from(num_rt_vs)
+        let num_rt_vs_most: Option<usize> = usize::try_from(num_rt_vs)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
-        let unordered_access_views_length: Option<usize> = usize::try_from(num_ua_vs)
+            .filter(|count| *count <= 1 << 16);
+        let render_target_views_length: Option<usize> =
+            num_rt_vs_most.map(|count| count * size_of::<usize>());
+        let num_ua_vs_most: Option<usize> = usize::try_from(num_ua_vs)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let unordered_access_views_length: Option<usize> =
+            num_ua_vs_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let render_target_views_length = render_target_views_length?;
             let unordered_access_views_length = unordered_access_views_length?;
@@ -20583,10 +20614,11 @@ pub unsafe extern "system" fn device_context_so_get_targets<V: direct3d_11::Devi
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let so_targets_length: Option<usize> = usize::try_from(num_buffers)
+        let num_buffers_most: Option<usize> = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let so_targets_length: Option<usize> =
+            num_buffers_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let so_targets_length = so_targets_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -20719,15 +20751,15 @@ pub unsafe extern "system" fn device_context_rs_get_viewports<V: direct3d_11::De
         )]
         // SAFETY: the metadata's `pNumViewports` is a UINT in and out: four bytes, readable for the call, or null.
         let num_viewports_read = unsafe { read_bytes(num_viewports, &mut num_viewports_room) };
+        let num_viewports_most: Option<usize> = usize::try_from(get_u32(&num_viewports_room, 0))
+            .ok()
+            .filter(|room| *room <= 1 << 16);
         let viewports_length: Option<usize> = if !num_viewports_read {
             None
         } else if viewports.is_null() {
             Some(0)
         } else {
-            usize::try_from(get_u32(&num_viewports_room, 0))
-                .ok()
-                .filter(|room| *room <= 1 << 16)
-                .map(|room| room * 24)
+            num_viewports_most.map(|room| room * 24)
         };
         let answer = guarded(None, move || {
             let viewports_length = viewports_length?;
@@ -20798,15 +20830,15 @@ pub unsafe extern "system" fn device_context_rs_get_scissor_rects<V: direct3d_11
         )]
         // SAFETY: the metadata's `pNumRects` is a UINT in and out: four bytes, readable for the call, or null.
         let num_rects_read = unsafe { read_bytes(num_rects, &mut num_rects_room) };
+        let num_rects_most: Option<usize> = usize::try_from(get_u32(&num_rects_room, 0))
+            .ok()
+            .filter(|room| *room <= 1 << 16);
         let rects_length: Option<usize> = if !num_rects_read {
             None
         } else if rects.is_null() {
             Some(0)
         } else {
-            usize::try_from(get_u32(&num_rects_room, 0))
-                .ok()
-                .filter(|room| *room <= 1 << 16)
-                .map(|room| room * 16)
+            num_rects_most.map(|room| room * 16)
         };
         let answer = guarded(None, move || {
             let rects_length = rects_length?;
@@ -20873,10 +20905,11 @@ pub unsafe extern "system" fn device_context_hs_get_shader_resources<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let shader_resource_views_length: Option<usize> = usize::try_from(num_views)
+        let num_views_most: Option<usize> = usize::try_from(num_views)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let shader_resource_views_length: Option<usize> =
+            num_views_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let shader_resource_views_length = shader_resource_views_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -20963,10 +20996,11 @@ pub unsafe extern "system" fn device_context_hs_get_samplers<V: direct3d_11::Dev
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let samplers_length: Option<usize> = usize::try_from(num_samplers)
+        let num_samplers_most: Option<usize> = usize::try_from(num_samplers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let samplers_length: Option<usize> =
+            num_samplers_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let samplers_length = samplers_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -21046,10 +21080,11 @@ pub unsafe extern "system" fn device_context_hs_get_constant_buffers<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let constant_buffers_length: Option<usize> = usize::try_from(num_buffers)
+        let num_buffers_most: Option<usize> = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let constant_buffers_length: Option<usize> =
+            num_buffers_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let constant_buffers_length = constant_buffers_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -21133,10 +21168,11 @@ pub unsafe extern "system" fn device_context_ds_get_shader_resources<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let shader_resource_views_length: Option<usize> = usize::try_from(num_views)
+        let num_views_most: Option<usize> = usize::try_from(num_views)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let shader_resource_views_length: Option<usize> =
+            num_views_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let shader_resource_views_length = shader_resource_views_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -21223,10 +21259,11 @@ pub unsafe extern "system" fn device_context_ds_get_samplers<V: direct3d_11::Dev
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let samplers_length: Option<usize> = usize::try_from(num_samplers)
+        let num_samplers_most: Option<usize> = usize::try_from(num_samplers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let samplers_length: Option<usize> =
+            num_samplers_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let samplers_length = samplers_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -21306,10 +21343,11 @@ pub unsafe extern "system" fn device_context_ds_get_constant_buffers<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let constant_buffers_length: Option<usize> = usize::try_from(num_buffers)
+        let num_buffers_most: Option<usize> = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let constant_buffers_length: Option<usize> =
+            num_buffers_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let constant_buffers_length = constant_buffers_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -21393,10 +21431,11 @@ pub unsafe extern "system" fn device_context_cs_get_shader_resources<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let shader_resource_views_length: Option<usize> = usize::try_from(num_views)
+        let num_views_most: Option<usize> = usize::try_from(num_views)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let shader_resource_views_length: Option<usize> =
+            num_views_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let shader_resource_views_length = shader_resource_views_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -21485,10 +21524,11 @@ pub unsafe extern "system" fn device_context_cs_get_unordered_access_views<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let unordered_access_views_length: Option<usize> = usize::try_from(num_ua_vs)
+        let num_ua_vs_most: Option<usize> = usize::try_from(num_ua_vs)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let unordered_access_views_length: Option<usize> =
+            num_ua_vs_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let unordered_access_views_length = unordered_access_views_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -21576,10 +21616,11 @@ pub unsafe extern "system" fn device_context_cs_get_samplers<V: direct3d_11::Dev
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let samplers_length: Option<usize> = usize::try_from(num_samplers)
+        let num_samplers_most: Option<usize> = usize::try_from(num_samplers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let samplers_length: Option<usize> =
+            num_samplers_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let samplers_length = samplers_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -21659,10 +21700,11 @@ pub unsafe extern "system" fn device_context_cs_get_constant_buffers<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let constant_buffers_length: Option<usize> = usize::try_from(num_buffers)
+        let num_buffers_most: Option<usize> = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let constant_buffers_length: Option<usize> =
+            num_buffers_most.map(|count| count * size_of::<usize>());
         let answer = guarded(None, move || {
             let constant_buffers_length = constant_buffers_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -22235,9 +22277,10 @@ pub unsafe extern "system" fn device_context1_vs_set_constant_buffers1<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let constant_buffers_count = usize::try_from(num_buffers)
+            let num_buffers_most = usize::try_from(num_buffers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let constant_buffers_count = num_buffers_most;
             let constant_buffers_bytes = if constant_buffers_count == 0 {
                 Some(Vec::new())
             } else if constant_buffers.is_null() {
@@ -22274,9 +22317,7 @@ pub unsafe extern "system" fn device_context1_vs_set_constant_buffers1<
                     .iter()
                     .map(|held| held.as_ref().map(|held| held.value()))
                     .collect();
-            let first_constant_count = usize::try_from(num_buffers)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let first_constant_count = num_buffers_most;
             let first_constant_bytes = if first_constant_count == 0 || first_constant.is_null() {
                 Some(Vec::new())
             } else {
@@ -22295,9 +22336,7 @@ pub unsafe extern "system" fn device_context1_vs_set_constant_buffers1<
                 .iter()
                 .map(|element| get_u32(element, usize::MIN))
                 .collect();
-            let num_constants_count = usize::try_from(num_buffers)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let num_constants_count = num_buffers_most;
             let num_constants_bytes = if num_constants_count == 0 || num_constants.is_null() {
                 Some(Vec::new())
             } else {
@@ -22353,9 +22392,10 @@ pub unsafe extern "system" fn device_context1_hs_set_constant_buffers1<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let constant_buffers_count = usize::try_from(num_buffers)
+            let num_buffers_most = usize::try_from(num_buffers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let constant_buffers_count = num_buffers_most;
             let constant_buffers_bytes = if constant_buffers_count == 0 {
                 Some(Vec::new())
             } else if constant_buffers.is_null() {
@@ -22392,9 +22432,7 @@ pub unsafe extern "system" fn device_context1_hs_set_constant_buffers1<
                     .iter()
                     .map(|held| held.as_ref().map(|held| held.value()))
                     .collect();
-            let first_constant_count = usize::try_from(num_buffers)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let first_constant_count = num_buffers_most;
             let first_constant_bytes = if first_constant_count == 0 || first_constant.is_null() {
                 Some(Vec::new())
             } else {
@@ -22413,9 +22451,7 @@ pub unsafe extern "system" fn device_context1_hs_set_constant_buffers1<
                 .iter()
                 .map(|element| get_u32(element, usize::MIN))
                 .collect();
-            let num_constants_count = usize::try_from(num_buffers)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let num_constants_count = num_buffers_most;
             let num_constants_bytes = if num_constants_count == 0 || num_constants.is_null() {
                 Some(Vec::new())
             } else {
@@ -22471,9 +22507,10 @@ pub unsafe extern "system" fn device_context1_ds_set_constant_buffers1<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let constant_buffers_count = usize::try_from(num_buffers)
+            let num_buffers_most = usize::try_from(num_buffers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let constant_buffers_count = num_buffers_most;
             let constant_buffers_bytes = if constant_buffers_count == 0 {
                 Some(Vec::new())
             } else if constant_buffers.is_null() {
@@ -22510,9 +22547,7 @@ pub unsafe extern "system" fn device_context1_ds_set_constant_buffers1<
                     .iter()
                     .map(|held| held.as_ref().map(|held| held.value()))
                     .collect();
-            let first_constant_count = usize::try_from(num_buffers)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let first_constant_count = num_buffers_most;
             let first_constant_bytes = if first_constant_count == 0 || first_constant.is_null() {
                 Some(Vec::new())
             } else {
@@ -22531,9 +22566,7 @@ pub unsafe extern "system" fn device_context1_ds_set_constant_buffers1<
                 .iter()
                 .map(|element| get_u32(element, usize::MIN))
                 .collect();
-            let num_constants_count = usize::try_from(num_buffers)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let num_constants_count = num_buffers_most;
             let num_constants_bytes = if num_constants_count == 0 || num_constants.is_null() {
                 Some(Vec::new())
             } else {
@@ -22589,9 +22622,10 @@ pub unsafe extern "system" fn device_context1_gs_set_constant_buffers1<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let constant_buffers_count = usize::try_from(num_buffers)
+            let num_buffers_most = usize::try_from(num_buffers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let constant_buffers_count = num_buffers_most;
             let constant_buffers_bytes = if constant_buffers_count == 0 {
                 Some(Vec::new())
             } else if constant_buffers.is_null() {
@@ -22628,9 +22662,7 @@ pub unsafe extern "system" fn device_context1_gs_set_constant_buffers1<
                     .iter()
                     .map(|held| held.as_ref().map(|held| held.value()))
                     .collect();
-            let first_constant_count = usize::try_from(num_buffers)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let first_constant_count = num_buffers_most;
             let first_constant_bytes = if first_constant_count == 0 || first_constant.is_null() {
                 Some(Vec::new())
             } else {
@@ -22649,9 +22681,7 @@ pub unsafe extern "system" fn device_context1_gs_set_constant_buffers1<
                 .iter()
                 .map(|element| get_u32(element, usize::MIN))
                 .collect();
-            let num_constants_count = usize::try_from(num_buffers)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let num_constants_count = num_buffers_most;
             let num_constants_bytes = if num_constants_count == 0 || num_constants.is_null() {
                 Some(Vec::new())
             } else {
@@ -22707,9 +22737,10 @@ pub unsafe extern "system" fn device_context1_ps_set_constant_buffers1<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let constant_buffers_count = usize::try_from(num_buffers)
+            let num_buffers_most = usize::try_from(num_buffers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let constant_buffers_count = num_buffers_most;
             let constant_buffers_bytes = if constant_buffers_count == 0 {
                 Some(Vec::new())
             } else if constant_buffers.is_null() {
@@ -22746,9 +22777,7 @@ pub unsafe extern "system" fn device_context1_ps_set_constant_buffers1<
                     .iter()
                     .map(|held| held.as_ref().map(|held| held.value()))
                     .collect();
-            let first_constant_count = usize::try_from(num_buffers)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let first_constant_count = num_buffers_most;
             let first_constant_bytes = if first_constant_count == 0 || first_constant.is_null() {
                 Some(Vec::new())
             } else {
@@ -22767,9 +22796,7 @@ pub unsafe extern "system" fn device_context1_ps_set_constant_buffers1<
                 .iter()
                 .map(|element| get_u32(element, usize::MIN))
                 .collect();
-            let num_constants_count = usize::try_from(num_buffers)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let num_constants_count = num_buffers_most;
             let num_constants_bytes = if num_constants_count == 0 || num_constants.is_null() {
                 Some(Vec::new())
             } else {
@@ -22825,9 +22852,10 @@ pub unsafe extern "system" fn device_context1_cs_set_constant_buffers1<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let constant_buffers_count = usize::try_from(num_buffers)
+            let num_buffers_most = usize::try_from(num_buffers)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let constant_buffers_count = num_buffers_most;
             let constant_buffers_bytes = if constant_buffers_count == 0 {
                 Some(Vec::new())
             } else if constant_buffers.is_null() {
@@ -22864,9 +22892,7 @@ pub unsafe extern "system" fn device_context1_cs_set_constant_buffers1<
                     .iter()
                     .map(|held| held.as_ref().map(|held| held.value()))
                     .collect();
-            let first_constant_count = usize::try_from(num_buffers)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let first_constant_count = num_buffers_most;
             let first_constant_bytes = if first_constant_count == 0 || first_constant.is_null() {
                 Some(Vec::new())
             } else {
@@ -22885,9 +22911,7 @@ pub unsafe extern "system" fn device_context1_cs_set_constant_buffers1<
                 .iter()
                 .map(|element| get_u32(element, usize::MIN))
                 .collect();
-            let num_constants_count = usize::try_from(num_buffers)
-                .ok()
-                .filter(|count| *count <= 1 << 16)?;
+            let num_constants_count = num_buffers_most;
             let num_constants_bytes = if num_constants_count == 0 || num_constants.is_null() {
                 Some(Vec::new())
             } else {
@@ -22940,18 +22964,13 @@ pub unsafe extern "system" fn device_context1_vs_get_constant_buffers1<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let constant_buffers_length: Option<usize> = usize::try_from(num_buffers)
+        let num_buffers_most: Option<usize> = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
-        let first_constant_length: Option<usize> = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
-        let num_constants_length: Option<usize> = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
+            .filter(|count| *count <= 1 << 16);
+        let constant_buffers_length: Option<usize> =
+            num_buffers_most.map(|count| count * size_of::<usize>());
+        let first_constant_length: Option<usize> = num_buffers_most.map(|count| count * 4);
+        let num_constants_length: Option<usize> = num_buffers_most.map(|count| count * 4);
         let answer = guarded(None, move || {
             let constant_buffers_length = constant_buffers_length?;
             let first_constant_length = first_constant_length?;
@@ -23079,18 +23098,13 @@ pub unsafe extern "system" fn device_context1_hs_get_constant_buffers1<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let constant_buffers_length: Option<usize> = usize::try_from(num_buffers)
+        let num_buffers_most: Option<usize> = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
-        let first_constant_length: Option<usize> = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
-        let num_constants_length: Option<usize> = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
+            .filter(|count| *count <= 1 << 16);
+        let constant_buffers_length: Option<usize> =
+            num_buffers_most.map(|count| count * size_of::<usize>());
+        let first_constant_length: Option<usize> = num_buffers_most.map(|count| count * 4);
+        let num_constants_length: Option<usize> = num_buffers_most.map(|count| count * 4);
         let answer = guarded(None, move || {
             let constant_buffers_length = constant_buffers_length?;
             let first_constant_length = first_constant_length?;
@@ -23218,18 +23232,13 @@ pub unsafe extern "system" fn device_context1_ds_get_constant_buffers1<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let constant_buffers_length: Option<usize> = usize::try_from(num_buffers)
+        let num_buffers_most: Option<usize> = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
-        let first_constant_length: Option<usize> = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
-        let num_constants_length: Option<usize> = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
+            .filter(|count| *count <= 1 << 16);
+        let constant_buffers_length: Option<usize> =
+            num_buffers_most.map(|count| count * size_of::<usize>());
+        let first_constant_length: Option<usize> = num_buffers_most.map(|count| count * 4);
+        let num_constants_length: Option<usize> = num_buffers_most.map(|count| count * 4);
         let answer = guarded(None, move || {
             let constant_buffers_length = constant_buffers_length?;
             let first_constant_length = first_constant_length?;
@@ -23357,18 +23366,13 @@ pub unsafe extern "system" fn device_context1_gs_get_constant_buffers1<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let constant_buffers_length: Option<usize> = usize::try_from(num_buffers)
+        let num_buffers_most: Option<usize> = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
-        let first_constant_length: Option<usize> = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
-        let num_constants_length: Option<usize> = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
+            .filter(|count| *count <= 1 << 16);
+        let constant_buffers_length: Option<usize> =
+            num_buffers_most.map(|count| count * size_of::<usize>());
+        let first_constant_length: Option<usize> = num_buffers_most.map(|count| count * 4);
+        let num_constants_length: Option<usize> = num_buffers_most.map(|count| count * 4);
         let answer = guarded(None, move || {
             let constant_buffers_length = constant_buffers_length?;
             let first_constant_length = first_constant_length?;
@@ -23496,18 +23500,13 @@ pub unsafe extern "system" fn device_context1_ps_get_constant_buffers1<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let constant_buffers_length: Option<usize> = usize::try_from(num_buffers)
+        let num_buffers_most: Option<usize> = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
-        let first_constant_length: Option<usize> = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
-        let num_constants_length: Option<usize> = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
+            .filter(|count| *count <= 1 << 16);
+        let constant_buffers_length: Option<usize> =
+            num_buffers_most.map(|count| count * size_of::<usize>());
+        let first_constant_length: Option<usize> = num_buffers_most.map(|count| count * 4);
+        let num_constants_length: Option<usize> = num_buffers_most.map(|count| count * 4);
         let answer = guarded(None, move || {
             let constant_buffers_length = constant_buffers_length?;
             let first_constant_length = first_constant_length?;
@@ -23635,18 +23634,13 @@ pub unsafe extern "system" fn device_context1_cs_get_constant_buffers1<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let constant_buffers_length: Option<usize> = usize::try_from(num_buffers)
+        let num_buffers_most: Option<usize> = usize::try_from(num_buffers)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
-        let first_constant_length: Option<usize> = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
-        let num_constants_length: Option<usize> = usize::try_from(num_buffers)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
+            .filter(|count| *count <= 1 << 16);
+        let constant_buffers_length: Option<usize> =
+            num_buffers_most.map(|count| count * size_of::<usize>());
+        let first_constant_length: Option<usize> = num_buffers_most.map(|count| count * 4);
+        let num_constants_length: Option<usize> = num_buffers_most.map(|count| count * 4);
         let answer = guarded(None, move || {
             let constant_buffers_length = constant_buffers_length?;
             let first_constant_length = first_constant_length?;
@@ -23844,9 +23838,10 @@ pub unsafe extern "system" fn device_context1_clear_view<V: direct3d_11::DeviceC
                 core::array::from_fn(|index| get_f32(&bytes[index * 4..], usize::MIN))
             });
             let color = color?;
-            let rect_count = usize::try_from(num_rects)
+            let num_rects_most = usize::try_from(num_rects)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let rect_count = num_rects_most;
             let rect_bytes = if rect_count == 0 || rect.is_null() {
                 Some(Vec::new())
             } else {
@@ -23893,9 +23888,10 @@ pub unsafe extern "system" fn device_context1_discard_view1<V: direct3d_11::Devi
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let resource_view_found = ViewRefFound::<V::Api>::find(resource_view.addr())?;
-            let rects_count = usize::try_from(num_rects)
+            let num_rects_most = usize::try_from(num_rects)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let rects_count = num_rects_most;
             let rects_bytes = if rects_count == 0 || rects.is_null() {
                 Some(Vec::new())
             } else {
@@ -23954,11 +23950,11 @@ pub unsafe extern "system" fn device_context2_update_tile_mappings<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let tiled_resource_found =
                 ResourceRefFound::<V::Api>::find(tiled_resource.addr()).ok_or(E_INVALIDARG)?;
-            let tiled_resource_region_start_coordinates_count =
-                usize::try_from(num_tiled_resource_regions)
-                    .ok()
-                    .filter(|count| *count <= 1 << 16)
-                    .ok_or(E_INVALIDARG)?;
+            let num_tiled_resource_regions_most = usize::try_from(num_tiled_resource_regions)
+                .ok()
+                .filter(|count| *count <= 1 << 16)
+                .ok_or(E_INVALIDARG)?;
+            let tiled_resource_region_start_coordinates_count = num_tiled_resource_regions_most;
             let tiled_resource_region_start_coordinates_bytes =
                 if tiled_resource_region_start_coordinates_count == 0
                     || tiled_resource_region_start_coordinates.is_null()
@@ -23989,10 +23985,7 @@ pub unsafe extern "system" fn device_context2_update_tile_mappings<
                         )
                     })
                     .collect();
-            let tiled_resource_region_sizes_count = usize::try_from(num_tiled_resource_regions)
-                .ok()
-                .filter(|count| *count <= 1 << 16)
-                .ok_or(E_INVALIDARG)?;
+            let tiled_resource_region_sizes_count = num_tiled_resource_regions_most;
             let tiled_resource_region_sizes_bytes = if tiled_resource_region_sizes_count == 0
                 || tiled_resource_region_sizes.is_null()
             {
@@ -24027,10 +24020,11 @@ pub unsafe extern "system" fn device_context2_update_tile_mappings<
                         .ok_or(E_INVALIDARG)?,
                 )
             };
-            let range_flags_count = usize::try_from(num_ranges)
+            let num_ranges_most = usize::try_from(num_ranges)
                 .ok()
                 .filter(|count| *count <= 1 << 16)
                 .ok_or(E_INVALIDARG)?;
+            let range_flags_count = num_ranges_most;
             let range_flags_bytes = if range_flags_count == 0 || range_flags.is_null() {
                 Some(Vec::new())
             } else {
@@ -24050,10 +24044,7 @@ pub unsafe extern "system" fn device_context2_update_tile_mappings<
                 .iter()
                 .map(|element| get_u32(element, usize::MIN))
                 .collect();
-            let tile_pool_start_offsets_count = usize::try_from(num_ranges)
-                .ok()
-                .filter(|count| *count <= 1 << 16)
-                .ok_or(E_INVALIDARG)?;
+            let tile_pool_start_offsets_count = num_ranges_most;
             let tile_pool_start_offsets_bytes = if tile_pool_start_offsets_count == 0
                 || tile_pool_start_offsets.is_null()
             {
@@ -24075,10 +24066,7 @@ pub unsafe extern "system" fn device_context2_update_tile_mappings<
                 .iter()
                 .map(|element| get_u32(element, usize::MIN))
                 .collect();
-            let range_tile_counts_count = usize::try_from(num_ranges)
-                .ok()
-                .filter(|count| *count <= 1 << 16)
-                .ok_or(E_INVALIDARG)?;
+            let range_tile_counts_count = num_ranges_most;
             let range_tile_counts_bytes = if range_tile_counts_count == 0
                 || range_tile_counts.is_null()
             {
@@ -27274,10 +27262,11 @@ pub unsafe extern "system" fn video_context_decoder_begin_frame<V: direct3d_11::
             )
             .ok_or(E_INVALIDARG)?;
             let content_key_absent = content_key.is_null();
-            let content_key_count = usize::try_from(content_key_size)
+            let content_key_size_most = usize::try_from(content_key_size)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let content_key_count = content_key_size_most;
             let content_key_bytes = if content_key_count == 0 || content_key.is_null() {
                 Some(Vec::new())
             } else {
@@ -28268,9 +28257,10 @@ pub unsafe extern "system" fn video_context_video_processor_set_stream_palette<
                 <V::Api as direct3d_11::Direct3D11>::VideoProcessor,
             >(KEY, video_processor.addr())?;
             let stream_index = stream_index;
-            let entries_count = usize::try_from(count)
+            let count_most = usize::try_from(count)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let entries_count = count_most;
             let entries_bytes = if entries_count == 0 || entries.is_null() {
                 Some(Vec::new())
             } else {
@@ -28947,10 +28937,10 @@ pub unsafe extern "system" fn video_context_video_processor_get_stream_palette<
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let entries_length: Option<usize> = usize::try_from(count)
+        let count_most: Option<usize> = usize::try_from(count)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
+            .filter(|count| *count <= 1 << 16);
+        let entries_length: Option<usize> = count_most.map(|count| count * 4);
         let answer = guarded(None, move || {
             let entries_length = entries_length?;
             let found = object::<V>(KEY, this.addr())?;
@@ -29612,9 +29602,10 @@ pub unsafe extern "system" fn video_context_decryption_blt<V: direct3d_11::Video
                 return None;
             }
             let content_key_absent = content_key.is_null();
-            let content_key_count = usize::try_from(content_key_size)
+            let content_key_size_most = usize::try_from(content_key_size)
                 .ok()
-                .filter(|count| *count <= 1 << 16)?;
+                .filter(|count| *count <= 1 << 24)?;
+            let content_key_count = content_key_size_most;
             let content_key_bytes = if content_key_count == 0 || content_key.is_null() {
                 Some(Vec::new())
             } else {
@@ -29848,10 +29839,11 @@ pub unsafe extern "system" fn video_context_query_authenticated_channel<
                     channel.addr(),
                 )
                 .ok_or(E_INVALIDARG)?;
-            let input_count = usize::try_from(input_size)
+            let input_size_most = usize::try_from(input_size)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let input_count = input_size_most;
             let input_bytes = if input_count == 0 {
                 Some(Vec::new())
             } else {
@@ -29922,10 +29914,11 @@ pub unsafe extern "system" fn video_context_configure_authenticated_channel<
                     channel.addr(),
                 )
                 .ok_or(E_INVALIDARG)?;
-            let input_count = usize::try_from(input_size)
+            let input_size_most = usize::try_from(input_size)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let input_count = input_size_most;
             let input_bytes = if input_count == 0 {
                 Some(Vec::new())
             } else {
@@ -30211,10 +30204,11 @@ pub unsafe extern "system" fn video_context1_get_data_for_new_hardware_key<
                     crypto_session.addr(),
                 )
                 .ok_or(E_INVALIDARG)?;
-            let privat_input_data_count = usize::try_from(private_input_size)
+            let private_input_size_most = usize::try_from(private_input_size)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let privat_input_data_count = private_input_size_most;
             let privat_input_data_bytes = if privat_input_data_count == 0 {
                 Some(Vec::new())
             } else {
@@ -30834,10 +30828,11 @@ pub unsafe extern "system" fn video_context1_video_processor_get_behavior_hints<
             let output_height = output_height;
             let output_format =
                 directx_graphics_infrastructure::enumerations::Format(output_format);
-            let streams_count = usize::try_from(stream_count)
+            let stream_count_most = usize::try_from(stream_count)
                 .ok()
                 .filter(|count| *count <= 1 << 16)
                 .ok_or(E_INVALIDARG)?;
+            let streams_count = stream_count_most;
             let streams_bytes = if streams_count == 0 {
                 Some(Vec::new())
             } else {
@@ -30916,9 +30911,10 @@ pub unsafe extern "system" fn video_context2_video_processor_set_output_hdr_meta
             >(KEY, video_processor.addr())?;
             let type_ = directx_graphics_infrastructure::enumerations::HdrMetadataType(type_);
             let hdr_meta_data_absent = hdr_meta_data.is_null();
-            let hdr_meta_data_count = usize::try_from(size)
+            let size_most = usize::try_from(size)
                 .ok()
-                .filter(|count| *count <= 1 << 16)?;
+                .filter(|count| *count <= 1 << 24)?;
+            let hdr_meta_data_count = size_most;
             let hdr_meta_data_bytes = if hdr_meta_data_count == 0 || hdr_meta_data.is_null() {
                 Some(Vec::new())
             } else {
@@ -31033,9 +31029,10 @@ pub unsafe extern "system" fn video_context2_video_processor_set_stream_hdr_meta
             let stream_index = stream_index;
             let type_ = directx_graphics_infrastructure::enumerations::HdrMetadataType(type_);
             let hdr_meta_data_absent = hdr_meta_data.is_null();
-            let hdr_meta_data_count = usize::try_from(size)
+            let size_most = usize::try_from(size)
                 .ok()
-                .filter(|count| *count <= 1 << 16)?;
+                .filter(|count| *count <= 1 << 24)?;
+            let hdr_meta_data_count = size_most;
             let hdr_meta_data_bytes = if hdr_meta_data_count == 0 || hdr_meta_data.is_null() {
                 Some(Vec::new())
             } else {
@@ -31159,10 +31156,11 @@ pub(crate) unsafe extern "system" fn video_context3_decoder_begin_frame1<
             )
             .ok_or(E_INVALIDARG)?;
             let content_key_absent = content_key.is_null();
-            let content_key_count = usize::try_from(content_key_size)
+            let content_key_size_most = usize::try_from(content_key_size)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let content_key_count = content_key_size_most;
             let content_key_bytes = if content_key_count == 0 || content_key.is_null() {
                 Some(Vec::new())
             } else {
@@ -31182,10 +31180,11 @@ pub(crate) unsafe extern "system" fn video_context3_decoder_begin_frame1<
                 .iter()
                 .map(|element| get_u8(element, usize::MIN))
                 .collect();
-            let histogram_offsets_count = usize::try_from(num_component_histograms)
+            let num_component_histograms_most = usize::try_from(num_component_histograms)
                 .ok()
                 .filter(|count| *count <= 1 << 16)
                 .ok_or(E_INVALIDARG)?;
+            let histogram_offsets_count = num_component_histograms_most;
             let histogram_offsets_bytes = if histogram_offsets_count == 0
                 || histogram_offsets.is_null()
             {
@@ -31207,10 +31206,7 @@ pub(crate) unsafe extern "system" fn video_context3_decoder_begin_frame1<
                 .iter()
                 .map(|element| get_u32(element, usize::MIN))
                 .collect();
-            let histogram_buffers_count = usize::try_from(num_component_histograms)
-                .ok()
-                .filter(|count| *count <= 1 << 16)
-                .ok_or(E_INVALIDARG)?;
+            let histogram_buffers_count = num_component_histograms_most;
             let histogram_buffers_bytes = if histogram_buffers_count == 0 {
                 Some(Vec::new())
             } else if histogram_buffers.is_null() {
@@ -32459,10 +32455,11 @@ pub unsafe extern "system" fn video_device_set_private_data<V: direct3d_11::Vide
             let guid = guid_read.then(|| decode_guid(&guid_bytes));
             let guid = guid.ok_or(E_INVALIDARG)?;
             let data_absent = data.is_null();
-            let data_count = usize::try_from(data_size)
+            let data_size_most = usize::try_from(data_size)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let data_count = data_size_most;
             let data_bytes = if data_count == 0 || data.is_null() {
                 Some(Vec::new())
             } else {
@@ -33797,10 +33794,7 @@ pub(crate) unsafe extern "system" fn export_d_3d11_create_device<M: direct3d_11:
             let driver_type = direct3d_common::enumerations::DriverType(driver_type);
             let software = component_object_model::structures::Hmodule(software);
             let flags = direct3d_11::enumerations::CreateDeviceFlag(flags);
-            let feature_levels_count = usize::try_from(feature_levels_)
-                .ok()
-                .filter(|count| *count <= 1 << 16)
-                .ok_or(E_INVALIDARG)?;
+            let feature_levels_count = usize::try_from(feature_levels_).ok().ok_or(E_INVALIDARG)?;
             let feature_levels_bytes = if feature_levels_count == 0 || feature_levels.is_null() {
                 Some(Vec::new())
             } else {
@@ -33964,10 +33958,7 @@ pub(crate) unsafe extern "system" fn export_d_3d11_create_device_and_swap_chain<
             let driver_type = direct3d_common::enumerations::DriverType(driver_type);
             let software = component_object_model::structures::Hmodule(software);
             let flags = direct3d_11::enumerations::CreateDeviceFlag(flags);
-            let feature_levels_count = usize::try_from(feature_levels_)
-                .ok()
-                .filter(|count| *count <= 1 << 16)
-                .ok_or(E_INVALIDARG)?;
+            let feature_levels_count = usize::try_from(feature_levels_).ok().ok_or(E_INVALIDARG)?;
             let feature_levels_bytes = if feature_levels_count == 0 || feature_levels.is_null() {
                 Some(Vec::new())
             } else {

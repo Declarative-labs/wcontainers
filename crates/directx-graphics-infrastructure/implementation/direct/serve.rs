@@ -2968,10 +2968,11 @@ pub unsafe extern "system" fn device_create_surface<V: directx_graphics_infrastr
 ) -> i32 {
     #[deny(unsafe_code)]
     let body = move || {
-        let surface_length: Option<usize> = usize::try_from(num_surfaces)
+        let num_surfaces_most: Option<usize> = usize::try_from(num_surfaces)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * size_of::<usize>());
+            .filter(|count| *count <= 1 << 16);
+        let surface_length: Option<usize> =
+            num_surfaces_most.map(|count| count * size_of::<usize>());
         let answer = guarded(Err(E_FAIL), move || {
             let surface_length = surface_length.ok_or(E_INVALIDARG)?;
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
@@ -3236,10 +3237,11 @@ pub unsafe extern "system" fn device2_offer_resources<
     let body = move || {
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let resources_count = usize::try_from(num_resources)
+            let num_resources_most = usize::try_from(num_resources)
                 .ok()
                 .filter(|count| *count <= 1 << 16)
                 .ok_or(E_INVALIDARG)?;
+            let resources_count = num_resources_most;
             let resources_bytes = if resources_count == 0 {
                 Some(Vec::new())
             } else if resources.is_null() {
@@ -3293,17 +3295,18 @@ pub unsafe extern "system" fn device2_reclaim_resources<
 ) -> i32 {
     #[deny(unsafe_code)]
     let body = move || {
-        let discarded_length: Option<usize> = usize::try_from(num_resources)
+        let num_resources_most: Option<usize> = usize::try_from(num_resources)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
+            .filter(|count| *count <= 1 << 16);
+        let discarded_length: Option<usize> = num_resources_most.map(|count| count * 4);
         let answer = guarded(Err(E_FAIL), move || {
             let discarded_length = discarded_length.ok_or(E_INVALIDARG)?;
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let resources_count = usize::try_from(num_resources)
+            let num_resources_most = usize::try_from(num_resources)
                 .ok()
                 .filter(|count| *count <= 1 << 16)
                 .ok_or(E_INVALIDARG)?;
+            let resources_count = num_resources_most;
             let resources_bytes = if resources_count == 0 {
                 Some(Vec::new())
             } else if resources.is_null() {
@@ -3424,10 +3427,11 @@ pub unsafe extern "system" fn device4_offer_resources1<
     let body = move || {
         let answer = guarded(Err(E_FAIL), move || {
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let resources_count = usize::try_from(num_resources)
+            let num_resources_most = usize::try_from(num_resources)
                 .ok()
                 .filter(|count| *count <= 1 << 16)
                 .ok_or(E_INVALIDARG)?;
+            let resources_count = num_resources_most;
             let resources_bytes = if resources_count == 0 {
                 Some(Vec::new())
             } else if resources.is_null() {
@@ -3484,17 +3488,18 @@ pub unsafe extern "system" fn device4_reclaim_resources1<
 ) -> i32 {
     #[deny(unsafe_code)]
     let body = move || {
-        let results_length: Option<usize> = usize::try_from(num_resources)
+        let num_resources_most: Option<usize> = usize::try_from(num_resources)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
+            .filter(|count| *count <= 1 << 16);
+        let results_length: Option<usize> = num_resources_most.map(|count| count * 4);
         let answer = guarded(Err(E_FAIL), move || {
             let results_length = results_length.ok_or(E_INVALIDARG)?;
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
-            let resources_count = usize::try_from(num_resources)
+            let num_resources_most = usize::try_from(num_resources)
                 .ok()
                 .filter(|count| *count <= 1 << 16)
                 .ok_or(E_INVALIDARG)?;
+            let resources_count = num_resources_most;
             let resources_bytes = if resources_count == 0 {
                 Some(Vec::new())
             } else if resources.is_null() {
@@ -6261,10 +6266,11 @@ pub unsafe extern "system" fn object_set_private_data<
             let name_read = unsafe { read_bytes(name, &mut name_bytes) };
             let name = name_read.then(|| decode_guid(&name_bytes));
             let name = name.ok_or(E_INVALIDARG)?;
-            let data_count = usize::try_from(data_size)
+            let data_size_most = usize::try_from(data_size)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let data_count = data_size_most;
             let data_bytes = if data_count == 0 {
                 Some(Vec::new())
             } else {
@@ -6531,15 +6537,15 @@ pub unsafe extern "system" fn output_get_display_mode_list<
         )]
         // SAFETY: the metadata's `pNumModes` is a UINT in and out: four bytes, readable for the call, or null.
         let num_modes_read = unsafe { read_bytes(num_modes, &mut num_modes_room) };
+        let num_modes_most: Option<usize> = usize::try_from(get_u32(&num_modes_room, 0))
+            .ok()
+            .filter(|room| *room <= 1 << 16);
         let desc_length: Option<usize> = if !num_modes_read {
             None
         } else if desc.is_null() {
             Some(0)
         } else {
-            usize::try_from(get_u32(&num_modes_room, 0))
-                .ok()
-                .filter(|room| *room <= 1 << 16)
-                .map(|room| room * 28)
+            num_modes_most.map(|room| room * 28)
         };
         let answer = guarded(Err(E_FAIL), move || {
             let desc_length = desc_length.ok_or(E_INVALIDARG)?;
@@ -7020,15 +7026,15 @@ pub unsafe extern "system" fn output1_get_display_mode_list1<
         )]
         // SAFETY: the metadata's `pNumModes` is a UINT in and out: four bytes, readable for the call, or null.
         let num_modes_read = unsafe { read_bytes(num_modes, &mut num_modes_room) };
+        let num_modes_most: Option<usize> = usize::try_from(get_u32(&num_modes_room, 0))
+            .ok()
+            .filter(|room| *room <= 1 << 16);
         let desc_length: Option<usize> = if !num_modes_read {
             None
         } else if desc.is_null() {
             Some(0)
         } else {
-            usize::try_from(get_u32(&num_modes_room, 0))
-                .ok()
-                .filter(|room| *room <= 1 << 16)
-                .map(|room| room * 32)
+            num_modes_most.map(|room| room * 32)
         };
         let answer = guarded(Err(E_FAIL), move || {
             let desc_length = desc_length.ok_or(E_INVALIDARG)?;
@@ -7405,10 +7411,11 @@ pub unsafe extern "system" fn output5_duplicate_output1<
             let device_found = unsafe { UnknownFound::<V::Api>::find(device) };
             let device_found = device_found.ok_or(E_INVALIDARG)?;
             let flags = flags;
-            let supported_formats_count = usize::try_from(supported_formats_count)
+            let supported_formats_count_most = usize::try_from(supported_formats_count)
                 .ok()
                 .filter(|count| *count <= 1 << 16)
                 .ok_or(E_INVALIDARG)?;
+            let supported_formats_count = supported_formats_count_most;
             let supported_formats_bytes = if supported_formats_count == 0 {
                 Some(Vec::new())
             } else {
@@ -9863,10 +9870,11 @@ pub(crate) unsafe extern "system" fn swap_chain4_set_hdr_meta_data<
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let type_ = directx_graphics_infrastructure::enumerations::HdrMetadataType(type_);
             let meta_data_absent = meta_data.is_null();
-            let meta_data_count = usize::try_from(size)
+            let size_most = usize::try_from(size)
                 .ok()
-                .filter(|count| *count <= 1 << 16)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let meta_data_count = size_most;
             let meta_data_bytes = if meta_data_count == 0 || meta_data.is_null() {
                 Some(Vec::new())
             } else {

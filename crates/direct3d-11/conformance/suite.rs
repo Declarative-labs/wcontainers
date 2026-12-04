@@ -44200,6 +44200,5514 @@ fn drive<A: direct3d_11::Direct3D11>(o: &Objects<A>, answers: &Answers) -> Drive
     driven
 }
 
+/// The limit drive: every method both glues carry whose arrays a glue limits by a count (src/glue.rs `count_limit`), on
+/// the objects held, each such count's arrays (or the count itself, of arrays out) at the limit, or one past it (`past`);
+/// notes in `answers` what each call answered and what the implementation received.
+fn drive_limits<A: direct3d_11::Direct3D11>(
+    o: &Objects<A>,
+    answers: &Answers,
+    past: bool,
+    lists: fn(Option<u32>),
+) -> Driven {
+    let mut driven = Driven::default();
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k2.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k3.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k4.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k4.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 5_u32,
+                        data2: 12_u16,
+                        data3: 19_u16,
+                        data4: core::array::from_fn(|_| 26_u8),
+                    },
+                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "IDXGIObject::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k5.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k6.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k7.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k8.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k9.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k10.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k12.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k13.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11Device1::CreateDeviceContextState count FeatureLevels
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k14.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::Device1::create_device_context_state(
+                    this,
+                    2_u32,
+                    &(0..at)
+                        .map(|_| direct3d_common::enumerations::D3D_FEATURE_LEVEL_1_0_GENERIC)
+                        .collect::<Vec<_>>()[..],
+                    124_u32,
+                    &component_object_model::structures::Guid {
+                        data1: 95_u32,
+                        data2: 102_u16,
+                        data3: 109_u16,
+                        data4: core::array::from_fn(|_| 116_u8),
+                    },
+                );
+                answers.push(format!(
+                    "ID3D11Device1::CreateDeviceContextState -> {}",
+                    match &answer {
+                        Ok(v0) => format!("Ok({})", {
+                            let (v0t0, v0t1) = v0;
+                            format!(
+                                "({}, {})",
+                                format!("{:?}", v0t0),
+                                match v0t1 {
+                                    Some(v0t10) => format!("Some({})", "an object".to_string()),
+                                    None => "None".to_string(),
+                                }
+                            )
+                        }),
+                        Err(v0) => format!("Err({:#x})", v0.0),
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11Device1::CreateDeviceContextState count FeatureLevels",
+        );
+    }
+    // ID3D11Device::CreateInputLayout count NumElements
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k14.as_ref() else { return false; };
+        let _ = { let answer = direct3d_11::Device::create_input_layout(this, &(0..at).map(|_| direct3d_11::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: 15_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: 29_u32, aligned_byte_offset: 36_u32, input_slot_class: direct3d_11::enumerations::D3D11_INPUT_PER_INSTANCE_DATA, instance_data_step_rate: 50_u32 }).collect::<Vec<_>>()[..], &[110_u8]); answers.push(format!("ID3D11Device::CreateInputLayout -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer };
+        true
+        });
+        answers.not_called_since(noted, "ID3D11Device::CreateInputLayout count NumElements");
+    }
+    // ID3D11Device::CreateInputLayout count BytecodeLength
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k14.as_ref() else { return false; };
+        let _ = { let answer = direct3d_11::Device::create_input_layout(this, &[direct3d_11::structures::InputElementDesc { semantic_name: std::ffi::CString::from(c"known"), semantic_index: 15_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, input_slot: 29_u32, aligned_byte_offset: 36_u32, input_slot_class: direct3d_11::enumerations::D3D11_INPUT_PER_INSTANCE_DATA, instance_data_step_rate: 50_u32 }], &(0..at).map(|_| 110_u8).collect::<Vec<_>>()[..]); answers.push(format!("ID3D11Device::CreateInputLayout -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer };
+        true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11Device::CreateInputLayout count BytecodeLength",
+        );
+    }
+    // ID3D11Device::CreateVertexShader count BytecodeLength
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k14.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::Device::create_vertex_shader(
+                    this,
+                    &(0..at).map(|_| 122_u8).collect::<Vec<_>>()[..],
+                    o.k6.as_ref(),
+                );
+                answers.push(format!(
+                    "ID3D11Device::CreateVertexShader -> {}",
+                    match &answer {
+                        Ok(v0) => format!("Ok({})", "an object".to_string()),
+                        Err(v0) => format!("Err({:#x})", v0.0),
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11Device::CreateVertexShader count BytecodeLength",
+        );
+    }
+    // ID3D11Device::CreateGeometryShader count BytecodeLength
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k14.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::Device::create_geometry_shader(
+                    this,
+                    &(0..at).map(|_| 122_u8).collect::<Vec<_>>()[..],
+                    o.k6.as_ref(),
+                );
+                answers.push(format!(
+                    "ID3D11Device::CreateGeometryShader -> {}",
+                    match &answer {
+                        Ok(v0) => format!("Ok({})", "an object".to_string()),
+                        Err(v0) => format!("Err({:#x})", v0.0),
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11Device::CreateGeometryShader count BytecodeLength",
+        );
+    }
+    // ID3D11Device::CreateGeometryShaderWithStreamOutput count BytecodeLength
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k14.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::Device::create_geometry_shader_with_stream_output(
+                    this,
+                    &(0..at).map(|_| 122_u8).collect::<Vec<_>>()[..],
+                    &[direct3d_11::structures::SoDeclarationEntry {
+                        stream: 121_u32,
+                        semantic_name: Some(std::ffi::CString::from(c"known")),
+                        semantic_index: 9_u32,
+                        start_component: 16_u8,
+                        component_count: 23_u8,
+                        output_slot: 30_u8,
+                    }],
+                    &[91_u32],
+                    43_u32,
+                    o.k6.as_ref(),
+                );
+                answers.push(format!(
+                    "ID3D11Device::CreateGeometryShaderWithStreamOutput -> {}",
+                    match &answer {
+                        Ok(v0) => format!("Ok({})", "an object".to_string()),
+                        Err(v0) => format!("Err({:#x})", v0.0),
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11Device::CreateGeometryShaderWithStreamOutput count BytecodeLength",
+        );
+    }
+    // ID3D11Device::CreateGeometryShaderWithStreamOutput count NumEntries
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k14.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::Device::create_geometry_shader_with_stream_output(
+                    this,
+                    &[122_u8],
+                    &(0..at)
+                        .map(|_| direct3d_11::structures::SoDeclarationEntry {
+                            stream: 121_u32,
+                            semantic_name: Some(std::ffi::CString::from(c"known")),
+                            semantic_index: 9_u32,
+                            start_component: 16_u8,
+                            component_count: 23_u8,
+                            output_slot: 30_u8,
+                        })
+                        .collect::<Vec<_>>()[..],
+                    &[91_u32],
+                    43_u32,
+                    o.k6.as_ref(),
+                );
+                answers.push(format!(
+                    "ID3D11Device::CreateGeometryShaderWithStreamOutput -> {}",
+                    match &answer {
+                        Ok(v0) => format!("Ok({})", "an object".to_string()),
+                        Err(v0) => format!("Err({:#x})", v0.0),
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11Device::CreateGeometryShaderWithStreamOutput count NumEntries",
+        );
+    }
+    // ID3D11Device::CreateGeometryShaderWithStreamOutput count NumStrides
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k14.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::Device::create_geometry_shader_with_stream_output(
+                    this,
+                    &[122_u8],
+                    &[direct3d_11::structures::SoDeclarationEntry {
+                        stream: 121_u32,
+                        semantic_name: Some(std::ffi::CString::from(c"known")),
+                        semantic_index: 9_u32,
+                        start_component: 16_u8,
+                        component_count: 23_u8,
+                        output_slot: 30_u8,
+                    }],
+                    &(0..at).map(|_| 91_u32).collect::<Vec<_>>()[..],
+                    43_u32,
+                    o.k6.as_ref(),
+                );
+                answers.push(format!(
+                    "ID3D11Device::CreateGeometryShaderWithStreamOutput -> {}",
+                    match &answer {
+                        Ok(v0) => format!("Ok({})", "an object".to_string()),
+                        Err(v0) => format!("Err({:#x})", v0.0),
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11Device::CreateGeometryShaderWithStreamOutput count NumStrides",
+        );
+    }
+    // ID3D11Device::CreatePixelShader count BytecodeLength
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k14.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::Device::create_pixel_shader(
+                    this,
+                    &(0..at).map(|_| 122_u8).collect::<Vec<_>>()[..],
+                    o.k6.as_ref(),
+                );
+                answers.push(format!(
+                    "ID3D11Device::CreatePixelShader -> {}",
+                    match &answer {
+                        Ok(v0) => format!("Ok({})", "an object".to_string()),
+                        Err(v0) => format!("Err({:#x})", v0.0),
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11Device::CreatePixelShader count BytecodeLength",
+        );
+    }
+    // ID3D11Device::CreateHullShader count BytecodeLength
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k14.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::Device::create_hull_shader(
+                    this,
+                    &(0..at).map(|_| 122_u8).collect::<Vec<_>>()[..],
+                    o.k6.as_ref(),
+                );
+                answers.push(format!(
+                    "ID3D11Device::CreateHullShader -> {}",
+                    match &answer {
+                        Ok(v0) => format!("Ok({})", "an object".to_string()),
+                        Err(v0) => format!("Err({:#x})", v0.0),
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11Device::CreateHullShader count BytecodeLength");
+    }
+    // ID3D11Device::CreateDomainShader count BytecodeLength
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k14.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::Device::create_domain_shader(
+                    this,
+                    &(0..at).map(|_| 122_u8).collect::<Vec<_>>()[..],
+                    o.k6.as_ref(),
+                );
+                answers.push(format!(
+                    "ID3D11Device::CreateDomainShader -> {}",
+                    match &answer {
+                        Ok(v0) => format!("Ok({})", "an object".to_string()),
+                        Err(v0) => format!("Err({:#x})", v0.0),
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11Device::CreateDomainShader count BytecodeLength",
+        );
+    }
+    // ID3D11Device::CreateComputeShader count BytecodeLength
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k14.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::Device::create_compute_shader(
+                    this,
+                    &(0..at).map(|_| 122_u8).collect::<Vec<_>>()[..],
+                    o.k6.as_ref(),
+                );
+                answers.push(format!(
+                    "ID3D11Device::CreateComputeShader -> {}",
+                    match &answer {
+                        Ok(v0) => format!("Ok({})", "an object".to_string()),
+                        Err(v0) => format!("Err({:#x})", v0.0),
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11Device::CreateComputeShader count BytecodeLength",
+        );
+    }
+    // ID3D11Device::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k14.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::Device::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11Device::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11Device::SetPrivateData count DataSize");
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k14.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 5_u32,
+                        data2: 12_u16,
+                        data3: 19_u16,
+                        data4: core::array::from_fn(|_| 26_u8),
+                    },
+                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "IDXGIObject::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+    }
+    // IDXGIDevice::CreateSurface count NumSurfaces
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k14.as_ref() else { return false; };
+        let _ = { let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 86_u32, quality: 93_u32 } }, at_u32, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(55) })); answers.push(format!("IDXGIDevice::CreateSurface -> {}", match &answer { Ok(v0) => format!("Ok({})", format!("[{}]", v0.iter().map(|v00| match v00 { Some(v000) => format!("Some({})", "an object".to_string()), None => "None".to_string() }).collect::<Vec<String>>().join(", "))), Err(v0) => format!("Err({:#x})", v0.0) })); answer };
+        true
+        });
+        answers.not_called_since(noted, "IDXGIDevice::CreateSurface count NumSurfaces");
+    }
+    // ID3D11DeviceContext2::UpdateTileMappings count NumTiledResourceRegions
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let Some(v1) = (if let Some(x) = o.k4.as_ref() {
+                Some(direct3d_11::ResourceRef::Buffer(x))
+            } else if let Some(x) = o.k35.as_ref() {
+                Some(direct3d_11::ResourceRef::Texture1D(x))
+            } else if let Some(x) = o.k36.as_ref() {
+                Some(direct3d_11::ResourceRef::Texture2D(x))
+            } else if let Some(x) = o.k37.as_ref() {
+                Some(direct3d_11::ResourceRef::Texture3D(x))
+            } else {
+                None
+            }) else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext2::update_tile_mappings(
+                    this,
+                    v1,
+                    &(0..at)
+                        .map(|_| direct3d_11::structures::TiledResourceCoordinate {
+                            x: 8_u32,
+                            y: 15_u32,
+                            z: 22_u32,
+                            subresource: 29_u32,
+                        })
+                        .collect::<Vec<_>>()[..],
+                    &(0..at)
+                        .map(|_| direct3d_11::structures::TileRegionSize {
+                            num_tiles: 39_u32,
+                            b_use_box: true,
+                            width: 53_u32,
+                            height: 60_u16,
+                            depth: 67_u16,
+                        })
+                        .collect::<Vec<_>>()[..],
+                    o.s4.as_ref().or(o.k4.as_ref()),
+                    &[39_u32],
+                    &[20_u32],
+                    &[118_u32],
+                    31_u32,
+                );
+                answers.push(format!(
+                    "ID3D11DeviceContext2::UpdateTileMappings -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext2::UpdateTileMappings count NumTiledResourceRegions",
+        );
+    }
+    // ID3D11DeviceContext2::UpdateTileMappings count NumRanges
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let Some(v1) = (if let Some(x) = o.k4.as_ref() {
+                Some(direct3d_11::ResourceRef::Buffer(x))
+            } else if let Some(x) = o.k35.as_ref() {
+                Some(direct3d_11::ResourceRef::Texture1D(x))
+            } else if let Some(x) = o.k36.as_ref() {
+                Some(direct3d_11::ResourceRef::Texture2D(x))
+            } else if let Some(x) = o.k37.as_ref() {
+                Some(direct3d_11::ResourceRef::Texture3D(x))
+            } else {
+                None
+            }) else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext2::update_tile_mappings(
+                    this,
+                    v1,
+                    &[direct3d_11::structures::TiledResourceCoordinate {
+                        x: 8_u32,
+                        y: 15_u32,
+                        z: 22_u32,
+                        subresource: 29_u32,
+                    }],
+                    &[direct3d_11::structures::TileRegionSize {
+                        num_tiles: 39_u32,
+                        b_use_box: true,
+                        width: 53_u32,
+                        height: 60_u16,
+                        depth: 67_u16,
+                    }],
+                    o.s4.as_ref().or(o.k4.as_ref()),
+                    &(0..at).map(|_| 39_u32).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 20_u32).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 118_u32).collect::<Vec<_>>()[..],
+                    31_u32,
+                );
+                answers.push(format!(
+                    "ID3D11DeviceContext2::UpdateTileMappings -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext2::UpdateTileMappings count NumRanges",
+        );
+    }
+    // ID3D11DeviceContext1::VSSetConstantBuffers1 count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext1::vs_set_constant_buffers1(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k4.as_ref()).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 3_u32).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 34_u32).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext1::VSSetConstantBuffers1 -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext1::VSSetConstantBuffers1 count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext1::HSSetConstantBuffers1 count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext1::hs_set_constant_buffers1(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k4.as_ref()).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 3_u32).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 34_u32).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext1::HSSetConstantBuffers1 -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext1::HSSetConstantBuffers1 count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext1::DSSetConstantBuffers1 count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext1::ds_set_constant_buffers1(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k4.as_ref()).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 3_u32).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 34_u32).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext1::DSSetConstantBuffers1 -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext1::DSSetConstantBuffers1 count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext1::GSSetConstantBuffers1 count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext1::gs_set_constant_buffers1(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k4.as_ref()).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 3_u32).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 34_u32).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext1::GSSetConstantBuffers1 -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext1::GSSetConstantBuffers1 count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext1::PSSetConstantBuffers1 count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext1::ps_set_constant_buffers1(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k4.as_ref()).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 3_u32).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 34_u32).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext1::PSSetConstantBuffers1 -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext1::PSSetConstantBuffers1 count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext1::CSSetConstantBuffers1 count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext1::cs_set_constant_buffers1(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k4.as_ref()).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 3_u32).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 34_u32).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext1::CSSetConstantBuffers1 -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext1::CSSetConstantBuffers1 count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext1::VSGetConstantBuffers1 count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext1::vs_get_constant_buffers1(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext1::VSGetConstantBuffers1 -> {}",
+                    {
+                        let (vt0, vt1, vt2) = &answer;
+                        format!(
+                            "({}, {}, {})",
+                            format!(
+                                "[{}]",
+                                vt0.iter()
+                                    .map(|vt00| match vt00 {
+                                        Some(vt000) => format!("Some({})", "an object".to_string()),
+                                        None => "None".to_string(),
+                                    })
+                                    .collect::<Vec<String>>()
+                                    .join(", ")
+                            ),
+                            format!("{:?}", vt1),
+                            format!("{:?}", vt2)
+                        )
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext1::VSGetConstantBuffers1 count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext1::HSGetConstantBuffers1 count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext1::hs_get_constant_buffers1(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext1::HSGetConstantBuffers1 -> {}",
+                    {
+                        let (vt0, vt1, vt2) = &answer;
+                        format!(
+                            "({}, {}, {})",
+                            format!(
+                                "[{}]",
+                                vt0.iter()
+                                    .map(|vt00| match vt00 {
+                                        Some(vt000) => format!("Some({})", "an object".to_string()),
+                                        None => "None".to_string(),
+                                    })
+                                    .collect::<Vec<String>>()
+                                    .join(", ")
+                            ),
+                            format!("{:?}", vt1),
+                            format!("{:?}", vt2)
+                        )
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext1::HSGetConstantBuffers1 count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext1::DSGetConstantBuffers1 count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext1::ds_get_constant_buffers1(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext1::DSGetConstantBuffers1 -> {}",
+                    {
+                        let (vt0, vt1, vt2) = &answer;
+                        format!(
+                            "({}, {}, {})",
+                            format!(
+                                "[{}]",
+                                vt0.iter()
+                                    .map(|vt00| match vt00 {
+                                        Some(vt000) => format!("Some({})", "an object".to_string()),
+                                        None => "None".to_string(),
+                                    })
+                                    .collect::<Vec<String>>()
+                                    .join(", ")
+                            ),
+                            format!("{:?}", vt1),
+                            format!("{:?}", vt2)
+                        )
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext1::DSGetConstantBuffers1 count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext1::GSGetConstantBuffers1 count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext1::gs_get_constant_buffers1(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext1::GSGetConstantBuffers1 -> {}",
+                    {
+                        let (vt0, vt1, vt2) = &answer;
+                        format!(
+                            "({}, {}, {})",
+                            format!(
+                                "[{}]",
+                                vt0.iter()
+                                    .map(|vt00| match vt00 {
+                                        Some(vt000) => format!("Some({})", "an object".to_string()),
+                                        None => "None".to_string(),
+                                    })
+                                    .collect::<Vec<String>>()
+                                    .join(", ")
+                            ),
+                            format!("{:?}", vt1),
+                            format!("{:?}", vt2)
+                        )
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext1::GSGetConstantBuffers1 count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext1::PSGetConstantBuffers1 count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext1::ps_get_constant_buffers1(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext1::PSGetConstantBuffers1 -> {}",
+                    {
+                        let (vt0, vt1, vt2) = &answer;
+                        format!(
+                            "({}, {}, {})",
+                            format!(
+                                "[{}]",
+                                vt0.iter()
+                                    .map(|vt00| match vt00 {
+                                        Some(vt000) => format!("Some({})", "an object".to_string()),
+                                        None => "None".to_string(),
+                                    })
+                                    .collect::<Vec<String>>()
+                                    .join(", ")
+                            ),
+                            format!("{:?}", vt1),
+                            format!("{:?}", vt2)
+                        )
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext1::PSGetConstantBuffers1 count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext1::CSGetConstantBuffers1 count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext1::cs_get_constant_buffers1(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext1::CSGetConstantBuffers1 -> {}",
+                    {
+                        let (vt0, vt1, vt2) = &answer;
+                        format!(
+                            "({}, {}, {})",
+                            format!(
+                                "[{}]",
+                                vt0.iter()
+                                    .map(|vt00| match vt00 {
+                                        Some(vt000) => format!("Some({})", "an object".to_string()),
+                                        None => "None".to_string(),
+                                    })
+                                    .collect::<Vec<String>>()
+                                    .join(", ")
+                            ),
+                            format!("{:?}", vt1),
+                            format!("{:?}", vt2)
+                        )
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext1::CSGetConstantBuffers1 count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext1::ClearView count NumRects
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let Some(v1) = (if let Some(x) = o.k13.as_ref() {
+                Some(direct3d_11::ViewRef::DepthStencilView(x))
+            } else if let Some(x) = o.k29.as_ref() {
+                Some(direct3d_11::ViewRef::RenderTargetView(x))
+            } else if let Some(x) = o.k31.as_ref() {
+                Some(direct3d_11::ViewRef::ShaderResourceView(x))
+            } else if let Some(x) = o.k39.as_ref() {
+                Some(direct3d_11::ViewRef::UnorderedAccessView(x))
+            } else if let Some(x) = o.k43.as_ref() {
+                Some(direct3d_11::ViewRef::VideoDecoderOutputView(x))
+            } else if let Some(x) = o.k47.as_ref() {
+                Some(direct3d_11::ViewRef::VideoProcessorInputView(x))
+            } else if let Some(x) = o.k48.as_ref() {
+                Some(direct3d_11::ViewRef::VideoProcessorOutputView(x))
+            } else {
+                None
+            }) else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext1::clear_view(
+                    this,
+                    v1,
+                    &core::array::from_fn(|_| 72.5_f32),
+                    &(0..at)
+                        .map(|_| component_object_model::structures::Rect {
+                            left: 37_i32,
+                            top: 44_i32,
+                            right: 51_i32,
+                            bottom: 58_i32,
+                        })
+                        .collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext1::ClearView -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceContext1::ClearView count NumRects");
+    }
+    // ID3D11DeviceContext::VSSetConstantBuffers count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::vs_set_constant_buffers(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k4.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::VSSetConstantBuffers -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::VSSetConstantBuffers count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext::PSSetShaderResources count NumViews
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::ps_set_shader_resources(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k31.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::PSSetShaderResources -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::PSSetShaderResources count NumViews",
+        );
+    }
+    // ID3D11DeviceContext::PSSetShader count NumClassInstances
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::ps_set_shader(
+                    this,
+                    o.k23.as_ref(),
+                    &(0..at).map(|_| o.k5.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::PSSetShader -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::PSSetShader count NumClassInstances",
+        );
+    }
+    // ID3D11DeviceContext::PSSetSamplers count NumSamplers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::ps_set_samplers(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k30.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::PSSetSamplers -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::PSSetSamplers count NumSamplers",
+        );
+    }
+    // ID3D11DeviceContext::VSSetShader count NumClassInstances
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::vs_set_shader(
+                    this,
+                    o.k40.as_ref(),
+                    &(0..at).map(|_| o.k5.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::VSSetShader -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::VSSetShader count NumClassInstances",
+        );
+    }
+    // ID3D11DeviceContext::PSSetConstantBuffers count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::ps_set_constant_buffers(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k4.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::PSSetConstantBuffers -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::PSSetConstantBuffers count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext::GSSetConstantBuffers count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::gs_set_constant_buffers(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k4.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::GSSetConstantBuffers -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::GSSetConstantBuffers count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext::GSSetShader count NumClassInstances
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::gs_set_shader(
+                    this,
+                    o.k18.as_ref(),
+                    &(0..at).map(|_| o.k5.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::GSSetShader -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::GSSetShader count NumClassInstances",
+        );
+    }
+    // ID3D11DeviceContext::VSSetShaderResources count NumViews
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::vs_set_shader_resources(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k31.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::VSSetShaderResources -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::VSSetShaderResources count NumViews",
+        );
+    }
+    // ID3D11DeviceContext::VSSetSamplers count NumSamplers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::vs_set_samplers(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k30.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::VSSetSamplers -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::VSSetSamplers count NumSamplers",
+        );
+    }
+    // ID3D11DeviceContext::GSSetShaderResources count NumViews
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::gs_set_shader_resources(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k31.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::GSSetShaderResources -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::GSSetShaderResources count NumViews",
+        );
+    }
+    // ID3D11DeviceContext::GSSetSamplers count NumSamplers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::gs_set_samplers(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k30.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::GSSetSamplers -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::GSSetSamplers count NumSamplers",
+        );
+    }
+    // ID3D11DeviceContext::OMSetRenderTargets count NumViews
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::om_set_render_targets(
+                    this,
+                    &(0..at).map(|_| o.k29.as_ref()).collect::<Vec<_>>()[..],
+                    o.k13.as_ref(),
+                );
+                answers.push("ID3D11DeviceContext::OMSetRenderTargets -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::OMSetRenderTargets count NumViews",
+        );
+    }
+    // ID3D11DeviceContext::SOSetTargets count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::so_set_targets(
+                    this,
+                    &(0..at).map(|_| o.k4.as_ref()).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 92_u32).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::SOSetTargets -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceContext::SOSetTargets count NumBuffers");
+    }
+    // ID3D11DeviceContext::RSSetViewports count NumViewports
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::rs_set_viewports(
+                    this,
+                    &(0..at)
+                        .map(|_| direct3d_11::structures::Viewport {
+                            top_left_x: 59.5_f32,
+                            top_left_y: 66.5_f32,
+                            width: 73.5_f32,
+                            height: 80.5_f32,
+                            min_depth: 87.5_f32,
+                            max_depth: 94.5_f32,
+                        })
+                        .collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::RSSetViewports -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::RSSetViewports count NumViewports",
+        );
+    }
+    // ID3D11DeviceContext::RSSetScissorRects count NumRects
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::rs_set_scissor_rects(
+                    this,
+                    &(0..at)
+                        .map(|_| component_object_model::structures::Rect {
+                            left: 8_i32,
+                            top: 15_i32,
+                            right: 22_i32,
+                            bottom: 29_i32,
+                        })
+                        .collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::RSSetScissorRects -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::RSSetScissorRects count NumRects",
+        );
+    }
+    // ID3D11DeviceContext::HSSetShaderResources count NumViews
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::hs_set_shader_resources(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k31.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::HSSetShaderResources -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::HSSetShaderResources count NumViews",
+        );
+    }
+    // ID3D11DeviceContext::HSSetShader count NumClassInstances
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::hs_set_shader(
+                    this,
+                    o.k19.as_ref(),
+                    &(0..at).map(|_| o.k5.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::HSSetShader -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::HSSetShader count NumClassInstances",
+        );
+    }
+    // ID3D11DeviceContext::HSSetSamplers count NumSamplers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::hs_set_samplers(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k30.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::HSSetSamplers -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::HSSetSamplers count NumSamplers",
+        );
+    }
+    // ID3D11DeviceContext::HSSetConstantBuffers count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::hs_set_constant_buffers(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k4.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::HSSetConstantBuffers -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::HSSetConstantBuffers count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext::DSSetShaderResources count NumViews
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::ds_set_shader_resources(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k31.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::DSSetShaderResources -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::DSSetShaderResources count NumViews",
+        );
+    }
+    // ID3D11DeviceContext::DSSetShader count NumClassInstances
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::ds_set_shader(
+                    this,
+                    o.k16.as_ref(),
+                    &(0..at).map(|_| o.k5.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::DSSetShader -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::DSSetShader count NumClassInstances",
+        );
+    }
+    // ID3D11DeviceContext::DSSetSamplers count NumSamplers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::ds_set_samplers(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k30.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::DSSetSamplers -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::DSSetSamplers count NumSamplers",
+        );
+    }
+    // ID3D11DeviceContext::DSSetConstantBuffers count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::ds_set_constant_buffers(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k4.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::DSSetConstantBuffers -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::DSSetConstantBuffers count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext::CSSetShaderResources count NumViews
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::cs_set_shader_resources(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k31.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::CSSetShaderResources -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::CSSetShaderResources count NumViews",
+        );
+    }
+    // ID3D11DeviceContext::CSSetUnorderedAccessViews count NumUAVs
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::cs_set_unordered_access_views(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k39.as_ref()).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| 120_u32).collect::<Vec<_>>()[..],
+                );
+                answers
+                    .push("ID3D11DeviceContext::CSSetUnorderedAccessViews -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::CSSetUnorderedAccessViews count NumUAVs",
+        );
+    }
+    // ID3D11DeviceContext::CSSetShader count NumClassInstances
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::cs_set_shader(
+                    this,
+                    o.k8.as_ref(),
+                    &(0..at).map(|_| o.k5.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::CSSetShader -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::CSSetShader count NumClassInstances",
+        );
+    }
+    // ID3D11DeviceContext::CSSetSamplers count NumSamplers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::cs_set_samplers(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k30.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::CSSetSamplers -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::CSSetSamplers count NumSamplers",
+        );
+    }
+    // ID3D11DeviceContext::CSSetConstantBuffers count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::cs_set_constant_buffers(
+                    this,
+                    41_u32,
+                    &(0..at).map(|_| o.k4.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push("ID3D11DeviceContext::CSSetConstantBuffers -> nothing".to_string());
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::CSSetConstantBuffers count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext::VSGetConstantBuffers count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::vs_get_constant_buffers(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::VSGetConstantBuffers -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::VSGetConstantBuffers count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext::PSGetShaderResources count NumViews
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::ps_get_shader_resources(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::PSGetShaderResources -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::PSGetShaderResources count NumViews",
+        );
+    }
+    // ID3D11DeviceContext::PSGetSamplers count NumSamplers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::ps_get_samplers(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::PSGetSamplers -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::PSGetSamplers count NumSamplers",
+        );
+    }
+    // ID3D11DeviceContext::PSGetConstantBuffers count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::ps_get_constant_buffers(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::PSGetConstantBuffers -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::PSGetConstantBuffers count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext::IAGetVertexBuffers count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::ia_get_vertex_buffers(this, 41_u32, at_u32);
+                answers.push(format!("ID3D11DeviceContext::IAGetVertexBuffers -> {}", {
+                    let (vt0, vt1, vt2) = &answer;
+                    format!(
+                        "({}, {}, {})",
+                        format!(
+                            "[{}]",
+                            vt0.iter()
+                                .map(|vt00| match vt00 {
+                                    Some(vt000) => format!("Some({})", "an object".to_string()),
+                                    None => "None".to_string(),
+                                })
+                                .collect::<Vec<String>>()
+                                .join(", ")
+                        ),
+                        format!("{:?}", vt1),
+                        format!("{:?}", vt2)
+                    )
+                }));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::IAGetVertexBuffers count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext::GSGetConstantBuffers count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::gs_get_constant_buffers(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::GSGetConstantBuffers -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::GSGetConstantBuffers count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext::VSGetShaderResources count NumViews
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::vs_get_shader_resources(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::VSGetShaderResources -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::VSGetShaderResources count NumViews",
+        );
+    }
+    // ID3D11DeviceContext::VSGetSamplers count NumSamplers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::vs_get_samplers(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::VSGetSamplers -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::VSGetSamplers count NumSamplers",
+        );
+    }
+    // ID3D11DeviceContext::GSGetShaderResources count NumViews
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::gs_get_shader_resources(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::GSGetShaderResources -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::GSGetShaderResources count NumViews",
+        );
+    }
+    // ID3D11DeviceContext::GSGetSamplers count NumSamplers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::gs_get_samplers(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::GSGetSamplers -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::GSGetSamplers count NumSamplers",
+        );
+    }
+    // ID3D11DeviceContext::OMGetRenderTargets count NumViews
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::om_get_render_targets(this, at_u32);
+                answers.push(format!("ID3D11DeviceContext::OMGetRenderTargets -> {}", {
+                    let (vt0, vt1) = &answer;
+                    format!(
+                        "({}, {})",
+                        format!(
+                            "[{}]",
+                            vt0.iter()
+                                .map(|vt00| match vt00 {
+                                    Some(vt000) => format!("Some({})", "an object".to_string()),
+                                    None => "None".to_string(),
+                                })
+                                .collect::<Vec<String>>()
+                                .join(", ")
+                        ),
+                        match vt1 {
+                            Some(vt10) => format!("Some({})", "an object".to_string()),
+                            None => "None".to_string(),
+                        }
+                    )
+                }));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::OMGetRenderTargets count NumViews",
+        );
+    }
+    // ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews count NumRTVs
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::om_get_render_targets_and_unordered_access_views(
+                        this, at_u32, 15_u32, 85_u32,
+                    );
+                answers.push(format!(
+                    "ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews -> {}",
+                    {
+                        let (vt0, vt1, vt2) = &answer;
+                        format!(
+                            "({}, {}, {})",
+                            format!(
+                                "[{}]",
+                                vt0.iter()
+                                    .map(|vt00| match vt00 {
+                                        Some(vt000) => format!("Some({})", "an object".to_string()),
+                                        None => "None".to_string(),
+                                    })
+                                    .collect::<Vec<String>>()
+                                    .join(", ")
+                            ),
+                            match vt1 {
+                                Some(vt10) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            },
+                            format!(
+                                "[{}]",
+                                vt2.iter()
+                                    .map(|vt20| match vt20 {
+                                        Some(vt200) => format!("Some({})", "an object".to_string()),
+                                        None => "None".to_string(),
+                                    })
+                                    .collect::<Vec<String>>()
+                                    .join(", ")
+                            )
+                        )
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews count NumRTVs",
+        );
+    }
+    // ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews count NumUAVs
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::om_get_render_targets_and_unordered_access_views(
+                        this, 95_u32, 15_u32, at_u32,
+                    );
+                answers.push(format!(
+                    "ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews -> {}",
+                    {
+                        let (vt0, vt1, vt2) = &answer;
+                        format!(
+                            "({}, {}, {})",
+                            format!(
+                                "[{}]",
+                                vt0.iter()
+                                    .map(|vt00| match vt00 {
+                                        Some(vt000) => format!("Some({})", "an object".to_string()),
+                                        None => "None".to_string(),
+                                    })
+                                    .collect::<Vec<String>>()
+                                    .join(", ")
+                            ),
+                            match vt1 {
+                                Some(vt10) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            },
+                            format!(
+                                "[{}]",
+                                vt2.iter()
+                                    .map(|vt20| match vt20 {
+                                        Some(vt200) => format!("Some({})", "an object".to_string()),
+                                        None => "None".to_string(),
+                                    })
+                                    .collect::<Vec<String>>()
+                                    .join(", ")
+                            )
+                        )
+                    }
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews count NumUAVs",
+        );
+    }
+    // ID3D11DeviceContext::SOGetTargets count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::so_get_targets(this, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::SOGetTargets -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceContext::SOGetTargets count NumBuffers");
+    }
+    // ID3D11DeviceContext::RSGetViewports count pNumViewports
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        lists(Some(at_u32));
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::rs_get_viewports(this);
+                answers.push(format!(
+                    "ID3D11DeviceContext::RSGetViewports -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        lists(None);
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::RSGetViewports count pNumViewports",
+        );
+    }
+    // ID3D11DeviceContext::RSGetScissorRects count pNumRects
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        lists(Some(at_u32));
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::rs_get_scissor_rects(this);
+                answers.push(format!(
+                    "ID3D11DeviceContext::RSGetScissorRects -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        lists(None);
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::RSGetScissorRects count pNumRects",
+        );
+    }
+    // ID3D11DeviceContext::HSGetShaderResources count NumViews
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::hs_get_shader_resources(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::HSGetShaderResources -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::HSGetShaderResources count NumViews",
+        );
+    }
+    // ID3D11DeviceContext::HSGetSamplers count NumSamplers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::hs_get_samplers(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::HSGetSamplers -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::HSGetSamplers count NumSamplers",
+        );
+    }
+    // ID3D11DeviceContext::HSGetConstantBuffers count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::hs_get_constant_buffers(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::HSGetConstantBuffers -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::HSGetConstantBuffers count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext::DSGetShaderResources count NumViews
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::ds_get_shader_resources(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::DSGetShaderResources -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::DSGetShaderResources count NumViews",
+        );
+    }
+    // ID3D11DeviceContext::DSGetSamplers count NumSamplers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::ds_get_samplers(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::DSGetSamplers -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::DSGetSamplers count NumSamplers",
+        );
+    }
+    // ID3D11DeviceContext::DSGetConstantBuffers count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::ds_get_constant_buffers(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::DSGetConstantBuffers -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::DSGetConstantBuffers count NumBuffers",
+        );
+    }
+    // ID3D11DeviceContext::CSGetShaderResources count NumViews
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::cs_get_shader_resources(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::CSGetShaderResources -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::CSGetShaderResources count NumViews",
+        );
+    }
+    // ID3D11DeviceContext::CSGetUnorderedAccessViews count NumUAVs
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::cs_get_unordered_access_views(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::CSGetUnorderedAccessViews -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::CSGetUnorderedAccessViews count NumUAVs",
+        );
+    }
+    // ID3D11DeviceContext::CSGetSamplers count NumSamplers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceContext::cs_get_samplers(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::CSGetSamplers -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::CSGetSamplers count NumSamplers",
+        );
+    }
+    // ID3D11DeviceContext::CSGetConstantBuffers count NumBuffers
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer =
+                    direct3d_11::DeviceContext::cs_get_constant_buffers(this, 41_u32, at_u32);
+                answers.push(format!(
+                    "ID3D11DeviceContext::CSGetConstantBuffers -> {}",
+                    format!(
+                        "[{}]",
+                        &answer
+                            .iter()
+                            .map(|v0| match v0 {
+                                Some(v00) => format!("Some({})", "an object".to_string()),
+                                None => "None".to_string(),
+                            })
+                            .collect::<Vec<String>>()
+                            .join(", ")
+                    )
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11DeviceContext::CSGetConstantBuffers count NumBuffers",
+        );
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k15.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k16.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k17.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k18.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k19.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k21.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k23.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k24.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k25.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k26.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k29.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k30.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k31.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k35.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k35.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 5_u32,
+                        data2: 12_u16,
+                        data3: 19_u16,
+                        data4: core::array::from_fn(|_| 26_u8),
+                    },
+                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "IDXGIObject::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k36.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k36.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 5_u32,
+                        data2: 12_u16,
+                        data3: 19_u16,
+                        data4: core::array::from_fn(|_| 26_u8),
+                    },
+                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "IDXGIObject::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k37.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k37.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 5_u32,
+                        data2: 12_u16,
+                        data3: 19_u16,
+                        data4: core::array::from_fn(|_| 26_u8),
+                    },
+                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "IDXGIObject::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k39.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k40.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11VideoContext3::DecoderBeginFrame1 count ContentKeySize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k41.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.k42.as_ref() else {
+                return false;
+            };
+            let Some(v2) = o.k43.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::VideoContext3::decoder_begin_frame1(
+                    this,
+                    v1,
+                    v2,
+                    Some(&(0..at).map(|_| 32_u8).collect::<Vec<_>>()[..]),
+                    &[28_u32],
+                    &[o.k4.as_ref()],
+                );
+                answers.push(format!(
+                    "ID3D11VideoContext3::DecoderBeginFrame1 -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11VideoContext3::DecoderBeginFrame1 count ContentKeySize",
+        );
+    }
+    // ID3D11VideoContext3::DecoderBeginFrame1 count NumComponentHistograms
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k41.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.k42.as_ref() else {
+                return false;
+            };
+            let Some(v2) = o.k43.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::VideoContext3::decoder_begin_frame1(
+                    this,
+                    v1,
+                    v2,
+                    Some(&[32_u8]),
+                    &(0..at).map(|_| 28_u32).collect::<Vec<_>>()[..],
+                    &(0..at).map(|_| o.k4.as_ref()).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "ID3D11VideoContext3::DecoderBeginFrame1 -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11VideoContext3::DecoderBeginFrame1 count NumComponentHistograms",
+        );
+    }
+    // ID3D11VideoContext2::VideoProcessorSetOutputHDRMetaData count Size
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k41.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.k45.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::VideoContext2::video_processor_set_output_hdr_meta_data(
+                    this,
+                    v1,
+                    directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10,
+                    Some(&(0..at).map(|_| 122_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(
+                    "ID3D11VideoContext2::VideoProcessorSetOutputHDRMetaData -> nothing"
+                        .to_string(),
+                );
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11VideoContext2::VideoProcessorSetOutputHDRMetaData count Size",
+        );
+    }
+    // ID3D11VideoContext2::VideoProcessorSetStreamHDRMetaData count Size
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k41.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.k45.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::VideoContext2::video_processor_set_stream_hdr_meta_data(
+                    this,
+                    v1,
+                    118_u32,
+                    directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10,
+                    Some(&(0..at).map(|_| 122_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(
+                    "ID3D11VideoContext2::VideoProcessorSetStreamHDRMetaData -> nothing"
+                        .to_string(),
+                );
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11VideoContext2::VideoProcessorSetStreamHDRMetaData count Size",
+        );
+    }
+    // ID3D11VideoContext1::GetDataForNewHardwareKey count PrivateInputSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k41.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.k10.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::VideoContext1::get_data_for_new_hardware_key(
+                    this,
+                    v1,
+                    &(0..at).map(|_| 83_u8).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "ID3D11VideoContext1::GetDataForNewHardwareKey -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11VideoContext1::GetDataForNewHardwareKey count PrivateInputSize",
+        );
+    }
+    // ID3D11VideoContext1::VideoProcessorGetBehaviorHints count StreamCount
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k41.as_ref() else { return false; };
+        let Some(v1) = o.k45.as_ref() else { return false; };
+        let _ = { let answer = direct3d_11::VideoContext1::video_processor_get_behavior_hints(this, v1, 91_u32, 46_u32, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, &(0..at).map(|_| direct3d_11::structures::VideoProcessorStreamBehaviorHint { enable: true, width: 33_u32, height: 40_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS }).collect::<Vec<_>>()[..]); answers.push(format!("ID3D11VideoContext1::VideoProcessorGetBehaviorHints -> {}", format!("{:?}", &answer))); answer };
+        true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11VideoContext1::VideoProcessorGetBehaviorHints count StreamCount",
+        );
+    }
+    // ID3D11VideoContext::DecoderBeginFrame count ContentKeySize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k41.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.k42.as_ref() else {
+                return false;
+            };
+            let Some(v2) = o.k43.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::VideoContext::decoder_begin_frame(
+                    this,
+                    v1,
+                    v2,
+                    Some(&(0..at).map(|_| 32_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11VideoContext::DecoderBeginFrame -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11VideoContext::DecoderBeginFrame count ContentKeySize",
+        );
+    }
+    // ID3D11VideoContext::VideoProcessorSetStreamPalette count Count
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k41.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.k45.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::VideoContext::video_processor_set_stream_palette(
+                    this,
+                    v1,
+                    118_u32,
+                    &(0..at).map(|_| 40_u32).collect::<Vec<_>>()[..],
+                );
+                answers.push(
+                    "ID3D11VideoContext::VideoProcessorSetStreamPalette -> nothing".to_string(),
+                );
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11VideoContext::VideoProcessorSetStreamPalette count Count",
+        );
+    }
+    // ID3D11VideoContext::VideoProcessorGetStreamPalette count Count
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k41.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.k45.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::VideoContext::video_processor_get_stream_palette(
+                    this, v1, 118_u32, at_u32,
+                );
+                answers.push(format!(
+                    "ID3D11VideoContext::VideoProcessorGetStreamPalette -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11VideoContext::VideoProcessorGetStreamPalette count Count",
+        );
+    }
+    // ID3D11VideoContext::DecryptionBlt count ContentKeySize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k41.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.k10.as_ref() else {
+                return false;
+            };
+            let Some(v2) = o.k36.as_ref() else {
+                return false;
+            };
+            let Some(v3) = o.s36.as_ref().or(o.k36.as_ref()) else {
+                return false;
+            };
+            let mut lying = bytes();
+            let _ = {
+                let answer = direct3d_11::VideoContext::decryption_blt(
+                    this,
+                    v1,
+                    v2,
+                    v3,
+                    Some(&direct3d_11::structures::EncryptedBlockInfo {
+                        num_encrypted_bytes_at_beginning: 89_u32,
+                        num_bytes_in_skip_pattern: 96_u32,
+                        num_bytes_in_encrypt_pattern: 103_u32,
+                    }),
+                    Some(&(0..at).map(|_| 32_u8).collect::<Vec<_>>()[..]),
+                    Some(&mut lying),
+                );
+                answers.bytes("ID3D11VideoContext::DecryptionBlt", &lying);
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11VideoContext::DecryptionBlt count ContentKeySize",
+        );
+    }
+    // ID3D11VideoContext::QueryAuthenticatedChannel count InputSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k41.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.k2.as_ref() else {
+                return false;
+            };
+            let mut lying = bytes();
+            let _ = {
+                let answer = direct3d_11::VideoContext::query_authenticated_channel(
+                    this,
+                    v1,
+                    &(0..at).map(|_| 109_u8).collect::<Vec<_>>()[..],
+                    &mut lying,
+                );
+                answers.push(format!(
+                    "ID3D11VideoContext::QueryAuthenticatedChannel -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answers.bytes("ID3D11VideoContext::QueryAuthenticatedChannel", &lying);
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11VideoContext::QueryAuthenticatedChannel count InputSize",
+        );
+    }
+    // ID3D11VideoContext::ConfigureAuthenticatedChannel count InputSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k41.as_ref() else {
+                return false;
+            };
+            let Some(v1) = o.k2.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::VideoContext::configure_authenticated_channel(
+                    this,
+                    v1,
+                    &(0..at).map(|_| 109_u8).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "ID3D11VideoContext::ConfigureAuthenticatedChannel -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(
+            noted,
+            "ID3D11VideoContext::ConfigureAuthenticatedChannel count InputSize",
+        );
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k41.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k42.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k43.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11VideoDevice::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k44.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::VideoDevice::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11VideoDevice::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11VideoDevice::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k45.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k46.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k47.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k48.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    // ID3D11DeviceChild::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k49.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = direct3d_11::DeviceChild::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 60_u32,
+                        data2: 67_u16,
+                        data3: 74_u16,
+                        data4: core::array::from_fn(|_| 81_u8),
+                    },
+                    Some(&(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "ID3D11DeviceChild::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "ID3D11DeviceChild::SetPrivateData count DataSize");
+    }
+    driven
+}
+
+/// The limit drive's calls, in its order: the label each notes what the implementation received under, the method, and
+/// the answer the call gives when a glue refuses it (none where the suite notes no answer), and whether the implementation
+/// is asked how many first (a count by pointer: one past the limit it is asked that, and no more).
+const LIMITS: [(&str, &str, Option<&str>, bool); 139] = [
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "IDXGIObject::SetPrivateData count DataSize",
+        "IDXGIObject::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11Device1::CreateDeviceContextState count FeatureLevels",
+        "ID3D11Device1::CreateDeviceContextState",
+        Some("Err(0x80070057)"),
+        false,
+    ),
+    (
+        "ID3D11Device::CreateInputLayout count NumElements",
+        "ID3D11Device::CreateInputLayout",
+        Some("Err(0x80070057)"),
+        false,
+    ),
+    (
+        "ID3D11Device::CreateInputLayout count BytecodeLength",
+        "ID3D11Device::CreateInputLayout",
+        Some("Err(0x80070057)"),
+        false,
+    ),
+    (
+        "ID3D11Device::CreateVertexShader count BytecodeLength",
+        "ID3D11Device::CreateVertexShader",
+        Some("Err(0x80070057)"),
+        false,
+    ),
+    (
+        "ID3D11Device::CreateGeometryShader count BytecodeLength",
+        "ID3D11Device::CreateGeometryShader",
+        Some("Err(0x80070057)"),
+        false,
+    ),
+    (
+        "ID3D11Device::CreateGeometryShaderWithStreamOutput count BytecodeLength",
+        "ID3D11Device::CreateGeometryShaderWithStreamOutput",
+        Some("Err(0x80070057)"),
+        false,
+    ),
+    (
+        "ID3D11Device::CreateGeometryShaderWithStreamOutput count NumEntries",
+        "ID3D11Device::CreateGeometryShaderWithStreamOutput",
+        Some("Err(0x80070057)"),
+        false,
+    ),
+    (
+        "ID3D11Device::CreateGeometryShaderWithStreamOutput count NumStrides",
+        "ID3D11Device::CreateGeometryShaderWithStreamOutput",
+        Some("Err(0x80070057)"),
+        false,
+    ),
+    (
+        "ID3D11Device::CreatePixelShader count BytecodeLength",
+        "ID3D11Device::CreatePixelShader",
+        Some("Err(0x80070057)"),
+        false,
+    ),
+    (
+        "ID3D11Device::CreateHullShader count BytecodeLength",
+        "ID3D11Device::CreateHullShader",
+        Some("Err(0x80070057)"),
+        false,
+    ),
+    (
+        "ID3D11Device::CreateDomainShader count BytecodeLength",
+        "ID3D11Device::CreateDomainShader",
+        Some("Err(0x80070057)"),
+        false,
+    ),
+    (
+        "ID3D11Device::CreateComputeShader count BytecodeLength",
+        "ID3D11Device::CreateComputeShader",
+        Some("Err(0x80070057)"),
+        false,
+    ),
+    (
+        "ID3D11Device::SetPrivateData count DataSize",
+        "ID3D11Device::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "IDXGIObject::SetPrivateData count DataSize",
+        "IDXGIObject::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "IDXGIDevice::CreateSurface count NumSurfaces",
+        "IDXGIDevice::CreateSurface",
+        Some("Err(0x80070057)"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext2::UpdateTileMappings count NumTiledResourceRegions",
+        "ID3D11DeviceContext2::UpdateTileMappings",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext2::UpdateTileMappings count NumRanges",
+        "ID3D11DeviceContext2::UpdateTileMappings",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext1::VSSetConstantBuffers1 count NumBuffers",
+        "ID3D11DeviceContext1::VSSetConstantBuffers1",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext1::HSSetConstantBuffers1 count NumBuffers",
+        "ID3D11DeviceContext1::HSSetConstantBuffers1",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext1::DSSetConstantBuffers1 count NumBuffers",
+        "ID3D11DeviceContext1::DSSetConstantBuffers1",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext1::GSSetConstantBuffers1 count NumBuffers",
+        "ID3D11DeviceContext1::GSSetConstantBuffers1",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext1::PSSetConstantBuffers1 count NumBuffers",
+        "ID3D11DeviceContext1::PSSetConstantBuffers1",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext1::CSSetConstantBuffers1 count NumBuffers",
+        "ID3D11DeviceContext1::CSSetConstantBuffers1",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext1::VSGetConstantBuffers1 count NumBuffers",
+        "ID3D11DeviceContext1::VSGetConstantBuffers1",
+        Some("([], [], [])"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext1::HSGetConstantBuffers1 count NumBuffers",
+        "ID3D11DeviceContext1::HSGetConstantBuffers1",
+        Some("([], [], [])"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext1::DSGetConstantBuffers1 count NumBuffers",
+        "ID3D11DeviceContext1::DSGetConstantBuffers1",
+        Some("([], [], [])"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext1::GSGetConstantBuffers1 count NumBuffers",
+        "ID3D11DeviceContext1::GSGetConstantBuffers1",
+        Some("([], [], [])"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext1::PSGetConstantBuffers1 count NumBuffers",
+        "ID3D11DeviceContext1::PSGetConstantBuffers1",
+        Some("([], [], [])"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext1::CSGetConstantBuffers1 count NumBuffers",
+        "ID3D11DeviceContext1::CSGetConstantBuffers1",
+        Some("([], [], [])"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext1::ClearView count NumRects",
+        "ID3D11DeviceContext1::ClearView",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::VSSetConstantBuffers count NumBuffers",
+        "ID3D11DeviceContext::VSSetConstantBuffers",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::PSSetShaderResources count NumViews",
+        "ID3D11DeviceContext::PSSetShaderResources",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::PSSetShader count NumClassInstances",
+        "ID3D11DeviceContext::PSSetShader",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::PSSetSamplers count NumSamplers",
+        "ID3D11DeviceContext::PSSetSamplers",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::VSSetShader count NumClassInstances",
+        "ID3D11DeviceContext::VSSetShader",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::PSSetConstantBuffers count NumBuffers",
+        "ID3D11DeviceContext::PSSetConstantBuffers",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::GSSetConstantBuffers count NumBuffers",
+        "ID3D11DeviceContext::GSSetConstantBuffers",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::GSSetShader count NumClassInstances",
+        "ID3D11DeviceContext::GSSetShader",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::VSSetShaderResources count NumViews",
+        "ID3D11DeviceContext::VSSetShaderResources",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::VSSetSamplers count NumSamplers",
+        "ID3D11DeviceContext::VSSetSamplers",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::GSSetShaderResources count NumViews",
+        "ID3D11DeviceContext::GSSetShaderResources",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::GSSetSamplers count NumSamplers",
+        "ID3D11DeviceContext::GSSetSamplers",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::OMSetRenderTargets count NumViews",
+        "ID3D11DeviceContext::OMSetRenderTargets",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::SOSetTargets count NumBuffers",
+        "ID3D11DeviceContext::SOSetTargets",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::RSSetViewports count NumViewports",
+        "ID3D11DeviceContext::RSSetViewports",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::RSSetScissorRects count NumRects",
+        "ID3D11DeviceContext::RSSetScissorRects",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::HSSetShaderResources count NumViews",
+        "ID3D11DeviceContext::HSSetShaderResources",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::HSSetShader count NumClassInstances",
+        "ID3D11DeviceContext::HSSetShader",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::HSSetSamplers count NumSamplers",
+        "ID3D11DeviceContext::HSSetSamplers",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::HSSetConstantBuffers count NumBuffers",
+        "ID3D11DeviceContext::HSSetConstantBuffers",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::DSSetShaderResources count NumViews",
+        "ID3D11DeviceContext::DSSetShaderResources",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::DSSetShader count NumClassInstances",
+        "ID3D11DeviceContext::DSSetShader",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::DSSetSamplers count NumSamplers",
+        "ID3D11DeviceContext::DSSetSamplers",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::DSSetConstantBuffers count NumBuffers",
+        "ID3D11DeviceContext::DSSetConstantBuffers",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::CSSetShaderResources count NumViews",
+        "ID3D11DeviceContext::CSSetShaderResources",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::CSSetUnorderedAccessViews count NumUAVs",
+        "ID3D11DeviceContext::CSSetUnorderedAccessViews",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::CSSetShader count NumClassInstances",
+        "ID3D11DeviceContext::CSSetShader",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::CSSetSamplers count NumSamplers",
+        "ID3D11DeviceContext::CSSetSamplers",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::CSSetConstantBuffers count NumBuffers",
+        "ID3D11DeviceContext::CSSetConstantBuffers",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::VSGetConstantBuffers count NumBuffers",
+        "ID3D11DeviceContext::VSGetConstantBuffers",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::PSGetShaderResources count NumViews",
+        "ID3D11DeviceContext::PSGetShaderResources",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::PSGetSamplers count NumSamplers",
+        "ID3D11DeviceContext::PSGetSamplers",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::PSGetConstantBuffers count NumBuffers",
+        "ID3D11DeviceContext::PSGetConstantBuffers",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::IAGetVertexBuffers count NumBuffers",
+        "ID3D11DeviceContext::IAGetVertexBuffers",
+        Some("([], [], [])"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::GSGetConstantBuffers count NumBuffers",
+        "ID3D11DeviceContext::GSGetConstantBuffers",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::VSGetShaderResources count NumViews",
+        "ID3D11DeviceContext::VSGetShaderResources",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::VSGetSamplers count NumSamplers",
+        "ID3D11DeviceContext::VSGetSamplers",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::GSGetShaderResources count NumViews",
+        "ID3D11DeviceContext::GSGetShaderResources",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::GSGetSamplers count NumSamplers",
+        "ID3D11DeviceContext::GSGetSamplers",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::OMGetRenderTargets count NumViews",
+        "ID3D11DeviceContext::OMGetRenderTargets",
+        Some("([], None)"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews count NumRTVs",
+        "ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews",
+        Some("([], None, [])"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews count NumUAVs",
+        "ID3D11DeviceContext::OMGetRenderTargetsAndUnorderedAccessViews",
+        Some("([], None, [])"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::SOGetTargets count NumBuffers",
+        "ID3D11DeviceContext::SOGetTargets",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::RSGetViewports count pNumViewports",
+        "ID3D11DeviceContext::RSGetViewports",
+        Some("[]"),
+        true,
+    ),
+    (
+        "ID3D11DeviceContext::RSGetScissorRects count pNumRects",
+        "ID3D11DeviceContext::RSGetScissorRects",
+        Some("[]"),
+        true,
+    ),
+    (
+        "ID3D11DeviceContext::HSGetShaderResources count NumViews",
+        "ID3D11DeviceContext::HSGetShaderResources",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::HSGetSamplers count NumSamplers",
+        "ID3D11DeviceContext::HSGetSamplers",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::HSGetConstantBuffers count NumBuffers",
+        "ID3D11DeviceContext::HSGetConstantBuffers",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::DSGetShaderResources count NumViews",
+        "ID3D11DeviceContext::DSGetShaderResources",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::DSGetSamplers count NumSamplers",
+        "ID3D11DeviceContext::DSGetSamplers",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::DSGetConstantBuffers count NumBuffers",
+        "ID3D11DeviceContext::DSGetConstantBuffers",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::CSGetShaderResources count NumViews",
+        "ID3D11DeviceContext::CSGetShaderResources",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::CSGetUnorderedAccessViews count NumUAVs",
+        "ID3D11DeviceContext::CSGetUnorderedAccessViews",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::CSGetSamplers count NumSamplers",
+        "ID3D11DeviceContext::CSGetSamplers",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceContext::CSGetConstantBuffers count NumBuffers",
+        "ID3D11DeviceContext::CSGetConstantBuffers",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "IDXGIObject::SetPrivateData count DataSize",
+        "IDXGIObject::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "IDXGIObject::SetPrivateData count DataSize",
+        "IDXGIObject::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "IDXGIObject::SetPrivateData count DataSize",
+        "IDXGIObject::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11VideoContext3::DecoderBeginFrame1 count ContentKeySize",
+        "ID3D11VideoContext3::DecoderBeginFrame1",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11VideoContext3::DecoderBeginFrame1 count NumComponentHistograms",
+        "ID3D11VideoContext3::DecoderBeginFrame1",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11VideoContext2::VideoProcessorSetOutputHDRMetaData count Size",
+        "ID3D11VideoContext2::VideoProcessorSetOutputHDRMetaData",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11VideoContext2::VideoProcessorSetStreamHDRMetaData count Size",
+        "ID3D11VideoContext2::VideoProcessorSetStreamHDRMetaData",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11VideoContext1::GetDataForNewHardwareKey count PrivateInputSize",
+        "ID3D11VideoContext1::GetDataForNewHardwareKey",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11VideoContext1::VideoProcessorGetBehaviorHints count StreamCount",
+        "ID3D11VideoContext1::VideoProcessorGetBehaviorHints",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11VideoContext::DecoderBeginFrame count ContentKeySize",
+        "ID3D11VideoContext::DecoderBeginFrame",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11VideoContext::VideoProcessorSetStreamPalette count Count",
+        "ID3D11VideoContext::VideoProcessorSetStreamPalette",
+        Some("nothing"),
+        false,
+    ),
+    (
+        "ID3D11VideoContext::VideoProcessorGetStreamPalette count Count",
+        "ID3D11VideoContext::VideoProcessorGetStreamPalette",
+        Some("[]"),
+        false,
+    ),
+    (
+        "ID3D11VideoContext::DecryptionBlt count ContentKeySize",
+        "ID3D11VideoContext::DecryptionBlt",
+        None,
+        false,
+    ),
+    (
+        "ID3D11VideoContext::QueryAuthenticatedChannel count InputSize",
+        "ID3D11VideoContext::QueryAuthenticatedChannel",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11VideoContext::ConfigureAuthenticatedChannel count InputSize",
+        "ID3D11VideoContext::ConfigureAuthenticatedChannel",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11VideoDevice::SetPrivateData count DataSize",
+        "ID3D11VideoDevice::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "ID3D11DeviceChild::SetPrivateData count DataSize",
+        "ID3D11DeviceChild::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+];
+
+/// The counts a glue limits that the limit drive does not reach, each with why (the C caller's limit sweep reaches the
+/// serving glue's).
+pub const LIMITS_NOT_DRIVEN: [&str; 23] = [
+    "IDXGIDevice2::OfferResources count NumResources: answered by a glue, not compared",
+    "IDXGIDevice2::ReclaimResources count NumResources: no argument of the trait carries it",
+    "IDXGIDevice4::OfferResources1 count NumResources: answered by a glue, not compared",
+    "IDXGIDevice4::ReclaimResources1 count NumResources: no argument of the trait carries it",
+    "ID3D11DeviceContext1::DiscardView1 count NumRects: answered by a glue, not compared",
+    "IDXGIObject::SetPrivateData count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
+    "IDXGIDevice4::OfferResources1 count NumResources: an object of directx-graphics-infrastructure's, whose suite drives it",
+    "IDXGIDevice4::ReclaimResources1 count NumResources: an object of directx-graphics-infrastructure's, whose suite drives it",
+    "IDXGIDevice2::OfferResources count NumResources: an object of directx-graphics-infrastructure's, whose suite drives it",
+    "IDXGIDevice2::ReclaimResources count NumResources: an object of directx-graphics-infrastructure's, whose suite drives it",
+    "IDXGIDevice::CreateSurface count NumSurfaces: an object of directx-graphics-infrastructure's, whose suite drives it",
+    "IDXGIObject::SetPrivateData count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
+    "IDXGIObject::SetPrivateData count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
+    "IDXGIObject::SetPrivateData count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
+    "IDXGIOutput5::DuplicateOutput1 count SupportedFormatsCount: an object of directx-graphics-infrastructure's, whose suite drives it",
+    "IDXGIOutput1::GetDisplayModeList1 count pNumModes: an object of directx-graphics-infrastructure's, whose suite drives it",
+    "IDXGIOutput::GetDisplayModeList count pNumModes: an object of directx-graphics-infrastructure's, whose suite drives it",
+    "IDXGIObject::SetPrivateData count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
+    "IDXGIObject::SetPrivateData count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
+    "IDXGIObject::SetPrivateData count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
+    "IDXGIObject::SetPrivateData count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
+    "IDXGISwapChain4::SetHDRMetaData count Size: an object of directx-graphics-infrastructure's, whose suite drives it",
+    "IDXGIObject::SetPrivateData count DataSize: an object of directx-graphics-infrastructure's, whose suite drives it",
+];
+
+/// The calling glue's limit drive (`drive_limits`) on `api`, each count at its limit or one past it (`past`): what each call
+/// answered and what the implementation received, in the order called.
+pub fn limits_received_of<A: direct3d_11::Direct3D11>(
+    api: A,
+    past: bool,
+    logged: fn() -> usize,
+    since: fn(usize) -> Vec<String>,
+    lists: fn(Option<u32>),
+) -> Vec<String> {
+    let mut o = Objects::new(api);
+    make_all(&mut o);
+    let answers = Answers::with_received((logged, since));
+    let driven = drive_limits(&o, &answers, past, lists);
+    assert_eq!(driven.panicked, 0, "a call of the limit drive panicked");
+    answers.lines()
+}
+
+/// Every array a glue limits by a count, through both glues (`api` gives `reference` served and called through both glues):
+/// at the limit each call reaches the implementation, and every answer and every element the implementation received is
+/// what the same call made directly gives (but what a method of `refused` receives, src/api.rs `SUITE_DIFFERENT`); one
+/// past the limit the implementation receives nothing and the call answers as a glue's refusal does.
+pub fn every_limit_holds_through_both_glues<
+    A: direct3d_11::Direct3D11,
+    R: direct3d_11::Direct3D11,
+>(
+    api: impl Fn() -> A,
+    reference: R,
+    logged: fn() -> usize,
+    since: fn(usize) -> Vec<String>,
+    refused: &[&str],
+    lists: fn(Option<u32>),
+) {
+    let wanted = limits_received_of(reference, false, logged, since, lists);
+    let got = limits_received_of(api(), false, logged, since, lists);
+    let past = limits_received_of(api(), true, logged, since, lists);
+    let mut differing = Vec::new();
+    for (at, (got_line, wanted_line)) in got.iter().zip(&wanted).enumerate() {
+        let label = got_line
+            .split(": the implementation received ")
+            .next()
+            .unwrap_or_default();
+        let differs_by_design = LIMITS
+            .iter()
+            .any(|(limit, place, _, _)| *limit == label && refused.contains(place));
+        if got_line != wanted_line && !differs_by_design {
+            differing.push(format!(
+                "{at}: through both glues {}, directly {}",
+                got_line.chars().take(300).collect::<String>(),
+                wanted_line.chars().take(300).collect::<String>()
+            ));
+        }
+    }
+    // A call the suite cannot make for want of an object (as the drive skips it) is not driven; every other reaches the
+    // implementation at the limit.
+    let not_made: Vec<&str> = LIMITS
+        .iter()
+        .filter(|(label, _, _, _)| wanted.contains(&format!("{label}: not called, or panicked")))
+        .map(|(label, _, _, _)| *label)
+        .collect();
+    let unreached: Vec<&str> = LIMITS
+        .iter()
+        .filter(|(label, place, _, _)| {
+            !not_made.contains(label)
+                && !got.iter().any(|line| {
+                    line.starts_with(&format!("{label}: the implementation received [\"{place}("))
+                })
+        })
+        .map(|(label, _, _, _)| *label)
+        .collect();
+    let mut wrong_past = Vec::new();
+    for (label, place, answer, asked_first) in LIMITS
+        .iter()
+        .filter(|(label, _, _, _)| !not_made.contains(label))
+    {
+        let received = format!("{label}: the implementation received []");
+        if !asked_first && !past.contains(&received) {
+            wrong_past.push(format!("{label}: the implementation received something"));
+        }
+        if let Some(answer) = answer
+            && !past.contains(&format!("{place} -> {answer}"))
+        {
+            wrong_past.push(format!("{label}: answered other than {answer}"));
+        }
+    }
+    println!(
+        "LIMITS direct3d-11: {} counts a glue limits driven through both glues ({} lines), {} not driven, {} of objects the suite cannot make; differing at the limit {}, never reaching the implementation at it {}, wrong one past it {}",
+        LIMITS.len(),
+        got.len(),
+        LIMITS_NOT_DRIVEN.len(),
+        not_made.len(),
+        differing.len(),
+        unreached.len(),
+        wrong_past.len()
+    );
+    for line in differing.iter().chain(&wrong_past) {
+        println!("LIMIT DIFFERS {line}");
+    }
+    for label in &unreached {
+        println!("LIMIT UNREACHED {label}");
+    }
+    for label in &not_made {
+        println!("LIMIT NOT MADE {label}");
+    }
+    assert_eq!(
+        got.len(),
+        wanted.len(),
+        "through both glues, a different number of lines"
+    );
+    assert_eq!(
+        differing,
+        Vec::<String>::new(),
+        "at the limit, an answer or an argument differs through both glues"
+    );
+    assert_eq!(
+        unreached,
+        Vec::<&str>::new(),
+        "at the limit, a call never reached the implementation"
+    );
+    assert_eq!(
+        wrong_past,
+        Vec::<String>::new(),
+        "one past the limit, a call reached the implementation or answered otherwise"
+    );
+}
+
+/// The number of counts a glue limits, of methods the suite calls, that its limit drive drives.
+pub const LIMITS_DRIVEN: usize = 139;
+
 /// The number of methods and exports the suite calls where it holds the objects and can make the arguments.
 const CALLS: usize = 1011;
 
@@ -44400,13 +49908,21 @@ macro_rules! tests {
             $crate::every_answer_equals_the_reference($value, $reference);
         }
     };
-    ($value:expr, $reference:expr, $logged:expr, $since:expr, $refused:expr, $extra:expr) => {
+    ($value:expr, $reference:expr, $logged:expr, $since:expr, $refused:expr, $extra:expr, $lists:expr) => {
         // One test, so that no other drive adds to the implementation's log of arguments while it is read.
         #[test]
         fn every_method_answers_and_every_answer_and_argument_equals_the_reference() {
             $crate::every_method_answers($value);
             $crate::every_answer_and_argument_equals_the_reference(
                 $value, $reference, $logged, $since, $refused, $extra,
+            );
+            $crate::every_limit_holds_through_both_glues(
+                || $value,
+                $reference,
+                $logged,
+                $since,
+                $refused,
+                $lists,
             );
         }
     };

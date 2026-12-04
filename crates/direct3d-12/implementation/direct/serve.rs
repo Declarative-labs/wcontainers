@@ -2891,9 +2891,10 @@ pub(crate) unsafe extern "system" fn device_create_root_signature<V: direct3d_12
             }
             let found = object::<V>(KEY, this.addr()).ok_or(E_POINTER)?;
             let node_mask = node_mask;
-            let blob_with_root_signature_count = Some(blob_length_in_bytes)
-                .filter(|count| *count <= 1 << 16)
+            let blob_length_in_bytes_most = Some(blob_length_in_bytes)
+                .filter(|count| *count <= 1 << 24)
                 .ok_or(E_INVALIDARG)?;
+            let blob_with_root_signature_count = blob_length_in_bytes_most;
             let blob_with_root_signature_bytes = if blob_with_root_signature_count == 0 {
                 Some(Vec::new())
             } else {
@@ -3774,18 +3775,12 @@ pub(crate) unsafe extern "system" fn device_get_copyable_footprints<V: direct3d_
 ) {
     #[deny(unsafe_code)]
     let body = move || {
-        let layouts_length: Option<usize> = usize::try_from(num_subresources)
+        let num_subresources_most: Option<usize> = usize::try_from(num_subresources)
             .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 32);
-        let num_rows_length: Option<usize> = usize::try_from(num_subresources)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 4);
-        let row_size_in_bytes_length: Option<usize> = usize::try_from(num_subresources)
-            .ok()
-            .filter(|count| *count <= 1 << 16)
-            .map(|count| count * 8);
+            .filter(|count| *count <= 1 << 16);
+        let layouts_length: Option<usize> = num_subresources_most.map(|count| count * 32);
+        let num_rows_length: Option<usize> = num_subresources_most.map(|count| count * 4);
+        let row_size_in_bytes_length: Option<usize> = num_subresources_most.map(|count| count * 8);
         let answer = guarded(None, move || {
             let layouts_length = layouts_length?;
             let num_rows_length = num_rows_length?;
@@ -5094,9 +5089,10 @@ pub(crate) unsafe extern "system" fn graphics_command_list_set_descriptor_heaps<
     let body = move || {
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
-            let descriptor_heaps_count = usize::try_from(num_descriptor_heaps)
+            let num_descriptor_heaps_most = usize::try_from(num_descriptor_heaps)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let descriptor_heaps_count = num_descriptor_heaps_most;
             let descriptor_heaps_bytes = if descriptor_heaps_count == 0 {
                 Some(Vec::new())
             } else if descriptor_heaps.is_null() {
@@ -5470,9 +5466,10 @@ pub(crate) unsafe extern "system" fn graphics_command_list_ia_set_vertex_buffers
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let views_count = usize::try_from(num_views)
+            let num_views_most = usize::try_from(num_views)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let views_count = num_views_most;
             let views_bytes = if views_count == 0 || views.is_null() {
                 Some(Vec::new())
             } else {
@@ -5547,9 +5544,10 @@ pub(crate) unsafe extern "system" fn graphics_command_list_so_set_targets<
         let answer = guarded(None, move || {
             let found = object::<V>(KEY, this.addr())?;
             let start_slot = start_slot;
-            let views_count = usize::try_from(num_views)
+            let num_views_most = usize::try_from(num_views)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let views_count = num_views_most;
             let views_bytes = if views_count == 0 || views.is_null() {
                 Some(Vec::new())
             } else {
@@ -5792,9 +5790,10 @@ pub(crate) unsafe extern "system" fn graphics_command_list_clear_render_target_v
                 core::array::from_fn(|index| get_f32(&bytes[index * 4..], usize::MIN))
             });
             let color_rgba = color_rgba?;
-            let rects_count = usize::try_from(num_rects)
+            let num_rects_most = usize::try_from(num_rects)
                 .ok()
                 .filter(|count| *count <= 1 << 16)?;
+            let rects_count = num_rects_most;
             let rects_bytes = if rects_count == 0 || rects.is_null() {
                 Some(Vec::new())
             } else {

@@ -13239,6 +13239,611 @@ fn drive<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
     driven
 }
 
+/// The limit drive: every method both glues carry whose arrays a glue limits by a count (src/glue.rs `count_limit`), on
+/// the objects held, each such count's arrays (or the count itself, of arrays out) at the limit, or one past it (`past`);
+/// notes in `answers` what each call answered and what the implementation received.
+fn drive_limits<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
+    o: &Objects<A>,
+    answers: &Answers,
+    past: bool,
+    lists: fn(Option<u32>),
+) -> Driven {
+    let mut driven = Driven::default();
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k61.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 5_u32,
+                        data2: 12_u16,
+                        data3: 19_u16,
+                        data4: core::array::from_fn(|_| 26_u8),
+                    },
+                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "IDXGIObject::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+    }
+    // IDXGIDevice::CreateSurface count NumSurfaces
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k64.as_ref() else { return false; };
+        let _ = { let answer = directx_graphics_infrastructure::Device::create_surface(this, &directx_graphics_infrastructure::structures::SurfaceDesc { width: 58_u32, height: 65_u32, format: directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, sample_desc: directx_graphics_infrastructure::structures::SampleDesc { count: 86_u32, quality: 93_u32 } }, at_u32, directx_graphics_infrastructure::enumerations::DXGI_USAGE_SHADER_INPUT, Some(&directx_graphics_infrastructure::structures::SharedResource { handle: component_object_model::structures::Handle(55) })); answers.push(format!("IDXGIDevice::CreateSurface -> {}", match &answer { Ok(v0) => format!("Ok({})", format!("[{}]", v0.iter().map(|v00| match v00 { Some(v000) => format!("Some({})", "an object".to_string()), None => "None".to_string() }).collect::<Vec<String>>().join(", "))), Err(v0) => format!("Err({:#x})", v0.0) })); answer };
+        true
+        });
+        answers.not_called_since(noted, "IDXGIDevice::CreateSurface count NumSurfaces");
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k64.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 5_u32,
+                        data2: 12_u16,
+                        data3: 19_u16,
+                        data4: core::array::from_fn(|_| 26_u8),
+                    },
+                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "IDXGIObject::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k66.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 5_u32,
+                        data2: 12_u16,
+                        data3: 19_u16,
+                        data4: core::array::from_fn(|_| 26_u8),
+                    },
+                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "IDXGIObject::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k69.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 5_u32,
+                        data2: 12_u16,
+                        data3: 19_u16,
+                        data4: core::array::from_fn(|_| 26_u8),
+                    },
+                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "IDXGIObject::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+    }
+    // IDXGIOutput5::DuplicateOutput1 count SupportedFormatsCount
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k70.as_ref() else { return false; };
+        let Some(v1) = (if let Some(x) = o.k61.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Adapter(x)) } else if let Some(x) = o.k62.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Debug(x)) } else if let Some(x) = o.k63.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DecodeSwapChain(x)) } else if let Some(x) = o.k64.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Device(x)) } else if let Some(x) = o.k65.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::DisplayControl(x)) } else if let Some(x) = o.k66.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Factory(x)) } else if let Some(x) = o.k67.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::FactoryMedia(x)) } else if let Some(x) = o.k68.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::InfoQueue(x)) } else if let Some(x) = o.k69.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::KeyedMutex(x)) } else if let Some(x) = o.k70.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Output(x)) } else if let Some(x) = o.k71.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::OutputDuplication(x)) } else if let Some(x) = o.k72.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Resource(x)) } else if let Some(x) = o.k73.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::Surface(x)) } else if let Some(x) = o.k74.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChain(x)) } else if let Some(x) = o.k75.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::SwapChainMedia(x)) } else if let Some(x) = o.k76.as_ref() { Some(directx_graphics_infrastructure::UnknownRef::GraphicsAnalysis(x)) } else { None }) else { return false; };
+        let _ = { let answer = directx_graphics_infrastructure::Output5::duplicate_output1(this, v1, 31_u32, &(0..at).map(|_| directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS).collect::<Vec<_>>()[..]); answers.push(format!("IDXGIOutput5::DuplicateOutput1 -> {}", match &answer { Ok(v0) => format!("Ok({})", "an object".to_string()), Err(v0) => format!("Err({:#x})", v0.0) })); answer };
+        true
+        });
+        answers.not_called_since(
+            noted,
+            "IDXGIOutput5::DuplicateOutput1 count SupportedFormatsCount",
+        );
+    }
+    // IDXGIOutput1::GetDisplayModeList1 count pNumModes
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        lists(Some(at_u32));
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k70.as_ref() else { return false; };
+        let _ = { let answer = directx_graphics_infrastructure::Output1::get_display_mode_list1(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED); answers.push(format!("IDXGIOutput1::GetDisplayModeList1 -> {}", format!("{:?}", &answer))); answer };
+        true
+        });
+        lists(None);
+        answers.not_called_since(noted, "IDXGIOutput1::GetDisplayModeList1 count pNumModes");
+    }
+    // IDXGIOutput::GetDisplayModeList count pNumModes
+    {
+        let at: usize = (1 << 16) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        lists(Some(at_u32));
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+        let Some(this) = o.k70.as_ref() else { return false; };
+        let _ = { let answer = directx_graphics_infrastructure::Output::get_display_mode_list(this, directx_graphics_infrastructure::enumerations::DXGI_FORMAT_R32G32B32A32_TYPELESS, directx_graphics_infrastructure::enumerations::DXGI_ENUM_MODES_INTERLACED); answers.push(format!("IDXGIOutput::GetDisplayModeList -> {}", format!("{:?}", &answer))); answer };
+        true
+        });
+        lists(None);
+        answers.not_called_since(noted, "IDXGIOutput::GetDisplayModeList count pNumModes");
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k70.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 5_u32,
+                        data2: 12_u16,
+                        data3: 19_u16,
+                        data4: core::array::from_fn(|_| 26_u8),
+                    },
+                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "IDXGIObject::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k71.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 5_u32,
+                        data2: 12_u16,
+                        data3: 19_u16,
+                        data4: core::array::from_fn(|_| 26_u8),
+                    },
+                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "IDXGIObject::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k72.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 5_u32,
+                        data2: 12_u16,
+                        data3: 19_u16,
+                        data4: core::array::from_fn(|_| 26_u8),
+                    },
+                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "IDXGIObject::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k73.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 5_u32,
+                        data2: 12_u16,
+                        data3: 19_u16,
+                        data4: core::array::from_fn(|_| 26_u8),
+                    },
+                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "IDXGIObject::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+    }
+    // IDXGISwapChain4::SetHDRMetaData count Size
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k74.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::SwapChain4::set_hdr_meta_data(
+                    this,
+                    directx_graphics_infrastructure::enumerations::DXGI_HDR_METADATA_TYPE_HDR10,
+                    Some(&(0..at).map(|_| 45_u8).collect::<Vec<_>>()[..]),
+                );
+                answers.push(format!(
+                    "IDXGISwapChain4::SetHDRMetaData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "IDXGISwapChain4::SetHDRMetaData count Size");
+    }
+    // IDXGIObject::SetPrivateData count DataSize
+    {
+        let at: usize = (1 << 24) + usize::from(past);
+        let at_u32 = u32::try_from(at).unwrap_or(u32::MAX);
+        let noted = answers.len();
+        answers.start();
+        driven.attempt(|| {
+            let Some(this) = o.k74.as_ref() else {
+                return false;
+            };
+            let _ = {
+                let answer = directx_graphics_infrastructure::Object::set_private_data(
+                    this,
+                    &component_object_model::structures::Guid {
+                        data1: 5_u32,
+                        data2: 12_u16,
+                        data3: 19_u16,
+                        data4: core::array::from_fn(|_| 26_u8),
+                    },
+                    &(0..at).map(|_| 115_u8).collect::<Vec<_>>()[..],
+                );
+                answers.push(format!(
+                    "IDXGIObject::SetPrivateData -> {}",
+                    format!("{:?}", &answer)
+                ));
+                answer
+            };
+            true
+        });
+        answers.not_called_since(noted, "IDXGIObject::SetPrivateData count DataSize");
+    }
+    driven
+}
+
+/// The limit drive's calls, in its order: the label each notes what the implementation received under, the method, and
+/// the answer the call gives when a glue refuses it (none where the suite notes no answer), and whether the implementation
+/// is asked how many first (a count by pointer: one past the limit it is asked that, and no more).
+const LIMITS: [(&str, &str, Option<&str>, bool); 14] = [
+    (
+        "IDXGIObject::SetPrivateData count DataSize",
+        "IDXGIObject::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "IDXGIDevice::CreateSurface count NumSurfaces",
+        "IDXGIDevice::CreateSurface",
+        Some("Err(0x80070057)"),
+        false,
+    ),
+    (
+        "IDXGIObject::SetPrivateData count DataSize",
+        "IDXGIObject::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "IDXGIObject::SetPrivateData count DataSize",
+        "IDXGIObject::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "IDXGIObject::SetPrivateData count DataSize",
+        "IDXGIObject::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "IDXGIOutput5::DuplicateOutput1 count SupportedFormatsCount",
+        "IDXGIOutput5::DuplicateOutput1",
+        Some("Err(0x80070057)"),
+        false,
+    ),
+    (
+        "IDXGIOutput1::GetDisplayModeList1 count pNumModes",
+        "IDXGIOutput1::GetDisplayModeList1",
+        Some("Err(HResult(-2147024809))"),
+        true,
+    ),
+    (
+        "IDXGIOutput::GetDisplayModeList count pNumModes",
+        "IDXGIOutput::GetDisplayModeList",
+        Some("Err(HResult(-2147024809))"),
+        true,
+    ),
+    (
+        "IDXGIObject::SetPrivateData count DataSize",
+        "IDXGIObject::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "IDXGIObject::SetPrivateData count DataSize",
+        "IDXGIObject::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "IDXGIObject::SetPrivateData count DataSize",
+        "IDXGIObject::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "IDXGIObject::SetPrivateData count DataSize",
+        "IDXGIObject::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "IDXGISwapChain4::SetHDRMetaData count Size",
+        "IDXGISwapChain4::SetHDRMetaData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+    (
+        "IDXGIObject::SetPrivateData count DataSize",
+        "IDXGIObject::SetPrivateData",
+        Some("Err(HResult(-2147024809))"),
+        false,
+    ),
+];
+
+/// The counts a glue limits that the limit drive does not reach, each with why (the C caller's limit sweep reaches the
+/// serving glue's).
+pub const LIMITS_NOT_DRIVEN: [&str; 4] = [
+    "IDXGIDevice4::OfferResources1 count NumResources: answered by a glue, not compared",
+    "IDXGIDevice4::ReclaimResources1 count NumResources: no argument of the trait carries it",
+    "IDXGIDevice2::OfferResources count NumResources: answered by a glue, not compared",
+    "IDXGIDevice2::ReclaimResources count NumResources: no argument of the trait carries it",
+];
+
+/// The calling glue's limit drive (`drive_limits`) on `api`, each count at its limit or one past it (`past`): what each call
+/// answered and what the implementation received, in the order called.
+pub fn limits_received_of<A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure>(
+    api: A,
+    past: bool,
+    logged: fn() -> usize,
+    since: fn(usize) -> Vec<String>,
+    lists: fn(Option<u32>),
+) -> Vec<String> {
+    let mut o = Objects::new(api);
+    make_all(&mut o);
+    let answers = Answers::with_received((logged, since));
+    let driven = drive_limits(&o, &answers, past, lists);
+    assert_eq!(driven.panicked, 0, "a call of the limit drive panicked");
+    answers.lines()
+}
+
+/// Every array a glue limits by a count, through both glues (`api` gives `reference` served and called through both glues):
+/// at the limit each call reaches the implementation, and every answer and every element the implementation received is
+/// what the same call made directly gives (but what a method of `refused` receives, src/api.rs `SUITE_DIFFERENT`); one
+/// past the limit the implementation receives nothing and the call answers as a glue's refusal does.
+pub fn every_limit_holds_through_both_glues<
+    A: directx_graphics_infrastructure::DirectXGraphicsInfrastructure,
+    R: directx_graphics_infrastructure::DirectXGraphicsInfrastructure,
+>(
+    api: impl Fn() -> A,
+    reference: R,
+    logged: fn() -> usize,
+    since: fn(usize) -> Vec<String>,
+    refused: &[&str],
+    lists: fn(Option<u32>),
+) {
+    let wanted = limits_received_of(reference, false, logged, since, lists);
+    let got = limits_received_of(api(), false, logged, since, lists);
+    let past = limits_received_of(api(), true, logged, since, lists);
+    let mut differing = Vec::new();
+    for (at, (got_line, wanted_line)) in got.iter().zip(&wanted).enumerate() {
+        let label = got_line
+            .split(": the implementation received ")
+            .next()
+            .unwrap_or_default();
+        let differs_by_design = LIMITS
+            .iter()
+            .any(|(limit, place, _, _)| *limit == label && refused.contains(place));
+        if got_line != wanted_line && !differs_by_design {
+            differing.push(format!(
+                "{at}: through both glues {}, directly {}",
+                got_line.chars().take(300).collect::<String>(),
+                wanted_line.chars().take(300).collect::<String>()
+            ));
+        }
+    }
+    // A call the suite cannot make for want of an object (as the drive skips it) is not driven; every other reaches the
+    // implementation at the limit.
+    let not_made: Vec<&str> = LIMITS
+        .iter()
+        .filter(|(label, _, _, _)| wanted.contains(&format!("{label}: not called, or panicked")))
+        .map(|(label, _, _, _)| *label)
+        .collect();
+    let unreached: Vec<&str> = LIMITS
+        .iter()
+        .filter(|(label, place, _, _)| {
+            !not_made.contains(label)
+                && !got.iter().any(|line| {
+                    line.starts_with(&format!("{label}: the implementation received [\"{place}("))
+                })
+        })
+        .map(|(label, _, _, _)| *label)
+        .collect();
+    let mut wrong_past = Vec::new();
+    for (label, place, answer, asked_first) in LIMITS
+        .iter()
+        .filter(|(label, _, _, _)| !not_made.contains(label))
+    {
+        let received = format!("{label}: the implementation received []");
+        if !asked_first && !past.contains(&received) {
+            wrong_past.push(format!("{label}: the implementation received something"));
+        }
+        if let Some(answer) = answer
+            && !past.contains(&format!("{place} -> {answer}"))
+        {
+            wrong_past.push(format!("{label}: answered other than {answer}"));
+        }
+    }
+    println!(
+        "LIMITS directx-graphics-infrastructure: {} counts a glue limits driven through both glues ({} lines), {} not driven, {} of objects the suite cannot make; differing at the limit {}, never reaching the implementation at it {}, wrong one past it {}",
+        LIMITS.len(),
+        got.len(),
+        LIMITS_NOT_DRIVEN.len(),
+        not_made.len(),
+        differing.len(),
+        unreached.len(),
+        wrong_past.len()
+    );
+    for line in differing.iter().chain(&wrong_past) {
+        println!("LIMIT DIFFERS {line}");
+    }
+    for label in &unreached {
+        println!("LIMIT UNREACHED {label}");
+    }
+    for label in &not_made {
+        println!("LIMIT NOT MADE {label}");
+    }
+    assert_eq!(
+        got.len(),
+        wanted.len(),
+        "through both glues, a different number of lines"
+    );
+    assert_eq!(
+        differing,
+        Vec::<String>::new(),
+        "at the limit, an answer or an argument differs through both glues"
+    );
+    assert_eq!(
+        unreached,
+        Vec::<&str>::new(),
+        "at the limit, a call never reached the implementation"
+    );
+    assert_eq!(
+        wrong_past,
+        Vec::<String>::new(),
+        "one past the limit, a call reached the implementation or answered otherwise"
+    );
+}
+
+/// The number of counts a glue limits, of methods the suite calls, that its limit drive drives.
+pub const LIMITS_DRIVEN: usize = 14;
+
 /// The number of methods and exports the suite calls where it holds the objects and can make the arguments.
 const CALLS: usize = 232;
 
@@ -13446,13 +14051,21 @@ macro_rules! tests {
             $crate::every_answer_equals_the_reference($value, $reference);
         }
     };
-    ($value:expr, $reference:expr, $logged:expr, $since:expr, $refused:expr, $extra:expr) => {
+    ($value:expr, $reference:expr, $logged:expr, $since:expr, $refused:expr, $extra:expr, $lists:expr) => {
         // One test, so that no other drive adds to the implementation's log of arguments while it is read.
         #[test]
         fn every_method_answers_and_every_answer_and_argument_equals_the_reference() {
             $crate::every_method_answers($value);
             $crate::every_answer_and_argument_equals_the_reference(
                 $value, $reference, $logged, $since, $refused, $extra,
+            );
+            $crate::every_limit_holds_through_both_glues(
+                || $value,
+                $reference,
+                $logged,
+                $since,
+                $refused,
+                $lists,
             );
         }
     };
