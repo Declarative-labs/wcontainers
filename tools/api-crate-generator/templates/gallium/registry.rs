@@ -106,6 +106,11 @@ impl<T> Map<T> {
         self.objects.lock().unwrap_or_else(PoisonError::into_inner).remove(&key)
     }
 
+    /// Puts an object taken out of this map (`take`) back at its key: a query turned into its next kind keeps its key.
+    pub fn put(&self, key: usize, object: T) {
+        self.objects.lock().unwrap_or_else(PoisonError::into_inner).insert(key, Arc::new(Shield::new(object)));
+    }
+
     /// Takes the object of a key out, to be given back to the implementation by value or ended.
     ///
     /// None for a key not held, and for an object another call holds at this moment (it stays, and the call is refused).

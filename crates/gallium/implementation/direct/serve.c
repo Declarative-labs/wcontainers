@@ -179,6 +179,12 @@ struct wc_table {
     void (*blit)(uintptr_t screen, uintptr_t context, struct wc_flat_pipe_blit_info state);
     void (*resource_copy_region)(uintptr_t screen, uintptr_t context, uintptr_t dst, uint32_t dst_level, uint32_t dstx, uint32_t dsty, uint32_t dstz, uintptr_t src, uint32_t src_level, struct wc_flat_pipe_box src_box);
     void (*flush_resource)(uintptr_t screen, uintptr_t context, uintptr_t resource);
+    uintptr_t (*create_query)(uintptr_t screen, uintptr_t context, uint32_t query_type, uint32_t index);
+    void (*destroy_query)(uintptr_t screen, uintptr_t context, uintptr_t query);
+    uint8_t (*begin_query)(uintptr_t screen, uintptr_t context, uintptr_t query);
+    uint8_t (*end_query)(uintptr_t screen, uintptr_t context, uintptr_t query);
+    uint8_t (*get_query_result)(uintptr_t screen, uintptr_t context, uintptr_t query, uint8_t wait, uint8_t *result, uintptr_t length);
+    void (*render_condition)(uintptr_t screen, uintptr_t context, uintptr_t query, uint8_t condition, uint32_t mode);
     struct wc_flat_pipe_shader_caps (*shader_caps)(uintptr_t screen, uintptr_t context, int32_t stage);
     struct wc_flat_pipe_caps (*caps)(uintptr_t screen, uintptr_t context, uint32_t constant_buffer0_size, uint8_t hardware_select);
     struct wc_flat_pipe_compute_caps (*compute_caps)(uintptr_t screen, uintptr_t context);
@@ -334,6 +340,12 @@ static void wc_draw_vbo(struct pipe_context *pipe, const struct pipe_draw_info *
 static void wc_blit(struct pipe_context *pipe, const struct pipe_blit_info *state);
 static void wc_resource_copy_region(struct pipe_context *pipe, struct pipe_resource *dst, unsigned dst_level, unsigned dstx, unsigned dsty, unsigned dstz, struct pipe_resource *src, unsigned src_level, const struct pipe_box *src_box);
 static void wc_flush_resource(struct pipe_context *pipe, struct pipe_resource *resource);
+static struct pipe_query *wc_create_query(struct pipe_context *pipe, unsigned query_type, unsigned index);
+static void wc_destroy_query(struct pipe_context *pipe, struct pipe_query *q);
+static bool wc_begin_query(struct pipe_context *pipe, struct pipe_query *q);
+static bool wc_end_query(struct pipe_context *pipe, struct pipe_query *q);
+static bool wc_get_query_result(struct pipe_context *pipe, struct pipe_query *q, bool wait, union pipe_query_result *result);
+static void wc_render_condition(struct pipe_context *pipe, struct pipe_query *query, bool condition, enum pipe_render_cond_flag mode);
 
 /* Mesa's count of a Resource one more: a reference an object of C's holds. */
 static void wc_resource_reference(struct pipe_resource *object)
@@ -1038,6 +1050,48 @@ static void wc_flush_resource(struct pipe_context *pipe, struct pipe_resource *r
     c->screen->table->flush_resource(c->screen->key, c->key, ((struct wc_resource *)resource)->key);
 }
 
+static struct pipe_query *wc_create_query(struct pipe_context *pipe, unsigned query_type, unsigned index)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    return (struct pipe_query *)c->screen->table->create_query(c->screen->key, c->key, query_type, index);
+}
+
+static void wc_destroy_query(struct pipe_context *pipe, struct pipe_query *q)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->destroy_query(c->screen->key, c->key, (uintptr_t)q);
+}
+
+static bool wc_begin_query(struct pipe_context *pipe, struct pipe_query *q)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    return c->screen->table->begin_query(c->screen->key, c->key, (uintptr_t)q) != 0;
+}
+
+static bool wc_end_query(struct pipe_context *pipe, struct pipe_query *q)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    return c->screen->table->end_query(c->screen->key, c->key, (uintptr_t)q) != 0;
+}
+
+static bool wc_get_query_result(struct pipe_context *pipe, struct pipe_query *q, bool wait, union pipe_query_result *result)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    if (!result)
+        return false;
+    union pipe_query_result answer;
+    if (!c->screen->table->get_query_result(c->screen->key, c->key, (uintptr_t)q, wait, (uint8_t *)&answer, sizeof answer))
+        return false;
+    *result = answer;
+    return true;
+}
+
+static void wc_render_condition(struct pipe_context *pipe, struct pipe_query *query, bool condition, enum pipe_render_cond_flag mode)
+{
+    struct wc_context *c = (struct wc_context *)pipe;
+    c->screen->table->render_condition(c->screen->key, c->key, (uintptr_t)query, condition, (uint32_t)mode);
+}
+
 static void wc_context_pointers(struct pipe_context *pipe)
 {
     pipe->destroy = wc_context_destroy;
@@ -1099,6 +1153,12 @@ static void wc_context_pointers(struct pipe_context *pipe)
     pipe->blit = wc_blit;
     pipe->resource_copy_region = wc_resource_copy_region;
     pipe->flush_resource = wc_flush_resource;
+    pipe->create_query = wc_create_query;
+    pipe->destroy_query = wc_destroy_query;
+    pipe->begin_query = wc_begin_query;
+    pipe->end_query = wc_end_query;
+    pipe->get_query_result = wc_get_query_result;
+    pipe->render_condition = wc_render_condition;
 }
 
 uintptr_t wc_screen_create(uintptr_t key, const struct wc_table *table)

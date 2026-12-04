@@ -85,6 +85,10 @@ fn method(name: &str, params: &[String], ret: &str) -> Result<String, String> {
         if let Some(kept) = kept(param, ty) {
             let _ = writeln!(body, "        {kept}");
         }
+        // (Bytes the implementation writes: the log's bytes for this method, from the first, the rest left as given.)
+        if ty == "&mut [u8]" {
+            let _ = writeln!(body, "        for (to, from) in {param}.iter_mut().zip(self.log.bytes(\"{name}\")) {{\n            *to = from;\n        }}");
+        }
     }
     // A capability the driver fills (G5): set to the seed's own values when the recording fills them.
     if let Some(filled) = crate::gallium::FILLED.iter().find(|filled| filled.field == name) {

@@ -19,9 +19,9 @@ use crate::registry::{self, Map, Shield};
 ///
 /// Its programs are the Mesa compiler bridge's: Mesa gives a driver its own `nir_shader`, which only the bridge's received
 /// program holds.
-pub trait Servable: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync, StreamOutputTarget: Send + Sync> + Send + Sync + 'static {}
+pub trait Servable: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync, StreamOutputTarget: Send + Sync, Query: Send + Sync, ActiveQuery: Send + Sync, EndOnlyQuery: Send + Sync> + Send + Sync + 'static {}
 
-impl<G: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync, StreamOutputTarget: Send + Sync> + Send + Sync + 'static> Servable for G {}
+impl<G: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, Context: Send + Sync, Blend: Send + Sync, DepthStencilAlpha: Send + Sync, Rasterizer: Send + Sync, Sampler: Send + Sync, VertexElements: Send + Sync, VertexShader: Send + Sync, FragmentShader: Send + Sync, GeometryShader: Send + Sync, TessControlShader: Send + Sync, TessEvaluationShader: Send + Sync, ComputeShader: Send + Sync, Resource: Send + Sync, SamplerView: Send + Sync, StreamOutputTarget: Send + Sync, Query: Send + Sync, ActiveQuery: Send + Sync, EndOnlyQuery: Send + Sync> + Send + Sync + 'static> Servable for G {}
 
 /// The most bytes of a name the glue gives Mesa (serve.c's WC_BYTES).
 ///
@@ -184,6 +184,18 @@ pub struct Table {
     resource_copy_region: extern "C" fn(usize, usize, usize, u32, u32, u32, u32, usize, u32, FlatPipeBox),
     /// `pipe_context.flush_resource`.
     flush_resource: extern "C" fn(usize, usize, usize),
+    /// `pipe_context.create_query`.
+    create_query: extern "C" fn(usize, usize, u32, u32) -> usize,
+    /// `pipe_context.destroy_query`.
+    destroy_query: extern "C" fn(usize, usize, usize),
+    /// `pipe_context.begin_query`.
+    begin_query: extern "C" fn(usize, usize, usize) -> u8,
+    /// `pipe_context.end_query`.
+    end_query: extern "C" fn(usize, usize, usize) -> u8,
+    /// `pipe_context.get_query_result`.
+    get_query_result: extern "C" fn(usize, usize, usize, u8, *mut u8, usize) -> u8,
+    /// `pipe_context.render_condition`.
+    render_condition: extern "C" fn(usize, usize, usize, u8, u32),
     /// `pipe_screen.shader_caps`, by stage.
     shader_caps: extern "C" fn(usize, usize, i32) -> FlatShaderCaps,
     /// `pipe_screen.caps`, with the two values Mesa computes from the stages' capabilities.
@@ -220,6 +232,8 @@ pub struct Served<G: Servable> {
     pub tess_evaluation_shaders: Map<G::TessEvaluationShader>,
     /// Each ComputeShader Mesa holds, by key.
     pub compute_shaders: Map<G::ComputeShader>,
+    /// Each query Mesa holds, by its key for its life, as the kind it is now.
+    pub queries: Map<HeldQuery<G>>,
     /// The glue's handle of each SamplerView Mesa holds (one for all of Mesa's references), by key.
     pub sampler_views: Map<Arc<G::SamplerView>>,
     /// The glue's handle of each StreamOutputTarget Mesa holds (one for all of Mesa's references), by key.
@@ -249,6 +263,7 @@ impl<G: Servable> Served<G> {
             tess_control_shaders: Map::default(),
             tess_evaluation_shaders: Map::default(),
             compute_shaders: Map::default(),
+            queries: Map::default(),
             sampler_views: Map::default(),
             stream_output_targets: Map::default(),
             contexts: Map::default(),
@@ -321,6 +336,12 @@ impl<G: Servable> Served<G> {
             blit: blit::<G>,
             resource_copy_region: resource_copy_region::<G>,
             flush_resource: flush_resource::<G>,
+            create_query: create_query::<G>,
+            destroy_query: destroy_query::<G>,
+            begin_query: begin_query::<G>,
+            end_query: end_query::<G>,
+            get_query_result: get_query_result::<G>,
+            render_condition: render_condition::<G>,
             shader_caps: shader_caps::<G>,
             caps: caps::<G>,
             compute_caps: compute_caps::<G>,
@@ -1155,6 +1176,131 @@ extern "C" fn flush_resource<G: Servable>(screen: usize, context: usize, resourc
         let Some(resource) = served.resources.get(resource) else { return };
         context.flush_resource(resource.get());
     })
+}
+
+/// Mesa's `pipe_context.create_query`, from its trampoline in serve.c.
+extern "C" fn create_query<G: Servable>(screen: usize, context: usize, query_type: u32, index: u32) -> usize {
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let query_type = values::QueryType(query_type);
+        let made = if [values::QueryType::PIPE_QUERY_TIMESTAMP, values::QueryType::PIPE_QUERY_GPU_FINISHED].contains(&query_type) {
+            context.create_query_end_only_query(query_type, index).map(HeldQuery::EndOnly)
+        } else {
+            context.create_query(query_type, index).map(HeldQuery::Query)
+        };
+        made.map_or(0, |made| served.queries.insert(made))
+    })
+}
+
+/// Mesa's `pipe_context.destroy_query`, from its trampoline in serve.c.
+extern "C" fn destroy_query<G: Servable>(screen: usize, context: usize, query: usize) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(held) = served.queries.take(query) else { return };
+        match held.into_inner() {
+            HeldQuery::Query(taken) => context.destroy_query(taken),
+            HeldQuery::Active(taken) => context.destroy_query_active_query(taken),
+            HeldQuery::EndOnly(taken) => context.destroy_query_end_only_query(taken),
+        }
+    })
+}
+
+/// Mesa's `pipe_context.begin_query`, from its trampoline in serve.c.
+extern "C" fn begin_query<G: Servable>(screen: usize, context: usize, query: usize) -> u8 {
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let Some(held) = served.queries.take(query) else { return 0 };
+        let (kept, begun) = match held.into_inner() {
+            HeldQuery::Query(taken) => match context.begin_query(taken) {
+                Ok(active) => (HeldQuery::Active(active), 1),
+                Err(handed_back) => (HeldQuery::Query(handed_back), 0),
+            },
+            other => (other, 0),
+        };
+        served.queries.put(query, kept);
+        begun
+    })
+}
+
+/// Mesa's `pipe_context.end_query`, from its trampoline in serve.c.
+extern "C" fn end_query<G: Servable>(screen: usize, context: usize, query: usize) -> u8 {
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let Some(held) = served.queries.take(query) else { return 0 };
+        let (kept, ended) = match held.into_inner() {
+            HeldQuery::Active(taken) => match context.end_query(taken) {
+                Ok(ended) => (HeldQuery::Query(ended), 1),
+                Err(handed_back) => (HeldQuery::Active(handed_back), 0),
+            },
+            HeldQuery::EndOnly(only) => {
+                let ended = u8::from(context.end_query_end_only_query(&only));
+                (HeldQuery::EndOnly(only), ended)
+            }
+            other => (other, 0),
+        };
+        served.queries.put(query, kept);
+        ended
+    })
+}
+
+/// Mesa's `pipe_context.get_query_result`, from its trampoline in serve.c.
+extern "C" fn get_query_result<G: Servable>(screen: usize, context: usize, query: usize, wait: u8, result: *mut u8, length: usize) -> u8 {
+    registry::guarded(0, || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };
+        let Some(context) = served.contexts.get(context) else { return 0 };
+        let Some(held) = served.queries.get(query) else { return 0 };
+        let Some(wait) = flag(wait) else { return 0 };
+        let mut answer = vec![0_u8; length];
+        let ready = match held.get() {
+            HeldQuery::Query(read) => context.get_query_result(read, wait, &mut answer),
+            HeldQuery::EndOnly(read) => context.get_query_result_end_only_query(read, wait, &mut answer),
+            HeldQuery::Active(_) => false,
+        };
+        if !ready {
+            return 0;
+        }
+        #[expect(unsafe_code, reason = "serve.c's wc_get_query_result passes its own union pipe_query_result and its size, live until this entry returns and written by nothing else meanwhile: the answer, of that length, is copied into it whole")]
+        // SAFETY: the pointer and the length are those of serve.c's union, live for this call; the answer has that length.
+        unsafe { core::ptr::copy_nonoverlapping(answer.as_ptr(), result, length) };
+        1
+    })
+}
+
+/// Mesa's `pipe_context.render_condition`, from its trampoline in serve.c.
+extern "C" fn render_condition<G: Servable>(screen: usize, context: usize, query: usize, condition: u8, mode: u32) {
+    registry::guarded((), || {
+        let Some(served) = registry::screen::<Served<G>>(screen) else { return };
+        let Some(context) = served.contexts.get(context) else { return };
+        let Some(condition) = flag(condition) else { return };
+        let mode = values::RenderCondFlag(mode);
+        if query == 0 {
+            context.render_condition(None, condition, mode);
+            return;
+        }
+        let Some(held) = served.queries.get(query) else { return };
+        match held.get() {
+            HeldQuery::Query(read) => context.render_condition(Some(read), condition, mode),
+            HeldQuery::EndOnly(read) => context.render_condition_end_only_query(read, condition, mode),
+            HeldQuery::Active(_) => {}
+        }
+    })
+}
+
+/// A query Mesa holds, by one key for its life, as the implementation's kind of it now.
+///
+/// Made, or ended (`Query`); between its begin and its end (`Active`); a timestamp or a finished query, only ended
+/// (`EndOnly`, queryobj.c:269 to 277).
+pub enum HeldQuery<G: Gallium> {
+    /// Made or ended: begun, read, a render condition, destroyed.
+    Query(G::Query),
+    /// Begun: ended or destroyed.
+    Active(G::ActiveQuery),
+    /// Only ended: ended, read, a render condition, destroyed.
+    EndOnly(G::EndOnlyQuery),
 }
 
 /// Mesa's `pipe_screen.shader_caps[stage]`, asked once by serve.c while it makes the screen: zero (Mesa sets no default)
@@ -2133,6 +2279,51 @@ mod tests {
         assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
         assert_eq!(resource_destroy::<Recording>(key, 0, a), 1, "the first resource let go");
         assert_eq!(resource_destroy::<Recording>(key, 0, b), 1, "the second resource let go");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+
+    /// The queries' entries refuse a screen not served, a context not held and a query not held, and a flag other than
+    /// 0 or 1; with every key held each reaches the implementation, the result copied whole only where ready.
+    #[test]
+    fn queries_refuse_each_key_not_held() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        assert!(context != 0, "a context made");
+        let counter = super::create_query::<Recording>(key, context, 0, 70_001);
+        let made = log.calls().len();
+        assert_eq!(super::create_query::<Recording>(NEVER_HANDED_OUT, context, 0, 1), 0, "a query of a screen not served");
+        assert_eq!(super::create_query::<Recording>(key, NEVER_HANDED_OUT, 0, 1), 0, "a query of a context not held");
+        let mut result = [0xa5_u8; 20];
+        for (screen, context, query) in [(NEVER_HANDED_OUT, context, counter), (key, NEVER_HANDED_OUT, counter), (key, context, NEVER_HANDED_OUT)] {
+            assert_eq!(super::begin_query::<Recording>(screen, context, query), 0, "a begin refused");
+            assert_eq!(super::end_query::<Recording>(screen, context, query), 0, "an end refused");
+            assert_eq!(super::get_query_result::<Recording>(screen, context, query, 1, result.as_mut_ptr(), result.len()), 0, "a result refused");
+            super::render_condition::<Recording>(screen, context, query, 1, 0);
+            super::destroy_query::<Recording>(screen, context, query);
+        }
+        assert_eq!(super::get_query_result::<Recording>(key, context, counter, 2, result.as_mut_ptr(), result.len()), 0, "a wait flag of 2 refused");
+        super::render_condition::<Recording>(key, context, counter, 2, 0);
+        super::render_condition::<Recording>(key, context, 0, 2, 0);
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
+        assert_eq!(result, [0xa5; 20], "no result written");
+        assert_eq!(super::get_query_result::<Recording>(key, context, counter, 0, result.as_mut_ptr(), result.len()), 1, "a result read");
+        let mut answered = [0_u8; 20];
+        answered[..16].copy_from_slice(b"get_query_result");
+        assert_eq!(result, answered, "the implementation's bytes, the rest zero");
+        super::render_condition::<Recording>(key, context, 0, 1, 0x8001_0001);
+        super::destroy_query::<Recording>(key, context, counter);
+        assert_eq!(super::begin_query::<Recording>(key, context, counter), 0, "a query destroyed is not held");
+        let query = wcontainers_gallium_recording::Object::new("Query", 0);
+        let expected = [
+            format!("get_query_result q {query:?} wait false result {:?}", [0_u8; 20]),
+            format!("render_condition query None condition true mode {:?}", wcontainers_gallium::values::RenderCondFlag(0x8001_0001)),
+            format!("destroy_query q {query:?}"),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
         assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
         assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
         assert_eq!(log.alive(), 0, "nothing of the implementation left");

@@ -42,6 +42,9 @@ int wc_caller_views_kept(uintptr_t address);
 int wc_caller_framebuffer(uintptr_t first, uintptr_t second);
 int wc_caller_blit(uintptr_t first, uintptr_t second);
 int wc_caller_copy(uintptr_t first, uintptr_t second);
+int wc_caller_queries(uintptr_t first, uintptr_t second, int ready);
+uintptr_t wc_caller_query_result_size(void);
+void wc_caller_query_life(uintptr_t address);
 int wc_caller_mixed_view(uintptr_t address);
 uintptr_t wc_caller_context(uintptr_t address);
 void wc_caller_context_destroy(uintptr_t context);
@@ -600,8 +603,9 @@ static int states(struct pipe_context *ctx)
     void *samplers[2] = {ctx->create_sampler_state(ctx, &first), ctx->create_sampler_state(ctx, &second)};
     if (!samplers[0] || !samplers[1])
         return 13;
-    /* At slots 3 and 4 of the geometry stage, so the stage and the first slot are values of their own. */
-    ctx->bind_sampler_states(ctx, MESA_SHADER_GEOMETRY, 3, 2, samplers);
+    /* At slots 3 to 5 of the geometry stage, so the stage and the first slot are values of their own; slot 4 none. */
+    void *bound[3] = {samplers[0], NULL, samplers[1]};
+    ctx->bind_sampler_states(ctx, MESA_SHADER_GEOMETRY, 3, 3, bound);
     ctx->delete_sampler_state(ctx, samplers[0]);
     ctx->delete_sampler_state(ctx, samplers[1]);
 
@@ -1438,7 +1442,7 @@ static void filled_blit(struct pipe_blit_info *info, struct pipe_resource *dst, 
     info->dst.box.height = (int32_t)(WC_PAST_16_BITS + 5);
     info->dst.box.z = (int16_t)-(int32_t)(WC_PAST_8_BITS + 6);
     info->dst.box.depth = (int16_t)(WC_PAST_8_BITS + 7);
-    info->dst.format = (enum pipe_format)(WC_PAST_8_BITS + 8);
+    info->dst.format = (enum pipe_format)(WC_TOP_BIT_32 + WC_PAST_16_BITS + 8);
     info->src.resource = src;
     info->src.level = WC_TOP_BIT_32 + WC_PAST_16_BITS + 11;
     info->src.box.x = -(int32_t)(WC_PAST_16_BITS + 12);
@@ -1447,7 +1451,7 @@ static void filled_blit(struct pipe_blit_info *info, struct pipe_resource *dst, 
     info->src.box.height = (int32_t)(WC_PAST_16_BITS + 15);
     info->src.box.z = (int16_t)-(int32_t)(WC_PAST_8_BITS + 16);
     info->src.box.depth = (int16_t)(WC_PAST_8_BITS + 17);
-    info->src.format = (enum pipe_format)(WC_PAST_8_BITS + 18);
+    info->src.format = (enum pipe_format)(WC_TOP_BIT_32 + WC_PAST_16_BITS + 18);
     info->mask = WC_TOP_BIT_32 + WC_PAST_16_BITS + 21;
     info->filter = WC_TOP_BIT_32 + WC_PAST_16_BITS + 22;
     info->dst_sample = 23;
@@ -1473,7 +1477,8 @@ static void filled_blit(struct pipe_blit_info *info, struct pipe_resource *dst, 
 }
 
 /* Blits between two resources of the first screen (each flag both ways, every window rectangle counted and none, and
- * one of no destination); then as Mesa never would: none, one window rectangle past their bound and UINT32_MAX of them,
+ * one of no destination); then as Mesa never would: none, one window rectangle past their bound, UINT32_MAX of them
+ * and their bound plus 2^16 and plus 2^31,
  * and one naming a resource of the second screen, which the first never made, as its destination, then as its source
  * (refused: none reaches anything). 0 when every object was made, else 2; the resources are let go of and both screens
  * destroyed. */
@@ -1500,6 +1505,11 @@ int wc_caller_blit(uintptr_t first, uintptr_t second)
         filled_blit(&info, b, a, true, PIPE_MAX_WINDOW_RECTANGLES + 1);
         ctx->blit(ctx, &info);
         filled_blit(&info, b, a, true, UINT32_MAX);
+        ctx->blit(ctx, &info);
+        /* (Counts a copy through 16 bits, or without the top bit, would read as all of them.) */
+        filled_blit(&info, b, a, true, WC_PAST_16_BITS + PIPE_MAX_WINDOW_RECTANGLES);
+        ctx->blit(ctx, &info);
+        filled_blit(&info, b, a, true, WC_TOP_BIT_32 + PIPE_MAX_WINDOW_RECTANGLES);
         ctx->blit(ctx, &info);
         filled_blit(&info, other, a, true, 0);
         ctx->blit(ctx, &info);
@@ -1572,6 +1582,129 @@ int wc_caller_copy(uintptr_t first, uintptr_t second)
     two->destroy(two);
     one->destroy(one);
     return status;
+}
+
+/* The byte Mesa's union of a result holds before a query is read: a byte no answer gives. */
+#define WC_UNTOUCHED 0xa5
+
+/* The size of Mesa's union of a query's result (tests/served.rs states the bytes the implementation was lent by it). */
+uintptr_t wc_caller_query_result_size(void)
+{
+    return sizeof(union pipe_query_result);
+}
+
+/* Whether Mesa's union reads as the implementation's answer: the bytes of `name` from the first, the rest zero, where
+ * `ready`; else as Mesa left it (each byte WC_UNTOUCHED). */
+static int result_as(const union pipe_query_result *result, const char *name, int ready)
+{
+    const uint8_t *bytes = (const uint8_t *)result;
+    const size_t named = strlen(name);
+    for (size_t i = 0; i < sizeof *result; i++) {
+        const uint8_t expected = !ready ? WC_UNTOUCHED : i < named ? (uint8_t)name[i] : 0;
+        if (bytes[i] != expected)
+            return 0;
+    }
+    return 1;
+}
+
+/* A query read into `result` (set to WC_UNTOUCHED first): 1 when the answer is `ready` and the union reads as `name`'s
+ * answer (`result_as`). */
+static int read_as(struct pipe_context *ctx, struct pipe_query *query, bool wait, const char *name, int ready)
+{
+    union pipe_query_result result;
+    memset(&result, WC_UNTOUCHED, sizeof result);
+    return ctx->get_query_result(ctx, query, wait, &result) == (ready != 0) && result_as(&result, name, ready);
+}
+
+/* Queries of the first screen through their lives: an occlusion counter made, begun, ended, read and made the render
+ * condition; a timestamp made, ended, read and made the render condition; the render condition taken off; the counter
+ * begun again and destroyed while active, the timestamp and a finished query (never ended) destroyed. As Mesa never
+ * would: the counter begun twice, read and made the render condition while active, ended twice; the timestamp begun;
+ * a result read into no union; a query of the second screen's context, and a key never handed out, begun, ended, read,
+ * made the render condition and destroyed through the first's (each refused, reaching nothing). The implementation
+ * answers `ready` (results and ends of only-ended queries). 0 when C sees each answer as stated, 2 when an object was
+ * not made, 3 when an answer is not; the contexts and both screens are destroyed. */
+int wc_caller_queries(uintptr_t first, uintptr_t second, int ready)
+{
+    struct pipe_screen *one = (struct pipe_screen *)first, *two = (struct pipe_screen *)second;
+    struct pipe_context *ctx = one->context_create(one, NULL, 0), *other = two->context_create(two, NULL, 0);
+    struct pipe_query *counter = NULL, *stamp = NULL, *finished = NULL, *elsewhere = NULL;
+    struct pipe_query *never = (struct pipe_query *)WC_NEVER_HANDED_OUT;
+    int status = 0;
+    if (ctx && other) {
+        counter = ctx->create_query(ctx, PIPE_QUERY_OCCLUSION_COUNTER, WC_TOP_BIT_32 + WC_PAST_16_BITS + 1);
+        stamp = ctx->create_query(ctx, PIPE_QUERY_TIMESTAMP, WC_TOP_BIT_32 + WC_PAST_16_BITS + 2);
+        finished = ctx->create_query(ctx, PIPE_QUERY_GPU_FINISHED, 3);
+        elsewhere = other->create_query(other, PIPE_QUERY_OCCLUSION_COUNTER, 4);
+    }
+    if (!counter || !stamp || !finished || !elsewhere) {
+        status = 2;
+    } else {
+        int wrong = 0;
+        wrong |= !ctx->begin_query(ctx, counter);
+        wrong |= ctx->begin_query(ctx, counter);
+        wrong |= !read_as(ctx, counter, true, "", 0);
+        ctx->render_condition(ctx, counter, true, PIPE_RENDER_COND_WAIT);
+        wrong |= !ctx->end_query(ctx, counter);
+        wrong |= ctx->end_query(ctx, counter);
+        wrong |= !read_as(ctx, counter, true, "get_query_result", ready);
+        ctx->render_condition(ctx, counter, false, PIPE_RENDER_COND_BY_REGION_NO_WAIT);
+        wrong |= ctx->end_query(ctx, stamp) != (ready != 0);
+        wrong |= ctx->begin_query(ctx, stamp);
+        wrong |= !read_as(ctx, stamp, false, "get_query_result_end_only_query", ready);
+        ctx->render_condition(ctx, stamp, true, PIPE_RENDER_COND_NO_WAIT);
+        ctx->render_condition(ctx, NULL, false, PIPE_RENDER_COND_BY_REGION_WAIT);
+        wrong |= ctx->get_query_result(ctx, counter, true, NULL);
+        struct pipe_query *refused[2] = {elsewhere, never};
+        for (int i = 0; i < 2; i++) {
+            wrong |= ctx->begin_query(ctx, refused[i]);
+            wrong |= ctx->end_query(ctx, refused[i]);
+            wrong |= !read_as(ctx, refused[i], true, "", 0);
+            ctx->render_condition(ctx, refused[i], true, PIPE_RENDER_COND_WAIT);
+            ctx->destroy_query(ctx, refused[i]);
+        }
+        wrong |= !ctx->begin_query(ctx, counter);
+        ctx->destroy_query(ctx, counter);
+        ctx->destroy_query(ctx, stamp);
+        ctx->destroy_query(ctx, finished);
+        if (wrong)
+            status = 3;
+    }
+    if (elsewhere)
+        other->destroy_query(other, elsewhere);
+    if (other)
+        other->destroy(other);
+    if (ctx)
+        ctx->destroy(ctx);
+    two->destroy(two);
+    one->destroy(one);
+    return status;
+}
+
+/* A query's life as Mesa lives it, its answers unread: made, begun, ended, read, made the render condition, begun again
+ * and destroyed while active; a timestamp made, ended, read, made the render condition and destroyed. For an
+ * implementation that panics at one of these calls. The context and the screen are destroyed. */
+void wc_caller_query_life(uintptr_t address)
+{
+    struct pipe_screen *screen = (struct pipe_screen *)address;
+    struct pipe_context *ctx = screen->context_create(screen, NULL, 0);
+    if (ctx) {
+        union pipe_query_result result;
+        struct pipe_query *counter = ctx->create_query(ctx, PIPE_QUERY_OCCLUSION_COUNTER, 1);
+        struct pipe_query *stamp = ctx->create_query(ctx, PIPE_QUERY_TIMESTAMP, 2);
+        ctx->begin_query(ctx, counter);
+        ctx->end_query(ctx, counter);
+        ctx->get_query_result(ctx, counter, true, &result);
+        ctx->render_condition(ctx, counter, true, PIPE_RENDER_COND_WAIT);
+        ctx->begin_query(ctx, counter);
+        ctx->destroy_query(ctx, counter);
+        ctx->end_query(ctx, stamp);
+        ctx->get_query_result(ctx, stamp, true, &result);
+        ctx->render_condition(ctx, stamp, true, PIPE_RENDER_COND_WAIT);
+        ctx->destroy_query(ctx, stamp);
+        ctx->destroy(ctx);
+    }
+    screen->destroy(screen);
 }
 
 /* States of every kind, a resource and a view of it made and never given back, then the context destroyed, a second

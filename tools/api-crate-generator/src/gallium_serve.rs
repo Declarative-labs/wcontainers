@@ -102,6 +102,8 @@ enum Served {
     /// structure; Rust lends each object by the glue's handle (one not held refuses the call) and each structure's
     /// owned value.
     Reads(&'static [Arg]),
+    /// A call on a query (`QueryCall`), held by the glue as the kind it is now (serve.rs's `HeldQuery`), by one key for its life.
+    Query(QueryCall),
     /// `pipe_context.draw_vbo`: a draw, its indirect draw if given, its list of draws and its user indices.
     ///
     /// The list and the indices are client memory of any length. C copies each input once before it reads it and
@@ -109,6 +111,34 @@ enum Served {
     /// furthest end (start + count, summed in 32 bits without wrapping) times index_size into another. Rust lends both.
     Draw,
 }
+
+/// The calls on a query.
+///
+/// A query made is begun and ended (`HeldQuery::Query`) or, a timestamp or a finished query, only ended (`EndOnly`,
+/// queryobj.c:269 to 277). A begin turns a query into an active one, an end turns it back: each takes the query out,
+/// hands it to the implementation by value and puts what comes back at the same key. A call on a query of another kind
+/// answers false and leaves it as it was.
+#[derive(Clone, Copy)]
+enum QueryCall {
+    /// create_query: a key (the address Mesa holds), or 0 where the implementation makes none.
+    Create,
+    /// destroy_query: the query taken out and given back by its kind.
+    Destroy,
+    /// begin_query: a query begun; whether it was.
+    Begin,
+    /// end_query: an active query ended, or an only-ended one; whether it was.
+    End,
+    /// get_query_result: the implementation's bytes copied into serve.c's own union where it answers they are ready.
+    Result,
+    /// render_condition: a query or none.
+    Condition,
+}
+
+/// The kinds a query is held as, each a bound of `Servable` (the glue keeps them across Mesa's threads).
+const QUERY_KINDS: [&str; 3] = ["Query", "ActiveQuery", "EndOnlyQuery"];
+
+/// serve.rs's `HeldQuery`.
+const HELD_QUERY_RUST: &str = "/// A query Mesa holds, by one key for its life, as the implementation's kind of it now.\n///\n/// Made, or ended (`Query`); between its begin and its end (`Active`); a timestamp or a finished query, only ended\n/// (`EndOnly`, queryobj.c:269 to 277).\npub enum HeldQuery<G: Gallium> {\n    /// Made or ended: begun, read, a render condition, destroyed.\n    Query(G::Query),\n    /// Begun: ended or destroyed.\n    Active(G::ActiveQuery),\n    /// Only ended: ended, read, a render condition, destroyed.\n    EndOnly(G::EndOnlyQuery),\n}\n\n";
 
 /// One argument of a `Served::Reads` pointer, by Mesa's name of it.
 #[derive(Clone, Copy)]
@@ -220,6 +250,12 @@ const SLICE: &[(&str, &str, Served)] = &[
     ("pipe_context", "blit", Served::Set("pipe_blit_info")),
     ("pipe_context", "resource_copy_region", Served::Reads(COPY_REGION)),
     ("pipe_context", "flush_resource", Served::Reads(FLUSH_RESOURCE)),
+    ("pipe_context", "create_query", Served::Query(QueryCall::Create)),
+    ("pipe_context", "destroy_query", Served::Query(QueryCall::Destroy)),
+    ("pipe_context", "begin_query", Served::Query(QueryCall::Begin)),
+    ("pipe_context", "end_query", Served::Query(QueryCall::End)),
+    ("pipe_context", "get_query_result", Served::Query(QueryCall::Result)),
+    ("pipe_context", "render_condition", Served::Query(QueryCall::Condition)),
 ];
 
 /// held.rs's `ObjectKind`, in its order: the kinds plain data names by key.
@@ -249,7 +285,8 @@ pub fn served_structures() -> Vec<&'static str> {
             | Served::BindCounted(..)
             | Served::ContextMakeRange(..)
             | Served::BindTargets(..)
-            | Served::Reads(_) => &[],
+            | Served::Reads(_)
+            | Served::Query(_) => &[],
         })
         .copied()
         // (A call's structures, after the others.)
@@ -384,6 +421,14 @@ fn entry_types(how: Served) -> Option<(String, String, String, &'static str)> {
         // (The keys and the offsets are serve.c's own copies, for the call: their addresses and how many there are.)
         Served::BindTargets(..) => ("void".into(), "const uintptr_t *keys, const uint32_t *offsets, uintptr_t count, uint32_t output_prim".into(), "keys: *const usize, offsets: *const u32, count: usize, output_prim: u32".into(), ""),
         Served::Unreference(_) => return None,
+        // (A query crosses as its key; the result as serve.c's own union, its address and its length.)
+        Served::Query(call) => match call {
+            QueryCall::Create => ("uintptr_t".into(), "uint32_t query_type, uint32_t index".into(), "query_type: u32, index: u32".into(), "usize"),
+            QueryCall::Destroy => ("void".into(), "uintptr_t query".into(), "query: usize".into(), ""),
+            QueryCall::Begin | QueryCall::End => ("uint8_t".into(), "uintptr_t query".into(), "query: usize".into(), "u8"),
+            QueryCall::Result => ("uint8_t".into(), "uintptr_t query, uint8_t wait, uint8_t *result, uintptr_t length".into(), "query: usize, wait: u8, result: *mut u8, length: usize".into(), "u8"),
+            QueryCall::Condition => ("void".into(), "uintptr_t query, uint8_t condition, uint32_t mode".into(), "query: usize, condition: u8, mode: u32".into(), ""),
+        },
         Served::Reads(args) => {
             let c: Vec<String> = args.iter().map(|arg| match arg {
                 Arg::Object(name, _) => format!("uintptr_t {name}"),
@@ -498,6 +543,7 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
         | Served::BindTargets(..)
         | Served::MakeProgram(..)
         | Served::Reads(_)
+        | Served::Query(_)
         | Served::Draw => ("screen: usize, context: usize", "    let Some(context) = served.contexts.get(context) else { return 0 };\n"),
     };
     let find_screen = "    let Some(served) = registry::screen::<Served<G>>(screen) else { return 0 };\n";
@@ -589,6 +635,7 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
         ),
         Served::Draw => draw_body(&format!("{find_screen}{find_context}"), pointer, refusing),
         Served::Reads(args) => reads_body(&format!("{find_screen}{find_context}"), pointer, args, refusing, naming),
+        Served::Query(call) => format!("{find_screen}{find_context}{}", query_body(call)),
     };
     // (A structure taken that names objects: each held for the call by the glue's handle; its owned value is refused
     // where one is not held.)
@@ -614,6 +661,90 @@ fn rust_function(structure: &str, pointer: &str, how: Served, refusing: &dyn Fn(
 /// The statement making the owned value `name` of a flat copy `from` of `structure`, refused only where it can be.
 fn owned_named(name: &str, from: &str, structure: &str, refusing: &dyn Fn(&str) -> bool) -> String {
     if refusing(structure) { format!("    let Some({name}) = {from}.owned(&held) else {{ return 0 }};\n") } else { format!("    let {name} = {from}.owned(&held);\n") }
+}
+
+/// The body of a query's entry after the screen and the context are found.
+fn query_body(call: QueryCall) -> &'static str {
+    match call {
+        QueryCall::Create => concat!(
+            "    let query_type = values::QueryType(query_type);\n",
+            "    let made = if [values::QueryType::PIPE_QUERY_TIMESTAMP, values::QueryType::PIPE_QUERY_GPU_FINISHED].contains(&query_type) {\n",
+            "        context.create_query_end_only_query(query_type, index).map(HeldQuery::EndOnly)\n",
+            "    } else {\n",
+            "        context.create_query(query_type, index).map(HeldQuery::Query)\n",
+            "    };\n",
+            "    made.map_or(0, |made| served.queries.insert(made))\n",
+        ),
+        QueryCall::Destroy => concat!(
+            "    let Some(held) = served.queries.take(query) else { return 0 };\n",
+            "    match held.into_inner() {\n",
+            "        HeldQuery::Query(taken) => context.destroy_query(taken),\n",
+            "        HeldQuery::Active(taken) => context.destroy_query_active_query(taken),\n",
+            "        HeldQuery::EndOnly(taken) => context.destroy_query_end_only_query(taken),\n",
+            "    }\n",
+            "    1\n",
+        ),
+        QueryCall::Begin => concat!(
+            "    let Some(held) = served.queries.take(query) else { return 0 };\n",
+            "    let (kept, begun) = match held.into_inner() {\n",
+            "        HeldQuery::Query(taken) => match context.begin_query(taken) {\n",
+            "            Ok(active) => (HeldQuery::Active(active), 1),\n",
+            "            Err(handed_back) => (HeldQuery::Query(handed_back), 0),\n",
+            "        },\n",
+            "        other => (other, 0),\n",
+            "    };\n",
+            "    served.queries.put(query, kept);\n",
+            "    begun\n",
+        ),
+        QueryCall::End => concat!(
+            "    let Some(held) = served.queries.take(query) else { return 0 };\n",
+            "    let (kept, ended) = match held.into_inner() {\n",
+            "        HeldQuery::Active(taken) => match context.end_query(taken) {\n",
+            "            Ok(ended) => (HeldQuery::Query(ended), 1),\n",
+            "            Err(handed_back) => (HeldQuery::Active(handed_back), 0),\n",
+            "        },\n",
+            "        HeldQuery::EndOnly(only) => {\n",
+            "            let ended = u8::from(context.end_query_end_only_query(&only));\n",
+            "            (HeldQuery::EndOnly(only), ended)\n",
+            "        }\n",
+            "        other => (other, 0),\n",
+            "    };\n",
+            "    served.queries.put(query, kept);\n",
+            "    ended\n",
+        ),
+        QueryCall::Result => concat!(
+            "    let Some(held) = served.queries.get(query) else { return 0 };\n",
+            "    let Some(wait) = flag(wait) else { return 0 };\n",
+            "    let mut answer = vec![0_u8; length];\n",
+            "    let ready = match held.get() {\n",
+            "        HeldQuery::Query(read) => context.get_query_result(read, wait, &mut answer),\n",
+            "        HeldQuery::EndOnly(read) => context.get_query_result_end_only_query(read, wait, &mut answer),\n",
+            "        HeldQuery::Active(_) => false,\n",
+            "    };\n",
+            "    if !ready {\n",
+            "        return 0;\n",
+            "    }\n",
+            "    #[expect(unsafe_code, reason = \"serve.c's wc_get_query_result passes its own union pipe_query_result and its size, live until this entry returns and written by nothing else meanwhile: the answer, of that length, is copied into it whole\")]\n",
+            "    // SAFETY: the pointer and the length are those of serve.c's union, live for this call; the answer has that length.\n",
+            "    unsafe { core::ptr::copy_nonoverlapping(answer.as_ptr(), result, length) };\n",
+            "    1\n",
+        ),
+        QueryCall::Condition => concat!(
+            "    let Some(condition) = flag(condition) else { return 0 };\n",
+            "    let mode = values::RenderCondFlag(mode);\n",
+            "    if query == 0 {\n",
+            "        context.render_condition(None, condition, mode);\n",
+            "        return;\n",
+            "    }\n",
+            "    let Some(held) = served.queries.get(query) else { return 0 };\n",
+            "    match held.get() {\n",
+            "        HeldQuery::Query(read) => context.render_condition(Some(read), condition, mode),\n",
+            "        HeldQuery::EndOnly(read) => context.render_condition_end_only_query(read, condition, mode),\n",
+            "        HeldQuery::Active(_) => {}\n",
+            "    }\n",
+            "    1\n",
+        ),
+    }
 }
 
 /// The body of a `Served::Reads` entry (`found`: finding the screen and the context).
@@ -803,6 +934,14 @@ fn c_trampoline(structure: &str, pointer: &str, how: Served) -> Result<String, S
             "static void wc_{name}(struct pipe_context *pipe, unsigned start_slot, unsigned count, const struct {structure} *states)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (count > {bound} || start_slot > {bound} - count || (count && !states))\n        return;\n    struct {flat} copied[{bound}];\n    for (unsigned i = 0; i < count; i++)\n        {flat}_from(&states[i], &copied[i]);\n    c->screen->table->{name}(c->screen->key, c->key, start_slot, copied, count);\n}}\n",
             flat = c_flat(structure)
         ),
+        // (A query's address is its key. A result is read only into serve.c's own union, copied to Mesa's where ready.)
+        Served::Query(call) => match call {
+            QueryCall::Create => format!("static struct pipe_query *wc_{name}(struct pipe_context *pipe, unsigned query_type, unsigned index)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    return (struct pipe_query *)c->screen->table->{name}(c->screen->key, c->key, query_type, index);\n}}\n"),
+            QueryCall::Destroy => format!("static void wc_{name}(struct pipe_context *pipe, struct pipe_query *q)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    c->screen->table->{name}(c->screen->key, c->key, (uintptr_t)q);\n}}\n"),
+            QueryCall::Begin | QueryCall::End => format!("static bool wc_{name}(struct pipe_context *pipe, struct pipe_query *q)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    return c->screen->table->{name}(c->screen->key, c->key, (uintptr_t)q) != 0;\n}}\n"),
+            QueryCall::Result => format!("static bool wc_{name}(struct pipe_context *pipe, struct pipe_query *q, bool wait, union pipe_query_result *result)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    if (!result)\n        return false;\n    union pipe_query_result answer;\n    if (!c->screen->table->{name}(c->screen->key, c->key, (uintptr_t)q, wait, (uint8_t *)&answer, sizeof answer))\n        return false;\n    *result = answer;\n    return true;\n}}\n"),
+            QueryCall::Condition => format!("static void wc_{name}(struct pipe_context *pipe, struct pipe_query *query, bool condition, enum pipe_render_cond_flag mode)\n{{\n    struct wc_context *c = (struct wc_context *)pipe;\n    c->screen->table->{name}(c->screen->key, c->key, (uintptr_t)query, condition, (uint32_t)mode);\n}}\n"),
+        },
         // (Each object and structure must be given: Mesa passes each (p_context.h); an object is named by its key.)
         Served::Reads(args) => {
             let mut params = String::new();
@@ -1140,6 +1279,54 @@ const READS_TESTS: &str = r#"
     }
 "#;
 
+/// The unit test of serve.rs for the queries' entries, called directly.
+const QUERY_TESTS: &str = r#"
+    /// The queries' entries refuse a screen not served, a context not held and a query not held, and a flag other than
+    /// 0 or 1; with every key held each reaches the implementation, the result copied whole only where ready.
+    #[test]
+    fn queries_refuse_each_key_not_held() {
+        let recording = Recording::new();
+        let log = Arc::clone(&recording.log);
+        let key = registry::keep_screen(Arc::new(Served::new(recording)));
+        let context = context_create::<Recording>(key, 0, 0, 0);
+        assert!(context != 0, "a context made");
+        let counter = super::create_query::<Recording>(key, context, 0, 70_001);
+        let made = log.calls().len();
+        assert_eq!(super::create_query::<Recording>(NEVER_HANDED_OUT, context, 0, 1), 0, "a query of a screen not served");
+        assert_eq!(super::create_query::<Recording>(key, NEVER_HANDED_OUT, 0, 1), 0, "a query of a context not held");
+        let mut result = [0xa5_u8; 20];
+        for (screen, context, query) in [(NEVER_HANDED_OUT, context, counter), (key, NEVER_HANDED_OUT, counter), (key, context, NEVER_HANDED_OUT)] {
+            assert_eq!(super::begin_query::<Recording>(screen, context, query), 0, "a begin refused");
+            assert_eq!(super::end_query::<Recording>(screen, context, query), 0, "an end refused");
+            assert_eq!(super::get_query_result::<Recording>(screen, context, query, 1, result.as_mut_ptr(), result.len()), 0, "a result refused");
+            super::render_condition::<Recording>(screen, context, query, 1, 0);
+            super::destroy_query::<Recording>(screen, context, query);
+        }
+        assert_eq!(super::get_query_result::<Recording>(key, context, counter, 2, result.as_mut_ptr(), result.len()), 0, "a wait flag of 2 refused");
+        super::render_condition::<Recording>(key, context, counter, 2, 0);
+        super::render_condition::<Recording>(key, context, 0, 2, 0);
+        assert_eq!(log.calls().get(made..), Some(&[][..]), "every call refused");
+        assert_eq!(result, [0xa5; 20], "no result written");
+        assert_eq!(super::get_query_result::<Recording>(key, context, counter, 0, result.as_mut_ptr(), result.len()), 1, "a result read");
+        let mut answered = [0_u8; 20];
+        answered[..16].copy_from_slice(b"get_query_result");
+        assert_eq!(result, answered, "the implementation's bytes, the rest zero");
+        super::render_condition::<Recording>(key, context, 0, 1, 0x8001_0001);
+        super::destroy_query::<Recording>(key, context, counter);
+        assert_eq!(super::begin_query::<Recording>(key, context, counter), 0, "a query destroyed is not held");
+        let query = wcontainers_gallium_recording::Object::new("Query", 0);
+        let expected = [
+            format!("get_query_result q {query:?} wait false result {:?}", [0_u8; 20]),
+            format!("render_condition query None condition true mode {:?}", wcontainers_gallium::values::RenderCondFlag(0x8001_0001)),
+            format!("destroy_query q {query:?}"),
+        ];
+        assert_eq!(log.calls().get(made..), Some(&expected[..]), "the calls as given");
+        assert_eq!(context_destroy::<Recording>(key, context), 1, "the context destroyed");
+        assert_eq!(screen_destroy::<Recording>(key, 0), 1, "the screen's own destroy");
+        assert_eq!(log.alive(), 0, "nothing of the implementation left");
+    }
+"#;
+
 /// The unit tests of each state's deleter (one each, in serve.rs's tests): given a key not held (a screen not served, a
 /// context not held, a state not held, none) or a state another call holds at this moment, it is refused, reaching no
 /// implementation, ending nothing and leaving the state held; with every key held, the implementation receives the very
@@ -1177,11 +1364,12 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
         rust.push_str(&function);
         rust.push('\n');
     }
+    rust.push_str(HELD_QUERY_RUST);
     // The screen's capabilities (G5), asked once while serve.c makes the screen.
     table.push_str(CAPS_TABLE_RUST);
     filled.push_str("            shader_caps: shader_caps::<G>,\n            caps: caps::<G>,\n            compute_caps: compute_caps::<G>,\n");
     rust.push_str(CAPS_RUST);
-    let kinds_bound: Vec<String> = HELD.iter().map(|(kind, _)| *kind).chain(COUNTED_HELD.iter().map(|counted| counted.kind)).map(|kind| format!("{kind}: Send + Sync")).collect();
+    let kinds_bound: Vec<String> = HELD.iter().map(|(kind, _)| *kind).chain(COUNTED_HELD.iter().map(|counted| counted.kind)).chain(QUERY_KINDS).map(|kind| format!("{kind}: Send + Sync")).collect();
     // (A context's counted objects end before the contexts, the screen's after them.)
     let counted_maps = |by_context: bool| -> String { COUNTED_HELD.iter().filter(|counted| counted.by_context == by_context).map(|counted| format!("    /// The glue's handle of each {} Mesa holds (one for all of Mesa's references), by key.\n    pub {}: Map<Arc<G::{}>>,\n", counted.kind, counted.field, counted.kind)).collect() };
     let new_counted = |by_context: bool| -> String { COUNTED_HELD.iter().filter(|counted| counted.by_context == by_context).map(|counted| format!("            {}: Map::default(),\n", counted.field)).collect() };
@@ -1196,14 +1384,14 @@ pub fn generate(header: &Header, values: &crate::gallium_values::Values) -> Resu
         let _ = writeln!(held_arms, "                {} => {{}}", others.join(" | "));
     }
     let (new_context_counted, new_screen_counted) = (new_counted(true), new_counted(false));
-    let maps: String = HELD.iter().skip(1).map(|(kind, field)| format!("    /// Each {kind} Mesa holds, by key.\n    pub {field}: Map<G::{kind}>,\n")).collect();
-    let new_maps: String = HELD.iter().skip(1).map(|(_, field)| format!("            {field}: Map::default(),\n")).collect();
+    let maps: String = HELD.iter().skip(1).map(|(kind, field)| format!("    /// Each {kind} Mesa holds, by key.\n    pub {field}: Map<G::{kind}>,\n")).collect::<String>() + "    /// Each query Mesa holds, by its key for its life, as the kind it is now.\n    pub queries: Map<HeldQuery<G>>,\n";
+    let new_maps: String = HELD.iter().skip(1).map(|(_, field)| format!("            {field}: Map::default(),\n")).collect::<String>() + "            queries: Map::default(),\n";
     let header_rust = "// Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit.\n";
     let rust_file = format!(
         "{header_rust}//! The serving glue's first slice: the screen's and the context's life, the five states, the setters of plain values and of numbers, the\n//! screen's names, the readers of plain answers, the resources, sampler views and stream output targets made, bound and let go, the framebuffer, the programs of each stage, the draws and the blits. Each entry of\n//! `Table` is called by its trampoline in serve.c with keys and flat copies by value; it finds the screen and the objects by key,\n//! refuses a key not held, and calls the implementation with no lock held. Rust follows no pointer of Mesa's.\n//! Every entry runs under `registry::guarded` (a destroy, which answers that it took its key out, guards the\n//! implementation's call alone), and every value of the implementation is dropped under a guard: a panic of the\n//! implementation is answered as a refusal and never reaches C.\n\nuse std::sync::Arc;\n\nuse wcontainers_gallium::{{Gallium, GalliumContext, values}};\n\nuse crate::flat::*;\nuse crate::held::{{Held, Keys, ObjectKind, flag}};\nuse crate::registry::{{self, Map, Shield}};\n\n/// An implementation the glue can serve: its objects may be used from Mesa's threads.\n///\n/// Its programs are the Mesa compiler bridge's: Mesa gives a driver its own `nir_shader`, which only the bridge's received\n/// program holds.\npub trait Servable: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, {}> + Send + Sync + 'static {{}}\n\nimpl<G: Gallium<Compiler = wcontainers_mesa_compiler_direct::Bridge, {}> + Send + Sync + 'static> Servable for G {{}}\n\n/// The most bytes of a name the glue gives Mesa (serve.c's WC_BYTES).\n///\n/// Mesa's own drivers keep their names in buffers of fixed size too.\npub const BYTES: usize = 256;\n\n/// The bytes the implementation gives Mesa (a name), as serve.c's `struct wc_bytes`.\n///\n/// C keeps all BYTES and reads them as text, which ends at the first zero byte.\n#[repr(C)]\n#[derive(Clone, Copy, Debug)]\npub struct Bytes {{\n    /// The bytes, zero after those given.\n    pub bytes: [u8; BYTES],\n}}\n\nimpl Bytes {{\n    /// The first BYTES of `given`, zero after them.\n    pub fn of(given: &[u8]) -> Bytes {{\n        let mut bytes = [0; BYTES];\n        for (to, from) in bytes.iter_mut().zip(given) {{\n            *to = *from;\n        }}\n        Bytes {{ bytes }}\n    }}\n}}\n\n/// The Rust functions serve.c's trampolines call, as serve.c's `struct wc_table` (the same order).\n#[repr(C)]\npub struct Table {{\n{table}}}\n\n/// A screen being served.\n///\n/// The objects Mesa holds by key, the implementation, and the table its trampolines call. Its fields drop as declared:\n/// the states, the contexts' counted objects (Mesa ends each while its context lives), the contexts, the screen's\n/// counted objects they may use, the screen.\npub struct Served<G: Servable> {{\n{maps}{context_counted}    /// Each context Mesa holds, by key.\n    pub contexts: Map<G::Context>,\n{screen_counted}    /// The implementation (dropped under a guard).\n    pub screen: Shield<G>,\n    /// The table serve.c's trampolines call; it lives as long as the screen is served.\n    pub table: Table,\n}}\n\nimpl<G: Servable> Served<G> {{\n    /// A screen of the implementation, with nothing held yet.\n    pub fn new(screen: G) -> Served<G> {{\n        Served {{\n{new_maps}{new_context_counted}            contexts: Map::default(),\n{new_screen_counted}            screen: Shield::new(screen),\n            table: Table {{\n{filled}            }},\n        }}\n    }}\n\n    /// The objects a call's plain data names (`keys`) that the glue holds, each by its handle.\n    ///\n    /// An object not held here, or of a kind no map lends (a context), is not: the owned value naming one is refused.\n    /// Client memory is held apart, by the entry that copied it.\n    pub fn held(&self, keys: &Keys) -> Held<G> {{\n        let mut held = Held::new();\n        for &(kind, key) in &keys.objects {{\n            match kind {{\n{held_arms}            }}\n        }}\n        held\n    }}\n}}\n\n#[cfg(mesa)]\n#[expect(unsafe_code, reason = \"serve.c defines wc_screen_create as declared here\")]\nunsafe extern \"C\" {{\n    fn wc_screen_create(key: usize, table: *const Table) -> usize;\n}}\n\n/// Serves an implementation: the address of the `struct pipe_screen` Mesa calls (a number Rust never follows), or None\n/// where C could not allocate it.\n#[cfg(mesa)]\npub fn serve<G: Servable>(screen: G) -> Option<usize> {{\n    let served = Arc::new(Served::new(screen));\n    let key = registry::keep_screen(Arc::clone(&served));\n    #[expect(unsafe_code, reason = \"serve.c: wc_screen_create takes the screen's key and a pointer to its table, which lives as long as the screen is served (the Arc kept in the registry until the screen's destroy), reads only the table's address and allocates the C screen\")]\n    // SAFETY: our own C function, given a number and a pointer to our own table, kept alive by the registry.\n    let address = unsafe {{ wc_screen_create(key, &raw const served.table) }};\n    if address == 0 {{\n        let _ = registry::take_screen::<Served<G>>(key);\n        return None;\n    }}\n    Some(address)\n}}\n\n{rust}",
         kinds_bound.join(", "),
         kinds_bound.join(", "),
-    ) + UNIT_TESTS.strip_suffix("}\n").unwrap_or(UNIT_TESTS) + &deleting_tests() + DRAW_TESTS + TARGET_TESTS + BLIT_TESTS + READS_TESTS + "}\n";
+    ) + UNIT_TESTS.strip_suffix("}\n").unwrap_or(UNIT_TESTS) + &deleting_tests() + DRAW_TESTS + TARGET_TESTS + BLIT_TESTS + READS_TESTS + QUERY_TESTS + "}\n";
     // C.
     let mut c = String::new();
     let _ = writeln!(c, "/* Written by tools/api-crate-generator from Mesa 26.3.1's Gallium headers and the plan in src/gallium.rs. Do not edit. */\n/* The serving glue's first slice: one trampoline per pointer, flattening what Mesa passes and calling Rust's table\n * by value; C frees what it allocated only when Rust answers that it was live. */\n#include <stdatomic.h>\n#include <stdint.h>\n#include <stdlib.h>\n#include <string.h>\n\n#include \"pipe/p_context.h\"\n#include \"pipe/p_defines.h\"\n#include \"pipe/p_screen.h\"\n#include \"pipe/p_state.h\"\n#include \"compiler/nir/nir.h\"\n#include \"util/ralloc.h\"\n\n#include \"flat.h\"\n");

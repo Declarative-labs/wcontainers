@@ -637,11 +637,17 @@ impl GalliumContext for RecordingContext {
 
     fn get_query_result(&self, q: &<Self::Screen as Gallium>::Query, wait: bool, result: &mut [u8]) -> bool {
         self.log.record(format!("get_query_result q {q:?} wait {wait:?} result {result:?}"));
+        for (to, from) in result.iter_mut().zip(self.log.bytes("get_query_result")) {
+            *to = from;
+        }
         self.log.truth()
     }
 
     fn get_query_result_end_only_query(&self, q: &<Self::Screen as Gallium>::EndOnlyQuery, wait: bool, result: &mut [u8]) -> bool {
         self.log.record(format!("get_query_result_end_only_query q {q:?} wait {wait:?} result {result:?}"));
+        for (to, from) in result.iter_mut().zip(self.log.bytes("get_query_result_end_only_query")) {
+            *to = from;
+        }
         self.log.truth()
     }
 

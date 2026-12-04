@@ -46,6 +46,9 @@ unsafe extern "C" {
     fn wc_caller_framebuffer(first: usize, second: usize) -> i32;
     fn wc_caller_blit(first: usize, second: usize) -> i32;
     fn wc_caller_copy(first: usize, second: usize) -> i32;
+    fn wc_caller_queries(first: usize, second: usize, ready: i32) -> i32;
+    fn wc_caller_query_result_size() -> usize;
+    fn wc_caller_query_life(address: usize);
     fn wc_caller_mixed_view(address: usize) -> i32;
     fn wc_caller_context(address: usize) -> usize;
     fn wc_caller_context_destroy(context: usize);
@@ -153,7 +156,7 @@ fn first_case() -> Vec<String> {
     }
     log.push(FILLED[3].to_string());
     log.push(FILLED[4].to_string());
-    log.push(format!("bind_sampler_states shader MesaShaderStage(3) start_slot 3 samplers [Some({}), Some({})]", object("Sampler", 3), object("Sampler", 4)));
+    log.push(format!("bind_sampler_states shader MesaShaderStage(3) start_slot 3 samplers [Some({}), None, Some({})]", object("Sampler", 3), object("Sampler", 4)));
     log.push(format!("delete_sampler_state arg1 {}", object("Sampler", 3)));
     log.push(format!("delete_sampler_state arg1 {}", object("Sampler", 4)));
     log.push(FILLED[5].to_string());
@@ -831,8 +834,8 @@ fn blit_done(dst: Option<usize>, src: Option<usize>, flags: bool, rectangles: u3
     };
     let rectangle = |at: u32| ScissorState { minx: TOP_BIT_32 + PAST_16_BITS + at, miny: TOP_BIT_32 + PAST_16_BITS + at + 1, maxx: TOP_BIT_32 + PAST_16_BITS + at + 2, maxy: TOP_BIT_32 + PAST_16_BITS + at + 3 };
     let info = BlitInfo {
-        dst: BlitInfoDst { resource: resource(dst), level: TOP_BIT_32 + PAST_16_BITS + 1, box_: boxed(2), format: Format(PAST_8_BITS + 8) },
-        src: BlitInfoSrc { resource: resource(src), level: TOP_BIT_32 + PAST_16_BITS + 11, box_: boxed(12), format: Format(PAST_8_BITS + 18) },
+        dst: BlitInfoDst { resource: resource(dst), level: TOP_BIT_32 + PAST_16_BITS + 1, box_: boxed(2), format: Format(TOP_BIT_32 + PAST_16_BITS + 8) },
+        src: BlitInfoSrc { resource: resource(src), level: TOP_BIT_32 + PAST_16_BITS + 11, box_: boxed(12), format: Format(TOP_BIT_32 + PAST_16_BITS + 18) },
         mask: TOP_BIT_32 + PAST_16_BITS + 21,
         filter: TexFilter(TOP_BIT_32 + PAST_16_BITS + 22),
         dst_sample: 23,
@@ -854,7 +857,7 @@ fn blit_done(dst: Option<usize>, src: Option<usize>, flags: bool, rectangles: u3
 /// implementation panicking at one stays in Rust.
 ///
 /// Every window rectangle counted, and none; a blit of no destination reaches it as none. None given, a count of
-/// window rectangles past their bound or at u32::MAX, and a resource its screen never made as the destination or as
+/// window rectangles past their bound, at u32::MAX, or their bound plus 2^16 or plus 2^31, and a resource its screen never made as the destination or as
 /// the source reach nothing; nothing is left. Each run a process of its own.
 #[test]
 fn blits_with_their_resources() {
@@ -957,6 +960,107 @@ fn copy_run(run: &str) -> Option<Result<(), String>> {
         same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
+}
+
+/// The calls caller.c's `wc_caller_queries` makes that must reach the first screen's implementation, after its context.
+///
+/// Mesa's union of a result is lent as `size` zero bytes. Every other call of that run is refused.
+fn queried(size: usize) -> Vec<String> {
+    use wcontainers_gallium::values::{QueryType, RenderCondFlag};
+    let object = |kind: &'static str, number| wcontainers_gallium_recording::Object::new(kind, number);
+    let (counter, stamp, finished) = (object("Query", 0), object("EndOnlyQuery", 1), object("EndOnlyQuery", 2));
+    let zeros = vec![0_u8; size];
+    let top = TOP_BIT_32 + PAST_16_BITS;
+    vec![
+        format!("create_query query_type {:?} index {}", QueryType::PIPE_QUERY_OCCLUSION_COUNTER, top + 1),
+        format!("create_query_end_only_query query_type {:?} index {}", QueryType::PIPE_QUERY_TIMESTAMP, top + 2),
+        format!("create_query_end_only_query query_type {:?} index 3", QueryType::PIPE_QUERY_GPU_FINISHED),
+        format!("begin_query q {counter:?}"),
+        format!("end_query q {counter:?}"),
+        format!("get_query_result q {counter:?} wait true result {zeros:?}"),
+        format!("render_condition query {:?} condition false mode {:?}", Some(&counter), RenderCondFlag::PIPE_RENDER_COND_BY_REGION_NO_WAIT),
+        format!("end_query_end_only_query q {stamp:?}"),
+        format!("get_query_result_end_only_query q {stamp:?} wait false result {zeros:?}"),
+        format!("render_condition_end_only_query query {stamp:?} condition true mode {:?}", RenderCondFlag::PIPE_RENDER_COND_NO_WAIT),
+        format!("render_condition query None condition false mode {:?}", RenderCondFlag::PIPE_RENDER_COND_BY_REGION_WAIT),
+        format!("begin_query q {counter:?}"),
+        format!("destroy_query_active_query q {counter:?}"),
+        format!("destroy_query_end_only_query q {stamp:?}"),
+        format!("destroy_query_end_only_query q {finished:?}"),
+    ]
+}
+
+/// Queries live as Mesa lives them: made as their kind (a timestamp and a finished query only ended), begun, ended,
+/// read into Mesa's union, made the render condition and destroyed, each as the kind it is then.
+///
+/// A result is Mesa's union only where the implementation answers it ready, else Mesa's union is left as it was. A call
+/// on a query of another kind (begun twice, ended twice, read or conditioned on while active, a timestamp begun), into no
+/// union, or on a query another screen made or a key never handed out reaches nothing and answers false. Each run a
+/// process of its own: the implementation answering ready, then not.
+#[test]
+fn queries_through_their_lives() {
+    panicking_runs(&["queries".to_string(), "queries not ready".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// The implementation panicking at each call of a query's life in turn stays in Rust.
+///
+/// C sees false or none, the process lives, every value of the implementation dies and nothing is left. A process of its own.
+#[test]
+fn query_calls_panicking_stay_in_rust() {
+    panicking_runs(&["panicking queries".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+}
+
+/// Runs a query run in the process `one_panicking_run` makes for it; None for a run of another name.
+fn query_run(run: &str) -> Option<Result<(), String>> {
+    let ready = match run {
+        "queries" => true,
+        "queries not ready" => false,
+        "panicking queries" => return Some(panicking_queries()),
+        _ => return None,
+    };
+    Some((|| -> Result<(), String> {
+        let first = Recording::answering(Answers { truth: ready, ..Answers::default() });
+        let second = Recording::new();
+        let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
+        let one = wcontainers_gallium_direct::serve::serve(first).ok_or("the first screen is not served")?;
+        let two = wcontainers_gallium_direct::serve::serve(second).ok_or("the second screen is not served")?;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_queries takes the two addresses serve returned (serve.c's live struct pipe_screen), makes, turns, reads and destroys queries of each and destroys both")]
+        // SAFETY: both addresses are screens serve made just now, not yet destroyed; the call destroys both.
+        let status = unsafe { wc_caller_queries(one, two, i32::from(ready)) };
+        same(status, 0, "C's status (2: an object not made; 3: an answer not as stated)")?;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_query_result_size answers sizeof(union pipe_query_result) and reads nothing")]
+        // SAFETY: a C function of no arguments.
+        let size = unsafe { wc_caller_query_result_size() };
+        let after = |log: &wcontainers_gallium_recording::Log| log.calls().get(SCREEN_MADE.len()..).map(<[String]>::to_vec);
+        let mut expected = vec![PLAIN_CONTEXT.to_string()];
+        expected.extend(queried(size));
+        expected.extend(["destroy".to_string(), "destroy".to_string()]);
+        same(after(&first_log), Some(expected), "the first screen's implementation")?;
+        let elsewhere = wcontainers_gallium_recording::Object::new("Query", 0);
+        let other = vec![PLAIN_CONTEXT.to_string(), format!("create_query query_type {:?} index 4", wcontainers_gallium::values::QueryType::PIPE_QUERY_OCCLUSION_COUNTER), format!("destroy_query q {elsewhere:?}"), "destroy".to_string(), "destroy".to_string()];
+        same(after(&second_log), Some(other), "the second screen's implementation")?;
+        same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
+        same(leaks_now(), false, "memory serve.c allocated is left")
+    })())
+}
+
+/// `wc_caller_query_life` on an implementation panicking at its first call of the life, then its second, and so on to
+/// its last: each call is recorded where it panics, every value dies, and nothing is left.
+fn panicking_queries() -> Result<(), String> {
+    // (The calls of the life after the context: two makes, then the counter's six and the timestamp's four.)
+    let calls = 12;
+    for at in 0..calls {
+        let panicking = SCREEN_MADE.len() + 1 + at;
+        let recording = Recording::panicking(panicking, panicking + 1, Drops::Quiet);
+        let log = Arc::clone(&recording.log);
+        let address = wcontainers_gallium_direct::serve::serve(recording).ok_or("the screen is not served")?;
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_query_life takes the address serve returned (serve.c's live struct pipe_screen), lives queries' lives through a context of it and destroys it")]
+        // SAFETY: the address is the screen serve made just now, not yet destroyed; the call destroys it last.
+        unsafe { wc_caller_query_life(address) };
+        same(log.calls().len() > panicking, true, &format!("the call panicking ({at}) reached"))?;
+        same(log.alive(), 0, &format!("values of the implementation alive (panicking at {at})"))?;
+    }
+    same(leaks_now(), false, "memory serve.c allocated is left")
 }
 
 /// A view whose flag says its union is `tex2d_from_buf` while its target is a buffer carries `tex2d_from_buf`.
@@ -2125,7 +2229,7 @@ fn panicking_case(k: usize) -> (i32, Vec<String>) {
 /// panicking), `call k` (case 0 with the implementation's call k panicking and each drop panicking), `names` or `readers` (those calls panicking) or `answers k` (answer run k, no
 /// panic). What C sees and what reached the implementation must be as stated, every value of the implementation must have died, and no memory may be left.
 fn panicking_run(run: &str) -> Result<(), String> {
-    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
+    if let Some(result) = resource_run(run).or_else(|| view_run(run)).or_else(|| framebuffer_run(run)).or_else(|| blit_run(run)).or_else(|| copy_run(run)).or_else(|| query_run(run)).or_else(|| slot_run(run)).or_else(|| program_run(run)).or_else(|| draw_run(run)).or_else(|| target_run(run)) {
         return result;
     }
     let refused = match run {
