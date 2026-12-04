@@ -510,17 +510,17 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
             (words(&[46, 12, 2070, -215]), 0),
             (words(&[46, 2060, 2070, 65065]), 0),
         ),
-        // BIF with Vm 0x0F inserts Vn's high nibble; as BIT, its low nibble.
+        // BIF of Vd 0xCC, Vn 0xAA, Vm 0xF0 is 0xCA; as BIT, 0xAC.
         (
             3051,
             vec![(Q, 1), (RM, 2)],
             [
-                to_bytes([0xF0; 16]),
+                to_bytes([0xCC; 16]),
                 to_bytes([0xAA; 16]),
-                to_bytes([0x0F; 16]),
+                to_bytes([0xF0; 16]),
             ],
-            (to_bytes([0xA0; 16]), 0),
-            (to_bytes([0xFA; 16]), 0),
+            (to_bytes([0xCA; 16]), 0),
+            (to_bytes([0xAC; 16]), 0),
         ),
         // SQABS of -128 saturates to 127; wrapping, 0x80 with no QC.
         (
@@ -602,17 +602,17 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
             (to_singles([4.0, 4.0, 1.0, 1.0]), 0),
         ),
         // BFMMLA: rows [1, 2, 3, 4] and [1, 1, 1, 1] by rows [1, 1, 1, 1] and [0.5, 0, 0, 2]; by columns the second
-        // matrix's rows are lanes 0, 1, 4, 5 and 2, 3, 6, 7.
+        // matrix's rows are lanes 0, 1, 4, 5 and 2, 3, 6, 7. Onto 100, 200, 300 and 400.
         (
             3063,
             vec![(RM, 2)],
             [
-                0,
+                to_singles([100.0, 200.0, 300.0, 400.0]),
                 halves(&[one, two, three, four, one, one, one, one]),
                 halves(&[one, one, one, one, half, 0, 0, two]),
             ],
-            (to_singles([10.0, 8.5, 4.0, 2.5]), 0),
-            (to_singles([4.5, 11.0, 2.5, 4.0]), 0),
+            (to_singles([110.0, 208.5, 304.0, 402.5]), 0),
+            (to_singles([104.5, 211.0, 302.5, 404.0]), 0),
         ),
         // FMAXP (scalar) of halves 1.0 and 2.0; with lane 2, 7.5.
         (

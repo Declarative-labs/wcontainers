@@ -3691,23 +3691,23 @@ fn assert_integer_cases(cases: &[IntegerCase]) {
 fn three_same_integer_forms_give_what_arm_gives() {
     use Instruction as I;
     let repeat = |byte: u8| u128::from_le_bytes([byte; 16]);
-    let (d, n, m) = (repeat(0xF0), repeat(0xAA), repeat(0x55));
+    let (d, n, m) = (repeat(0xCC), repeat(0xAA), repeat(0xF0));
     let halves = |values: &[i128]| to_lanes(values, 16);
     let bytes = |values: &[i128]| to_lanes(values, 8);
     assert_integer_cases(&[
-        // (0xF0 & 0xAA) | (0x0F & 0x55) = 0xA5; with Q clear the upper half cleared.
-        (I::BslVector, 1, 0, [d, n, m], repeat(0xA5), 0),
+        // Vd 0xCC, Vn 0xAA, Vm 0xF0: BSL (0xCC & 0xAA) | (0x33 & 0xF0) = 0xB8, with Q clear the upper half cleared;
+        // BIT (0xCC & 0x0F) | (0xAA & 0xF0) = 0xAC; BIF (0xCC & 0xF0) | (0xAA & 0x0F) = 0xCA.
+        (I::BslVector, 1, 0, [d, n, m], repeat(0xB8), 0),
         (
             I::BslVector,
             0,
             0,
             [d, n, m],
-            repeat(0xA5) & u128::from(u64::MAX),
+            repeat(0xB8) & u128::from(u64::MAX),
             0,
         ),
-        // Vm 0x0F: BIT inserts Vn's low nibble, BIF Vn's high nibble.
-        (I::Bit, 1, 0, [d, n, repeat(0x0F)], repeat(0xFA), 0),
-        (I::Bif, 1, 0, [d, n, repeat(0x0F)], repeat(0xA0), 0),
+        (I::Bit, 1, 0, [d, n, m], repeat(0xAC), 0),
+        (I::Bif, 1, 0, [d, n, m], repeat(0xCA), 0),
         // |-128 - 127| = 255 onto 1 wraps to 0; |5 - 10| onto 2. Unsigned: |128 - 127| onto 1.
         (
             I::SabaVector,
@@ -5066,16 +5066,16 @@ fn widening_and_brain_float_multiplies_take_the_lanes_arm_gives() {
             ],
             to_singles([2.0, -3.0, 1.0, 1.0]),
         ),
-        // Rows [1, 2, 3, 4] and [1, 1, 1, 1] by rows [1, 1, 1, 1] and [0.5, 0, 0, 2].
+        // Rows [1, 2, 3, 4] and [1, 1, 1, 1] by rows [1, 1, 1, 1] and [0.5, 0, 0, 2], onto 100, 200, 300 and 400.
         (
             I::BfmmlaVector,
             1,
             [
-                0,
+                to_singles([100.0, 200.0, 300.0, 400.0]),
                 halves(&[one, two, three, four, one, one, one, one]),
                 halves(&[one, one, one, one, half, 0, 0, two]),
             ],
-            to_singles([10.0, 8.5, 4.0, 2.5]),
+            to_singles([110.0, 208.5, 304.0, 402.5]),
         ),
         (
             I::BfdotVector,
@@ -5256,4 +5256,32 @@ fn elements_are_counted_and_replicated_by_lane() {
     assert_eq!(replicate(0xAB, 8), to_lanes(&[0xAB; 16], 8));
     assert_eq!(replicate(0x1234, 16), to_lanes(&[0x1234; 8], 16));
     assert_eq!(replicate(5, 64), to_lanes(&[5, 5], 64));
+}
+
+/// BFMLALB and BFMLALT (by element) multiply the even (Q clear) or odd (Q set) BFloat16 lanes of Vn by element H:L:M of
+/// V0 to V15 and add the products to the singles of Vd:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/BFMLALB--BFMLALT--by-element---BFloat16-floating-point-widening-multiply-add-long--by-element--
+#[test]
+fn brain_float_multiplies_by_element_take_the_element_h_l_m_names() {
+    // BFloat16 1.0, 2.0, 3.0, 4.0, 0.5, -1.0; element 5 of V2 is 2.0, element 1 is 3.0.
+    let (one, two, three, four, half, minus_one) = (0x3F80, 0x4000, 0x4040, 0x4080, 0x3F00, 0xBF80);
+    let n = to_lanes(&[one, two, three, four, half, minus_one, one, one], 16);
+    let m = to_lanes(&[one, three, 0, 0, 0, two, 0, 0], 16);
+    for (q, expected) in [(0, [3.0, 7.0, 2.0, 3.0]), (1, [5.0, 9.0, -1.0, 3.0])] {
+        assert_eq!(
+            run_saturating(
+                Instruction::BfmlalAsimdelemF,
+                &[
+                    (Q, q),
+                    (ELEMENT_H, 1),
+                    (ELEMENT_M_FIELD, 1),
+                    (ELEMENT_RM_FIELD, 2)
+                ],
+                [to_singles([1.0; 4]), n, m]
+            )
+            .0,
+            to_singles(expected),
+            "Q={q}"
+        );
+    }
 }
