@@ -3795,6 +3795,77 @@ pub fn fill_modes_draw_edges_or_corners<B: Gpu>(mut b: B) {
     ok(&mut b);
 }
 
+/// Combines booleans known only when the program runs, and converts numbers to booleans, and states each
+/// texel.
+pub fn programs_combine_and_convert_booleans_known_at_run_time<B: Gpu>(mut b: B) {
+    // Column x of a 4 by 4 target takes a = bit 0 of x and b = bit 1. Its two upper rows write
+    // (a && b, a || b, a & b, a | b); its two lower rows write (bool(x - 1.0), bool(-(x - 1.0)),
+    // bool(x as u32), 1), where -(0.0) is -0.0, which converts to false as 0.0 does.
+    const N: u32 = 4;
+    const LOGIC: &str = "
+    @vertex fn vs(@location(0) p: vec2<f32>) -> @builtin(position) vec4<f32> {
+        return vec4<f32>(p, 0.5, 1.0);
+    }
+    @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+        let x = u32(p.x);
+        let y = u32(p.y);
+        let a = (x & 1u) != 0u;
+        let b = (x & 2u) != 0u;
+        let logic = vec4<f32>(f32(a && b), f32(a || b), f32(a & b), f32(a | b));
+        let c = f32(x) - 1.0;
+        let converted = vec4<f32>(f32(bool(c)), f32(bool(-c)), f32(bool(x)), 1.0);
+        return select(converted, logic, y < 2u);
+    }
+    ";
+    let (t, v) = rgba8_target(&mut b, N);
+    let vb = quad(&mut b);
+    let p = program(&mut b, LOGIC, "vs", "fs");
+    let rs = raster(&mut b, CullMode::None);
+    let vl = positions(&mut b);
+    b.begin_pass(&color_pass::<B>(&v, LoadOp::Clear([0; 4])));
+    let streams = [Some(VertexBinding {
+        buffer: &vb,
+        offset: 0,
+    })];
+    draw_into(
+        &mut b,
+        &p,
+        &rs,
+        &vl,
+        [None; MAX_BINDING_SETS],
+        &streams,
+        Topology::TriangleStrip,
+        once(4),
+        (N, N),
+    );
+    b.end_pass();
+    let got = read_texture(&mut b, region(&t, 0, 0, 0, 0), extent(N, N, 1), 4);
+    let logic: [[u8; 4]; 4] = [
+        [0, 0, 0, 0],
+        [0, 255, 0, 255],
+        [0, 255, 0, 255],
+        [255, 255, 255, 255],
+    ];
+    let converted: [[u8; 4]; 4] = [
+        [255, 255, 0, 255],
+        [0, 0, 255, 255],
+        [255, 255, 255, 255],
+        [255, 255, 255, 255],
+    ];
+    let want = picture(N, |x, y| {
+        if y < 2 {
+            logic[x as usize]
+        } else {
+            converted[x as usize]
+        }
+    });
+    assert_eq!(
+        got, want,
+        "booleans of columns 0 to 3, combined above and converted below"
+    );
+    ok(&mut b);
+}
+
 /// A vertex program writing locations 0, 2 and 4 and a fragment program reading 0 and 4 only,
 /// as programs converted apart pass `VariantKey::linked` values past the rest: the fragment
 /// program reads each value by its location, not by its place among those it reads.
@@ -9764,17 +9835,22 @@ pub fn each_draw_takes_each_field_of_its_own_depth_offset<B: Gpu>(mut b: B) {
     // (0.515).
 
     // Constant -1000000 lands (at least 0.03 lower on a 32-bit float format, whose step at 0.5 is 2^-24 to
-    // 2^-25); where the clamp is taken, a clamp of -0.001 does not land (0.514), then a clamp of 0 does.
+    // 2^-25); where the clamp is taken, a clamp of -0.001 does not land (0.514), then a clamp of 0 does, a
+    // clamp of -0.01 does (0.495), and a clamp of 0.001 does, as a positive clamp bounds only a positive
+    // offset.
     let features = b.caps().features;
+    const FAR_BELOW: f32 = -1_000_000.0;
     // (slope scale, constant, clamp, lands)
     let mut steps = vec![
         (-1.0f32, 1.0f32, 0.0f32, true),
         (1.0, 1.0, 0.0, false),
-        (1.0, -1_000_000.0, 0.0, true),
+        (1.0, FAR_BELOW, 0.0, true),
     ];
     if features.contains(Features::DEPTH_BIAS_CLAMP) {
-        steps.push((1.0, -1_000_000.0, -0.001, false));
-        steps.push((1.0, -1_000_000.0, 0.0, true));
+        steps.push((1.0, FAR_BELOW, -0.001, false));
+        steps.push((1.0, FAR_BELOW, 0.0, true));
+        steps.push((1.0, FAR_BELOW, -0.01, true));
+        steps.push((1.0, FAR_BELOW, 0.001, true));
     }
     let n = steps.len() as u32;
     let (t, v) = rgba8_target(&mut b, n);
@@ -12285,6 +12361,11 @@ macro_rules! tests {
         #[test]
         fn each_draw_samples_its_own_aspect_on_a_later_unit() {
             $crate::each_draw_samples_its_own_aspect_on_a_later_unit($value);
+        }
+
+        #[test]
+        fn programs_combine_and_convert_booleans_known_at_run_time() {
+            $crate::programs_combine_and_convert_booleans_known_at_run_time($value);
         }
 
         #[test]
