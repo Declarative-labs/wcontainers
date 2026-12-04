@@ -2152,8 +2152,8 @@ table interfaces); no owner interface file differs from it. MEASURED on ARM64, M
   and `Servable` (the crate's shape: the owner's question 4), 6 number constants without a link, 5 constants defined
   twice (template and copy).
 
-Next in AC8 step 2: the draws (draw_vbo with its user indices and its list of draws, the first client memory the glue
-copies), then blits, transfers, queries, fences and stream output targets. Waits on nothing.
+Next in AC8 step 2 (after run 32 served the draws): blits, transfers, queries, fences and stream output targets. Waits
+on nothing.
 
 ## Run 31: the check of bb8fed90b did not hold; every taking method and every wide copy tested (2026-12-03, logs wcontainers-scratch/orchestrator/cloud/logs/gac-z*/, evidence graphics-api-crates/r31/)
 
@@ -2178,6 +2178,39 @@ crates) and 40cfaf868 (the generator; the crates are the same there).
   15 caught of 15 viable.
 - **Linter** (against bb8fed90b): gallium direct 2,380 -> 2,423 (the new tests' literals and summaries), the others
   unchanged.
+
+## Run 32: the check of 3bb83e8c3 held; draw_vbo served, the first client memory copied (2026-12-04, logs wcontainers-scratch/orchestrator/cloud/logs/gac-y*/, evidence graphics-api-crates/r32/)
+
+His main is still 850e27cfe; no owner interface file differs from it. MEASURED on ARM64, Mesa 26.3.1, at 7ef4e1ef0.
+- **draw_vbo (AC8 step 2, 61 of 100 planned pointers served).** C copies each input once before it reads it and decides
+  only from its copies: Mesa's draw structure first (its index union: no member where index_size is 0, `user` where
+  has_user_indices, else `resource`, the conditions read from the copy), then each draw of the list into one allocation
+  of its own, then the user indices from index 0 to the furthest end times index_size into another. Refused: no draw
+  structure, no list or an empty one, an index size other than 0, 1, 2 or 4, user indices at no address or of which
+  none is read, and any draw whose end (start + count) passes 2^32 - 1, summed without wrapping. The length cannot wrap
+  a size_t (a static assertion: 4 times 2^32 - 1). Rust lends both copies for the call (two marked `from_raw_parts` over
+  serve.c's own allocations), holds the indices as the client memory the draw names (`Keys::memory`, with their length),
+  and lends the index buffer and the indirect draw's resources by the glue's handles; a stream output target, which the
+  glue holds no map of yet, is named by Mesa's address, which no map holds, so the draw is refused.
+- **Tests.** Served: 31 draws through the hostile caller (12 reach the implementation exactly as given: not indexed with
+  the index union never read, both values of each flag, by a resource, user indices of 1, 2 and 4 bytes with the first,
+  a middle and the last draw furthest and no byte more, ends at 2^32 - 1, indirect draws, 300 draws; 19 refused, each
+  bound at it and past it, a wrapping end in the first, a middle and the last draw); each of the two allocations
+  refused, and a draw with no user indices not refused by the second; a panicking draw. Unit: each key not held, each
+  flag at 2, a bit-field past its width, an indirect draw not given never looked at.
+- **The check's non-blocking items.** Shield::drop is now reached by a unit test (a value whose drop panics, dropped
+  once, its panic kept): cargo-mutants over registry.rs, 15 caught of 15 viable. Every whole number of 16 bits or more
+  that is not a bit-field nor a count is now filled with its sign bit (an unsigned one's top bit set, a signed one
+  negated; a declared value by its carrier), and the hand-written framebuffer and view values carry it too; a plant
+  list makes every such copy in flat.c wrong only at its sign bit. pipe_draw_info.mode is one byte in Mesa (MEASURED:
+  sizeof 1 with Mesa's HAVE_FUNC_ATTRIBUTE_PACKED), so no plant is made past its eighth bit.
+- Plants at 7ef4e1ef0, each alone, all caught by a named test: draw_vbo's glue 126, its frees 2, sign bits 191, run 31's
+  taking 22 and widths 206, run 30's 192, run 29's 47 (its union text read from the copy), cleanup 12, the flags of the
+  draws' and the programs' data 56, the capabilities 799; the slot bounds' list against its test alone 30 of 33 (the
+  same 3 null-list guards, caught by run 29's list). cargo-mutants: the generator lines changed since 3bb83e8c3, 74
+  caught of 74 viable.
+- **Linter** (against 3bb83e8c3): gallium direct 2,423 -> 2,432, the others unchanged; every summary finding the new
+  comments added is fixed.
 
 
 This track owns every outside graphics API crate, including the OpenGL ES and EGL calls of the WebGL native route
