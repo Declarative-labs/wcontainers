@@ -4038,3 +4038,706 @@ fn three_different_integer_forms_give_what_arm_gives() {
         ),
     ]);
 }
+
+/// As [`assert_integer_cases`], for the forms of one source, which name no Vm (bits 20:16 are fixed).
+fn assert_one_source_cases(cases: &[IntegerCase]) {
+    for (instruction, q, size, vectors, expected, qc) in cases {
+        assert_eq!(
+            run_saturating(*instruction, &[(Q, *q), (ELEMENT_SIZE, *size)], *vectors),
+            (*expected, *qc),
+            "{instruction:?} Q={q} size={size}"
+        );
+    }
+}
+
+/// The two-register miscellaneous integer forms, worked out from Arm's pseudocode for each: REV16, REV32 and REV64
+/// reverse the elements in each container; SADDLP and UADDLP add adjacent pairs to twice the size, SADALP and UADALP
+/// onto Vd; SUQADD adds the unsigned source to the signed destination, USQADD the signed to the unsigned, saturating;
+/// CLS counts the bits below the sign equal to it, CLZ the leading zeros, CNT the set bits of each byte; NOT and RBIT
+/// invert and reverse each byte; SQABS and SQNEG saturate; SQXTN, UQXTN and SQXTUN narrow with saturation to the
+/// lower half (Q set: the upper, keeping the lower); SHLL shifts each element left by its size to twice the size;
+/// URECPE and URSQRTE give all ones below a half (a quarter) and else the 9-bit estimate of the top bits:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/CLS--vector---Count-leading-sign-bits--vector--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/URSQRTE--Unsigned-reciprocal-square-root-estimate-
+#[test]
+fn two_register_miscellaneous_integer_forms_give_what_arm_gives() {
+    use Instruction as I;
+    let lanes = to_lanes;
+    let counting = to_bytes(core::array::from_fn(|byte| byte as u8));
+    let reversed = |container: usize| {
+        to_bytes(core::array::from_fn(|byte| {
+            (byte - byte % container + container - 1 - byte % container) as u8
+        }))
+    };
+    let words = lanes(&[0x10, 0x11, 0x12, 0x13], 32);
+    let mut cls = [7; 16];
+    cls[..6].copy_from_slice(&[7, 7, 6, 0, 1, 1]);
+    let mut clz = [8; 16];
+    clz[..4].copy_from_slice(&[8, 7, 0, 2]);
+    let pattern = 0x0123_4567_89AB_CDEF_FEDC_BA98_7654_3210;
+    let narrow = lanes(&[300, -300, 5, -5], 16);
+    let kept = 0xBBBB_BBBB_BBBB_BBBB;
+    assert_one_source_cases(&[
+        (
+            I::Rev64VectorRegister,
+            1,
+            0,
+            [0, counting, 0],
+            reversed(8),
+            0,
+        ),
+        (
+            I::Rev64VectorRegister,
+            0,
+            0,
+            [0, counting, 0],
+            reversed(8) & u128::from(u64::MAX),
+            0,
+        ),
+        (
+            I::Rev64VectorRegister,
+            1,
+            2,
+            [0, words, 0],
+            lanes(&[0x11, 0x10, 0x13, 0x12], 32),
+            0,
+        ),
+        (
+            I::Rev32Vector,
+            1,
+            1,
+            [0, counting, 0],
+            to_bytes([2, 3, 0, 1, 6, 7, 4, 5, 10, 11, 8, 9, 14, 15, 12, 13]),
+            0,
+        ),
+        (I::Rev16Vector, 1, 0, [0, counting, 0], reversed(2), 0),
+        // -1 + -2 and 100 + 100; unsigned 255 + 254; onto 10 and -5.
+        (
+            I::Saddlp,
+            1,
+            0,
+            [0, lanes(&[-1, -2, 100, 100], 8), 0],
+            lanes(&[-3, 200], 16),
+            0,
+        ),
+        (
+            I::Uaddlp,
+            1,
+            0,
+            [0, lanes(&[-1, -2, 100, 100], 8), 0],
+            lanes(&[509, 200], 16),
+            0,
+        ),
+        (
+            I::SadalpVector,
+            1,
+            0,
+            [lanes(&[10, -5], 16), lanes(&[-1, -2, 100, 100], 8), 0],
+            lanes(&[7, 195], 16),
+            0,
+        ),
+        (
+            I::UadalpVector,
+            1,
+            0,
+            [lanes(&[10, -5], 16), lanes(&[-1, -2, 100, 100], 8), 0],
+            lanes(&[519, 195], 16),
+            0,
+        ),
+        // 100 + 100 and -100 + 255 saturate to 127, 1 + 2; unsigned 200 + 100 to 255, 5 - 10 to 0.
+        (
+            I::SuqaddVector,
+            1,
+            0,
+            [lanes(&[100, -100, 1], 8), lanes(&[100, 0xFF, 2], 8), 0],
+            lanes(&[127, 127, 3], 8),
+            QC,
+        ),
+        (
+            I::UsqaddVector,
+            1,
+            0,
+            [lanes(&[200, 5, 1], 8), lanes(&[100, -10, 2], 8), 0],
+            lanes(&[255, 0, 3], 8),
+            QC,
+        ),
+        (
+            I::ClsVector,
+            1,
+            0,
+            [0, lanes(&[0, 0xFF, 1, 0x80, 0x3F, 0xC0], 8), 0],
+            to_bytes(cls),
+            0,
+        ),
+        (
+            I::ClzVector,
+            1,
+            0,
+            [0, lanes(&[0, 1, 0x80, 0x3F], 8), 0],
+            to_bytes(clz),
+            0,
+        ),
+        (
+            I::ClzVector,
+            1,
+            1,
+            [0, lanes(&[1, 0, 0x8000, 0xFF], 16), 0],
+            lanes(&[15, 16, 0, 8, 16, 16, 16, 16], 16),
+            0,
+        ),
+        (
+            I::CntVector,
+            1,
+            0,
+            [0, lanes(&[0xFF, 1, 0, 0xA5], 8), 0],
+            lanes(&[8, 1, 0, 4], 8),
+            0,
+        ),
+        (I::NotVector, 1, 0, [0, pattern, 0], !pattern, 0),
+        (
+            I::NotVector,
+            0,
+            0,
+            [0, pattern, 0],
+            !pattern & u128::from(u64::MAX),
+            0,
+        ),
+        (
+            I::RbitVector,
+            1,
+            0,
+            [0, lanes(&[1, 0xA0, 0x12], 8), 0],
+            lanes(&[0x80, 0x05, 0x48], 8),
+            0,
+        ),
+        (
+            I::SqabsVector,
+            1,
+            0,
+            [0, lanes(&[-0x80, -5, 7], 8), 0],
+            lanes(&[0x7F, 5, 7], 8),
+            QC,
+        ),
+        (
+            I::SqabsVector,
+            1,
+            0,
+            [0, lanes(&[-5], 8), 0],
+            lanes(&[5], 8),
+            0,
+        ),
+        (
+            I::SqnegVector,
+            1,
+            0,
+            [0, lanes(&[-0x80, 5, -7], 8), 0],
+            lanes(&[0x7F, -5, 7], 8),
+            QC,
+        ),
+        // 300 and -300 saturate; unsigned 0xFED4 and 0xFFFB saturate to 255; to unsigned -300 and -5 give 0.
+        (
+            I::SqxtnVector,
+            0,
+            0,
+            [u128::MAX, narrow, 0],
+            lanes(&[0x7F, -0x80, 5, -5], 8),
+            QC,
+        ),
+        (
+            I::UqxtnVector,
+            0,
+            0,
+            [u128::MAX, narrow, 0],
+            lanes(&[0xFF, 0xFF, 5, 0xFF], 8),
+            QC,
+        ),
+        (
+            I::SqxtunVector,
+            0,
+            0,
+            [u128::MAX, narrow, 0],
+            lanes(&[0xFF, 0, 5, 0], 8),
+            QC,
+        ),
+        (
+            I::SqxtnVector,
+            1,
+            0,
+            [kept, narrow, 0],
+            lanes(&[0x7F, -0x80, 5, -5], 8) << 64 | kept,
+            QC,
+        ),
+        (
+            I::ShllAsimdmiscS,
+            0,
+            0,
+            [0, lanes(&[1, 0xFF], 8), 0],
+            lanes(&[0x100, 0xFF00], 16),
+            0,
+        ),
+        (
+            I::ShllAsimdmiscS,
+            1,
+            0,
+            [0, lanes(&[2], 8) << 64, 0],
+            lanes(&[0x200], 16),
+            0,
+        ),
+        // Below a half: all ones; 0x8000_0000 (0.5) estimates 0x1FF, all ones (just under 1) 0x100.
+        (
+            I::UrecpeVector,
+            1,
+            0,
+            [0, lanes(&[0x7FFF_FFFF, 0x8000_0000, 0xFFFF_FFFF, 0], 32), 0],
+            lanes(&[0xFFFF_FFFF, 0xFF80_0000, 0x8000_0000, 0xFFFF_FFFF], 32),
+            0,
+        ),
+        // Below a quarter: all ones; 0x4000_0000 (0.25) estimates 0x1FF, all ones 0x100.
+        (
+            I::UrsqrteVector,
+            1,
+            0,
+            [0, lanes(&[0x3FFF_FFFF, 0x4000_0000, 0xFFFF_FFFF, 0], 32), 0],
+            lanes(&[0xFFFF_FFFF, 0xFF80_0000, 0x8000_0000, 0xFFFF_FFFF], 32),
+            0,
+        ),
+    ]);
+}
+
+/// The across-lanes integer forms into the lowest element of Vd, the rest cleared: ADDV wraps to the element,
+/// SADDLV and UADDLV sum to twice its size, SMAXV, UMAXV, SMINV and UMINV compare signed or not:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SADDLV--Signed-add-long-across-vector-
+#[test]
+fn across_lanes_integer_forms_reduce_every_lane() {
+    use Instruction as I;
+    let mut values = [1; 16];
+    values[..3].copy_from_slice(&[-0x80, 0x7F, 5]);
+    let n = to_lanes(&values, 8);
+    let halves = to_lanes(&[-0x8000; 4], 16) | 0x7777 << 96;
+    assert_one_source_cases(&[
+        // 128 + 127 + 5 + 13 = 273 wraps to 0x11; signed -128 + 127 + 5 + 13 = 17.
+        (I::Addv, 1, 0, [u128::MAX, n, 0], 0x11, 0),
+        (I::Saddlv, 1, 0, [u128::MAX, n, 0], 17, 0),
+        (I::Uaddlv, 1, 0, [u128::MAX, n, 0], 0x111, 0),
+        (I::SmaxvScalarV, 1, 0, [u128::MAX, n, 0], 0x7F, 0),
+        (I::UmaxvScalarV, 1, 0, [u128::MAX, n, 0], 0x80, 0),
+        (I::SminvScalarV, 1, 0, [u128::MAX, n, 0], 0x80, 0),
+        (I::UminvScalarV, 1, 0, [u128::MAX, n, 0], 1, 0),
+        // Four halves: 4 * -32768 = -131072 to 32 bits; unsigned 131072; the upper half not read.
+        (I::Saddlv, 0, 1, [u128::MAX, halves, 0], 0xFFFE_0000, 0),
+        (I::Uaddlv, 0, 1, [u128::MAX, halves, 0], 0x2_0000, 0),
+    ]);
+}
+
+/// immh:immb<22:16> of the shifts by immediate: the highest set bit of immh names the element size, and the value
+/// less the size is a left shift, twice the size less it a right shift.
+const IMMH_IMMB_FIELD: Field = Field::new(16, 7);
+
+/// The shifts by immediate on bytes (immh 0001) unless the case's immediate says otherwise, worked out from Arm's
+/// pseudocode for each: SSHR, USHR and their rounding forms shift right (a shift by the element size leaves the sign or
+/// zero), the accumulating forms add to Vd; SHL shifts left; SQSHL, UQSHL and SQSHLU saturate; SRI and SLI insert the
+/// shifted value under the shifted mask; the narrowing forms shift each element of twice the size right and keep, or
+/// saturate, its low half; SSHLL and USHLL extend then shift left; SCVTF, UCVTF, FCVTZS and FCVTZU convert with the
+/// right shift as the number of fraction bits:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SRSHR--Signed-rounding-shift-right--immediate--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SRI--Shift-right-and-insert--immediate--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SQRSHRUN--SQRSHRUN2--Signed-saturating-rounded-shift-right-unsigned-narrow--immediate--
+#[test]
+fn shifts_by_immediate_give_what_arm_gives() {
+    use Instruction as I;
+    let bytes = |values: &[i128]| to_lanes(values, 8);
+    let halves = |values: &[i128]| to_lanes(values, 16);
+    let words = |values: &[i128]| to_lanes(values, 32);
+    let singles = |values: [f32; 2]| to_singles([values[0], values[1], 0.0, 0.0]);
+    // Right by 3 is 16 - 3, by 8 is 8; left by 3 is 8 + 3, by 1 is 9; on words right by 4 is 64 - 4.
+    let (right_3, right_8, left_3, left_1, word_right_4) = (13, 8, 11, 9, 60);
+    let cases: [(I<Infallible>, u32, u32, [u128; 3], u128, u64); 27] = [
+        (
+            I::SshrVectorImmediate,
+            1,
+            right_3,
+            [0, bytes(&[-16, 0x40]), 0],
+            bytes(&[-2, 8]),
+            0,
+        ),
+        (
+            I::SshrVectorImmediate,
+            1,
+            right_8,
+            [0, bytes(&[-16, 0x40]), 0],
+            bytes(&[-1, 0, 0]),
+            0,
+        ),
+        (
+            I::UshrVectorImmediate,
+            1,
+            right_3,
+            [0, bytes(&[-16, 0x40]), 0],
+            bytes(&[0x1E, 8]),
+            0,
+        ),
+        (
+            I::UshrVectorImmediate,
+            1,
+            right_8,
+            [0, bytes(&[-16, 0x40]), 0],
+            0,
+            0,
+        ),
+        // (-16 + 4) >> 3 = -2, (68 + 4) >> 3 = 9; unsigned (240 + 4) >> 3 = 30.
+        (
+            I::SrshrVectorImmediate,
+            1,
+            right_3,
+            [0, bytes(&[-16, 0x44]), 0],
+            bytes(&[-2, 9]),
+            0,
+        ),
+        (
+            I::UrshrVectorImmediate,
+            1,
+            right_3,
+            [0, bytes(&[-16, 0x44]), 0],
+            bytes(&[0x1E, 9]),
+            0,
+        ),
+        (
+            I::SsraVectorImmediate,
+            1,
+            right_3,
+            [bytes(&[1, 2]), bytes(&[-16, 0x40]), 0],
+            bytes(&[-1, 10]),
+            0,
+        ),
+        (
+            I::UsraVectorImmediate,
+            1,
+            right_3,
+            [bytes(&[1, 2]), bytes(&[-16, 0x40]), 0],
+            bytes(&[0x1F, 10]),
+            0,
+        ),
+        (
+            I::SrsraVectorImmediate,
+            1,
+            right_3,
+            [bytes(&[1, 2]), bytes(&[-16, 0x44]), 0],
+            bytes(&[-1, 11]),
+            0,
+        ),
+        (
+            I::UrsraVectorImmediate,
+            1,
+            right_3,
+            [bytes(&[1, 2]), bytes(&[-16, 0x44]), 0],
+            bytes(&[0x1F, 11]),
+            0,
+        ),
+        // 0x21 << 3 keeps its low byte.
+        (
+            I::ShlVectorImmediate,
+            1,
+            left_3,
+            [0, bytes(&[0x21, 1]), 0],
+            bytes(&[8, 8]),
+            0,
+        ),
+        // Q clear: the upper half cleared.
+        (
+            I::ShlVectorImmediate,
+            0,
+            left_3,
+            [0, bytes(&[1; 16]), 0],
+            bytes(&[8; 8]),
+            0,
+        ),
+        (
+            I::SqshlVectorImmediate,
+            1,
+            left_1,
+            [0, bytes(&[0x40, -0x41, 3]), 0],
+            bytes(&[0x7F, -0x80, 6]),
+            QC,
+        ),
+        (
+            I::UqshlVectorImmediate,
+            1,
+            left_1,
+            [0, bytes(&[0x80, 0x40]), 0],
+            bytes(&[0xFF, 0x80]),
+            QC,
+        ),
+        (
+            I::SqshluVectorImmediate,
+            1,
+            left_1,
+            [0, bytes(&[0x40, -1, 0x7F]), 0],
+            bytes(&[0x80, 0, 0xFE]),
+            QC,
+        ),
+        // SRI by 3 keeps the top 3 bits of Vd; by the element size Vd whole. SLI by 3 keeps its low 3 bits.
+        (
+            I::SriVectorImmediate,
+            1,
+            right_3,
+            [bytes(&[0xFF, 0]), bytes(&[0xF0, 0xF8]), 0],
+            bytes(&[0xFE, 0x1F]),
+            0,
+        ),
+        (
+            I::SriVectorImmediate,
+            1,
+            right_8,
+            [bytes(&[0xAB]), bytes(&[0xF0]), 0],
+            bytes(&[0xAB]),
+            0,
+        ),
+        (
+            I::SliVectorImmediate,
+            1,
+            left_3,
+            [bytes(&[0xFF, 0]), bytes(&[0x21, 0xFF]), 0],
+            bytes(&[0x0F, 0xF8]),
+            0,
+        ),
+        // Halfwords 0x1234 and 0xFFF0 right by 3: 0x246 and 0x1FFE; rounded 0x247; signed 582 and -2.
+        (
+            I::Shrn,
+            0,
+            right_3,
+            [u128::MAX, halves(&[0x1234, -16]), 0],
+            bytes(&[0x46, 0xFE]),
+            0,
+        ),
+        (
+            I::Rshrn,
+            0,
+            right_3,
+            [u128::MAX, halves(&[0x1234, -16]), 0],
+            bytes(&[0x47, 0xFE]),
+            0,
+        ),
+        (
+            I::SqshrnVectorImmediate,
+            0,
+            right_3,
+            [u128::MAX, halves(&[0x1234, -16]), 0],
+            bytes(&[0x7F, -2]),
+            QC,
+        ),
+        (
+            I::UqshrnVectorImmediate,
+            0,
+            right_3,
+            [u128::MAX, halves(&[0x1234, -16]), 0],
+            bytes(&[0xFF, 0xFF]),
+            QC,
+        ),
+        (
+            I::SqshrunVectorImmediate,
+            0,
+            right_3,
+            [u128::MAX, halves(&[0x1234, -16]), 0],
+            bytes(&[0xFF, 0]),
+            QC,
+        ),
+        // -1 and 3 extended and shifted left by 2; the upper half with Q set.
+        (
+            I::Sshll,
+            0,
+            10,
+            [0, bytes(&[-1, 3]), 0],
+            halves(&[-4, 12]),
+            0,
+        ),
+        (
+            I::Ushll,
+            0,
+            10,
+            [0, bytes(&[-1, 3]), 0],
+            halves(&[0x3FC, 12]),
+            0,
+        ),
+        (
+            I::Sshll,
+            1,
+            10,
+            [0, bytes(&[-1, 3]) << 64, 0],
+            halves(&[-4, 12]),
+            0,
+        ),
+        // Words with 4 fraction bits: 16 and -32 are 1.0 and -2.0.
+        (
+            I::ScvtfVectorImmediateImmediate,
+            0,
+            word_right_4,
+            [0, words(&[16, -32]), 0],
+            singles([1.0, -2.0]),
+            0,
+        ),
+    ];
+    for (instruction, q, immediate, vectors, expected, qc) in cases {
+        assert_eq!(
+            run_saturating(
+                instruction,
+                &[(Q, q), (IMMH_IMMB_FIELD, immediate)],
+                vectors
+            ),
+            (expected, qc),
+            "{instruction:?} Q={q} {immediate}"
+        );
+    }
+    // 1.5 and -2.75 with 4 fraction bits are 24 and -44; unsigned, -1.0 gives 0 and 3.0 gives 48. 0xFFFF_FFF0 / 16
+    // rounds to 2^28.
+    for (instruction, n, expected) in [
+        (
+            I::FcvtzsVectorImmediateImmediate,
+            singles([1.5, -2.75]),
+            words(&[24, -44]),
+        ),
+        (
+            I::FcvtzuVectorImmediateImmediate,
+            singles([-1.0, 3.0]),
+            words(&[0, 48]),
+        ),
+        (
+            I::UcvtfVectorImmediateImmediate,
+            words(&[0xFFFF_FFF0, 32]),
+            singles([268_435_456.0, 2.0]),
+        ),
+    ] {
+        assert_eq!(
+            run_saturating(
+                instruction,
+                &[(Q, 0), (IMMH_IMMB_FIELD, word_right_4)],
+                [0, n, 0]
+            )
+            .0,
+            expected,
+            "{instruction:?}"
+        );
+    }
+}
+
+/// M<20> and the 4-bit Rm<19:16> of a by-element encoding.
+const ELEMENT_M_FIELD: Field = Field::new(20, 1);
+const ELEMENT_RM_FIELD: Field = Field::new(16, 4);
+
+/// The integer forms by element, worked out from Arm's pseudocode for each: the second operand is one element of Vm,
+/// halfwords at H:L:M of V0 to V15, words at H:L of M:Rm; MUL, MLA and MLS multiply it into each lane, SMULL, UMULL,
+/// SMLAL and SQDMULL to twice the size from the lower half, SQDMULH doubles and keeps the high half saturated; SDOT
+/// (by element) dots each word of Vn with the word H:L of Vm:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/MUL--by-element---Multiply--by-element--
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/SDOT--by-element---Dot-product-signed-arithmetic--by-element--
+#[test]
+fn integer_forms_by_element_take_the_element_index_names() {
+    use Instruction as I;
+    let halves = |values: &[i128]| to_lanes(values, 16);
+    let words = |values: &[i128]| to_lanes(values, 32);
+    // Halfword 5 (H 1, L 0, M 1) of V2; word 3 (H 1, L 1) of V2; halfword 2 (L 1) of V2.
+    let halfword_5: &[(Field, u32)] = &[
+        (ELEMENT_SIZE, 1),
+        (ELEMENT_H, 1),
+        (ELEMENT_M_FIELD, 1),
+        (ELEMENT_RM_FIELD, 2),
+    ];
+    let word_3: &[(Field, u32)] = &[
+        (ELEMENT_SIZE, 2),
+        (ELEMENT_H, 1),
+        (ELEMENT_L, 1),
+        (ELEMENT_RM_FIELD, 2),
+    ];
+    let halfword_2: &[(Field, u32)] = &[(ELEMENT_SIZE, 1), (ELEMENT_L, 1), (ELEMENT_RM_FIELD, 2)];
+    let m_halves = halves(&[10, 11, -5, 13, 14, 15, 16, 17]);
+    let m_words = words(&[5, 6, 7, 8]);
+    let cases: [(I<Infallible>, u32, &[(Field, u32)], [u128; 3], u128, u64); 9] = [
+        (
+            I::MulAsimdelemR,
+            1,
+            halfword_5,
+            [0, halves(&[1, 2, 3, 4, 5, 6, 7, 8]), m_halves],
+            halves(&[15, 30, 45, 60, 75, 90, 105, 120]),
+            0,
+        ),
+        (
+            I::MlaAsimdelemR,
+            1,
+            word_3,
+            [words(&[1; 4]), words(&[1, 2, 3, 4]), m_words],
+            words(&[9, 17, 25, 33]),
+            0,
+        ),
+        (
+            I::MlsAsimdelemR,
+            1,
+            word_3,
+            [words(&[1; 4]), words(&[1, 2, 3, 4]), m_words],
+            words(&[-7, -15, -23, -31]),
+            0,
+        ),
+        // -2 * -5 and 3 * -5; unsigned 0xFFFE * 0xFFFB and 3 * 0xFFFB; onto 100 and 200.
+        (
+            I::SmullAsimdelemL,
+            0,
+            halfword_2,
+            [0, halves(&[-2, 3]), m_halves],
+            words(&[10, -15]),
+            0,
+        ),
+        (
+            I::UmullAsimdelemL,
+            0,
+            halfword_2,
+            [0, halves(&[-2, 3]), m_halves],
+            words(&[0xFFF9_000A, 196_593]),
+            0,
+        ),
+        (
+            I::SmlalAsimdelemL,
+            0,
+            halfword_2,
+            [words(&[100, 200]), halves(&[-2, 3]), m_halves],
+            words(&[110, 185]),
+            0,
+        ),
+        // Element -32768: 2 * -32768 * -32768 saturates; 2 * 3 * -32768.
+        (
+            I::SqdmullAsimdelemL,
+            0,
+            halfword_2,
+            [0, halves(&[-0x8000, 3]), halves(&[0, 0, -0x8000])],
+            words(&[0x7FFF_FFFF, -196_608]),
+            QC,
+        ),
+        (
+            I::SqdmulhAsimdelemR,
+            1,
+            halfword_2,
+            [0, halves(&[-0x8000, 0x4000]), halves(&[0, 0, -0x8000])],
+            halves(&[0x7FFF, -0x4000]),
+            QC,
+        ),
+        // Word 2 of V2 is bytes 5, 6, 7, 8: lane 0 [1, 2, 3, 4] gives 70, lane 1 [-1; 4] gives -26 onto 100.
+        (
+            I::SdotVectorElement,
+            0,
+            &[(ELEMENT_H, 1), (ELEMENT_RM_FIELD, 2)],
+            [
+                words(&[0, 100]),
+                to_lanes(&[1, 2, 3, 4, -1, -1, -1, -1], 8),
+                to_lanes(&[0, 0, 0, 0, 0, 0, 0, 0, 5, 6, 7, 8], 8),
+            ],
+            words(&[70, 74]),
+            0,
+        ),
+    ];
+    for (instruction, q, fields, vectors, expected, qc) in cases {
+        let mut all = vec![(Q, q)];
+        all.extend_from_slice(fields);
+        assert_eq!(
+            run_saturating(instruction, &all, vectors),
+            (expected, qc),
+            "{instruction:?}"
+        );
+    }
+}
