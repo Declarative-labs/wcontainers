@@ -3196,7 +3196,7 @@ fn saturating_adds_and_subtracts_clamp_each_element_and_set_qc() {
 #[test]
 fn shifts_by_register_shift_each_element_by_a_signed_byte() {
     use Instruction as I;
-    let cases: [(I<Infallible>, u32, &[i128], &[i128], &[i128], u64); 7] = [
+    let cases: [(I<Infallible>, u32, &[i128], &[i128], &[i128], u64); 9] = [
         // 1 << 3; 64 << 1 = 128 clamps to 127; -16 << 2; 5 >> 1; 1 << 64 clamps; 0 << 64 is 0; -16 >> 100 is -1.
         (
             I::SqshlVector,
@@ -3221,6 +3221,9 @@ fn shifts_by_register_shift_each_element_by_a_signed_byte() {
         ),
         // (127 + 1) >> 1 is 64, no clamp.
         (I::SqrshlVector, 0, &[0x7F], &[-1], &[0x40], 0),
+        // A shift of -128: -16 >> 128 is -1; rounded, (5 + 2^127) >> 128 is 0.
+        (I::SqshlVector, 0, &[-0x10, 5], &[-0x80, -0x80], &[-1, 0], 0),
+        (I::SrshlVector, 0, &[5, -0x10], &[-0x80, -0x80], &[0, 0], 0),
         // Doublewords: 1 << 64 clamps to the greatest, -1 << 64 to the least.
         (
             I::SqshlVector,
@@ -5103,4 +5106,154 @@ fn widening_and_brain_float_multiplies_take_the_lanes_arm_gives() {
         run_saturating(I::AddpScalarP, &[], [u128::MAX, to_lanes(&[-1, 2], 64), 0]).0,
         1
     );
+}
+
+/// Which Advanced SIMD operations read FPCR (every floating-point one but FABS and FNEG, which only move bits) and which
+/// may set FPSR.QC (the saturating ones), one instruction of each kind, from Arm's pseudocode for it.
+#[test]
+fn an_operation_reads_fpcr_or_sets_qc_as_its_pseudocode_does() {
+    use crate::advanced_simd::to_advanced_simd_operation;
+    use Instruction as I;
+    for (instruction, reads_control, saturates) in [
+        (I::FaddVectorRegister, true, false),
+        (I::FabsVectorRegister, false, false),
+        (I::FcvtzsVectorImmediateImmediate, true, false),
+        (I::ScvtfVectorImmediateImmediate, true, false),
+        (I::FcvtlVector, true, false),
+        (I::FcvtnVectorRegister, true, false),
+        (I::FcmlaAsimdsame2C, true, false),
+        (I::FcaddAsimdsame2C, true, false),
+        (I::FmlalVector, true, false),
+        (I::BfcvtnVector, true, false),
+        (I::BfmlalAsimdsame2F, true, false),
+        (I::SqaddVector, false, true),
+        (I::UqsubVector, false, true),
+        (I::SqshlVector, false, true),
+        (I::SqdmulhVector, false, true),
+        (I::SqrdmlahVector, false, true),
+        (I::MlaVector, false, false),
+        (I::SqdmullVector, false, true),
+        (I::Saddl, false, false),
+        (I::SqabsVector, false, true),
+        (I::SqnegVector, false, true),
+        (I::SuqaddVector, false, true),
+        (I::SqxtnVector, false, true),
+        (I::SqxtunVector, false, true),
+        (I::UqxtnVector, false, true),
+        (I::Xtn, false, false),
+        (I::ClsVector, false, false),
+        (I::SqdmullAsimdelemL, false, true),
+        (I::SqdmulhAsimdelemR, false, true),
+        (I::SqrdmlahAsimdelemR, false, true),
+        (I::MulAsimdelemR, false, false),
+        (I::SqshlVectorImmediate, false, true),
+        (I::SqshrnVectorImmediate, false, true),
+        (I::SqshrunVectorImmediate, false, true),
+        (I::UqshrnVectorImmediate, false, true),
+        (I::Shrn, false, false),
+        (I::SshrVectorImmediate, false, false),
+        (I::TblVectorOne, false, false),
+    ] {
+        let Some(operation) = to_advanced_simd_operation(instruction) else {
+            panic!("{instruction:?} is an Advanced SIMD instruction")
+        };
+        assert_eq!(
+            (operation.reads_control(), operation.saturates()),
+            (reads_control, saturates),
+            "{instruction:?}"
+        );
+    }
+}
+
+/// DUP (general) copies the low element of Xn to every lane, INS (general) to element imm5 of Vd, keeping the rest;
+/// MOV (scalar, DUP element) copies element imm5 of Vn to the lowest element of Vd, clearing the rest:
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/DUP--general---Duplicate-general-purpose-register-to-vector-
+/// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/INS--general---Insert-vector-element-from-general-purpose-register-
+#[test]
+fn copies_from_a_general_register_take_its_low_element() {
+    let general = 0x1122_3344_5566_7788_u64;
+    let destination = to_lanes(&[0xA0, 0xA1, 0xA2, 0xA3], 32);
+    let run_general = |instruction: Instruction<Infallible>, q: u32, imm5: u32| {
+        let word = encode(instruction, &[(RD, 0), (RN, 1), (Q, q), (IMM5_FIELD, imm5)]);
+        let mut before = to_state(word, READ_WRITE, READ_WRITE);
+        before.processor.general_purpose_registers[1] = general;
+        before.processor.vector_registers[0] = destination;
+        let processor = before.processor.clone();
+        let (after, _) = run(to_documented(instruction), before);
+        assert_completed(&processor, &after);
+        after.vector_registers[0]
+    };
+    for (q, imm5, expected) in [
+        (1, 0b00001, to_lanes(&[0x88; 16], 8)),
+        (0, 0b00001, to_lanes(&[0x88; 8], 8)),
+        (1, 0b00010, to_lanes(&[0x7788; 8], 16)),
+        (1, 0b00100, to_lanes(&[0x5566_7788; 4], 32)),
+        (1, 0b01000, to_lanes(&[i128::from(general); 2], 64)),
+    ] {
+        assert_eq!(
+            run_general(Instruction::DupVectorGeneral32, q, imm5),
+            expected,
+            "DUP Q={q} {imm5:#b}"
+        );
+    }
+    for (imm5, expected) in [
+        // Halfword 3, word 1.
+        (0b01110, destination & !(0xFFFF << 48) | 0x7788 << 48),
+        (
+            0b01100,
+            destination & !(0xFFFF_FFFF << 32) | 0x5566_7788 << 32,
+        ),
+    ] {
+        assert_eq!(
+            run_general(Instruction::InsVector32, 1, imm5),
+            expected,
+            "INS {imm5:#b}"
+        );
+    }
+    let halves = to_lanes(&[0x10, 0x11, 0x12, 0x7788, 0x14], 16);
+    assert_eq!(
+        run_on(
+            Instruction::Mov,
+            &[(IMM5_FIELD, 0b01110)],
+            &[(0, u128::MAX), (1, halves)]
+        )
+        .0,
+        0x7788
+    );
+}
+
+/// A shift by immediate with immh 0000 is a modified immediate's word (`SEE(asimdimm)`), not the shift's: it is
+/// UNDEFINED as a shift, whatever immb holds.
+#[test]
+fn a_shift_word_with_immh_zero_is_undefined() {
+    for instruction in [
+        Instruction::SshrVectorImmediate,
+        Instruction::Shrn,
+        Instruction::Sshll,
+        Instruction::ScvtfVectorImmediateImmediate,
+    ] {
+        for immb in [0, 7] {
+            let word = encode(
+                instruction,
+                &[(RD, 0), (RN, 1), (Q, 1), (IMMH_IMMB_FIELD, immb)],
+            );
+            let (after, _) = run(
+                to_documented(instruction),
+                to_state(word, READ_WRITE, READ_WRITE),
+            );
+            assert_raised(&after, Exception::UndefinedInstruction);
+        }
+    }
+}
+
+/// `elements_in` counts the elements of a size in a width; `replicate` puts an element in every lane.
+#[test]
+fn elements_are_counted_and_replicated_by_lane() {
+    use crate::advanced_simd::{elements_in, replicate};
+    assert_eq!(elements_in(128, 32), 4);
+    assert_eq!(elements_in(64, 8), 8);
+    assert_eq!(elements_in(128, 128), 1);
+    assert_eq!(replicate(0xAB, 8), to_lanes(&[0xAB; 16], 8));
+    assert_eq!(replicate(0x1234, 16), to_lanes(&[0x1234; 8], 16));
+    assert_eq!(replicate(5, 64), to_lanes(&[5, 5], 64));
 }

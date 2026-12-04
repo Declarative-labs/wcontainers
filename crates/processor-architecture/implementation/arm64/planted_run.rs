@@ -345,6 +345,18 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
             (to_bytes(core::array::from_fn(|byte| byte as u8 + 3)), 0),
             (to_bytes(core::array::from_fn(|byte| byte as u8 + 4)), 0),
         ),
+        // EXT from byte 15: one further would leave the register, so the plant keeps it.
+        (
+            3023,
+            vec![(Q, 1), (RM, 2), (IMM4, 15)],
+            [
+                0,
+                counting,
+                to_bytes(core::array::from_fn(|byte| 0x10 + byte as u8)),
+            ],
+            (to_bytes(core::array::from_fn(|byte| byte as u8 + 15)), 0),
+            (to_bytes(core::array::from_fn(|byte| byte as u8 + 15)), 0),
+        ),
         // DUP of word 2; the one below, word 1.
         (
             3024,
@@ -628,5 +640,5 @@ fn each_planted_advanced_simd_bug_does_what_it_says() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 50);
+    assert_eq!(checked, 51);
 }
