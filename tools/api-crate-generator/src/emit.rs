@@ -33,6 +33,7 @@ const HARNESS: &[(&str, &str)] = &[
     ("tests/fuzz.rs", include_str!("../harness/stand-ins/tests/fuzz.rs")),
     ("tests/measure.rs", include_str!("../harness/stand-ins/tests/measure.rs")),
     ("tests/undo.rs", include_str!("../harness/stand-ins/tests/undo.rs")),
+    ("tests/copy.rs", include_str!("../harness/stand-ins/tests/copy.rs")),
     ("c/d3d11_slice.h", include_str!("../harness/stand-ins/c/d3d11_slice.h")),
     ("c/fake_d3d11.c", include_str!("../harness/stand-ins/c/fake_d3d11.c")),
     ("c/game.c", include_str!("../harness/stand-ins/c/game.c")),

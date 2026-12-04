@@ -203,6 +203,25 @@ impl VolatileBytesMut for Bytes {
         to[..count].copy_from_slice(&bytes[..count]);
         count
     }
+
+    fn copy_from(
+        &mut self,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) -> usize {
+        let moved: Vec<u8> = source
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .skip(source_offset as usize)
+            .take(length)
+            .copied()
+            .collect();
+        self.write_at(offset, &moved)
+    }
 }
 
 /// Bytes that lie about their length, and count every byte the glue reads or writes through them.
@@ -239,6 +258,18 @@ impl VolatileBytesMut for Lying {
     fn write_at(&mut self, offset: u64, bytes: &[u8]) -> usize {
         let _ = offset;
         self.touched.fetch_add(bytes.len(), Ordering::SeqCst);
+        0
+    }
+
+    fn copy_from(
+        &mut self,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) -> usize {
+        let _ = (offset, source, source_offset);
+        self.touched.fetch_add(length, Ordering::SeqCst);
         0
     }
 }

@@ -140,6 +140,10 @@ impl VolatileBytesMut for Shared {
         to[..count].copy_from_slice(&bytes[..count]);
         count
     }
+    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) -> usize {
+        let moved: Vec<u8> = source.0.lock().unwrap_or_else(PoisonError::into_inner).iter().skip(source_offset as usize).take(length).copied().collect();
+        self.write_at(offset, &moved)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -398,6 +402,10 @@ impl VolatileBytesMut for Bytes {
         let count = bytes.len().min(to.len());
         to[..count].copy_from_slice(&bytes[..count]);
         count
+    }
+    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) -> usize {
+        let moved: Vec<u8> = source.0.lock().unwrap_or_else(PoisonError::into_inner).iter().skip(source_offset as usize).take(length).copied().collect();
+        self.write_at(offset, &moved)
     }
 }
 

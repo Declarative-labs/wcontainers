@@ -470,6 +470,17 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for LyingBytes {
         let _ = self.call();
         bytes.len().saturating_mul(3).saturating_add(1)
     }
+
+    /// Copies nothing and answers one more than it was asked.
+    fn copy_from(
+        &mut self,
+        _offset: u64,
+        _source: &Self,
+        _source_offset: u64,
+        length: usize,
+    ) -> usize {
+        length.saturating_add(1)
+    }
 }
 
 /// Whether an object's `PartialEq` answers equal always (else the truth), and whether its `Hash` hashes every object
@@ -567,6 +578,17 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for HostileBytes {
         let _ = offset;
         lie(Site::Mapped, "Mapped::write");
         bytes.len().saturating_add(9)
+    }
+
+    /// Copies nothing and answers one more than it was asked.
+    fn copy_from(
+        &mut self,
+        _offset: u64,
+        _source: &Self,
+        _source_offset: u64,
+        length: usize,
+    ) -> usize {
+        length.saturating_add(1)
     }
 }
 

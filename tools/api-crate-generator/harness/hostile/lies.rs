@@ -680,3 +680,17 @@ fn fuzz_every_method() {
     println!("FUZZ seed {seed}: mappings of the system never unmapped {}", wcontainers_direct3d_11_direct::foreign_lent_outstanding());
     settle(&format!("fuzz seed {seed}"), before);
 }
+
+/// The caller's bytes and the bytes a Map lends copy nothing between two views and answer one more than they were
+/// asked, the largest count past none.
+#[test]
+fn the_lying_bytes_copy_nothing_and_answer_one_more_than_asked() {
+    let source = honest();
+    let mut target = honest();
+    assert_eq!(target.copy_from(1, &source, 2, 3), 4);
+    assert_eq!(target.copy_from(0, &source, 0, usize::MAX), usize::MAX);
+    let mapped = hostile::HostileBytes::new();
+    let mut into = hostile::HostileBytes::new();
+    assert_eq!(into.copy_from(1, &mapped, 2, 3), 4);
+    assert_eq!(into.copy_from(0, &mapped, 0, usize::MAX), usize::MAX);
+}

@@ -129,6 +129,25 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for SuiteBytes {
         to[..count].copy_from_slice(&bytes[..count]);
         count
     }
+
+    fn copy_from(
+        &mut self,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) -> usize {
+        let moved: Vec<u8> = source
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .skip(source_offset as usize)
+            .take(length)
+            .copied()
+            .collect();
+        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &moved)
+    }
 }
 
 /// A method's failure is negative, as every HRESULT failure is.
@@ -49945,3 +49964,7 @@ macro_rules! tests {
         }
     };
 }
+
+#[cfg(test)]
+#[path = "copy_tests.rs"]
+mod copy_tests;

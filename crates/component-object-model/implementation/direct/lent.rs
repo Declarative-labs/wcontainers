@@ -158,6 +158,20 @@ impl VolatileBytesMut for ForeignLent {
         let count = self.copied(offset, bytes.len());
         self.with_view_mut(|| count, |view| view.write_at(offset, bytes))
     }
+
+    /// Reads into a buffer of ours, then writes it, so that no view's lock is held while another's is taken: a clone
+    /// shares its view.
+    fn copy_from(
+        &mut self,
+        offset: u64,
+        source: &Self,
+        source_offset: u64,
+        length: usize,
+    ) -> usize {
+        let mut moved = vec![u8::MIN; source.copied(source_offset, length)];
+        source.read_at(source_offset, &mut moved);
+        self.write_at(offset, &moved)
+    }
 }
 
 /// Memory of ours lent to the C side from Map to Unmap.

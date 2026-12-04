@@ -160,6 +160,13 @@ const OTHER: u8 = 7;
 /// Mapped memory of any length, whose counts lie.
 pub struct LieBytes(Mutex<Vec<u8>>);
 
+impl LieBytes {
+    /// Lying bytes that hold `bytes`, for the tests of the bytes alone.
+    pub fn holding(bytes: &[u8]) -> LieBytes {
+        LieBytes(Mutex::new(bytes.to_vec()))
+    }
+}
+
 impl VolatileBytes for LieBytes {
     fn len(&self) -> u64 {
         if lie(8) { random() } else { self.0.lock().unwrap_or_else(PoisonError::into_inner).len() as u64 }
@@ -192,6 +199,10 @@ impl VolatileBytesMut for LieBytes {
         let count = bytes.len().min(to.len());
         to[..count].copy_from_slice(&bytes[..count]);
         if lie(8) { random() as usize } else { count }
+    }
+    /// Copies nothing and answers one more than it was asked.
+    fn copy_from(&mut self, _offset: u64, _source: &Self, _source_offset: u64, length: usize) -> usize {
+        length.saturating_add(1)
     }
 }
 

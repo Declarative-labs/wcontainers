@@ -312,6 +312,11 @@ impl wcontainers_volatile_bytes::VolatileBytesMut for RecordedBytes {
         to[..count].copy_from_slice(&bytes[..count]);
         count
     }
+
+    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) -> usize {
+        let moved: Vec<u8> = source.0.lock().unwrap_or_else(PoisonError::into_inner).iter().skip(source_offset as usize).take(length).copied().collect();
+        wcontainers_volatile_bytes::VolatileBytesMut::write_at(self, offset, &moved)
+    }
 }
 "#;
 
@@ -1038,6 +1043,9 @@ pub(in crate::emit) fn write_recorder(writer: &Writer<'_, '_>, api: usize, crate
     }
     let folder = crate_folder.join("implementation").join("recorder");
     std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+    if spec.exceptions.iter().any(|e| matches!(e, Exception::Lent { .. })) {
+        text.push_str(super::hostile::write_copy_tests(&folder, "RecordedBytes", "RecordedBytes(std::sync::Arc::new(std::sync::Mutex::new(bytes.to_vec())))")?);
+    }
     std::fs::write(folder.join("recorder.rs"), &text).map_err(|error| error.to_string())?;
     let mut manifest = format!(
         "[package]\nname = \"{}-recorder\"\ndescription = \"A recording implementation of {}'s traits, for tests only.\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n\n[lib]\npath = \"recorder.rs\"\n\n[dependencies]\n",

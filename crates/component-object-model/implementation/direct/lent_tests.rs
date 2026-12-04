@@ -2,7 +2,10 @@
 //!
 //! The calling glue's lent memory before and after a revoke, and the serving glue's shadows.
 
-use wcontainers_volatile_bytes::{VolatileBytes, VolatileBytesMut};
+use core::cell::RefCell;
+
+use wcontainers_volatile_bytes::{StandaloneVolatileBytes, VolatileBytes, VolatileBytesMut};
+use wcontainers_volatile_bytes_pointer::{PointerAndLength, PointerBytes};
 
 use super::{ForeignLent, Shadow};
 use crate::key::GlueKey;
@@ -12,15 +15,122 @@ const FILL: u8 = 0x5a;
 
 /// Lent memory over a block of ours given up for the test's life.
 fn lent() -> ForeignLent {
-    let block = Box::into_raw(vec![FILL; LENGTH].into_boxed_slice()).cast::<u8>();
+    lent_holding(&[FILL; LENGTH])
+}
+
+/// Lent memory over a block of ours, given up for the test's life, that holds `bytes`.
+fn lent_holding(bytes: &[u8]) -> ForeignLent {
+    let block = Box::into_raw(bytes.to_vec().into_boxed_slice()).cast::<u8>();
     #[expect(
         unsafe_code,
         reason = "the test's own block, standing for memory the system lends"
     )]
     // SAFETY: `Box::into_raw` gave up the block, which is never freed, so it is readable and writable for life.
     unsafe {
-        ForeignLent::new(block.expose_provenance(), LENGTH, Vec::new())
+        ForeignLent::new(block.expose_provenance(), bytes.len(), Vec::new())
     }
+}
+
+/// A view of the pointer kind over a block of ours, given up for the test's life, that holds `bytes`.
+fn pointer_holding(bytes: &[u8]) -> PointerBytes {
+    let block = Box::into_raw(bytes.to_vec().into_boxed_slice()).cast::<u8>();
+    #[expect(unsafe_code, reason = "the test's own block")]
+    // SAFETY: `Box::into_raw` gave up the block, which is never freed and over which no reference is formed again, so
+    // it is readable and writable from any thread for life.
+    let config = unsafe { PointerAndLength::new(block, bytes.len()) };
+    PointerBytes::new(config)
+}
+
+/// How long both views of a copy are.
+const SIDE: usize = 32;
+/// What every byte of a copy's target holds before it.
+const BEFORE: u8 = 0xa5;
+
+/// Copies, each as (target offset, source offset, length asked, the count `copy_from` documents: the shorter of the
+/// ask, the source's bytes from its offset and the target's from its).
+const COPIES: &[(u64, u64, usize, usize)] = &[
+    (2, 3, 4, 4),
+    (7, 9, 20, 20),
+    (0, 30, 8, 2),
+    (31, 0, 8, 1),
+    (5, 32, 4, 0),
+    (32, 0, 4, 0),
+    (0, u64::MAX, 4, 0),
+    (u64::MAX, 0, 4, 0),
+    (1, 1, 0, 0),
+    (0, 0, usize::MAX, 32),
+];
+
+/// Runs every copy of `COPIES` on views `make` gives: the count is the documented one, the target holds the source's
+/// bytes there and its own everywhere else, and the source is unchanged.
+fn copies_as_documented<B: VolatileBytesMut>(make: impl Fn(&[u8]) -> B) {
+    let numbered: Vec<u8> = (1..=SIDE)
+        .map(|n| u8::try_from(n).unwrap_or(u8::MAX))
+        .collect();
+    for &(offset, source_offset, length, count) in COPIES {
+        let source = make(&numbered);
+        let mut target = make(&[BEFORE; SIDE]);
+        assert_eq!(
+            target.copy_from(offset, &source, source_offset, length),
+            count,
+            "copy_from({offset}, {source_offset}, {length})"
+        );
+        let mut expected = vec![BEFORE; SIDE];
+        if count > 0 {
+            let (at, from) = (offset as usize, source_offset as usize);
+            expected[at..at + count].copy_from_slice(&numbered[from..from + count]);
+        }
+        let (mut held, mut kept) = (vec![0; SIDE], vec![0; SIDE]);
+        assert_eq!(
+            (target.read(&mut held), source.read(&mut kept)),
+            (SIDE, SIDE)
+        );
+        assert_eq!(
+            held, expected,
+            "the target after copy_from({offset}, {source_offset}, {length})"
+        );
+        assert_eq!(
+            kept, numbered,
+            "the source after copy_from({offset}, {source_offset}, {length})"
+        );
+    }
+}
+
+#[test]
+fn lent_memory_copies_as_many_bytes_as_the_ask_and_both_views_hold() {
+    copies_as_documented(lent_holding);
+}
+
+/// A clone shares the view: a copy from it reads before it writes, so no lock is held while the other is taken.
+#[test]
+fn lent_memory_copies_from_its_own_clone() {
+    let mut memory = lent_holding(&[1, 2, 3, 4, 5]);
+    let clone = memory.clone();
+    assert_eq!(memory.copy_from(1, &clone, 0, 3), 3);
+    assert_eq!(clone.read_array_at::<5>(0), Some([1, 1, 2, 3, 5]));
+}
+
+/// A revoked view copies as many as both hold, reading zeros and keeping nothing.
+#[test]
+fn revoked_memory_copies_zeros_and_keeps_nothing() {
+    let source = lent_holding(&[1, 2, 3, 4]);
+    let mut target = lent_holding(&[9; 4]);
+    source.revoke(GlueKey::OWN);
+    assert_eq!(target.copy_from(1, &source, 0, 8), 3);
+    assert_eq!(target.read_array_at::<4>(0), Some([9, 0, 0, 0]));
+    target.revoke(GlueKey::OWN);
+    assert_eq!(target.copy_from(0, &source, 2, 8), 2);
+    assert_eq!(target.read_array_at::<4>(0), Some([0; 4]));
+}
+
+#[test]
+fn pointer_bytes_copy_as_many_bytes_as_the_ask_and_both_views_hold() {
+    copies_as_documented(pointer_holding);
+}
+
+#[test]
+fn a_borrowed_slice_copies_as_many_bytes_as_the_ask_and_both_views_hold() {
+    copies_as_documented(|bytes: &[u8]| RefCell::new(Box::leak(bytes.to_vec().into_boxed_slice())));
 }
 
 /// Before the revoke a clone reads and writes the system's bytes; after it, the length stays, a read gives zeros as

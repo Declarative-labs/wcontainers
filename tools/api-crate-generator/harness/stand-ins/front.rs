@@ -195,6 +195,13 @@ object!(
 /// The front's mapped bytes: memory of its own, which it reads back at Unmap.
 pub struct FrontMapped(Arc<Mutex<Vec<u8>>>);
 
+impl FrontMapped {
+    /// Mapped bytes of the front's that hold `bytes`, for the tests of the bytes alone.
+    pub fn holding(bytes: &[u8]) -> FrontMapped {
+        FrontMapped(Arc::new(Mutex::new(bytes.to_vec())))
+    }
+}
+
 impl VolatileBytes for FrontMapped {
     fn len(&self) -> u64 {
         lock(&self.0).len() as u64
@@ -225,6 +232,10 @@ impl VolatileBytesMut for FrontMapped {
         let count = bytes.len().min(to.len());
         to[..count].copy_from_slice(&bytes[..count]);
         count
+    }
+    fn copy_from(&mut self, offset: u64, source: &Self, source_offset: u64, length: usize) -> usize {
+        let moved: Vec<u8> = lock(&source.0).iter().skip(source_offset as usize).take(length).copied().collect();
+        self.write_at(offset, &moved)
     }
 }
 
