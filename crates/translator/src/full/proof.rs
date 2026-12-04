@@ -745,7 +745,8 @@ impl<G: Guest> FullEmitter<'_, G> {
                         .local_set(end);
                     within(&mut s, end, dmin, dmax, 0);
                 }
-                // The addresses of the first and last turns, then the lower and (their sum less it) the higher.
+                // The addresses of the first and last turns, then the lower and (their sum less it) the higher: the last
+                // turn is at least as many turns on as the first, so the lower is the first unless the step is negative.
                 let mut s = self.sink();
                 s.local_get(a0)
                     .i64_const(m.first)
@@ -768,10 +769,10 @@ impl<G: Guest> FullEmitter<'_, G> {
                     .local_get(low)
                     .local_get(high)
                     .i64_add()
-                    .local_get(low)
                     .local_get(high)
                     .local_get(low)
-                    .local_get(high)
+                    .local_get(step)
+                    .i64_const(0)
                     .i64_lt_s()
                     .select()
                     .local_tee(low)
