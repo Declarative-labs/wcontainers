@@ -23,11 +23,11 @@ use crate::{ARENA, KvmSingleStepMachine, MemoryLoading, RESIDENT_SLOT};
 const GUEST_MEMORY_START: u64 = 1 << 30;
 
 /// Bits 47:12 of a table, block or page descriptor of a 4 KiB granule: the next table's or the output's address.
-const OUTPUT_ADDRESS: u64 = 0x0000_FFFF_FFFF_F000;
+pub(crate) const OUTPUT_ADDRESS: u64 = 0x0000_FFFF_FFFF_F000;
 
 /// TTBR0_EL1's ASID, bits 63:48, and its BADDR, bits 47:1 (the top table is 4 KiB aligned, so bits 11:1 are zero).
 const ASID_SHIFT: u32 = 48;
-const TABLE_BASE: u64 = 0x0000_FFFF_FFFF_FFFE;
+pub(crate) const TABLE_BASE: u64 = 0x0000_FFFF_FFFF_FFFE;
 
 /// Entries in a table of a 4 KiB granule, and the bits of address each level resolves: 47:39, 38:30, 29:21, 20:12.
 const ENTRIES: u64 = 512;
@@ -50,20 +50,20 @@ const NEXT: u64 = DATA + PAGE_SIZE;
 
 /// What the walk found under a translation table base.
 #[derive(Debug, Default)]
-struct Walk {
+pub(crate) struct Walk {
     /// Each page descriptor at level 3, by the virtual page it maps.
-    pages: BTreeMap<u64, u64>,
+    pub(crate) pages: BTreeMap<u64, u64>,
     /// The tables that hold a valid page descriptor somewhere under them, each once.
-    tables: BTreeSet<u64>,
+    pub(crate) tables: BTreeSet<u64>,
     /// Tables under which no page descriptor lies, walked once each.
-    empty: BTreeSet<u64>,
+    pub(crate) empty: BTreeSet<u64>,
     /// Everything else the format allows that the guest's tables must not hold: a block at level 1 or 2 (bits 1:0 01),
     /// a block at level 0, and a table that holds pages reached twice, by the level and address of its descriptor.
-    unexpected: Vec<(usize, u64)>,
+    pub(crate) unexpected: Vec<(usize, u64)>,
 }
 
 /// Reads one 8-byte descriptor at a guest-physical address.
-fn read_descriptor(chip: &KvmSingleStepMachine, at: u64) -> u64 {
+pub(crate) fn read_descriptor(chip: &KvmSingleStepMachine, at: u64) -> u64 {
     let mut bytes = [0; 8];
     assert_eq!(
         chip.memory.read_at(at - GUEST_MEMORY_START, &mut bytes),
@@ -74,7 +74,7 @@ fn read_descriptor(chip: &KvmSingleStepMachine, at: u64) -> u64 {
 }
 
 /// Reads one page of guest-physical memory.
-fn read_page(chip: &KvmSingleStepMachine, at: u64) -> Vec<u8> {
+pub(crate) fn read_page(chip: &KvmSingleStepMachine, at: u64) -> Vec<u8> {
     let mut bytes = vec![0; PAGE_SIZE as usize];
     assert_eq!(
         chip.memory.read_at(at - GUEST_MEMORY_START, &mut bytes),
@@ -85,7 +85,7 @@ fn read_page(chip: &KvmSingleStepMachine, at: u64) -> Vec<u8> {
 }
 
 /// Walks the table at the level, whose first entry maps the virtual address, and gives whether a page lies under it.
-fn walk(
+pub(crate) fn walk(
     chip: &KvmSingleStepMachine,
     table: u64,
     level: usize,

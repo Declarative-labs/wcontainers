@@ -1,19 +1,59 @@
 //! How each loading mode makes the guest hold a state, seen from the instruction: an incremental load writes only where
-//! what the guest holds differs, unless the changes are more than are paired; a state that fills the arena runs and one
-//! page more is refused with its count; resident pages too few for the next state are reset; and a store is one change
-//! across writable ranges that meet, wherever their frames lie.
+//! what the guest holds differs, unless the changes are more than are paired; a state that fills the arena runs on
+//! exactly its pages and one page more is refused with its count; a state that fills the resident pages runs on
+//! exactly them and one page more runs in the arena; held resident pages stay while the next state fits exactly and
+//! are reset one page over; resident pages too few for the next state are reset; and a store is one change across
+//! writable ranges that meet, wherever their frames lie.
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 
 use wcontainers_abi::PAGE_SIZE;
 use wcontainers_behavior_source::BehaviorSource;
 use wcontainers_processor_architecture::{ExecutionState, MemoryDelta};
 use wcontainers_processor_architecture_arm64::{
-    Arm64, ConditionFlags, DataAccess, InstructionFetch, PagePermission, User,
+    Arm64, ConditionFlags, DataAccess, Exception, InstructionFetch, PagePermission, User,
 };
 
+use crate::table_walk_tests::{OUTPUT_ADDRESS, TABLE_BASE, Walk, read_descriptor, read_page, walk};
 use crate::tests::{CODE, DATA, to_machine, to_state};
 use crate::{EntryPath, KvmSingleStepMachine, MemoryLoading, Refusal};
+
+/// Where the arena lies, written out from the layout: from the page after the boot map's two tables, the handler's
+/// page, its stack's page and the three unmapped tables, which follow each other from the start of guest memory at
+/// 1 GiB, for 384 MiB.
+const ARENA_FIRST: u64 = 0x4000_7000;
+const ARENA_END: u64 = 0x5800_7000;
+
+/// Where the resident pages lie, written out from the layout: the last 64 MiB of the 1 GiB of guest memory from 1 GiB,
+/// their slot first, then their top-level table, then the pages frames and lower tables take.
+const RESIDENT_FIRST: u64 = 0x7C00_0000;
+const RESIDENT_END: u64 = 0x8000_0000;
+const RESIDENT_FREE: u64 = RESIDENT_FIRST + 2 * PAGE_SIZE;
+
+/// Walks the tables a slot's TTBR0_EL1 names, which lie on the page after the slot, and gives what they map.
+fn walk_slot(chip: &KvmSingleStepMachine, slot: u64) -> Walk {
+    let top = read_descriptor(chip, slot) & TABLE_BASE;
+    assert_eq!(top, slot + PAGE_SIZE, "the slot's top-level table");
+    let mut found = Walk::default();
+    walk(chip, top, 0, 0, &mut found);
+    assert_eq!(found.unexpected, Vec::new());
+    found
+}
+
+/// Every page the walked tables take: each lower table and each page's frame.
+fn to_used_pages(found: &Walk) -> BTreeSet<u64> {
+    let frames = found
+        .pages
+        .values()
+        .map(|descriptor| descriptor & OUTPUT_ADDRESS);
+    frames.chain(found.tables.iter().copied()).collect()
+}
+
+/// Each page from the first to the end.
+fn to_each_page(first: u64, end: u64) -> BTreeSet<u64> {
+    (first..end).step_by(PAGE_SIZE as usize).collect()
+}
 
 /// [LDR X0, \[X1\]](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/LDR--immediate---Load-register--immediate--).
 const LOAD: u32 = 0xF940_0020;
@@ -186,7 +226,9 @@ const FILLING: u64 = 98106;
 const FILLING_START: u64 = 2 << 20;
 
 /// A state that takes exactly the arena runs, in every loading (an incremental one loads it in full, as its resident
-/// pages are fewer); one page more is refused, before anything is written, with the pages it takes and the arena's.
+/// pages are fewer): its slot, its top-level table, its frames and its lower tables are each page of the arena, and the
+/// resident pages after it are untouched. One page more is refused, before anything is written, with the pages it takes
+/// and the arena's.
 #[test]
 #[ignore = "needs KVM"]
 fn a_state_that_fills_the_arena_runs_and_one_page_more_is_refused() {
@@ -203,6 +245,20 @@ fn a_state_that_fills_the_arena_runs_and_one_page_more_is_refused() {
             vec![(last + 8, STORED.to_le_bytes().to_vec())],
             "{loading:?}"
         );
+        let found = walk_slot(&chip, ARENA_FIRST);
+        // The code page and the filling ones.
+        assert_eq!(found.pages.len() as u64, 1 + FILLING, "{loading:?}");
+        let mut used = to_used_pages(&found);
+        used.extend([ARENA_FIRST, ARENA_FIRST + PAGE_SIZE]);
+        assert!(
+            used == to_each_page(ARENA_FIRST, ARENA_END),
+            "{loading:?}: the state takes other pages than the arena's"
+        );
+        assert!(
+            read_page(&chip, RESIDENT_FIRST) == vec![0; PAGE_SIZE as usize],
+            "{loading:?}: the resident slot was written"
+        );
+        let arena_last = read_page(&chip, ARENA_END - PAGE_SIZE);
         let more = vec![mapped(
             FILLING_START..FILLING_START + (FILLING + 1) * PAGE_SIZE,
             DataAccess::ReadWrite,
@@ -215,6 +271,137 @@ fn a_state_that_fills_the_arena_runs_and_one_page_more_is_refused() {
             Err(other) => panic!("{loading:?}: {other:?}"),
             Ok(_) => panic!("{loading:?}: ran a state larger than the arena"),
         }
+        assert!(
+            read_page(&chip, ARENA_END - PAGE_SIZE) == arena_last,
+            "{loading:?}: the refused state wrote the arena"
+        );
+    }
+}
+
+/// UDF #0, the word 0, at [`CODE`] and the pages from it readable and executable: the code page needs no value, so the
+/// resident pages the state needs are exactly its frames and lower tables.
+fn to_undefined(pages: u64) -> ExecutionState<'static, Arm64<User>> {
+    let mut state = to_state(0, DATA, ConditionFlags::empty());
+    state.memory_mutations = vec![mapped(
+        CODE..CODE + pages * PAGE_SIZE,
+        DataAccess::ReadOnly,
+        InstructionFetch::Allowed,
+    )];
+    state
+}
+
+/// Pages from [`CODE`] that, with one lower table of levels 1 and 2 and 32 of level 3 (pages 1 to 16348 lie under
+/// level 3 tables 0 to 31), take exactly the 16382 resident pages after the slot and the top-level table.
+const RESIDENT_FILLING: u64 = 16348;
+
+/// A state whose frames and tables take exactly the resident pages runs there, in incremental and checked loading, and
+/// leaves what a full load does: an undefined instruction at [`CODE`]; its frames and lower tables are each resident page
+/// after the slot and top-level table, so that none is left. Twice, the second from reset resident pages. One page more
+/// runs in the arena and leaves what a full load does, the resident pages untouched: on a new machine, and after the
+/// filling state.
+#[test]
+#[ignore = "needs KVM"]
+fn a_state_that_fills_the_resident_pages_runs_there_and_one_page_more_in_the_arena() {
+    let filling = to_undefined(RESIDENT_FILLING);
+    let more = to_undefined(RESIDENT_FILLING + 1);
+    let mut full = to_machine(MemoryLoading::Full);
+    let expected_filling = run(&mut full, filling.clone());
+    let expected_more = run(&mut full, more.clone());
+    for expected in [&expected_filling, &expected_more] {
+        assert_eq!(
+            (
+                expected.processor.program_counter,
+                expected.processor.exception
+            ),
+            (CODE, Some(Exception::UndefinedInstruction))
+        );
+    }
+    let same = |after: &ExecutionState<'static, Arm64<User>>,
+                expected: &ExecutionState<'static, Arm64<User>>| {
+        after.processor == expected.processor && after.memory_mutations == expected.memory_mutations
+    };
+    for loading in [MemoryLoading::Incremental, MemoryLoading::Checked] {
+        let mut chip = to_machine(loading);
+        assert!(
+            same(&run(&mut chip, more.clone()), &expected_more),
+            "{loading:?} more first"
+        );
+        assert_eq!(
+            walk_slot(&chip, ARENA_FIRST).pages.len() as u64,
+            RESIDENT_FILLING + 1
+        );
+        assert_eq!(chip.resident.next_free_page, RESIDENT_FREE, "{loading:?}");
+        assert!(
+            read_page(&chip, RESIDENT_FIRST) == vec![0; PAGE_SIZE as usize],
+            "{loading:?}: the resident slot was written"
+        );
+        for time in 0..2 {
+            assert!(
+                same(&run(&mut chip, filling.clone()), &expected_filling),
+                "{loading:?} filling {time}"
+            );
+            assert_eq!(
+                chip.resident.next_free_page, RESIDENT_END,
+                "{loading:?} {time}"
+            );
+            let found = walk_slot(&chip, RESIDENT_FIRST);
+            assert_eq!(
+                found.pages.len() as u64,
+                RESIDENT_FILLING,
+                "{loading:?} {time}"
+            );
+            assert!(
+                to_used_pages(&found) == to_each_page(RESIDENT_FREE, RESIDENT_END),
+                "{loading:?} {time}: the state takes other pages than the resident ones"
+            );
+        }
+        assert!(
+            same(&run(&mut chip, more.clone()), &expected_more),
+            "{loading:?} more after"
+        );
+        assert_eq!(chip.resident.next_free_page, RESIDENT_END, "{loading:?}");
+        let found = walk_slot(&chip, RESIDENT_FIRST);
+        assert!(
+            to_used_pages(&found) == to_each_page(RESIDENT_FREE, RESIDENT_END),
+            "{loading:?}: the state in the arena changed the resident pages"
+        );
+    }
+}
+
+/// [NOP](https://developer.arm.com/documentation/ddi0602/latest/Base-Instructions/NOP--No-operation-).
+const NOP: u32 = 0xD503_201F;
+
+/// Pages from [`CODE`] whose frames and tables (one table of levels 1 and 2, 32 of level 3) take 16378 resident pages
+/// from empty ones: with the 4 the code page alone takes, exactly the 16382 after the slot and the top-level table.
+const FITTING_AFTER_CODE: u64 = 16344;
+
+/// After a state of the code page alone, which takes its frame and one table of levels 1 to 3, a state that needs
+/// exactly the resident pages left is loaded into the held ones: a word written behind the machine's back into the
+/// code page's frame, NOP, runs. One page more and the resident pages are reset first: the code page is zero again, UDF.
+#[test]
+#[ignore = "needs KVM"]
+fn held_resident_pages_stay_while_the_next_state_fits_exactly_and_are_reset_one_page_over() {
+    for (pages, kept) in [(FITTING_AFTER_CODE, true), (FITTING_AFTER_CODE + 1, false)] {
+        let mut chip = to_machine(MemoryLoading::Incremental);
+        let after = run(&mut chip, to_undefined(1));
+        assert_eq!(
+            after.processor.exception,
+            Some(Exception::UndefinedInstruction)
+        );
+        assert_eq!(chip.resident.next_free_page, RESIDENT_FREE + 4 * PAGE_SIZE);
+        let frame = chip.resident.frames[&CODE];
+        chip.write_bytes(frame, &NOP.to_le_bytes());
+        let after = run(&mut chip, to_undefined(pages));
+        let expected = if kept {
+            (CODE + 4, None)
+        } else {
+            (CODE, Some(Exception::UndefinedInstruction))
+        };
+        assert_eq!(
+            (after.processor.program_counter, after.processor.exception),
+            expected,
+            "{pages} pages"
+        );
     }
 }
 
@@ -331,6 +518,41 @@ fn a_large_writable_run_is_compared_one_window_at_a_time() {
             (64 << 10, 64 << 10),
             "{loading:?}"
         );
+    }
+}
+
+/// Pages one comparing window holds: 64 KiB.
+const WINDOW_PAGES: u64 = 16;
+
+/// A writable run that exactly fills one window and one a page longer: a store in the last 8 bytes of the first, and one
+/// across the end of the first window into the run's last page, are each one change at their address with their eight
+/// bytes, in every loading; the bytes held from before and after are the last window's: 64 KiB, then one page.
+#[test]
+#[ignore = "needs KVM"]
+fn a_store_at_the_end_of_a_window_is_one_change_in_a_run_that_fills_it_and_one_a_page_over() {
+    let window_end = DATA + WINDOW_PAGES * PAGE_SIZE;
+    for loading in LOADINGS {
+        let mut chip = to_machine(loading);
+        for (pages, address, last_window) in [
+            (WINDOW_PAGES, window_end - 8, 64 << 10),
+            (WINDOW_PAGES + 1, window_end - 4, 4 << 10),
+        ] {
+            let run_pages = vec![mapped(
+                DATA..DATA + pages * PAGE_SIZE,
+                DataAccess::ReadWrite,
+                InstructionFetch::Forbidden,
+            )];
+            assert_eq!(
+                to_changes(&mut chip, to_store(address, run_pages)),
+                vec![(address, STORED.to_le_bytes().to_vec())],
+                "{loading:?} {pages} pages"
+            );
+            assert_eq!(
+                (chip.bytes_before.len(), chip.bytes_after.len()),
+                (last_window, last_window),
+                "{loading:?} {pages} pages"
+            );
+        }
     }
 }
 

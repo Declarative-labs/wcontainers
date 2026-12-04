@@ -10,8 +10,8 @@ use crate::machine::Register;
 use crate::tests::to_machine;
 use crate::{
     ARENA, ARENA_PAGES, BOOT_MAP, FeatureRegisters, HANDLER, HANDLER_CODE, HANDLER_STACK,
-    MEMORY_BASE, MEMORY_BYTES, MemoryLoading, RESIDENT, UNMAPPED_TABLES, WINDOW_BYTES,
-    to_feature_registers,
+    MEMORY_BASE, MEMORY_BYTES, MemoryLoading, RESIDENT, RESIDENT_ROOM, RESIDENT_SLOT, RESIDENT_TOP,
+    Resident, SLOT_PAGES, UNMAPPED_TABLES, WINDOW_BYTES, to_feature_registers,
 };
 
 /// [ID_AA64MMFR2_EL1.E0PD](https://developer.arm.com/documentation/ddi0601/latest/AArch64-Registers/ID-AA64MMFR2-EL1--AArch64-Memory-Model-Feature-Register-2), bits 63:60.
@@ -112,6 +112,86 @@ fn the_parts_of_guest_memory_lie_apart_inside_it() {
     }
     assert_eq!((ARENA.end - ARENA.start, ARENA_PAGES), (384 << 20, 98304));
     assert_eq!(WINDOW_BYTES, 16 * 4096);
+}
+
+/// Each part starts where the one before it ends, as the layout documents it, written out here: guest memory from 1 GiB
+/// for 1 GiB; from its start the boot map's two tables, the handler's page, its stack's page and the three unmapped
+/// tables; the arena's 384 MiB from the next page; the resident pages in the last 64 MiB, their slot, then their
+/// top-level table, then 16382 pages for frames and lower tables, the first of them the next free one before any load.
+#[test]
+fn each_part_starts_where_the_one_before_it_ends() {
+    assert_eq!((MEMORY_BASE, MEMORY_BYTES), (0x4000_0000, 0x4000_0000));
+    assert_eq!((BOOT_MAP, BOOT_MAP_BYTES), (0x4000_0000, 0x2000));
+    assert_eq!(
+        (HANDLER, HANDLER_STACK, UNMAPPED_TABLES),
+        (0x4000_2000, 0x4000_3000, 0x4000_4000)
+    );
+    assert_eq!((ARENA, SLOT_PAGES), (0x4000_7000..0x5800_7000, 2));
+    assert_eq!(RESIDENT, 0x7C00_0000..0x8000_0000);
+    assert_eq!(
+        (RESIDENT_SLOT, RESIDENT_TOP, RESIDENT_ROOM),
+        (0x7C00_0000, 0x7C00_1000, 16382)
+    );
+    assert_eq!(Resident::empty().next_free_page, 0x7C00_2000);
+}
+
+/// Bits of a level 1 block descriptor of the boot map, from Arm's VMSAv8-64 format: valid (bit 0) with bit 1 clear,
+/// AttrIndx (bits 4:2), inner shareable (SH, bits 9:8, 0b11), accessed (AF, bit 10), PXN (bit 53) and UXN (bit 54).
+const BLOCK: u64 = 1;
+const DEVICE_INDEX: u64 = 1 << 2;
+const SHAREABLE_ACCESSED: u64 = 0b11 << 8 | 1 << 10;
+const BLOCK_PXN: u64 = 1 << 53;
+const BLOCK_UXN: u64 = 1 << 54;
+
+/// Reads the 512 entries of the table at the guest-physical address.
+fn read_table(chip: &crate::KvmSingleStepMachine, table: u64) -> Vec<u64> {
+    let mut bytes = vec![0; PAGE_SIZE as usize];
+    assert_eq!(
+        chip.memory.read_at(table - MEMORY_BASE, &mut bytes),
+        bytes.len()
+    );
+    bytes
+        .chunks(8)
+        .map(|entry| u64::from_le_bytes(entry.try_into().unwrap_or_default()))
+        .collect()
+}
+
+/// The set-up's tables fill their pages exactly, written out here from Arm's descriptor format. The boot map's top-level
+/// table at 0x4000_0000 has one entry, the first, a table at 0x4000_1000; that table maps two 1 GiB blocks, devices
+/// below guest memory and guest memory itself, and nothing from 2 GiB on. The unmapped tables of levels 1, 2 and 3 at
+/// 0x4000_4000, 0x4000_5000 and 0x4000_6000 lead each entry to the next and end at an invalid entry, whatever their
+/// pages held before. The pages either side, the handler's stack and the arena's first, hold nothing before a run.
+#[test]
+#[ignore = "needs KVM"]
+fn the_set_up_fills_the_boot_map_and_the_unmapped_tables_and_nothing_past_them() {
+    let mut chip = to_machine(MemoryLoading::Full);
+    chip.write_bytes(0x4000_4000, &[0xA5; 3 * PAGE_SIZE as usize]);
+    if let Err(error) = chip.set_up() {
+        panic!("{error:?}");
+    }
+    let only = |entries: &[(usize, u64)]| {
+        let mut table = vec![0; 512];
+        for &(index, entry) in entries {
+            table[index] = entry;
+        }
+        table
+    };
+    assert_eq!(read_table(&chip, 0x4000_0000), only(&[(0, 0x4000_1003)]));
+    assert_eq!(
+        read_table(&chip, 0x4000_1000),
+        only(&[
+            (
+                0,
+                BLOCK | DEVICE_INDEX | SHAREABLE_ACCESSED | BLOCK_PXN | BLOCK_UXN
+            ),
+            (1, 0x4000_0000 | BLOCK | SHAREABLE_ACCESSED | BLOCK_UXN),
+        ])
+    );
+    assert_eq!(read_table(&chip, 0x4000_4000), vec![0x4000_5003; 512]);
+    assert_eq!(read_table(&chip, 0x4000_5000), vec![0x4000_6003; 512]);
+    for empty in [0x4000_3000, 0x4000_6000, 0x4000_7000] {
+        assert_eq!(read_table(&chip, empty), vec![0; 512], "{empty:#x}");
+    }
 }
 
 /// The handler's code lies at its page with the vectors there, its stack's top is the end of the stack page, it is

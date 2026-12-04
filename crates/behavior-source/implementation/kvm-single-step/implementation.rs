@@ -866,20 +866,16 @@ impl KvmSingleStepMachine {
                 compose_bytes(window.start, values, memory, &mut before);
                 after.resize(length, 0);
                 self.read_writable(run, &window, &mut after);
-                if window == run.addresses {
-                    report_changed_bytes(window.start, &before, &after, mutation_hook);
-                } else {
-                    report_changed_bytes(
-                        window.start,
-                        &before,
-                        &after,
-                        &mut WindowJoiner {
-                            pending: &mut pending,
-                            window_end: window.end,
-                            mutation_hook: &mut *mutation_hook,
-                        },
-                    );
-                }
+                report_changed_bytes(
+                    window.start,
+                    &before,
+                    &after,
+                    &mut WindowJoiner {
+                        pending: &mut pending,
+                        window_end: window.end,
+                        mutation_hook: &mut *mutation_hook,
+                    },
+                );
             }
             report_pending(pending, mutation_hook);
         }
