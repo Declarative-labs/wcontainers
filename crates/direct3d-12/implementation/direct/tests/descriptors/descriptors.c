@@ -31,9 +31,11 @@
    null semantic name of a stream output entry (a gap, d3d12.h's D3D12_SO_DECLARATION_ENTRY) as `<gap>`.
 
    The device line's plain object arguments (d3d12.h): ID3D12Device CreateCommandQueue 8, CreateFence 36;
-   ID3D12CommandQueue ExecuteCommandLists 10 and Signal 14 (after ID3D12Object's four, GetDevice 7, UpdateTileMappings 8
-   and CopyTileMappings 9); ID3D12GraphicsCommandList CopyBufferRegion 15 and SetPipelineState 25. The stand-in keeps every
-   object it is passed by these and by CreateCommandList, in order, with the descriptors, and counts the calls. */
+   CreateQueryHeap 39; ID3D12CommandQueue ExecuteCommandLists 10 and Signal 14 (after ID3D12Object's four, GetDevice 7,
+   UpdateTileMappings 8 and CopyTileMappings 9); ID3D12GraphicsCommandList Reset 10, CopyBufferRegion 15, SetPipelineState
+   25, SetDescriptorHeaps 28, SetComputeRootSignature 29, SetGraphicsRootSignature 30, BeginQuery 52, EndQuery 53 and
+   ResolveQueryData 54. The stand-in keeps every object it is passed by these and by CreateCommandList, in order, with the
+   descriptors (and the numbers beside them), and counts the calls, with the views' too. */
 
 #include <stdarg.h>
 #include <stdatomic.h>
@@ -602,6 +604,40 @@ HRESULT obj_signal(void *queue, void *fence, uint64_t value) {
 
 void obj_set_pipeline_state(void *list, void *state) { SLOT(list, 25, void (*)(void *, void *))(list, state); }
 
+/* A query heap of two occlusion queries (CreateQueryHeap: D3D12_QUERY_HEAP_DESC type 0, count 2, node mask 1). */
+HRESULT obj_create_query_heap(void *device, const uint8_t *riid, void **out) {
+    struct { int32_t type; uint32_t count; uint32_t node_mask; } desc = {0, 2, 1};
+    return SLOT(device, 39, HRESULT (*)(void *, const void *, const uint8_t *, void **))(device, &desc, riid, out);
+}
+
+/* One call of `this`'s slot `slot` passing the objects `a` and `b` as its form (`shape`) takes them, with the numbers
+   d3d12.h's documentation allows: 0 f(a); 1 SetDescriptorHeaps(1, {a}); 2 BeginQuery or EndQuery(a, OCCLUSION 0, index 1);
+   3 ResolveQueryData(a, OCCLUSION, start 0, count 1, b, offset 8); 4 Reset(a, b); 5 a view of resource `a` at `handle`
+   (no description); 6 CreateCommandList(node 0, DIRECT 0, a, b, `riid`), the list made released. Its status (0 for a
+   call of no result). */
+HRESULT obj_call(void *this, int slot, int shape, void *a, void *b, uint64_t handle, const uint8_t *riid) {
+    switch (shape) {
+    case 0: SLOT(this, slot, void (*)(void *, void *))(this, a); return S_OK;
+    case 1: {
+        void **heaps = malloc(sizeof(void *));
+        heaps[0] = a;
+        SLOT(this, slot, void (*)(void *, uint32_t, void *const *))(this, 1, heaps);
+        free(heaps);
+        return S_OK;
+    }
+    case 2: SLOT(this, slot, void (*)(void *, void *, int32_t, uint32_t))(this, a, 0, 1); return S_OK;
+    case 3: SLOT(this, slot, void (*)(void *, void *, int32_t, uint32_t, uint32_t, void *, uint64_t))(this, a, 0, 0, 1, b, 8); return S_OK;
+    case 4: return SLOT(this, slot, HRESULT (*)(void *, void *, void *))(this, a, b);
+    case 5: SLOT(this, slot, void (*)(void *, void *, const void *, uint64_t))(this, a, NULL, handle); return S_OK;
+    default: {
+        void *made = NULL;
+        HRESULT status = SLOT(this, slot, HRESULT (*)(void *, uint32_t, int32_t, void *, void *, const uint8_t *, void **))(this, 0, 0, a, b, riid, &made);
+        if (made) SLOT(made, 2, uint32_t (*)(void *))(made);
+        return status;
+    }
+    }
+}
+
 /* CopyBufferRegion of 16 bytes from offset 8 of `source` to offset 4 of `destination`. */
 void obj_copy_buffer_region(void *list, void *destination, void *source) {
     SLOT(list, 15, void (*)(void *, void *, uint64_t, void *, uint64_t, uint64_t))(list, destination, 4, source, 8, 16);
@@ -610,7 +646,7 @@ void obj_copy_buffer_region(void *list, void *destination, void *source) {
 /* ---- The stand-in d3d12.dll. ---- */
 
 /* The kinds of the stand-in's objects. */
-enum { DEVICE, HEAP, LIST, ALLOCATOR, RESOURCE, ROOT, PIPELINE, QUEUE, FENCE };
+enum { DEVICE, HEAP, LIST, ALLOCATOR, RESOURCE, ROOT, PIPELINE, QUEUE, FENCE, QUERY_HEAP };
 
 /* Each heap type's increment (D3D12_DESCRIPTOR_HEAP_TYPE: CBV_SRV_UAV, SAMPLER, RTV, DSV): none the serving glue's 32, and
    each its own, so that a glue using another type's increment or its own is seen. */
@@ -745,12 +781,14 @@ static uint32_t increment(void *self, int32_t type) {
 
 static void create_srv(void *self, void *resource, const void *desc, uint64_t handle) {
     (void)self, (void)resource, (void)desc;
+    OBJECT_CALLS++;
     received(handle);
     write_descriptor(handle, 0);
 }
 
 static void create_rtv(void *self, void *resource, const void *desc, uint64_t handle) {
     (void)self, (void)resource, (void)desc;
+    OBJECT_CALLS++;
     received(handle);
     write_descriptor(handle, 2);
 }
@@ -809,6 +847,52 @@ static void set_pipeline_state(void *self, void *state) {
     (void)self;
     OBJECT_CALLS++;
     received((uint64_t)(uintptr_t)state);
+}
+
+static HRESULT create_query_heap(void *self, const void *desc, const uint8_t *riid, void **out) {
+    (void)self, (void)desc, (void)riid;
+    *out = made(QUERY_HEAP);
+    return S_OK;
+}
+
+/* The list's methods passing plain objects: each object, then each number beside it. */
+static HRESULT reset(void *self, void *allocator, void *initial) {
+    (void)self;
+    OBJECT_CALLS++;
+    received((uint64_t)(uintptr_t)allocator);
+    received((uint64_t)(uintptr_t)initial);
+    return S_OK;
+}
+
+static void one_object(void *self, void *object) {
+    (void)self;
+    OBJECT_CALLS++;
+    received((uint64_t)(uintptr_t)object);
+}
+
+static void set_heaps(void *self, uint32_t count, void *const *heaps) {
+    (void)self;
+    OBJECT_CALLS++;
+    for (uint32_t at = 0; at < count; at++) received((uint64_t)(uintptr_t)heaps[at]);
+}
+
+static void query_at(void *self, void *heap, int32_t type, uint32_t index) {
+    (void)self;
+    OBJECT_CALLS++;
+    received((uint64_t)(uintptr_t)heap);
+    received((uint64_t)type);
+    received(index);
+}
+
+static void resolve(void *self, void *heap, int32_t type, uint32_t start, uint32_t count, void *destination, uint64_t offset) {
+    (void)self;
+    OBJECT_CALLS++;
+    received((uint64_t)(uintptr_t)heap);
+    received((uint64_t)type);
+    received(start);
+    received(count);
+    received((uint64_t)(uintptr_t)destination);
+    received(offset);
 }
 
 static void copy_buffer_region(void *self, void *destination, uint64_t to, void *source, uint64_t from, uint64_t bytes) {
@@ -1125,6 +1209,14 @@ static void tables(void) {
     QUEUE_TABLE[14] = (Entry)signal_fence;
     LIST_TABLE[15] = (Entry)copy_buffer_region;
     LIST_TABLE[25] = (Entry)set_pipeline_state;
+    DEVICE_TABLE[39] = (Entry)create_query_heap;
+    LIST_TABLE[10] = (Entry)reset;
+    LIST_TABLE[28] = (Entry)set_heaps;
+    LIST_TABLE[29] = (Entry)one_object;
+    LIST_TABLE[30] = (Entry)one_object;
+    LIST_TABLE[52] = (Entry)query_at;
+    LIST_TABLE[53] = (Entry)query_at;
+    LIST_TABLE[54] = (Entry)resolve;
 }
 
 /* D3D12CreateDevice of the stand-in: a device (or the kind `standin_answer_next` named). */

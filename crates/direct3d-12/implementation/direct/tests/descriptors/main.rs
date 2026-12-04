@@ -1144,6 +1144,62 @@ fn a_shader_visible_rtv_or_dsv_heap_has_no_gpu_start_and_no_gpu_descriptor() {
 }
 
 #[test]
+fn an_object_of_any_kind_a_list_maker_makes_while_its_device_is_released_is_refused() {
+    let _serial = serial();
+    // CreateCommandList through the serving glue, asked for each kind but the device's while another holder releases the
+    // device's last reference (the serving glue's allocator does not hold its device): refused and given back.
+    let served = Served::new();
+    // (Each allocator of its own identity: the serving glue serves objects the implementation holds equal as one.)
+    for (riid, identity) in EVERY_KIND_BUT_THE_DEVICE.into_iter().zip(7891..) {
+        let device = served.device();
+        let allocator = made_by(
+            device,
+            identity,
+            desc_create_by_allocator,
+            &ids::IID_ID3D12_COMMAND_ALLOCATOR,
+        );
+        let address = device.expose_provenance();
+        during_next("ID3D12Device::CreateCommandList", move || {
+            assert_eq!(
+                release(core::ptr::with_exposed_provenance_mut(address)),
+                0,
+                "the device's last reference"
+            )
+        });
+        let before = live();
+        let mut made: Raw = null_mut();
+        #[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+        // SAFETY: `device` is a device the serving glue served, released only during the call, `allocator` its allocator;
+        // the id and the out-pointer are ours.
+        let status =
+            unsafe { desc_create_list_with(device, allocator, iid(riid).as_ptr(), &raw mut made) };
+        assert_eq!(
+            (status, made.is_null()),
+            (E_NOINTERFACE, true),
+            "{riid:?}: refused"
+        );
+        assert_eq!(
+            live(),
+            before - 1,
+            "{riid:?}: the object given back, and the device with it"
+        );
+    }
+}
+
+/// The interface ids of every kind of Direct3D 12's set but the device (each kind the device line judges by its device).
+const EVERY_KIND_BUT_THE_DEVICE: [&Guid; 9] = [
+    &ids::IID_ID3D12_COMMAND_ALLOCATOR,
+    &ids::IID_ID3D12_COMMAND_QUEUE,
+    &ids::IID_ID3D12_DESCRIPTOR_HEAP,
+    &ids::IID_ID3D12_FENCE,
+    &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST,
+    &ids::IID_ID3D12_PIPELINE_STATE,
+    &ids::IID_ID3D12_QUERY_HEAP,
+    &ids::IID_ID3D12_RESOURCE,
+    &ids::IID_ID3D12_ROOT_SIGNATURE,
+];
+
+#[test]
 fn an_object_whose_device_is_released_during_its_making_is_refused() {
     let _serial = serial();
     // Another holder of the device releases its last reference while the device's method runs: the object made has no
@@ -1703,7 +1759,6 @@ fn an_object_any_method_of_the_device_makes_while_the_device_is_released_is_refu
     // holds the device (the calling glue's objects hold the device that made them): its last reference is not released
     // during the call, and the list is made.
     let api = wcontainers_direct3d_12_direct::served(Recorder);
-    let list_id = &ids::IID_ID3D12_GRAPHICS_COMMAND_LIST;
     let queue = data::CommandQueueDesc {
         type_: CommandListType(0),
         priority: 0,
@@ -1744,8 +1799,8 @@ fn an_object_any_method_of_the_device_makes_while_the_device_is_released_is_refu
             UnknownObject<SystemDirect3D12>,
             wcontainers_component_object_model::structures::HResult,
         > + 'a;
-    // Each asked for a list, then for a root signature (a kind the descriptor line judges by its device too).
-    for riid in [list_id, &ids::IID_ID3D12_ROOT_SIGNATURE] {
+    // Each asked for every kind but the device (each a kind the device line judges by its device).
+    for riid in EVERY_KIND_BUT_THE_DEVICE {
         let makers: [(&'static str, Box<Make<'_>>); 13] = [
             (
                 "ID3D12Device::CreateCommandQueue",
@@ -5341,5 +5396,379 @@ fn the_system_is_passed_only_plain_objects_of_the_calls_device() {
         refused(&allocator, Some(&their_state)),
         (0, Vec::new()),
         "another device's initial state"
+    );
+}
+
+#[expect(
+    unsafe_code,
+    reason = "descriptors.c, which build.rs compiles under the c-caller feature"
+)]
+unsafe extern "C" {
+    fn obj_create_query_heap(device: Raw, riid: *const u8, out: *mut Raw) -> i32;
+    fn obj_call(
+        this: Raw,
+        slot: i32,
+        shape: i32,
+        a: Raw,
+        b: Raw,
+        handle: u64,
+        riid: *const u8,
+    ) -> i32;
+}
+
+/// One call of the slot and form `call` (descriptors.c `obj_call`) of the serving glue's object `this`, passing `a` and `b`
+/// (and `handle` to a view): its status, and what the recorder received.
+#[expect(unsafe_code, reason = "descriptors.c's caller of the serving glue")]
+fn object_call(this: Raw, call: (i32, i32), a: Raw, b: Raw, handle: u64) -> (i32, Vec<String>) {
+    let riid = iid(&ids::IID_ID3D12_GRAPHICS_COMMAND_LIST);
+    let mut status = 0;
+    // SAFETY: `this` is an object the serving glue served whose interface has the slot; `a` and `b` objects or null.
+    let received = received_by_the_implementation(|| {
+        status = unsafe { obj_call(this, call.0, call.1, a, b, handle, riid.as_ptr()) }
+    });
+    (status, received)
+}
+
+/// A device's objects of each kind a call below takes, each of its own identity from `base` on: a root signature, an
+/// allocator, a pipeline state, a CBV_SRV_UAV heap, a query heap and a buffer.
+struct Owned {
+    root: Raw,
+    allocator: Raw,
+    state: Raw,
+    heap: Raw,
+    queries: Raw,
+    buffer: Raw,
+}
+
+fn owned(device: Raw, base: u64) -> Owned {
+    let root = root_signature(device, base);
+    Owned {
+        root,
+        allocator: made_by(
+            device,
+            base + 1,
+            desc_create_by_allocator,
+            &ids::IID_ID3D12_COMMAND_ALLOCATOR,
+        ),
+        state: pipeline(device, root, base + 2),
+        heap: heap(device, CBV_SRV_UAV, 2, base + 3),
+        queries: made_by(
+            device,
+            base + 4,
+            obj_create_query_heap,
+            &ids::IID_ID3D12_QUERY_HEAP,
+        ),
+        buffer: resource(device, BUFFER, 64, base + 5),
+    }
+}
+
+#[test]
+fn every_other_object_argument_of_the_set_passes_only_with_the_calls_device() {
+    let _serial = serial();
+    let served = Served::new();
+    let (device, other) = (served.device(), served.device());
+    let list = named_list(device, 7851);
+    let (mine, theirs) = (owned(device, 7860), owned(other, 7870));
+    let srv = start(mine.heap);
+    let rtv = start(heap(device, RTV, 1, 7880));
+    // (what, receiver, (slot, form), the device's own objects, then the same call with each in turn of the other device's,
+    // the descriptor a view is made at, the status a refusal answers): with the device's own each reaches the
+    // implementation once, naming every object by its identity; with one of the other device's, never.
+    let cases: [(&str, Raw, (i32, i32), [Raw; 2], Vec<[Raw; 2]>, u64, i32); 10] = [
+        (
+            "SetComputeRootSignature",
+            list,
+            (29, 0),
+            [mine.root, null_mut()],
+            vec![[theirs.root, null_mut()]],
+            0,
+            0,
+        ),
+        (
+            "SetGraphicsRootSignature",
+            list,
+            (30, 0),
+            [mine.root, null_mut()],
+            vec![[theirs.root, null_mut()]],
+            0,
+            0,
+        ),
+        (
+            "SetDescriptorHeaps",
+            list,
+            (28, 1),
+            [mine.heap, null_mut()],
+            vec![[theirs.heap, null_mut()]],
+            0,
+            0,
+        ),
+        (
+            "BeginQuery",
+            list,
+            (52, 2),
+            [mine.queries, null_mut()],
+            vec![[theirs.queries, null_mut()]],
+            0,
+            0,
+        ),
+        (
+            "EndQuery",
+            list,
+            (53, 2),
+            [mine.queries, null_mut()],
+            vec![[theirs.queries, null_mut()]],
+            0,
+            0,
+        ),
+        (
+            "ResolveQueryData",
+            list,
+            (54, 3),
+            [mine.queries, mine.buffer],
+            vec![[theirs.queries, mine.buffer], [mine.queries, theirs.buffer]],
+            0,
+            0,
+        ),
+        (
+            "Reset",
+            list,
+            (10, 4),
+            [mine.allocator, mine.state],
+            vec![
+                [theirs.allocator, mine.state],
+                [mine.allocator, theirs.state],
+            ],
+            0,
+            E_INVALIDARG,
+        ),
+        (
+            "CreateShaderResourceView",
+            device,
+            (18, 5),
+            [mine.buffer, null_mut()],
+            vec![[theirs.buffer, null_mut()]],
+            srv,
+            0,
+        ),
+        (
+            "CreateRenderTargetView",
+            device,
+            (20, 5),
+            [mine.buffer, null_mut()],
+            vec![[theirs.buffer, null_mut()]],
+            rtv,
+            0,
+        ),
+        (
+            "CreateCommandList",
+            device,
+            (12, 6),
+            [mine.allocator, mine.state],
+            vec![
+                [mine.allocator, theirs.state],
+                [theirs.allocator, mine.state],
+            ],
+            0,
+            E_INVALIDARG,
+        ),
+    ];
+    let identity = |object: Raw, of: &Owned, base: u64| -> Option<u64> {
+        [
+            of.root,
+            of.allocator,
+            of.state,
+            of.heap,
+            of.queries,
+            of.buffer,
+        ]
+        .iter()
+        .position(|held| *held == object && !object.is_null())
+        .map(|at| base + at as u64)
+    };
+    for (what, this, call, own, others, handle, refused) in cases {
+        let (status, received) = object_call(this, call, own[0], own[1], handle);
+        assert_eq!(
+            (status, received.len()),
+            (0, 1),
+            "{what}: the device's own reach the implementation once: {received:?}"
+        );
+        for object in own
+            .iter()
+            .filter_map(|object| identity(*object, &mine, 7860))
+        {
+            assert!(
+                received[0].contains(&format!("@{object}")),
+                "{what}: names {object}: {received:?}"
+            );
+        }
+        for [a, b] in others {
+            assert_eq!(
+                object_call(this, call, a, b, handle),
+                (refused, Vec::new()),
+                "{what}: one of another device's"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_system_is_passed_every_other_object_argument_only_of_the_calls_device() {
+    let _serial = serial();
+    use wcontainers_direct3d_12::{enumerations as kinds, structures as data};
+    let api = system();
+    let device = system_device(&api);
+    let other = system_device(&api);
+    let list = system_list(&device);
+    let allocator = |device: &SystemDevice<SystemDirect3D12>| match device
+        .create_command_allocator(CommandListType(0), &ids::IID_ID3D12_COMMAND_ALLOCATOR)
+    {
+        Ok(UnknownObject::CommandAllocator(allocator)) => allocator,
+        _ => panic!("an allocator"),
+    };
+    let state = |device: &SystemDevice<SystemDirect3D12>| match device
+        .create_compute_pipeline_state(&compute_desc(None), &ids::IID_ID3D12_PIPELINE_STATE)
+    {
+        Ok(UnknownObject::PipelineState(state)) => state,
+        _ => panic!("a pipeline state"),
+    };
+    let queries = |device: &SystemDevice<SystemDirect3D12>| match device.create_query_heap(
+        &data::QueryHeapDesc {
+            type_: kinds::QueryHeapType(0),
+            count: 2,
+            node_mask: 1,
+        },
+        &ids::IID_ID3D12_QUERY_HEAP,
+    ) {
+        Ok(UnknownObject::QueryHeap(queries)) => queries,
+        _ => panic!("a query heap"),
+    };
+    let (my_root, their_root) = (system_root(&device), system_root(&other));
+    let (my_heap, their_heap) = (
+        system_heap(&device, CBV_SRV_UAV, 2),
+        system_heap(&other, CBV_SRV_UAV, 2),
+    );
+    let (my_queries, their_queries) = (queries(&device), queries(&other));
+    let (my_buffer, their_buffer) = (
+        system_resource(&device, BUFFER, 64),
+        system_resource(&other, BUFFER, 64),
+    );
+    let (my_allocator, their_allocator) = (allocator(&device), allocator(&other));
+    let (my_state, their_state) = (state(&device), state(&other));
+    let rtv = system_heap(&device, RTV, 1);
+    let at = |raw: Raw| address_of(raw);
+    let none = (0, Vec::new());
+    // Each with the device's own objects: the system is called once and passed each; with one of the other device's: never.
+    assert_eq!(
+        objects_passed(|| list.set_compute_root_signature(Some(&my_root))),
+        (1, vec![at(my_root.raw())]),
+        "SetComputeRootSignature"
+    );
+    assert_eq!(
+        objects_passed(|| list.set_compute_root_signature(Some(&their_root))),
+        none,
+        "SetComputeRootSignature, another device's"
+    );
+    assert_eq!(
+        objects_passed(|| list.set_graphics_root_signature(Some(&my_root))),
+        (1, vec![at(my_root.raw())]),
+        "SetGraphicsRootSignature"
+    );
+    assert_eq!(
+        objects_passed(|| list.set_graphics_root_signature(Some(&their_root))),
+        none,
+        "SetGraphicsRootSignature, another device's"
+    );
+    assert_eq!(
+        objects_passed(|| list.set_descriptor_heaps(&[Some(&my_heap)])),
+        (1, vec![at(my_heap.raw())]),
+        "SetDescriptorHeaps"
+    );
+    assert_eq!(
+        objects_passed(|| list.set_descriptor_heaps(&[Some(&my_heap), Some(&their_heap)])),
+        none,
+        "SetDescriptorHeaps, another device's"
+    );
+    let occlusion = kinds::QueryType(0);
+    assert_eq!(
+        objects_passed(|| list.begin_query(&my_queries, occlusion, 1)),
+        (1, vec![at(my_queries.raw()), 0, 1]),
+        "BeginQuery"
+    );
+    assert_eq!(
+        objects_passed(|| list.begin_query(&their_queries, occlusion, 1)),
+        none,
+        "BeginQuery, another device's"
+    );
+    assert_eq!(
+        objects_passed(|| list.end_query(&my_queries, occlusion, 1)),
+        (1, vec![at(my_queries.raw()), 0, 1]),
+        "EndQuery"
+    );
+    assert_eq!(
+        objects_passed(|| list.end_query(&their_queries, occlusion, 1)),
+        none,
+        "EndQuery, another device's"
+    );
+    assert_eq!(
+        objects_passed(|| list.resolve_query_data(&my_queries, occlusion, 0, 1, &my_buffer, 8)),
+        (
+            1,
+            vec![at(my_queries.raw()), 0, 0, 1, at(my_buffer.raw()), 8]
+        ),
+        "ResolveQueryData"
+    );
+    assert_eq!(
+        objects_passed(|| list.resolve_query_data(&their_queries, occlusion, 0, 1, &my_buffer, 8)),
+        none,
+        "ResolveQueryData, another device's heap"
+    );
+    assert_eq!(
+        objects_passed(|| list.resolve_query_data(&my_queries, occlusion, 0, 1, &their_buffer, 8)),
+        none,
+        "ResolveQueryData, another device's buffer"
+    );
+    assert_eq!(
+        objects_passed(|| assert_eq!(list.reset(&my_allocator, Some(&my_state)), Ok(()))),
+        (1, vec![at(my_allocator.raw()), at(my_state.raw())]),
+        "Reset"
+    );
+    let refused = Err(wcontainers_component_object_model::constants::E_INVALIDARG);
+    assert_eq!(
+        objects_passed(|| assert_eq!(list.reset(&their_allocator, Some(&my_state)), refused)),
+        none,
+        "Reset, another device's allocator"
+    );
+    assert_eq!(
+        objects_passed(|| assert_eq!(list.reset(&my_allocator, Some(&their_state)), refused)),
+        none,
+        "Reset, another device's initial state"
+    );
+    assert_eq!(
+        objects_passed(|| device.create_shader_resource_view(
+            Some(&my_buffer),
+            None,
+            d(&my_heap, 1)
+        )),
+        (1, vec![heap_start(&my_heap) + STAND_IN_CBV_SRV_UAV]),
+        "CreateShaderResourceView"
+    );
+    assert_eq!(
+        objects_passed(|| device.create_shader_resource_view(
+            Some(&their_buffer),
+            None,
+            d(&my_heap, 1)
+        )),
+        none,
+        "CreateShaderResourceView, another device's resource"
+    );
+    assert_eq!(
+        objects_passed(|| device.create_render_target_view(Some(&my_buffer), None, d(&rtv, 0))),
+        (1, vec![heap_start(&rtv)]),
+        "CreateRenderTargetView"
+    );
+    assert_eq!(
+        objects_passed(|| device.create_render_target_view(Some(&their_buffer), None, d(&rtv, 0))),
+        none,
+        "CreateRenderTargetView, another device's resource"
     );
 }
