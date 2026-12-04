@@ -5263,26 +5263,30 @@ fn elements_are_counted_and_replicated_by_lane() {
 /// https://developer.arm.com/documentation/ddi0602/latest/SIMD-FP-Instructions/BFMLALB--BFMLALT--by-element---BFloat16-floating-point-widening-multiply-add-long--by-element--
 #[test]
 fn brain_float_multiplies_by_element_take_the_element_h_l_m_names() {
-    // BFloat16 1.0, 2.0, 3.0, 4.0, 0.5, -1.0; element 5 of V2 is 2.0, element 1 is 3.0.
+    // BFloat16 1.0, 2.0, 3.0, 4.0, 0.5, -1.0; elements 5 (H 1, M 1) and 6 (H 1, L 1) of V2 are 2.0, element 1 is 3.0
+    // and element 4 is zero.
     let (one, two, three, four, half, minus_one) = (0x3F80, 0x4000, 0x4040, 0x4080, 0x3F00, 0xBF80);
     let n = to_lanes(&[one, two, three, four, half, minus_one, one, one], 16);
-    let m = to_lanes(&[one, three, 0, 0, 0, two, 0, 0], 16);
-    for (q, expected) in [(0, [3.0, 7.0, 2.0, 3.0]), (1, [5.0, 9.0, -1.0, 3.0])] {
-        assert_eq!(
-            run_saturating(
-                Instruction::BfmlalAsimdelemF,
-                &[
-                    (Q, q),
-                    (ELEMENT_H, 1),
-                    (ELEMENT_M_FIELD, 1),
-                    (ELEMENT_RM_FIELD, 2)
-                ],
-                [to_singles([1.0; 4]), n, m]
-            )
-            .0,
-            to_singles(expected),
-            "Q={q}"
-        );
+    let m = to_lanes(&[one, three, 0, 0, 0, two, two, 0], 16);
+    for index in [[1, 0, 1], [1, 1, 0]] {
+        for (q, expected) in [(0, [3.0, 7.0, 2.0, 3.0]), (1, [5.0, 9.0, -1.0, 3.0])] {
+            assert_eq!(
+                run_saturating(
+                    Instruction::BfmlalAsimdelemF,
+                    &[
+                        (Q, q),
+                        (ELEMENT_H, index[0]),
+                        (ELEMENT_L, index[1]),
+                        (ELEMENT_M_FIELD, index[2]),
+                        (ELEMENT_RM_FIELD, 2)
+                    ],
+                    [to_singles([1.0; 4]), n, m]
+                )
+                .0,
+                to_singles(expected),
+                "Q={q} {index:?}"
+            );
+        }
     }
 }
 
