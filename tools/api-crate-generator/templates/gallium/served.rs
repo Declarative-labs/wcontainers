@@ -52,6 +52,7 @@ unsafe extern "C" {
     fn wc_caller_fences(first: usize, second: usize) -> i32;
     fn wc_caller_fence_life(address: usize);
     fn wc_caller_subdata(first: usize, second: usize) -> i32;
+    fn wc_caller_scribble();
     fn wc_caller_mixed_view(address: usize) -> i32;
     fn wc_caller_context(address: usize) -> usize;
     fn wc_caller_context_destroy(context: usize);
@@ -1148,23 +1149,31 @@ const SUBDATA: usize = 300;
 /// C's copy refused reach nothing; a panic stays in Rust. Each run a process of its own.
 #[test]
 fn data_set_from_client_bytes() {
-    panicking_runs(&["subdata".to_string(), "panicking subdata".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
+    panicking_runs(&["subdata".to_string(), "panicking subdata".to_string(), "scribbled subdata".to_string()]).unwrap_or_else(|problem| panic!("{problem}"));
 }
 
 /// Runs a subdata run in the process `one_panicking_run` makes for it; None for a run of another name.
 ///
-/// `panicking subdata`: the implementation panics at the first.
+/// `panicking subdata`: the implementation panics at the first. `scribbled subdata`: the client's bytes change as the
+/// implementation is called (`scribble`), which must not reach it.
 fn subdata_run(run: &str) -> Option<Result<(), String>> {
-    let panicking = match run {
-        "subdata" => false,
-        "panicking subdata" => true,
+    let (panicking, scribbled) = match run {
+        "subdata" => (false, false),
+        "panicking subdata" => (true, false),
+        "scribbled subdata" => (false, true),
         _ => return None,
     };
     Some((|| -> Result<(), String> {
         use wcontainers_gallium::values::MapFlags;
         // (The first is the call after the context and the resource.)
         let set = SCREEN_MADE.len() + 2;
-        let first = if panicking { Recording::panicking(set, set + 1, Drops::Quiet) } else { Recording::new() };
+        let first = if panicking {
+            Recording::panicking(set, set + 1, Drops::Quiet)
+        } else if scribbled {
+            Recording::answering(Answers { during: Some(scribble), ..Answers::default() })
+        } else {
+            Recording::new()
+        };
         let second = Recording::new();
         let (first_log, second_log) = (Arc::clone(&first.log), Arc::clone(&second.log));
         let one = wcontainers_gallium_direct::serve::serve(first).ok_or("the first screen is not served")?;
@@ -1191,6 +1200,15 @@ fn subdata_run(run: &str) -> Option<Result<(), String>> {
         same(first_log.alive() + second_log.alive(), 0, "values of the implementations alive")?;
         same(leaks_now(), false, "memory serve.c allocated is left")
     })())
+}
+
+/// The client's bytes changed as buffer_subdata's implementation begins (caller.c's `wc_caller_scribble`).
+fn scribble(method: &'static str) {
+    if method == "buffer_subdata" {
+        #[expect(unsafe_code, reason = "caller.c: wc_caller_scribble writes its own static bytes and reads nothing of ours")]
+        // SAFETY: a plain call of our own C function, on this thread, while caller.c's subdata run is in its call.
+        unsafe { wc_caller_scribble() };
+    }
 }
 
 /// A view whose flag says its union is `tex2d_from_buf` while its target is a buffer carries `tex2d_from_buf`.

@@ -48,6 +48,7 @@ void wc_caller_query_life(uintptr_t address);
 int wc_caller_fences(uintptr_t first, uintptr_t second);
 void wc_caller_fence_life(uintptr_t address);
 int wc_caller_subdata(uintptr_t first, uintptr_t second);
+void wc_caller_scribble(void);
 void wc_gallium_refuse_allocation(int64_t count);
 int wc_caller_mixed_view(uintptr_t address);
 uintptr_t wc_caller_context(uintptr_t address);
@@ -1798,6 +1799,15 @@ void wc_caller_fence_life(uintptr_t address)
 /* The bytes wc_caller_subdata gives: each a value of its own (tests/served.rs's `SUBDATA` states them). */
 #define WC_SUBDATA_BYTES 300
 
+/* The client's bytes wc_caller_subdata gives, which wc_caller_scribble changes. */
+static uint8_t wc_subdata_client[WC_SUBDATA_BYTES];
+
+/* The client's bytes changed (each 0xee), as another thread of the client may change them while a call is served. */
+void wc_caller_scribble(void)
+{
+    memset(wc_subdata_client, 0xee, sizeof wc_subdata_client);
+}
+
 /* Data of the first screen's resource set from client bytes (WC_SUBDATA_BYTES of them, byte i being i * 7 + 3) and
  * from none (a length of 0, with no address and with one); then as Mesa never would: a length with no bytes, no
  * resource, the second screen's resource, and the allocation of C's copy refused (each reaching nothing). 0 when every
@@ -1814,7 +1824,7 @@ int wc_caller_subdata(uintptr_t first, uintptr_t second)
     if (!ctx || !a || !other) {
         status = 2;
     } else {
-        uint8_t bytes[WC_SUBDATA_BYTES];
+        uint8_t *bytes = wc_subdata_client;
         for (unsigned i = 0; i < WC_SUBDATA_BYTES; i++)
             bytes[i] = (uint8_t)(i * 7 + 3);
         const unsigned top = WC_TOP_BIT_32 + WC_PAST_16_BITS;
